@@ -308,3 +308,42 @@ test("CUI-16: automatic handbacks keep reports, supplements and replies in place
   await waitFor(`document.querySelector('[data-round="report"]').innerText.includes("退款还在核对")`);
   assert.deepEqual(await messages(), [expected[0], expected[1], [...expected[2]!, "退款还在核对"]]);
 });
+
+test("CUI-04: opening the last process brings its steps into view once, then leaves the reader in place", async t => {
+  const page = await replayWork(t, "project", "ja");
+  if (!page) return;
+  const { evaluate, waitFor, click } = page;
+  const summary = "[data-assistant-thread] .mw-process__line";
+  await page.setViewport(390, 844, true);
+  await waitFor("innerWidth === 390");
+  await evaluate(`(() => {
+    const round = sample.rounds[0];
+    sample.work.state = "completed";
+    Object.assign(round, { phase: "completed", activity: ["file-list", "file-read"].map((verb, index) => ({
+      call_id: "step" + index, verb, target: index ? "README.md" : "docs", state: "completed", sequence: (index+1)*10
+    })), turns: [{turn_id:"request", text:"資料を確認してください。", kind:"user", sequence:0}] });
+    snapshot();
+    window.talk = document.querySelector("[data-assistant-thread]");
+    window.inView = node => {
+      const item = node.getBoundingClientRect(), area = talk.getBoundingClientRect();
+      return item.height > 0 && item.top >= area.top - 1 && item.bottom <= area.bottom + 1;
+    };
+  })()`);
+  await waitFor("talk.dataset.follow === 'following' && talk.querySelectorAll('.mw-process__step').length === 2 && !talk.querySelector('.mw-process details').open");
+  await click(summary);
+  const settle = () => evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  await settle();
+  assert.deepEqual(await evaluate(`[talk.dataset.follow, ...[...talk.querySelectorAll(".mw-process__line,.mw-process__step")].map(inView)]`),
+    ["detached", true, true, true], "both steps fit under their summary, above the input");
+  const before = await evaluate<number>(`talk.querySelector(".mw-process__line").getBoundingClientRect().top`);
+  await evaluate(`(() => {
+    const round = sample.rounds[0];
+    round.turns.push({turn_id:"answer", text:"読みました。", html:"<p>読みました。</p>", kind:"assistant", sequence:30});
+    snapshot();
+  })()`);
+  await waitFor("talk.querySelector('[data-reply-id]')");
+  await settle();
+  assert.equal(await evaluate("talk.dataset.follow"), "detached");
+  assert.equal(await evaluate("talk.querySelector('.mw-process details').open"), true);
+  assert.ok(Math.abs(await evaluate<number>("talk.querySelector('.mw-process__line').getBoundingClientRect().top") - before) <= 1);
+});

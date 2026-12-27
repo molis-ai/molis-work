@@ -337,7 +337,7 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
 
 type Position = { top: number; run?: string; offset?: number };
 
-function bindReadingEvents(thread: HTMLElement, signal: AbortSignal, cancel: () => void, remember: () => void, read: () => void) {
+function bindReadingEvents(thread: HTMLElement, signal: AbortSignal, cancel: () => void, remember: () => void, read: (opening?: HTMLDetailsElement) => void) {
   // An explicit gesture always takes precedence over a slow page read.
   for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
     thread.addEventListener(type, cancel, { passive: true, signal, capture: true });
@@ -358,7 +358,10 @@ function bindReadingEvents(thread: HTMLElement, signal: AbortSignal, cancel: () 
       summary.parentElement.dataset.userToggled = "";
       summary.nextElementSibling?.removeAttribute("hidden");
     }
-    if (summary || event.target.closest(".assistant-msg-more, .assistant-code-more, .assistant-attachment, [data-assistant-object]")) read();
+    if (summary) {
+      const details = summary.parentElement;
+      read(event.isTrusted && summary.matches(".mw-process__line") && details instanceof HTMLDetailsElement && !details.open ? details : undefined);
+    } else if (event.target.closest(".assistant-msg-more, .assistant-code-more, .assistant-attachment, [data-assistant-object]")) read();
   }, { signal, capture: true });
 }
 
@@ -479,11 +482,24 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
     show();
   };
   const cancel = () => {
-    if (!restore) return;
     restore = loading = undefined;
     cancelAnimationFrame(frame); frame = 0;
   };
-  const read = () => { cancel(); follow()?.release(); };
+  const read = (opening?: HTMLDetailsElement) => {
+    cancel();
+    const owner = follow(), atEnd = owner?.state === "following";
+    owner?.release();
+    if (!opening || !atEnd) return;
+    // Native details opens after the click. Show the steps once without following later replies
+    // or moving the summary past the top when there are more steps than fit.
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (!opening.open || !thread.contains(opening) || panel.hidden || owner.state !== "detached") return;
+      const item = opening.getBoundingClientRect(), area = thread.getBoundingClientRect();
+      const shift = Math.min(item.bottom - area.bottom, item.top - area.top);
+      if (shift > 0) thread.scrollTop += Math.ceil(shift);
+    });
+  };
   bindReadingEvents(thread, signal, cancel, remember, read);
   signal.addEventListener("abort", leave, { once: true });
   return { leave, show, at, remember, read, align, reopen };

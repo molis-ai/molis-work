@@ -76,7 +76,8 @@ test("formDraft puts a kept draft back only into fields still as the page drew t
   assert.equal(second.fields[0]!.value, "已有的标题", "what the person already typed is not overwritten");
   assert.equal(second.fields[1]!.value, "正文草稿");
   assert.equal(status.hidden, false);
-  assert.match(status.textContent, /^已恢复未保存的内容 · /);
+  assert.equal(back.restoredAt, JSON.parse(storage.saved.get("form-draft:note:r1")!).at);
+  assert.match(status.textContent, /^已恢复未保存的内容 · \S.*$/u);
   draft.stop();
 });
 
@@ -159,7 +160,8 @@ test("a form the page draws again keeps its draft: fields are found afresh, put 
   assert.equal(await back.restore(), true);
   assert.equal(again.inner!.fields[0]!.value, "Check the vendor");
   assert.deepEqual(again.heard, ["input:note"], "the page hears the value come back, as if typed");
-  assert.match(back.note, /^Restored unsaved draft · /);
+  assert.equal(back.restoredAt, JSON.parse(storage.saved.get("form-draft:note:r6")!).at);
+  assert.match(back.note, /^Restored unsaved draft · \S.*$/u);
   await back.clear();
   assert.equal(back.note, "");
   assert.equal(storage.saved.has("form-draft:note:r6"), false);

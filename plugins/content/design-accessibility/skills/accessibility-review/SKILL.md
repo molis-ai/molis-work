@@ -1,8 +1,8 @@
 ---
 name: accessibility-review
-description: "Review a page, component, design or piece of interface code against WCAG 2.1 AA, and write each finding with where it is, the success criterion it fails, who it affects and how to fix it. Use it when someone asks for an accessibility review, asks whether an interface works with only a keyboard or a screen reader, checks accessibility before a release, or wants to confirm that an interface change introduced no new problems."
-when_to_use: "There is something concrete to look at (a page, a screenshot, a design, component code or an address that opens), and you want to know how far it is from WCAG 2.1 AA and what to fix first."
-when_not_to_use: "You only want an opinion on the overall design (use design-critique); you want interface text written or changed (use ux-copy); you need legal advice or a formal compliance certification, which this review cannot replace."
+description: "Review a page, component, design or UI code against WCAG 2.1 AA. Each finding identifies the location, unmet criterion, people affected and a fix. Check keyboard and screen reader support, review before release or recheck after UI changes."
+when_to_use: "When you have a concrete target (a page, screenshot, design, component code, or live URL) and want to find gaps against WCAG 2.1 AA and what to fix first."
+when_not_to_use: "When you only want feedback on the overall design (use “Design critique”), want to write or revise copy (use “UX writing”), or need legal advice or formal compliance certification (which this review cannot replace)."
 argument_hint: "Page, component, screenshot or code to review"
 applies_to: both
 ---

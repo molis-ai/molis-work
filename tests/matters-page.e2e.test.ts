@@ -162,6 +162,16 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await foldConversation(browser);
     await click("[data-bar-menu=projects]");
     await waitFor(`${menuTitle} === 'Open at the east gate?'`);
+    assert.ok(await evaluate(`(() => {
+      const menu = document.querySelector('[data-project-panel]');
+      const row = menu.querySelector('[data-ml-path] [data-stop=ahead] [data-mt-ahead]');
+      const title = row?.querySelector('[data-mt-text]')?.getBoundingClientRect();
+      const date = row?.querySelector('time')?.getBoundingClientRect();
+      const panel = menu.getBoundingClientRect();
+      return title && date && panel.width === 364 && menu.scrollWidth <= menu.clientWidth &&
+        title.width > 0 && date.width > 0 && panel.left <= title.left && title.right <= date.left && date.right <= panel.right &&
+        title.top < date.bottom && date.top < title.bottom;
+    })()`), "a dated matter keeps the title and date side by side inside the open project menu");
     const line = await said("[data-ml-path] .mt-title, [data-ml-path] .mt-row [data-mt-text]");
     assert.deepEqual(line, ["Open at the east gate?", "Download two packages?", "Finish the reminder", "Follow up with the venue", "Book the celebration dinner venue"]);
     await shot("0-project-line");

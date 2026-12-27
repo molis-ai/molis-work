@@ -8,9 +8,6 @@ export const APPEARANCE_PARTS_STYLES = `
      card is one button (aria-pressed); the state is said in words by a badge, and the more-actions button is the card's other, separate control. */
   .mw-look-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 196px), 1fr)); gap: 12px; width: 100%; min-width: 0; }
   .mw-look-grid--narrow { max-width: 196px; }
-  /* Room under the card for its open menu, so it never lies over what comes next. At desktop size the menu ends about where the card does; the touch
-     size below makes its three items 44px tall, and only there does it need the room. */
-  .mw-look-grid--room { padding-bottom: 0; }
   .mw-look-card { position: relative; display: grid; min-width: 0; }
   .mw-look-card__pick {
     --pick-r: var(--r-card);
@@ -67,17 +64,6 @@ export const APPEARANCE_PARTS_STYLES = `
   .mw-look-proof__code { margin: 0; padding: 8px 10px; border-radius: var(--r-control); background: var(--rail); color: var(--ink); font: 12px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
   .mw-look-proof .mw-card__footer { display: grid; justify-items: stretch; gap: 12px; }
   .mw-look-proof__status { margin: 0; min-width: 0; color: var(--muted); font-size: 12px; line-height: 18px; text-wrap: pretty; overflow-wrap: anywhere; }
-  .mw-look-sides { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
-  .mw-look-sides > figure { display: grid; gap: 6px; flex: 1 1 260px; min-width: 0; max-width: 340px; margin: 0; }
-  .mw-look-sides figcaption { color: var(--muted); font-size: 12px; }
-  .mw-look-narrow { width: min(280px, 100%); }
-  .mw-look-narrow .mw-look-proof.mw-card { width: 100%; }
-
-  /* 3 · The fade specimen. */
-  .mw-look-fade { display: grid; gap: 12px; justify-items: start; min-width: 0; max-width: 520px; }
-  .mw-look-fade__now { margin: 0; color: var(--ink); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
-  .mw-look-fade__clock { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; }
-  .mw-look-fade__clock code { padding: 1px 6px; border-radius: var(--r-tag); background: var(--control-fill); color: var(--ink-soft); font: 11px/18px var(--font-mono); }
 
   @media (prefers-reduced-motion: reduce) {
     .mw-look-card__pick, .mw-look-proof__canvas { transition: none; }
@@ -86,7 +72,6 @@ export const APPEARANCE_PARTS_STYLES = `
   @media (max-width: 760px), (pointer: coarse) {
     .mw-look-card__more > .mw-btn { top: 8px; right: 8px; width: 44px; min-width: 44px; min-height: 44px; }
     .mw-look-card__more .mw-compose__menu { top: 56px; }
-    .mw-look-grid--room { padding-bottom: calc(3 * 44px); }
   }
 `;
 

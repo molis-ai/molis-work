@@ -14,6 +14,7 @@ import { bindPluginActionRoute, isRecord } from "@molis-ai/molis-work-plugin-sdk
 import { say, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { ShelfButton } from "../buttons.js";
+import { openShelfCopy, readShelfCopy } from "../errors.js";
 import { noAi, releaseActiveJobs } from "../catalog-shape.js";
 import { SHELF_PLUGIN_ID } from "../contract.js";
 import type { ShelfAiPorts, ShelfAiStatus, ShelfDeviceSettings, ShelfExecutionControl, ShelfItemRecord, ShelfMaterialPorts, ShelfModelSelection, ShelfSnapshot, ShelfUseReason } from "../contract.js";
@@ -76,10 +77,6 @@ async function prepareSources(
   const { files } = input, ready: PreparedSources = { text: [], images: [], coverage: [], notes: [], use: [] };
   const { text, images, coverage, notes, use } = ready, separator = tryUiText("shelf.ai.issue-separator") ?? "; ";
   let totalBytes = 0, characters = 0;
-  const found = <Content>(content: Content | null): Content => {
-    if (!content) throw shelfErrors.path_invalid("Shelf copy could not be read", { key: "common.error.invalid" });
-    return content;
-  };
   /** One file into the request; its answer is what to say when only part of it went in. */
   const readFile = async (relative: string, byteLength: number, display: string, kind?: string, mime?: string): Promise<ShelfUseReason | undefined> => {
     if (byteLength > MATERIAL_FILE_MAX_BYTES) throw shelfErrors.too_large("File exceeds the size limit", { key: "shelf.use.too-large" });
@@ -90,10 +87,10 @@ async function prepareSources(
       if (!pictureForModel(relative, mime)) throw shelfErrors.image_unsupported("Unsupported input image format", { key: "shelf.use.unsupported" });
       if (!seesPictures) throw shelfErrors.image_unsupported("The selected model does not read pictures", { key: "shelf.use.no-vision" });
       if (images.length >= MAX_IMAGES) throw shelfErrors.too_large(`Model request exceeds the ${MAX_IMAGES} image limit`, { key: "common.error.invalid" });
-      images.push({ bytes: found(files.read(relative)), label: display });
+      images.push({ bytes: readShelfCopy(files, relative), label: display });
       return undefined;
     }
-    const blob = found(files.open(relative));
+    const blob = openShelfCopy(files, relative);
     if (!materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "shelf.error.extract-unavailable" });
     let content: string, partial: ShelfUseReason | undefined;
     if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html" || format?.office) {
@@ -150,7 +147,7 @@ async function prepareSources(
   const visit = async (relative: string, display: string, item_id: string, counts: { used: number; left: { display: string; reason: ShelfUseReason }[] }): Promise<void> => {
     await check();
     const stat = files.stat(relative);
-    if (!stat) throw shelfErrors.path_invalid("Shelf copy is missing", { key: "common.error.invalid" });
+    if (!stat) throw shelfErrors.missing_output("Shelf copy is missing", { key: "shelf.error.copy-missing" });
     if (stat.kind === "directory") {
       const entries = files.list(relative).map(entry => entry.name).sort();
       if (!entries.length) text.push({ source: display, empty_directory: true });
@@ -164,7 +161,7 @@ async function prepareSources(
   const pick = async ({ item_id, relative_path, name, kind, mime }: Source): Promise<void> => {
     await check();
     const stat = files.stat(relative_path);
-    if (!stat) throw shelfErrors.path_invalid("Shelf copy is missing", { key: "common.error.invalid" });
+    if (!stat) throw shelfErrors.missing_output("Shelf copy is missing", { key: "shelf.error.copy-missing" });
     if (stat.kind !== "directory") {
       const got = await take(relative_path, stat.byte_length, name, kind, mime);
       if (!got.used) leftOut(name, got.reason!);
@@ -338,6 +335,7 @@ export function shelfStorePorts(
     writeCopy: (itemId, text, expectedContentHash) => store().writeCopy(itemId, text, expectedContentHash),
     findItem: itemId => store().findItem(itemId),
     readFile: itemId => store().readFile(itemId),
+    openFile: itemId => store().openFile(itemId),
   } satisfies ShelfActionPorts & { remember: typeof remember };
 }
 

@@ -1,3 +1,4 @@
+import { waitForSubagent } from "./subagent-queue.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { partsOfTurnedOff, PluginDispatches, sessionSubagentExecution, type AgentHost, type AgentStartAuthority, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
@@ -106,23 +107,7 @@ export function recoverPluginSubagents(caller: Pick<HostPluginCaller, "project_i
         if (!begun) throw new Error("The work this sub-task is for was stopped or taken back");
         recovery.worked(key);
       };
-      // A stopped sealed attempt has no live Run to release its place. Never remove a retry of the same session.
-      let unsubscribe: (() => void) | undefined;
-      const detach = () => {
-        unsubscribe?.();
-        signal?.removeEventListener("abort", withdraw);
-      };
-      const withdraw = () => {
-        detach();
-        capacity.detach(item);
-      };
-      const current = () => port.queueCandidates!(parents).some(candidate =>
-        candidate.subagent_id === subagent_id && candidate.child_run.run_id === child_run.run_id && candidate.reservation === reservation);
-      unsubscribe = await port.subscribe?.(parent_run, () => { if (!current()) withdraw(); });
-      if (signal?.aborted || capacity.closed || capacity.waiting(key) || capacity.reserved(key) || !current()) { detach(); continue; }
-      signal?.addEventListener("abort", withdraw, { once: true });
-      capacity.wait(key, { owner: item, accepted: item.accepted_at, grant() {
-        detach();
+      await waitForSubagent(port, capacity, item, signal, () => {
         void resume().catch(error => {
           capacity.forget(key);
           if (!signal?.aborted && !capacity.closed) {
@@ -130,7 +115,7 @@ export function recoverPluginSubagents(caller: Pick<HostPluginCaller, "project_i
             recovery.failed(key, error);
           }
         });
-      } });
+      });
     }
     recovery.worked(install_id);
   }).catch(error => { if (!signal?.aborted) recovery.failed(install_id, error); });

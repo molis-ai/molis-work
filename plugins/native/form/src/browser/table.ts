@@ -7,6 +7,7 @@ const uiText = globalThis.t;
 /** What a choice in the list means: a table that is there, or a new one at a plugin that takes them. */
 const tableValue = (table: { readonly provider_id: string; readonly item_id: string }) => JSON.stringify([table.provider_id, table.item_id]);
 const newValue = (station: { readonly provider_id: string }) => JSON.stringify(["new", station.provider_id]);
+const NONE = "none";
 
 /** Where the answers go besides this form: into a table another plugin keeps, a new one or one that is there. */
 export function createTableLink(page: FormPage) {
@@ -21,6 +22,7 @@ export function createTableLink(page: FormPage) {
     const several = new Set(tables.map(table => table.provider_id)).size > 1;
     const options = tables.map(table => new Option(several ? uiText.text("form.table.elsewhere", { title: table.title, plugin: table.provider_title }) : table.title, tableValue(table)));
     if (link && link.state !== "ready") options.unshift(new Option(uiText.text("form.table.gone-option", { title: link.title }), tableValue(link)));
+    if (link) options.push(new Option(uiText.text("form.table.none"), NONE));
     options.push(...stations.map(item => new Option(uiText.text("form.table.new", { plugin: item.title }), newValue(item))));
     const before = shownFor === page.sel?.id ? choice.value : "";
     choice.replaceChildren(...link || stations.length ? [] : [new Option(uiText.text("form.table.choose"), "")], ...options);
@@ -48,10 +50,10 @@ export function createTableLink(page: FormPage) {
     status = next;
     paint(answers);
   };
-  const send = async (id: string, target: { provider_id: string; item_id: string }, on: boolean) => {
+  const send = async (id: string, target: { provider_id: string; item_id: string } | null, on: boolean) => {
     sending += 1;
     try {
-      const next = await page.request<FormTableStatus>("POST", formPath(id, "/table"), { target: { provider_id: target.provider_id, item_id: target.item_id }, automatic: on });
+      const next = await page.request<FormTableStatus>("POST", formPath(id, "/table"), { target: target ? { provider_id: target.provider_id, item_id: target.item_id } : null, automatic: on });
       if (page.sel?.id !== id) return;
       asked += 1;
       status = next;
@@ -66,6 +68,7 @@ export function createTableLink(page: FormPage) {
 
   choice.addEventListener("change", () => {
     if (station() || !choice.value) return paint(answers);
+    if (choice.value === NONE) return change(id => send(id, null, false));
     const [provider_id, item_id] = JSON.parse(choice.value) as [string, string];
     change(id => send(id, { provider_id, item_id }, false));
   }, { signal: page.host.scope.signal });

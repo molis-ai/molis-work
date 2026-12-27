@@ -44,7 +44,7 @@ import { materialInstructions } from "./material-instructions.js";
 import { conversationText } from "./material-instructions.js";
 import type { AgentGoalCheckInput, AgentGoalCheckResult, AgentRoundMaterialsInput, AgentRoundMaterialsResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { turnContext } from "./turn-context.js";
-import { ActionError, parseExactActionReferences, requireSynchronous, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, parseExactActionReferences, requireSynchronous, setOffByItself, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { importedCharacterInstructions } from "./run-prompts.js";
 import type {
   AgentManifest,
@@ -667,7 +667,9 @@ export class AgentHost implements AgentHostApi {
     // it wait, or as it takes up an answer. One that the person has go on after it was over is theirs, and nobody follows it for whoever handed over the work before it.
     const caller_tells = authority.caller_tells ?? ((authority.goes_on || request.resume_answer) && request.continued_from && (await this.#roundOf(runtimeId, request.session, request.continued_from)).frozen.caller_tells);
     // So is whose work it is: what it changes was changed for that, however many rounds it takes (S-partition-wake-scope).
-    const pieces_of_work = authority.pieces_of_work?.length ? authority.pieces_of_work : handouts ? workOfRounds(handouts, session_id, authority.goes_on === "wait" ? await waitedWith(adapter, session, opens.from) : [opens.from ?? asked_in]) : [];
+    const goes_with = authority.pieces_of_work?.length ? authority.pieces_of_work : handouts ? workOfRounds(handouts, session_id, authority.goes_on === "wait" ? await waitedWith(adapter, session, opens.from) : [opens.from ?? asked_in]) : [];
+    // A job of the plugin's own has nobody there; one the platform has go on is as the round it goes on from was, whatever the plugin says that is.
+    const pieces_of_work = authority.startedBy === "job" && !authority.goes_on ? setOffByItself(goes_with) : goes_with;
     const { validateCharacter, assertBeforeStart: checkStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);
     const assertBeforeStart = () => { checkStart(); checkReturn?.check(); handing?.check(); };
     if (request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {

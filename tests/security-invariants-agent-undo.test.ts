@@ -108,6 +108,8 @@ test("S-agent-undo what runs a program, sends out or deletes asks the person wha
   const view = (effect: string): ActionView => ({ capability_id: "sample.run", provider: { provider_id: "sample" }, operation: "command", availability: { available: true }, action: { effect, undo: { capability_id: "sample.undo", input: {} } } }) as unknown as ActionView;
   const undo = { ...view("local_write"), capability_id: "sample.undo" } as ActionView;
   assert.deepEqual(["local_write", "exec", "external_send", "destructive"].map(effect => directEligible(view(effect), [undo], new Set())), [true, false, false, false]);
+  // The undo runs on a press alone, so it is held to the same: such a change is asked for.
+  assert.deepEqual(["local_write", "exec", "external_send", "destructive"].map(effect => directEligible(view("local_write"), [{ ...view(effect), capability_id: "sample.undo" } as ActionView], new Set())), [true, false, false, false]);
 });
 
 test("what a sub-task changed is shown at the step that started it, taken back in the conversation above, which is told once, and a followed round sends only the steps that changed", async t => {
@@ -115,7 +117,10 @@ test("what a sub-task changed is shown at the step that started it, taken back i
   t.after(() => rm(home, { recursive: true, force: true }));
   const make = { capability_id: "sample.make", provider: { provider_id: "sample", title: "Sample" }, operation: "command", availability: { available: true },
     action: { title: "Make", effect: "local_write", subject_kinds: ["note"], result_subject: { id: "id" }, undo: { capability_id: "sample.unmake", input: { id: "id" } } } } as unknown as ActionView;
-  new RoundChanges(home, "p", "child", () => new Set()).made(make, {}, { id: "n1", title: "Buy paper" }, { run_id: "c1", call_id: "x" });
+  // Its undo, first as one that sends something out: a change the person approved gets no undo that a press alone would then run.
+  const offered = (effect: string) => { const changes = new RoundChanges(home, "p", "child", () => new Set()); changes.all([make, { ...make, capability_id: "sample.unmake", action: { effect } } as unknown as ActionView]); return changes; };
+  offered("external_send").made(make, {}, { id: "n0", title: "Sent already" }, { run_id: "c1", call_id: "x" });
+  offered("local_write").made(make, {}, { id: "n1", title: "Buy paper" }, { run_id: "c1", call_id: "x" });
   const step = (call_id: string, more: object = {}) => ({ call_id, name: "find-capabilities", target: "", state: "completed", summary: "", at: null, ...more }), activity = [step("a"), step("b", { name: "subagent", child_run: { session_id: "child", run_id: "c1" } }), step("c", { name: "subagent", child_run: { session_id: "child", run_id: "c2" } })];
   const run = { ref: { session_id: "above", run_id: "r1" }, activity } as unknown as AgentRunView, read = undoReader(home), first = read(run), again = read({ ...run });
   assert.deepEqual(first.activity.map(one => one.undos?.map(({ what, state }) => [what, state])), [undefined, [["Buy paper", "available"]], undefined]);

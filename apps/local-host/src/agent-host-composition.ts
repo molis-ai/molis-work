@@ -50,7 +50,7 @@ import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import { projectGuidanceEntries } from "./project-guidance-actions.js";
 import { capability, isDirectHuman, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { storedSandboxConsent } from "./board-permission.js";
-import { ActionError, actionErrorFromAvailability, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type BoundActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, exactActionView, setOffByItself, wasSetOffByItself, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type BoundActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -648,6 +648,13 @@ export function startedBy(invocation: { readonly job: string } | { readonly defi
 }
 
 /**
+ * Whether a round is started with nobody there to see it: on a schedule, or by a call that neither the person nor an AI makes. What an AI starts is as the
+ * round behind it was: that comes with the work (`setOffByItself`). What a plugin's job starts is told apart from what the platform has go on by `AgentHost.start`.
+ */
+const nobodyThere = (invocation: Parameters<typeof startedBy>[0], unwatched: boolean): boolean =>
+  unwatched || invocation !== undefined && !("job" in invocation) && invocation.caller.principal.kind !== "human" && invocation.caller.audience !== "agent";
+
+/**
  * What sort of round is prepared. `conversation`: one of the plugin's own conversations (`agent.run.start`, `goOn`), the only sort that may be given the
  * side panel. The rest is of a piece of the plugin's work (`services.agents`): `reads` for a role that only reads, whose gateway then gives it what the
  * project's enabled parts offer to read, or nothing (`false`); `report`, bound apart from that to a single command of the installation for that round (2026-12-10);
@@ -713,9 +720,10 @@ async function startAuthority(
   // `dependencyCaller`): the plugins it came through stay in the question (C-11) and the installations whose artifacts it may read stay
   // as they were, so what the Host reads for it is never wider than the plugin's own call.
   const invocation = currentPluginInvocation(), outer = invocation && invocation.install_id === caller?.install_id ? invocation : undefined;
-  const behind = workBehind(pieces_of_work ? { pieces_of_work } : outer?.caller), narrowed = reads !== undefined || report !== undefined;
+  const set_off = workBehind(pieces_of_work ? { pieces_of_work } : outer?.caller), narrowed = reads !== undefined || report !== undefined;
   const starterContext = resolveTurnContextStarter(outer && "definition" in outer ? outer.caller.context_reader : undefined, turn_context);
   const starter = startedBy(invocation, !!handed?.scheduled);
+  const behind = nobodyThere(invocation, !!handed?.scheduled) ? { pieces_of_work: setOffByItself(set_off.pieces_of_work) } : set_off;
   const holds = servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null);
   // The installation's own call with its own grants: how a round reads as the plugin that starts it, never as the round or the person.
   const asPlugin: ActionCallContext | undefined = caller && record ? { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal,
@@ -813,8 +821,8 @@ async function startAuthority(
         ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}), ...(signal ? { signal } : {}),
         ...(context ? { context_reader: context } : {}),
       });
-      // What the person can take back runs without asking them, as with the Assistant; a round held to less than that makes no such change.
-      const store = localHost.assistantStore, changes = session && store && !narrowed
+      // What the person can take back runs without asking them, as with the Assistant; not in a round held to less than that, nor where nobody was there to have it done.
+      const store = localHost.assistantStore, changes = session && store && !narrowed && !wasSetOffByItself(forWork.pieces_of_work)
         ? new RoundChanges(homeDirectory ?? resolveConfiguredHome(), runtime.project_id, session.session_id, () => store().confirmAlways(LOCAL_PERSON_ACTOR_ID)) : undefined;
       const checkBefore = async () => { caller?.assertActive(); await validate?.(); caller?.assertActive(); };
       const checkSync = (signal?: AbortSignal, memorySelection?: { assert_current(): void }) => () => {

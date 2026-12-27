@@ -8,7 +8,7 @@ import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { titleIn } from "./assistant/assistant-present.js";
 import {
-  actionKey, type ChangeUndo, CHANGE_UNDOS_HOME_TABLES, directEligible, readUndos, spentUndos, TakingBack, UNDONE_TITLE, undoneSince, undoneText, undoOf, undosTold, undosToTell, undoView, writeUndo,
+  actionKey, type ChangeUndo, CHANGE_UNDOS_HOME_TABLES, directEligible, readUndos, spentUndos, TakingBack, UNDONE_TITLE, undoneSince, undoneText, undoesHere, undoOf, undosTold, undosToTell, undoView, writeUndo,
 } from "./change-undos.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
@@ -56,7 +56,9 @@ export class RoundChanges {
     if (view.operation !== "command") return;
     try {
       const now = new Date(), at = { ...conversation(this.session_id), project_id: this.project_id }, of = actionResultSubject(view.action, input, output)?.subject.id, title = of === undefined ? null : titleIn(output, of, view.action.result_subject ? view.action.result_subject.id : undefined);
-      const undo = undoOf(view, output, now, { ...(step ? { step } : {}), ...(title ? { what: cutHead(title, TITLE_CHARS) } : {}) });
+      const by = RoundChanges.undoOf(view), back = by && this.known(by);
+      // It is taken back on a press alone, whatever asked for the change: only by an undo that needs no more than that.
+      const undo = back && undoesHere(back) ? undoOf(view, output, now, { ...(step ? { step } : {}), ...(title ? { what: cutHead(title, TITLE_CHARS) } : {}) }) : null;
       writeUndos(this.home, ({ writer }) => {
         for (const spent of spentUndos(readUndos(writer, at), view, input, now)) writeUndo(writer, at, spent);
         // Without a step there is no place to offer it at.

@@ -68,13 +68,16 @@ export const actionKey = (ref: Pick<ActionReference, "capability_id" | "provider
 /**
  * Whether a change may run without the person's confirmation: it declares how it is undone, that undo is offered here
  * now, and the person has not asked to confirm it each time. What cannot be taken back never does, nor what runs a program: that did more than its undo knows of.
+ * The undo is held to no less: it runs on a press alone.
  */
 export function directEligible(view: ActionView, offered: readonly ActionView[], confirmAlways: ReadonlySet<string>): boolean {
   const undo = view.action.undo;
   if (!undo || view.operation !== "command" || view.action.effect === "exec" || isIrreversible(view.action.effect)) return false;
   if (confirmAlways.has(actionKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))) return false;
-  return offered.some(row => row.capability_id === undo.capability_id && row.provider.provider_id === view.provider.provider_id && row.availability.available);
+  return offered.some(row => row.capability_id === undo.capability_id && row.provider.provider_id === view.provider.provider_id && row.availability.available && undoesHere(row));
 }
+/** An undo that changes something here and nothing else: it sends nothing out, deletes nothing for good and runs no program. */
+export const undoesHere = ({ action: { effect } }: Pick<ActionView, "action">): boolean => effect !== "exec" && !isIrreversible(effect);
 
 /** The change as its record names it: the action, and its title as the person reads it. */
 export function changeIdentity(view: Omit<ActionView, "availability">) {

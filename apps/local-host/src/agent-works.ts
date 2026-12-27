@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, setOffByItself, type ActionCallContext, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_WORK_KIND, type PluginAgentRole, type PluginAgentWork } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -137,7 +137,8 @@ export class AgentWorks {
   }
   dispose(): void { this.#off(); }
 
-  async start(caller: HostPluginCaller, asked: AgentWorkAsked, control: AgentWorkControl): Promise<{ id: string }> {
+  async start(caller: HostPluginCaller, given: AgentWorkAsked, control: AgentWorkControl): Promise<{ id: string }> {
+    const asked = given.work === undefined ? given : { ...given, pieces_of_work: setOffByItself(given.pieces_of_work) };
     const whose = { plugin_id: caller.plugin_id, project_id: caller.project_id! }, key = JSON.stringify([whose.plugin_id, whose.project_id, asked.request_id]);
     if (this.#starting.has(key)) throw refusal.starting();
     this.#starting.add(key);

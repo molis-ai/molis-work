@@ -30,8 +30,8 @@ const worksOf = (f: Home, project_id: string) => { const { works } = ensureSyste
   read: () => works.read(git, { request_id: "note-1" }), stop: () => works.stop(git, { request_id: "note-1" }, now, { theirs: true }),
   start: (task: string, workspace_id: string, work?: string) => works.start({ ...git, install_id: "git", actor_id: LOCAL_PERSON_ACTOR_ID } as never, { request_id: "note-1", title: "note", task, materials: [], workspace_id, caller_tells: [], work, by: { role: { kind: "plugin", plugin_id: CODING, role_id: "builder" } } }, now) }; };
 
-async function letRun(t: TestContext, parked: Awaited<ReturnType<typeof parkedSession>>, beside?: ReturnType<typeof coderPlugin>) {
-  const f = await parked.open(t, beside ? { pluginFixtures: { project: [beside] } } : {}), project = await f.createProject("Coding", [CODING, ...(beside ? [beside.manifest.plugin_uuid] : [])]), { workspace_id } = await setProjectDefaultFolder(f.web, project.project_id, parked.folder);
+async function letRun(t: TestContext, parked: Awaited<ReturnType<typeof parkedSession>>, beside?: ReturnType<typeof coderPlugin>, more: readonly string[] = []) {
+  const f = await parked.open(t, beside ? { pluginFixtures: { project: [beside] } } : {}), project = await f.createProject("Coding", [CODING, ...more, ...(beside ? [beside.manifest.plugin_uuid] : [])]), { workspace_id } = await setProjectDefaultFolder(f.web, project.project_id, parked.folder);
   const { service } = f.host.permissions!, person = PERSON, works = worksOf(f, project.project_id), { read } = works, scope = { kind: "partition", partitionId: project.project_id } as const;
   await service.recordActionGrant(person as never, { scope, subjectKey: `workflow:${WORK}`, capability: "run:by-itself", source: "approval_card", coverage: { plugin_uuid: GIT, version: "v1", uses: [], hands: [{ plugin_id: CODING, title: "Coding" }], asks: [] } });
   // What a press of theirs needs was let for good before (S-agent-handover); work with nobody there goes by the card that turned it on.
@@ -52,6 +52,37 @@ async function handedOver(t: TestContext, afterwards?: () => Promise<string>) {
   await until("its round did not end", async () => (await rounds())[0] === "completed");
   return { ...parked, f, project, session, read, waits, commands, rounds, back };
 }
+
+test("S-agent-undo S-unattended-work with nobody there every change is asked for, also in the round it goes on in; what the person then has it do there is theirs", { timeout: 180_000 }, async t => {
+  const parked = await parkedSession(t);
+  const { f, project, workspace_id, read, waits, run } = await letRun(t, parked, undefined, [builtinPluginUuid("todo")]), asks = (tools: readonly string[]) => [tools.includes("change-capability"), tools.includes("change-reversible")];
+  const { session_id } = await run("PARK_ON_COMMAND run it, then tell me.");
+  await until("it did not wait for its command", async () => {
+    for (const review of f.agentHost.reviews.list(project.project_id, "pending")) await f.agentHost.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: "approve" });
+    return (await waits())?.state === "waiting" && parked.requests.length === 4;
+  });
+  await parked.finish();
+  await until("it did not go on by itself", async () => (await read()).state === "succeeded");
+  const by_itself = parked.offered.length;
+  assert.ok(by_itself > 4);
+  assert.deepEqual(parked.offered.map(asks), parked.offered.map(() => [true, false]));
+  await f.web.post(`/projects/${project.project_id}/api/plugins/${CODING}/sessions/${session_id}/runs`, { intent: "execute", workspace_id, provider_id: "local-only", model_id: "fixture-model", task: "BY_HAND note it down", original_input: { input_id: randomUUID(), text: "BY_HAND note it down" } });
+  await until("their round did not begin", () => parked.offered.length > by_itself);
+  assert.deepEqual(asks(parked.offered[by_itself]!), [true, true]);
+});
+
+test("S-agent-undo a round the platform has go on in the person's conversation changes what can be taken back without asking, as theirs did", { timeout: 180_000 }, async t => {
+  const parked = await parkedSession(t), { f, project, workspace_id, waits } = await letRun(t, parked, undefined, [builtinPluginUuid("todo")]), sessions = `/projects/${project.project_id}/api/plugins/${CODING}/sessions`;
+  const { session: { session_id } } = await f.web.post<{ session: { session_id: string } }>(sessions, {}), text = "PARK_ON_COMMAND run it, then tell me.";
+  await f.web.post(`${sessions}/${session_id}/runs`, { intent: "execute", workspace_id, provider_id: "local-only", model_id: "fixture-model", task: text, original_input: { input_id: randomUUID(), text } });
+  await until("it did not wait for its command", async () => {
+    for (const review of f.agentHost.reviews.list(project.project_id, "pending")) await f.agentHost.reviews.respond({ review_id: review.review_id, version: review.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: "approve" });
+    return (await waits())?.state === "waiting" && parked.requests.length === 4;
+  });
+  await parked.finish();
+  await until("it did not go on by itself", () => parked.offered.length > 4);
+  assert.deepEqual(parked.offered.map(tools => tools.includes("change-reversible")), parked.offered.map(() => true));
+});
 
 test("C-09 S-agent-works a round that ended to wait for its command is not done, and taken back, the wait and the command end with it", { timeout: 180_000 }, async t => {
   const s = await handedOver(t);

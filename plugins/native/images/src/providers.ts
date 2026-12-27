@@ -1,6 +1,7 @@
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginImageGenerationRequest as ImageProviderRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
+import { defineErrorCodes, hasErrorCodePrefix } from "@molis-ai/molis-work-plugin-sdk";
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { GeneratedImage } from "./contract.js";
 
 export type { ImageProviderRequest };
@@ -30,8 +31,7 @@ export const imagesErrors = defineErrorCodes("images", {
 
 /** Whether a failure is Images' own (read by its code, not its class: another copy of the contracts makes another class). */
 export function isImagesFailure(error: unknown): error is ActionError {
-  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-  return typeof code === "string" && code.startsWith("images.");
+  return hasErrorCodePrefix(error, "images.");
 }
 
 interface ProviderImage { bytes: Buffer; mime: GeneratedImage["mime_type"] }
@@ -41,7 +41,7 @@ export type ImageGeneration = (input: ImageProviderRequest, signal: AbortSignal)
 
 export async function generateProviderImages(input: ImageProviderRequest, signal: AbortSignal, generate: ImageGeneration): Promise<ProviderImage[]> {
   signal.throwIfAborted();
-  const outputs = await abortable(generate(input, signal), signal);
+  const outputs = await untilAborted(generate(input, signal), signal, { mapReason: () => abortReason(signal) });
   signal.throwIfAborted();
   if (!outputs.length) throw imagesErrors.no_image("Image provider returned no images", { key: "images.failure.no_image" });
   // Every real picture that came back is kept, however large, and as what its bytes are: one file that is not a PNG, JPEG or WebP
@@ -65,18 +65,6 @@ export function checkedImage(bytes: Buffer, advertisedMime?: string): ProviderIm
     throw imagesErrors.invalid_image("Image signature does not match the declared media type", { key: "common.error.upstream" });
   }
   return { bytes, mime };
-}
-
-function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    void promise.catch(() => undefined);
-    return Promise.reject(abortReason(signal));
-  }
-  return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(abortReason(signal));
-    signal.addEventListener("abort", abort, { once: true });
-    promise.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
-  });
 }
 
 function abortReason(signal: AbortSignal): ActionError {

@@ -116,6 +116,22 @@ export function asActionError<E extends Error & { readonly code: string }>(error
   return Object.defineProperty(error, ACTION_ERROR_BRAND, { value: true });
 }
 
+/** Reads a non-empty string `code` field from an unknown error-like value without relying on `instanceof`. */
+export function errorCode(error: unknown): string | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const { code } = error as { readonly code?: unknown };
+  return typeof code === "string" && code.length > 0 ? code : undefined;
+}
+
+/**
+ * Whether `error` carries a string `code` starting with `prefix` (read by shape, never `instanceof`, so errors
+ * constructed by another bundled copy of contracts or rebuilt across ExtensionHost IPC still match).
+ */
+export function hasErrorCodePrefix(error: unknown, prefix: string): error is ActionError {
+  const code = errorCode(error);
+  return code !== undefined && code.startsWith(prefix);
+}
+
 const K_INVALID = "invalid", K_FORBIDDEN = "forbidden", K_NOT_FOUND = "not_found", K_CONFLICT = "conflict",
   K_TOO_LARGE = "too_large", K_RATE_LIMITED = "rate_limited", K_CANCELLED = "cancelled", K_INTERNAL = "internal",
   K_UPSTREAM = "upstream", K_UNAVAILABLE = "unavailable", K_TIMEOUT = "timeout";

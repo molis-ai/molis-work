@@ -28,7 +28,8 @@ import {
 } from "@molis-ai/molis-work-module-shelf";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { pluginInstallActions, pluginPagesFor, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
-import { captureHostLog, type HostLogEntry, runWithLocale, runWithRegisteredText, WebSessions } from "@molis-ai/molis-work-host-base";
+import { runWithLocale, runWithRegisteredText, WebSessions } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { handlePluginSettingsPage } from "../apps/local-host/dist/web-catalog-settings.js";
 import { defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
 import {

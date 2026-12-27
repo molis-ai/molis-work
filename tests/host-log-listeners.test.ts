@@ -14,7 +14,8 @@ import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { AssistantService, AssistantStore, ComputerSettings, LocalHost, assistantRoundActions, assistantServiceFor, ensureSystemAgentService, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
-import { captureHostLog, eachListener, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { eachListener } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { withTestPermissions } from "./fixtures/test-permissions.js";
 
 type StoredCardOf = ReturnType<AssistantStore["addCard"]>;

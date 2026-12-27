@@ -21,12 +21,10 @@ export {
   readTextOrNull,
   statOrNull,
   trackHostListener,
-  trackHostPort,
   untilAborted,
   type HostProcess,
 } from "./host-runtime.js";
 export {
-  captureHostLog,
   eachListener,
   hostLog,
   logLinkSubjectsFailure,
@@ -86,7 +84,6 @@ export {
 } from "./public-https.js";
 export { checkedAddress, readSource, sourceUrl } from "./source-https.js";
 export {
-  bindSocketAuthority,
   bindWebSocketAuthority,
   receiveUpgrades,
   upgradePath,

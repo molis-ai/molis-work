@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import {
   CheckCauseError, abortReason, checkProposedWrite, fileUri, startLanguageServer,
   type LanguageServerSpec, type LspClient, type ServerCapabilities,
@@ -203,12 +204,7 @@ async function resolveSpec(
 }
 
 function waitWithSignal<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(abortReason(signal));
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(abortReason(signal));
-    signal.addEventListener("abort", onAbort, { once: true });
-    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", onAbort));
-  });
+  return untilAborted(work, signal, { mapReason: () => abortReason(signal) });
 }
 
 /** Negotiate the server features used by the symbol and write checks. */

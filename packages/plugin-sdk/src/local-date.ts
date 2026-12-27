@@ -5,6 +5,21 @@
  */
 
 const pad = (value: number, width = 2) => String(value).padStart(width, "0");
+const CALENDAR_DATE = /^(\d{4})-(\d{2})-(\d{2})$/u;
+
+/**
+ * Whether `value` is a real Gregorian calendar date written as `YYYY-MM-DD` (rejects impossible dates such as `2026-02-30`).
+ * Pure string/UTC check with no time-zone dependence.
+ */
+export function isCalendarDate(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  const match = CALENDAR_DATE.exec(value);
+  if (match === null) return false;
+  const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
 
 /**
  * The calendar date of `at` as `YYYY-MM-DD`: in this computer's time zone by default, or in the IANA `timeZone` given

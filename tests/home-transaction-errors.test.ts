@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openSqliteConnection, runImmediateTransaction } from "@molis-ai/molis-work-storage";
 import { createBlueprintsService } from "@molis-ai/molis-work-service-blueprints";
 import { openPersonSettings } from "../apps/local-host/dist/person-settings/index.js";
 
@@ -41,4 +41,75 @@ test("a scenario draft that could not be saved says why", async t => {
   drafts.saveDraft(scope, input, "en");
   fillDisk("blueprint_drafts");
   assert.throws(() => drafts.saveDraft(scope, input, "en"), { message: CAUSE });
+});
+
+test("runImmediateTransaction handles raw DatabaseSync, nested savepoints, reject mode, async refusal, and ProjectConnection", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT NOT NULL)");
+
+    // Basic commit + nested savepoint rollback preserving outer write.
+    runImmediateTransaction(db, () => {
+      db.prepare("INSERT INTO items (id, label) VALUES (?, ?)").run(1, "outer");
+      assert.throws(() => runImmediateTransaction(db, () => {
+        db.prepare("INSERT INTO items (id, label) VALUES (?, ?)").run(2, "inner");
+        throw new Error("inner-failed");
+      }, { savepointPrefix: "_test_sp" }), { message: "inner-failed" });
+    });
+    assert.deepEqual(
+      db.prepare("SELECT id, label FROM items ORDER BY id").all().map(row => ({ ...row })),
+      [{ id: 1, label: "outer" }],
+    );
+
+    // nested: "reject" refuses inside an active transaction without corrupting outer commit.
+    runImmediateTransaction(db, () => {
+      db.prepare("INSERT INTO items (id, label) VALUES (?, ?)").run(3, "outer-2");
+      assert.throws(
+        () => runImmediateTransaction(db, () => undefined, { nested: "reject" }),
+        /Nested SQLite transaction/,
+      );
+    });
+    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM items").get() as { count: number }).count, 2);
+
+    // Returning a promise rolls back synchronous writes and throws TypeError.
+    assert.throws(
+      () => runImmediateTransaction(db, () => {
+        db.prepare("INSERT INTO items (id, label) VALUES (?, ?)").run(4, "async-bad");
+        return Promise.resolve("nope");
+      }),
+      /cannot return a promise/i,
+    );
+    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM items").get() as { count: number }).count, 2);
+
+    // Preserves SQLite's own rollback error (e.g. disk full trigger) without replacing it.
+    db.exec(`CREATE TRIGGER disk_full BEFORE INSERT ON items WHEN NEW.id = 99 BEGIN SELECT RAISE(ROLLBACK, '${CAUSE}'); END`);
+    assert.throws(() => runImmediateTransaction(db, () => {
+      db.prepare("INSERT INTO items (id, label) VALUES (?, ?)").run(99, "full");
+    }), { message: CAUSE });
+  } finally {
+    db.close();
+  }
+
+  // ProjectConnection delegation works cleanly with nested immediate transactions.
+  const conn = openSqliteConnection(":memory:");
+  try {
+    conn.exec("CREATE TABLE entries (id INTEGER PRIMARY KEY)");
+    runImmediateTransaction(conn, () => {
+      conn.prepare("INSERT INTO entries (id) VALUES (?)").run(1);
+      runImmediateTransaction(conn, () => {
+        conn.prepare("INSERT INTO entries (id) VALUES (?)").run(2);
+      });
+    });
+    assert.equal((conn.prepare("SELECT COUNT(*) AS count FROM entries").get() as { count: number }).count, 2);
+  } finally {
+    conn.close();
+  }
+
+  // Bare exec-only handle (no isTransaction/inTransaction) also enforces nested: "reject" via savepoint depth.
+  const executed: string[] = [];
+  const bare = { exec(sql: string) { executed.push(sql); } };
+  runImmediateTransaction(bare, () => {
+    assert.throws(() => runImmediateTransaction(bare, () => undefined, { nested: "reject" }), /Nested SQLite transaction/);
+  }, { savepointPrefix: "_bare_tx" });
+  assert.deepEqual(executed, ["SAVEPOINT _bare_tx_0", "RELEASE _bare_tx_0"]);
 });

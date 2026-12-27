@@ -1,6 +1,6 @@
 {
-  "revision": "b4dce69090aadcf99d717ad362e5b5665f43fa0d",
-  "generatedAt": "2026-12-27T03:05:46Z",
+  "revision": "01144c8742d0d4205bc3232f10339f1ed8c59ef6",
+  "generatedAt": "2026-12-27T03:35:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8957,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/b4dce69090aadcf99d717ad362e5b5665f43fa0d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/01144c8742d0d4205bc3232f10339f1ed8c59ef6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10129,10 +10129,6 @@
     {
       "number": 4177,
       "title": "fix: 修复 2026-12-25 日评复核确认的 P0/P1/P2 缺陷与文档/Skill 收口"
-    },
-    {
-      "number": 4178,
-      "title": "包边界：产品代码不许引用宿主的测试入口"
     }
   ]
 }

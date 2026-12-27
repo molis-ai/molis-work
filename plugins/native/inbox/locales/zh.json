@@ -81,7 +81,6 @@
     "inbox.ui.judgment-incomplete-review-manually-retry": "未能完成自动判断，请手动查看或重试",
     "inbox.ui.make-todo": "转为待办",
     "inbox.ui.mark-handled": "标记已处理",
-    "inbox.ui.next": "下一步操作",
     "inbox.ui.no-rule-selected": "未设置判断规则",
     "inbox.ui.nothing-needs-attention-right-now": "目前没有需要你处理的事项",
     "inbox.ui.open-goal": "打开目标",
@@ -91,8 +90,6 @@
     "inbox.ui.original-source-unavailable": "原始来源已不可用",
     "inbox.ui.other-source": "其他来源",
     "inbox.ui.processed-result": "处理结果",
-    "inbox.ui.processing-context": "相关背景",
-    "inbox.ui.related-object": "所属来源",
     "inbox.ui.reopen": "重新打开",
     "inbox.ui.select-original-materials-inbox-add-instructions-then-continue": "选择收件箱中的原始材料并填写要求，生成后可在「文档」中继续编辑。",
     "inbox.ui.selected-materials": "使用的材料",
@@ -100,8 +97,7 @@
     "inbox.ui.suggested-action-choose-whether-proceed": "建议操作：{action}（由你决定是否执行）",
     "inbox.ui.suggested-next-step": "下一步建议",
     "inbox.ui.verify-first": "生成核查清单",
-    "inbox.ui.view-original-message": "查看原消息",
-    "inbox.ui.why-entered-inbox": "加入原因",
+    "inbox.ui.view-original-message": "打开原消息",
     "inbox.ui.write-materials-pages": "整理材料到「文档」",
     "inbox.ui.new-from-sentence": "添加到收件箱",
     "inbox.presentation.artifact_out_failed": "保存到成果失败",
@@ -225,6 +221,11 @@
     "inbox.pager.position": "第 {index} 条，共 {total} 条",
     "inbox.note.partial": "{done}；另有 {count} 条更新失败：{reason}",
     "inbox.search.item-title": "收件箱事项",
-    "inbox.judgment.option.compose": "整理成稿"
+    "inbox.judgment.option.compose": "整理成稿",
+    "inbox.ui.handle": "处理事项",
+    "inbox.ui.ai-actions": "AI 处理",
+    "inbox.ui.message-summary": "消息摘要",
+    "inbox.ui.no-preview": "没有正文预览",
+    "inbox.ui.original-actions": "原消息操作"
   }
 }

@@ -191,7 +191,11 @@ test("P2-11: browser context uses documentMarkdown for unsaved drafts and multi-
       { type: "heading", attrs: { level: 1 }, content: [{ type: "text", text: "季度计划" }] },
       { type: "bullet_list", content: [
         { type: "list_item", content: [{ type: "paragraph", content: [{ type: "text", text: "完成接口改造" }] }] },
-        { type: "list_item", content: [{ type: "paragraph", content: [{ type: "text", text: "补充回归测试" }] }] },
+        { type: "list_item", content: [
+          { type: "paragraph", content: [{ type: "text", text: "补充回归测试" }] },
+          { type: "paragraph" },
+          { type: "paragraph", content: [{ type: "text", text: "检查空段" }] },
+        ] },
       ] },
       { type: "table", content: [
         { type: "table_row", content: [
@@ -241,12 +245,14 @@ test("P2-11: browser context uses documentMarkdown for unsaved drafts and multi-
   assert.equal(ctx.unsaved, true);
   assert.ok(ctx.draft_text?.includes("# 季度计划\n\n- 完成接口改造\n- 补充回归测试"), ctx.draft_text);
   assert.ok(ctx.draft_text?.includes("| 模块 | 状态 |"), ctx.draft_text);
+  assert.ok(ctx.draft_text?.includes("- 补充回归测试\n\n  检查空段"), "the live draft keeps the empty paragraph inside a list item");
 
   reportFocus(page as never);
   assert.equal(events.length, 1);
   const focusDetail = events[0]!.detail as { granularity: string; targets: Array<{ text: string }> };
   assert.equal(focusDetail.granularity, "objects");
   assert.ok(focusDetail.targets[0]!.text.includes("# 季度计划\n\n- 完成接口改造\n- 补充回归测试"), focusDetail.targets[0]!.text);
+  assert.ok(focusDetail.targets[0]!.text.includes("- 补充回归测试\n  检查空段"), "the saved document still uses compact Markdown");
   assert.ok(focusDetail.targets[1]!.text.includes("## 附录\n\n第一段"), focusDetail.targets[1]!.text);
 });
 

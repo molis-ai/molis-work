@@ -81,7 +81,6 @@
     "inbox.ui.judgment-incomplete-review-manually-retry": "自動判断を完了できませんでした。手動で確認するか、もう一度お試しください",
     "inbox.ui.make-todo": "ToDo にする",
     "inbox.ui.mark-handled": "処理済みにする",
-    "inbox.ui.next": "次の対応",
     "inbox.ui.no-rule-selected": "判断ルール未設定",
     "inbox.ui.nothing-needs-attention-right-now": "現在対応が必要な項目はありません",
     "inbox.ui.open-goal": "目標を開く",
@@ -91,8 +90,6 @@
     "inbox.ui.original-source-unavailable": "元のソースは利用できません",
     "inbox.ui.other-source": "その他のソース",
     "inbox.ui.processed-result": "処理結果",
-    "inbox.ui.processing-context": "関連する背景",
-    "inbox.ui.related-object": "関連ソース",
     "inbox.ui.reopen": "再開する",
     "inbox.ui.select-original-materials-inbox-add-instructions-then-continue": "受信箱の資料を選んで方針を書き添えると、作成後に Pages で編集を続けられます。",
     "inbox.ui.selected-materials": "使用する資料",
@@ -100,8 +97,7 @@
     "inbox.ui.suggested-action-choose-whether-proceed": "提案：{action}（実行するかどうか選べます）",
     "inbox.ui.suggested-next-step": "次のステップの提案",
     "inbox.ui.verify-first": "確認リストを作成",
-    "inbox.ui.view-original-message": "元のメッセージを見る",
-    "inbox.ui.why-entered-inbox": "追加された理由",
+    "inbox.ui.view-original-message": "元のメッセージを開く",
     "inbox.ui.write-materials-pages": "資料を Pages にまとめる",
     "inbox.ui.new-from-sentence": "受信箱にメモを追加",
     "inbox.presentation.artifact_out_failed": "成果物の保存に失敗",
@@ -225,6 +221,11 @@
     "inbox.pager.position": "{total} 件中 {index} 件目",
     "inbox.note.partial": "{done}。ほかに {count} 件を更新できませんでした：{reason}",
     "inbox.search.item-title": "受信箱の項目",
-    "inbox.judgment.option.compose": "下書きにまとめる"
+    "inbox.judgment.option.compose": "下書きにまとめる",
+    "inbox.ui.handle": "項目を処理",
+    "inbox.ui.ai-actions": "AI で処理",
+    "inbox.ui.message-summary": "メッセージの概要",
+    "inbox.ui.no-preview": "プレビューはありません",
+    "inbox.ui.original-actions": "元のメッセージの操作"
   }
 }

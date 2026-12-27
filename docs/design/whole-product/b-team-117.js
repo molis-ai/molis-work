@@ -53,7 +53,7 @@ const t2go = p => {
     t2in(1100, () => {
       m.st = "sent"; if (!jobs.length && last?.chk) { jobs.push([last.w, v]); m.more = 1; }
       const now = !hit.length && !jobs.length && t.ps.findLast(p => ["run", "you"].includes(p.s) && !p.own); if (now) { m.live = now.id; (now.x ||= []).push(v); return; }
-      jobs.forEach(([w, part]) => { if (w === ZM && !t.zm) return void (m.cant = part); const look = w === CD && part.startsWith("· " + T2LOOK()), said = look ? part.slice(T2LOOK().length + 2).trim() : part, whole = { whole: v, others: jobs.filter(j => j[0] !== w).map(j => t2nm(j[0])), look }; const p = t2add(w, said, !look && /场次选择|session picker|回の選択/i.test(said) ? { kind: "pick", n: T2N(), ...whole } : { more: m.more, ...whole }); m.ids.push(p.id); t2go(p); });
+      jobs.forEach(([w, part]) => { if (w === ZM && !t.zm) return void (m.cant = part, m.cantw = { whole: v, others: jobs.filter(j => j[0] !== w).map(j => t2nm(j[0])) }); const look = w === CD && part.startsWith("· " + T2LOOK()), said = look ? part.slice(T2LOOK().length + 2).trim() : part, whole = { whole: v, others: jobs.filter(j => j[0] !== w).map(j => t2nm(j[0])), look }; const p = t2add(w, said, !look && /场次选择|session picker|回の選択/i.test(said) ? { kind: "pick", n: T2N(), ...whole } : { more: m.more, ...whole }); m.ids.push(p.id); t2go(p); });
     });
   };
 }
@@ -89,7 +89,7 @@ const T2MSG = m => {
     + (m.cant ? says(0, L("字幕台还没有模型，这件还没交出去。", "Subtitle Desk has no model yet, so this hasn't been handed over.", "字幕デスクにモデルが設定されていないため、まだ任せていません。"), `<div class="fx wrap" style="margin-top:10px">${bt(L("给它选模型", "Choose a model", "モデルを選ぶ"), "t2zm", "", "s p")}${bt(L("你来办", "You do it", "アシスタントに頼む"), "t2me", "", "s")}</div>`) : "");
   return `${a.length ? `<div class="mh">${a.map(x => `<span class="chip">${I(x.i)}<span class="el">${x.n}</span></span>`).join("")}</div>` : ""}<div class="me">${me}</div>${r}${ps.map(p => p.s === "you" ? `<div class="an">${who(p.w)}<span class="b">${t2nm(p.w)}</span><div class="ans">${L("有件事要你定。", "I need a decision from you.", "確認してほしいことがあります。")}${T2ASK(p)}</div></div>` : (p.dep ? `<div class="rc">${p.dep === 1 ? L("你同意了下载依赖", "You allowed the download", "ダウンロードを許可しました") : L("你让它换个办法", "You asked for another way", "別の方法を指定しました")}</div>` : "") + (p.s !== "ok" ? "" : p.chk || p.own ? says(0, t2end(p), t2made(p)) : says(0, `<span class="low">${L(`${t2sp(t2nm(p.w))}办完了，我在核对`, `${t2nm(p.w)} is finished. Checking it now`, `${t2sp(t2nm(p.w))}の作業が終わり、確認しています`)}<span class="crt"></span></span>`))).join("")}`;
 };
-A.t2zm = () => { const t = T2(), m = t.m.find(m => m.cant); t.zm = 1; const p = t2add(ZM, m.cant); m.ids.push(p.id); m.cant = ""; toast(L("字幕台能用了", "Subtitle Desk is ready", "字幕デスクが使えるようになりました")); t2go(p); t2re(); };
+A.t2zm = () => { const t = T2(), m = t.m.find(m => m.cant); t.zm = 1; const p = t2add(ZM, m.cant, m.cantw); m.ids.push(p.id); m.cant = ""; toast(L("字幕台能用了", "Subtitle Desk is ready", "字幕デスクが使えるようになりました")); t2go(p); t2re(); };
 A.t2me = () => { const t = T2(), m = t.m.find(m => m.cant), p = t2add(0, m.cant, { own: 1 }); m.ids.push(p.id); m.cant = ""; t2go(p); t2re(); };
 
 /* 点开那一步：和任务板上别的步骤是同一种页面。先是助理交代的话，里面有你的原话 */
@@ -106,7 +106,7 @@ const T2REC = (k, x) => {
 {
   const g0 = TB["doc:guide"]; TB["doc:guide"] = () => {
     const b = g0(), t = T2(); if (!t || t.k !== "doc:guide") return b;
-    const it = b.items.filter(x => x.id !== "g5"); it.splice(-1, 0, ...t.ps.map(p => T(p.id, p.s, p.w, p.n, { code: p.w === CD, r: L("刚开始", "just started", "開始直後") })));
+    const it = b.items.filter(x => x.id !== "g5"); it.splice(-1, 0, ...t.ps.map(p => T(p.id, p.s, p.w, p.n, { code: p.w === CD, r: p.g ? "" : L("刚开始", "just started", "開始直後") })));
     walk(it, x => { if (x.w) x.by = t2nm(x.w) + (t2p(x.id)?.look ? " · " + T2LOOK() : ""); }); return { ...b, items: it };
   };
   const b0 = BOARD; BOARD = function (k) {

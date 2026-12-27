@@ -4,7 +4,7 @@ import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/moli
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ObservationBackgroundOrigin, ObservationDetail } from "@molis-ai/molis-work-contracts/services/observation";
-import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, KeychainUnavailableError, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { DEFAULT_PROMPT_CACHE_MODE, MANAGED_CREDENTIAL_REF, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelEndpointUrl, modelProviderCheckErrors, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/services/models";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, isDispatchRefusal, modelFailureReason, PrologueInferenceError, runtimeFailureClass, usageFactDetail, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest, type PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
@@ -508,6 +508,9 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   const waiting = signal && deadline ? AbortSignal.any([signal, deadline]) : (signal ?? deadline);
   const live = () => answered ? signal : waiting;
   let authorityFailure: { cause: unknown } | undefined;
+  // The inference adapter sanitizes failures before returning them. Keep only a typed refusal
+  // from this call's own lazy resolver, so the Host can explain why the request was not sent.
+  let credentialFailure: KeychainUnavailableError | ActionError | undefined;
   // Prologue moves to the backup only after a send that was not made or that the service said may be made again (104-1).
   const recovery = backup ? { fallback: [{ protocol: prologueProtocolFor(backup.config.api_format), endpoint: modelEndpointUrl(backup.config),
     model: backup.config.model_id, credential_ref: backupRef,
@@ -544,9 +547,14 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           model: config.model_id, credential_ref: primaryRef,
           resolveCredential: (ref: string) => {
             live()?.throwIfAborted();
-            if (primaryRef && ref === primaryRef) return credential();
-            if (backupRef && ref === backupRef) return backup!.credential();
-            return null;
+            try {
+              if (primaryRef && ref === primaryRef) return credential();
+              if (backupRef && ref === backupRef) return backup!.credential();
+              return null;
+            } catch (cause) {
+              if (cause instanceof KeychainUnavailableError || cause instanceof ActionError) credentialFailure = cause;
+              throw cause;
+            }
           },
           ...(backupTakes([delivery.system ?? "", input.prompt]) ? recovery : {}),
           prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
@@ -616,7 +624,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       return completed;
     })(), signal, deadline, () => answered, request.keepPartialOnCancel === true);
   } catch (error) {
-    throw classifyCompleteTextFailure(error, { request, signal, deadline, dispatched, answered, changed, authorityFailure });
+    throw classifyCompleteTextFailure(error, { request, signal, deadline, dispatched, answered, changed, authorityFailure, credentialFailure });
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();
   if (typeof result.value !== "string" || !result.value.trim()) throw Object.assign(new PrologueInferenceError("agent.inference.empty", "Text model returned an empty answer", undefined,
@@ -636,9 +644,11 @@ function classifyCompleteTextFailure(error: unknown, state: {
   answered: boolean;
   changed?: () => boolean;
   authorityFailure?: { cause: unknown };
+  credentialFailure?: KeychainUnavailableError | ActionError;
 }): never {
   if (!state.request.keepPartialOnCancel || !state.answered) state.signal?.throwIfAborted();
   if (state.dispatched && state.changed?.()) throw new ActionError("actions.configuration_changed", "Text model or connection changed before commit", { text_key: "workbench.host-complete-text.error.configuration-changed" });
+  if (state.credentialFailure) throw state.credentialFailure;
   // A credential refused by the dispatch guard keeps its code and says the material never left.
   if (error instanceof ActionError && isDispatchRefusal(error) && error.code.startsWith("agent.model_credential_")) {
     throw new ActionError(error.code, "Model credential refused before dispatch", { kind: error.kind, cause: error,

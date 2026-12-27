@@ -358,7 +358,11 @@ function renderDefaultModel(model: ModelSettingsModel): string {
   }
   if (!now) return row("", uiText.text("workbench.settings-models.use-default-none"));
   const gone = picked && !isDefault(model, now) ? model.providers.find((one) => one.provider_id === picked.provider_id)?.models.find((one) => one.model_id === picked.model_id)?.display_name ?? picked.model_id : undefined;
-  return row(`<select class="mw-select" data-model-default-choice aria-label="${uiText("workbench.settings-models.use-default")}">${choices.map((one) => choiceOption([one.provider.provider_id, one.model.model_id], modelName(one), one === now)).join("")}</select>`,
+  // The personal pick sorts first. Also identify the host's original first
+  // usable model for an inherited or unavailable selection after undo.
+  const implicit = picked ? usableTextModels({ ...model, default_model: null })[0]! : now;
+  const implicitId = JSON.stringify([implicit.provider.provider_id, implicit.model.model_id]);
+  return row(`<select class="mw-select" data-model-default-choice data-model-implicit="${escapeHtml(implicitId)}" aria-label="${uiText("workbench.settings-models.use-default")}">${choices.map((one) => choiceOption([one.provider.provider_id, one.model.model_id], modelName(one), one === now)).join("")}</select>`,
     gone === undefined ? undefined : uiText.text("workbench.settings-models.use-default-gone", { gone, model: modelName(now) }));
 }
 

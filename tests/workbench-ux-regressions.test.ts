@@ -853,6 +853,7 @@ test("R3-3 tab-group rename commits on Enter and guards IME composition on renam
   modelRoot.append(statusEl, picker, detail);
 
   const modelCtx: Record<string, unknown> = {
+    molisWorkRequest: { token: () => "test-session" },
     document: {
       createElement: (tag: string) => new TestElement(tag),
       createTextNode: (text: string) => text,
@@ -962,6 +963,12 @@ test("R3-6c browser account script marks inline errors with data-error and shows
     const trigger = new TestElement("button"); trigger.setAttribute("data-unified-account-link", "");
     const status = new TestElement("p"); status.setAttribute("data-account-entry-status", "");
     entry.append(trigger, status);
+    // The login shell supplies these icon templates before the account bundle runs.
+    for (const method of ["login", "email", "phone", "GOOGLE", "GITHUB"]) {
+      const mark = Object.assign(new TestElement("template"), { content: { firstElementChild: new TestElement("svg") } });
+      mark.setAttribute("data-login-mark", method);
+      entry.append(mark);
+    }
 
     const ctx: Record<string, unknown> = {
       Element: TestElement,

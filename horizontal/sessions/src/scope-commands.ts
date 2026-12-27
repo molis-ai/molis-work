@@ -1,4 +1,4 @@
-import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, assertCallerCurrent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import type { ConnectorUsage, ConnectorUsagesInput } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -213,11 +213,6 @@ function validateScopeSetWrites(sources: ExternalSessionScopeSetInput["sources"]
     preparedWrites.push({ entry_id: tool.id, location_key: locationKey, allowed: item.allowed, directories: item.directories, connection_id: connectionId });
   }
   return { seenTargetKeys, preparedWrites };
-}
-
-function assertCallerCurrent(caller: SessionsCaller): void {
-  caller.signal?.throwIfAborted();
-  requireSynchronous(caller.assert_authority_current?.());
 }
 
 export async function runScopeSet(

@@ -1089,7 +1089,25 @@ mod embedded_runtime_version_tests {
         assert!(!home.join("attempts").exists());
         drop(child.stdin.take());
         assert!(child.wait().unwrap().success());
-        assert_eq!(install().unwrap(), super::InstallationResult::Installed);
+        // A concurrent process start can share a descriptor until exec, even after the
+        // installer exits. Observe release without repeating the installation attempt.
+        let released_lease = || {
+            use std::time::{Duration, Instant};
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                if let Some(file) = super::installation_lease(&home).unwrap() {
+                    break file;
+                }
+                assert!(Instant::now() < deadline, "installer still holds its lease");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let install_once_free = || {
+            // Release the probe explicitly so a concurrent start cannot prolong its lock.
+            released_lease().unlock().unwrap();
+            install().unwrap()
+        };
+        assert_eq!(install_once_free(), super::InstallationResult::Installed);
         assert_eq!(
             fs::read_to_string(home.join("attempts")).unwrap(),
             "install --if-installed absent\n"
@@ -1097,13 +1115,20 @@ mod embedded_runtime_version_tests {
         fs::create_dir_all(home.join("config")).unwrap();
         write_installation(&home, "releases/molis-work-0.1.0");
         write_build(&home.join("releases/molis-work-0.1.0"), A);
-        assert_eq!(install().unwrap(), super::InstallationResult::Installed);
+        assert_eq!(install_once_free(), super::InstallationResult::Installed);
         // A later installation completed before this launch acquired the lease.
         write_build(
             &home.join("releases/molis-work-0.1.0"),
             "2026-11-20T07:49:40.943Z",
         );
-        assert_eq!(install().unwrap(), super::InstallationResult::Current);
+        // Model a descriptor that outlives the installer. Even a newer receipt must
+        // not be inspected before the last holder releases the lock.
+        let original = released_lease();
+        let inherited = original.try_clone().unwrap();
+        drop(original);
+        assert_eq!(install().unwrap(), super::InstallationResult::Busy);
+        drop(inherited);
+        assert_eq!(install_once_free(), super::InstallationResult::Current);
         assert_eq!(
             fs::read_to_string(home.join("attempts")).unwrap(),
             "install --if-installed absent\ninstall --if-installed 0.1.0@x\n"

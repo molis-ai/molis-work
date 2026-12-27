@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isCalendarDate, splitRequiredFields } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isCalendarDate, pageWindow, splitRequiredFields } from "@molis-ai/molis-work-plugin-sdk";
 import { isCalendarDate as uiIsCalendarDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 test("splitRequiredFields validates all named fields and preserves unknown rest safely", () => {
@@ -31,4 +32,20 @@ test("isCalendarDate checks real Gregorian YYYY-MM-DD dates consistently across 
   for (const bad of ["2026-02-29", "2026-02-30", "1900-02-29", "2026-00-10", "2026-13-01", "2026-04-31", "2026-1-1", "2026-01-01T00:00:00Z", "", null, undefined, 20260101]) {
     assert.equal(isCalendarDate(bad), false, String(bad));
   }
+});
+
+test("pageWindow clamps MAX_SAFE_INTEGER through shared pageSize and delegates invalid page_size errors", () => {
+  assert.deepEqual(pageWindow({ page_size: Number.MAX_SAFE_INTEGER }, 50, ["string"]), {
+    size: Number.MAX_SAFE_INTEGER - 1,
+    after: null,
+  });
+  assert.deepEqual(pageWindow({}, 25, ["string"]), { size: 25, after: null });
+  assert.throws(
+    () => pageWindow({ page_size: 0 }, 50, ["string"]),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid",
+  );
+  assert.throws(
+    () => pageWindow({ page_size: -1 }, 50, ["string"], reason => { throw new Error(`custom:${reason}`); }),
+    { message: "custom:page_size" },
+  );
 });

@@ -4,15 +4,18 @@ import test from "node:test";
 import {
   ActionError,
   LOCAL_PERSON_ACTOR_ID,
+  assertCallerCurrent,
   bindArtifactCompare,
   formatLocalDate,
   parseLocalDayBoundary,
   protocolSchemaFits,
   type ActionDefinition,
   type ActionExecutionContext,
+  type ActionReference,
   type ArtifactCompareInput,
   type ArtifactCompareResult,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { finishCursorPage, pageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
 import {
   isDirectLocalPerson,
   type LocalPersonCaller,
@@ -285,4 +288,80 @@ test("bindArtifactCompare rejects missing or non-string origin.subject.id with A
       (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid",
     );
   }
+});
+
+test("pageSize clamps Number.MAX_SAFE_INTEGER for lookahead fetches and rejects non-positive or non-integer sizes", () => {
+  assert.equal(pageSize(undefined, 50), 50);
+  assert.equal(pageSize(25, 50), 25);
+  assert.equal(pageSize(Number.MAX_SAFE_INTEGER - 1, 50), Number.MAX_SAFE_INTEGER - 1);
+  assert.equal(pageSize(Number.MAX_SAFE_INTEGER, 50), Number.MAX_SAFE_INTEGER - 1);
+  assert.equal(pageSize(undefined, Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER - 1);
+  assert.equal(Number.isSafeInteger(pageSize(Number.MAX_SAFE_INTEGER, 50) + 1), true);
+
+  for (const bad of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, "10", null]) {
+    assert.throws(
+      () => pageSize(bad, 50),
+      (error: unknown) => error instanceof ActionError && error.code === "actions.input_invalid",
+      `pageSize(${String(bad)}) must throw actions.input_invalid`,
+    );
+  }
+
+  assert.deepEqual(
+    finishCursorPage(["a", "b"], Number.MAX_SAFE_INTEGER, item => item),
+    { items: ["a", "b"], next_cursor: null },
+  );
+});
+
+test("assertCallerCurrent enforces abort signal, synchronous authority check, argument forwarding, and async rejection", () => {
+  // No signal and no authority callback succeeds cleanly.
+  assert.doesNotThrow(() => assertCallerCurrent({}));
+
+  // Aborted signal throws its abort reason before touching assert_authority_current.
+  const aborted = new AbortController();
+  const reason = new DOMException("stopped", "AbortError");
+  aborted.abort(reason);
+  let calledAfterAbort = false;
+  assert.throws(
+    () => assertCallerCurrent({
+      signal: aborted.signal,
+      assert_authority_current: () => { calledAfterAbort = true; },
+    }),
+    (error: unknown) => error === reason,
+  );
+  assert.equal(calledAfterAbort, false);
+
+  // Invokes assert_authority_current with 0 arguments when reference and requiredPermissions are omitted.
+  const calls: Array<{ length: number; reference?: ActionReference; permissions?: readonly string[] }> = [];
+  const live = new AbortController();
+  const ref: ActionReference = { capability_id: "notes.write", provider_id: "notes" };
+  const perms = ["notes:write"] as const;
+  const caller = {
+    signal: live.signal,
+    assert_authority_current(...args: [reference?: ActionReference, requiredPermissions?: readonly string[]]) {
+      calls.push({ length: args.length, reference: args[0], permissions: args[1] });
+    },
+  };
+  assertCallerCurrent(caller);
+  assertCallerCurrent(caller, ref);
+  assertCallerCurrent(caller, ref, perms);
+  assert.deepEqual(calls, [
+    { length: 0, reference: undefined, permissions: undefined },
+    { length: 2, reference: ref, permissions: undefined },
+    { length: 2, reference: ref, permissions: perms },
+  ]);
+
+  // Synchronous revocation errors propagate verbatim.
+  const revoked = new ActionError("actions.authority_revoked", "Authority revoked", { text_key: "common.error.forbidden" });
+  assert.throws(
+    () => assertCallerCurrent({ assert_authority_current: () => { throw revoked; } }),
+    (error: unknown) => error === revoked,
+  );
+
+  // Async/thenable assert_authority_current is rejected synchronously with actions.async_required.
+  assert.throws(
+    () => assertCallerCurrent({
+      assert_authority_current: (() => Promise.reject(new Error("late async failure"))) as unknown as () => void,
+    }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.async_required",
+  );
 });

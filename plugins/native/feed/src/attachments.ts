@@ -1,7 +1,7 @@
 import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { createHash } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
-import { ActionError, bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding, type FileEntry, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, assertCallerCurrent, bindActionHandler, type ActionExecutionContext, type ActionHandlerBinding, type FileEntry, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   actionErrorKind, createActionDefinition, defineFileContentAction, defineFileEntriesAction, defineSubjectContextAction, fileContentOf, objectSchema, subjectContextPage,
 } from "@molis-ai/molis-work-plugin-sdk";
@@ -284,7 +284,7 @@ export class FeedAttachments {
         if (key !== null) { const { item_id, attachment_id } = parseSubject(key); await this.save(item_id, attachment_id, own, control.signal); }
         faults = 0;
       } catch (error) {
-        control.signal.throwIfAborted(); control.assert_authority_current();
+        assertCallerCurrent(control);
         // Written beside the file, for the person: the next one goes on. Whatever else went wrong, the file goes to the back of the line.
         if (key !== null && isFetchFailure(error) && !this.again.has(key)) { faults = 0; continue; }
         if (key !== null) { this.again.delete(key); this.again.add(key); }

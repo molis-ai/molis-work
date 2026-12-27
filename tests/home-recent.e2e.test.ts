@@ -1,3 +1,4 @@
+import { openWork, putInput, seedWork, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { CODING_ON_SHOW } from "./fixtures/coding-composer.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -16,6 +17,31 @@ import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+
+test("CUI-29: Home recent opens the chosen assistant conversation with its own draft", { timeout: 120_000 }, async t => {
+  const page = await sendBrowser(t);
+  if (!page) return;
+  const question = "核对书店交接单的到场时间", draft = "另核对样书";
+  const work = await seedWork(page, question);
+  await openWork(page, work);
+  await putInput(page, draft);
+  const original = await waitWork(page, work, view => view.work.draft === draft);
+  const other = await seedWork(page, "列出周末的活动");
+  assert.notEqual(work, other);
+  await openWork(page, other);
+  await page.navigate(() => page.command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, page.sessionId));
+  const entry = `[...document.querySelectorAll('[data-home-recent] button[data-home-control]')].find(b => b.textContent.includes(${JSON.stringify(question)}))`;
+  await page.waitFor(`(${entry})?.checkVisibility()`);
+  const control = await page.evaluate<string>(`(${entry}).dataset.homeControl`);
+  await page.click(`[data-home-recent] [data-home-control=${JSON.stringify(control)}]`);
+  const removed = "document.querySelector('[data-tab-removed-stage]')?.checkVisibility()";
+  const thread = `document.querySelector('[data-assistant-thread] [data-round="${original.rounds[0]!.run_id}"]')`;
+  await page.waitFor(`${removed} || ${thread}?.checkVisibility()`);
+  assert.equal(await page.evaluate(`!!${removed}`), false, "an assistant work is not a removed plugin");
+  await page.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === '${work}'
+    && document.querySelector('[data-assistant-composer] textarea')?.value === ${JSON.stringify(draft)}`);
+  assert.ok((await page.evaluate<string>(`${thread}.innerText`)).includes(question));
+});
 
 // Actual Home -> Host event revalidation -> installed Coding stage, using only the isolated test browser/profile.
 test("BL-home-recent-coverage Home shows a completed Coding round at desktop and phone widths and opens its original session", { timeout: 120_000 }, async t => {

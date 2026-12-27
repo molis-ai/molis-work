@@ -722,7 +722,10 @@ export function openHomeDestination(
     if (!target || typeof target.id !== "string") return false;
     if (target.surface === "settings") return actions.openSettingsPageEvent(target.id), true;
     if (target.surface === "project-settings") return actions.openSettingsPageEvent(target.id, "project"), true;
-    if (target.surface === "assistant") return actions.openItem(target.surface, target.id, target.title), true;
+    if (target.surface === "assistant" && target.id) {
+      document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: target.id } }));
+      return true;
+    }
     return false;
   }
   if (

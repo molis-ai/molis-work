@@ -39,7 +39,7 @@ const words = (key: string, values?: Parameters<UiTextTool["text"]>[1]): string 
 };
 
 /** Another view of the same page wrote the key after this store read or wrote it, so this write was not made. */
-class DraftChanged extends Error {
+export class DraftChanged extends Error {
   constructor() { super(words("common.form-draft.changed-elsewhere")); }
 }
 /** Before it, a key's base is unknown: never this store's to write over. */
@@ -139,7 +139,9 @@ export class DraftStore {
       return entry;
     }).catch((error: unknown) => {
       this.#reads.delete(key);
-      this.#failures.set(key, { reason: error, write: false, retry: () => this.read(key) }); this.#draw();
+      // Losing a read must not discard the unsaved edit or replace its retry with another read.
+      if (!this.#failures.get(key)?.write) this.#failures.set(key, { reason: error, write: false, retry: () => this.read(key) });
+      this.#draw();
       throw error;
     });
     this.#reads.set(key, reading);
@@ -191,16 +193,25 @@ export class DraftStore {
       throw new DraftChanged();
     });
   }
-  #track(entry: Slot<unknown>, writing: Promise<void>): Promise<void> {
+  #track(entry: Slot<unknown>, writing: Promise<void>, undoneOnFailure = false): Promise<void> {
     entry.saved = writing; this.#writing.add(writing); this.#draw();
     const settle = (kept: boolean) => { for (const heard of this.#inside.settled.get(entry.key) ?? []) heard(kept); };
     void writing.then(() => {
       if (entry.saved === writing) { this.#failures.delete(entry.key); settle(true); }
       this.#writing.delete(writing); this.#draw();
     }, (error: unknown) => {
-      // Retrying writes this view's value over whatever the key now holds: the person chose it, having been told.
-      if (entry.saved === writing) {
-        const retry = async () => { this.#inside.bases.set(entry.key, await this.#storage.read(entry.key)); this.#latest.delete(entry.key); await this.write(entry.key, entry.value); };
+      // A reverted change has nothing left to retry. Never offer to write the old value back.
+      if (entry.saved === writing && !undoneOnFailure) {
+        const retry = async () => {
+          if (entry.saved !== writing) return;
+          // Only a conflict reported to the person allows replacing what another view wrote.
+          if (!(error instanceof DraftChanged)) return this.write(entry.key, entry.value);
+          const raw = await this.#storage.read(entry.key);
+          if (entry.saved !== writing) return; // The decision covered only the edit that failed.
+          this.#inside.bases.set(entry.key, raw);
+          this.#latest.delete(entry.key);
+          await this.write(entry.key, entry.value);
+        };
         this.#failures.set(entry.key, { reason: error, write: true, retry });
         settle(false);
       }
@@ -216,18 +227,21 @@ export class DraftStore {
   /** `write` for input handlers, which show a failure through `state` (`changed`); a caller that needs the write done awaits `write`. */
   edit<T>(key: string, value: T | null): void { void this.write(key, value).catch(() => {}); }
   /**
-   * Read a key and write back what `change` makes of its value. Within this store no edit lands between the read and the write; if
+   * Read a key and apply `change` once its earlier writes settle. No edit lands between applying the change and writing it. If
    * another view wrote the key first, the key is read again and `change` redone on what it holds now, up to `REDO_LIMIT` times. Returns
-   * the entry; its `saved` is the write, redos included. A `change` that throws writes nothing.
+   * the entry; its `saved` is the write, redos included. A direct edit supersedes unfinished redos. A `change` that throws writes nothing.
    */
   async update<T>(key: string, change: (value: T | null) => T | null, options: DraftUpdateOptions = {}): Promise<DraftEntry<T>> {
     await this.read<T>(key);
     const entry = this.#slot<T>(key), bases = this.#inside.bases;
+    // Compose changes on the settled value, including any redo from another window. Direct edits still go out immediately.
+    while (entry.saved && this.#writing.has(entry.saved)) await entry.saved.catch(() => {});
     let before = entry.value, beforeBase = bases.get(key) ?? null;
     const redo = async (attempt: Promise<void>, redone: number): Promise<void> => {
       try { await attempt; } catch (error) {
-        if (!(error instanceof DraftChanged) || redone >= REDO_LIMIT) throw error;
+        if (!(error instanceof DraftChanged) || redone >= REDO_LIMIT || entry.saved !== writing) throw error;
         const raw = await this.#storage.read(key);
+        if (entry.saved !== writing) throw error;
         before = parsed<T>(raw); beforeBase = raw;
         bases.set(key, raw); entry.value = before;
         await redo(this.#put(entry, change(before)), redone + 1);
@@ -238,11 +252,20 @@ export class DraftStore {
       if (entry.saved === writing) { entry.value = before; bases.set(key, beforeBase); }
       throw error;
     }) : attempt;
-    void this.#track(entry, writing).catch(() => {});
+    void this.#track(entry, writing, options.undoOnFailure).catch(() => {});
     return entry;
   }
-  /** Try every failed read and write again (the person's choice); a write is made over whatever the key holds now. */
-  async retry(): Promise<void> { await Promise.all([...this.#failures.values()].map(failure => failure.retry())); }
+  /**
+   * Retry reads and writes, replacing another view's draft only for the conflict shown. A page that holds a retry
+   * callback passes the reason it presented. If another conflict is waiting, report it for a separate decision.
+   */
+  async retry(reported: unknown = this.#failures.values().next().value?.reason): Promise<void> {
+    const failures = [...this.#failures.values()];
+    const unseen = failures.filter(failure => failure.reason instanceof DraftChanged && failure.reason !== reported);
+    await Promise.all(failures.filter(failure => !unseen.includes(failure)).map(failure => failure.retry()));
+    const next = this.#failures.values().next().value;
+    if (next && unseen.includes(next)) throw next.reason;
+  }
 }
 
 /**

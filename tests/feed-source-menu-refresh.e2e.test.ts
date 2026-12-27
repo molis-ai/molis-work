@@ -418,7 +418,10 @@ test('91B-0b a spark opened beside Feed shows the requested body on first mount 
   await right.waitFor(editor);
   await b.reloadPage();
   await right.waitFor(editor);
+  // The two frames mount independently after a reload. Check both once Feed is ready too.
+  await child(b).clientReady();
   assert.equal(await child(b).evaluate("document.querySelector('[data-feed-search]')?.checkVisibility()"), true);
+  assert.equal(await right.evaluate(editor), true);
 });
 
 test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and never takes focus back from the owner', { timeout: 120_000 }, async t => {

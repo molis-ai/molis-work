@@ -1,6 +1,6 @@
 {
   "revision": "dde695d9a5f5642e21d1ecdf7adde5fef9b2c9b6",
-  "generatedAt": "2026-12-27T08:17:26Z",
+  "generatedAt": "2026-12-27T08:21:38Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10147,6 +10147,10 @@
     {
       "number": 4202,
       "title": "保持页面资源总预算不变，调剂工作台和插件集额度并验证跨路由边界"
+    },
+    {
+      "number": 4203,
+      "title": "工作台右栏上沿与选中标签对齐"
     }
   ]
 }

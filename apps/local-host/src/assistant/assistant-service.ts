@@ -1,5 +1,6 @@
 import { AssistantHandoff, type SessionTransfer } from "./assistant-handoff.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { outsideCaller } from "../outside-caller.js";
 import { readWorkbenchText, runBackgroundWork, hostLog } from "@molis-ai/molis-work-host-base";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -236,23 +237,36 @@ export class AssistantService {
       (member, host, control) => this.followUps.stopForArchive(member.work_id, { adapter: host.adapter(RUNTIME), control }));
   }
 
-  saveDraft(workId: string, draft: string, expectedDraftRevision?: number, onSaved?: () => void): AssistantWork {
-    if (typeof draft !== "string") throw assistantErrors.invalid("Draft must be text", { key: "common.error.invalid" });
+  saveDraft(workId: string, draft: string, expectedDraftRevision?: number, base?: string, onSaved?: () => void): AssistantWork {
+    if (typeof draft !== "string" || base !== undefined && typeof base !== "string") throw assistantErrors.invalid("Draft must be text", { key: "common.error.invalid" });
     const current = this.store.get(this.actorId, workId);
     if (expectedDraftRevision !== undefined && current.draft_revision !== expectedDraftRevision) {
       return this.reads.publicWork(current, "idle");
     }
-    const work = this.store.update(this.actorId, workId, current.revision, { draft }, false);
+    // A remounted team composer starts with the saved draft and keeps its original shared baseline.
+    const viewBase = !draft ? undefined : base !== undefined ? base : current.draft === draft ? current.draft_view_base : undefined;
+    const draft_base = !draft ? undefined
+      : typeof current.draft_base === "string" && (current.draft === draft || viewBase !== undefined && (current.draft === viewBase || current.draft_view_base === viewBase))
+        ? current.draft_base : viewBase;
+    const work = this.store.update(this.actorId, workId, current.revision, { draft, draft_base, draft_view_base: viewBase }, false);
     onSaved?.();
     return this.reads.publicWork(work, "idle");
   }
 
   /** Keeps one displaced message beside the draft, or takes one out. */
-  changeHeldDrafts(workId: string, change: { keep?: Partial<AssistantHeldDraft>; drop?: string }): AssistantWork {
+  changeHeldDrafts(workId: string, change: { keep?: Partial<AssistantHeldDraft> & { base?: string }; drop?: string }): AssistantWork {
     const { keep, drop } = change, id = keep ? keep.id : drop;
-    if (typeof id !== "string" || !id || keep && typeof keep.text !== "string") throw assistantErrors.invalid("Invalid held draft", { key: "common.error.invalid" });
-    const held = (this.store.get(this.actorId, workId).held_drafts ?? []).filter(one => one.id !== id);
-    if (keep) held.push({ id, text: keep.text! });
+    if (typeof id !== "string" || !id || keep && (typeof keep.text !== "string" || keep.base !== undefined && typeof keep.base !== "string"))
+      throw assistantErrors.invalid("Invalid held draft", { key: "common.error.invalid" });
+    const current = this.store.get(this.actorId, workId);
+    const held = (current.held_drafts ?? []).filter(one => one.id !== id);
+    if (keep) {
+      const base = typeof current.draft_base === "string"
+        && (current.draft === keep.text && (keep.base === undefined || keep.base === current.draft_view_base || keep.base === current.draft_base)
+          || keep.base !== undefined && (current.draft === keep.base || current.draft_view_base === keep.base))
+        ? current.draft_base : keep.base;
+      held.push({ id, text: keep.text!, ...(base !== undefined ? { base } : {}) });
+    }
     return this.reads.publicWork(this.store.update(this.actorId, workId, null, { held_drafts: held.length ? held : undefined }, false), "idle");
   }
 
@@ -411,10 +425,10 @@ function wireAssistantCollaborators(
   const { background } = w;
   // Work the Host starts by itself runs in a language scope of its own, the one last used as of now, so it does not keep the language of the
   // page whose request its async chain happened to begin in (FSS-69).
-  const hostStarted = <T>(fn: () => T): T => {
+  const hostStarted = <T>(fn: () => T): T => outsideCaller(() => {
     const locale = ports.lastLocale?.();
     return locale ? runBackgroundWork(locale, fn) : fn();
-  };
+  });
   const sdkReturn: AssistantSdkSubtasks["returnGuard"] = (...args) => service.sdkSubtasks.returnGuard(...args);
   const continuations: AssistantContinuations = new AssistantContinuations({ store, actorId, sdkReturn,
     delegation: (work, round) => delegations.phase(work, round),
@@ -497,7 +511,7 @@ function wireAssistantCollaborators(
   const usage = new AssistantUsageStats(store, ports, actorId, now, delegations);
   continuations.signal.addEventListener("abort", () => delegations.close(), { once: true });
   const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, rewinding: reads.rewinding, stateSafely: (...a) => reads.stateSafely(...a), workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations }, background.signal);
-  const sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, delegations, (...args) => notices.subtaskResult(...args), (run, workId) => continuations.watchSubagent(run, workId));
+  const sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, delegations, background.signal, (...args) => notices.subtaskResult(...args), (run, workId) => continuations.watchSubagent(run, workId));
   const subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
     settled: (work, phase) => reads.publicWork(work, stateOf(phase, false)),
     parent: work => delegations.parentOf(work), inputSessions: work => subtaskInputSessions(work, { store, actorId, adapter: ports.host().then(host => host.adapter(RUNTIME)), personActions: ports.personActions, executor: (current, pluginId) => dispatcher.executorOf(current, pluginId) }), watch: (work, run) => continuations.watch(work, run), result: (...args) => notices.subtaskResult(...args) });

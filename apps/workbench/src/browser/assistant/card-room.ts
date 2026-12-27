@@ -1,5 +1,5 @@
 /** What a card that waits for approval is marked with: in a subtask's conversation where that opens, in the conversation itself the proposal under its round. */
-const WAITING = "[data-follow-head], .assistant-card--review[data-review]";
+const WAITING = "[data-follow-head], .assistant-card--review[data-review], [data-unsettled]";
 /** A round's cards from an SDK run stand together, one of them on show. */
 const DECK = "[data-agent-review-deck]";
 /** The height the panel is lent for the card, read by the panel's own styles, which stop it at the top of the window. */
@@ -12,7 +12,7 @@ const SCROLL_KEYS = ["PageUp", "PageDown", "ArrowUp", "ArrowDown", "Home", "End"
 
 /** Which reviews a card asks about. A list that is drawn again asks about the same ones. */
 const asks = (card: HTMLElement | undefined) => !card ? [] : card.matches(DECK) ? [...card.querySelectorAll<HTMLElement>("[data-agent-review-item]")].map(item => item.dataset.agentReviewItem)
-  : [card.dataset.review ?? card.closest<HTMLElement>("[data-subtask-detail]")?.dataset.subtaskDetail];
+  : [card.dataset.review ?? (card.dataset.unsettled !== undefined ? "unsettled:" + card.dataset.unsettled : undefined) ?? card.closest<HTMLElement>("[data-subtask-detail]")?.dataset.subtaskDetail];
 
 const seen = (root: ParentNode, selector: string) => [...root.querySelectorAll<HTMLElement>(selector)].find(node => node.getClientRects().length > 0);
 

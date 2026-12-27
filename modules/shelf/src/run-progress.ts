@@ -6,7 +6,9 @@ import type { ShelfRunProgress } from "./contract.js";
  * control and no callback of Shelf's own, so the listener travels with the asynchronous call. A run nobody watches tells no one. Nothing
  * is stored: a page opened later sees the run, not its count.
  */
-const watching = new AsyncLocalStorage<(progress: ShelfRunProgress) => void>();
+const watching = new AsyncLocalStorage<{ jobId: string; told(progress: ShelfRunProgress): void }>();
 
-export const withRunProgress = <Result>(told: (progress: ShelfRunProgress) => void, run: () => Result): Result => watching.run(told, run);
-export const tellRunProgress = (progress: ShelfRunProgress): void => { watching.getStore()?.(progress); };
+export const withRunProgress = <Result>(jobId: string, told: (progress: ShelfRunProgress) => void, run: () => Result): Result => watching.run({ jobId, told }, run);
+/** Only the route can supply the id returned to the page. Other action callers get a fresh id. */
+export const routeJobId = () => watching.getStore()?.jobId;
+export const tellRunProgress = (progress: ShelfRunProgress): void => { watching.getStore()?.told(progress); };

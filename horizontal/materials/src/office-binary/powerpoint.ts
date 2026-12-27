@@ -137,14 +137,22 @@ export function extractPowerPoint(stream: StreamReader, deck: Buffer, budget: Ou
   const root = object(document);
   if (root?.type !== RECORD.document) throw badDocument("PowerPoint document is missing");
 
-  const notes = new Map<number, string[]>();
+  const notes = new Map<number, string[]>(), usedNotes = new Set<number>();
   for (const { persist } of listed(root, 2, budget)) {
     const page = object(persist), records = page ? [...leaves(page.data)] : [], facts = records.find(record => record.type === RECORD.notesFacts);
     if (facts) notes.set(facts.data.readUInt32LE(0), textBlocks(records, budget));
   }
   return listed(root, 0, budget).flatMap(({ persist, slideId, outline }, index) => {
     // A slide the file no longer holds still has the text the list kept for it.
-    const slide = object(persist), lines = [...slide ? textBlocks(leaves(slide.data), budget, outline) : outline, ...notes.get(slideId) ?? []].map(plainText).filter(Boolean);
-    return lines.length ? [`## Slide ${index + 1}\n${lines.join("\n")}`] : [];
+    const slide = object(persist), slideNotes = notes.get(slideId);
+    if (slideNotes) {
+      if (usedNotes.has(slideId)) for (const block of slideNotes) budget.consume(block.length);
+      else usedNotes.add(slideId);
+    }
+    const lines = [...slide ? textBlocks(leaves(slide.data), budget, outline) : outline, ...slideNotes ?? []].map(plainText).filter(Boolean);
+    if (!lines.length) return [];
+    const heading = `## Slide ${index + 1}\n`;
+    budget.consume(heading.length + lines.length);
+    return [`${heading}${lines.join("\n")}`];
   }).join("\n\n");
 }

@@ -187,7 +187,7 @@ test("extraction is offered this project's place only, and corrects what is used
     } } });
   const memory = await env.open();
   const wide = (await memory.write(person, { spaces: ["*"], kind: "preference", text: "回答用要点列表" })).memory!;
-  await memory.write(person, { spaces: ["project-b"], kind: "convention", text: "乙的约定：不给别的项目看" });
+  await memory.write({ ...person, project_id: "project-b" }, { spaces: ["project-b"], kind: "convention", text: "乙的约定：不给别的项目看" });
   await memory.write(person, { spaces: ["personal"], kind: "preference", text: "个人空间的偏好：不给没互通的项目看" });
   const result = await memory.learnFromWork(worker("places"), { said: [text, text], sources: [sources.add("said-one", text), sources.add("said-two", text)] });
   assert.deepEqual(seen[0]!.context!.existing.map(({ memory_id, used_in }) => ({ memory_id, used_in })), [{ memory_id: wide.memory_id, used_in: "everywhere" }]);
@@ -304,7 +304,7 @@ test("a memory taken off this project during extraction is not suggested to be r
   const caller = worker("replacement-moved"), recipe = await memory.forRun(caller, { query: text });
   const pending = memory.learnFromWork({ ...caller, spaces: recipe!.spaces }, { said: [text], sources: [sources.add("replacement-moved-source", text)] });
   await waiting.promise;
-  await memory.change(person, { action: "spaces", memory_id: originalId, expected_version: original.version, spaces: ["project-b"] });
+  await memory.change({ ...person, project_id: null }, { action: "spaces", memory_id: originalId, expected_version: original.version, spaces: ["project-b"] });
   gate.resolve();
   const result = await pending.catch((error: { code?: string }) => error);
   assert.deepEqual(await env.raw(person).candidates.list(), [], JSON.stringify(result));

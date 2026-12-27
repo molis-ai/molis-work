@@ -248,8 +248,8 @@ const MARKS = new RegExp([
   String.raw`(?<!\s)_(?![\p{L}\p{N}])|(?<![\p{L}\p{N}])_(?!\s)`,
 ].join("|"), "giu");
 const literal = (text: string) => text.replace(MARKS, (mark, address?: string) => address ?? `\\${mark}`);
-/** What would begin a heading, a list, a quote, a rule or a table where a line begins. The words are `literal` already. */
-const literalStart = (text: string) => text.replace(/^(?=#{1,6}(?:\s|$)|[-+*](?:\s|$)|>|[-=:|][-=:| ]*$)/u, "\\").replace(/^(\d{1,9})(?=[.)](?:\s|$))/u, "$1\\");
+/** What would begin a heading, a list, a quote, a rule or a table where a line begins (including up to 3 CommonMark leading spaces). The words are `literal` already. */
+const literalStart = (text: string) => text.replace(/^( {0,3})(?=#{1,6}(?:\s|$)|[-+*](?:\s|$)|>|[-=:|][-=:| ]*$)/u, "$1\\").replace(/^( {0,3}\d{1,9})(?=[.)](?:\s|$))/u, "$1\\");
 
 /** Plain text someone else wrote, in Markdown that shows it as it was written: every line on its own and as far in, and nothing in it taken for a mark. */
 export function plainMarkdown(text: string): string {
@@ -307,7 +307,7 @@ export function htmlText(source: string, options: HtmlTextOptions = {}): { text:
       lines.push(fence, ...buffered, fence);
       if (trailingBlank) lines.push("");
     } else {
-      for (const one of buffered) lines.push(links ? literalStart(literal(one)) : one);
+      for (const one of buffered) lines.push(links ? literalStart(literal(visibleCharacters(one).replace(/\u00a0/gu, " "))) : one);
     }
   };
   for (const part of shaping(parts)) {

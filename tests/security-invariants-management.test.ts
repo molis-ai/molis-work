@@ -1,5 +1,5 @@
 import { hostGoalReviews, proposeChildGoal } from "./fixtures/project-review-entry.js";
-import { managementGoals } from "./goal-management-caller.js";
+import { managementCaller, managementGoals } from "./goal-management-caller.js";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -153,14 +153,28 @@ for (const mode of ["cancel", "disconnect"] as const) {
     const fallbackHost = createMolisWorkLocalHost({ onRuntimeOpen: ref => opened.push(ref.storage_key) });
     t.after(async () => { hold.release(); await fallbackHost.close(); });
     const controller = new AbortController(); hold.arm();
-    const operation = runV1Cli(["review-request", "--db", env.project.database_path, "--json", JSON.stringify({ project_id: env.project.project_id, ...draft })],
-      { homeDirectory: env.home, actionServiceUrl: env.origin, localHost: fallbackHost, signal: controller.signal });
-    const rejected = assert.rejects(operation, { code: mode === "cancel" ? "actions.cancelled" : "actions.delivery_unknown" });
-    await hold.entered; assert.ok(hold.signal);
-    const aborted = hold.aborted();
-    if (mode === "cancel") controller.abort(new ActionError("actions.cancelled", "用户取消管理调用", { text_key: "" }));
-    else env.server.closeAllConnections();
-    await rejected; await aborted; hold.release();
+    t.signal.addEventListener("abort", hold.release, { once: true });
+    try {
+      // A directory lookup between arming the hold and receiving the CLI request checks this same reader.
+      if (mode === "cancel") {
+        const listing = env.host.actionClient(env.reference).discover(managementCaller(env.project.project_id));
+        const views = await Promise.race([listing, hold.entered]);
+        assert.ok(views, "directory lookup took the management read's hold");
+        assert.ok(views.some(view => view.capability_id === "goals.tree.review" && view.availability.available));
+      }
+      const operation = runV1Cli(["review-request", "--db", env.project.database_path, "--json", JSON.stringify({ project_id: env.project.project_id, ...draft })],
+        { homeDirectory: env.home, actionServiceUrl: env.origin, localHost: fallbackHost, signal: controller.signal });
+      await Promise.race([hold.entered, operation.then(() => assert.fail("CLI answered before reaching the owner's read"))]);
+      assert.ok(hold.signal);
+      assert.equal(hold.signal.aborted, false);
+      const rejected = assert.rejects(operation, { code: mode === "cancel" ? "actions.cancelled" : "actions.delivery_unknown" });
+      const aborted = hold.aborted();
+      if (mode === "cancel") controller.abort(new ActionError("actions.cancelled", "用户取消管理调用", { text_key: "" }));
+      else env.server.closeAllConnections();
+      await Promise.all([rejected, aborted]);
+    } finally {
+      hold.release();
+    }
     for (let attempt = 0; attempt < 300 && !env.host.callLog!.list(env.project.project_id).some(row => row.code === "actions.cancelled"); attempt++) await delay(10);
     // The read is settled as the platform's review action (S-07, batch 44): cancelled before the owner answered, it leaves its diagnostic row.
     assertCancelledRead(env.host, env.project.project_id);
@@ -181,11 +195,13 @@ function heldRead() {
   let armed = false, release!: () => void, reached!: () => void, signal: AbortSignal | undefined;
   const held = new Promise<void>(done => { release = done; }), entered = new Promise<void>(done => { reached = done; });
   const actionAvailability: NonNullable<MolisWorkLocalHostOptions["actionAvailability"]> = (caller, action) => {
-    if (armed && action.capability_id === "goals.tree.review") {
+    if (armed && caller.user_action?.source === "management" && action.capability_id === "goals.tree.review") {
       armed = false; signal = caller.signal; reached(); return held.then(() => ({ available: true as const }));
     }
     return { available: true };
   };
+  // Listing an available action does not invoke it, even when the caller has the management source.
+  actionAvailability.snapshotForDiscovery = () => () => ({ available: true });
   return { actionAvailability, release: () => release(), arm: () => { armed = true; }, entered,
     aborted: () => new Promise<void>(done => { if (signal!.aborted) done(); else signal!.addEventListener("abort", () => done(), { once: true }); }),
     get signal() { return signal; } };

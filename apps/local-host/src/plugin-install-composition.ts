@@ -168,11 +168,11 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
       const project = source.host.projects().find(row => row.project_id === projectId);
       return project !== undefined && capabilityOffered(projectId, home, capability_id, pluginId, reference => source.host.client(project).availability(reference).available);
     },
-    offeredWhenOn: (capabilityId, pluginId) => {
+    offeredWhenOn: (capabilityId, pluginId, locale) => {
       const entry = installedProjectPlugins(home).find(({ plugin_id, manifest }) => plugin_id !== pluginId && manifest && offeredCapabilities(manifest).has(capabilityId));
-      return entry?.manifest && projectDirectoryWords(entry.manifest, directoryWordResolver(declarationText(entry, home))).name;
+      return entry?.manifest ? { plugin_id: entry.plugin_id, name: projectDirectoryWords(entry.manifest, directoryWordResolver(declarationText(entry, home), locale)).name } : undefined;
     },
-    turnsOn: async (manifest, projectId) => {
+    turnsOn: async (manifest, projectId, locale) => {
       const known = installedProjectPlugins(home).flatMap(entry => entry.manifest ? [{ ...entry, manifest: entry.manifest }] : []), id = manifest.plugin_uuid;
       const companions = projectCompanions(id, [...known.filter(entry => entry.plugin_id !== id), { manifest }], "all");
       if (!companions.length) return [];
@@ -180,7 +180,7 @@ function pluginInstallServiceFor(home: string, source: ProjectPluginHost, permis
       const here = new Set(members.state === "known" ? members.value : []);
       // A plugin that is a member already brings nothing with it when its package is replaced.
       return here.has(id) ? [] : known.filter(entry => companions.includes(entry.plugin_id) && !here.has(entry.plugin_id))
-        .map(entry => projectDirectoryWords(entry.manifest, directoryWordResolver(declarationText(entry, home))).name);
+        .map(entry => ({ plugin_id: entry.plugin_id, name: projectDirectoryWords(entry.manifest, directoryWordResolver(declarationText(entry, home), locale)).name }));
     },
     repair: (input, caller) => repairInstalledPackage(source, input, caller),
     control: (projectId, input) => controlPackageInProject(source, projectId, input),

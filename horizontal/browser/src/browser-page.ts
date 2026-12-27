@@ -87,6 +87,8 @@ interface PageState {
   starting: Promise<Layer> | null;
   readonly listeners: Map<BrowserListener, { visible: boolean }>;
   viewport: BrowserViewport;
+  /** The viewport (including DPR) last confirmed applied to the active CDP target. */
+  appliedViewport: BrowserViewport;
   url: string;
   title: string;
   loading: boolean;
@@ -165,7 +167,7 @@ function pageSnapshot(page: PageState): BrowserPageState {
     loading: page.loading,
     can_go_back: page.canGoBack,
     can_go_forward: page.canGoForward,
-    viewport: { width: page.viewport.width, height: page.viewport.height },
+    viewport: { width: (page.stack.length ? page.appliedViewport : page.viewport).width, height: (page.stack.length ? page.appliedViewport : page.viewport).height },
     popup_depth: Math.max(0, page.stack.length - 1),
     dialog: page.dialog,
     file_chooser: page.fileChooser ? { id: page.fileChooser.id, multiple: page.fileChooser.multiple } : null,
@@ -187,9 +189,13 @@ function emitPageState(page: PageState): void {
 }
 
 async function applyViewport(page: PageState, sessionId: string): Promise<void> {
+  const next = { ...page.viewport };
   await page.connection!.send("Emulation.setDeviceMetricsOverride", {
-    width: page.viewport.width, height: page.viewport.height, deviceScaleFactor: page.viewport.dpr, mobile: false,
+    width: next.width, height: next.height, deviceScaleFactor: next.dpr, mobile: false,
   }, sessionId);
+  if (topLayer(page)?.sessionId === sessionId || page.pendingSessions.has(sessionId)) {
+    page.appliedViewport = next;
+  }
 }
 
 /**
@@ -597,7 +603,7 @@ async function capturePage(page: PageState, assertCurrent?: () => void): Promise
 
 export function createBrowserPage(projectId: string, host: BrowserHost): BrowserPage {
   const state: PageState = {
-    projectId, host, stack: [], starting: null, listeners: new Map(), viewport: DEFAULT_VIEWPORT,
+    projectId, host, stack: [], starting: null, listeners: new Map(), viewport: DEFAULT_VIEWPORT, appliedViewport: DEFAULT_VIEWPORT,
     url: "", title: "", loading: false, canGoBack: false, canGoForward: false, status: "stopped",
     problem: null, dialog: null, fileChooser: null, downloads: new Map(),
     control: { mode: "person", work_id: null, activity: null }, takeovers: 0,
@@ -615,16 +621,26 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     get controlMode() { return state.control.mode; },
     get documentGeneration() { return state.navigation; },
     get sourceKnown() { return state.knownSource; },
-    get pixelRatio() { return state.viewport.dpr; },
+    get pixelRatio() { return state.appliedViewport.dpr; },
     get takeoverCount() { return state.takeovers; },
     owns: targetId => state.stack.some(layer => layer.targetId === targetId),
     adopting: targetId => state.pendingTargets.has(targetId),
     snapshot: () => pageSnapshot(state),
     attach(listener, viewport) {
       state.listeners.set(listener, { visible: true });
-      state.viewport = clampViewport(viewport);
+      const next = clampViewport(viewport);
+      state.viewport = next;
       listener.state(pageSnapshot(state));
-      void ensurePage(state).then(() => refreshScreencast(state)).catch(() => emitPageState(state));
+      void ensurePage(state).then(async top => {
+        if (state.appliedViewport.width !== state.viewport.width || state.appliedViewport.height !== state.viewport.height || state.appliedViewport.dpr !== state.viewport.dpr) {
+          await applyViewport(state, top.sessionId);
+          emitPageState(state);
+        }
+        await refreshScreencast(state);
+      }).catch(error => {
+        hostLog.warn("browser", "attach_viewport_failed", error);
+        emitPageState(state);
+      });
       // Whoever was dragging on it says no more.
       return () => { state.listeners.delete(listener); void callOffDrag(state).catch(() => undefined); void refreshScreencast(state); };
     },
@@ -657,9 +673,13 @@ export function createBrowserPage(projectId: string, host: BrowserHost): Browser
     targetGone: (targetId, crashed) => handleTargetGone(state, targetId, crashed),
     adoptPopup: (targetId, preAttached) => adoptPopup(state, targetId, preAttached),
     async resize(viewport) {
-      state.viewport = clampViewport(viewport);
+      const next = clampViewport(viewport);
+      state.viewport = next;
       const top = topLayer(state);
-      if (top && state.connection) { await applyViewport(state, top.sessionId).catch(() => undefined); await refreshScreencast(state); }
+      if (top && state.connection) {
+        await applyViewport(state, top.sessionId);
+        await refreshScreencast(state);
+      }
       emitPageState(state);
     },
     resolveAddress,

@@ -1,7 +1,8 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import http from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { HostSurfaceAction, HostSurfaceContext, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
@@ -21,25 +22,52 @@ import { handlePluginStudioSandboxPreviewHttp } from "./preview.js";
 /** How long a page has to draw itself: a sandboxed plugin's first load compiles nothing, but starts its worker. */
 const DRAWS_WITHIN_MS = 15_000;
 
-interface Shown { readonly driver: HostSurfaceDriver; readonly context: HostSurfaceContext; address?: string }
+interface Shown {
+  readonly context: HostSurfaceContext;
+  driver?: HostSurfaceDriver;
+  page?: ReturnType<BrowserHost["page"]>;
+  address?: string;
+  instanceId: string | null;
+  locale: string;
+}
+type ReadyShown = Shown & { readonly driver: HostSurfaceDriver; readonly page: ReturnType<BrowserHost["page"]> };
+
+/** Deterministic per-Home temporary profile folder so `BrowserHost.stopLeftover()` finds and sweeps crash orphans on restart. */
+function qaBrowserFolder(home: string): string {
+  const realHome = (() => { try { return realpathSync(home); } catch { return resolve(home); } })();
+  const hash = createHash("sha256").update(realHome).digest("hex").slice(0, 16);
+  const folder = join(realpathSync(tmpdir()), `molis-work-studio-qa-${hash}`);
+  const uid = process.getuid?.();
+  const existing = lstatSync(folder, { throwIfNoEntry: false });
+  if (existing && (existing.isSymbolicLink() || !existing.isDirectory() || (uid !== undefined && existing.uid !== uid))) {
+    throw studioErrors.sandbox_unavailable("QA browser profile path is unsafe", { key: "common.error.unavailable" });
+  }
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const stat = lstatSync(folder);
+  if (stat.isSymbolicLink() || !stat.isDirectory() || (uid !== undefined && stat.uid !== uid)) {
+    throw studioErrors.sandbox_unavailable("QA browser profile path is unsafe", { key: "common.error.unavailable" });
+  }
+  return realpathSync(folder);
+}
 
 /** Where the preview is served for QA alone: the platform's static frame files, and the sandbox's own signed addresses (`preview.ts`). */
 class PreviewListener {
   #listening: Promise<{ readonly server: http.Server; readonly origin: string }> | undefined;
-  constructor(private readonly home: string, private readonly locale: () => string) {}
+  constructor(private readonly home: string, private readonly localeFor: (url: URL) => string) {}
 
   origin(): Promise<string> { return this.#open().then(({ origin }) => origin); }
 
   #open() {
-    return this.#listening ??= new Promise<{ server: http.Server; origin: string }>((resolve, reject) => {
+    return this.#listening ??= new Promise<{ server: http.Server; origin: string }>((resolveOrigin, reject) => {
       const asset = createFrameAssets();
       const server = trackHostListener(http.createServer((request, response) => {
         const refuse = () => { response.writeHead(404, { "cache-control": "no-store" }); response.end(); };
-        const locale = this.locale();
+        // A name that only resolves here is another site's (DNS rebinding), and a page elsewhere on this computer sends its own origin.
+        if (request.headers.host !== new URL(origin).host || request.method === "POST" && request.headers.origin !== origin) return refuse();
+        const url = URL.parse(request.url ?? "/", origin);
+        if (!url) return refuse();
+        const locale = this.localeFor(url);
         void runWithLocale(isWebLocale(locale) ? locale : "en", async () => {
-          // A name that only resolves here is another site's (DNS rebinding), and a page elsewhere on this computer sends its own origin.
-          if (request.headers.host !== new URL(origin).host || request.method === "POST" && request.headers.origin !== origin) return refuse();
-          const url = new URL(request.url ?? "/", origin);
           if (await asset(request, response, url.pathname) || await handlePluginStudioSandboxPreviewHttp(request, response, url, this.home, origin)) return;
           refuse();
         }).catch(error => { hostLog.warn("plugin-studio", "qa_preview_failed", error); if (!response.headersSent) refuse(); else response.destroy(); });
@@ -51,7 +79,7 @@ class PreviewListener {
         origin = loopbackOrigin(typeof address === "object" && address ? address.port : 0);
         // Nothing waits for it: the Home may close with it open.
         server.unref();
-        resolve({ server, origin });
+        resolveOrigin({ server, origin });
       });
     }).catch(error => { this.#listening = undefined; throw error; });
   }
@@ -60,7 +88,7 @@ class PreviewListener {
     const open = await this.#listening?.catch(() => undefined);
     if (!open) return;
     open.server.closeAllConnections();
-    await new Promise<void>(resolve => open.server.close(() => resolve()));
+    await new Promise<void>(resolveClosed => open.server.close(() => resolveClosed()));
   }
 }
 
@@ -71,18 +99,35 @@ export interface StudioQaBrowserOptions {
   readonly opened?: (origin: string) => void;
 }
 
+const PREVIEW_BUILD_PATH = /^\/(?:studio-sandbox|api\/plugin-studio\/sandbox-preview)\/([^/]+)/u;
+
 export class StudioQaBrowser implements StudioQaBrowserPort {
   readonly #preview: PreviewListener;
   readonly #shown = new Map<string, Shown>();
   #browser: Promise<{ readonly host: BrowserHost; readonly folder: string }> | undefined;
-  #locale = "en";
+  #stopping: Promise<void> | undefined;
   #closed = false;
 
-  constructor(private readonly home: string, private readonly options: StudioQaBrowserOptions = {}) { this.#preview = new PreviewListener(home, () => this.#locale); }
+  constructor(private readonly home: string, private readonly options: StudioQaBrowserOptions = {}) {
+    this.#preview = new PreviewListener(home, url => this.#localeFor(url));
+  }
+
+  #localeFor(url: URL): string {
+    const instanceId = url.searchParams.get("i");
+    if (instanceId) {
+      for (const shown of this.#shown.values()) if (shown.instanceId === instanceId) return shown.locale;
+    }
+    const buildId = PREVIEW_BUILD_PATH.exec(url.pathname)?.[1];
+    if (buildId) {
+      const matched = [...this.#shown.entries()].filter(([id]) => id === buildId || id.startsWith(`${buildId}/`));
+      if (matched.length === 1) return matched[0]![1].locale;
+    }
+    return "en";
+  }
 
   async look(sandbox: StudioSandboxRef, address: string, call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<string> {
     const shown = await this.#open(sandbox, address, call);
-    return this.#read(sandbox, shown, call.signal);
+    return this.#read(shown, call.signal);
   }
 
   async act(sandbox: StudioSandboxRef, address: string, step: StudioQaStep, call: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<string> {
@@ -91,7 +136,7 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
       call.signal?.throwIfAborted();
       await shown.driver.perform(action, shown.context, await target(shown));
     }
-    return this.#read(sandbox, shown, call.signal);
+    return this.#read(shown, call.signal);
   }
 
   async download(signal?: AbortSignal): Promise<{ name: string; version: string }> {
@@ -105,7 +150,7 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
     for (const [id] of gone) this.#shown.delete(id);
     const running = await this.#browser?.catch(() => undefined);
     await Promise.all(gone.map(async ([id, shown]) => {
-      await shown.driver.close().catch(error => hostLog.warn("plugin-studio", "qa_page_close_failed", error));
+      await shown.driver?.close().catch(error => hostLog.warn("plugin-studio", "qa_page_close_failed", error));
       await running?.host.closePage(id);
     }));
     // The process goes with its last page: it holds a profile and memory for nobody.
@@ -116,76 +161,131 @@ export class StudioQaBrowser implements StudioQaBrowserPort {
     this.#closed = true;
     const shown = [...this.#shown.values()];
     this.#shown.clear();
-    await Promise.allSettled(shown.map(({ driver }) => driver.close()));
+    await Promise.allSettled(shown.map(({ driver }) => driver?.close()));
     await this.#stop();
     await this.#preview.close();
   }
 
   async #stop(): Promise<void> {
-    const running = await this.#browser?.catch(() => undefined);
+    while (this.#stopping) await this.#stopping;
+    if (!this.#closed && this.#shown.size > 0) return;
+    const pending = this.#browser;
+    if (!pending) return;
     this.#browser = undefined;
-    if (!running) return;
-    await running.host.close();
-    rmSync(running.folder, { recursive: true, force: true });
+    const stop = (async () => {
+      const running = await pending.catch(() => undefined);
+      if (!running) return;
+      await running.host.close().catch(error => hostLog.warn("plugin-studio", "qa_browser_close_failed", error));
+      rmSync(running.folder, { recursive: true, force: true });
+    })();
+    this.#stopping = stop;
+    try { await stop; } finally { if (this.#stopping === stop) this.#stopping = undefined; }
   }
 
-  async #host(): Promise<BrowserHost> {
-    if (this.#closed) throw studioErrors.sandbox_unavailable("QA browser closed", { key: "common.error.unavailable" });
-    return (this.#browser ??= this.#preview.origin().then(origin => {
-      this.options.opened?.(origin);
-      const folder = realpathSync(mkdtempSync(join(tmpdir(), "molis-work-studio-qa-")));
-      return { folder, host: new BrowserHost({ homeDirectory: folder, locate: this.options.locate ?? (() => homeBrowser(this.home)), onlyOrigins: () => [origin] }) };
-    }).catch(error => { this.#browser = undefined; throw error; })).then(({ host }) => host);
-  }
-
-  async #open(sandbox: StudioSandboxRef, address: string, { locale, signal }: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<Shown> {
-    signal?.throwIfAborted();
-    if (locale) this.#locale = locale;
-    const key = keyOf(sandbox), url = new URL(address, await this.#preview.origin()).href, page = (await this.#host()).page(key);
-    let shown = this.#shown.get(key);
-    if (!shown) {
-      const context: HostSurfaceContext = { session_id: key, beforeEffect() {}, assertCurrent: () => { if (this.#shown.get(key)?.context !== context) throw unavailable("The page was closed"); } };
-      this.#shown.set(key, shown = { context, driver: createBrowserSurfaceDriver(page, undefined, undefined, { framed: true, whole: true }) });
+  async #host(assertCurrent: () => void): Promise<BrowserHost> {
+    for (;;) {
+      assertCurrent();
+      if (this.#stopping) { await this.#stopping; continue; }
+      assertCurrent();
+      let pending = this.#browser;
+      if (!pending) {
+        const created = this.#preview.origin().then(origin => {
+          if (this.#closed) throw studioErrors.sandbox_unavailable("QA browser closed", { key: "common.error.unavailable" });
+          this.options.opened?.(origin);
+          const folder = qaBrowserFolder(this.home);
+          return { folder, host: new BrowserHost({ homeDirectory: folder, locate: this.options.locate ?? (() => homeBrowser(this.home)), onlyOrigins: () => [origin] }) };
+        });
+        pending = created.catch(error => { if (this.#browser === pending) this.#browser = undefined; throw error; });
+        this.#browser = pending;
+      }
+      const { host } = await pending;
+      assertCurrent();
+      if (this.#browser !== pending) continue;
+      return host;
     }
-    if (shown.address === url && !page.snapshot().problem) return shown;
+  }
+
+  async #open(sandbox: StudioSandboxRef, address: string, { locale, signal }: { readonly locale: string | null; readonly signal?: AbortSignal }): Promise<ReadyShown> {
+    signal?.throwIfAborted();
+    if (this.#closed) throw studioErrors.sandbox_unavailable("QA browser closed", { key: "common.error.unavailable" });
+    const key = keyOf(sandbox), chosenLocale = locale && isWebLocale(locale) ? locale : "en";
+    const instanceId = URL.parse(address, "http://127.0.0.1")?.searchParams.get("i") ?? null;
+    // Reserve the slot before any `await` so concurrent `clear()` / `close()` invalidates it instead of leaking a page or browser (C-09).
+    let shown = this.#shown.get(key);
+    const created = !shown;
+    if (!shown) {
+      const context: HostSurfaceContext = { session_id: key, beforeEffect() {}, assertCurrent: () => {
+        if (this.#closed || this.#shown.get(key)?.context !== context) throw unavailable("The page was closed");
+      } };
+      this.#shown.set(key, shown = { context, instanceId, locale: chosenLocale });
+    }
+    const assertCurrent = () => {
+      signal?.throwIfAborted();
+      if (this.#closed) throw studioErrors.sandbox_unavailable("QA browser closed", { key: "common.error.unavailable" });
+      if (this.#shown.get(key) !== shown) throw unavailable("The page was closed");
+    };
+    let host: BrowserHost | undefined, navigating = false;
     try {
+      const origin = await this.#preview.origin();
+      assertCurrent();
+      const url = new URL(address, origin).href;
+      host = await this.#host(assertCurrent);
+      const page = shown.page ?? (shown.page = host.page(key));
+      const driver = shown.driver ?? (shown.driver = createBrowserSurfaceDriver(page, undefined, undefined, { framed: true, whole: true }));
+      if (shown.address === url && shown.locale === chosenLocale && !page.snapshot().problem) return shown as ReadyShown;
+      navigating = true;
+      shown.address = undefined;
+      shown.locale = chosenLocale;
+      shown.instanceId = instanceId;
       await page.ensure();
+      assertCurrent();
       const result = await page.navigate(url);
+      assertCurrent();
       if (result?.problem) throw unavailable(`The preview did not load (${result.problem.detail})`);
-      await this.#drawn(page, signal);
-      // Its part ended while the page opened: nobody would close this one.
-      if (this.#shown.get(key) !== shown) { await page.close(); throw unavailable("The page was closed"); }
+      await this.#drawn(page, assertCurrent);
+      assertCurrent();
       shown.address = url;
-      return shown;
+      return { ...shown, driver, page };
     } catch (error) {
+      const keepExisting = Boolean(!navigating && signal?.aborted && !created && shown.address !== undefined && this.#shown.get(key) === shown);
+      if (!keepExisting) {
+        if (this.#shown.get(key) === shown) this.#shown.delete(key);
+        await shown.driver?.close().catch(() => undefined);
+        await host?.closePage(key).catch(() => undefined);
+        if (!this.#shown.size) await this.#stop();
+      }
       if (isBrowserError(error) && error.code === "browser.not_found") throw studioErrors.qa_browser_missing("This computer has no browser that can be used", { key: "workbench.plugin-studio.error.qa-browser-missing" });
       throw error;
     }
   }
 
   /** The preview says itself when the draft's page stands, or why it could not be opened (`sandbox-preview.ts`). */
-  async #drawn(page: ReturnType<BrowserHost["page"]>, signal?: AbortSignal): Promise<void> {
+  async #drawn(page: ReturnType<BrowserHost["page"]>, assertCurrent: () => void): Promise<void> {
     for (const until = Date.now() + DRAWS_WITHIN_MS; ;) {
-      signal?.throwIfAborted();
+      assertCurrent();
       const { ready, error } = await outside(page);
+      assertCurrent();
       if (ready) return;
       if (error || Date.now() > until) throw unavailable(error ? `The page failed while it opened: ${error}` : "The page did not finish opening");
-      await new Promise(resolve => setTimeout(resolve, 50));
+      await new Promise(resolveDelay => setTimeout(resolveDelay, 50));
     }
   }
 
-  async #read(sandbox: StudioSandboxRef, shown: Shown, signal?: AbortSignal): Promise<string> {
+  async #read(shown: ReadyShown, signal?: AbortSignal): Promise<string> {
     signal?.throwIfAborted();
+    shown.context.assertCurrent();
     const text = new TextDecoder().decode(await shown.driver.observe("accessibility-tree", shown.context, await target(shown)));
+    signal?.throwIfAborted();
+    shown.context.assertCurrent();
     // What the page tells the person through the workbench (a toast) is drawn around it, not in it.
-    const { said } = await outside((await this.#host()).page(keyOf(sandbox)));
+    const { said } = await outside(shown.page);
     return said ? `${text}\n\nSaid outside the page: ${said}` : text;
   }
 }
 
 const keyOf = ({ build_uuid, conversation }: StudioSandboxRef): string => conversation === undefined ? build_uuid : `${build_uuid}/${conversation}`;
 const unavailable = (message: string) => studioErrors.qa_browser_page(message, { key: "workbench.plugin-studio.error.qa-browser-page" });
-const target = async ({ driver, context }: Shown) => ({ identity: await driver.identity(context), scope: await driver.scope(context), assertCurrent: () => context.assertCurrent() });
+const target = async ({ driver, context }: ReadyShown) => ({ identity: await driver.identity(context), scope: await driver.scope(context), assertCurrent: () => context.assertCurrent() });
 
 /** What the preview's own document says of the page it frames. */
 async function outside(page: ReturnType<BrowserHost["page"]>): Promise<{ ready: boolean; error: string; said: string }> {

@@ -3,6 +3,10 @@ import test from "node:test";
 import { EditorState } from "prosemirror-state";
 import { pagesSchema as s } from "../plugins/native/pages/src/schema.js";
 import { applyProofreadToTransaction, proofreadSourceText } from "../plugins/native/pages/src/proofread.js";
+import { publishContext, reportFocus } from "../plugins/native/pages/src/browser/context.js";
+import * as pagesBrowserDom from "../plugins/native/pages/src/browser/dom.js";
+import { createEditorAi } from "../plugins/native/pages/src/editor-popup.js";
+import { pagesFocusPlugin } from "../plugins/native/pages/src/focus.js";
 
 test("P1-60: proofread preserves headings, images, tables, lists, code blocks, inline atoms and marks", () => {
   const doc = s.node("doc", null, [
@@ -177,4 +181,118 @@ test("P1-60: proofread handles documents with only non-text blocks without modif
   const tr = state.tr;
   assert.deepEqual(applyProofreadToTransaction(tr, "anything"), { ok: true, changed: false });
   assert.equal(tr.docChanged, false);
+});
+
+test("P2-11: browser context uses documentMarkdown for unsaved drafts and multi-selected focus, and removes legacy docText", () => {
+  assert.equal("docText" in pagesBrowserDom, false, "legacy flat docText helper is removed");
+  const structuredBody = {
+    type: "doc",
+    content: [
+      { type: "heading", attrs: { level: 1 }, content: [{ type: "text", text: "季度计划" }] },
+      { type: "bullet_list", content: [
+        { type: "list_item", content: [{ type: "paragraph", content: [{ type: "text", text: "完成接口改造" }] }] },
+        { type: "list_item", content: [{ type: "paragraph", content: [{ type: "text", text: "补充回归测试" }] }] },
+      ] },
+      { type: "table", content: [
+        { type: "table_row", content: [
+          { type: "table_header", content: [{ type: "paragraph", content: [{ type: "text", text: "模块" }] }] },
+          { type: "table_header", content: [{ type: "paragraph", content: [{ type: "text", text: "状态" }] }] },
+        ] },
+        { type: "table_row", content: [
+          { type: "table_cell", content: [{ type: "paragraph", content: [{ type: "text", text: "Pages" }] }] },
+          { type: "table_cell", content: [{ type: "paragraph", content: [{ type: "text", text: "已完成" }] }] },
+        ] },
+      ] },
+    ],
+  };
+  const attrs = new Map<string, string>();
+  const events: CustomEvent[] = [];
+  const bench = {
+    setAttribute: (name: string, value: string) => { attrs.set(name, value); },
+    dispatchEvent: (event: CustomEvent) => { events.push(event); return true; },
+  };
+  const secondBody = {
+    type: "doc",
+    content: [
+      { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "附录" }] },
+      { type: "paragraph", content: [{ type: "text", text: "第一段" }] },
+    ],
+  };
+  const page = {
+    host: { pluginId: "pages-plugin" },
+    sel: { id: "doc-1", version: 3, title: "计划", body: structuredBody },
+    bench,
+    titleInput: { value: "计划" },
+    editor: null,
+    Editor: { getDoc: () => structuredBody },
+    saveTimer: 0,
+    dirty: true,
+    landing: { report: () => undefined },
+    records: [
+      { id: "doc-1", version: 3, title: "计划", body: structuredBody },
+      { id: "doc-2", version: 1, title: "附录页", body: secondBody },
+    ],
+    picked: new Set(["doc-1", "doc-2"]),
+    selectionBar: null,
+    focusShown: null,
+  };
+  publishContext(page as never);
+  const ctx = JSON.parse(attrs.get("data-assistant-context")!) as { unsaved?: boolean; draft_text?: string };
+  assert.equal(ctx.unsaved, true);
+  assert.ok(ctx.draft_text?.includes("# 季度计划\n\n- 完成接口改造\n- 补充回归测试"), ctx.draft_text);
+  assert.ok(ctx.draft_text?.includes("| 模块 | 状态 |"), ctx.draft_text);
+
+  reportFocus(page as never);
+  assert.equal(events.length, 1);
+  const focusDetail = events[0]!.detail as { granularity: string; targets: Array<{ text: string }> };
+  assert.equal(focusDetail.granularity, "objects");
+  assert.ok(focusDetail.targets[0]!.text.includes("# 季度计划\n\n- 完成接口改造\n- 补充回归测试"), focusDetail.targets[0]!.text);
+  assert.ok(focusDetail.targets[1]!.text.includes("## 附录\n\n第一段"), focusDetail.targets[1]!.text);
+});
+
+test("P2-11: editor-popup post-prepare proofread guard refuses empty proofread text without invoking runAi", async t => {
+  const prevDocument = globalThis.document;
+  t.after(() => { Reflect.set(globalThis, "document", prevDocument); });
+  Reflect.set(globalThis, "document", {
+    createElement: (tag: string) => ({
+      tagName: tag.toUpperCase(), className: "", textContent: "", dataset: {},
+      addEventListener: () => undefined, setAttribute: () => undefined,
+    }),
+  });
+
+  const codeOnlyDoc = s.node("doc", null, [
+    s.node("code_block", { language: "ts" }, [s.text("const onlyCode = 1;")]),
+  ]);
+  let editorState = EditorState.create({ schema: s, doc: codeOnlyDoc, plugins: [pagesFocusPlugin()] });
+  const view = {
+    get state() { return editorState; },
+    dispatch(tr: Parameters<EditorState["apply"]>[0]) { editorState = editorState.apply(tr); },
+    coordsAtPos: () => ({ left: 0, right: 0, top: 0, bottom: 0 }),
+  };
+
+  let aiCalls = 0;
+  let placedLabel = "";
+  const pop = { innerHTML: "", textContent: "", hidden: true, append: () => undefined, replaceChildren: () => undefined };
+  const popup = {
+    pop,
+    state: { token: null as string | null, request: 0, aiRequest: null as AbortController | null, docked: false },
+    showPop: () => { pop.hidden = false; },
+    hidePop: () => { pop.hidden = true; },
+    placePop: (_anchor: unknown, _mode: unknown, label?: string) => { placedLabel = label ?? ""; },
+  };
+  const { runAiCommand } = createEditorAi(popup as never, {
+    translate: (key: string) => key,
+    runAi: async () => { aiCalls += 1; return { text: "unexpected" }; },
+  } as never);
+
+  await runAiCommand(view as never, "rewrite", undefined, {
+    scope: "object",
+    title: "全文校对",
+    prepare: async () => ({ command: "proofread" }),
+  });
+
+  assert.equal(aiCalls, 0, "proofread on code-only document via preset.prepare() must not invoke runAi");
+  assert.equal(popup.state.token, null, "frozen focus token must be released");
+  assert.match(pop.innerHTML, /pages\.editor\.proofread-no-text/u, "empty proofread error must be displayed");
+  assert.equal(placedLabel, "全文校对");
 });

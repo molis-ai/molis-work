@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderMolisWorkProjectIndex, renderMolisWorkArrivalStylesheet } from "./workbench-renderer-fixture.js";
+import { pageText } from "./fixtures/page-text.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 // The project list (docs/design/whole-product, 项目入口): names set like a film's credits, one line under them, the workbench's bar.
 // Server-rendered, so everything the first paint shows is here; what the line reads arrives from the Host afterwards.
@@ -133,4 +135,34 @@ test("the page never scrolls: the names scroll in their own place, under a line 
   assert.match(css, /\.credits \{ flex: 1 1 auto; min-height: 0; overflow: auto;/);
   assert.match(css, /\.credits-line \{ flex: none;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+});
+
+// P2-14: chooserAssistantHost wires showToast so Assistant notices on the chooser page never silently drop.
+test("P2-14: chooserAssistantHost wires showToast for default, error, and failure-object notices", () => {
+  const toasts: Array<{ text: string; options?: Record<string, unknown> }> = [];
+  const { chooserAssistantHost } = browserModule("arrival/chooser", {
+    t: { text: pageText("en") },
+    window: { molisToast: (text: string, options?: Record<string, unknown>) => toasts.push({ text, options }) },
+    molisWorkControlHeaders: () => ({}),
+    molisWorkRequest: Object.assign(async () => ({}), {
+      text: (error: unknown) => error instanceof Error ? `formatted:${error.message}` : "fallback",
+    }),
+  }) as {
+    chooserAssistantHost(
+      ui: { interaction(): unknown; receipts(): unknown },
+      route: (path: string) => string,
+    ): { showToast?: (message: unknown, failed?: boolean) => void };
+  };
+
+  const host = chooserAssistantHost({ interaction: () => ({}), receipts: () => ({}) }, path => path);
+  assert.equal(typeof host.showToast, "function", "chooserAssistantHost must define showToast");
+
+  host.showToast!("Draft kept");
+  host.showToast!("Could not read draft", true);
+  host.showToast!(new Error("offline"));
+  assert.deepEqual(structuredClone(toasts), [
+    { text: "Draft kept", options: { tone: "default" } },
+    { text: "Could not read draft", options: { tone: "error" } },
+    { text: "formatted:offline", options: { tone: "error" } },
+  ]);
 });

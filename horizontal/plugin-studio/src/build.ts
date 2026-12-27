@@ -294,8 +294,8 @@ function buildFailure({ code, text, file, line, imported }: BundleProblem): Stud
     : code === "import_outside_platform" ? "workbench.plugin-cli.error.platform-import" : "workbench.plugin-studio.error.compile";
   const text_args: TextArgs | undefined = code === "import_private_package" ? { name: imported ?? "" } : code === "import_outside_platform" ? { file: imported ?? "" } : undefined;
   return { code, text_key, ...(text_args ? { text_args } : {}), ...(file === undefined ? {} : { file }), ...(line === undefined ? {} : { line }), 
-    // A whole path is one of this computer's, which no report carries.
-    detail: imported === undefined || isAbsolute(imported) ? text : `${text}: ${imported}` };
+    // Never echo an out-of-draft path or filename back into the report (C-03).
+    detail: imported === undefined || isAbsolute(imported) || code === "import_outside_draft" ? text : `${text}: ${imported}` };
 }
 
 async function bundle(root: string, out: string, signal?: AbortSignal): Promise<StudioBuildResult> {

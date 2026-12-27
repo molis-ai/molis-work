@@ -83,7 +83,7 @@ export { grepLines, lineAt, lineStarts, outlineOf, rangeOf, PLAIN_SECTION_CHARS 
 export { KnowledgeCards, KnowledgeOrganizer, knowledgeCatalog, knowledgeCutPieces, ORGANIZE_TEXT_CHARS, OUTLINE_MIN_CHARS, cardFor, cardOrganized, cardSeen, draftInput,
   type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeDraftInput, type KnowledgeOrganizerOptions, type KnowledgePiece, type KnowledgeWriter, type KnowledgeSource, type KnowledgeSourceState, contentRevision, knowledgeCardSource } from "./organize.js";
 export { pathPattern, nameMatches, type PathPattern } from "./glob.js";
-export { KNOWLEDGE_HOME_TABLES, openKnowledgeCards } from "./cards-store.js";
+export { excludedKnowledgeCards, KNOWLEDGE_HOME_TABLES, openKnowledgeCards, type ExcludedKnowledgeCard } from "./cards-store.js";
 
 export interface KnowledgeServiceOptions {
   /** Current owner state of this bounded selection, checked with the original caller; no status is cached as authority. */

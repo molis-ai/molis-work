@@ -15,7 +15,7 @@ import { conversationBoardPort } from "./prologue-board-view.js";
 import { goalOf, keepToSteps } from "./prologue-goal.js";
 import { isWorkPart } from "./prologue-work-graphs.js";
 import { composePrompt, fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
-import { OPENING, materialOpening, recordOpening } from "../rounds/openings.js";
+import { OPENING, materialOpening, recordOpening } from "../rounds/going-on.js";
 import { wholeOf, type OpeningText, type RoundOpenings } from "./prologue-openings.js";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";

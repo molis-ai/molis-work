@@ -409,15 +409,19 @@ function handleRecordSelected(workspace: WorkItemLayoutWorkspace, detail: Record
   if (tab.itemId === itemId) {
     // A refresh may publish a new title for the same record. Only its own mounted tab can rename it.
     if (paneTab !== tab.id || !title || title === tab.title) return;
-  } else {
-    const existing = pane.tabs.find((item) => item.plugin === plugin && item.kind === "item" && item.itemId === itemId);
-    if (existing) {
-      if (tab.view === "work") existing.view = "work";
-      workspace.strip.activate(pane.id, existing.id);
-      return;
-    }
-    tab.itemId = itemId;
+    // The frame can send its title before it reports expansion. Applying the layout would select the record again.
+    tab.title = title;
+    workspace.strip.updateTitle(tab);
+    workspace.panes.persist();
+    return;
   }
+  const existing = pane.tabs.find((item) => item.plugin === plugin && item.kind === "item" && item.itemId === itemId);
+  if (existing) {
+    if (tab.view === "work") existing.view = "work";
+    workspace.strip.activate(pane.id, existing.id);
+    return;
+  }
+  tab.itemId = itemId;
   if (title) tab.title = title;
   workspace.panes.apply();
   workspace.panes.persist();

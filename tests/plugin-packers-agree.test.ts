@@ -106,14 +106,19 @@ test("the code of a package does not say where it was packed", { timeout: 90_000
 });
 
 test("the SDK's rich text and visible text load nothing an author has not installed", async () => {
-  const dist = fileURLToPath(new URL("../packages/plugin-sdk/dist/", import.meta.url));
+  const pkgRoot = fileURLToPath(new URL("../packages/plugin-sdk/", import.meta.url));
+  const dist = join(pkgRoot, "dist");
+  const pkgImports = (JSON.parse(await readFile(join(pkgRoot, "package.json"), "utf8")) as { imports?: Record<string, string | Record<string, string>> }).imports ?? {};
   const seen = new Set<string>(), outside = new Set<string>();
   const follow = async (file: string): Promise<void> => {
     if (seen.has(file)) return;
     seen.add(file);
     for (const name of loaded(await readFile(file, "utf8"))) {
       if (name!.startsWith(".")) await follow(join(file, "..", name!));
-      else if (!name!.startsWith("@molis-ai/molis-work-contracts")) outside.add(name!);
+      else if (name!.startsWith("#") && Object.hasOwn(pkgImports, name!)) {
+        const target = pkgImports[name!]!;
+        for (const mapped of typeof target === "string" ? [target] : Object.values(target)) await follow(join(pkgRoot, mapped));
+      } else if (!name!.startsWith("@molis-ai/molis-work-contracts")) outside.add(name!);
     }
   };
   for (const entry of ["rich-text.js", "visible-text.js", "browser/rich-text.js"]) await follow(join(dist, entry));

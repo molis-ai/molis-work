@@ -7,6 +7,7 @@ export {
   renderMolisWorkCarryClientScript,
   renderMolisWorkNoteClientScript,
   renderMolisWorkMakeClientScript,
+  renderMolisWorkLinkKitClientScript,
   renderMolisWorkSetupSaveClientScript,
   platformSurfaceClientScript,
   renderMolisWorkAssistantSubtasksClientScript,

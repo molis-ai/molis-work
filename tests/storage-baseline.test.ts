@@ -31,6 +31,47 @@ test("initializing a bound library refuses a foreign space binding without a wri
   assert.deepEqual(readFileSync(target),foreign);
 });
 
+// POSIX locks belong to the process. A second connection in this process alone cannot tell us whether the lock is gone.
+test("opening another Home connection preserves the writer's reservation until rollback", t => {
+  const home = mkdtempSync(join(tmpdir(), "molis-sqlite-reservation-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const baseline = { version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY)" };
+  const file = homeSqlitePath(home, "notes");
+  const writer = openHomeSqliteDatabase(home, "notes", undefined, { journalMode: "delete" });
+  t.after(() => writer.close());
+  const otherProcess = () => {
+    const probe = spawnSync(process.execPath, ["-e", `
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(process.argv[1], { timeout: 0 });
+      try {
+        db.exec("BEGIN IMMEDIATE");
+        db.exec("ROLLBACK");
+        process.stdout.write("acquired");
+      } catch (error) {
+        if (error.errcode !== 5) throw error; // SQLITE_BUSY
+        process.stdout.write("busy");
+      } finally { db.close(); }
+    `, file], { encoding: "utf8" });
+    assert.equal(probe.status, 0, probe.stderr);
+    return probe.stdout;
+  };
+  for (const open of [
+    () => openReadOnlyHomeSqlite(home, "notes"),
+    () => openHomeSqliteDatabase(home, "notes"),
+    () => openExistingBaselineHomeSqlite(home, "notes", baseline),
+  ]) {
+    writer.exec("BEGIN IMMEDIATE");
+    try {
+      assert.equal(otherProcess(), "busy");
+      const second = open();
+      assert.ok(second);
+      second.close();
+      assert.equal(otherProcess(), "busy");
+    } finally { writer.exec("ROLLBACK"); }
+    assert.equal(otherProcess(), "acquired");
+  }
+});
+
 // Decision 70 (`SLIM-05`): baseline stores initialize idempotently (`CREATE ... IF NOT EXISTS`) in WAL mode without runtime version refusals.
 test("a baseline store is created idempotently, reopened without touching data, and recovers from failed DDL", t => {
   const home = mkdtempSync(join(tmpdir(), "molis-baseline-"));

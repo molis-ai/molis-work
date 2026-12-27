@@ -50,6 +50,8 @@ test("Notion worker reads Markdown and identifies omitted subtrees without losin
     return Response.json({ object: "page_markdown", ...page });
   });
   assert.deepEqual(await call("notion.page.read", { page_id: "page" }), page);
+  page.id = "another-page";
+  await assert.rejects(call("notion.page.read", { page_id: "page" }), { code: "service.upstream" });
 });
 
 test("Confluence worker keeps search and reviewed JSON writes on the authorized tenant and never replays a missing receipt", async t => {

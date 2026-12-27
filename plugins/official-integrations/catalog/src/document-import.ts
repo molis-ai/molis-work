@@ -3,6 +3,7 @@ import { ActionError, createExecutionLifetime, defineErrorCodes, type ExecutionL
 import type { DocumentReader } from "@molis-ai/molis-work-contracts/platform/plugin-readers";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { serviceRefusal } from "./refusals.js";
 
 export type ExternalDocumentSource = "notion" | "feishu" | "lark" | "google-docs";
 
@@ -136,7 +137,7 @@ function checkCode(code: unknown, sourceId: ExternalDocumentSource): void {
       throw externalDocumentErrors.permission_denied("Document or wiki access denied", { key: IMPORT_ERROR_KEYS[sourceId].readPermission });
     }
     if ([1770002, 131005].includes(code)) throw externalDocumentErrors.not_found("Document not found or inaccessible", { key: IMPORT_ERROR_KEYS[sourceId].notFound });
-    throw externalDocumentErrors.provider("Document read refused by provider", { key: IMPORT_ERROR_KEYS[sourceId].readPermission });
+    throw externalDocumentErrors.provider("Document read refused by provider", { key: "common.error.upstream" });
   }
 }
 
@@ -162,6 +163,11 @@ function createReader(control: ConnectorCallControl, lifetime: ExecutionLifetime
       throw externalDocumentErrors.network("Document request failed", { key: IMPORT_ERROR_KEYS[sourceId].network });
     }
     if (response.status === 401) throw externalDocumentErrors.needs_auth("Document request returned HTTP 401", { key: "common.service.reauth-required" }, { credential_refused: true });
+    if (response.status === 403 && sourceId === "google-docs") {
+      const reason = await lifetime.wait(serviceRefusal(new Response(response.body, { status: 403, headers: response.headers })));
+      if (reason === "rate_limited") throw externalDocumentErrors.rate_limited("Drive request limit reached", { key: "common.service.rate-limited" });
+      if (reason === "service_disabled") throw externalDocumentErrors.provider("Drive API disabled", { key: "google-drive.import.error.api-disabled" });
+    }
     if (response.status === 403) throw externalDocumentErrors.permission_denied("Document request returned HTTP 403", { key: IMPORT_ERROR_KEYS[sourceId].readPermission });
     if (response.status === 404) throw externalDocumentErrors.not_found("Document request returned HTTP 404", { key: IMPORT_ERROR_KEYS[sourceId].notFound });
     if (response.status === 429) throw externalDocumentErrors.rate_limited("Document request returned HTTP 429", { key: "common.service.rate-limited" });

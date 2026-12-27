@@ -28,7 +28,7 @@ test('the sync API presents catalog refusals in the request language', async () 
     ['catalog.sync_enablement_waiting','等待项目列表同步','Waiting for the project list to sync','一覧の同期を待っています'],
     ['catalog.sync_enablement_unavailable','插件启用清单暂不可用','enabled plugin list is unavailable','プラグインの一覧を利用できません'],
     ['catalog.sync_catalog_unavailable','暂时无法更新项目列表','project catalog is unavailable','プロジェクト一覧を利用できません'],
-    ['catalog.sync_project_scope','当前个人空间','this personal space','この個人スペース'],
+    ['catalog.sync_project_scope','项目资料不属于当前个人空间。','The project data does not belong to this Personal Space.','プロジェクトのデータはこの個人スペースに属していません。'],
   ] as const) {
     for (const [lang, words] of [['zh',zh],['en',en],['ja',ja]] as const) {
       const {status,data} = await settings(lang, async () => {throw new ActionError(code,'private diagnostic', { text_key: "" });});

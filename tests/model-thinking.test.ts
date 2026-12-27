@@ -94,7 +94,7 @@ test("思考档：关着时配置里没有这个字段；设置页保留两种�
   assert.equal(selection(record({ thinking: "adaptive" }))?.thinking, "adaptive");
   const html = renderModelSettingsDocument({ templates: [], providers: [record({ thinking: "adaptive" })], health: [], selected_provider_id: "minimax", primitives: p });
   assert.match(html, /data-model-thinking="minimax">.*value="adaptive" selected/s);
-  assert.match(html, /用量和等待时间都会增加/);
+  assert.match(html, /模型先思考再回答，可能增加用量和等待时间/);
   const openai = renderModelSettingsDocument({ templates: [], providers: [record({ provider_id: "openai", api_format: "openai-chat-completions", thinking: "adaptive" })], health: [], selected_provider_id: "openai", primitives: p });
   assert.match(openai, /data-model-thinking="openai">.*value="adaptive" selected/s);
 });

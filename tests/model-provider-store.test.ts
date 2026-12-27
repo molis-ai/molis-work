@@ -445,7 +445,7 @@ test("SYS-12 ISSUE-54 /api/settings/models preserves all three image-capability 
       assert.equal(read.images.length, 1);
     } else {
       assert.equal(named.status, "needs_input");
-      assert.match(named.question, /截图没有发给模型/u);
+      assert.match(named.question, /当前模型不支持识图，截图未发送。请补充文字说明/u);
       assert.equal(namings.length, previousNamings, "model is not asked when marked vision:false with image-only input");
       assert.equal(requests.length, previousCalls);
       const list = await (await f.request(`${issuesApi}/list`)).json() as IssueListResult;

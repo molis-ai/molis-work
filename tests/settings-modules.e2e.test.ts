@@ -1514,6 +1514,68 @@ test("settings keep the latest preference, draft and unique billing rows across 
       await check("two");
       assert.equal(await page.evaluate("!!race.fallbackPost"), false);
 
+      if (use === "default") {
+        for (const persisted of [true, false]) {
+          await choose("one");
+          await choose("two");
+          await page.evaluate("race.pause(); race.checking = race.undo(); void 0");
+          await page.wait("race.sending");
+          count++;
+          if (persisted) {
+            await page.evaluate("race.send.resolve()");
+            await page.wait("race.committed");
+          }
+          await leave();
+          await open("models");
+          await page.wait("race.panel.isConnected && race.field().disabled");
+          assert.equal(await page.evaluate("race.fallback().closest('[data-model-fallback]').hidden"), true);
+          await page.evaluate(`race.fallback().value = JSON.stringify(['timing','one']);
+            race.fallback().dispatchEvent(new Event('change',{bubbles:true}))`);
+          assert.equal(await page.evaluate("race.dialog().open || !!race.fallbackPost"), false);
+          await page.evaluate("race.send.resolve(); race.release(); race.checking");
+          await page.wait("!race.field().disabled && !race.fallback().disabled && !race.fallback().closest('[data-model-fallback]').hidden");
+          await check("one");
+          assert.equal(await page.evaluate("!![...race.fallback().options].find(o => o.value === race.field().value)"), false);
+        }
+      } else {
+        const primary = (id: string) => home.web.post("/api/settings/model-preferences", {
+          key: "model.default_selection", layer: "personal", change: { set: { provider_id: "timing", model_id: id } }, request_id: crypto.randomUUID(),
+        });
+        const ready = async (id: string) => {
+          await page.wait(`(() => {
+            const row = document.querySelector('[data-model-fallback]');
+            const current = document.querySelector('[data-model-default-choice]');
+            const list = row.querySelector('select');
+            return !row.hidden && !list.disabled && current.value === JSON.stringify(['timing','${id}'])
+              && ![...list.options].some(option => option.value === current.value);
+          })()`);
+          assert.equal(await page.evaluate("!!race.fallbackPost"), false);
+          await check("two");
+        };
+        await primary("two");
+        await page.evaluate("race.refuse = true; race.pick('three')");
+        await page.wait(refusal);
+        count++;
+        await ready("two");
+        await page.wait(refusal);
+        await primary("one");
+        await page.evaluate("race.refuse = false; race.stopRead('leavingImage'); race.pick('three')");
+        await page.wait("race.leavingImage.snapshot");
+        await leave();
+        await page.evaluate("race.leavingImage.resolve()");
+        await page.wait("race.leavingImage.done && !race.cached.disabled");
+        await back();
+        await ready("one");
+        await page.evaluate("race.unreadable = true");
+        await refresh(++version);
+        await page.wait("!document.querySelector('[data-model-fallback-error]').hidden");
+        await leave();
+        await primary("three");
+        await page.evaluate("race.unreadable = false");
+        await back();
+        await ready("three");
+      }
+
       // Exercise the real shared toast, including restoration of a removed preference.
       await writeOther("removed");
       await refresh(++version);

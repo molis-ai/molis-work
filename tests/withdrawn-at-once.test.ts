@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { conversation, holds, type Step, type Who } from "./fixtures/ai-conversation.js";

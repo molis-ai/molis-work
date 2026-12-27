@@ -30,9 +30,10 @@ type CommandAttempt =
   | { state: "succeeded"; after: number }
   | { state: "failed"; error: unknown };
 interface PersonalAccessRequest {
+  request_id: string;
   client_id: string;
   client_title: string;
-  conversation_id?: string;
+  conversation_id: string | null;
   asked_at: string;
 }
 
@@ -78,8 +79,7 @@ function hrefForTask(task: HomeBackgroundTaskRow) {
 export const mountPersonalAccessCard = () => {
   if (globalThis.molisWorkPersonalAccessCard || window.top !== window) return;
   globalThis.molisWorkPersonalAccessCard = true;
-  const keyOf = (request: PersonalAccessRequest) =>
-    JSON.stringify([request.client_id, request.conversation_id, request.asked_at]);
+  const keyOf = (request: PersonalAccessRequest) => request.request_id;
   const setAside = new Set<string>();
   let shown: { key: string; dialog: HTMLDialogElement } | null = null;
   const close = () => {
@@ -127,13 +127,14 @@ export const mountPersonalAccessCard = () => {
         event.target instanceof Element
           ? (event.target as HTMLElement).closest<HTMLButtonElement>("button[data-answer]")
           : null;
-      if (!target || !event.isTrusted) return;
+      if (!target || !event.isTrusted || target.disabled || shown?.dialog !== dialog) return;
       for (const item of buttons) item.disabled = true;
       status.hidden = true;
       try {
         await molisWorkRequest("/api/settings/mcp/personal-access", {
           body: {
             client_id: request.client_id,
+            request_id: request.request_id,
             answer: target.dataset.answer,
             ...(request.conversation_id ? { conversation_id: request.conversation_id } : {}),
           },
@@ -141,8 +142,9 @@ export const mountPersonalAccessCard = () => {
         });
         if (shown?.dialog === dialog) close();
         window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
-      } catch {
-        status.textContent = globalThis.t.text("workbench.personal-access.could-not-save");
+      } catch (failure) {
+        if (shown?.dialog !== dialog) return;
+        molisWorkRequest.show(status, failure, globalThis.t.text("workbench.personal-access.could-not-save"));
         status.hidden = false;
         for (const item of buttons) item.disabled = false;
       } finally {

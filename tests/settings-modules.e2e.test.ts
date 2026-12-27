@@ -6,6 +6,11 @@ import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uu
 import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { startModelStandIn } from "./fixtures/model-stand-in.js";
+import {
+  balance, billing, first, input, ledger, loadingSession, managed, measurePanel, next, overview,
+  payload, plans, reportSamples, type LoadingSession, type Sample,
+} from "./fixtures/settings-loading-performance.js";
 
 test("settings modules bind once, retry sync and history reads, and reopen capabilities after a failed download", async (t) => {
   if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
@@ -285,4 +290,348 @@ test("RAC-763 RAC-768 Shelf settings load their sheet only in their frame, direc
     await frame.waitFor(wheel + ".checked !== " + before + " && !" + wheel + ".disabled");
     assert.equal(await visit("/projects/" + project.project_id), !before);
   } finally { await browser.close(); }
+});
+
+test("embedded model and subscription settings are interactive in under 100 ms in every cache state", async t => {
+  const browser = await ChromeHarness.start("settings-loading", { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  t.after(() => browser.close());
+  const samples: Sample[] = [];
+  const repetitions = 3;
+  for (const layout of ["panel600", "touch390"] as const) {
+    for (const entry of ["cold", "script-only"] as const) {
+      for (let i = 1; i <= repetitions; i++) {
+        await t.test(layout + " / " + entry + " / " + i, async child => {
+          const session = await loadingSession(child, browser, layout);
+          const { page, advance, paths } = session;
+          if (entry === "script-only") {
+            await page.evaluate("Promise.all([molisWorkBindModelSettings.prepare(), molisWorkBindSubscriptionSettings.prepare()])");
+            for (const section of ["models", "subscription"]) {
+              assert.equal(paths().filter(path => path === "/assets/molis-work-settings-" + section + ".js").length, 1);
+            }
+            assert.ok(!paths().some(path => path.startsWith("/settings/")));
+          }
+          for (const scenario of entry === "cold" ? ["cold", "reuse", "expired"] as const : ["script-only"] as const) {
+            if (scenario === "expired") await advance(16_000);
+            for (const section of ["models", "subscription"] as const) {
+              await measurePanel(child, session, samples, layout, i, scenario, section);
+            }
+          }
+          // Independent trusted input after timing. The delegated filter replaces
+          // its header and must restore keyboard focus on the corresponding pill.
+          await input(page, "[data-subscription-settings] [data-type=CHAT]", layout === "touch390");
+          await page.wait("document.querySelector('[data-type=CHAT]').ariaPressed === 'true'");
+          if (layout === "panel600") assert.ok(await page.evaluate("document.activeElement.matches('[data-type=CHAT]')"));
+        });
+      }
+    }
+  }
+  // Keep the slow samples. A failed threshold must not suppress later runs.
+  reportSamples(t, samples, repetitions);
+});
+
+const modelRoot = "[data-work-surface=settings] [data-model-settings]";
+const subRoot = "[data-work-surface=settings] [data-subscription-settings]";
+const count = (session: LoadingSession, path: string) => session.paths().filter(p => p === path).length;
+
+async function completeSubscription(session: LoadingSession, version: number, owner = "alice") {
+  const data = payload(version, owner);
+  await session.wait(...first);
+  assert.deepEqual(session.pending(), [...first].sort());
+  for (const path of [overview, ledger, balance, plans] as const) session.finish(path, data[path]);
+  await session.wait(next);
+  await session.page.wait(`document.querySelector('details[data-id=first${version}]')`);
+  session.finish(next, data[next]);
+  await session.page.wait(`document.querySelector('details[data-id=last${version}]') &&
+    document.querySelector('.sub-hero-title h2')?.textContent === '${owner}-${version}' &&
+    document.querySelector('[data-balance] strong')?.textContent === '${10 + version}' &&
+    !document.querySelector('[data-do=plans]')?.disabled && document.querySelector('.sub-hero-price')`);
+}
+
+test("settings navigation, interrupted reads and confirmed recipients use the live workbench", async t => {
+  const chrome = await ChromeHarness.start("settings-return", { executable: requiredHeadlessTestBrowser() });
+  assert.ok(chrome);
+  t.after(() => chrome.close());
+
+  for (const section of ["models", "subscription"] as const) {
+    await t.test("standalone " + section + " without a project", async child => {
+      const home = await openTestHome(child);
+      const context = await chrome.context();
+      child.after(() => context.close());
+      const page = await context.page();
+      const path = "/settings/" + section;
+      await page.command("Page.navigate", { url: home.origin + path });
+      await page.wait("document.readyState === 'complete' && document.querySelector('.settings-shell nav')");
+      assert.equal(await page.evaluate("location.pathname"), path);
+      const selector = section === "models" ? "[data-model-add-provider]" : ".sub-state-box [data-do=refresh]";
+      await page.wait(`document.querySelector('${selector}')?.checkVisibility()`);
+      const timing = await page.evaluate(`(() => {
+        const nav = performance.getEntriesByType('navigation')[0];
+        return { responseMs:nav.responseEnd, loadMs:nav.loadEventEnd, observedControlMs:performance.now() };
+      })()`);
+      child.diagnostic("SETTINGS_STANDALONE " + JSON.stringify({ section, timing }));
+      await page.click(selector);
+      if (section === "models") await page.wait("document.querySelector('[data-model-draft]')");
+      else await page.wait(`performance.getEntriesByName(location.origin + '${billing + overview}?fresh=1').length === 1`);
+    });
+
+    await t.test("top-level " + section + " navigation includes its workbench redirect", async child => {
+      const session = await loadingSession(child, chrome, "panel600");
+      const { page, home, destination } = session;
+      await page.evaluate("window.oldDocument = true");
+      await page.command("Page.navigate", { url: home.origin + "/settings/" + section });
+      const selector = section === "models" ? modelRoot + " .model-settings-head [data-model-choose]" : subRoot + " [data-type=CHAT]";
+      await page.wait(`!window.oldDocument && document.readyState === 'complete' && document.querySelector('${selector}')?.checkVisibility()`);
+      assert.equal(await page.evaluate("location.pathname"), destination);
+      await input(page, selector, false);
+      await page.wait(section === "models" ? "document.activeElement.matches('[data-model-template]')" :
+        "document.querySelector('[data-type=CHAT]').ariaPressed === 'true'");
+      const timing = await page.evaluate(`(() => {
+        const nav = performance.getEntriesByType('navigation')[0];
+        return { redirects:nav.redirectCount, responseMs:nav.responseEnd, loadMs:nav.loadEventEnd,
+          observedInteractionMs:performance.now() };
+      })()`);
+      child.diagnostic("SETTINGS_DIRECT " + JSON.stringify({ section, timing }));
+      if (section === "models") {
+        await session.wait("status", managed);
+        session.finish("status", payload(1).status);
+        await page.wait("document.querySelector('[data-managed-available]')?.textContent.includes('1.25')");
+      } else {
+        await page.evaluate("document.querySelector('[data-type=ALL]').click()");
+        await completeSubscription(session, 1);
+      }
+    });
+  }
+
+  await t.test("retry a failed HTML load, resume both panels and keep a draft through a late refresh", async child => {
+    const session = await loadingSession(child, chrome, "panel600");
+    const { page, wait, open, finish, paths } = session;
+    await page.command("Network.enable");
+    await page.command("Network.setBlockedURLs", { urls: ["*/settings/models?*"] });
+    await open("models");
+    const retry = "[data-work-surface=settings] [data-settings-loading][role=alert] button";
+    await page.wait(`document.querySelector('${retry}')?.checkVisibility()`);
+    await page.command("Network.setBlockedURLs", { urls: [] });
+    await page.click(retry);
+    await wait("status", managed);
+    await page.click(modelRoot + " [data-managed-subscribe]");
+    await wait(...first);
+    await page.wait(`!document.querySelector('${modelRoot}')`);
+    finish("status", payload(1).status);
+    await page.wait(`decoded.includes('${managed}')`);
+    await open("models");
+    await page.wait("document.querySelector('[data-managed-available]')?.textContent.includes('1.25')");
+    assert.equal(count(session, managed), 2);
+    assert.equal(count(session, "status"), 1);
+
+    // Finish the interrupted first round while the subscription node is detached.
+    const data = payload(1);
+    for (const path of [overview, balance, ledger, plans] as const) finish(path, data[path]);
+    await page.wait(`${JSON.stringify(first)}.every(path => decoded.includes('${billing}' + path))`);
+    await page.click(modelRoot + " [data-managed-subscribe]");
+    await wait(next);
+    finish(next, data[next]);
+    await page.wait("document.querySelector('details[data-id=last1]')");
+    for (const path of first) {
+      assert.equal(count(session, billing + path), 2);
+      assert.equal(count(session, path), 1);
+    }
+    await open("models");
+    await page.wait(`document.querySelector('${modelRoot}')`);
+    await page.click(modelRoot + " [data-model-refresh]");
+    await wait("status", managed + "?fresh=1");
+    await input(page, modelRoot + " .model-settings-head [data-model-choose]", false);
+    await page.wait("document.activeElement.matches('[data-model-template]')");
+    await page.click(modelRoot + " [data-model-add-provider]");
+    await page.wait("document.querySelector('[data-model-draft] [data-model-name]')?.checkVisibility()");
+    await page.fill("[data-model-draft] [data-model-name]", "Draft  α");
+    await page.evaluate("window.draftName = document.activeElement; void 0");
+    finish("status", payload(2).status);
+    await page.wait(`decoded.includes('${managed}?fresh=1')`);
+    assert.ok(await page.evaluate("draftName === document.activeElement && draftName.value === 'Draft  α'"));
+    await open("subscription");
+    await page.wait("!draftName.isConnected && document.querySelector('details[data-id=last1]')");
+    await open("models");
+    await page.wait("draftName.isConnected");
+    assert.equal(await page.evaluate("document.querySelector('[data-model-draft] [data-model-name]').value"), "Draft  α");
+    assert.equal(count(session, "status"), 2);
+    const urls = paths().filter(path => path.startsWith("/settings/")).map(path => new URL(path, session.home.origin));
+    assert.deepEqual(urls.map(url => [url.pathname, url.searchParams.get("embed"), url.searchParams.get("new")]), [
+      ["/settings/models", "1", null], ["/settings/subscription", "1", null],
+      ["/settings/models", "1", null], ["/settings/models", "1", "1"],
+    ]);
+  });
+
+  await t.test("an expired confirmation stays focused, submits once and cannot cross an account switch", async child => {
+    const session = await loadingSession(child, chrome, "panel600");
+    const { page, advance, open, wait, finish, account, home } = session;
+    await open("subscription");
+    await completeSubscription(session, 1);
+    for (const action of ["plans", "YEAR", "select-0"]) await page.click(subRoot + " [data-do=" + action + "]");
+    await page.evaluate(`window.intentDialog = document.querySelector('.sub-confirm');
+      window.recipient = intentDialog.querySelector('.sub-confirm-plan').textContent;
+      intentDialog.querySelector('[data-do=submit]').focus()`);
+    await open("appearance");
+    await page.wait("!intentDialog.isConnected");
+    await advance(301_000);
+    await open("subscription");
+    await wait(...first);
+    assert.ok(await page.evaluate("intentDialog.matches(':modal') && document.activeElement.matches('[data-do=submit]')"));
+    await page.evaluate("document.activeElement.click()");
+    assert.equal(count(session, billing + "orders"), 0);
+    await completeSubscription(session, 2);
+    assert.ok(await page.evaluate(`intentDialog.matches(':modal') && document.activeElement.matches('[data-do=submit]') &&
+      recipient === intentDialog.querySelector('.sub-confirm-plan').textContent &&
+      document.querySelector('[data-do=YEAR]').ariaPressed === 'true'`));
+    await page.evaluate(`(() => {
+      const send = molisWorkRequest;
+      window.purchases = [];
+      window.molisWorkRequest = Object.assign((path, init) => {
+        if (path === '/api/settings/subscription/orders' && init?.method === 'POST') purchases.push(init.body);
+        return send(path, init);
+      }, send);
+      const submit = document.activeElement;
+      submit.click(); submit.click();
+    })()`);
+    await wait("orders");
+    const purchases = await page.evaluate<Array<{key: string}>>("purchases");
+    assert.equal(purchases[0].key.length, 36);
+    assert.deepEqual(purchases, [{ ownerId: "alice", planId: "pro", interval: "YEAR", key: purchases[0].key }]);
+    await open("appearance");
+    await page.wait(`!document.querySelector('${subRoot}')`);
+    const order = { product: "WORK", ownerKind: "USER", ownerId: "alice", planId: "pro", planVersion: 1,
+      interval: "YEAR", status: "PAID", id: "confirmed", currency: "CNY", amountMinor: "8000", createdAt: Date.now() };
+    finish("orders", order);
+    await page.wait(`decoded.includes('${billing}orders')`);
+    await open("subscription");
+    const refreshed = [overview, balance, plans, "orders"];
+    await wait(...refreshed);
+    for (const path of refreshed) assert.equal(count(session, billing + path + "?fresh=1"), 1);
+    assert.equal(await page.evaluate("purchases.length"), 1);
+    finish(overview, payload(3)[overview]);
+    finish("orders", { items: [order], nextCursor: null });
+    await page.wait("document.querySelector('details[data-id=confirmed]') && document.querySelector('.sub-notice')");
+    await page.evaluate("molisWorkAccountTransition.prepare('switch')");
+    account("bob");
+    for (const path of [plans, balance] as const) finish(path, payload(3)[path]);
+    await page.wait(`[ 'catalog/plans', 'credits/balance' ].every(path =>
+      performance.getEntriesByName(location.origin + '${billing}' + path + '?fresh=1').length === 1)`);
+    assert.equal(await page.evaluate("document.querySelector('[data-balance] strong')?.textContent === '13'"), false);
+    await page.command("Page.navigate", { url: home.origin + session.destination });
+    await page.wait("!window.purchases && document.readyState === 'complete' && globalThis.molisWorkBindSubscriptionSettings");
+    await open("subscription");
+    await wait(...first);
+    assert.ok(await page.evaluate("!document.querySelector('.sub-hero, .sub-confirm, [data-rows] details, .sub-notice')"));
+    await completeSubscription(session, 4, "bob");
+    assert.equal(count(session, billing + "orders"), 1);
+    assert.deepEqual(await page.evaluate("Array.from(document.querySelectorAll('[data-rows] details'), r => r.dataset.id)"),
+      ["first4", "last4"]);
+  });
+});
+
+test("a late preference snapshot cannot change a confirmation or replay a write after a round trip", async t => {
+  const service = await startModelStandIn("synthetic-timing-key");
+  t.after(() => service.close());
+  const chrome = await ChromeHarness.start("settings-preferences", { executable: requiredHeadlessTestBrowser() });
+  assert.ok(chrome);
+  t.after(() => chrome.close());
+  const { home, page, open, wait, finish } = await loadingSession(t, chrome, "panel600", service.baseUrl);
+  const preferences = "/api/settings/model-preferences";
+  const saved = async (key: string) => {
+    const data = await home.web.get<{values: { key: string; value: unknown }[]}>(preferences);
+    return data.values.find(item => item.key === key)!.value;
+  };
+  const backup = (id: string) => ({ provider_id: "timing", model_id: id, confirmed_origin: service.origin });
+  const confirm = '[data-model-fallback-confirm] [value="confirm"]';
+  await open("models");
+  await wait("status", managed);
+  finish("status", payload(1).status);
+  await page.wait(`document.querySelector('[data-model-fallback-choice]')?.disabled === false &&
+    document.querySelector('[data-managed-available]')?.textContent.includes('1.25')`);
+  await page.evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    const field = name => document.querySelector('[data-model-' + name + '-choice]');
+    const change = (node, value) => {
+      node.value = value;
+      if (node.value !== value || node.disabled) throw Error('Cannot select ' + value);
+      node.dispatchEvent(new Event('change', {bubbles:true}));
+    };
+    const state = window.choices = {
+      field, select: (name, id) => change(field(name), id ? JSON.stringify(['timing', id]) : ''),
+      writes: [], snapshots: [], notices: [], send: Promise.withResolvers(), receipt: Promise.withResolvers(),
+      late: Promise.withResolvers(), current: Promise.withResolvers(), second: Promise.withResolvers(),
+    };
+    window.molisToast = (message, options) => {
+      if (options?.undo) { state.notices.push(message); state.undo = options.undo; }
+    };
+    window.molisWorkRequest = Object.assign(async (path, init) => {
+      if (path !== '${preferences}') return request(path, init);
+      if (!init?.body) {
+        const result = await request(path, init);
+        const n = state.snapshots.push(result.values.find(item => item.key === 'model.fallback_selection').value);
+        if (n === 1) { await state.late.promise; state.delivered = true; }
+        if (n === 2) await state.current.promise;
+        return result;
+      }
+      const n = state.writes.push([init.body.key, init.body.change.set]);
+      if (n === 1) await state.send.promise;
+      const result = await request(path, init);
+      if (n === 1) { state.committed = true; await state.receipt.promise; }
+      if (n === 2) { state.secondCommitted = true; await state.second.promise; }
+      return result;
+    }, request);
+    state.select('fallback', 'two');
+  })()`);
+  await page.click(confirm);
+  await page.wait("choices.writes.length === 1");
+  await page.click(modelRoot + " [data-model-refresh]");
+  await wait("status", managed + "?fresh=1");
+  await page.wait("choices.snapshots.length === 1 && choices.field('fallback').disabled");
+  assert.deepEqual(await saved("model.fallback_selection"), {});
+  await page.evaluate("choices.send.resolve()");
+  await page.wait("choices.committed");
+  assert.deepEqual(await saved("model.fallback_selection"), backup("two"));
+  await page.evaluate("choices.receipt.resolve()");
+  await page.wait("choices.snapshots.length === 2");
+  assert.deepEqual(await page.evaluate("choices.snapshots"), [{}, backup("two")]);
+  await page.evaluate("choices.current.resolve()");
+  await page.wait("!choices.field('fallback').disabled && choices.field('fallback').value === JSON.stringify(['timing','two'])");
+  await page.evaluate("choices.select('fallback', 'three'); choices.late.resolve()");
+  await page.wait("choices.delivered && document.querySelector('[data-model-fallback-confirm]:modal')");
+  assert.deepEqual(await page.evaluate(`[
+    choices.field('fallback').value, document.querySelector('[data-model-fallback-receiver]').textContent,
+    document.querySelector('[data-model-fallback-backup-name]').textContent === choices.field('fallback').selectedOptions[0].textContent
+  ]`), [JSON.stringify(["timing", "three"]), "Local provider · " + service.origin, true]);
+  await page.click(confirm);
+  await page.wait("choices.secondCommitted");
+  finish("status", payload(2).status);
+  await page.wait("document.querySelector('[data-managed-available]').textContent.includes('2.25')");
+  await open("appearance");
+  await page.wait("!choices.field('fallback')");
+  await page.evaluate("choices.second.resolve()");
+  await open("models");
+  await page.wait("choices.field('fallback')?.disabled === false");
+  assert.deepEqual(await saved("model.fallback_selection"), backup("three"));
+  assert.deepEqual(await page.evaluate("[choices.writes, choices.snapshots.length, choices.field('fallback').value]"),
+    [[["model.fallback_selection", backup("two")], ["model.fallback_selection", backup("three")]], 2, JSON.stringify(["timing", "three"])]);
+  const before = await saved("model.default_selection");
+  await page.evaluate(`(() => {
+    const pick = document.querySelector('[data-judgment-pick]');
+    pick.value = 'typesafe';
+    pick.dispatchEvent(new Event('change', {bubbles:true}));
+    const key = choices.key = document.querySelector('[data-judgment-key] input');
+    key.value = 'unsubmitted';
+    key.dispatchEvent(new Event('input',{bubbles:true}));
+    choices.select('default','three');
+  })()`);
+  await page.wait("choices.notices.length === 1 && choices.field('fallback')?.disabled === false");
+  assert.deepEqual(await saved("model.default_selection"), { provider_id: "timing", model_id: "three" });
+  assert.equal(await page.evaluate("choices.field('fallback').value"), "");
+  await page.evaluate("choices.undo()");
+  await page.wait("choices.writes.length === 4 && choices.field('fallback')?.value === JSON.stringify(['timing','three'])");
+  assert.deepEqual(await saved("model.default_selection"), before);
+  assert.deepEqual(await page.evaluate(`[choices.writes.slice(2), choices.notices.length, choices.key === document.activeElement,
+    choices.key.value, document.querySelector('[data-judgment-pick]').value, choices.field('default').value]`),
+    [[["model.default_selection", { provider_id: "timing", model_id: "three" }], ["model.default_selection", before]],
+      1, true, "unsubmitted", "typesafe", JSON.stringify(["timing", "one"])]);
 });

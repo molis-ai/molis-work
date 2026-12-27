@@ -246,11 +246,11 @@ export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => PAGE_HEAD_STYLE
     ${FRAME_STAGE_SHELL}[data-expanded="false"] > .plugin-stage-list {
       > .mw-page-head { flex: none; margin-block-end: 16px; }
       .mw-stage-entry { height: auto; grid-template-rows: auto; }
+      /* A comparison keeps its working width even when the frame switches to compact rows. */
+      &[data-stage-measure="wide"] { padding-inline: var(--mw-wide-insets, max(20px, 50% - 576px)); }
       @media (min-width: 761px) {
         padding-block: 32px 56px;
         padding-inline: var(--mw-page-insets, max(32px, 50% - 480px));
-        /* Two columns of code do not fit the reading column: a page like that keeps its own, centred. */
-        &[data-stage-measure="wide"] { padding-inline: var(--mw-wide-insets, max(32px, 50% - 576px)); }
         .mw-stage-entry { min-height: 44px; padding: 8px 12px; border-radius: 8px; .mw-stage-leading strong { line-height: 20px; } }
         .mw-stage-item { min-height: 0; }
         :is(.mw-entry-source, .plugin-stage-fact, .plugin-stage-meta, .mw-stage-entry > time) { font-size: 12px; }

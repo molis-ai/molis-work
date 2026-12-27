@@ -518,6 +518,7 @@ test("shipped plugin columns stay on the window axis when either or both sides o
       const frame = await pluginFrameBrowser(sub, b, id);
       await frame.clientReady();
       const selector = views[name] ?? ".plugin-stage-list";
+      const wide = name === "goals" || name === "diff";
       await frame.waitFor(
         `[...document.querySelectorAll(${JSON.stringify(selector)})].some(el => el.checkVisibility())`,
       );
@@ -534,15 +535,27 @@ test("shipped plugin columns stay on the window axis when either or both sides o
           else checkColumn(name, box, 0, 360);
         } else if (name === "jelly" || name === "studio") {
           checkColumn(name, box, parent.left, parent.right);
-        } else if (name === "goals" || name === "diff") {
+        } else if (wide) {
           const left = Math.min(324, parent.right - 20 - 1152);
           checkColumn(name, box, left, left + 1152);
         } else checkColumn(name, box, 560, 1240);
       });
+      if (wide) {
+        // A docked tool can make the pane narrower than the compact-row breakpoint.
+        await b.setViewport(1024, 900);
+        await b.click(side);
+        await b.evaluate(settle);
+        await frame.waitFor("innerWidth <= 760");
+        const { box, parent } = await bounds(selector);
+        checkColumn(name + " compact", box, parent.left + 20, parent.right - 20);
+        await b.click(side);
+        await b.evaluate(settle);
+      }
       await b.setViewport(390, 844, true);
       try {
         await b.evaluate(settle);
         const { box, parent } = await bounds(selector);
+        if (wide) checkColumn(name + " phone", box, parent.left + 20, parent.right - 20);
         assert.ok(box.left >= parent.left - 1 && box.right <= parent.right + 1 && box.right > box.left, name);
         assert.ok(
           box.overflow <= 1 && Math.abs(box.left + box.right - 390) <= 2,

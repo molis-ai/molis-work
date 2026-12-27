@@ -1,6 +1,6 @@
 {
-  "revision": "f20afc740dc9d9633ab3b6b70aec97b40a7ad03a",
-  "generatedAt": "2026-12-27T18:29:44Z",
+  "revision": "a567ec9ec1c0b28c926914c45ee0863fb525d4c0",
+  "generatedAt": "2026-12-27T18:32:01Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8955,7 +8955,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f20afc740dc9d9633ab3b6b70aec97b40a7ad03a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/a567ec9ec1c0b28c926914c45ee0863fb525d4c0/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10239,10 +10239,6 @@
     {
       "number": 4281,
       "title": "校验 Coding 固定变更集的文件类型、审查结论和执行状态"
-    },
-    {
-      "number": 4282,
-      "title": "修复主线剩余 5 项全量回归红测（打包器、删除记忆、问卷数据表与两项浏览器竞态）"
     },
     {
       "number": 4283,

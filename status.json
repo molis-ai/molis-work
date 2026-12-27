@@ -1,6 +1,6 @@
 {
   "revision": "e4fe50fd928bbbbc8608f95f4bc99a2fc1a9acc2",
-  "generatedAt": "2026-12-27T17:25:58Z",
+  "generatedAt": "2026-12-27T17:30:22Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10223,6 +10223,10 @@
     {
       "number": 4275,
       "title": "fix(backup): 将团队密钥留在本机，拒绝缺少项目库的快照并保护恢复原件"
+    },
+    {
+      "number": 4276,
+      "title": "fix(mcp): 输入中断时取消请求，按完整字符截取启动诊断"
     }
   ]
 }

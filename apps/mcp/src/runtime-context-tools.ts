@@ -225,8 +225,7 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
       });
       ports.connection.clear(host.runtimeContext);
       if (!result.kept) return JSON.stringify(result, null, 2);
-      const { text_key } = result.kept;
-      const message = ports.readText?.(text_key, host) ?? tryUiText(text_key) ?? UI_TEXT_UNAVAILABLE;
+      const message = ports.readText?.(result.kept.text_key, host) ?? tryUiText(result.kept.text_key) ?? UI_TEXT_UNAVAILABLE;
       return JSON.stringify({ ...result, kept: { ...result.kept, message } }, null, 2);
     });
   }

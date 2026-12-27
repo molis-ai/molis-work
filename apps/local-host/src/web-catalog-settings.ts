@@ -17,8 +17,7 @@ import {
   readConnectorAuthorizationPresentation, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";
 import { bindLocalWebActions, LOCAL_OWNER_PERMISSIONS } from "./local-web-actions.js";
-import { notificationSettings } from "./notifications/http.js";
-import { installedPagesPort, pageChoices } from "./notifications/quiet-pages.js";
+import { installedPagesPort, notificationSettings, pageChoices } from "./notifications/http.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { pluginSlotRows } from "./plugin-connection-slots-http.js";
 import { mergePluginDirectories, pagePluginDirectory } from "./plugin-directory.js";

@@ -464,7 +464,7 @@ test("91B-3 Form: the results keep the editor's column, the page stays open to t
   const words = pageText("en", "form");
   const tally = (name: string, count: number, percent: number) => `${name} ${words("form.result.people", { count })} ${percent}%`;
   assert.deepEqual(await rows(".mw-share__rows li"), [tally("Morning", 3, 60), tally("Evening", 2, 40)]);
-  assert.deepEqual(await rows(".form-bars__rows li"), [tally("Window", 3, 60), tally("Seats", 5, 100)], "each option is measured against the responses to this question");
+  assert.deepEqual(await rows(".form-bars__rows li"), [tally("Window", 3, 60), tally("Seats", 5, 100)], "each option uses all five submissions as its denominator, even when a response selects both");
 
   // A request that is still out holds nothing else up: what is typed meanwhile is stored.
   await click("[data-form-tab=editor]");

@@ -11,8 +11,7 @@ import test, { type TestContext } from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { newsOfPart } from "../horizontal/agent-host/dist/dispatch/news.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ownAsksOver, tellPart } from "../apps/local-host/dist/notifications/parts.js";
-import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { ownAsksOver, tellPart, withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { finishSteps } from "./fixtures/board-report.js";
 import { handOut, OWNER, said, step, world, type Body } from "./fixtures/dispatch-world.js";
 import { MAKER, TAKER } from "./fixtures/work-taker.js";
@@ -144,6 +143,28 @@ test("it is told in the name of the plugin whose conversation handed it out and 
   const [unnamed] = withPersonNotices(home, false, notices => notices.all.current().filter(one => one.content.open?.id === "nameless"))!;
   assert.deepEqual([unnamed!.content.open, "args" in unnamed!.content.text && unnamed!.content.text.args], [{ surface: TAKER, project_id: "board", id: "nameless" }, textArgs({ title: "Notes" })],
     "a conversation without a name, and with no other name on the plugin's page: the part says what it is about, and it opens by its id");
+});
+
+test("a title arriving during a held wait updates the same notice, still opening the same conversation", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-held-title-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const owner = { plugin_id: TAKER, project_id: "board" };
+  const report = (title: string) => {
+    const conversation = { id: "export", title };
+    tellPart(home, owner, conversation, conversation, { what: "held", key: "held:1" });
+    const rows = withPersonNotices(home, false, notices => notices.all.current())!;
+    assert.equal(rows.length, 1);
+    const row = rows[0]!;
+    assert.equal(row.state, "new");
+    assert.equal(row.content.open?.id, "export");
+    return row;
+  };
+  const first = report("");
+  assert.deepEqual(first.content.text, { owner: "workbench", key: "workbench.assistant-notice.unnamed-held" });
+  const named = report("Export report");
+  assert.equal(named.notification_id, first.notification_id);
+  assert.deepEqual(named.content.text, { owner: "workbench", key: "workbench.assistant-notice.held", args: textArgs({ title: "Export report" }) });
+  assert.deepEqual(report("Export report"), named);
 });
 
 test("a conversation is told of by the name its latest round gave it, not the one it was made with", { timeout: 60_000 }, async t => {

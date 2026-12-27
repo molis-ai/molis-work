@@ -2,8 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PersonNotification } from "@molis-ai/molis-work-contracts/services/notifications";
-import { personNotifications, systemNotifications } from "../apps/local-host/dist/notifications/list.js";
-import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { personNotifications, systemNotifications, withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { noticeFrom, noticePlace } from "../apps/workbench/dist/notification-parts.js";
 import { openTestHome } from "./fixtures/test-home.js";

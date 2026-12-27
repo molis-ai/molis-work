@@ -519,7 +519,7 @@ test("PR-35 P1-41 S3-3-P1-15 skill-picks details dispatches molis-work:open-sett
   const pop = doc.querySelector("[data-skill-why]");
   assert.ok(pop, "popover mounted");
   const popBody = pop!.querySelector(".mw-skill-why__body")!;
-  const detailMatch = [...popBody.innerHTML.matchAll(/data-skill-why-action="(\d+)"[^>]*>(?:(?!<\/button>)[\s\S])*?View this skill in Settings/g)];
+  const detailMatch = [...popBody.innerHTML.matchAll(/data-skill-why-action="(\d+)"[^>]*>(?:(?!<\/button>)[\s\S])*?View this Skill in Settings/g)];
   assert.equal(detailMatch.length, 1, "details action rendered in skill-picks popover");
   const btn = doc.createElement("button");
   btn.dataset.skillWhyAction = detailMatch[0]![1];

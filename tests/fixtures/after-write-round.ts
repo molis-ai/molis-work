@@ -13,6 +13,8 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./test-permissions.js";
 
 export type Turn = { readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly id?: string } | { readonly text: string };
+/** What the model answers once it has read the results before it. */
+type Reading = (result: (callId: string) => string | undefined) => Turn;
 export const write = (path: string, text: string, id?: string): Turn => ({ tool: "write", input: { path, text }, ...(id ? { id } : {}) });
 export const say = (text: string): Turn => ({ text });
 
@@ -25,7 +27,7 @@ const until = async <T>(read: () => T | Promise<T>, what: string, limit = 400): 
 /** A checker as the person saves it, with the working directory the store keeps. */
 export const kept = (checker: AgentWriteChecker) => ({ cwd: ".", ...checker });
 
-export async function afterWriteRound(t: TestContext, setup: { readonly checkers?: readonly AgentWriteChecker[]; readonly turns: readonly Turn[];
+export async function afterWriteRound(t: TestContext, setup: { readonly checkers?: readonly AgentWriteChecker[]; readonly turns: readonly (Turn | Reading)[];
   /** The round's own check before anything leaves for it (its plugin instance, its Character), as the Host gives it to `start`; absent, nothing is checked. */
   readonly beforeDispatch?: () => void | Promise<void> }) {
   const root = await mkdtemp(join(tmpdir(), "after-write-")), project = join(root, "project");
@@ -33,7 +35,7 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checkers
   const requests: Array<{ messages: unknown[]; tools?: Array<{ name: string }> }> = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
-    const turn = setup.turns[requests.length - 1] ?? say("done"), events: string[] = [], number = requests.length;
+    const next = setup.turns[requests.length - 1] ?? say("done"), turn = typeof next === "function" ? next(result) : next, events: string[] = [], number = requests.length;
     const emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
     emit("message_start", { message: { id: `message-${number}`, type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
     if ("tool" in turn) {

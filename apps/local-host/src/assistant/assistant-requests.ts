@@ -170,26 +170,32 @@ export class AssistantPermissionTransitions {
   }
 }
 
+export interface ObservedWorkStates {
+  of(actorId: string, workId: string): AssistantWorkState | null;
+  since(actorId: string, workId: string): string | null;
+  set(actorId: string, workId: string, state: AssistantWorkState): void;
+}
+
 /** The state the Host last saw each work in, kept apart from the work, so noticing never conflicts with the person's edits. */
-export class AssistantObservedStates {
-  constructor(private readonly db: DatabaseSync, private readonly now: () => Date) {}
+export function createObservedWorkStates(db: DatabaseSync, now: () => Date): ObservedWorkStates {
+  return {
+    of(actorId: string, workId: string): AssistantWorkState | null {
+      const row = db.prepare("SELECT state FROM assistant_observed WHERE actor_id=? AND work_id=?").get(actorId, workId);
+      return row ? String(row.state) as AssistantWorkState : null;
+    },
 
-  of(actorId: string, workId: string): AssistantWorkState | null {
-    const row = this.db.prepare("SELECT state FROM assistant_observed WHERE actor_id=? AND work_id=?").get(actorId, workId);
-    return row ? String(row.state) as AssistantWorkState : null;
-  }
+    /** When it came to the state last seen: renaming or filing the work does not move it. */
+    since(actorId: string, workId: string): string | null {
+      const row = db.prepare("SELECT seen_at FROM assistant_observed WHERE actor_id=? AND work_id=?").get(actorId, workId);
+      return row ? String(row.seen_at) : null;
+    },
 
-  /** When it came to the state last seen: renaming or filing the work does not move it. */
-  since(actorId: string, workId: string): string | null {
-    const row = this.db.prepare("SELECT seen_at FROM assistant_observed WHERE actor_id=? AND work_id=?").get(actorId, workId);
-    return row ? String(row.seen_at) : null;
-  }
-
-  /** A state that differs from the last one seen is news to the page's 「等你」 (WLN-27). */
-  set(actorId: string, workId: string, state: AssistantWorkState): void {
-    const changed = this.db.prepare("INSERT INTO assistant_observed(actor_id,work_id,state,seen_at) VALUES (?,?,?,?) ON CONFLICT(actor_id,work_id) DO UPDATE SET state=excluded.state, seen_at=excluded.seen_at WHERE state <> excluded.state").run(actorId, workId, state, this.now().toISOString()).changes;
-    if (changed) attentionChanged(null);
-  }
+    /** A state that differs from the last one seen is news to the page's 「等你」 (WLN-27). */
+    set(actorId: string, workId: string, state: AssistantWorkState): void {
+      const changed = db.prepare("INSERT INTO assistant_observed(actor_id,work_id,state,seen_at) VALUES (?,?,?,?) ON CONFLICT(actor_id,work_id) DO UPDATE SET state=excluded.state, seen_at=excluded.seen_at WHERE state <> excluded.state").run(actorId, workId, state, now().toISOString()).changes;
+      if (changed) attentionChanged(null);
+    },
+  };
 }
 
 const HOME_SCOPE = { kind: "home" } as const;

@@ -35,7 +35,8 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
   const pair = island.querySelector<HTMLButtonElement>("[data-assistant-pair]");
   const workspace = document.querySelector<HTMLElement>(".immersive-workspace[data-workspace]");
   const stage = workspace?.querySelector<HTMLElement>(".immersive-plugin-stage");
-  let pairRequested = false;
+  // Opening a side preview can suspend the two columns without changing the person's choice.
+  const pairRequested = () => panel.hasAttribute("data-pair-requested");
   let beside = false, fullWidth = false, maximized = false, previousDrawer = false;
   const spacious = () => beside;
   // Maximized, the column opens by itself only where the conversation came with tasks. What arrives while the person reads
@@ -75,7 +76,7 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
     // Give the live page the space normally used for the information column. Its contents remain in the drawer.
     const canPair = Boolean(stage && pair && !maximized && !blocks && window.innerWidth >= 980
       && workspace?.dataset.directory !== "open" && !stage.hasAttribute("data-split") && !document.body.classList.contains("arrival-page"));
-    const paired = pairRequested && canPair && !panel.hidden;
+    const paired = pairRequested() && canPair && !panel.hidden;
     if (pair) { pair.hidden = !canPair; pair.setAttribute("aria-pressed", String(paired)); }
     panel.toggleAttribute("data-paired", paired);
     document.body.toggleAttribute("data-assistant-paired", paired);
@@ -110,8 +111,8 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
     side?.querySelector<HTMLElement>("[role=tab][aria-selected=true], button")?.focus();
   }, { signal });
   const refresh = () => { if (panel && !panel.hidden) paintLayout(); };
-  const pairWithPage = (enabled: boolean) => { pairRequested = enabled; refresh(); };
-  pair?.addEventListener("click", () => pairWithPage(!pairRequested), { signal });
+  const pairWithPage = (enabled: boolean) => { panel.toggleAttribute("data-pair-requested", enabled); refresh(); };
+  pair?.addEventListener("click", () => pairWithPage(!pairRequested()), { signal });
   const frameChanges = new MutationObserver(refresh);
   if (workspace) frameChanges.observe(workspace, { attributes: true, attributeFilter: ["data-directory"] });
   if (stage) frameChanges.observe(stage, { attributes: true, attributeFilter: ["data-split"] });
@@ -124,6 +125,7 @@ export function createLayout({ wide, conversation, signal, changed, paintStrip, 
   signal.addEventListener("abort", () => {
     liftObserver.disconnect();
     frameChanges.disconnect();
+    panel.removeAttribute("data-pair-requested");
     document.body.removeAttribute("data-assistant-paired");
     sizeObserver.disconnect();
   }, { once: true });

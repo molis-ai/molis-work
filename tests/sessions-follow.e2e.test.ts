@@ -10,6 +10,7 @@ import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_OPEN } from "./fixtures/coding-composer.js";
 import { openConversation, TASK_COLUMN_SHOWN } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { pageText } from "./fixtures/page-text.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
 
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
@@ -56,10 +57,16 @@ test("a session followed from its menu runs on Coding's task board, and its line
   await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
   await service.control.send({ session_key, message_id: randomUUID(), text: "slow" }, PERSON);
   await page.wait(TASK_COLUMN_SHOWN, { timeoutMs: 30_000 });
-  const side = await column(), line = (state: string) => `[data-coding-tasks] button[data-task][data-state=${state}]`;
-  await side.waitFor(`document.querySelector('${line("running")}')?.textContent.includes('Check the mobile layout')`, 30_000);
+  const side = await column(), line = "[data-coding-tasks] button[data-task]";
+  const running = line + "[data-state=running]";
+  await side.waitFor(`document.querySelector('${running}')?.textContent.includes('Check the mobile layout')`, 30_000);
+  const task = await side.evaluate<string>(`document.querySelector('${running}').dataset.task`);
+  assert.ok(task);
   await service.control.stop({ session_key }, PERSON);
-  await side.waitFor(`document.querySelector('${line("held")}')?.textContent.includes('停着')`, 30_000);
-  await side.click(line("held"), 1, "center", 30_000);
+  const held = line + `[data-state=held][data-task=${JSON.stringify(task)}]`;
+  const paused = pageText("zh", "coding")("coding.tasks.held");
+  await side.waitFor(`document.querySelector(${JSON.stringify(held)})?.textContent.includes(${JSON.stringify(paused)})`, 30_000);
+  assert.ok(await side.evaluate<boolean>(`document.querySelector(${JSON.stringify(held)}).textContent.includes('Check the mobile layout')`));
+  await side.click(held, 1, "center", 30_000);
   await page.wait(`document.querySelector('[data-sessions-detail] .sessions-detail-title')?.checkVisibility() && document.querySelector('.sessions-detail-title').textContent === 'Check the mobile layout'`, { timeoutMs: 30_000 });
 });

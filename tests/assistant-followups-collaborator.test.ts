@@ -1,6 +1,6 @@
 import { toldNow } from "./fixtures/told-now.js";
 import { scheduledMessage } from "../apps/local-host/dist/assistant/assistant-errors.js";
-import { tellReminder } from "../apps/local-host/dist/notifications/reminders.js";
+import { tellReminder } from "../apps/local-host/dist/notifications/person-notices.js";
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";

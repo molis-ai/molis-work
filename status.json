@@ -1,6 +1,6 @@
 {
   "revision": "85024c2e49b5410d6148b89eab2a7f29391fadb7",
-  "generatedAt": "2026-12-27T11:14:38Z",
+  "generatedAt": "2026-12-27T11:18:56Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10166,6 +10166,10 @@
     {
       "number": 4223,
       "title": "修复 HB-14 先删除临时 Home 导致的备份恢复测试挂起，检查服务关闭释放存储锁"
+    },
+    {
+      "number": 4224,
+      "title": "refactor(sdk,local-host,agent-host): post-#4191 cleanup (D-02 isAbortError, B-10 homeConsentLedger, D1-F09 rounds/memory)"
     }
   ]
 }

@@ -8,12 +8,14 @@ import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/s
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { codingSdkRuntime, codingToolResponse } from "./fixtures/coding-sdk-runtime.js";
 import { cogniaModelResponse, planningResponse } from "./fixtures/cognia-model-response.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { parkedSession } from "./fixtures/parked-session.js";
+import { pageText } from "./fixtures/page-text.js";
 
 const configuration = { intent: "execute", workspace_id: "work", provider_id: "fixture", model_id: "fixture" };
 type Started = { run: { ref: AgentRunRef } };
@@ -139,7 +141,10 @@ test("S-continuation-start a parked session whose model is gone when its wait en
   // Ready still, for the person: nothing goes on by itself, and nothing is lost.
   assert.deepEqual([(await held())?.state, (await held())?.reason?.code], ["eligible", "actions.model_required"]);
   const { session } = await f.web.get<{ session: { queued: { note?: string } } }>(page);
-  assert.match(session.queued.note ?? "", /自动开始没有成功/);
+  const say = pageText("zh", "coding");
+  const reason = say("common.error.model-required");
+  assert.equal(session.queued.note, say("coding.wait.auto-start-failed", { reason }));
+  assert.ok(session.queued.note.includes(reason), "the person can see which setting to fix");
   assert.equal(parked.requests.length, 4, "no model was asked");
 });
 
@@ -151,10 +156,18 @@ test("S-continuation-start a parked session whose latest round the person stoppe
   await parked.finish();
   const held = async () => (await f.adapter.collaboration!.read(project.project_id))[0];
   await until("nothing says why it waits", async () => (await held())?.continuation?.reason?.code === "agent.stopped_by_person", 30_000);
-  const { session } = await f.web.get<{ session: { queued: { note?: string } } }>(page);
-  assert.match(session.queued.note ?? "", /你停下过这个对话/);
+  // The adapter labels each condition in the reader's locale, as the HTTP route does on the person's behalf.
+  const { wait, continuation } = (await runWithLocale("zh", held))!;
+  assert.equal(continuation?.state, "eligible");
+  assert.ok(wait);
+  const command = wait.conditions[0];
+  assert.ok(command?.kind === "command" && command.label);
+  const { session } = await f.web.get<{ session: { queued: { wait_id: string; after_title: string; note?: string } } }>(page);
+  assert.deepEqual([session.queued.wait_id, session.queued.after_title], [wait.wait_id, command.label]);
+  assert.equal(session.queued.note, pageText("zh", "coding")("coding.wait.hold-stopped", { on: command.label }));
+  assert.ok(session.queued.note.includes(command.label));
   assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id })).runs.length, 1, "nothing started by itself");
-  await f.web.post(page + "/queued", { action: "start", wait_id: (await held())!.wait!.wait_id });
+  await f.web.post(page + "/queued", { action: "start", wait_id: session.queued.wait_id });
   await wentOn(f, project.project_id, session_id, parked.requests);
 });
 

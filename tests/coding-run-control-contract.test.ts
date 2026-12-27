@@ -120,9 +120,16 @@ test("a complete control passes the published schema and the handler does not fa
   }
 });
 
-test("the model switch says it takes effect on the next model call, in Coding's dictionary and in both languages (VUX-40)", () => {
-  assert.match(pageText("zh", "coding")("coding.model.switch-asked", { model: offered.label }), /Claude：从下一次模型调用起生效/);
-  assert.match(pageText("en", "coding")("coding.model.switch-asked", { model: offered.label }), /Claude: it takes effect from the next model call/);
+test("VUX-40: a requested model switch starts on the next call and preserves results and permissions in all three languages", () => {
+  for (const [locale, timing, preserved] of [
+    ["zh", /已请求改用 Claude.*从下一次模型调用起生效/, /已有结果与授权不变/],
+    ["en", /Requested a switch to Claude.*starting with the next model call/, /results and permissions are unchanged/],
+    ["ja", /Claude への切り替えを依頼.*次のモデル呼び出しから適用/, /結果と権限はそのまま維持/],
+  ] as const) {
+    const notice = pageText(locale, "coding")("coding.model.switch-asked", { model: offered.label });
+    assert.match(notice, timing);
+    assert.match(notice, preserved);
+  }
 });
 
 test("AC-27-4 AC-28-5: the route reads the card's fields into values the published schema checks", async () => {

@@ -140,7 +140,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
     ["web server", () => { server.closeAllConnections(); return new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }],
     ["Local Host", () => host.close()],
   ]);
-    return { host, origin, controlToken, release };
+    return { host, server, origin, controlToken, release };
   };
   let current = await open(); release = current.release;
   const call = async <Output>(projectId: string, path: string, body?: unknown, locale?: "en" | "zh" | "ja", method = body === undefined ? "GET" : "POST"): Promise<{ status: number; body: Output }> => {
@@ -182,6 +182,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
       clearTimeout(timer); queueMicrotask(() => off()); resolve(view); });
   });
   return { home, get origin() { return current.origin; }, get host() { return current.host; }, get controlToken() { return current.controlToken; }, directory, project, other, workspaceId, call, onPage, ended, requests, providerRequests, providerEndpoint: endpoint, close,
+    get server() { return current.server; },
     get web() { return new LocalHostHttpClient(current); },
     async restart() { await close(); current = await open(); release = current.release; closing = undefined; },
   };

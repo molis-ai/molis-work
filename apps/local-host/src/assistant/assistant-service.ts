@@ -1,5 +1,6 @@
 import { AssistantHandoff, type SessionTransfer } from "./assistant-handoff.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { outsideCaller } from "../outside-caller.js";
 import { readWorkbenchText, runBackgroundWork, hostLog } from "@molis-ai/molis-work-host-base";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -411,10 +412,10 @@ function wireAssistantCollaborators(
   const { background } = w;
   // Work the Host starts by itself runs in a language scope of its own, the one last used as of now, so it does not keep the language of the
   // page whose request its async chain happened to begin in (FSS-69).
-  const hostStarted = <T>(fn: () => T): T => {
+  const hostStarted = <T>(fn: () => T): T => outsideCaller(() => {
     const locale = ports.lastLocale?.();
     return locale ? runBackgroundWork(locale, fn) : fn();
-  };
+  });
   const sdkReturn: AssistantSdkSubtasks["returnGuard"] = (...args) => service.sdkSubtasks.returnGuard(...args);
   const continuations: AssistantContinuations = new AssistantContinuations({ store, actorId, sdkReturn,
     delegation: (work, round) => delegations.phase(work, round),
@@ -497,7 +498,7 @@ function wireAssistantCollaborators(
   const usage = new AssistantUsageStats(store, ports, actorId, now, delegations);
   continuations.signal.addEventListener("abort", () => delegations.close(), { once: true });
   const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, rewinding: reads.rewinding, stateSafely: (...a) => reads.stateSafely(...a), workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations }, background.signal);
-  const sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, delegations, (...args) => notices.subtaskResult(...args), (run, workId) => continuations.watchSubagent(run, workId));
+  const sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, delegations, background.signal, (...args) => notices.subtaskResult(...args), (run, workId) => continuations.watchSubagent(run, workId));
   const subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
     settled: (work, phase) => reads.publicWork(work, stateOf(phase, false)),
     parent: work => delegations.parentOf(work), inputSessions: work => subtaskInputSessions(work, { store, actorId, adapter: ports.host().then(host => host.adapter(RUNTIME)), personActions: ports.personActions, executor: (current, pluginId) => dispatcher.executorOf(current, pluginId) }), watch: (work, run) => continuations.watch(work, run), result: (...args) => notices.subtaskResult(...args) });

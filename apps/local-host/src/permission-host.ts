@@ -7,7 +7,7 @@ import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, isHostAgentClient,
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ClosedPluginPermission } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { abortPluginActivationCalls, onPluginActivationRevoked, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { abortPluginActivationCalls, onPluginActivationRevoked, PermissionConsentLedger, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { mcpServerEnabled } from "@molis-ai/molis-work-service-connectors";
 import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost, type PermissionSyncOp } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
@@ -22,7 +22,6 @@ import { currentProjectPluginPlatforms } from "./project-plugin-state.js";
 import { installedPluginDeclarations, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { setOffByPluginPage } from "./plugin-callers.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-callers.js";
-import { registerActivePermissionServiceReader } from "./home-plugin-store.js";
 import { recordGrantChanges } from "./observation-grants.js";
 import { invalidateExecutorOffers } from "./work-executor.js";
 import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
@@ -264,7 +263,11 @@ export function onPluginAuthorityChanged(home: string, activation: PluginInstanc
 export function activePermissionService(home: string): LocalPermissionService | undefined {
   return activeHomePermissions.get(home);
 }
-registerActivePermissionServiceReader(activePermissionService);
+
+/** Resolve on each call so a ledger created before the Host started follows its current grants and revocations. */
+export class HomeConsentLedger extends PermissionConsentLedger {
+  constructor(home: string) { super(() => homePermissionServiceFor(home)); }
+}
 
 /** Whether `home` either has an active Host permission service or an existing `home.db` file on disk. */
 export function hasHomePermissionStore(home: string): boolean {

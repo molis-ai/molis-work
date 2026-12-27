@@ -6,6 +6,7 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assis
 import { assistantRoleOf } from "./assistant-agent.js";
 import { ownerOf, workPartition, RUNTIME, sessionRef, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
+import { pendingChildren } from "./assistant-sdk-children.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
@@ -229,7 +230,9 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
   }
   const states = archived && host ? await Promise.all(group.map(member => reads.stateFor(host, member.work_id === workId ? expected : member, true))) : [];
   // A running round is stopped first; one paused or waiting on the person or a check is dealt with first.
-  if (states.includes("running")) throw assistantErrors.state("Cannot archive an active turn", { key: "workbench.assistant.error.archive-running" });
+  if (states.includes("running") || (archived && host && (await pendingChildren(host, group)).length)) {
+    throw assistantErrors.state("Cannot archive an active turn", { key: "workbench.assistant.error.archive-running" });
+  }
   if (states.some(assistantStateUnknown)) throw assistantErrors.state("Work state unavailable", { key: "workbench.assistant.error.work-state" });
   // `running` and an unreadable state were refused above: what is still under way is paused or waiting on the person.
   // Only the source's ended writes are transferable. Never relax normal archive or a delegated work's checks.

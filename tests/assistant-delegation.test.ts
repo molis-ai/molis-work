@@ -1,7 +1,7 @@
 import { toldNow } from "./fixtures/told-now.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { compactionAnswer, toolField } from "./fixtures/connector-assistant-model.js";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { currentWebRequest, runWithLocale, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
@@ -3202,4 +3202,66 @@ for (const speaks of [false, true]) test(`S-agent-handout a part of the Assistan
     const nodes = await f.adapter.collaboration!.boards!.read(f.store.get("web-user", work.work_id).taskboard_id!);
     assert.deepEqual(nodes.filter(({ node_id }) => node_id.startsWith("p-")).map(({ state }) => state), ["failed"]);
   } finally { hold.resolve(); await f.close(); }
+});
+
+for (const queued of [false, true]) {
+  test("full stop reaches a background child after the parent replied, " + (queued ? "queued" : "running"), { timeout: 60_000 }, async t => {
+    const held = Promise.withResolvers<void>();
+    let starts = 0;
+    const f = await delegationFixture(t, [sdkSurvey("stop-bg"), () => reply(undefined, "后台核对已开始。")], async (_, signal) => {
+      starts++;
+      signal?.addEventListener("abort", () => held.resolve(), { once: true });
+      await held.promise;
+      return reply(undefined, "核对完成。");
+    }, surveyChild);
+    try {
+      delegationLimit(f, queued ? 0 : 1);
+      const { work } = await f.service.send({ text: "启动后台核对", request_id: "req-stop-sdk-subagent" }, { project_ref: f.project });
+      const id = work.work_id, child = async () => (await f.service.sdkSubtasks.list(id))[0]!;
+      await until(async () => (await f.service.read(id)).rounds[0]?.phase === "completed", "parent finished");
+      const before = await child();
+      assert.ok(before.child_run);
+      assert.equal(!!before.queued, queued);
+      if (!queued) await until(async () => starts === 1, "child running");
+      await assert.rejects(f.service.archive(id, true), { code: "assistant.state", text_key: "workbench.assistant.error.archive-running" });
+      await f.service.control(id, { kind: "stop" });
+      await until(async () => (await child()).state === "cancelled", "SDK subagent stopped");
+      assert.equal(f.service.delegations.slots.waiting("subagent:" + before.child_run.session_id), false);
+      delegationLimit(f, 1);
+      await f.service.archive(id, true);
+      assert.equal((await f.service.read(id)).work.archived, true);
+      assert.equal(starts, queued ? 0 : 1);
+    } finally { held.resolve(); await f.close(); }
+  });
+}
+
+test("a queued dispatch wakes without the web request that raised the limit", async t => {
+  const f = await delegationFixture(t, [], async () => failed());
+  const slots = f.service.delegations.slots;
+  try {
+    delegationLimit(f, 0);
+    const seen: unknown[] = [];
+    slots.wait("waiting", { grant() { seen.push(currentWebRequest()); } });
+    const request = { headers: {} } as import("node:http").IncomingMessage;
+    withWebSessionRequest(request, () => {
+      delegationLimit(f, 1);
+      assert.equal(currentWebRequest(), request);
+    });
+    assert.deepEqual(seen, [undefined]);
+  } finally { slots.forget("waiting"); await f.close(); }
+});
+
+test("a delegated work shows its original parent title in the reader's language", { timeout: 60_000 }, async t => {
+  const f = await delegationFixture(t, [survey("甲"), () => reply(undefined, "已分派。")], async () => reply(undefined, "甲完成"));
+  try {
+    const { work } = await f.service.send({ text: "分派核查事项", request_id: "req-locale" }, { project_ref: f.project });
+    const child = await until(async () => (await f.service.read(work.work_id)).delegated?.[0], "delegated work created");
+    const stored = f.store.get("web-user", child.work_id);
+    const title = stored.delegated_by!.title;
+    assert.equal(stored.origin?.title, title);
+    const origin = async () => (await f.service.read(child.work_id)).work.origin?.title;
+    const zh = await runWithLocale("zh", origin), en = await runWithLocale("en", origin);
+    assert.notEqual(zh, en);
+    assert.ok(zh?.includes(title) && en?.includes(title));
+  } finally { await f.close(); }
 });

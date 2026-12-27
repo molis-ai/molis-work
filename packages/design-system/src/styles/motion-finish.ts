@@ -320,12 +320,6 @@ const ARRIVAL_COMPONENT_TAIL = `
   /* The checkbox's mixed state: only some of a group's files are chosen. */
   .mw-check:indeterminate, .mw-check[data-mixed] { border-color: var(--action); background: var(--action); }
   .mw-check:indeterminate::after, .mw-check[data-mixed]::after { content: ""; width: 8px; height: 2px; border-radius: 1px; background: var(--action-ink); }
-
-  /* Specimens on the component board. */
-  .mw-arrival-demo { display: flex; align-items: center; gap: 24px; }
-  .mw-arrival-demo .mw-wordmark { font-size: 30px; }
-  .mw-arrival-bar-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 32px; padding: 12px 16px; border-radius: var(--r-sheet, 14px); background: var(--desk); }
-  .mw-arrival-wide { width: min(100%, 720px); }
 `;
 
 export const ARRIVAL_COMPONENT_STYLES = ARRIVAL_COMPONENT_HEAD + FILE_LIST_STYLES + ARRIVAL_COMPONENT_TAIL;

@@ -5,7 +5,7 @@ import { pluginErrors, type PluginDefinition } from "@molis-ai/molis-work-contra
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
-import { HomeConsentLedger } from "./home-plugin-store.js";
+import { HomeConsentLedger } from "./permission-host.js";
 import type { InProcessAdmission, PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginOwnerFilesEntry } from "./plugin-owner-files.js";
 import type { PartitionPluginEntry, PluginPlatformEntry } from "./plugin-platform.js";

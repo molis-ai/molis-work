@@ -66,8 +66,8 @@ async function prepareInbox(t: TestContext) {
     await command("Emulation.setDeviceMetricsOverride", { width, height: 840, deviceScaleFactor: 1, mobile: false }, sessionId);
     const url = `${b.origin}/locale?lang=${locale}&next=/projects/${projectId}/?openPlugin=${builtinPluginUuid("inbox")}`;
     await b.navigate(() => command("Page.navigate", { url }, sessionId));
-    await inbox.waitFor("document.querySelector('[data-inbox-row]')");
-    await inbox.click("[data-inbox-row]");
+    await inbox.waitFor("document.querySelector('[data-inbox-row]:not([hidden])')");
+    await inbox.click("[data-inbox-row]:not([hidden])");
     await inbox.waitFor("document.querySelector('[data-inbox-detail]:not([hidden]) [aria-haspopup=menu]')?.checkVisibility()");
   };
   const choose = async (mode: "compose" | "verify") => {
@@ -370,6 +370,48 @@ test("Inbox presets use only the current message, with a separate way back to ed
   assert.equal(await inbox.evaluate(field + ".value"), zh("inbox.client.write-concise-synthesis-selected-materials-separate-facts-author"));
   assert.deepEqual(stored().map(row => [row.request_id, row.status]), [[request.request_id, "completed"]]);
   assert.equal(sent.length, 2);
+});
+
+test("Inbox keeps a handled material in a restored draft and retries the original two snapshots after reload", { timeout: 180_000 }, async t => {
+  const { b, inbox, feed, source, open, choose, later, submit, restore, checkCalls, sent, capture } = await prepareInbox(t);
+  const { item } = feed.ingestItem({ source, externalId: "report", title: "原始统计表", summary: "含统计口径", body: null,
+    occurredAt: new Date().toISOString(), attention: false });
+  feed.ensureInboxEntryForFeedItem(b.projectId!, item.item_id, "manual");
+  await open("zh", 1024);
+  const handled = await inbox.evaluate<string>("document.querySelector('[data-inbox-detail]:not([hidden])').dataset.inboxDetail");
+  const addOther = () => inbox.click("[data-inbox-compose] [name=entry_key]:not(:checked)");
+  await choose("verify");
+  await addOther();
+  const original = await submit(1);
+  assert.equal(original.inputs.length, 2);
+  await later();
+  await choose("compose");
+  await addOther();
+  await later();
+  await inbox.click("[data-inbox-detail]:not([hidden]) [data-inbox-action=done]");
+  await b.waitFor("document.querySelector('[data-toast-action]')?.checkVisibility()");
+  await open("zh", 1024);
+  await inbox.waitFor(`document.querySelector('[data-inbox-row][data-inbox-status=done]')?.dataset.inboxEntryKey === ${JSON.stringify(handled)}`);
+  const checkPair = async () => {
+    const selected = await inbox.evaluate<string[]>("[...document.querySelectorAll('[data-inbox-compose] [name=entry_key]:checked')].map(input => input.value).sort()");
+    assert.deepEqual(selected, original.inputs.map(input => input.entry_id).sort());
+    const label = await inbox.evaluate<string>(`[...document.querySelectorAll('[data-inbox-compose] [name=entry_key]')].find(input => input.value === ${JSON.stringify(handled)}).labels[0].innerText`);
+    assert.ok(label.includes(zh("inbox.projection.completed")));
+  };
+  await choose("verify");
+  await inbox.click("[data-inbox-drafts] button");
+  await checkPair();
+  await inbox.click("[data-inbox-compose] button[type=submit]");
+  await inbox.waitFor(`document.querySelector('[data-inbox-compose-status]').textContent.includes(${JSON.stringify(zh("inbox.error.reopen-required"))})`);
+  assert.equal(sent.length, 1, "a new draft cannot silently drop a closed item or use its snapshot");
+  await later();
+  await restore(original.request_id);
+  await checkPair();
+  await capture("retry-after-handling");
+  const retry = await submit(1);
+  assert.equal(retry.request_id, original.request_id);
+  assert.deepEqual(retry.inputs, original.inputs);
+  checkCalls([original, retry].map(saved => ({ locale: "zh", saved, task: verifyTask })));
 });
 
 test("Inbox restores an unedited preset in the current language and retries the same Pages request", { timeout: 300_000 }, async t => {

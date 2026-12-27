@@ -5,6 +5,7 @@ import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui"
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxPagesResult, InboxStageData } from "../actions.js";
 import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, INBOX_ORIGIN_SLOT } from "../identity.js";
+import { inboxStatusLabel, isActiveInboxStatus } from "../projection.js";
 import { inboxStageBody, type InboxView } from "./workbench.js";
 import { affectedEntryKeys, focusFallback, inView, installSelect, installViews, keyOf, patchInboxEntries, replaceInboxStage, titleOf, type InboxHost, type InboxPage } from "./page.js";
 import { installHandle } from "./handle.js";
@@ -115,8 +116,16 @@ function createComposeController(ctx: ClientContext) {
     const materials = q("[data-inbox-compose-materials]");
     if (!materials) return;
     const existing = new Map(all<HTMLInputElement>('input[name="entry_key"]', materials).map(input => [input.value, input]));
-    for (const row of all("[data-inbox-row][data-inbox-material]")) {
-      const key = keyOf(row);
+    const choices = new Map(all("[data-inbox-row][data-inbox-material]")
+      .filter(row => isActiveInboxStatus(row.dataset.inboxStatus)).map(row => [keyOf(row), titleOf(row)]));
+    // New choices must still be open. A draft keeps its whole selection until the person removes a material.
+    for (const key of draft.entry_keys) {
+      if (choices.has(key)) continue;
+      const row = ctx.rowOf(key), status = row?.dataset.inboxStatus;
+      const note = status === "done" || status === "dismissed" ? inboxStatusLabel(status, uiText.text) : uiText.text("inbox.ui.original-object-unavailable");
+      choices.set(key, [titleOf(row), note].filter(Boolean).join(" · "));
+    }
+    for (const [key, labelText] of choices) {
       let input = existing.get(key);
       if (!input) {
         const label = document.createElement("label");
@@ -126,10 +135,10 @@ function createComposeController(ctx: ClientContext) {
         label.append(input, document.createElement("span")); materials.append(label);
       }
       input.checked = draft.entry_keys.includes(key); input.disabled = busy;
-      input.nextElementSibling!.textContent = row.dataset.frameAssetTitle || key;
+      input.nextElementSibling!.textContent = labelText;
       existing.delete(key);
     }
-    for (const [key, input] of existing) if (!draft.entry_keys.includes(key)) input.closest("label")?.remove();
+    for (const input of existing.values()) input.closest("label")?.remove();
   };
   const receipts = new Map<string, InboxPagesResult>();
   const renderDrafts = () => {

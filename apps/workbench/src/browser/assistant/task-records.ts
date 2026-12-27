@@ -184,8 +184,8 @@ function syncRecordView(
     }
   }
   if (entering && turn) {
+    const question = turn.awaiting_input.find(item => item.answerable !== false)?.pending_id;
     const review = session.view?.reviews.find(item => item.run_id === run);
-    const question = (turn.awaiting_input.find(item => item.answerable !== false) ?? (review ? undefined : session.view?.delegated_questions?.[0]))?.pending_id;
     const card = question ? [...thread.querySelectorAll<HTMLElement>("[data-question]")].find(node => node.dataset.question === question)
       : review && [...thread.querySelectorAll<HTMLElement>("[data-review]")].find(node => node.dataset.review === review.review_id);
     if (task?.state === "waiting" && card && !blocked) jump(card);

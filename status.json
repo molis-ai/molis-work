@@ -1,6 +1,6 @@
 {
   "revision": "c4cc2ae72e727e0d6b430936a18c22de097a142a",
-  "generatedAt": "2026-12-27T06:36:24Z",
+  "generatedAt": "2026-12-27T06:55:11Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10155,6 +10155,10 @@
     {
       "number": 4194,
       "title": "修复收件箱来源卡片遮挡「转为待办」等页底操作"
+    },
+    {
+      "number": 4195,
+      "title": "refactor(models,local-host,memory): eliminate C3-2 double open/read and split giant modules"
     }
   ]
 }

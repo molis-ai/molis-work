@@ -5,8 +5,8 @@ import {
 } from "@molis-ai/molis-work-design-system/workspace-frame";
 import { afterPress, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { directoryTools } from "./directory-tools.js";
-import type { DirectoryListRow, DirectoryTools } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { directoryTools, type DirectoryGroup } from "./directory-tools.js";
+import type { DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { readClientPluginDirectory, readClientPluginTitles } from "../../client-directory.js";
 import { subscribeShellEvents } from "../shell-event-stream.js";
 import type { DirectoryPublishing } from "../publishing/ports.js";
@@ -15,16 +15,6 @@ import type { DirectoryListHost, DirectoryPlace, Records } from "./ports.js";
 
 /** How many rows one plugin lists here before its own page is the better place for them; the rest is one line that opens it. */
 const ROWS = 60;
-
-/** One plugin's answer as the Host hands it on (`/api/directory/list`): its words resolved, or that it could not be read just now. */
-type Group = {
-  plugin: string;
-  unreadable?: boolean;
-  sections?: { title?: string; rows: DirectoryListRow[] }[];
-  more?: number;
-  tools?: DirectoryTools<string>;
-  requestKey?: string;
-};
 
 function formatDirectoryRow(
   plugin: string,
@@ -53,7 +43,7 @@ function formatDirectoryRow(
 
 function buildDirectoryHtml(
   host: DirectoryListHost,
-  known: Map<string, Group>,
+  known: Map<string, DirectoryGroup>,
   tools: ReturnType<typeof directoryTools>,
   publishing: DirectoryPublishing | null,
 ): string {
@@ -182,7 +172,7 @@ function bindDirectoryInteractions(
 export function mountDirectoryList(host: DirectoryListHost, publishing: () => DirectoryPublishing | null) {
   const list = document.querySelector<HTMLElement>("[data-directory-list]");
   if (!list) return null;
-  const known = new Map<string, Group>();
+  const known = new Map<string, DirectoryGroup>();
   const pending = new Map<string, AbortController>();
   let drawn = "",
     asked = "",
@@ -242,9 +232,9 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
       if (previous && ![...pending.values()].includes(previous)) previous.abort();
     }
     const queries = plugins.map(tools.queryFor);
-    let replies: Group[] | undefined;
+    let replies: DirectoryGroup[] | undefined;
     try {
-      const { groups } = await molisWorkRequest<{ groups: Group[] }>(host.route("/api/directory/list"), {
+      const { groups } = await molisWorkRequest<{ groups: DirectoryGroup[] }>(host.route("/api/directory/list"), {
         body: { plugins, limit: ROWS, queries: queries.map(query => query.input) }, signal: request.signal,
       });
       replies = groups;

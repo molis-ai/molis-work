@@ -17,7 +17,7 @@ import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   handlePluginStudioSandboxPreviewHttp, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_DIRECTORY, studioSandboxLibraryScope,
 } from "@molis-ai/molis-work-app-local-host/testing";
-import { effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioSandboxPreviewSrcdoc, STUDIO_LEAD, StudioDrafts, StudioSettingsStore, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
+import { effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, readStudioSettings, renderStudioSandboxPreviewSrcdoc, STUDIO_LEAD, StudioDrafts, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { registerEmptySkillCatalog, studioProbeRounds, studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
@@ -70,7 +70,7 @@ test("S-studio-sandbox-contained: saving or resetting Advanced Settings is the p
     await assert.rejects(service.invoke(other(audience), reference("plugin_builder.settings.reset"), {}),
       (error: { code?: string }) => error.code === "actions.forbidden", audience);
   }
-  assert.equal(new StudioSettingsStore(home).read().updated_at, null, "nothing was saved");
+  assert.equal(readStudioSettings(home).updated_at, null, "nothing was saved");
 });
 
 test("S-studio-sandbox-contained: a builder round may call only the Studio's own named actions, and only on its own draft", async () => {
@@ -107,7 +107,7 @@ test("S-studio-sandbox-contained: a round reads the development Skills of its ow
   const { home, host, createProject } = await openTestHome(t), probe = studioProbeRuntime(home), rounds = studioProbeRounds(home, probe.host, () => host.homeActionClient());
   await createProject("w");
   const drafts = new StudioDrafts(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID)), { build_uuid, title } = await drafts.create("Own");
-  await rounds.send({ draft: { build_uuid, title, directory: realpathSync(drafts.folders(build_uuid).draft), settings: role_id => effectiveStudioSettings(new StudioSettingsStore(home).read().settings, role_id) },
+  await rounds.send({ draft: { build_uuid, title, directory: realpathSync(drafts.folders(build_uuid).draft), settings: role_id => effectiveStudioSettings(readStudioSettings(home).settings, role_id) },
     session_id: null, task: "Start", person: true, locale: "en" });
   const { client } = probe.starts[0]!.role!.action_gateway!, skills = (capability_id: string) => ({ provider_id: "system.skills", capability_id: `skills.${capability_id}` }) as never;
   const { skills: all } = await host.homeActionClient().invoke({ ...person, permissions: ["skills:read"] }, skills("catalog.list"), { view: "model" }) as { skills: SkillCatalogEntry[] };

@@ -1,6 +1,6 @@
 {
-  "revision": "85024c2e49b5410d6148b89eab2a7f29391fadb7",
-  "generatedAt": "2026-12-27T11:27:06Z",
+  "revision": "1d1e882d8dbaeca7bd3dc7061bc6dd7fe1ae8fcc",
+  "generatedAt": "2026-12-27T11:34:39Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8958,7 +8958,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/85024c2e49b5410d6148b89eab2a7f29391fadb7/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/1d1e882d8dbaeca7bd3dc7061bc6dd7fe1ae8fcc/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10118,10 +10118,6 @@
     {
       "number": 4181,
       "title": "134-6 · 从项目资料打开文档时露出正文"
-    },
-    {
-      "number": 4188,
-      "title": "Inbox · 在工作台目录内搜索、按状态筛选和新建"
     },
     {
       "number": 4193,

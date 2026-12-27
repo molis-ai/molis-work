@@ -410,8 +410,8 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     failure ? { ...view, detail: readWorkbenchRef(failure) } : view);
   const jobs = await link.jobs.views(work);
   const records = store.undos(actorId, work.work_id);
-  const names = records.some(undo => undo.words) ? await ports.stepWords?.(work) : undefined;
-  const undoable = records.map(undo => undoView(undo, readWorkbenchRef, names?.titles));
+  const titles = assistant ? assistant.undoTitles : records.some(undo => undo.words) ? (await ports.stepWords?.(work))?.titles : undefined;
+  const undoable = records.map(undo => undoView(undo, readWorkbenchRef, titles));
   const memory_candidates = await link.memory.memoryCandidates(work.work_id).catch(() => null);
   const { changes: memory_changes } = await link.memory.memoryTrail(work, rounds, assistant?.memory ?? new Map()).catch(() => ({ changes: [] as AssistantMemoryChange[] }));
   const usage = work.executor.kind === "plugin" ? null : await link.usage.forWork(work).catch(() => null);

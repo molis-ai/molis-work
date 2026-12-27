@@ -77,6 +77,24 @@ test("RAC-667 BL-470 a full run view and its session pass, fields the schema doe
   assert.deepEqual(await serviceAnswering(() => session(null)).service.invoke(caller, readSession, [ref[0]]), session(null));
 });
 
+test("a step report keeps both the original note and its display facts on a run and on its session", async () => {
+  const view = run();
+  const node = view.step_board!.nodes[0]!;
+  node.reports.push(
+    { at_ms: 2, note: "taken on by subagent two", change: { kind: "handover", from: { kind: "session" }, to: { kind: "subtask", title: "two" }, cause: "delegated" } },
+    { at_ms: 3, note: "Back to me", change: { kind: "handover", from: { kind: "subtask", title: "two" }, to: { kind: "person" }, cause: "other", note: "Back to me" } },
+    { at_ms: 4, note: "Estimate cleared", change: { kind: "estimate", points: null } },
+    { at_ms: 5, note: "Nearly done", change: { kind: "progress", percent: 99, note: "Nearly done" } },
+  );
+  const whole = session(view), runRead = serviceAnswering(() => view), sessionRead = serviceAnswering(() => whole);
+  assert.deepEqual(await runRead.service.invoke(caller, readRun, [...ref]), view);
+  assert.deepEqual(await sessionRead.service.invoke(caller, readSession, [ref[0]]), whole);
+  for (const { settled } of [runRead, sessionRead]) {
+    assert.equal(settled.length, 1);
+    assert.deepEqual(settled[0]!.output_mismatch ?? [], []);
+  }
+});
+
 test("RAC-667 BL-470 a nested field of the wrong shape is refused, in the run view and in the session's latest run", async () => {
   const broken: Array<[string, (view: AgentRunView) => void]> = [
     ["usage tokens are numbers", view => { (view.usage.tokens as { input: unknown }).input = "1200"; }],
@@ -85,6 +103,10 @@ test("RAC-667 BL-470 a nested field of the wrong shape is refused, in the run vi
     ["a question lists its options", view => { delete (view.awaiting_input[0] as { options?: unknown }).options; }],
     ["a step's holder has a label", view => { delete (view.step_board!.nodes[0]!.owner as { label?: string }).label; }],
     ["a report's author kind is one of five", view => { (view.step_board!.nodes[0]!.reports[0]!.by as { kind: string }).kind = "robot"; }],
+    ["a handover has a recipient", view => { Object.assign(view.step_board!.nodes[0]!.reports[0]!, { change: { kind: "handover", from: { kind: "session" }, cause: "delegated" } }); }],
+    ["a handover with a custom reason has the original note", view => { Object.assign(view.step_board!.nodes[0]!.reports[0]!, { change: { kind: "handover", from: { kind: "session" }, to: { kind: "person" }, cause: "other" } }); }],
+    ["an estimate is positive or absent", view => { Object.assign(view.step_board!.nodes[0]!.reports[0]!, { change: { kind: "estimate", points: 0 } }); }],
+    ["a progress report cannot claim completion", view => { Object.assign(view.step_board!.nodes[0]!.reports[0]!, { change: { kind: "progress", percent: 100 } }); }],
     ["a frozen prompt names its layer", view => { (view.frozen.prompts[0] as { layer: string }).layer = "elsewhere"; }],
     ["a frozen budget is an object or null", view => { (view.frozen as { budget: unknown }).budget = 5; }],
     ["a frozen execution is one of four", view => { (view.frozen as { execution: unknown }).execution = { mode: "runtime" }; }],

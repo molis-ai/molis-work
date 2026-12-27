@@ -194,6 +194,7 @@ test("PA-09: 协作 started with a confirmed plan is not refused; its session ho
     assert.ok(place.board && place.prefix, "the round was told where its plan is");
     const nodes = done.step_board!.nodes;
     assert.deepEqual(nodes.map(node => [node.id, node.state, node.owner?.kind]), [["step-1", "succeeded", "session"], ["step-2", "succeeded", "session"]]);
+    assert.ok(nodes.every(node => node.reports.every(entry => entry.change === undefined)));
     assert.deepEqual(nodes.map(node => node.reports.map(entry => [entry.by, entry.note])), [
       [[{ kind: "session", label: "This session" }, "开始改 a"], [{ kind: "session", label: "This session" }, "a 的测试通过"]],
       [[{ kind: "session", label: "This session" }, "开始改 b"], [{ kind: "session", label: "This session" }, "b 的测试通过"]],

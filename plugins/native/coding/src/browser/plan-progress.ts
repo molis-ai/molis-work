@@ -13,6 +13,7 @@ import { boardHand, keepHand, renderBoardFoot, renderBoardSaid, renderStepChange
 import { composing, svgIcon as svg } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isValidFibonacciStoryPoints } from "../active-steps.js";
 import { stepActorText, el, type PlanEntry, type StepNode, type PagePorts, type Translate } from "./dom.js";
+import { stepReportNote } from "../step-report.js";
 
 /** The round the progress belongs to, as far as the card reads it. */
 export interface ProgressRun {
@@ -191,7 +192,7 @@ function stepLead(d: Drawing, node: StepNode, index: number, step: { readonly ti
   const { lifetime, openStep } = d.ports;
   const lead = el("span", "", "coding-board-lead"), main = el("button", "", "coding-board-node coding-plan-title");
   main.type = "button";
-  const note = node.reports.at(-1)?.note;
+  const report = node.reports.at(-1), note = report && stepReportNote(report);
   main.title = (step.acceptance ? uiText.text("coding.board.acceptance", { acceptance: step.acceptance }) : "") + (note ? "\n" + uiText.text("coding.board.last-report", { report: note }) : "") || uiText.text("coding.plan.open-step");
   const name = el("strong", step.title);
   name.dataset.insertedLabel = uiText.text("coding.plan.you-inserted");

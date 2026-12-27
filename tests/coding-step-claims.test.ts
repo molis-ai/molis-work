@@ -5,11 +5,14 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { shape } from "@molis-ai/molis-work-service-agent-host/testing";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentBoardChange, AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
+import { codingReportStepsMarkdown } from "../plugins/native/coding/dist/report.js";
 
 const response = (text: string, tool?: { name: string; input: unknown }) => {
   const events: string[] = [], emit = (type: string, value: any) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -142,7 +145,29 @@ test("a coordinator hands a step to a subtask: only the subtask reports on it, t
       [{ kind: "session", label: "This session" }, "b 的测试通过"],
     ]);
     assert.ok(two.reports.filter(entry => entry.handover).length === 2);
+    assert.deepEqual(two.reports.map(entry => entry.change), [
+      { kind: "handover", from: { kind: "session" }, to: { kind: "subtask", title: "two" }, cause: "delegated" },
+      undefined,
+      { kind: "handover", from: { kind: "subtask", title: "two" }, to: { kind: "session" }, cause: "returned" },
+      undefined, undefined,
+    ]);
   } finally { updated.resolve(); release(); await b.close(); }
+});
+
+test("cancelling a continuation without changing the holder preserves the reason, even when it resembles an SDK message", () => {
+  const assignee = { kind: "session", id: "s", revision: 1 }, handover = { from: assignee, to: assignee };
+  const note = "taken on by subagent two\n实际是我写的取消理由。";
+  const board = { ref: { id: "board" }, version: 4, nodes: [{
+    id: "plan-1.one", title: "Work", assignee, state: "ready", dependsOn: [], attempts: [],
+    reports: [{ human: { kind: "human", id: "user" }, note, handover, atMs: 11 },
+      { note: "ended (failed) without finishing", handover, atMs: 12 }],
+  }] };
+  const place = { revision: 1, prefix: "plan-1", ref: board.ref, plan: { steps: [{ id: "one", title: "Work" }] } };
+  const reports = shape({} as never, board as never, place as never, "s").nodes[0]!.reports;
+  assert.deepEqual(reports.map(entry => [entry.by?.kind, entry.note, entry.handover, entry.change?.kind]), [
+    ["person", note, undefined, undefined],
+    [undefined, "ended (failed) without finishing", undefined, "followup"],
+  ]);
 });
 
 test("a person takes a step on, records its result, adds a step for themselves and hands one back", { timeout: 60_000 }, async t => {
@@ -173,6 +198,9 @@ test("a person takes a step on, records its result, adds a step for themselves a
     const one = view.nodes.find(node => node.id === "step-1")!;
     assert.equal(one.state, "succeeded");
     assert.deepEqual(one.reports.slice(-2).map(entry => [entry.by, entry.note]), [[{ kind: "person", label: "User" }, "User started handling"], [{ kind: "person", label: "User" }, "User completed this step: 手动改了 a 并跑过测试"]]);
+    assert.deepEqual(one.reports.slice(-2).map(entry => entry.change), [
+      { kind: "handling" }, { kind: "completed", note: "手动改了 a 并跑过测试" },
+    ]);
     // A step the person adds, and takes on themselves.
     const own = await amend({ kind: "add", title: "手工核对页面" });
     await amend({ kind: "assign", node: own, to: "me" });
@@ -190,6 +218,25 @@ test("a person takes a step on, records its result, adds a step for themselves a
     const two = view.nodes.find(node => node.id === "step-2")!;
     assert.equal(two.owner?.kind, "session");
     assert.deepEqual(two.reports.map(entry => entry.note), ["This session → User (User reassigned this step to themselves)", "User → This session (User returned this step to this session)"]);
+    const reason = "User completed this step: 仍是理由\n连续两行、保留 {note} 及原有  空格";
+    await amend({ kind: "estimate", node: "plan-1.step-2", story_points: 3, reason });
+    const estimate = view.nodes.find(node => node.id === "step-2")!.reports.at(-1)!;
+    assert.deepEqual(estimate.change, { kind: "estimate", points: 3, note: reason });
+    assert.equal(estimate.decision, undefined);
+    assert.ok(estimate.note.includes(reason));
+    const frozen = structuredClone(view);
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const packs = ["workbench", "coding"].map(owner => shippedPagePack(owner, locale)), read = pageTextForPacks(locale, packs);
+      const body = withPagePacks(locale, packs, () => codingReportStepsMarkdown(done, { board: view, verdicts: {} }, value => value));
+      for (const expected of [
+        read("coding.step-change.completed-note", { note: "手动改了 a 并跑过测试" }),
+        read("coding.step-change.estimate-reason", { points: 3, reason }),
+        read("coding.step-change.handover", { from: read("coding.board.this-session"), to: read("coding.board.you"), why: read("coding.step-change.taken") }),
+      ]) assert.ok(expected && expected !== "…" && body.includes(expected), locale + " " + expected);
+      assert.ok(!body.includes(one.reports.at(-1)!.note), locale);
+      assert.ok(body.includes(reason), locale);
+    }
+    assert.deepEqual(view, frozen);
     // A directory reads who holds the open steps without opening the round: the added step is yours.
     assert.deepEqual((await b.adapter.readSessionStatus!(started.ref as never)).status.steps, { mine: 1, subtasks: 0, unowned: 0 });
     // A later round without a plan of its own starts knowing who holds what on the unfinished graph.

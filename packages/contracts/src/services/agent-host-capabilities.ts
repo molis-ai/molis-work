@@ -107,13 +107,25 @@ const usageOutput = shape(["tokens"], { tokens: shape(["input", "output"], { inp
   context: shape(["tokens", "coverage"], { tokens: number, coverage }) });
 const questionOutput = shape(["pending_id", "kind", "prompt", "options"], { pending_id: string, pending_revision: number, sequence: number, kind: string, prompt: string,
   options: list(shape(["value", "label"], { value: string, label: string })), questions: objects, answerable: { type: "boolean" }, parked: { const: true }, unavailable_reason: string, unavailable_code: { enum: AGENT_QUESTION_UNAVAILABLE_CODES } });
+const stepParty = shape(["kind"], { kind: { enum: ["session", "subtask", "person", "none", "other"] }, title: string });
+const stepReportChange = { oneOf: [
+  shape(["kind", "from", "to", "cause"], { kind: { const: "handover" }, from: stepParty, to: stepParty, cause: { enum: ["delegated", "returned", "taken", "given-back"] } }),
+  shape(["kind", "from", "to", "cause", "note"], { kind: { const: "handover" }, from: stepParty, to: stepParty, cause: { const: "other" }, note: string }),
+  shape(["kind"], { kind: { enum: ["handling", "checking-start", "checking", "marked-rerun", "independent", "followup"] } }),
+  shape(["kind", "title"], { kind: { enum: ["renamed", "after"] }, title: string }),
+  shape(["kind", "title"], { kind: { const: "bypassed" }, title: string, note: string }),
+  shape(["kind", "acceptance"], { kind: { const: "acceptance" }, acceptance: string }),
+  shape(["kind"], { kind: { enum: ["removed", "removed-failed", "completed", "failed", "continued", "skipped", "confirmed", "rerun"] }, note: string }),
+  shape(["kind", "points"], { kind: { const: "estimate" }, points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, note: string }),
+  shape(["kind", "percent"], { kind: { const: "progress" }, percent: { type: "integer", minimum: 0, maximum: 99 }, note: string }),
+] } as const;
 const stepBoardOutput = shape(["taskboard_id", "plan", "version", "terminal", "nodes"], { taskboard_id: string, plan: count, version: number, terminal: { type: "boolean" },
   progress_summary: shape(["weighted_percent", "completed_points", "total_points", "estimated_leaves", "unestimated_leaves", "completed_unestimated_leaves", "removed_scope_leaves", "removed_scope_points"], {
     weighted_percent: { type: ["number", "null"] }, completed_points: number, total_points: number, estimated_leaves: number, unestimated_leaves: number,
     completed_unestimated_leaves: number, removed_scope_leaves: number, removed_scope_points: number }),
   nodes: list(shape(["id", "state", "reports"], {
     id: string, state: { enum: ["not-started", "ready", "running", "waiting", "succeeded", "failed", "cancelled", "blocked", "needs-reconciliation"] },
-    reports: list(shape(["note", "at_ms"], { note: string, at_ms: number, by: shape(["kind", "label"], { kind: { enum: ["session", "subtask", "person", "handover", "other"] }, label: string, title: string }), handover: { const: true }, decision: { enum: ["confirm-done", "rerun", "unblock"] } })),
+    reports: list(shape(["note", "at_ms"], { note: string, at_ms: number, by: shape(["kind", "label"], { kind: { enum: ["session", "subtask", "person", "handover", "other"] }, label: string, title: string }), handover: { const: true }, change: stepReportChange, decision: { enum: ["confirm-done", "rerun", "unblock"] } })),
     owner: shape(["kind", "label"], { kind: { enum: ["session", "subtask", "person", "none", "other"] }, label: string, title: string, subagent_id: string, actor_id: string, expired: { const: true } }),
     title: string, depends_on: strings, parent_id: string, inserted: shape(["acceptance", "author"], { acceptance: string, author: shape(["kind", "actor_id"], { kind: { const: "person" }, actor_id: string }) }),
     story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: string,

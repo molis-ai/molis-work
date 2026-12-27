@@ -3,6 +3,7 @@ import type { UiFailureSteps, UiClientScope, UiClientTranslate } from "@molis-ai
 import { isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AgentStepBoard, AgentStepProgressSummary, AgentStepReportAuthor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sessionTitleText, type SessionTitleSource } from "../words.js";
+import { partyText } from "../step-report.js";
 
 /** A new element with the given text (none: empty) and class. */
 export function el<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, text = "", className = ""): HTMLElementTagNameMap[Tag] {
@@ -77,7 +78,12 @@ export interface FailureExplanation { readonly title: string; readonly hint: str
 /** Who the Host says made a report: a kind the page words itself, the Host's own label, and a subtask's title. */
 export type StepReportAuthor = AgentStepReportAuthor;
 
-export interface StepReport { readonly by?: StepReportAuthor; readonly note: string; readonly at_ms?: number }
+export interface StepReport {
+  readonly by?: StepReportAuthor;
+  readonly note: string;
+  readonly at_ms?: number;
+  readonly change?: AgentStepBoard["nodes"][number]["reports"][number]["change"];
+}
 
 export type BoardProgressSummary = AgentStepProgressSummary;
 
@@ -165,7 +171,5 @@ export function keyLabel(keys: string): string {
 // Merged from browser/step-actor.ts
 /** Page words for a holder or report author; a subtask keeps its actual title, never the Host's label. */
 export function stepActorText(_L: Translate, value: NonNullable<StepNode["owner"]> | StepReportAuthor): string {
-  if (value.kind === "handover") return uiText.text("coding.board.reassigned");
-  if (value.kind === "subtask") return value.title ? uiText.text("coding.board.holder-subtask", { title: value.title }) : uiText.text("coding.board.subtask");
-  return value.kind === "session" ? uiText.text("coding.board.this-session") : value.kind === "person" ? uiText.text("coding.board.you") : value.kind === "none" ? uiText.text("coding.board.unclaimed") : uiText.text("coding.board.holder-other");
+  return partyText(value);
 }

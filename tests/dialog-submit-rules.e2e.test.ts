@@ -62,7 +62,7 @@ const FORM = String.raw`(() => { const layer = document.querySelector('[data-ov-
   const buttons = [...layer.querySelectorAll('button')].filter((el) => shown(el) && !/^(取消|关闭|放弃|Cancel|Close)$/.test((el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, '').trim()) && !el.hasAttribute('data-dialog-close'));
   const primary = buttons.filter((el) => el.matches('.mw-btn--primary, .mw-btn--danger, [type=submit]')).at(-1) ?? buttons.at(-1) ?? null;
   if (primary) primary.dataset.vuxPrimary = '';
-  return { fields: fields.length, buttons: [...layer.querySelectorAll('button')].filter(shown).length, firstIsInput: fields[0]?.tagName === 'INPUT', primary: primary ? (primary.getAttribute('aria-label') || primary.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 30) : null }; })()`;
+  return { outline: layer.hasAttribute("data-ppt-outline-dialog"), fields: fields.length, buttons: [...layer.querySelectorAll('button')].filter(shown).length, firstIsInput: fields[0]?.tagName === 'INPUT', primary: primary ? (primary.getAttribute('aria-label') || primary.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 30) : null }; })()`;
 
 /** What a person types: a different word in each field. */
 const TYPE = String.raw`(() => [...document.querySelectorAll('[data-ov-layer] [data-vux-field]')].map((el, index) => {
@@ -270,7 +270,7 @@ async function submitAudit(browser: Browser) {
   const result: Submitted = { lines: [], twice: [], lost: [], submitted: 0, refusedWithInput: 0, confirms: [] };
 
   const read = async (where: string, inspect: Evaluate = evaluate, point?: View["point"], replacement?: { path: string; version: number }) => {
-    const form = await inspect<{ fields: number; buttons: number; primary: string | null; firstIsInput: boolean } | null>(FORM);
+    const form = await inspect<{ outline: boolean; fields: number; buttons: number; primary: string | null; firstIsInput: boolean } | null>(FORM);
     // A confirmation has nothing to type and at most a close mark, Cancel and the one button that goes ahead; a chooser (a grid of templates) is not one.
     const confirmation = !form?.fields && (form?.buttons ?? 9) <= 3;
     if (!form || !form.primary) return;
@@ -301,7 +301,7 @@ async function submitAudit(browser: Browser) {
           const body = requests.firstBody();
           assert.ok(body);
           assert.equal(typed.length, 1);
-          assert.partialDeepStrictEqual(JSON.parse(body), { text: typed[0], replace: true, read_version: replacement.version });
+          assert.partialDeepStrictEqual(JSON.parse(body), { text: typed[0], replace: true, read_version: replacement.version, project_id: browser.projectId });
         }
         // VUX-29: a dialog with nothing to type (a delete's "are you sure") is still open and busy while its request is out, and
         // Esc then does not pretend to cancel what is on its way.
@@ -334,7 +334,8 @@ async function submitAudit(browser: Browser) {
         if (!sent.length) {
           // Add slide in the same walk can leave an autosave refusal. Keep the input
           // and explain it, but never count that earlier failure as an outline request.
-          if (typed.length && await inspect("!!document.querySelector('[data-ov-layer] [data-ppt-outline-submit]')")) {
+          if (form.outline) {
+            assert.equal(typed.length, 1);
             assert.ok(after.open && after.samePage && after.said.length, where);
             assert.deepEqual(after.values, typed, where);
           }

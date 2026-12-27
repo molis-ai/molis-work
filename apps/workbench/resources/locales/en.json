@@ -3563,7 +3563,7 @@
     "common.plugin-manifest.unknown-top-level-field": "Unknown top-level manifest field “{field}”.",
     "common.plugin-manifest.unknown-field": "This field is not recognized and is ignored. Check its name if you intended to use it.",
     "common.plugin-manifest.unknown-sync-field": "Sync ignores this field. Check its name if you intended to use it.",
-    "common.plugin-manifest.unnamed-action-object": "The platform cannot tell which object this command changes. Name one kind in subject_kinds and point result_subject or input_subject at its id. If it changes none of this plugin's objects, or several at once, declare result_subject: false.",
+    "common.plugin-manifest.unnamed-action-object": "The platform cannot tell which object this command changes. Name one kind in subject_kinds and point result_subject or input_subject at its id. If it changes none of this plugin's objects, or several at once, declare result_subject: false; for several, also name each in the subjects of services.ui.invalidate where you write.",
     "common.plugin-refresh.query-invalidates": "Queries do not refresh views on success. Put invalidates on the command that changes the data.",
     "common.plugin-refresh.unsubscribed-trigger": "This event won’t trigger a refresh. Add it to events.subscribes or choose a host event from HOST_EVENT_TYPES.",
     "common.plugin-refresh.undeclared-refresh-action": "This refresh action is missing from actions. Use a capability_id declared by this plugin, or omit refresh.action to let the surface reread its data.",

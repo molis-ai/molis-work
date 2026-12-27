@@ -1,4 +1,5 @@
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
+import { isObjectPutter, isObjectRemover } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isInvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, type OwnedTextRef, type UiFileProblem } from "@molis-ai/molis-work-contracts/platform/ui";
 import { schemaFields, schemaPathExists } from "./action-cross-references.js";
@@ -216,14 +217,14 @@ function evolutionFieldAdvisories(manifest: Record<string, unknown>): ManifestAd
 function namesItsObject(action: Record<string, unknown>): boolean {
   const kinds = list(action.subject_kinds), { input_schema: input, output_schema: output } = action;
   if (!kinds.length || action.result_subject === false) return true;
-  // An object that is carried or related stands there with its kind beside its id.
-  if ([input, output].some(schema => schemaPathExists(schema, "subject.kind") && schemaPathExists(schema, "subject.id"))) return true;
+  // The platform's own move and copy call these two, with the object in hand.
+  if (isObjectPutter(action) || isObjectRemover(action)) return true;
   if (kinds.length > 1) return false;
   return Boolean(action.result_subject || action.input_subject) || schemaPathExists(input, "id") || schemaPathExists(output, "id")
     || schemaFields(output).properties.filter(field => schemaPathExists(output, `${field}.id`)).length === 1;
 }
 
-/** Without the object, a conversation, a workflow and the project's records cannot say what the command changed. The command runs all the same. */
+/** Without the object, a conversation and a workflow step cannot say what the command changed. The command runs all the same. */
 function actionObjectAdvisories(actions: unknown): ManifestAdvisory[] {
   return list(actions).flatMap((definition, index): ManifestAdvisory[] => {
     const action = record(record(definition)?.action);

@@ -51,13 +51,9 @@ export {
 } from "./home-tables.js";
 export {
   endProgram,
-  processGroupRunning,
-  PROGRAM_STOP_GRACE_MS,
-  programRunning,
   programsEndWithHost,
   ProgramStopped,
   runProgram,
-  signalProcessGroup,
   signalProgram,
   startProgram,
   type ProgramResult,

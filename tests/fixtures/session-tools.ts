@@ -21,13 +21,14 @@ if (process.argv[2] === "--version") { console.log("2.1.295 (Claude Code)"); pro
 if (process.argv[2] === "agents") { try { process.stdout.write(require("node:fs").readFileSync(process.env.HOME + "/open.json")); } catch { console.log("[]"); } process.exit(0); }
 ${COMMON}
 const at = Math.max(process.argv.indexOf("--resume"), process.argv.indexOf("--session-id")), id = process.argv[at + 1], projects = path.join(home, ".claude/projects"), file = fs.readdirSync(projects).map(dir => path.join(projects, dir, id + ".jsonl")).find(one => fs.existsSync(one)) ?? path.join(projects, fs.readdirSync(projects)[0], id + ".jsonl");
-let child = null, deaf = false, asking = 0;
+let child = null, deaf = false, asking = 0, holdExit = false;
 const keep = o => fs.appendFileSync(file, JSON.stringify({ sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), ...o }) + "\\n");
 const end = (extra = {}) => { if (!extra.is_error) keep({ type: "assistant", message: { role: "assistant", content: "Done." } }); say({ type: "result", subtype: "success", is_error: false, session_id: id, ...extra }); };
 lines(m => {
   if (m.type === "user") {
     const text = m.message.content;
     if (text === "crash") process.exit(3);
+    holdExit = text === "hold exit";
     keep({ type: "user", uuid: m.uuid, message: m.message });
     if (text === "crash after") process.exit(3);
     if (text === "leaves one") { note("commands", String(spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "inherit" }).pid)); process.exit(3); }
@@ -42,7 +43,12 @@ lines(m => {
     end();
   } else if (m.type === "control_response") { note("answers", JSON.stringify(m.response.response)); if (--asking <= 0) end(); }
   else if (m.request?.subtype === "interrupt" && !deaf) { child?.kill("SIGKILL"); say({ type: "control_response", response: { subtype: "success", request_id: m.request_id } }); end({ subtype: "error_during_execution", is_error: true }); }
-}).on("close", () => process.exit(0));`;
+}).on("close", () => {
+  if (!holdExit) process.exit(0);
+  // Keep this process alive after the host has closed its input, until the test releases it.
+  fs.watch(home, () => { if (fs.existsSync(path.join(home, "release"))) process.exit(0); });
+  note("closing", id);
+});`;
 const CODEX = `#!${process.execPath}
 if (process.argv[2] === "--version") { console.log("codex-cli 0.177.3"); process.exit(0); }
 ${COMMON}

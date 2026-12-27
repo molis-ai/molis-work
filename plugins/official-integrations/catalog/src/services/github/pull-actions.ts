@@ -16,6 +16,11 @@ const isObject = (value: unknown): value is Json => isRecord(value);
 /** A nested value of an answer, or undefined. GitHub leaves out what the account may not read, so every step may be missing. */
 const at = (value: unknown, ...path: readonly string[]): unknown => path.reduce<unknown>((now, key) => isObject(now) ? now[key] : undefined, value);
 const rows = (value: unknown, ...path: readonly string[]): readonly Json[] => { const found = at(value, ...path, "nodes"); return Array.isArray(found) ? found.filter(isObject) : []; };
+// An absent list or a null node cannot tell the sender that a previous attempt did not arrive.
+function hasRows(value: unknown, ...path: readonly string[]): boolean {
+  const nodes = at(value, ...path, "nodes");
+  return Array.isArray(nodes) && nodes.every(isObject);
+}
 const said = (value: unknown, ...path: readonly string[]): string | null => { const found = at(value, ...path); return typeof found === "string" && found !== "" ? found : null; };
 const number = (value: unknown, ...path: readonly string[]): number => { const found = at(value, ...path); return typeof found === "number" ? found : 0; };
 const yes = (value: unknown, ...path: readonly string[]): boolean => at(value, ...path) === true;
@@ -82,10 +87,11 @@ export const pullList = serviceAction("github.pull.list", {
 }, async (variables, { request, refuse }) => {
   const { data } = await request("/graphql", { parameters: variables, response: answer });
   const repository = at(data, "data", "repository"), viewer = said(data, "data", "viewer", "login");
-  if (!isObject(repository) || !viewer) return refuse(refusal(data));
+  if (!isObject(repository) || !viewer || !hasRows(repository, "open") || !hasRows(repository, "merged")) return refuse(refusal(data));
   const hidden = unreadable(data, "statusCheckRollup");
   const each = (name: string) => rows(repository, name).map(pull => summarized(pull, at(rows(pull, "commits")[0], "commit", "statusCheckRollup", "contexts"), hidden));
   const open = each("open"), open_total = number(repository, "open", "totalCount");
+  if (typeof at(repository, "open", "totalCount") !== "number" || open_total < open.length) return refuse("upstream");
   return { viewer, open, open_total, more: open_total > open.length, merged: each("merged") };
 });
 
@@ -149,6 +155,7 @@ export const pullRead = serviceAction("github.pull.read", {
   const { data } = await request("/graphql", { parameters: variables, response: answer });
   const pull = at(data, "data", "repository", "pullRequest"), viewer = said(data, "data", "viewer", "login");
   if (!isObject(pull) || !viewer) return refuse(refusal(data));
+  if (pull.number !== variables.number) return refuse("upstream");
   const head_sha = said(pull, "headRefOid"), contexts = at(rows(pull, "head")[0], "commit", "statusCheckRollup", "contexts"), commits = rows(pull, "commits");
   const answered = rows(pull, "latestReviews").flatMap(review => { const name = said(review, "author", "login"); return name ? [{ name, state: lower(review, "state"), current: said(review, "commit", "oid") === head_sha }] : []; });
   // Asked again after an answer means the answer no longer counts.
@@ -226,7 +233,10 @@ export const pullDiscussion = serviceAction("github.pull.discussion", {
   const { data, header } = await request("/graphql", { response: answer, parameters: { owner, repository, number: pullNumber,
     threads: !from || from.threads !== null, ...(from?.threads ? { threadsAfter: from.threads } : {}), comments: !from || from.comments !== null, ...(from?.comments ? { commentsAfter: from.comments } : {}) } });
   const pull = at(data, "data", "repository", "pullRequest"), id = said(pull, "id"), head_sha = said(pull, "headRefOid");
-  if (!id || !head_sha) return refuse(refusal(data));
+  if (!id || !head_sha || problems(data).length) return refuse(refusal(data));
+  const readable = (list: string) => hasRows(pull, list) && typeof at(pull, list, "pageInfo", "hasNextPage") === "boolean";
+  if ((!from || from.threads !== null) && (!readable("reviewThreads") || rows(pull, "reviewThreads").some(thread => !hasRows(thread, "comments")))) return refuse("upstream");
+  if ((!from || from.comments !== null) && (!readable("comments") || !hasRows(pull, "reviews"))) return refuse("upstream");
   const read_at = new Date(header ?? "");
   const rest = (list: string) => { if (!yes(pull, list, "pageInfo", "hasNextPage")) return null; return said(pull, list, "pageInfo", "endCursor") ?? refuse("upstream"); };
   const next: Places = { threads: rest("reviewThreads"), comments: rest("comments") };
@@ -254,7 +264,8 @@ export const checkRead = serviceAction("github.check.read", {
   const { data } = await request("/graphql", { parameters: { id }, response: answer });
   const check = at(data, "data", "node"), name = said(check, "name");
   if (!isObject(check) || !name) return refuse(problems(data).length ? refusal(data) : "not_found");
-  return { id: said(check, "id") ?? id, name, state: checkState(lower(check, "status") === "completed" ? lower(check, "conclusion") : "running"), title: said(check, "title"), summary: said(check, "summary"), text: said(check, "text"),
+  if (check.id !== id) return refuse("upstream");
+  return { id, name, state: checkState(lower(check, "status") === "completed" ? lower(check, "conclusion") : "running"), title: said(check, "title"), summary: said(check, "summary"), text: said(check, "text"),
     url: said(check, "detailsUrl"), failed_steps: rows(check, "steps").filter(step => checkState(lower(step, "conclusion")) === "failed").flatMap(step => said(step, "name") ?? []),
     places: rows(check, "annotations").map(one => ({ path: said(one, "path"), line: number(one, "location", "start", "line") || null, level: lower(one, "annotationLevel"), title: said(one, "title"), message: said(one, "message") ?? "" })),
     places_total: number(check, "annotations", "totalCount") };
@@ -264,10 +275,11 @@ export const signingKeys = serviceAction("github.signing-key.list", {
   title: "GitHub · List signing keys", description: "List the public SSH keys the connected account uses to sign commits.",
   title_text: { key: "github.signing-key.list" }, description_text: { key: "github.signing-key.list.help" },
   account: { service_id: "github", methods: ["oauth", "token"] }, effect: "read", input: objectSchema({}), output: objectSchema({ login: str, keys: arraySchema(str) }),
-}, async (_input, { request }) => {
+}, async (_input, { request, refuse }) => {
   const { data: { login } } = await request("/user", { response: objectSchema({ login: str }) });
   // The public list: reading one's own by `/user` would need another permission for the same keys.
-  const { data } = await request(`/users/${encodeURIComponent(login)}/ssh_signing_keys?per_page=100`, { response: arraySchema(objectSchema({ key: str })) });
+  const { data, hasNext } = await request(`/users/${encodeURIComponent(login)}/ssh_signing_keys?per_page=100`, { response: arraySchema(objectSchema({ key: str })) });
+  if (hasNext) return refuse("upstream");
   return { login, keys: data.map(({ key }) => key.split(" ").slice(0, 2).join(" ")) };
 });
 

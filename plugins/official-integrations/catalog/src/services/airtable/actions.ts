@@ -45,8 +45,9 @@ const read = serviceAction("airtable.record.read", {
   title: "Airtable · Read a record", description: "Read one Airtable record by ID.",
   title_text: { key: "airtable.record.read" }, description_text: { key: "airtable.record.read.help" },
   account: rows, effect: "read", input: objectSchema({ base: segment, table: segment, id: segment }), output: record,
-}, async ({ base, table, id }, { request }) => {
+}, async ({ base, table, id }, { request, refuse }) => {
   const { data } = await request(path(base, table) + "/" + encodeURIComponent(id), { response: record });
+  if (data.id !== id) return refuse("upstream");
   return { id: data.id, createdTime: data.createdTime, fields: data.fields };
 });
 
@@ -71,9 +72,10 @@ const update = serviceAction("airtable.record.update", {
   title_text: { key: "airtable.record.update" }, description_text: { key: "airtable.record.update.help" },
   account: { ...writer, send: patch }, effect: "external_send",
   input: objectSchema({ base: segment, table: segment, id: segment, fields }), output: receipt,
-}, async ({ fields }, { request }) => {
+}, async ({ id, fields }, { request, refuse }) => {
   const { data } = await request(patch.path, { method: patch.method, headers: { "content-type": "application/json" },
     body: JSON.stringify({ fields }), response: receipt });
+  if (data.id !== id) return refuse();
   return { id: data.id };
 });
 

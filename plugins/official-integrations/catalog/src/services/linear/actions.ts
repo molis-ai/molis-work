@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { accessFailures, cursor, deliverMutation, idReceiptSchema as receipt, str } from "../action-helpers.js";
+import { accessFailures, cursor, deliverMutation, graphErrors, idReceiptSchema as receipt, str } from "../action-helpers.js";
 
 const fields = { title: str, stateId: str, assigneeId: str, dueDate: { type: "string", format: "date" } } as const;
 
@@ -22,8 +22,8 @@ const search = serviceAction("linear.task.search", {
     response: objectSchema({ data: objectSchema({ searchIssues: objectSchema({ nodes: arraySchema(task), pageInfo }) }) }) });
   const { nodes, pageInfo: page } = data.data.searchIssues;
   const end = Reflect.get(page, "endCursor");
-  if (page.hasNextPage && typeof end !== "string") return refuse("upstream");
-  return { items: nodes, next_cursor: page.hasNextPage ? cursor.next(end) : null };
+  if (graphErrors(data) || page.hasNextPage && (typeof end !== "string" || !end || end === cursor.read())) return refuse("upstream");
+  return { items: nodes.map(({ id, identifier, title, url }) => ({ id, identifier, title, url })), next_cursor: page.hasNextPage ? cursor.next(end) : null };
 });
 
 const message = objectSchema({ id: str, body: { type: "string" } });
@@ -42,11 +42,13 @@ const read = serviceAction("linear.task.read", {
   const after = cursor.read();
   const { data } = await request(post.path, { parameters: { id, ...(after && { after }) },
     response: objectSchema({ data: objectSchema({ issue: detail }) }) });
-  const { comments, ...issue } = data.data.issue;
+  const { comments, identifier, title, url, id: actual } = data.data.issue;
+  if (graphErrors(data) || id !== actual && id.toUpperCase() !== identifier.toUpperCase()) return refuse("upstream");
+  const issue = { id: actual, identifier, title, url };
   if (!comments) return issue;
   const end = Reflect.get(comments.pageInfo, "endCursor");
-  if (comments.pageInfo.hasNextPage && typeof end !== "string") return refuse("upstream");
-  return { ...issue, comments: comments.nodes, next_cursor: comments.pageInfo.hasNextPage ? cursor.next(end) : null };
+  if (comments.pageInfo.hasNextPage && (typeof end !== "string" || !end || end === after)) return refuse("upstream");
+  return { ...issue, comments: comments.nodes.map(({ id, body }) => ({ id, body })), next_cursor: comments.pageInfo.hasNextPage ? cursor.next(end) : null };
 });
 
 const send = { method: "POST", path: "/graphql", definite_failures: accessFailures } as const;
@@ -72,7 +74,7 @@ const update = serviceAction("linear.task.update", {
     query: { type: "string", const: "mutation($id:String!,$input:IssueUpdateInput!){result:issueUpdate(id:$id,input:$input){success record:issue{id}}}" },
     variables: { ...objectSchema({ id: str, input: { ...objectSchema(fields, []), minProperties: 1, additionalProperties: false } }), additionalProperties: false },
   }), output: receipt,
-}, deliver);
+}, (input, call) => deliver(input, call, input.variables.id));
 
 const comment = serviceAction("linear.task.comment", {
   title: "Linear · Comment on a task", description: "Post a comment on the specified Linear issue.",

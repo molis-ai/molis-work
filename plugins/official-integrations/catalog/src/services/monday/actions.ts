@@ -1,6 +1,6 @@
 import { arraySchema, objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import type { ServiceActions } from "../../service-actions.js";
-import { authAndRateFailures, cursor, deliverMutation, idReceiptSchema as receipt, str } from "../action-helpers.js";
+import { authAndRateFailures, cursor, deliverMutation, graphErrors, idReceiptSchema as receipt, str } from "../action-helpers.js";
 
 const account = { service_id: "monday", methods: ["oauth", "token"] } as const;
 const item = objectSchema({ id: str, name: str });
@@ -21,9 +21,11 @@ const search = serviceAction("monday.task.search", {
   const { data } = await request(find.path, { parameters: { board: id, ...(after ? { cursor: after } : { filter }) },
     response: objectSchema({ data: objectSchema({ boards: arraySchema(board) }) }) });
   const page = data.data.boards[0]?.items_page;
+  if (graphErrors(data) || data.data.boards.length > 1) return refuse("upstream");
   if (!page) return refuse("not_found");
   const next = Reflect.get(page, "cursor");
-  return { items: page.items, next_cursor: typeof next === "string" ? cursor.next(next) : null };
+  if (next != null && (typeof next !== "string" || !next || next === after)) return refuse("upstream");
+  return { items: page.items.map(({ id, name }) => ({ id, name })), next_cursor: typeof next === "string" ? cursor.next(next) : null };
 });
 
 const column = objectSchema({ id: str, title: { type: "string" }, type: str });
@@ -37,7 +39,8 @@ const columns = serviceAction("monday.board.columns", {
 }, async ({ board: id }, { request, refuse }) => {
   const { data } = await request(layout.path, { parameters: { board: id },
     response: objectSchema({ data: objectSchema({ boards: arraySchema(objectSchema({ columns: arraySchema(column) })) }) }) });
-  return { items: data.data.boards[0]?.columns ?? refuse("not_found") };
+  if (graphErrors(data) || data.data.boards.length > 1) return refuse("upstream");
+  return { items: data.data.boards[0]?.columns.map(({ id, title, type }) => ({ id, title, type })) ?? refuse("not_found") };
 });
 
 const message = objectSchema({ id: str, body: { type: "string" } });
@@ -57,8 +60,10 @@ const read = serviceAction("monday.task.read", {
   const { data } = await request(post.path, { parameters: { id, page },
     response: objectSchema({ data: objectSchema({ items: arraySchema(detail) }) }) });
   const row = data.data.items[0];
+  if (graphErrors(data) || data.data.items.length > 1 || row && row.id !== id) return refuse("upstream");
   if (!row) return refuse("not_found");
-  return { id: row.id, name: row.name, comments: row.updates, next_cursor: row.updates.length === 50 ? cursor.next(String(page + 1)) : null };
+  return { id: row.id, name: row.name, comments: row.updates.map(({ id, body }) => ({ id, body })),
+    next_cursor: row.updates.length === 50 ? cursor.next(String(page + 1)) : null };
 });
 
 const send = { method: "POST", path: "/v2", definite_failures: authAndRateFailures } as const;
@@ -84,7 +89,7 @@ const update = serviceAction("monday.task.update", {
     query: { type: "string", const: "mutation($board:ID!,$item:ID!,$column:String!,$value:String!){result:change_simple_column_value(board_id:$board,item_id:$item,column_id:$column,value:$value){id}}" },
     variables: { ...objectSchema({ board: str, item: str, column: { ...str, pattern: "^\\w+$" }, value: str }), additionalProperties: false },
   }), output: receipt,
-}, deliver);
+}, (input, call) => deliver(input, call, input.variables.item));
 
 const comment = serviceAction("monday.task.comment", {
   title: "monday · Comment on an item", description: "Post an update on the specified monday item.",

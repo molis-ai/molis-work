@@ -29,9 +29,11 @@ const read = serviceAction("sentry.issue.read", {
   title_text: { key: "sentry.issue.read" }, description_text: { key: "sentry.issue.read.help" },
   account, effect: "read", input: objectSchema({ organization: segment, issue: segment }),
   output: objectSchema({ ...issue.properties, eventID: str, stacks: arraySchema(arraySchema(frame)) }),
-}, async ({ organization, issue: issueId }, { request }) => {
+}, async ({ organization, issue: issueId }, { request, refuse }) => {
   const url = path(organization) + encodeURIComponent(issueId) + "/";
-  const { data: { id, title, status, permalink } } = await request(url, { response: issue });
+  const { data: report } = await request(url, { response: issue });
+  const { id, title, status, permalink } = report;
+  if (id !== issueId && Reflect.get(report, "shortId") !== issueId) return refuse("upstream");
   const { data: { eventID, entries } } = await request(url + "events/latest/", { response: event });
   const stacks = entries.flatMap(({ type, data }) => {
     if (!isRecord(data)) return [];
@@ -53,9 +55,10 @@ const update = serviceAction("sentry.issue.status", {
   account: { ...account, scopes: ["event:write"], send }, effect: "external_send",
   input: objectSchema({ organization: segment, issue: segment, status: { type: "string", enum: ["resolved", "ignored", "unresolved"] } }),
   output: receipt,
-}, async ({ status }, { request }) => {
+}, async ({ issue, status }, { request, refuse }) => {
   const { data } = await request(send.path, { method: send.method, headers: { "content-type": "application/json" },
     body: JSON.stringify({ status }), response: receipt });
+  if ((data.id !== issue && Reflect.get(data, "shortId") !== issue) || data.status !== status) return refuse();
   return { id: data.id, status: data.status };
 });
 

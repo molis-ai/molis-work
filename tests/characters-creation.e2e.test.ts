@@ -158,17 +158,31 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
     const projectRoles = "[data-character-scope=project] ";
     const existingMembers = roles.service.roles.memberIds(project.project_id);
     await page.click(projectRoles + newRole);
+    const longName = "Film festival planning and production ".repeat(3).trim();
+    await page.fill(title, longName);
+    await page.wait(`(() => {
+      const field = document.querySelector('${title}');
+      return field.clientHeight > 1.5 * parseFloat(getComputedStyle(field).lineHeight);
+    })()`);
+    const wrapped = await page.evaluate<number>(`document.querySelector('${title}').clientHeight`);
+    assert.equal(await page.evaluate(`document.querySelector('${title}').value`), longName);
     await page.fill(title, "Second role");
+    await page.wait(`document.querySelector('${title}').clientHeight < ${wrapped}`);
     const height = () => page.evaluate<number>(`document.querySelector('${way}').clientHeight`);
     const long = Array.from({ length: 24 }, (_, index) => `Read paragraph ${index + 1}.`).join("\n");
     await page.fill(way, long);
     await page.wait(`(() => {
       const field = document.querySelector('${way}');
       return field.scrollHeight > field.clientHeight && getComputedStyle(field).overflowY === "auto" &&
-        field.clientHeight <= innerHeight * .4 + 1 && field.clientHeight > 2 * parseFloat(getComputedStyle(field).lineHeight);
+        field.clientHeight <= Math.min(240, innerHeight * .4) + 1 && field.clientHeight > 2 * parseFloat(getComputedStyle(field).lineHeight);
     })()`);
     const expanded = await height();
     assert.equal(await page.evaluate(`document.querySelector('${way}').value`), long);
+    await page.viewport(390, 500, true);
+    await page.wait(`document.querySelector('${way}').clientHeight <= 201 && document.querySelector('${way}').clientHeight < ${expanded}`);
+    assert.equal(await page.evaluate(`document.querySelector('${way}').value`), long);
+    await page.viewport(390, 844, true);
+    await page.wait(`document.querySelector('${way}').clientHeight === ${expanded}`);
     await page.fill(way, "Keep a copy.");
     await page.wait(`document.querySelector('${way}').clientHeight < ${expanded}`);
     assert.equal(await page.evaluate(`document.querySelector('${way}').value`), "Keep a copy.");

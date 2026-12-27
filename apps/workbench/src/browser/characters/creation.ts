@@ -25,7 +25,7 @@ export class RoleEditor {
     this.scroll = 0;
     this.show(naming ? "name" : "compose");
     if (typeof ResizeObserver !== "undefined") {
-      this.observer = new ResizeObserver(() => this.size());
+      this.observer = new ResizeObserver(() => this.align());
       this.observer.observe(this.q("drawer-body"));
     }
   }
@@ -178,14 +178,16 @@ export class RoleEditor {
 
   size(): void {
     const title = this.q<HTMLTextAreaElement>("title"), way = this.q<HTMLTextAreaElement>("instructions");
+    if (title.clientWidth) window.molisFit?.(title);
+    if (way.clientWidth) window.molisFit?.(way);
+    this.align();
+  }
+
+  // The shared field handler has already sized typed input before it reaches the drawer.
+  align(): void {
+    const way = this.q<HTMLTextAreaElement>("instructions");
     if (!way.clientWidth) return;
     const stage = this.q("drawer-body"), scroll = stage.scrollTop;
-    if (!CSS.supports("field-sizing", "content")) {
-      for (const field of [title, way]) {
-        field.style.height = "auto";
-        field.style.height = field.scrollHeight + "px";
-      }
-    }
     const lines = way.scrollHeight / parseFloat(getComputedStyle(way).lineHeight);
     this.q("drawer").classList.toggle("is-long", way.value.includes("\n") || lines > 2.5);
     stage.scrollTop = scroll;

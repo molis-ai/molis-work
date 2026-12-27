@@ -1574,6 +1574,101 @@ test("settings keep the latest preference, draft and unique billing rows across 
         await page.evaluate("race.unreadable = false");
         await back();
         await ready("three");
+        // Pause a passive HTML recovery, then let it replace the primary
+        // while a newer save (or undo) is between preflight and receipt.
+        for (const trigger of ["refusal", "cancel", "retry", "undo"]) {
+          const undo = trigger === "undo";
+          const refused = undo || trigger === "refusal";
+          const target = undo ? "one" : "three";
+          await primary("one");
+          await page.evaluate(`race.refuse = false; race.unreadable = ${trigger === "retry"}`);
+          await refresh(++version);
+          if (trigger === "retry") await page.wait("!document.querySelector('[data-model-fallback-error]').hidden");
+          else await ready("one");
+          await page.evaluate(`(() => {
+            const pick = document.querySelector('[data-judgment-pick]');
+            pick.value = 'typesafe';
+            pick.dispatchEvent(new Event('change',{bubbles:true}));
+            const key = race.draft = document.querySelector('[data-judgment-key] input');
+            key.value = 'unsubmitted';
+            key.dispatchEvent(new Event('input',{bubbles:true}));
+            race.primary = () => document.querySelector('[data-model-default-choice]');
+            race.backup = () => document.querySelector('[data-model-fallback-choice]');
+            race.selectPrimary = id => {
+              const control = race.primary();
+              if (control.disabled) throw Error('primary locked');
+              control.value = JSON.stringify(['timing',id]);
+              control.dispatchEvent(new Event('change',{bubbles:true}));
+            };
+          })()`);
+          if (undo) {
+            await page.evaluate("race.offline = true; race.missed = false; race.selectPrimary('two')");
+            await page.wait("race.missed && !race.primary().disabled");
+            await page.evaluate("race.offline = false");
+          } else {
+            if (trigger === "retry") await leave();
+            await primary("two");
+          }
+          await page.evaluate("race.pagesBefore = race.pages; race.noticesBefore = race.notices.length; " + holdHtml);
+          if (refused) {
+            await page.evaluate("race.refuse = true; race.pick('three')");
+            count++;
+            await page.wait(refusal);
+          } else if (trigger === "cancel") {
+            await page.evaluate("race.stopRead('cancelImage'); race.pick('three')");
+            await page.wait("race.cancelImage.snapshot");
+            await leave();
+            await page.evaluate("race.cancelImage.resolve()");
+            await page.wait("race.cancelImage.done && !race.cached.disabled");
+            await back();
+          } else {
+            await page.evaluate("race.unreadable = false");
+            await back();
+          }
+          await page.wait("race.taken");
+          await page.evaluate(`(() => {
+            const send = race.transport = window.molisWorkRequest;
+            race.post = Promise.withResolvers();
+            race.receipt = Promise.withResolvers();
+            race.primaryPosts = 0;
+            window.molisWorkRequest = Object.assign(async (path, init) => {
+              if (init?.body?.key !== 'model.default_selection') return send(path,init);
+              race.primaryPosts++;
+              await race.post.promise;
+              const response = await send(path,init);
+              race.receipt.saved = true;
+              await race.receipt.promise;
+              return response;
+            },send);
+            if (${undo}) race.checking = race.undo();
+            else race.selectPrimary('three');
+          })()`);
+          await page.wait("race.primaryPosts === 1");
+          await page.evaluate("race.stopRead('backupRead'); race.html.resolve()");
+          await page.wait("race.backupRead.snapshot");
+          await page.evaluate("race.post.resolve()");
+          await page.wait("race.receipt.saved");
+          await page.evaluate("race.backupRead.resolve()");
+          await page.wait("race.backupRead.done && !race.backup().disabled");
+          await leave();
+          await back();
+          await page.evaluate(`race.backup().value = JSON.stringify(['timing','${target}']);
+            race.backup().dispatchEvent(new Event('change',{bubbles:true}))`);
+          assert.deepEqual(await page.evaluate(`[race.primary().disabled, race.backup().closest('[data-model-fallback]').hidden,
+            document.querySelector('[data-model-fallback-confirm]').open, !!race.fallbackPost]`), [true, true, false, false]);
+          await page.evaluate("race.receipt.resolve()");
+          await ready(target);
+          await page.wait("!race.primary().disabled && race.finished === race.pages");
+          assert.deepEqual(await page.evaluate(`[race.primaryPosts, race.pages - race.pagesBefore, race.notices.length - race.noticesBefore,
+            race.draft.isConnected && race.draft.value, document.querySelector('[data-model-image-error]').hidden,
+            [...race.backup().options].filter(o=>o.value).map(o=>JSON.parse(o.value)[1]).sort()]`),
+            [1, 2, undo ? 0 : 1, "unsubmitted", !refused, ["one", "three", "two"].filter(id => id !== target)]);
+          const { values } = await home.web.get<{ values: { key: string; value: unknown }[] }>("/api/settings/model-preferences");
+          assert.deepEqual(values.find(item => item.key === "model.default_selection")!.value, { provider_id: "timing", model_id: target });
+          assert.deepEqual(values.find(item => item.key === "model.fallback_selection")!.value, {});
+          await page.evaluate("window.molisWorkRequest = race.transport; race.draft.value = ''; race.refuse = false");
+        }
+
       }
 
       // Exercise the real shared toast, including restoration of a removed preference.

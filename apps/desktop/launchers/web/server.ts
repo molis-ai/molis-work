@@ -5,7 +5,7 @@ import type { Socket } from "node:net";
 import { fileURLToPath } from "node:url";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
 import { DEFAULT_WEB_LOCALE, finishMcpWebStartup, HOST_CANDIDATE_PORTS, HOST_PORT_SPAN, hostInstaller, installHostUiText, isLoopbackPortAvailable, lastUsedLocale, reportMcpWebStartupFailure, reportSqliteVersion, resolveConfiguredHome, selectAvailableHostPort, watchMcpWebStartup } from "@molis-ai/molis-work-app-local-host";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { hostLog, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { completeServiceEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 import { LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
@@ -23,9 +23,16 @@ function ptyClientFilePath(): string {
   return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
 }
 
-function flag(args: string[], name: string): string | undefined {
-  const index = args.indexOf(name);
-  return index >= 0 ? args[index + 1] : undefined;
+/** Missing flags use the defaults. A flag without its own value must not select a different Home or port. */
+function flag(args: string[], name: string): string | null | undefined {
+  let value: string | undefined;
+  for (const [index, arg] of args.entries()) {
+    if (arg !== name && !arg.startsWith(name + "=")) continue;
+    if (value !== undefined) return null;
+    value = arg === name ? args[index + 1] : arg.slice(name.length + 1);
+    if (!value?.trim() || (arg === name && value.startsWith("--"))) return null;
+  }
+  return value;
 }
 
 function resolveLauncherLocale(home: string): string {
@@ -44,6 +51,8 @@ function launcherText(locale: string) {
   return {
     unsupportedFlag: (arg: string) => read("workbench.web-launcher.unsupported-flag", { flag: arg }),
     portsOccupied: read("workbench.web-launcher.ports-occupied", { addresses: `${LOOPBACK_BIND_HOST}:${HOST_PORT_SPAN}` }),
+    invalidHome: read("workbench.web-launcher.invalid-home"),
+    invalidPort: read("workbench.web-launcher.invalid-port"),
     invalidMcpConfig: read("workbench.web-launcher.invalid-mcp-config"),
     projectListNote: read("workbench.web-launcher.project-list-note"),
   };
@@ -62,11 +71,14 @@ if (isMain) {
   const args = process.argv.slice(2);
   const homeArgument = flag(args, "--home");
   const explicitPort = flag(args, "--port");
-  const home = resolveConfiguredHome(homeArgument ? path.resolve(homeArgument) : undefined);
-  const words = launcherText(resolveLauncherLocale(home));
-  const unsupported = ["--db", "--project-id", "--demo"].find((argument) => args.includes(argument));
-  if (unsupported) {
-    console.error(words.unsupportedFlag(unsupported));
+  const home = homeArgument === null ? null : resolveConfiguredHome(homeArgument ? path.resolve(homeArgument) : undefined);
+  const locale = home === null ? DEFAULT_WEB_LOCALE : resolveLauncherLocale(home);
+  const words = launcherText(locale);
+  const unsupported = ["--db", "--project-id", "--demo"].find(name => args.some(arg => arg === name || arg.startsWith(name + "=")));
+  const badPort = explicitPort !== undefined && (explicitPort === null || !/^\d+$/u.test(explicitPort) || Number(explicitPort) > 65535);
+  if (!home || badPort || unsupported) {
+    const reason = unsupported ? words.unsupportedFlag(unsupported) : !home ? words.invalidHome : words.invalidPort;
+    if (!reportMcpWebStartupFailure(new Error(reason))) console.error(reason);
     process.exitCode = 1;
   } else {
     try {
@@ -169,7 +181,7 @@ if (isMain) {
     console.log(`Molis Work Web: http://${host}:${bound && typeof bound === "object" ? bound.port : listeningPort}`);
     console.log(words.projectListNote);
     // Said beside the start lines, once; it does not change what the Host does (the plugin statement check refuses on its own).
-    const sqliteNotice = reportSqliteVersion();
+    const sqliteNotice = runWithLocale(locale, () => reportSqliteVersion());
     if (sqliteNotice) console.log(sqliteNotice);
     } catch (error) {
       if (!reportMcpWebStartupFailure(error)) throw error;

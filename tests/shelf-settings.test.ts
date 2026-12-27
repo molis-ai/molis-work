@@ -13,6 +13,7 @@ import {
   isShelfFailure,
   defaultPanelKeys,
   defaultShelfDeviceSettings,
+  normalizeShelfSettings,
   parseSettingsWriteBody,
   shortcutOutputName,
   shortcutSlotId,
@@ -65,6 +66,16 @@ test("words for a built-in action keep its name and its kinds, and one action ta
     [{ name: "", prompt: "x", replaces: "gone" }],
     [{ name: "", prompt: "x", replaces: "redact" }, { name: "", prompt: "y", replaces: "redact" }],
   ]) assert.ok("error" in parseSettingsWriteBody({ shortcuts }), JSON.stringify(shortcuts));
+});
+
+test("global shortcuts need a real modifier and each quick action needs its own identity", () => {
+  const chord = (carbon_modifiers: number) => parseSettingsWriteBody({ hotkeys: { toggle: { key_code: 2, carbon_modifiers } } });
+  for (const mask of [0, 1, 1024]) assert.ok("error" in chord(mask));
+  for (const mask of [256, 512, 2048, 4096, 6144]) assert.ok("ok" in chord(mask));
+  const first = { id: "mine", name: "One", prompt: "List tasks" };
+  assert.ok("error" in parseSettingsWriteBody({ shortcuts: [first, { ...first, name: "Two", prompt: "Translate" }] }));
+  const repaired = normalizeShelfSettings({ shortcuts: [first, { ...first, id: "bad", prompt: {} }, { ...first, id: "two" }] });
+  assert.deepEqual(repaired.shortcuts.map(item => item.id), ["mine", "two"]);
 });
 
 test("a run started from the page follows the words kept for that recipe at that moment; the same recipe asked for as an action is the built-in one", async () => withHome(async home => {

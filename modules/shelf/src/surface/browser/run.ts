@@ -1,6 +1,6 @@
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { failureCode, failureSnapshot, post, read, setText } from "./dom.js";
-import { aiLabel, batch, confirmRecipe, isLocalRecipe, renderBar, type ConfirmRecipe, type ShelfFailure, type ShelfPage, type Snapshot, type SnapshotAnswer } from "./model.js";
+import { aiLabel, batch, confirmRecipe, isLocalRecipe, releaseRun, renderBar, type ConfirmRecipe, type ShelfFailure, type ShelfPage, type Snapshot, type SnapshotAnswer } from "./model.js";
 import type { ShelfRunProgress } from "../../contract.js";
 import { paintPreview } from "./preview.js";
 import { applySnapshot, paintLists } from "./rows.js";
@@ -143,6 +143,9 @@ function waitForTrackedJob(page: ShelfPage, jobId: string, onProgress: (progress
       }
     };
 
+    const onCancelNudge = (nudgedId: string) => {
+      if (nudgedId === jobId) void check();
+    };
     const onLifetimeAbort = () => cancelWait();
     if (page.lifetime.signal.aborted) { cancelWait(); return; }
     page.lifetime.signal.addEventListener("abort", onLifetimeAbort, { once: true });
@@ -168,9 +171,7 @@ function waitForTrackedJob(page: ShelfPage, jobId: string, onProgress: (progress
     }
     cleanups.push(page.lifetime.listen(window, "molis:shelf-refresh", () => { void check(); }));
     cleanups.push(page.lifetime.listen(document, "visibilitychange", () => { if (!document.hidden) void check(); }));
-    const onCancelNudge = (nudgedId: string) => {
-      if (nudgedId === jobId) void check();
-    };
+
     jobChecks.set(page, onCancelNudge);
 
     page.runWatch?.();
@@ -185,7 +186,8 @@ function waitForTrackedJob(page: ShelfPage, jobId: string, onProgress: (progress
 export async function runJob(page: ShelfPage, tracking?: string): Promise<void> {
   const recipe = confirmRecipe(page);
   const { selected, pending } = page;
-  if (!recipe || !selected || !pending) return;
+  if (!recipe || !selected || !pending || page.stage.classList.contains("is-run")) return;
+  const active = () => page.lifetime.alive && page.pending === pending;
   const picked = batch(page);
   if (!picked.length) return;
   const ran = picked.map((item) => item.item_id);
@@ -199,6 +201,8 @@ export async function runJob(page: ShelfPage, tracking?: string): Promise<void> 
     line.textContent = runLine(page, recipe);
   }
   const cancel = page.bench.querySelector<HTMLElement>("[data-shelf-cancel]");
+  const choices = page.bench.querySelectorAll<HTMLButtonElement | HTMLSelectElement>("[data-shelf-choice-id], [data-shelf-ocr-language]");
+  for (const choice of choices) choice.disabled = true;
   try {
     const started = tracking ? { job_id: tracking } : await post<StartedJobResponse>(page, "/jobs", {
       recipe: recipe.recipe,
@@ -207,12 +211,12 @@ export async function runJob(page: ShelfPage, tracking?: string): Promise<void> 
       shortcut_id: pending.shortcut ? pending.shortcut.id : "",
       async: true,
     });
-    if (!page.lifetime.alive) return;
+    if (!active()) return;
     // Bind this stage strictly to the exact job_id we started — never guess from running_jobs[0].
     tracking = page.runningJob = started.job_id;
     if (cancel) cancel.hidden = false;
     const settled = await waitForTrackedJob(page, started.job_id, (progress) => { if (line) line.textContent = runLine(page, recipe, progress); });
-    if (!page.lifetime.alive) return;
+    if (!active()) return;
     tracking = undefined;
     if (settled.status !== "succeeded") {
       throw jobFailureError(settled);
@@ -222,26 +226,29 @@ export async function runJob(page: ShelfPage, tracking?: string): Promise<void> 
     const stayed = !page.editing && !page.selClip && page.selected?.item_id === anchor && ran.includes(anchor);
     applySnapshot(page, settled.snapshot, stayed ? settled.result?.item_id : undefined);
   } catch (error) {
-    if (!page.lifetime.alive) return;
+    if (!active()) return;
     // The Host no longer knows this run: it ended with an earlier Host. What it may have filed is shown before anyone starts it again.
     const forgotten = Boolean(tracking) && failureCode(error) === "shelf.item_not_found";
     if (forgotten) {
       const shelf = await read<Snapshot>(page, "/", uiText.text("shelf.directory.could-not-read-the-shelf")).catch(() => null);
-      if (!page.lifetime.alive) return;
+      if (!active()) return;
       if (shelf) page.snapshot = shelf;
     }
     showRunFailure(page, error, line, forgotten ? undefined : tracking);
   } finally {
-    page.runningJob = null;
-    if (cancel) cancel.hidden = true;
-    page.runWatch?.();
-    page.runWatch = null;
+    if (active()) releaseRun(page);
   }
 }
 
 export async function cancelJob(page: ShelfPage): Promise<void> {
   const jobId = page.runningJob;
   if (!jobId) return;
-  await post(page, "/jobs/" + encodeURIComponent(jobId) + "/cancel").catch(() => undefined);
+  try { await post(page, "/jobs/" + encodeURIComponent(jobId) + "/cancel"); }
+  catch (error) {
+    if (page.lifetime.alive && page.runningJob === jobId && !isAbort(error)) {
+      page.stickyHint = { error };
+      renderBar(page, page.lastBarKind);
+    }
+  }
   jobChecks.get(page)?.(jobId);
 }

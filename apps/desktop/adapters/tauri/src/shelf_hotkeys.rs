@@ -85,7 +85,7 @@ impl HotKeyChord {
     }
 
     pub fn has_modifier(self) -> bool {
-        self.carbon_modifiers != 0
+        self.carbon_modifiers & (CONTROL_KEY | OPTION_KEY | SHIFT_KEY | CMD_KEY) != 0
     }
 
     pub fn label(self) -> String {
@@ -165,7 +165,9 @@ impl DeviceHotkeys {
     pub fn chords(&self) -> Result<(HotKeyChord, HotKeyChord, HotKeyChord), String> {
         let chords = [self.toggle, self.capture, self.files];
         if chords.iter().any(|chord| {
-            chord.key_code > 255 || chord.carbon_modifiers == 0 || chord.carbon_modifiers > 65535
+            chord.key_code > 255
+                || chord.carbon_modifiers > 65535
+                || !HotKeyChord::from(*chord).has_modifier()
         }) {
             return Err(text(words::SHELF_INVALID_GLOBAL_SHORTCUT).into());
         }
@@ -442,8 +444,12 @@ fn is_self(bundle: &str, self_bundle: &str) -> bool {
 }
 
 fn local_file(text: &str) -> Option<PathBuf> {
-    let path = if let Some(rest) = text.strip_prefix("file://") {
-        PathBuf::from(rest)
+    let path = if text.starts_with("file://") {
+        let url = tauri::Url::parse(text).ok()?;
+        if url.host_str().is_some() || url.query().is_some() || url.fragment().is_some() {
+            return None;
+        }
+        url.to_file_path().ok()?
     } else if text.starts_with('/') {
         PathBuf::from(text)
     } else {
@@ -663,10 +669,14 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let file = std::env::temp_dir().join(format!("molis-shelf-hotkey-{stamp}.txt"));
+        let file = std::env::temp_dir().join(format!("molis-shelf-hotkey {stamp} #1.txt"));
         fs::write(&file, "ok").unwrap();
         let quoted = format!("\"{}\"", file.display());
         assert_eq!(paths_from_text(&quoted), vec![file.clone()]);
+        let local = tauri::Url::from_file_path(&file).unwrap();
+        assert_eq!(paths_from_text(local.as_str()), vec![file.clone()]);
+        assert!(paths_from_text(&format!("file://other{}", local.path())).is_empty());
+        assert!(paths_from_text(&format!("{local}?query")).is_empty());
         assert!(paths_from_text("vscode-remote://host/file.rs").is_empty());
         assert!(paths_from_text("/definitely-not-a-molis-shelf-file").is_empty());
         let _ = fs::remove_file(&file);
@@ -688,8 +698,14 @@ mod tests {
         assert_eq!(toggle.label(), "⌃⌥E");
         assert_eq!(capture, HotKeyChord::capture_default());
         assert_eq!(files, HotKeyChord::files_default());
-        settings.hotkeys.capture.carbon_modifiers = 0;
-        assert!(settings.hotkeys.chords().is_err());
+        for mask in [0, 1, 1024] {
+            settings.hotkeys.capture.carbon_modifiers = mask;
+            assert!(settings.hotkeys.chords().is_err());
+        }
+        for mask in [CMD_KEY, SHIFT_KEY, CONTROL_KEY, OPTION_KEY] {
+            settings.hotkeys.capture.carbon_modifiers = mask;
+            assert!(settings.hotkeys.chords().is_ok());
+        }
         assert_eq!(
             HotKeyChord {
                 key_code: KVK_ANSI_D,

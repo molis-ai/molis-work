@@ -619,6 +619,10 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
   assert.equal(bareBody.code, "shelf.invalid", "a value outside the setting's schema is refused by the setting's owner");
   assert.ok(!bareBody.error.includes("$.toggle"), "the schema path stays a diagnostic");
   assert.equal(openTestShelfStore(homeDirectory).settings().hotkeys.toggle.key_code, 2);
+  const unknown = await remap({ key_code: 14, carbon_modifiers: 1 });
+  assert.equal(unknown.status, 400);
+  assert.equal((await unknown.json() as { code: string }).code, "shelf.invalid");
+  assert.deepEqual(openTestShelfStore(homeDirectory).settings().hotkeys, hotkeys.value);
   const remapped = await remap(remappedChord);
   assert.equal(remapped.status, 200);
   const remappedBody = await remapped.json() as {values: {value: ReturnType<typeof defaultShelfHotKeys>}[]};

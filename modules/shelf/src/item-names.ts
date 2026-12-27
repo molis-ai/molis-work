@@ -1,3 +1,4 @@
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { editableFile } from "./action-schema.js";
@@ -48,6 +49,19 @@ export function safeRelative(value: string): string {
   return parts.map((part) => part.replaceAll("\0", "").replaceAll("\\", "_")).join("/");
 }
 
+/** Compare whole segments. A path cannot name both a file and a directory,
+ * even when a sibling such as "a-b" would sort between "a" and "a/b". */
+export function validFolderPaths(entries: readonly { relative: string }[]): boolean {
+  const sorted: string[] = [];
+  for (const { relative } of entries) {
+    if (!relative || relative.length > 1000 || /[\\\0]/u.test(relative)
+      || relative.split("/").some(part => !part || part === "." || part === ".." || part.length > 255 || /^[A-Za-z]:/u.test(part))) return false;
+    sorted.push(relative + "/");
+  }
+  sorted.sort();
+  return sorted.every((path, index) => !index || !path.startsWith(sorted[index - 1]!));
+}
+
 export function classify(filename: string, mime: string): ShelfItemKind {
   const format = materialFormatOf(filename);
   if (mime === "application/pdf" || format?.extractor === "pdf") return "pdf";
@@ -86,8 +100,9 @@ export function mimeFor(kind: ShelfItemKind, filename: string): string {
 }
 
 export function previewFor(kind: ShelfItemKind, bytes: Buffer): string | null {
-  if (kind === "text" || kind === "markdown" || kind === "url" || kind === "website") return fileText(bytes)?.slice(0, 20_000) ?? null;
-  return null;
+  if (kind !== "text" && kind !== "markdown" && kind !== "url" && kind !== "website") return null;
+  const text = fileText(bytes);
+  return text === null ? null : cutHead(text, 20_000);
 }
 
 export function resultKind(name: string): ShelfItemKind {

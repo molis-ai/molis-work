@@ -9,9 +9,8 @@ import type { ShelfJobFailure } from "./contract.js";
 
 /**
  * Shelf's own error codes, every one `shelf.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status (plugin SDK
- * `actionHttpStatus`), so Shelf keeps no status table of its own. Every status is the one the Shelf route answered for the code before: a
- * material that is not on the shelf 404, a shortcut that is not there 409, a refusal to write over what changed 409, and every
- * other refusal of a request 400.
+ * `actionHttpStatus`), so Shelf keeps no status table of its own. A missing material maps to 404, a shortcut that is no longer available
+ * to 409 and an attempt to read sensitive content without authorization to 403.
  *
  * Two codes say "not there". `item_not_found` is what the store and its routes raise for a material, a task or a clipboard entry that is not on the
  * shelf. `not_found` is the answer of the subject and file readers (`shelf.subject.read`, `shelf.files.content`) for a copy that was deleted:

@@ -13846,6 +13846,7 @@
     "workbench.desktop-shelf.invalid-filename": "The file couldn’t be added because its name is invalid.",
     "workbench.desktop-shelf.busy": "Still saving the previous item. Please try again in a moment.",
     "workbench.desktop-shelf.left-on-shelf": "Couldn’t add to the message box; kept on Shelf instead. {reason}",
+    "workbench.desktop-shelf.transit-not-removed": "Files were added to the message box. We couldn’t confirm that the temporary copies were removed from Shelf.",
     "workbench.desktop-shelf.no-message-box": "This page has no Assistant message box.",
     "workbench.desktop-shelf.no-browser-hotkey": "Couldn’t read the current page. Bring Safari, Chrome, or Edge to the front, then press {shortcut}.",
     "workbench.desktop-shelf.need-browser-automation": "Allow Molis to control {browser} first in System Settings › Privacy & Security › Automation, then try again.",

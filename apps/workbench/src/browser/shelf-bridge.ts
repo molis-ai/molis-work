@@ -2,7 +2,7 @@ import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platfor
 import type { FrameSurfaceBridge } from "./plugin-frame/types.js";
 
 declare global {
-  var molisWorkRefreshShelfPreferences: (() => Promise<void>) | undefined;
+  var molisWorkRefreshShelfPreferences: (() => Promise<boolean>) | undefined;
 }
 
 const SHELF_BRIDGE_EVENTS = ["molis:shelf-refresh", "molis:shelf-notice"] as const;

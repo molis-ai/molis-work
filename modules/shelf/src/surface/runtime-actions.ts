@@ -6,6 +6,7 @@ import { actionReferenceOf, objectSchema as object, createActionDefinition, bind
 import type { ShelfArtifactPreview, ShelfItemRecord, ShelfSnapshot } from "../contract.js";
 import { sha256 } from "../copy-tree.js";
 import { shelfErrors, type ShelfService } from "../index.js";
+import { isDirectShelfHuman } from "./search.js";
 
 interface ResultDocument { reference: ArtifactReference; title: string; saved_at: string; markdown: string }
 
@@ -133,10 +134,12 @@ export function shelfRuntimeActionHandlers(
     }),
     bindOwnerPluginAction(context, shelfRuntimeActions.preview, (input, _beforeWrite, caller) => read(input.reference, caller.project_id, caller)),
     bindOwnerPluginAction(context, shelfRuntimeActions.receive, async (input, beforeWrite, caller) => {
+      if (!isDirectShelfHuman(caller)) throw shelfErrors.forbidden("Receiving into the personal Shelf requires its owner", { key: "shelf.error.sensitive-read" }, { floor: "C-03" });
       const value = await read(input.reference, caller.project_id, { ...caller, beforeEffect: beforeWrite });
       if (input.expected_fingerprint !== value.fingerprint) throw shelfErrors.conflict("Artifact changed since preview", { key: "shelf.error.artifact-changed" });
       await beforeWrite();
-      const shelf = store(), item = await shelf.admit({ filename: `${value.title}.md`, bytes: Buffer.from(value.text), mime: "text/markdown", artifact_source: value.source });
+      const shelf = store(), item = await shelf.admit({ filename: `${value.title}.md`, bytes: Buffer.from(value.text), mime: "text/markdown", artifact_source: value.source },
+        undefined, { signal: caller.signal, assertCurrent: () => caller.assert_authority_current?.() });
       return { item, snapshot: await shelf.snapshot() };
     }),
   ];

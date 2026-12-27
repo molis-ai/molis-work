@@ -6,7 +6,7 @@ import { shelfPreferenceKey, type ShelfAiStatus, type ShelfClipboardRecord, type
 import { defaultShelfDeviceSettings, normalizeShelfSettings } from "./settings.js";
 import { shelfErrors } from "./errors.js";
 import { validMaterialUse, type StoredMaterialUse } from "./material-use.js";
-import type { ShelfExtras } from "./sync-data.js";
+import { isShelfKind, isShelfRecipe, validShelfChildren, type ShelfExtras } from "./sync-data.js";
 
 export const CATALOG_VERSION = 1;
 
@@ -86,13 +86,23 @@ function validFailure(value: unknown): boolean {
 }
 
 function validItem(value: unknown): value is StoredItem {
-  if (!isRecord(value) || typeof value.item_id !== "string" || !value.item_id) return false;
+  if (!isRecord(value) || typeof value.item_id !== "string" || !/^[A-Za-z0-9_-]{1,120}$/u.test(value.item_id)) return false;
   const item = value as Partial<StoredItem>;
-  return Array.isArray(item.source_item_ids) && Array.isArray(item.children)
+  const ownPath = (p: unknown) => typeof p === "string" && p.startsWith("files/" + item.item_id + "/")
+    && !/[\\\0]/u.test(p) && p.split("/").every(part => part && part !== "." && part !== "..");
+  const noCopy = item.reference_only === true || item.status === "failed";
+  return (item.group === "material" || item.group === "result") && isShelfKind(item.kind)
+    && typeof item.name === "string" && !!item.name && typeof item.mime === "string" && typeof item.hidden === "boolean"
+    && typeof item.size_bytes === "number" && Number.isSafeInteger(item.size_bytes) && item.size_bytes >= 0
+    && validShelfChildren(item.children, item.kind === "folder" && !noCopy, item.size_bytes)
+    && typeof item.created_at === "string" && (item.preview_text === null || typeof item.preview_text === "string")
+    && Array.isArray(item.source_item_ids) && item.source_item_ids.every(id => typeof id === "string")
+    && (item.source_item_id === null || typeof item.source_item_id === "string") && (item.job_id === null || typeof item.job_id === "string")
     && (item.status === "done" || item.status === "failed") && validFailure(item.failure_reason) && validMaterialUse(item.material_use)
-    && typeof item.relative_path === "string" && typeof item.copy_hash === "string" && /^(?:[a-f0-9]{64})?$/.test(item.copy_hash)
-    && (item.retained_paths === undefined || (Array.isArray(item.retained_paths) && item.retained_paths.every((p: unknown) =>
-      typeof p === "string" && p.startsWith("files/" + item.item_id + "/") && p.split("/").every(part => part && part !== "." && part !== ".."))))
+    && (noCopy ? item.relative_path === "" && item.copy_hash === "" && item.origin_hash === ""
+      : ownPath(item.relative_path) && typeof item.copy_hash === "string" && /^[a-f0-9]{64}$/u.test(item.copy_hash)
+        && typeof item.origin_hash === "string" && /^[a-f0-9]{64}$/u.test(item.origin_hash))
+    && (item.retained_paths === undefined || (Array.isArray(item.retained_paths) && item.retained_paths.every(ownPath)))
     && (item.origin_realpath === null || typeof item.origin_realpath === "string")
     && (item.sensitive === undefined || typeof item.sensitive === "boolean")
     && (item.artifact_source === undefined || isUuid(item.artifact_source?.reference?.version_uuid))
@@ -102,7 +112,11 @@ function validItem(value: unknown): value is StoredItem {
 function validJob(value: unknown): value is ShelfJobRecord {
   if (!isRecord(value) || typeof value.job_id !== "string" || !value.job_id) return false;
   const job = value as Partial<ShelfJobRecord>;
-  return validFailure(job.error) && Array.isArray(job.item_ids)
+  return validFailure(job.error) && Array.isArray(job.item_ids) && job.item_ids.every(id => typeof id === "string")
+    && typeof job.item_id === "string" && job.item_ids.includes(job.item_id) && isShelfRecipe(job.recipe)
+    && typeof job.status === "string" && ["pending", "running", "succeeded", "failed", "cancelled"].includes(job.status)
+    && typeof job.created_at === "string" && (job.finished_at === null || typeof job.finished_at === "string")
+    && (job.result_item_id === null || typeof job.result_item_id === "string") && typeof job.isolation === "string"
     && (job.option_id === null || typeof job.option_id === "string") && typeof job.runtime === "string";
 }
 

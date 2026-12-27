@@ -127,7 +127,7 @@ export function defaultShelfHotKeys(): ShelfHotKeys {
 }
 
 export function hasHotKeyModifier(chord: ShelfHotKeyChord): boolean {
-  return chord.carbon_modifiers !== 0;
+  return (chord.carbon_modifiers & (CARBON_CONTROL_KEY | CARBON_OPTION_KEY | CARBON_SHIFT_KEY | CARBON_CMD_KEY)) !== 0;
 }
 
 export function chordsEqual(left: ShelfHotKeyChord, right: ShelfHotKeyChord): boolean {

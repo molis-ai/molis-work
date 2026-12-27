@@ -4,7 +4,6 @@ import { admitFiles, copyShelfItem, joinClips, makeClipCurrent, shelveClipboard,
 import { listKey, pick, selectChild, selectClip, selectItem } from "./controls.js";
 import { closest, post } from "./dom.js";
 import { hasFile, itemById, items, renderBar, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { showProblem } from "./preview.js";
 import { putClick } from "./put.js";
 import { applySnapshot, paintLists, setMultiMode } from "./rows.js";
 
@@ -68,9 +67,13 @@ async function rowOperation(page: ShelfPage, event: Event, action: HTMLElement, 
   const { shelfItem, shelfClip } = row.dataset;
   const id = shelfItem || shelfClip || "";
   const what = action.dataset.shelfRowAction;
+  const item = shelfItem && itemById(page, shelfItem);
   if (what === "delete" && !await page.host.confirm({
     title: shelfItem ? uiText.text("shelf.rows.delete-copy-prompt", { name: row.dataset.shelfName! }) : uiText.text("shelf.rows.delete-clips", { count: 1 }),
-    ...(shelfItem ? { body: uiText.text(row.dataset.shelfGroup === "result" ? "shelf.rows.delete-copy-result" : "shelf.rows.delete-copy-material") } : {}),
+    ...(item ? { body: item.reference_only ? uiText.text("shelf.rows.delete-reference")
+      : item.status === "failed" ? uiText.text("shelf.rows.delete-failure")
+      : item.sensitive ? uiText.text("shelf.rows.delete-sensitive")
+      : item.group === "result" ? uiText.text("shelf.rows.delete-copy-result") : uiText.text("shelf.rows.delete-copy-material") } : {}),
     tone: "danger", confirmLabel: action.getAttribute("aria-label")!,
   })) return;
   const change = async (path: string) => applySnapshot(page, (await post<SnapshotAnswer>(page, path)).snapshot);
@@ -81,7 +84,7 @@ async function rowOperation(page: ShelfPage, event: Event, action: HTMLElement, 
     else if (what === "join" && shelfClip) await joinClips(page, page.clipSelection.has(id) && page.clipSelection.size > 1 ? [...page.clipSelection] : [id]);
     else if (what === "copy") await (shelfItem ? copyShelfItem(page, id) : makeClipCurrent(page, id, action));
   } catch (error) {
-    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), error);
+    showAdmissionError(page, error, uiText.text("shelf.request.shelf-request-failed"));
   }
 }
 
@@ -117,14 +120,14 @@ function openItem(page: ShelfPage, id: string): void {
   const item = itemById(page, id);
   if (!item || !hasFile(item)) return;
   const opened = page.host.nativeFiles?.open(item.relative_path);
-  if (opened) { opened.catch((error) => showAdmissionError(page, error)); return; }
+  if (opened) { opened.catch((error) => showAdmissionError(page, error, uiText.text("shelf.request.shelf-request-failed"))); return; }
   const detail = { tab: "files", target: { subject: { kind: "shelf_item", id: item.item_id }, title: item.name }, focus: true };
   document.dispatchEvent(new CustomEvent("molis:side-open", { detail, cancelable: true }));
 }
 
 async function directoryDoubleClick(page: ShelfPage, event: Event): Promise<void> {
   const itemRow = closest(event, "[data-shelf-item]");
-  if (itemRow?.dataset.shelfItem && !closest(event, "[data-shelf-row-action]")) {
+  if (itemRow?.dataset.shelfItem && !itemRow.dataset.shelfChild && !closest(event, "[data-shelf-row-action]")) {
     event.preventDefault();
     openItem(page, itemRow.dataset.shelfItem);
     return;
@@ -135,7 +138,7 @@ async function directoryDoubleClick(page: ShelfPage, event: Event): Promise<void
   try {
     await makeClipCurrent(page, row.dataset.shelfClip, row.querySelector<HTMLElement>("[data-shelf-row-action=copy]")!);
   } catch (error) {
-    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), error);
+    showAdmissionError(page, error, uiText.text("shelf.request.shelf-request-failed"));
   }
 }
 

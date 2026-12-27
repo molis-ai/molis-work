@@ -63,7 +63,9 @@ export class ShelfService {
   snapshot(): ShelfSnapshot {
     const catalog = this.access.read();
     const visible = (group: StoredItem["group"]) => catalog.items.filter((item) => item.group === group && !item.hidden)
-      .map((item) => ({ ...publicItem(item), readable: itemReadable(item, this.materials), words: itemWords(item) }));
+      .map((item) => ({ ...publicItem(item), readable: itemReadable(item, this.materials), words: itemWords(item),
+        ...(!item.sensitive && item.copy_hash !== item.origin_hash ? { edited_hash: item.copy_hash } : {}),
+      }));
     const settings = normalizeShelfSettings(catalog.settings);
     const state = this.ai?.status(settings.model_selection) ?? noAi;
     const ai = state.available ? state : { ...state, reason: tryUiText(state.text_key ?? "common.error.unavailable", state.text_args) ?? "" };
@@ -76,12 +78,13 @@ export class ShelfService {
   }
 
   admitFile(input: ShelfAdmitInput, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return admitFileCopy(this.access, this.materials, input, control); }
-  admit(input: ShelfAdmitInput, preparedPreview?: string | null): Promise<ShelfItemRecord> { return admitCopy(this.access, input, preparedPreview); }
+  admit(input: ShelfAdmitInput, preparedPreview?: string | null, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return admitCopy(this.access, input, { preparedPreview, control }); }
   /** A retry after a crash finds the same verified material before its source is erased. */
   async recoverDraft(input: { text: string; source: { teamId: string; spaceId: string; userId: string; owner: string; projectId: string | null; key: string; revision: number } }): Promise<ShelfItemRecord> {
     const bytes = Buffer.from(JSON.stringify(input.source) + "\n\n" + input.text, "utf8");
     const hash = sha256(bytes);
-    const existing = this.access.read().items.find(item => item.origin_hash === hash && item.copy_hash === hash);
+    const existing = this.access.read().items.find(item => item.group === "material" && !item.hidden && !item.sensitive
+      && item.origin_hash === hash && item.copy_hash === hash);
     if (existing) {
       if (!bytes.equals(this.readFile(existing.item_id).bytes)) throw shelfErrors.source_conflict("Recovered draft differs from the pending source", { key: "common.error.invalid" });
       return publicItem(existing);

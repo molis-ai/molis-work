@@ -2,13 +2,13 @@ import { objectSchema as object, createActionDefinition, withResultItems, type A
 import { actionAvailabilityForCaller, ActionError, bindActionHandler, type ActionAvailability, type ActionResultView, type ActionAudience, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type InferActionInput, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
-import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isDirectHuman, isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import type {
   ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord, ShelfSnapshot,
   ShelfWebsiteReceipt, ShelfAdmitFolderInput, ShelfAdmitInput, ShelfRecipeTrial, ShelfRunJobInput, ShelfTryRecipeInput, ShelfExecutionControl, ShelfAdmitActionInput, ShelfMaterialPorts,
 } from "../contract.js";
-import { clipInput, id, jobInput, tryInput, type ShelfClipboardOptions } from "../action-schema.js";
+import { SHELF_FOLDER_MAX_ENTRIES, clipInput, id, jobInput, tryInput, type ShelfClipboardOptions } from "../action-schema.js";
 import { SHELF_ADMIT_ACTION } from "../contract.js";
 import { isHttpUrl, ITEM_KINDS, METHOD_RECIPES, shelfErrors, shelfFileTooLarge } from "../index.js";
 import { assertSensitiveReadable, createShelfSearchHandlers, isDirectShelfHuman, shelfClipboardSearchEntriesAction, shelfDocumentsReadAction, shelfFileContentAction, shelfFileEntriesAction, shelfSearchEntriesAction, shelfSubjectAction, shelfTextMaterial } from "./search.js";
@@ -191,8 +191,12 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
   const runJob = async (input: ShelfRunJobInput, caller: ActionExecutionContext) =>
     ports.runJob(input, await runControl(input.item_ids?.length ? input.item_ids : input.item_id ? [input.item_id] : [], caller));
   const aiReady = ports.aiAvailability ? { availability: (caller: ActionCallContext) => actionAvailabilityForCaller(caller, ports.aiAvailability!()) } : undefined;
+  function requireLocalUser(caller: ActionExecutionContext) {
+    if (!isDirectPerson(caller) || !isDirectShelfHuman(caller) || caller.parent_action) {
+      throw shelfErrors.forbidden("Personal Shelf settings and clipboard require the local user", { key: "common.error.forbidden" }, { floor: "C-03" });
+    }
+  }
   const MAX_BASE64_LENGTH = 45_000_000;
-  const MAX_FOLDER_ENTRIES = 10_000;
   const bytes = (encoded: string) => {
     if (encoded.length > MAX_BASE64_LENGTH) throw shelfFileTooLarge();
     if (encoded.length === 0) return Buffer.alloc(0);
@@ -240,15 +244,15 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
       const control = { signal: caller.signal, beforeEffect: () => caller.beforeEffect(), assertCurrent: () => caller.assert_authority_current?.() };
       // A link stays a link here: fetching its page is `capture`'s, under its own permissions.
       const typed = input.text?.trim();
-      if (typed) {
-        const title = input.title?.trim() || undefined;
-        const textSensitive = input.sensitive === true || (Boolean(title) && isCredentialPath(title!));
-        return { item: await ports.admitText(typed, title, false, control, textSensitive ? { sensitive: true } : undefined) };
-      }
       const filename = input.filename?.trim();
       const sensitive = input.sensitive === true
         || (Boolean(filename) && isCredentialPath(filename!))
         || (typeof caller.original_file?.path === "string" && isCredentialPath(caller.original_file.path));
+      if (typed) {
+        const title = input.title?.trim() || undefined;
+        const textSensitive = sensitive || (title && isCredentialPath(title));
+        return { item: await ports.admitText(typed, title, false, control, textSensitive ? { sensitive: true } : undefined) };
+      }
       if (input.reference_only === true) {
         if (!isDirectShelfHuman(caller)) throw shelfErrors.forbidden("Only the owner can add a reference-only file", { key: "shelf.error.reference-owner" });
         if (!filename) throw shelfErrors.invalid("No file selected", { key: "shelf.error.file-required" });
@@ -261,7 +265,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
       const control: ShelfExecutionControl = { signal: caller.signal, beforeEffect: () => caller.beforeEffect(), assertCurrent: () => caller.assert_authority_current?.() };
       control.signal?.throwIfAborted();
       control.assertCurrent?.();
-      if (input.entries.length > MAX_FOLDER_ENTRIES) throw shelfErrors.invalid("Folder exceeds the file count limit", { key: "shelf.error.folder-file-count", args: { limit: MAX_FOLDER_ENTRIES } });
+      if (input.entries.length > SHELF_FOLDER_MAX_ENTRIES) throw shelfErrors.invalid("Folder exceeds the file count limit", { key: "shelf.error.folder-file-count", args: { limit: SHELF_FOLDER_MAX_ENTRIES } });
       let totalBytes = 0;
       const entries = input.entries.map(entry => {
         const decoded = bytes(entry.bytes_base64);
@@ -274,6 +278,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
       return { item: await ports.admitFolder({ name: input.name.trim(), entries, ...(input.sensitive === true ? { sensitive: true } : {}) }, control) };
     }),
     bindActionHandler(shelfActions.capture, async (input, caller) => {
+      if (caller.original_file) throw shelfErrors.forbidden("A local file intake cannot request web capture", { key: "common.error.forbidden" }, { floor: "C-03" });
       if (!isHttpUrl(input.url.trim())) throw shelfErrors.invalid("Expected an HTTP or HTTPS URL", { key: "shelf.error.url-required" });
       return ports.captureUrl(input.url.trim(), captureControl(caller));
     }),
@@ -299,10 +304,23 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     bindActionHandler(shelfActions.cancelJob, async (input, caller) => ({
       job: await ports.cancelJob(input.job_id, { signal: caller.signal, beforeEffect: () => caller.beforeEffect(), assertCurrent: () => caller.assert_authority_current?.() }),
     })),
-    bindActionHandler(shelfActions.settings, () => ports.settings()),
-    bindActionHandler(shelfActions.clip, async input => ({ clip: await ports.addClipboard(input.text, { concealed: input.concealed === true, types: input.types ?? [] }) })),
-    bindActionHandler(shelfActions.deleteClip, async input => { await ports.deleteClipboard(input.clip_id); return { deleted: true as const }; }),
-    bindActionHandler(shelfActions.clipToMaterial, async (input, caller) => ({ item: await ports.clipboardToMaterial(input.clip_id, captureControl(caller)) })),
+    bindActionHandler(shelfActions.settings, (_input, caller) => {
+      requireLocalUser(caller);
+      return ports.settings();
+    }),
+    bindActionHandler(shelfActions.clip, async (input, caller) => {
+      requireLocalUser(caller);
+      return { clip: await ports.addClipboard(input.text, { concealed: input.concealed === true, types: input.types ?? [] }) };
+    }),
+    bindActionHandler(shelfActions.deleteClip, async (input, caller) => {
+      requireLocalUser(caller);
+      await ports.deleteClipboard(input.clip_id);
+      return { deleted: true as const };
+    }),
+    bindActionHandler(shelfActions.clipToMaterial, async (input, caller) => {
+      requireLocalUser(caller);
+      return { item: await ports.clipboardToMaterial(input.clip_id, captureControl(caller)) };
+    }),
     ...createShelfSearchHandlers(() => ports.snapshot(), itemId => ports.readFile(itemId), itemId => ports.openFile(itemId), ports.extract),
   ];
 }

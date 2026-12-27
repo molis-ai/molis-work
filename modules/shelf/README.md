@@ -1,12 +1,14 @@
 # Personal Shelf
 
-Keeps material copies, task workspaces and generated results. The original's hash never changes.
+Keeps personal copies of materials, the results of processing them and the local clipboard history. Editing a copy leaves its original and its import hash intact.
 
 Package name: `@molis-ai/molis-work-module-shelf`. Internal workspace package, used through the repository build and Host assembly.
 
 ## A typical call
 
-The Host hands the person's `shelf/` folder under the Home to `openShelfService` as a file client (contract `PluginOwnerFilesClient`). The declared entries are `catalog.json`, `files/` and the former `jobs/`, which a start only empties, listed by the [file declaration](src/surface/owner-files.ts) of this module's surface export `@molis-ai/molis-work-module-shelf/surface`. `admit` writes material copies through it, and `runJob("extract_text")` extracts text from those copies and files the result beside them. Reading the catalog is synchronous. Every method that changes the catalog is asynchronous, so callers must `await`. Since batch 44B, Shelf is a pure platform module (`system.shelf`, routes `/api/platform/shelf/…`), hosted by the runtime as a platform part and no longer a dual-instance plugin.
+The Host passes the file client for `<Home>/plugin-files/system.shelf/` and its root to `openShelfService`. The [file declaration](src/surface/owner-files.ts) covers `catalog.json`, `files/` and `jobs/`. Startup only clears `jobs/`. Shelf runs as the platform part `system.shelf` and serves `/api/platform/shelf/…`.
+
+Read the catalog synchronously and await each change. For example, after `const item = await store.admit({ filename, bytes })`, call `await store.runJob({ recipe: "extract_text", item_id: item.item_id })` to extract text from the copy and file the result.
 
 ## Where to read the code
 
@@ -14,7 +16,7 @@ The public entry point is [src/index.ts](src/index.ts).
 
 | File | Purpose |
 | --- | --- |
-| [src/service.ts](src/service.ts) | `ShelfService`: settings, runtime environment probing, snapshots; the rest delegates to the domain functions below |
+| [src/service.ts](src/service.ts) | `ShelfService` exposes device preferences, snapshots and the operations below |
 | [src/catalog.ts](src/catalog.ts), [src/catalog-shape.ts](src/catalog-shape.ts) | Catalog shape, document storage, active-job registry, read/write entry (`createCatalogAccess`), device preferences, and operations on existing copies |
 | [src/admissions.ts](src/admissions.ts) | Admission (files, folders, text, links, samples, reusing results), initial seeding (`initializeShelfFiles`), and clipboard history |
 | [src/jobs.ts](src/jobs.ts) | Jobs: plan, stage, generate/extract, commit, record failure, and cancel |
@@ -30,13 +32,13 @@ The public entry point is [src/index.ts](src/index.ts).
 
 Shelf adds its preamble once per recipe request. Recipe instructions are internal: edits in Settings › Shelf are stored as a `ShelfShortcutAction` with `replaces` and used only when run from Shelf. Each request carries the chosen `option`; custom words also carry `choice_requirement` (that option in English) to fill gaps. `POST /jobs` reads the currently saved words; `shelf.recipe.try` runs unsaved words and files nothing. Editor defaults (`shelf.recipe.*.method`) mirror `methods/*.md` in the reader's language—update both together.
 
-Original paths stay with the platform (`claimOriginal`); Shelf never stores or exposes them in Prompts or APIs, and verifies per-item hashes via `materials.readOriginal` before starting a job or writing.
+The platform keeps original paths through `claimOriginal`. Shelf keeps them out of model inputs and responses. It verifies per-item hashes through `materials.readOriginal` before starting a job. A folder job reads only files in the import manifest and checks their digests. Extra files cannot become model inputs.
 
-Catalogs accept only the current format and item/job/clipboard shapes (wrong versions or missing fields are refused untouched; single-item job input may still accept `item_id`). Local catalogs require `replication: null`; personal catalogs receive atomic file CAS via `ShelfSyncOptions`. Business data, logs, and settings share one catalog without cross-format substitution.
+Catalogs accept only the current format and item/job/clipboard shapes (wrong versions or missing fields are refused untouched; single-item job input may still accept `item_id`). Local catalogs require `replication: null`; personal catalogs receive atomic file CAS via `ShelfSyncOptions`. The catalog holds the items and jobs, device settings in `settings`, and revision numbers and request receipts in `preferences`.
 
 `replica()` applies only to the personal space: each material, result, and finished job is an independent key, with bodies, binaries, and folder manifests carried via the shared content codec/R2. Local catalogs, original paths, clipboard, runner settings, run receipts, and in-flight jobs never upload. Files validate and write to immutable version locations before an atomic catalog swap; failed conditions leave originals untouched, and frozen upload packages preserve bytes queued for confirmation. Remote deletes remove only the business locator (shared sync history handles version recovery). Temporarily unavailable originals stay queued while other materials proceed; running jobs refuse replacement and never auto-resume or re-seed on recovery.
 
-Web admission uses `ShelfMaterialPorts.readWebsite` (storing title, link, Markdown). Direct local HTTP loopback fetches use `materials.readLocalPage` (S-44); LAN, HTTPS loopback, and Host-port URLs save only the link. Workbench pastes use `materials.readSource` (D-19), preserving HTTP status codes; offline or missing ports save only the link, and proxy errors report remediation. Async admission passes `ShelfExecutionControl`, admitting nothing on cancel/revoke and re-checking clipboard sources before write. General HTML parsing stays in the Host.
+`POST /items` reads a website only when the request contains just `text` and the trimmed value is one HTTP(S) URL. Mixed text, explicit file metadata, sensitivity flags and `capture: false` suppress automatic lookup. `ShelfMaterialPorts.readWebsite` supplies the title, link and Markdown. Direct local HTTP loopback fetches use `materials.readLocalPage` (S-44); LAN, HTTPS loopback, and Host-port URLs save only the link. Workbench pastes use `materials.readSource` (D-19), preserving HTTP status codes; offline or missing ports save only the link, and proxy errors report remediation. Async admission passes `ShelfExecutionControl`, admitting nothing on cancel/revoke and re-checking clipboard sources before write. General HTML parsing stays in the Host.
 
 Text extraction uses the same port's `extract`. `reads(file_name)` queries `services.materials.extractors`, and `imageTextAvailable` reflects local OCR support. `admitFile` prepares PDF previews asynchronously and re-checks authority before committing; lower-level `admit` writes an already authorized copy and preview in one file-client write. Without an extraction port, Shelf reads plain text only (32 MiB limit) and starts no processes. OCR language choice, per-line "to confirm" marks, and incomplete-extraction notes live here.
 
@@ -85,7 +87,7 @@ node scripts/run-tests.mjs tests/shelf-plugin.test.ts
 
 ## Execution
 
-`snapshot()` returns materials, jobs, clipboard, device settings, and `image_text`, computing transient `readable` flags per item without reading env vars or spawning CLIs. `ShelfAiPorts` is implemented by `system.shelf` (`modules/shelf/src/surface/part.ts`) via `services.model` and `services.materials`; after model return it re-runs `beforeEffect` and source verification. For AI changes, also run `tests/shelf-ai-host.test.ts` and `tests/shelf-actions.test.ts`.
+`snapshot()` returns visible materials and results, running jobs, clipboard history, device settings and `image_text`. It computes each item's `readable` flags from the available readers. `system.shelf` implements `ShelfAiPorts` through `services.model` and `services.materials` in [part.ts](src/surface/part.ts). After the model returns, `beforeEffect` checks the job and its authorization again. Original files are checked once before the job starts. For AI changes, also run `tests/shelf-ai-host.test.ts` and `tests/shelf-actions.test.ts`.
 
 Project recycle check: personal Home content is independent of projects; the sync adapter reports no project-owned unsettled content while still validating account and format.
 

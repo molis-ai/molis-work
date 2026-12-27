@@ -104,7 +104,7 @@ function planRun(input: Pick<ShelfRunJobInput, "recipe" | "item_id" | "item_ids"
   const spec = button ? { recipe: input.recipe, accepts: button.accepts, minimum_count: button.minimum_count, requires_agent: button.requires_agent }
     : shortcut ? { recipe: input.recipe, accepts: shortcut.kinds, minimum_count: 1, requires_agent: true } : undefined;
   if (!spec) throw shelfErrors.recipe_unavailable("Unknown Shelf action", { key: "shelf.recipe.unsupported-kind" });
-  const itemIds = input.item_ids?.length ? [...input.item_ids] : input.item_id ? [input.item_id] : [];
+  const itemIds = input.item_ids?.length ? [...new Set(input.item_ids)] : input.item_id ? [input.item_id] : [];
   if (!itemIds.length) throw shelfErrors.empty_selection("No material selected", { key: "shelf.panes.choose-a-material" });
   const items = itemIds.map((id) => requireItem(catalog, id));
   for (const item of items) assertUsable(item, { spec, shortcut }, ports.materials);
@@ -115,7 +115,7 @@ function planRun(input: Pick<ShelfRunJobInput, "recipe" | "item_id" | "item_ids"
   const optionId = !button ? null
     : input.option_id && (button.recipe === "extract_text" || button.choices.some(choice => choice.id === input.option_id))
       ? input.option_id : button.default_choice;
-  const outputName = !button ? shortcutOutputName(items[0].name, shortcut!.name)
+  const outputName = !button ? shortcutOutputName(items[0].name, shortcut!.name, tryUiText("shelf.settings.default-action-name") ?? undefined)
     : button.recipe === "extract_text" ? resultNameForExtract(items[0].kind)
     : button.recipe === "extract_structure" && optionId !== "json" ? "extracted.md" : button.output_file;
   return { spec, shortcut, outputName, items, optionId, ai };
@@ -199,7 +199,9 @@ async function generateWithAi(run: Reading): Promise<string> {
     ...(plan.shortcut ? { shortcut: plan.shortcut } : {}),
     selection: plan.ai.selected!,
     files: access.files,
-    sources: sources.map(({ item_id, relative_path, name, kind, mime }) => ({ item_id, relative_path, name, kind, mime })),
+    sources: sources.map(({ item_id, relative_path, name, kind, mime, children, copy_hash }) => ({
+      item_id, relative_path, name, kind, mime, ...(kind === "folder" ? { folder: { children, copy_hash } } : {}),
+    })),
     minimum_count: plan.spec.minimum_count,
     used: lines => { state.use = lines; },
   }, { signal: lifetime.signal, beforeEffect }));

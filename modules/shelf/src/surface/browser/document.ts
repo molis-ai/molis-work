@@ -4,8 +4,8 @@ import { admitFiles, copySelection, shelveClipboard, showAdmissionError } from "
 import { fillConfirm } from "./confirm.js";
 import { selectClip, selectItem } from "./controls.js";
 import { closest, post } from "./dom.js";
-import { isConcealed, matchesPanelKey, renderBar, stageBusy, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { showProblem, stopEdit } from "./preview.js";
+import { isChildPreview, isConcealed, matchesPanelKey, renderBar, stageBusy, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { stopEdit } from "./preview.js";
 import { applySnapshot, followElsewhere, load } from "./rows.js";
 
 const uiText = globalThis.t;
@@ -38,7 +38,7 @@ async function pasteIntoShelf(page: ShelfPage, event: Event): Promise<void> {
     const admitted = await post<SnapshotAnswer>(page, "/items", { text }, "text");
     applySnapshot(page, admitted.snapshot, admitted.item?.item_id);
   } catch (error) {
-    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), error);
+    showAdmissionError(page, error);
   }
 }
 
@@ -66,16 +66,16 @@ async function deleteSelection(page: ShelfPage): Promise<void> {
       const ids = [...page.clipSelection];
       if (!await page.host.confirm({ title: uiText.text("shelf.rows.delete-clips", { count: ids.length }), tone: "danger", confirmLabel: uiText.text("shelf.rows.delete-entry") })) return;
       let next = page.snapshot;
-      for (const id of ids) next = (await post<SnapshotAnswer>(page, "/clipboard/" + encodeURIComponent(id) + "/delete")).snapshot;
-      page.selClip = null;
-      page.clipSelection = new Set();
-      applySnapshot(page, next);
+      try {
+        for (const id of ids) next = (await post<SnapshotAnswer>(page, "/clipboard/" + encodeURIComponent(id) + "/delete")).snapshot;
+      } finally {
+        applySnapshot(page, next);
+      }
     } else if (page.selected) {
-      if (stageBusy(page)) return;
       applySnapshot(page, (await post<SnapshotAnswer>(page, "/items/" + encodeURIComponent(page.selected.item_id) + "/hide")).snapshot);
     }
   } catch (error) {
-    if (page.lifetime.alive) showProblem(page, uiText.text("shelf.directory.could-not-read-the-shelf"), error);
+    showAdmissionError(page, error, uiText.text("shelf.request.shelf-request-failed"));
   }
 }
 
@@ -87,7 +87,9 @@ async function keydown(page: ShelfPage, event: KeyboardEvent): Promise<void> {
     return;
   }
   if (closest(event, INPUTS + ",select,.mw-media-zoom")) return;
+  if (stageBusy(page)) return;
   if (page.bench.dataset.expanded === "true" && (event.key === "ArrowUp" || event.key === "ArrowDown")) { await walkList(page, event); return; }
+  if (isChildPreview(page)) return;
   if (matchesPanelKey(page, event, "copy")) {
     event.preventDefault();
     try {

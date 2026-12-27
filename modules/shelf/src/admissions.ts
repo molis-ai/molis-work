@@ -5,7 +5,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { clipLabel, isConcealedClipboard, isHttpUrl, type ShelfClipboardOptions } from "./action-schema.js";
+import { SHELF_FOLDER_MAX_ENTRIES, clipLabel, isConcealedClipboard, isFileUrl, isHttpUrl, type ShelfClipboardOptions } from "./action-schema.js";
 import { publicItem, readLocalShelfCatalog, requireItem, saveCatalog, type CatalogAccess } from "./catalog.js";
 import type { CatalogFile, StoredItem } from "./catalog-shape.js";
 import type {
@@ -30,10 +30,8 @@ import {
 } from "./copy-tree.js";
 import { readShelfCopy, shelfErrors, shelfFileTooLarge } from "./errors.js";
 import { captureWebsite, createExtractablePdf, extractionText, SAMPLE_PDF_TEXT, WEBSITE_MIME, websiteFilename } from "./extract.js";
-import { classify, copyKind, diskName, itemName, mimeFor, previewFor, safeRelative } from "./item-names.js";
+import { classify, copyKind, diskName, itemName, mimeFor, previewFor, safeRelative, validFolderPaths } from "./item-names.js";
 
-/** R8: Shelf bounds the file entries materialized and copied in one folder admission. */
-const SHELF_FOLDER_MAX_ENTRIES = 10_000;
 /** R8 product preset (#2866, CQ §4.5): bounded clipboard history, newest first. */
 export const CLIPBOARD_LIMIT = 10;
 const SAMPLE_NAME = "试用示例.pdf";
@@ -43,7 +41,7 @@ function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile, input:
   const referenceOnly = input.reference_only === true;
   const kind = !referenceOnly ? copyKind(filename, input.mime ?? "", bytes) : input.mime === "inode/directory" ? "folder" : classify(filename, input.mime ?? "");
   const itemId = newId("item");
-  const sensitive = input.sensitive === true || isCredentialPath(filename);
+  const sensitive = input.sensitive === true || isCredentialPath(input.filename) || isCredentialPath(filename);
   const source = input.artifact_source;
   const relative = referenceOnly ? "" : `files/${itemId}/${diskName(filename)}`;
   if (!referenceOnly) writer.writeFile(relative, bytes, "create");
@@ -89,7 +87,7 @@ export function initializeShelfFiles(writer: PluginOwnerFilesWriter, catalog = r
 export async function admitFileCopy(access: CatalogAccess, materials: ShelfMaterialPorts, input: ShelfAdmitInput, control?: ShelfExecutionControl): Promise<ShelfItemRecord> {
   if (input.reference_only === true) {
     await beforeShelfEffect(control);
-    return admitCopy(access, input, null);
+    return admitCopy(access, input, { control });
   }
   const raw = input.bytes;
   if (!raw?.byteLength) throw shelfErrors.empty_file("File has no content", { key: "shelf.preview.empty-file" });
@@ -105,16 +103,22 @@ export async function admitFileCopy(access: CatalogAccess, materials: ShelfMater
     } catch { control?.signal?.throwIfAborted(); /* A preview failure does not reject the person's original copy. */ }
   }
   await beforeShelfEffect(control);
-  return admitCopy(access, input, sensitive ? null : preview);
+  return admitCopy(access, input, { preparedPreview: sensitive ? null : preview, control });
 }
 
 /**
  * Stores a copy whose derived preview has already been prepared. The check, the file and the catalog row land in one write.
  * `name` is the item's name in full: a file's own name by default, or the title the person typed for pasted text.
  */
-export function admitCopy(access: CatalogAccess, input: ShelfAdmitInput, preparedPreview?: string | null, name = itemName(input.filename)): Promise<ShelfItemRecord> {
+export function admitCopy(access: CatalogAccess, input: ShelfAdmitInput, options: {
+  preparedPreview?: string | null; name?: string; control?: ShelfExecutionControl; assertClip?: (catalog: CatalogFile) => void;
+} = {}): Promise<ShelfItemRecord> {
+  const { preparedPreview, name = itemName(input.filename), control, assertClip } = options;
   return access.files.write((writer) => {
+    control?.signal?.throwIfAborted();
+    control?.assertCurrent?.();
     const catalog = access.from(writer);
+    assertClip?.(catalog);
     // A retry returns the existing copy, preserving any user edits. Hidden copies can be received again; deleted copies are new admissions.
     if (input.artifact_source) {
       const source = input.artifact_source;
@@ -152,32 +156,25 @@ export async function admitFolderCopy(access: CatalogAccess, input: ShelfAdmitFo
     throw shelfErrors.invalid("Folder exceeds the file count limit", { key: "shelf.error.folder-file-count", args: { limit: SHELF_FOLDER_MAX_ENTRIES } });
   }
   const folderName = itemName(input.name);
+  let sensitive = input.sensitive === true || isCredentialPath(input.name) || isCredentialPath(folderName);
   for (const entry of input.entries) {
     const raw = entry.relative.replaceAll("\\", "/");
-    if (!raw || raw.includes("\0") || raw.startsWith("/") || /^[A-Za-z]:/.test(raw) || raw.split("/").includes("..")) {
+    sensitive ||= isCredentialPath(`${input.name}/${raw}`);
+    if (!raw || raw.includes("\0") || raw.trimStart().startsWith("/") || raw.split("/").some(part => part.trim() === "..")) {
       throw shelfErrors.invalid("Folder entry path escapes the folder", { key: "shelf.error.folder-conflict" });
     }
   }
-  const entries = input.entries.map((entry) => ({ ...entry, relative: safeRelative(entry.relative) })).filter((entry) => entry.relative);
+  const entries = input.entries.map((entry) => ({ ...entry, relative: safeRelative(entry.relative) }));
   if (!entries.length) throw shelfErrors.empty_file("Folder has no eligible files", { key: "shelf.error.folder-empty" });
-  const seen = new Set<string>(), dirs = new Set<string>();
-  for (const entry of entries) {
-    const parts = entry.relative.split("/");
-    if (entry.relative.length > 1000 || seen.has(entry.relative) || parts.some((part) => part.length > 255)) {
-      throw shelfErrors.invalid("Folder path is too long or conflicts with another entry", { key: "shelf.error.folder-conflict" });
-    }
-    seen.add(entry.relative);
-    for (let i = 1; i < parts.length; i += 1) dirs.add(parts.slice(0, i).join("/"));
-  }
-  for (const rel of seen) {
-    if (dirs.has(rel)) throw shelfErrors.invalid("Folder path is too long or conflicts with another entry", { key: "shelf.error.folder-conflict" });
-  }
+  if (!validFolderPaths(entries)) throw shelfErrors.invalid("Folder path is too long or conflicts with another entry", { key: "shelf.error.folder-conflict" });
   const total = entries.reduce((sum, entry) => sum + entry.bytes.byteLength, 0);
   // A folder comes in whole, up to the same size as one file: its copies travel to Shelf in one request.
   if (total > MATERIAL_FILE_MAX_BYTES) throw shelfErrors.too_large("Folder exceeds the size limit", { key: "shelf.admit.this-folder-is-over-32" });
   const itemId = newId("item");
   const relative = `files/${itemId}/${diskName(folderName)}`;
   return access.files.write((writer) => {
+    control?.signal?.throwIfAborted();
+    control?.assertCurrent?.();
     const children: ShelfFolderChild[] = [];
     const digests: { relative: string; digest: string }[] = [];
     for (const entry of entries) {
@@ -187,7 +184,7 @@ export async function admitFolderCopy(access: CatalogAccess, input: ShelfAdmitFo
       children.push({ relative: entry.relative, name: path.basename(entry.relative), kind: copyKind(entry.relative, entry.mime ?? "", bytes), size_bytes: bytes.byteLength });
     }
     const folderHash = shelfFolderDigest(digests);
-    const sensitive = input.sensitive === true || isCredentialPath(folderName) || entries.some((entry) =>
+    sensitive ||= entries.some((entry) =>
       isCredentialPath(entry.relative) || isCredentialPath(`${folderName}/${entry.relative}`));
     const item: StoredItem = {
       item_id: itemId, group: "material", kind: "folder", name: folderName, relative_path: relative, mime: "inode/directory",
@@ -211,22 +208,22 @@ export async function admitTextCopy(
   title = tryUiText("shelf.items.default-paste-title") ?? "Pasted text",
   capture = true,
   control?: ShelfExecutionControl,
-  assertCurrent?: () => void,
+  assertCurrent?: (catalog?: CatalogFile) => void,
   options?: { sensitive?: boolean },
 ): Promise<ShelfItemRecord> {
   const text = body.trim();
   if (!text) throw shelfErrors.empty_file("Clipboard is empty", { key: "shelf.rows.clipboard-is-empty" });
   assertShelfTextBuffer(text);
-  if (isHttpUrl(text) && capture) return (await captureUrlCopy(access, materials, text, control, assertCurrent)).item;
+  const sensitive = options?.sensitive === true || isCredentialPath(title.trim());
+  if (isHttpUrl(text) && capture && !sensitive) return (await captureUrlCopy(access, materials, text, control, assertCurrent)).item;
   await beforeShelfEffect(control);
   assertCurrent?.();
-  const sensitive = options?.sensitive === true || isCredentialPath(title.trim());
-  if (isHttpUrl(text) && !capture) {
-    return admitCopy(access, { filename: `${clipLabel({ kind: "url", body: text })}.url`, bytes: Buffer.from(text, "utf8"), mime: "text/uri-list", ...(sensitive ? { sensitive: true } : {}) });
+  if (isHttpUrl(text)) {
+    return admitCopy(access, { filename: `${clipLabel({ kind: "url", body: text })}.url`, bytes: Buffer.from(text, "utf8"), mime: "text/uri-list", ...(sensitive ? { sensitive: true } : {}) }, { control, assertClip: assertCurrent });
   }
   // The title is kept as given, whole: it becomes the item's name, and only the copy on disk takes a filesystem-safe name.
   const filename = `${title.trim() || "paste"}.md`;
-  return admitCopy(access, { filename, bytes: Buffer.from(text, "utf8"), mime: "text/markdown", ...(sensitive ? { sensitive: true } : {}) }, undefined, filename);
+  return admitCopy(access, { filename, bytes: Buffer.from(text, "utf8"), mime: "text/markdown", ...(sensitive ? { sensitive: true } : {}) }, { name: filename, control, assertClip: assertCurrent });
 }
 
 /** A failed HTTP response shelves the link and carries the site's status back to the caller. */
@@ -235,14 +232,14 @@ export async function captureUrlCopy(
   materials: ShelfMaterialPorts,
   url: string,
   control?: ShelfExecutionControl,
-  assertCurrent?: () => void,
+  assertCurrent?: (catalog?: CatalogFile) => void,
 ): Promise<ShelfWebsiteReceipt> {
   await beforeShelfEffect(control);
   assertCurrent?.();
   const page = await captureWebsite(url, materials.readWebsite, { signal: control?.signal, beforeDispatch: async () => { await beforeShelfEffect(control); assertCurrent?.(); } });
   await beforeShelfEffect(control);
   assertCurrent?.();
-  const item = await admitCopy(access, { filename: websiteFilename(page.title, page.url), bytes: Buffer.from(page.markdown, "utf8"), mime: WEBSITE_MIME });
+  const item = await admitCopy(access, { filename: websiteFilename(page.title, page.url), bytes: Buffer.from(page.markdown, "utf8"), mime: WEBSITE_MIME }, { control, assertClip: assertCurrent });
   return page.status === undefined ? { item } : { item, status: page.status };
 }
 
@@ -261,13 +258,7 @@ export function reuseResultAsMaterial(access: CatalogAccess, itemId: string): Pr
   if (item.group !== "result") throw shelfErrors.not_result("Only results can be reused as materials", { key: "shelf.error.result-required" });
   if (!item.relative_path) throw shelfErrors.missing_output("Shelf item has no output file", { key: "shelf.error.no-output" });
   const bytes = readShelfCopy(access.files, item.relative_path);
-  return admitCopy(access, { filename: item.name, bytes, mime: item.mime, ...(item.sensitive ? { sensitive: true } : {}) }, item.sensitive ? null : item.preview_text);
-}
-
-function isFileUrl(text: string): boolean {
-  if (!/^file:\/\/\S+$/iu.test(text)) return false;
-  try { return new URL(text).protocol === "file:"; }
-  catch { return false; }
+  return admitCopy(access, { filename: item.name, bytes, mime: item.mime, ...(item.sensitive ? { sensitive: true } : {}) }, { preparedPreview: item.sensitive ? null : item.preview_text });
 }
 
 export async function addClipboardEntry(access: CatalogAccess, body: string, options: ShelfClipboardOptions = {}): Promise<ShelfClipboardRecord | null> {
@@ -304,8 +295,8 @@ export function deleteClipboardEntry(access: CatalogAccess, clipId: string): Pro
 export function clipboardEntryToMaterial(access: CatalogAccess, materials: ShelfMaterialPorts, clipId: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord> {
   const clip = access.read().clipboard.find((entry) => entry.clip_id === clipId);
   if (!clip) throw shelfErrors.item_not_found("Clipboard entry not found", { key: "shelf.error.clip-missing" });
-  const assertCurrent = () => {
-    const latest = access.read().clipboard.find(entry => entry.clip_id === clipId);
+  const assertCurrent = (catalog = access.read()) => {
+    const latest = catalog.clipboard.find(entry => entry.clip_id === clipId);
     if (!latest || latest.fingerprint !== clip.fingerprint) throw shelfErrors.item_not_found("Clipboard entry changed before admission", { key: "shelf.error.clip-changed" });
   };
   return admitTextCopy(access, materials, clip.body, undefined, true, control, assertCurrent);

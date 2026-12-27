@@ -521,6 +521,22 @@ fn on_drag() {
     apply_frame(host, frame);
 }
 
+fn release_destination(
+    session: &mut DropWheelSession,
+    mouse: Point,
+    over_panel: bool,
+    over_tray: bool,
+    has_content: bool,
+) -> Option<Destination> {
+    let already = session.already_admitted();
+    match session.on_up(mouse, over_panel) {
+        MouseUpOutcome::Admit(destination) => Some(destination),
+        // A normal click can still see a previous drag on the pasteboard.
+        MouseUpOutcome::Hide if over_tray && has_content && !already => Some(Destination::Shelf),
+        _ => None,
+    }
+}
+
 fn finish_from_mouse_up() {
     REVEAL_GEN.fetch_add(1, Ordering::SeqCst);
     WATCHDOG_GEN.fetch_add(1, Ordering::SeqCst);
@@ -546,30 +562,20 @@ fn finish_from_mouse_up() {
         Ok(session) => session,
         Err(_) => return,
     };
-    let already = session.already_admitted();
-    let outcome = session.on_up(mouse, over_panel);
-    let tray_admit = matches!(outcome, MouseUpOutcome::Hide | MouseUpOutcome::Ignore)
-        && over_tray
-        && cargo.has_content()
-        && !already;
-    if tray_admit {
-        session.mark_admitted();
-        session.reset();
-    }
+    let destination = release_destination(
+        &mut session,
+        mouse,
+        over_panel,
+        over_tray,
+        cargo.has_content(),
+    );
     drop(session);
     disarm(host);
-    let did_admit = match outcome {
-        MouseUpOutcome::Admit(destination) => {
-            spawn_admit(host, destination, cargo.clone());
-            true
-        }
-        _ if tray_admit => {
-            spawn_admit(host, Destination::Shelf, cargo);
-            true
-        }
-        _ => false,
-    };
-    EdgePlacementConsume::clear_drag_board(did_admit);
+    let admitted = destination.is_some();
+    if let Some(destination) = destination {
+        spawn_admit(host, destination, cargo);
+    }
+    EdgePlacementConsume::clear_drag_board(admitted);
     if let Ok(mut snapshot) = host.snapshot.lock() {
         *snapshot = Cargo::default();
     }
@@ -623,9 +629,11 @@ fn deliver(
     let dropped = staged.is_empty();
     let mut named = Vec::new();
     // Without the workbench on screen (it is still starting, or could not) there is no message box: keep the drop.
-    let destination = match destination {
-        Destination::Assistant if main_space(app).is_none() => Destination::Shelf,
-        destination => destination,
+    let capture = matches!(destination, Destination::Shelf | Destination::More);
+    let destination = if destination == Destination::Assistant && main_space(app).is_none() {
+        Destination::Shelf
+    } else {
+        destination
     };
     if let (Destination::Plugin(place), true, Some(words)) =
         (&destination, dropped && !cargo.has_file(), cargo.words())
@@ -646,7 +654,7 @@ fn deliver(
     let (ids, problem) = if dropped {
         let (ids, feedback) = match &destination {
             Destination::Plugin(place) if place.name_only => admit_named(cargo, &mut named),
-            _ => admit_cargo(cargo),
+            _ => admit_cargo(cargo, capture),
         };
         let mut problem = None;
         feedback.notify(|message, _, _, _| problem = Some(message.to_string()));
@@ -674,10 +682,11 @@ fn deliver(
                 .filter(|(answer, id)| answer.is_err() && named.contains(id))
                 .map(|(_, id)| id.clone())
                 .collect();
-            if !unwanted.is_empty() {
-                take_back(app, &unwanted);
-            }
-            let gone = unwanted.len();
+            let (gone, cleanup_error) = take_back(app, &unwanted);
+            let problem = match (problem, cleanup_error) {
+                (Some(first), Some(last)) => Some(format!("{first}\n{last}")),
+                (issue, cleanup) => issue.or(cleanup),
+            };
             on_main(app, move |app| {
                 show_made(app, place, made, &ids, (dropped, gone), problem)
             });
@@ -716,7 +725,11 @@ fn on_main(app: &AppHandle, work: impl FnOnce(&AppHandle) + Send + 'static) {
 /// 「放进了「置物架」」, where the person still is: the main window stays as it was.
 fn show_kept(app: &AppHandle, ids: Vec<String>, problem: Option<String>) {
     let app = app.clone();
-    let undo: Work = Box::new(move || take_back(&app, &ids));
+    let undo: Work = Box::new(move || {
+        if let (_, Some(problem)) = take_back(&app, &ids) {
+            on_main(&app, move |_| show_failure(problem));
+        }
+    });
     show_done(&wheel_words(&Destination::Shelf).0, problem, Some(undo));
 }
 
@@ -831,17 +844,27 @@ fn show_problem(title: String, problem: String) {
 }
 
 /// Undo deletes only the copies this drop made; the files they came from were never touched.
-fn take_back(app: &AppHandle, ids: &[String]) {
+fn take_back(app: &AppHandle, ids: &[String]) -> (usize, Option<String>) {
+    let result = remove_copies(ids, shelf_http::delete_item);
+    if !ids.is_empty() {
+        refresh_shelf(app, &[], None);
+    }
+    result
+}
+
+fn remove_copies(
+    ids: &[String],
+    mut remove: impl FnMut(&str) -> Result<(), String>,
+) -> (usize, Option<String>) {
+    let mut removed = 0;
     let mut failed = None;
     for id in ids {
-        if let Err(problem) = shelf_http::delete_item(id) {
-            failed = Some(problem);
+        match remove(id) {
+            Ok(()) => removed += 1,
+            Err(problem) => failed = Some(problem),
         }
     }
-    refresh_shelf(app, &[], None);
-    if let Some(problem) = failed {
-        on_main(app, move |_| show_failure(problem));
-    }
+    (removed, failed)
 }
 
 /// The space the main window shows; none while it is not the workbench.
@@ -883,7 +906,7 @@ fn refresh_shelf(app: &AppHandle, ids: &[String], flight: Option<(Point, String)
 }
 
 /// Returns the shelf item ids the drop produced, in drop order, and what to say about the rest.
-fn admit_cargo(cargo: &Cargo) -> (Vec<String>, shelf_http::AdmissionFeedback) {
+fn admit_cargo(cargo: &Cargo, capture: bool) -> (Vec<String>, shelf_http::AdmissionFeedback) {
     if !cargo.files.is_empty() {
         return shelf_http::collect_admissions(
             cargo.files.iter().map(|path| shelf_http::admit_file(path)),
@@ -893,7 +916,11 @@ fn admit_cargo(cargo: &Cargo) -> (Vec<String>, shelf_http::AdmissionFeedback) {
         let name = format!("image.{extension}");
         return shelf_http::collect_admissions([shelf_http::admit_bytes(&name, bytes, None)]);
     }
-    shelf_http::collect_admissions(cargo.words().map(shelf_http::admit_text))
+    shelf_http::collect_admissions(
+        cargo
+            .words()
+            .map(|words| shelf_http::admit_text(words, capture)),
+    )
 }
 
 /// The same for a place that needs only the name. `named` gets the rows that hold nothing else.
@@ -902,7 +929,7 @@ fn admit_named(
     named: &mut Vec<String>,
 ) -> (Vec<String>, shelf_http::AdmissionFeedback) {
     if cargo.files.is_empty() {
-        return admit_cargo(cargo);
+        return admit_cargo(cargo, false);
     }
     shelf_http::collect_admissions(
         cargo
@@ -1475,6 +1502,40 @@ mod tests {
             assert!(cargo.is_http_url());
             assert!(cargo.has_content());
         });
+    }
+
+    #[test]
+    fn a_failed_cleanup_does_not_count_as_a_removed_shelf_copy() {
+        let ids = ["a".into(), "b".into(), "c".into()];
+        let (removed, problem) = remove_copies(&ids, |id| {
+            if id == "b" {
+                Err("busy".into())
+            } else {
+                Ok(())
+            }
+        });
+        assert_eq!(removed, 2);
+        assert_eq!(problem.as_deref(), Some("busy"));
+    }
+
+    #[test]
+    fn a_tray_click_cannot_admit_old_drag_contents() {
+        let mouse = Point::new(40.0, 40.0);
+        let area = Area {
+            right: 100.0,
+            bottom: 0.0,
+            top: 100.0,
+        };
+        let mut session = DropWheelSession::default();
+        let release =
+            |session: &mut DropWheelSession| release_destination(session, mouse, false, true, true);
+        assert_eq!(release(&mut session), None);
+        session.on_drag(mouse, Instant::now(), true, false, area);
+        assert_eq!(release(&mut session), Some(Destination::Shelf));
+        assert_eq!(release(&mut session), None);
+        session.on_drag(mouse, Instant::now(), true, false, area);
+        session.mark_admitted();
+        assert_eq!(release(&mut session), None);
     }
 
     #[test]

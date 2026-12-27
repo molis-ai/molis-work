@@ -30,7 +30,8 @@ interface HotkeyTables {
 declare global {
   var molisShelfSettingsBridge: {
     invoke(name: "shelf_hotkey_status" | "shelf_setup_status"): Promise<unknown>;
-    refreshPreferences(): Promise<void>;
+    /** No desktop returns undefined. A failed host bridge returns null. */
+    refreshPreferences(): Promise<boolean | null | undefined>;
   } | undefined;
 }
 
@@ -219,6 +220,23 @@ async function readBar(page: SettingsPage): Promise<Settings> {
   return page.settings = applyDeviceValues(page.settings!, answer);
 }
 
+/** Desktop refresh happens after the write is durable. A failed refresh must not roll back the displayed preference or repeat the write. */
+async function applyToDesktop(page: SettingsPage, root: ParentNode): Promise<void> {
+  if (!page.scope.alive) return;
+  const notice = root.querySelector<HTMLElement>("[data-shelf-apply-error]");
+  const applied = await globalThis.molisShelfSettingsBridge?.refreshPreferences().catch(() => false);
+  if (!page.scope.alive) return;
+  if (applied === false || applied === null) {
+    if (notice) {
+      notice.hidden = false;
+      molisWorkRequest.show(notice, { recovery: "retry" }, uiText.text("shelf.settings.saved-not-applied"), { retry: () => applyToDesktop(page, root) });
+    }
+    return;
+  }
+  if (notice) notice.hidden = true;
+  markOccupied(page, root);
+}
+
 export async function savePatch(page: SettingsPage, root: ParentNode, change: SettingsChange): Promise<Settings> {
   if (!page.settings) await refreshSettings(page, root);
   const patch = typeof change === "function" ? change(await readBar(page)) : change;
@@ -239,9 +257,8 @@ export async function savePatch(page: SettingsPage, root: ParentNode, change: Se
   const body = applyDeviceValues(page.settings!, { values: [saved] });
   page.settings = body;
   paintHotkeys(page, root, body.hotkeys);
-  if (patch.hotkeys || patch.drop_wheel_enabled !== undefined) await globalThis.molisShelfSettingsBridge?.refreshPreferences();
-  markOccupied(page, root);
-  return body;
+  if (patch.hotkeys || patch.drop_wheel_enabled !== undefined) await applyToDesktop(page, root);
+  return page.settings;
 }
 
 export async function refreshSettings(page: SettingsPage, scope: ParentNode): Promise<Settings> {
@@ -305,13 +322,14 @@ export function bindModel(page: SettingsPage, scope: ParentNode, reload: () => P
     let saved = input.value;
     input.addEventListener("change", async () => {
       try {
+        input.disabled = true;
         const value = input.value ? JSON.parse(input.value) as [string, string] : null;
         page.settings = await save(page, scope, { model_selection: value ? { provider_id: value[0], model_id: value[1] } : null }, input);
         saved = input.value;
         await reload().catch((error) => say(scope, "[data-shelf-save-error]", error));
       } catch {
         if (saved !== input.value) input.value = saved;
-      }
+      } finally { input.disabled = false; }
     });
   });
 }

@@ -467,7 +467,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(workbench, /data-shelf-multi aria-pressed="false">多选材料/);
   assert.match(workbench, /data-shelf="directory"[\s\S]*shelf-side-head[\s\S]*shelf-side-scroll[\s\S]*shelf-side-foot/);
   assert.match(workbench, /shelf-side-foot[\s\S]*副本工作区[\s\S]*⌘V 粘贴剪贴板内容/);
-  assert.ok(clientSays("已选 {count} 份材料"));
+  assert.ok(clientSays("已选 {count} 项"));
   assert.equal(english("副本工作区"), "Working copies");
   assert.ok(clientSays("结束多选"));
   assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /min-width: 761px/);
@@ -519,7 +519,13 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   // Soft Workbench (DESIGN.md → Typography): the confirm heading takes the 600 title role.
   assert.match(SHELF_STYLES, /shelf-confirm-title \{[^}]*font-weight: var\(--weight-title, 600\)/);
   assert.match(workbench, /data-shelf-confirm-out/);
-  assert.match(workbench, /将生成 pdf.md。原文件保持不变。/);
+  for (const locale of shelfManifest.ui.locales!.available) {
+    drawShelf(() => {
+      const first = drawShelfWorkbench(model());
+      const output = t("shelf.confirm.creates-name-your-original-file", { name: "pdf.md" });
+      assert.ok(first.includes(output) && output.includes("pdf.md"), locale);
+    }, locale);
+  }
   assert.match(SHELF_STYLES, /shelf-drop-frame/);
   assert.match(SHELF_STYLES, /shelf-act-rule/);
   assert.match(SHELF_STYLES, /\[aria-disabled="true"\]/);
@@ -540,7 +546,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-compare-pane/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /\/edit/);
   assert.equal(english("正在编辑副本。原文件保持不变。"), "Editing a copy. The original stays unchanged.");
-  assert.equal(english("将生成 pdf.md。原文件保持不变。"), "Creates pdf.md. Your original file stays unchanged.");
+  assert.equal(english("预计生成 {name}。原文件保持不变。"), "The result will use a name like {name}. The original stays unchanged.");
   assert.equal(english("管理快捷操作"), "Manage quick actions");
   assert.equal(english("快捷键"), "Shortcuts");
   assert.equal(english("显示置物架 / 隐藏主窗口"), "Show Shelf / hide main window");

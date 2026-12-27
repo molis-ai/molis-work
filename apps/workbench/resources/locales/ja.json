@@ -12559,6 +12559,7 @@
     "workbench.desktop-shelf.invalid-filename": "ファイル名が無効なため追加できませんでした。",
     "workbench.desktop-shelf.busy": "前の項目を取り込み中です。少し待ってから再試行してください。",
     "workbench.desktop-shelf.left-on-shelf": "入力欄に追加できなかったため、シェルフに残しています。{reason}",
+    "workbench.desktop-shelf.transit-not-removed": "ファイルを入力欄に追加しました。シェルフの一時コピーが削除されたかどうかを確認できませんでした。",
     "workbench.desktop-shelf.no-message-box": "このページにはアシスタントの入力欄がありません。",
     "workbench.desktop-shelf.no-browser-hotkey": "現在のページを読み取れませんでした。Safari、Chrome、または Edge を前面にして {shortcut} を押してください。",
     "workbench.desktop-shelf.need-browser-automation": "先に Molis による {browser} の制御を許可してください。システム設定の「プライバシーとセキュリティ › オートメーション」でオンにしてから再試行してください。",

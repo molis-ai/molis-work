@@ -237,18 +237,32 @@ function normalizeOrder(raw: unknown, shortcuts: readonly ShelfShortcutAction[])
 }
 
 function normalizeShortcuts(raw: unknown): ShelfShortcutAction[] {
-  const parsed = parseShortcuts(raw);
-  return "ok" in parsed ? [...parsed.ok] : [];
+  if (!Array.isArray(raw)) return [];
+  const kept: ShelfShortcutAction[] = [], ids = new Set<string>(), replaced = new Set<ShelfMethodRecipe>();
+  for (const entry of raw) {
+    if (typeof entry?.id !== "string" || !entry.id.trim()) continue;
+    const parsed = parseShortcuts([entry]);
+    if ("error" in parsed) continue;
+    const action = parsed.ok[0]!;
+    if (ids.has(action.id) || (action.replaces && replaced.has(action.replaces))) continue;
+    ids.add(action.id);
+    if (action.replaces) replaced.add(action.replaces);
+    kept.push(action);
+  }
+  return kept;
 }
 
 function parseShortcuts(raw: unknown): { ok: ShelfShortcutAction[] } | { error: ShelfFailure } {
   if (!Array.isArray(raw)) return { error: shelfErrors.invalid("Invalid shortcut list", { key: "common.error.invalid" }) };
-  const out: ShelfShortcutAction[] = [];
+  const out: ShelfShortcutAction[] = [], ids = new Set<string>();
   for (const entry of raw) {
     if (!entry || typeof entry !== "object") return { error: shelfErrors.invalid("Invalid shortcut list", { key: "common.error.invalid" }) };
     const record = entry as Record<string, unknown>;
-    const name = String(record.name ?? "").trim();
-    const prompt = String(record.prompt ?? "").trim();
+    const name = typeof record.name === "string" ? record.name.trim() : "";
+    const prompt = typeof record.prompt === "string" ? record.prompt.trim() : "";
+    const id = typeof record.id === "string" && record.id.trim() ? record.id.trim() : newId("shortcut");
+    if (ids.has(id)) return { error: shelfErrors.invalid("Duplicate quick action id", { key: "shelf.error.settings-incomplete" }) };
+    ids.add(id);
     const replaces = record.replaces === undefined ? undefined : METHOD_RECIPES.find(recipe => recipe === record.replaces);
     if (record.replaces !== undefined && (!replaces || out.some(action => action.replaces === replaces))) {
       return { error: shelfErrors.invalid("Shortcut replaces an unknown action, or one already replaced", { key: "common.error.invalid" }) };
@@ -259,7 +273,7 @@ function parseShortcuts(raw: unknown): { ok: ShelfShortcutAction[] } | { error: 
       ? record.kinds.map(String).filter((kind): kind is ShelfItemKind => (ITEM_KINDS as readonly string[]).includes(kind))
       : [];
     out.push({
-      id: String(record.id ?? "").trim() || newId("shortcut"),
+      id,
       name,
       kinds: kinds.length || replaces ? kinds : DEFAULT_SHORTCUT_KINDS,
       prompt,

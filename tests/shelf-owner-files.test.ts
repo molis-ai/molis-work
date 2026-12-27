@@ -154,6 +154,33 @@ test("PG-026-S2-2 the Home instance captures a page on this machine through the 
   assert.equal(hits.length, 2, "none of them reached the page server");
 });
 
+test("queued admissions recheck the caller and the clipboard entry inside the writer", async () => {
+  await withHome(async (home, root) => {
+    const host = openTestShelfFiles(home), store = openShelfService(root, host);
+    const clip = await store.addClipboard("Copy once");
+    for (const kind of ["clipboard", "text", "folder", "file"] as const) {
+      const waiting = Promise.withResolvers<void>(), proceed = Promise.withResolvers<void>();
+      const files: PluginOwnerFilesClient = { ...host, write: async run => {
+        waiting.resolve();
+        await proceed.promise;
+        return host.write(run);
+      } };
+      const pending = openShelfService(root, files), controller = new AbortController(), control = { signal: controller.signal };
+      const data = Buffer.from("queued");
+      const result = kind === "clipboard" ? pending.clipboardToMaterial(clip!.clip_id, control)
+        : kind === "text" ? pending.admitText("Example", "New", false, control)
+        : kind === "folder" ? pending.admitFolder({ name: "notes", entries: [{ relative: "one.md", bytes: data }] }, control)
+        : pending.admitFile({ filename: "one.md", bytes: data }, control);
+      await waiting.promise;
+      if (kind === "clipboard") await store.deleteClipboard(clip!.clip_id);
+      else controller.abort();
+      proceed.resolve();
+      await assert.rejects(result, kind === "clipboard" ? { code: "shelf.item_not_found" } : { name: "AbortError" });
+      assert.equal(store.snapshot().materials.length, 0);
+    }
+  });
+});
+
 test("D0338 two Shelf instances retain concurrent admissions", async () => {
   await withHome(async home => {
     const one = openTestShelfStore(home), two = openTestShelfStore(home);

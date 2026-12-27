@@ -1,7 +1,7 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isAbort, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { admitFiles, copyFiles, saveSettings, showAdmissionError } from "./admit.js";
-import { benchClick } from "./bench.js";
+import { benchClick, useResult } from "./bench.js";
 import { arranged, bindDragReorder, closest, post, read } from "./dom.js";
 import { actionOrder, clipById, itemById, renderBar, type ShelfPage, type SnapshotAnswer } from "./model.js";
 import { flushEdit, focusEditor, paintPreview, saveCopy, startEdit, stopEdit, syncShelfStage } from "./preview.js";
@@ -335,11 +335,7 @@ export function installControls(page: ShelfPage): void {
     try { await copyFiles(page, [page.selected]); }
     catch (error) { if (!lifetime.alive) return; if (!isAbort(error)) page.stickyHint = { error }; renderBar(page, page.lastBarKind); }
   });
-  lifetime.listen(on("[data-shelf-use-material]"), "click", async () => {
-    if (!page.selected) return;
-    const payload = await post<SnapshotAnswer>(page, "/items/" + encodeURIComponent(page.selected.item_id) + "/use-material");
-    applySnapshot(page, payload.snapshot, payload.item?.item_id);
-  });
+  lifetime.listen(on("[data-shelf-use-material]"), "click", () => useResult(page));
   lifetime.listen(fileInput, "change", async () => {
     if (!fileInput) return;
     const files = [...(fileInput.files || [])];

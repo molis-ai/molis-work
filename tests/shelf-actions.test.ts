@@ -106,6 +106,10 @@ test("C-03: Shelf checks the current caller on both item reads and search, inclu
   ]) {
     const caller = { ...person, ...indirect, beforeEffect: async () => {} } as Parameters<typeof read.handle>[0];
     await assert.rejects(async () => read.handle(caller, input), { code: "shelf.forbidden", details: { floor: "C-03" } });
+    for (const [action, args] of [[a.settings, {}], [a.clip, { text: "private" }], [a.deleteClip, { clip_id: "c" }], [a.clipToMaterial, { clip_id: "c" }]] as const) {
+      const local = provider.handlers.find(row => row.capability_id === action.capability_id)!;
+      await assert.rejects(async () => local.handle(caller, args), { code: "shelf.forbidden", details: { floor: "C-03" } });
+    }
     for (const listing of listings) {
       const result = await listing.handle(caller, page) as { entries: unknown[] };
       assert.deepEqual(result.entries, []);
@@ -508,6 +512,9 @@ test("PR-26 / P0-30 C-03: shelf.items.admit text preserves sensitive flag and fl
   assert.equal(byTitle.sensitive, true);
   assert.equal(byTitle.preview_text, null);
 
+  const byPath = (await client.invoke(a.admit, { text: "https://example.test/a", filename: "account/.ssh/id_rsa" })).item;
+  assert.equal(byPath.sensitive, true);
+  assert.equal(byPath.preview_text, null);
   const folder = await store.admitFolder({
     name: "backup-bundle",
     entries: [{ relative: "backup/.gnupg/secring.gpg", bytes: Buffer.from("secret-ring") }],
@@ -520,6 +527,43 @@ test("PR-26 / P0-30 C-03: shelf.items.admit text preserves sensitive flag and fl
   assert.equal(config.sensitive, true);
   const notes = await store.admitFolder({ name: ".config", entries: [{ relative: "gcloud-notes.md", bytes: Buffer.from("notes") }] });
   assert.equal(notes.sensitive, undefined);
+});
+
+test("the Shelf HTTP adapter keeps sensitive links local and never admits part of an invalid folder", async () => {
+  const { createShelfRouteHandlers } = await import("@molis-ai/molis-work-module-shelf/surface");
+  const calls: { id: string; input: unknown }[] = [];
+  const handlers = createShelfRouteHandlers({ actions: {
+    discoverOne: async () => undefined, discover: async () => [],
+    invoke: async (definition, input) => {
+      calls.push({ id: definition.capability_id, input });
+      return {} as never;
+    },
+  } });
+  const post = async (key: string, pathname: string, body: Record<string, unknown>) => handlers[key]!({
+    params: {}, request: { method: "POST", pathname, query: new URLSearchParams(), body },
+  });
+  const text = "https://example.test/private";
+  for (const content of [text + "\nPersonal memo", text + " and another thought", text + "\t42", text + "\u0001detail", text + "\u00a0amount"]) {
+    calls.length = 0;
+    await post("shelf.admit", "/items", { text: content });
+    assert.deepEqual(calls, [{ id: a.admit.capability_id, input: { text: content } }, { id: a.snapshot.capability_id, input: {} }]);
+  }
+  for (const extra of [{ sensitive: true }, { title: ".env" }, { filename: "account/.ssh/id_rsa" }, { filename: "copy.txt" }]) {
+    calls.length = 0;
+    await post("shelf.admit", "/items", { text, ...extra });
+    assert.deepEqual(calls, [{ id: a.admit.capability_id, input: { text, ...extra } }, { id: a.snapshot.capability_id, input: {} }]);
+  }
+  calls.length = 0;
+  await post("shelf.admit", "/items", { text, capture: false });
+  assert.deepEqual(calls, [{ id: a.admit.capability_id, input: { text } }, { id: a.snapshot.capability_id, input: {} }]);
+  calls.length = 0;
+  await post("shelf.admit", "/items", { text });
+  assert.equal(calls[0]?.id, a.capture.capability_id);
+  calls.length = 0;
+  await assert.rejects(post("shelf.folder", "/folders", {
+    name: "notes", entries: [{ relative: "a.txt", bytes_base64: "YQ==" }, { relative: "b.txt" }],
+  }), { code: "shelf.invalid" });
+  assert.deepEqual(calls, []);
 });
 
 test("PR-27 / P0-28: shelf job read and cancel routes declare permissions and authorize before touching tracked jobs", async t => {
@@ -561,6 +605,14 @@ test("PR-27 / P0-28: shelf job read and cancel routes declare permissions and au
   assert.equal(jobs.read(started.job_id)?.status, "running", "denied cancel must leave tracked job running");
   assert.deepEqual(invoked, [a.snapshot.capability_id, a.cancelJob.capability_id]);
 
+  invoked.length = 0;
+  await assert.rejects(
+    async () => handlers["shelf.job"]!({ params: {}, request: {
+      method: "POST", pathname: "/jobs", query: new URLSearchParams(), body: { async: true, recipe: "extract_text", item_id: "private" },
+    } }),
+    { code: "actions.forbidden" },
+  );
+  assert.deepEqual(invoked, [a.snapshot.capability_id], "a failed snapshot must not launch a background run");
   allow = true;
   const readOk = await handlers["shelf.job.read"]!({ params: { job_id: started.job_id }, request: { method: "GET", pathname: `/jobs/${started.job_id}`, query: new URLSearchParams(), body: {} } });
   assert.equal(readOk.status, 200);

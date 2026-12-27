@@ -1,9 +1,9 @@
 import { clipLabel, splitDisplayFilename } from "../../action-schema.js";
-import { emptyMaterials, glyphForKind, SHELF_GLYPH, toneForKind } from "../glyphs.js";
+import { clockLabel, emptyMaterials, glyphForKind, SHELF_GLYPH, toneForKind } from "../glyphs.js";
 import { escText, escapeAttr, read } from "./dom.js";
 import { chordLabel } from "../../hotkeys.js";
 import { useNote } from "./material-use.js";
-import { batch, clipById, clockLabel, hasFile, isFailed, itemById, items, renderBar, stageBusy, useOf, type Child, type Clip, type Item, type ShelfPage, type Snapshot } from "./model.js";
+import { batch, clipById, hasFile, isFailed, itemById, items, renderBar, stageBusy, useOf, type Child, type Clip, type Item, type ShelfPage, type Snapshot } from "./model.js";
 import { paintPreview, syncShelfStage } from "./preview.js";
 
 const uiText = globalThis.t;
@@ -33,14 +33,14 @@ function itemHtml(page: ShelfPage, item: Item, on: boolean, locked: boolean): st
   const lock = locked ? ' aria-disabled="true"' : "";
   const failed = isFailed(item);
   const line = item.group === "material" ? useOf(page, item) : undefined, note = item.output_truncated ? uiText.text("shelf.rows.incomplete") : line ? useNote(line) : "";
-  const copyOp = hasFile(item) ? op("copy", uiText.text("shelf.rows.copy"), "copy") : "";
+  const copyOp = hasFile(item) && (page.host.nativeFiles || item.kind !== "folder") ? op("copy", uiText.text("shelf.rows.copy"), "copy") : "";
   return '<li class="shelf-row' + (on ? " is-on" : "") + (failed ? " is-failed" : "") + '" data-shelf-item="' + escapeAttr(item.item_id) + '" data-shelf-kind="' + escapeAttr(item.kind) + '" data-shelf-group="' + escapeAttr(item.group) + '" data-shelf-name="' + escapeAttr(item.name) + '" role="option" tabindex="-1" aria-label="' + escapeAttr(item.name) + '"' + (note ? ' aria-description="' + escapeAttr(note) + '"' : "") + ' aria-selected="' + String(on) + '" aria-keyshortcuts="m" data-shelf-entry>'
     + '<span class="shelf-glyph tone-' + toneForKind(item.kind, item.group) + '">' + glyphForKind(item.kind) + "</span>"
     + yieldName(item.name)
     + (note ? '<span class="shelf-use-note" data-shelf-use-note title="' + escapeAttr(note) + '">' + escText(note) + "</span>" : "")
     + (item.group === "result" && !failed ? '<span class="shelf-when">' + escText(clockLabel(item.created_at)) + "</span>" : "")
     + (failed ? '<span class="shelf-status" role="img" data-mw-state="failed" title="' + uiText.text("shelf.rows.failed") + '" aria-label="' + uiText.text("shelf.rows.failed") + '"></span>' : "")
-    + '<span class="shelf-ops">' + copyOp + op("hide", uiText.text("shelf.rows.hide-from-list-keep-the"), "hide", lock) + op("delete", uiText.text("shelf.rows.delete-copy"), "trash", lock, true) + "</span></li>";
+    + '<span class="shelf-ops">' + copyOp + op("hide", hasFile(item) ? uiText.text("shelf.rows.hide-from-list-keep-the") : uiText.text("shelf.rows.hide-record"), "hide", lock) + op("delete", hasFile(item) ? uiText.text("shelf.rows.delete-copy") : uiText.text("shelf.rows.delete-entry"), "trash", lock, true) + "</span></li>";
 }
 
 function childHtml(page: ShelfPage, folder: Item, child: Child): string {
@@ -131,6 +131,7 @@ export function setMultiMode(page: ShelfPage, on: boolean): void {
 
 function followSelection(page: ShelfPage, selectId: string): void {
   page.editing = false;
+  page.selectedChild = null;
   page.selected = itemById(page, selectId) || null;
   page.selClip = page.selected ? null : clipById(page, selectId) || null;
   page.clipSelection = new Set(page.selClip ? [page.selClip.clip_id] : []);
@@ -150,6 +151,7 @@ function keepSelection(page: ShelfPage): void {
   if (page.selected) page.selected = itemById(page, page.selected.item_id) || null;
   // An editor goes with its item.
   if (!page.selected) page.editing = false;
+  if (page.selectedChild && !page.selected?.children.some(child => child.relative === page.selectedChild?.relative)) page.selectedChild = null;
   page.selection = new Set([...page.selection].filter((id) => now.some((item) => item.item_id === id)));
   if (page.selected && !page.selection.has(page.selected.item_id)) page.selection.add(page.selected.item_id);
   if (page.selClip) page.selClip = clipById(page, page.selClip.clip_id) || null;

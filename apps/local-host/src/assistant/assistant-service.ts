@@ -155,14 +155,35 @@ abstract class AssistantRuntimeOperations {
    * The person ends an interrupted round, with the sub-tasks that were cut off with it, so the work can go on. Never re-runs any of it. A write
    * nobody can vouch for stays unknown, with its card.
    */
-  async closeInterrupted(workId: string, input: { run_id: string; version: number }): Promise<AssistantWorkView> {
+  async closeInterrupted(workId: string, input: { run_id: string; version: number }, caller?: AgentActionReviewControl): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
-    const adapter = (await this.ports.host()).adapter(RUNTIME);
-    if (!adapter.recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
-    // The page shows the round alone. Left open, one of its sub-tasks would keep the conversation from going on; one that only waits for an answer from here does not.
-    for (const run of (await adapter.recovery.inspect(sessionRef(work))).runs) if (run.subagent && !run.subagent.asks_parent && run.can_close && !run.live) await adapter.recovery.close(sessionRef(work), run.run_id, run.version);
-    await adapter.recovery.close(sessionRef(work), String(input.run_id), Number(input.version));
+    const { run_id, version } = input;
+    if (!Number.isSafeInteger(version)) throw assistantErrors.invalid("Invalid interrupted turn version", { key: "common.error.invalid" });
+    const adapter = (await this.ports.host()).adapter(RUNTIME), { recovery } = adapter;
+    if (!recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
+    const session = sessionRef(work), control = assistantEndControl(this.store, work, caller);
+    let report = await recovery.inspect(session);
+    // A stale page has no authority to end even the first helper. Each close returns the next authoritative report.
+    const checkRound = () => {
+      const current = report.runs.find(run => !run.subagent && run.run_id === run_id);
+      if (report.session_id !== session.session_id || !current || current.version !== version)
+        throw assistantErrors.stale("Interrupted turn changed", { key: "workbench.assistant.error.interrupted-turn-changed" });
+      if (report.blockers.length || current.live || !current.can_close)
+        throw assistantErrors.needs_check("Interrupted turn cannot be closed", { key: "workbench.prologue.error.unverified" });
+    };
+    checkRound();
+    // Never widen the set to a helper that appeared or changed while closing another. A question for the parent stays open.
+    for (const run of report.runs) {
+      if (!run.subagent || run.subagent.asks_parent || !run.can_close || run.live) continue;
+      const { subagent_id } = run.subagent;
+      const current = report.runs.find(item => item.run_id === run.run_id && item.subagent?.subagent_id === subagent_id);
+      if (!current || current.version !== run.version || current.subagent?.asks_parent || !current.can_close || current.live)
+        throw assistantErrors.stale("Interrupted helper changed", { key: "workbench.assistant.error.interrupted-turn-changed" });
+      report = await inAssistantWorkEffect(adapter, control, () => recovery.close(session, run.run_id, run.version));
+      checkRound();
+    }
+    await inAssistantWorkEffect(adapter, control, () => recovery.close(session, run_id, version));
     // Closing a recovered question has no live Run left to notify the original tab.
     this.store.workChanged(workId);
     return this.read(workId);

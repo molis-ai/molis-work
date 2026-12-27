@@ -249,6 +249,16 @@ for (const stage of ["request", "response"] as const) test(
   await page.waitFor(`${value} === ${JSON.stringify(draft)}`);
   const question = (await readWork(page, id)).rounds[0]!.awaiting_input[0]!;
   assert.equal(question.parked, true);
+  if (stage === "request") {
+    const refused = await page.evaluate(`(async () => {
+      const url = '/api/assistant/works/${id}/recovery';
+      const { run_id, version } = (await (await fetch(url)).json()).rounds[0];
+      const response = await fetch(url, { method: 'POST', headers: molisWorkControlHeaders(),
+        body: JSON.stringify({ run_id, version: [version] }) });
+      return [(await response.json()).code, (await (await fetch(url)).json()).rounds[0]?.version === version];
+    })()`);
+    assert.deepEqual(refused, ["assistant.invalid", true], "an array cannot stand in for the confirmed version");
+  }
   // Window A edits the same parked question. Delay the autosave or its receipt until
   // window B has closed it, then check both screens and the model request.
   const { targetId } = await page.command<{ targetId: string }>("Target.createTarget", { url: "about:blank", newWindow: true });
@@ -345,4 +355,38 @@ for (const stage of ["request", "response"] as const) test(
   checkClosed(after);
   assert.ok(JSON.stringify(requests.at(-1)).includes(amended), "the new round reads the latest saved draft");
   assert.ok(!JSON.stringify(requests.at(-1)).includes(older), "a late draft from another window never reaches the model");
+});
+
+test("an interrupted conversation shows why it cannot close, and can check again after an empty read", { timeout: 90_000 }, async t => {
+  const page = await replayWork(t, "project", "ja");
+  if (!page) return;
+  const { evaluate, waitFor, click } = page;
+  const panel = ".assistant-problem", button = panel + " .mw-btn--secondary";
+  await evaluate(`(() => {
+    const actual = window.molisWorkUiTransport;
+    const round = { run_id: sample.rounds.at(-1).run_id, version: 1, can_close: true, blockers: [], operations: [] };
+    const reports = [
+      { blockers: ["記録を確認できません <b>通信</b>"], rounds: [round] },
+      { blockers: [], rounds: [] },
+      { blockers: [], rounds: [round] },
+    ];
+    window.molisWorkUiTransport = (url, init) => new URL(url, location.href).pathname.endsWith("/recovery")
+      ? Promise.resolve(Response.json({ ...reports.shift(), steps: [] })) : actual(url, init);
+    sample.work.state = "needs-check";
+    sample.work.revision++;
+    sample.problem = { message: "中断" };
+    snapshot();
+  })()`);
+  const close = `document.querySelector('${panel} [data-assistant-round-close]')`;
+  const message = `document.querySelector('${panel} [role=status]')?.textContent`;
+  await waitFor(`document.querySelector('${button}')?.checkVisibility()`);
+  await click(button);
+  await waitFor(`${message}?.includes("記録を確認できません <b>通信</b>")`);
+  assert.equal(await evaluate(close + " === null"), true);
+  await click(button);
+  await waitFor(`${message} && !${message}.includes("通信") && !document.querySelector('${button}').disabled`);
+  assert.equal(await evaluate(close + " === null"), true);
+  await click(button);
+  await waitFor(`${close}?.checkVisibility()`);
+  assert.equal(await evaluate(`${close}.dataset.assistantRoundClose === sample.rounds.at(-1).run_id`), true);
 });

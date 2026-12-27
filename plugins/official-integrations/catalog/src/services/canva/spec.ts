@@ -15,10 +15,9 @@ export default spec("canva", "Canva", "design", { key: "canva.connection.summary
   feed: {
     request: (ctx, { page }) => get(withParam("https://api.canva.com/rest/v1/designs?limit=50&sort_by=modified_descending", "continuation", page), bearer(ctx)),
     next: json => text(asRecord(json)?.continuation),
-    read: (json, ctx) => mapList(asRecord(json)?.items ?? asRecord(json)?.designs, "canva", (row) => item({
-      externalId: `canva-${text(row.id)}`,
+    read: (json, ctx) => mapList(asRecord(json)?.items ?? asRecord(json)?.designs, "canva", (row) => item("canva", text(row.id), {
       title: text(row.title) || catalogFallback("catalog.fallback.canva-design", undefined, ctx.locale),
-      url: nestedText(asRecord(row.urls), ["edit_url"]) || undefined,
+      // As in design.read, Canva's temporary edit links must not become saved feed data.
       occurredAt: unixTime(row.updated_at, 1000),
     })),
   },

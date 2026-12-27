@@ -36,8 +36,7 @@ export default spec("monday", "monday.com", "work", { key: "monday.connection.su
   feed: {
     list: {
       request: (ctx, page) => post(API, mondayHeaders(ctx), { ...LIST, variables: { page: Number(page || "1") } }),
-      read: (json, ctx) => mapList(boards(json), "monday", (row) => item({
-        externalId: `monday-${text(row.id)}`,
+      read: (json, ctx) => mapList(boards(json), "monday", (row) => item("monday", text(row.id), {
         title: text(row.name) || catalogFallback("catalog.fallback.monday-board", undefined, ctx.locale),
         url: text(row.url) || undefined,
         occurredAt: text(row.updated_at),

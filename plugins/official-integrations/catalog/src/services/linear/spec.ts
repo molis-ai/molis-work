@@ -1,5 +1,5 @@
 import { asRecord, nestedText, text } from "../../http.js";
-import { item, mapList, post, nestedTextList, bareHeaders, spec, homeAccount, closed, readPost } from "../../catalog-entry.js";
+import { item, mapList, pageToken, post, nestedTextList, bareHeaders, spec, homeAccount, closed, readPost } from "../../catalog-entry.js";
 
 const API = "https://api.linear.app/graphql";
 const VIEWER = { query: "{ viewer { id name email } }" };
@@ -20,10 +20,9 @@ export default spec("linear", "Linear", "work", { key: "linear.connection.summar
     request: (ctx, { page }) => post(API, bareHeaders(ctx), { ...ISSUES, variables: { after: page || null } }),
     next: json => {
       const info = asRecord(nestedTextList(asRecord(json), ["data", "issues", "pageInfo"]));
-      return info?.hasNextPage === true ? text(info.endCursor) : "";
+      return info?.hasNextPage === true ? pageToken(true, text(info.endCursor)) : "";
     },
-    read: (json) => mapList(nestedTextList(asRecord(json), ["data", "issues", "nodes"]), "linear", (row) => item({
-      externalId: `linear-${text(row.id)}`,
+    read: (json) => mapList(nestedTextList(asRecord(json), ["data", "issues", "nodes"]), "linear", (row) => item("linear", text(row.id), {
       title: `${text(row.identifier)} ${text(row.title)}`.trim(),
       url: text(row.url) || undefined,
       occurredAt: text(row.updatedAt),

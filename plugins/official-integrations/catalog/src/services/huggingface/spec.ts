@@ -19,8 +19,7 @@ export default spec("huggingface", "Hugging Face", "code", { key: "huggingface.c
   feed: {
     request: (ctx, { page }) => get(withParam(`https://huggingface.co/api/models?author=${encodeURIComponent(ctx.extra.name || "")}&limit=50&sort=lastModified&direction=-1&expand=lastModified`, "cursor", page), bearer(ctx)),
     next: (_json, headers) => linkedPage(headers, "cursor"),
-    read: (json, ctx) => mapList(json, "huggingface", (row) => item({
-      externalId: `hf-${text(row.id, row.modelId)}`,
+    read: (json, ctx) => mapList(json, "huggingface", (row) => item("hf", text(row.id, row.modelId), {
       title: text(row.id, row.modelId) || catalogFallback("catalog.fallback.huggingface-model", undefined, ctx.locale),
       url: text(row.id) ? `https://huggingface.co/${text(row.id)}` : undefined,
       occurredAt: text(row.lastModified),

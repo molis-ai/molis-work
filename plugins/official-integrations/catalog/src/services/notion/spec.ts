@@ -1,6 +1,6 @@
 import { asList, asRecord, bearer, nestedText, text } from "../../http.js";
 import { catalogFallback } from "../../fallback-text.js";
-import { item, mapList, get, post, spec, readPost } from "../../catalog-entry.js";
+import { item, mapList, pageToken, get, post, spec, readPost } from "../../catalog-entry.js";
 
 const SEARCH = "https://api.notion.com/v1/search";
 /** A page comes with every property it has, so twenty of them are read at a time. */
@@ -23,17 +23,16 @@ export default spec("notion", "Notion", "files", { key: "notion.connection.summa
   },
   feed: {
     request: (ctx, { page }) => post(SEARCH, bearer(ctx, { "Notion-Version": "2022-06-28" }), { ...NEWEST, ...(page ? { start_cursor: page } : {}) }),
-    next: json => text(asRecord(json)?.next_cursor),
-    read: (json, ctx) => mapList(json, "notion", (row) => {
+    next: json => pageToken(asRecord(json)?.has_more === true, text(asRecord(json)?.next_cursor)),
+    read: (json, ctx) => mapList(asRecord(json)?.results, "notion", (row) => {
       const properties = asRecord(row.properties);
       const titleProp = properties ? Object.values(properties).map((value) => asRecord(value)).find((value) => value?.type === "title") : null;
-      const titleText = asList(titleProp?.title).map(part => {
+      const titleText = asList(row.title ?? titleProp?.title).map(part => {
         const value = asRecord(part)?.plain_text;
         return typeof value === "string" ? value : "";
       }).join("").trim();
-      return item({
-        externalId: `notion-${text(row.id)}`,
-        title: titleText || catalogFallback("catalog.fallback.untitled-page", undefined, ctx.locale),
+      return item("notion", text(row.id), {
+        title: titleText || catalogFallback(row.object === "database" ? "catalog.fallback.untitled-database" : "catalog.fallback.untitled-page", undefined, ctx.locale),
         url: nestedText(asRecord(row), ["url"]) || undefined,
         occurredAt: text(row.last_edited_time),
       });

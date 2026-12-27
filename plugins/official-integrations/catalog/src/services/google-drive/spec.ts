@@ -15,8 +15,7 @@ export default spec("google-drive", "Google Drive", "files", { key: "google-driv
   feed: {
     request: (ctx, { page }) => get(withParam(`https://www.googleapis.com/drive/v3/files?pageSize=50&q=${encodeURIComponent("trashed = false")}&orderBy=${encodeURIComponent("modifiedTime desc")}&fields=nextPageToken,files(id,name,modifiedTime,webViewLink,owners)`, "pageToken", page), bearer(ctx)),
     next: json => text(asRecord(json)?.nextPageToken),
-    read: (json, ctx) => mapList(json, "google-drive", (row) => item({
-      externalId: `gdrive-${text(row.id)}`,
+    read: (json, ctx) => mapList(asRecord(json)?.files, "google-drive", (row) => item("gdrive", text(row.id), {
       title: text(row.name) || catalogFallback("catalog.fallback.untitled-file", undefined, ctx.locale),
       summary: text(row.modifiedTime),
       url: text(row.webViewLink) || undefined,

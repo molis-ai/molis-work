@@ -64,10 +64,11 @@ async function readIdentity(
 }
 
 /** The account a service's credentials belong to, read the way its catalog entry says. */
-export async function catalogServiceIdentity(spec: CatalogServiceSpec, extras: Record<string, string> | undefined, fetchImpl: CatalogFetch): Promise<AccountIdentity> {
+export async function catalogServiceIdentity(spec: CatalogServiceSpec, extras: Record<string, string> | undefined, fetchImpl: CatalogFetch, signal: AbortSignal): Promise<AccountIdentity> {
   try {
-    return { ok: true, ...await readIdentity(spec, tokenContext("host-account", { ...extras }), createCatalogHttp(fetchImpl, () => new Date())) };
+    return { ok: true, ...await readIdentity(spec, tokenContext("host-account", { ...extras }), createCatalogHttp(fetchImpl, () => new Date(), signal)) };
   } catch (error) {
+    signal.throwIfAborted();
     const { failure, message, httpStatus, retryAfterAt } = classify(error);
     return { ok: false, failure, message, ...(httpStatus != null ? { http_status: httpStatus } : {}), ...(retryAfterAt ? { retryAfterAt } : {}) };
   }
@@ -90,7 +91,7 @@ const PAGE_KEPT_MS = 60 * 60 * 1_000;
 
 /**
  * One page of a source, and where the next one goes on. A pull that finds more than a page of new entries reads on batch by batch, each stored
- * with its position, so a long absence loses nothing and an interruption keeps what was read.
+ * with its position. An interruption keeps what was read. The service may expire the position or stop retaining older changes.
  */
 async function readBatch(spec: CatalogServiceSpec, ctx: CatalogAuthContext, http: CatalogHttp, progress: FeedProgress, synced_at: string | undefined, now: Date):
   Promise<{ items: IntegrationProviderItem[]; progress: FeedProgress }> {
@@ -124,7 +125,7 @@ async function readBatch(spec: CatalogServiceSpec, ctx: CatalogAuthContext, http
     }
     const next = feed.changes.next(json);
     if (!next.position || next.more && next.position === position) throw new CatalogLiveError("provider", undefined, "Catalog answered no usable position");
-    return { items: feed.changes.read(json, ctx), progress: { position: next.position, ...(next.more ? { more: true } : {}) } };
+    return { items: feed.changes.read(json, ctx, position), progress: { position: next.position, ...(next.more ? { more: true } : {}) } };
   }
 
   const since = progress.since ?? feed.start?.(now);
@@ -134,7 +135,7 @@ async function readBatch(spec: CatalogServiceSpec, ctx: CatalogAuthContext, http
     try { ({ page, ...answer } = await paged(page, page => http.json(feed.request(ctx, { page, ...at })))); }
     catch (error) {
       const smaller = error instanceof CatalogLiveError && error.tooLarge && feed.smaller?.(page, { ...at, now });
-      if (!smaller) throw error;
+      if (!smaller || smaller === page) throw error;
       page = smaller;
     }
   }
@@ -218,7 +219,7 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
       });
       const previous = catalogCursor(cursor, spec.id);
       const syncAt = now();
-      if (previous && mode !== "rebuild_cursor" && !previous.more && Date.parse(previous.next_poll_at) > syncAt.getTime()) {
+      if (previous && mode !== "rebuild_cursor" && mode !== "preview" && !previous.more && Date.parse(previous.next_poll_at) > syncAt.getTime()) {
         return { ok: true, mode: "live", items: [], cursor: previous };
       }
       try {
@@ -232,7 +233,10 @@ export function createCatalogServiceProvider(spec: CatalogServiceSpec, opts: Cat
         const { login, account_id, batch } = await withLiveContext(control, async (ctx, http) => {
           const account = await accountOf(control, ctx, http);
           // Another account's position says nothing of this one: its entries would be skipped, and its marks refused.
-          const same = previous && (previous.account_id && account.account_id ? previous.account_id === account.account_id : previous.account_login === account.login);
+          // A display name alone cannot replace an id we had. Wait for a complete identity before moving or discarding the saved position.
+          if (previous?.account_id && !account.account_id) throw new CatalogLiveError("provider", undefined, "Missing account id", undefined, "catalog.error.account-unknown");
+          const same = previous && (previous.account_id || account.account_id ? previous.account_id === account.account_id
+            : previous.account_login === account.login);
           // Rebuilding drops a mark or position the service no longer takes. What was read stays read.
           const progress: FeedProgress = !previous || !same ? {} : mode === "rebuild_cursor" ? { ...(previous.since ? { since: previous.since } : {}) } : previous;
           return { ...account, batch: await readBatch(spec, ctx, http, progress, previous?.synced_at, syncAt) };
@@ -282,7 +286,8 @@ function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
     || typeof cursor.next_poll_at !== "string"
     || !Number.isFinite(Date.parse(cursor.next_poll_at))
   ) return null;
-  const mark = (name: "since" | "page" | "newest" | "position") => typeof cursor[name] === "string" && cursor[name] ? { [name]: cursor[name] } : {};
+  const mark = (name: "since" | "page" | "newest" | "position") => typeof cursor[name] === "string" && cursor[name]
+    && (name === "page" || name === "position" || Number.isFinite(Date.parse(cursor[name]))) ? { [name]: cursor[name] } : {};
   return {
     v: 1,
     provider,
@@ -291,21 +296,21 @@ function catalogCursor(value: unknown, provider: string): CatalogCursor | null {
     ...(typeof cursor.account_id === "string" ? { account_id: cursor.account_id } : {}),
     poll_interval_seconds: 60,
     next_poll_at: cursor.next_poll_at,
-    synced_at: typeof cursor.synced_at === "string" ? cursor.synced_at : cursor.next_poll_at,
+    synced_at: typeof cursor.synced_at === "string" && Number.isFinite(Date.parse(cursor.synced_at)) ? cursor.synced_at : cursor.next_poll_at,
     ...mark("since"), ...mark("page"), ...mark("newest"), ...mark("position"),
     ...(cursor.more === true ? { more: true } : {}),
   };
 }
 
-export function catalogAccountPresentation(cursor: unknown, currentAccountLabel: string | null, locale: string | null = activeUiLocale()) {
+export function catalogAccountPresentation(spec: CatalogServiceSpec, cursor: unknown, currentAccountLabel: string | null, locale: string | null = activeUiLocale()) {
   if (!cursor || typeof cursor !== "object" || Array.isArray(cursor)) return null;
   const record = cursor as Record<string, unknown>;
-  if (record.mode !== "live" || typeof record.provider !== "string") return null;
+  if (record.mode !== "live" || record.provider !== spec.id) return null;
   const accountLabel = typeof record.account_login === "string" && record.account_login.trim()
     ? record.account_login.trim()
     : currentAccountLabel;
   return {
     account_label: accountLabel,
-    scope: catalogFallback("catalog.account.readonly-scope", { provider: record.provider }, locale),
+    scope: catalogFallback("catalog.account.readonly-scope", { provider: spec.title }, locale),
   };
 }

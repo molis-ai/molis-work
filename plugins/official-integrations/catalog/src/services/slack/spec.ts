@@ -15,8 +15,7 @@ export default spec("slack", "Slack", "chat", { key: "slack.connection.summary" 
   feed: {
     list: {
       request: (ctx, page) => get(withParam("https://slack.com/api/conversations.list?limit=200&exclude_archived=true", "cursor", page), bearer(ctx)),
-      read: (json, ctx) => mapList(asRecord(json)?.channels, "slack", (row) => item({
-        externalId: `slack-${text(row.id)}`,
+      read: (json, ctx) => mapList(asRecord(json)?.channels, "slack", (row) => item("slack", text(row.id), {
         title: `#${text(row.name) || catalogFallback("catalog.fallback.slack-channel", undefined, ctx.locale)}`,
         summary: text(row.topic ? nestedText(asRecord(row.topic), ["value"]) : row.purpose ? nestedText(asRecord(row.purpose), ["value"]) : ""),
         kind: "message",

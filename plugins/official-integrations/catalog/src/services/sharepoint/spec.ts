@@ -16,8 +16,7 @@ export default spec("sharepoint", "SharePoint", "files", { key: "sharepoint.conn
   feed: {
     list: {
       request: (ctx, page) => get("https://graph.microsoft.com/v1.0/me/followedSites" + (page && `?${page}`), bearer(ctx)),
-      read: (json, ctx) => mapList(json, "sharepoint", (row) => item({
-        externalId: `sharepoint-${text(row.id)}`,
+      read: (json, ctx) => mapList(asRecord(json)?.value, "sharepoint", (row) => item("sharepoint", text(row.id), {
         title: text(row.displayName, row.name) || catalogFallback("catalog.fallback.sharepoint-site", undefined, ctx.locale),
         url: text(row.webUrl) || undefined,
         sourceCreatedAt: text(row.createdDateTime),

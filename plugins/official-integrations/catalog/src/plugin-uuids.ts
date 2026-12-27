@@ -52,6 +52,6 @@ export const CATALOG_PLUGIN_UUIDS: Readonly<Record<string, PluginUuid>> = {
 /** The fixed UUID of the plugin a catalog connector is. */
 export function catalogPluginUuid(connectorId: string): PluginUuid {
   const uuid = CATALOG_PLUGIN_UUIDS[connectorId];
-  if (!uuid) throw new Error(`unsupported_catalog_connector:${connectorId}`);
+  if (!Object.hasOwn(CATALOG_PLUGIN_UUIDS, connectorId) || !uuid) throw new Error(`unsupported_catalog_connector:${connectorId}`);
   return uuid;
 }

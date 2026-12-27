@@ -2,6 +2,7 @@ import { MATERIAL_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/pro
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { arraySchema, isRecord, objectSchema, type ServiceCall } from "@molis-ai/molis-work-plugin-sdk";
 import { cursor, definite_failures, str } from "./action-helpers.js";
+import { CatalogLiveError } from "../http.js";
 
 // Graph returns an absolute nextLink. Carry only its paging parameter into the same request.
 export function graphQuery(call: ServiceCall, fields: Record<string, string>) {
@@ -25,11 +26,13 @@ export function graphNext(call: ServiceCall, link?: string) {
 /** The paging parameter of a source's next page, as `graphNext` carries it for an action. Empty on the last page. */
 export function graphPage(json: unknown): string {
   const link = isRecord(json) ? json["@odata.nextLink"] : undefined;
-  if (typeof link !== "string" || !URL.canParse(link)) return "";
-  for (const [key, value] of new URL(link).searchParams) {
-    if (value && ["$skip", "$skiptoken"].includes(key.toLowerCase())) return new URLSearchParams({ [key]: value }).toString();
+  if (link == null || link === "") return "";
+  if (typeof link === "string" && URL.canParse(link)) {
+    for (const [key, value] of new URL(link).searchParams) {
+      if (value && ["$skip", "$skiptoken"].includes(key.toLowerCase())) return new URLSearchParams({ [key]: value }).toString();
+    }
   }
-  return "";
+  throw new CatalogLiveError("provider", undefined, "Graph returned an unusable next link");
 }
 
 export const file = objectSchema({ id: str, name: str, webUrl: str });

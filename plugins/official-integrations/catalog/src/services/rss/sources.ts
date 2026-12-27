@@ -257,8 +257,8 @@ export function withRssHttpSuccess(cursor: unknown, receipt: RssFetchReceipt | n
     schema: RSS_HTTP_CURSOR_SCHEMA,
     // A validator kept over unread entries would be answered with 304 and hide them.
     ...(entries?.unread ? {} : {
-      ...optionalField("etag", safeHeader(receipt?.etag) ?? previous.etag),
-      ...optionalField("last_modified", safeHeader(receipt?.last_modified) ?? previous.last_modified),
+      ...optionalField("etag", safeHeader(receipt?.etag) ?? (!receipt || receipt.not_modified ? previous.etag : undefined)),
+      ...optionalField("last_modified", safeHeader(receipt?.last_modified) ?? (!receipt || receipt.not_modified ? previous.last_modified : undefined)),
     }),
     ...optionalField("final_url", safeHttpsUrl(receipt?.final_url) ?? previous.final_url),
     ...optionalField("feed_title", safeText(receipt?.feed_title, MAX_TITLE_LENGTH) ?? previous.feed_title),

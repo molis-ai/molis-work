@@ -55,7 +55,7 @@ type CatalogFeed =
   /** What changed since a position the service keeps. A first pull takes the present position and brings nothing. */
   | { readonly changes: {
     request(ctx: CatalogAuthContext, position: string): CatalogHttpRequest;
-    read(json: unknown, ctx: CatalogAuthContext): IntegrationProviderItem[];
+    read(json: unknown, ctx: CatalogAuthContext, position: string): IntegrationProviderItem[];
     next(json: unknown): { readonly position: string; readonly more: boolean };
     /** One page of what is there now, for a preview: the changes alone would call a full account empty. */
     listing(ctx: CatalogAuthContext): CatalogHttpRequest;
@@ -182,19 +182,7 @@ export function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 export function asList(value: unknown): unknown[] {
-  if (Array.isArray(value)) return value;
-  const record = asRecord(value);
-  if (!record) return [];
-  for (const key of ["value", "items", "results", "entries", "data", "channels", "guilds", "files", "events", "issues", "projects", "zones"]) {
-    if (Array.isArray(record[key])) return record[key] as unknown[];
-  }
-  const nested = asRecord(record.data);
-  if (nested) {
-    for (const key of ["value", "items", "results", "nodes", "viewer", "me"]) {
-      if (Array.isArray(nested[key])) return nested[key] as unknown[];
-    }
-  }
-  return [];
+  return Array.isArray(value) ? value : [];
 }
 
 export function text(...values: unknown[]): string {
@@ -230,6 +218,7 @@ function exactJson(body: string): unknown {
 export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, signal?: AbortSignal): CatalogHttp {
   return {
     async json(request: CatalogHttpRequest) {
+      signal?.throwIfAborted();
       let response: Response;
       try {
         response = await fetchImpl(request.url, {
@@ -244,14 +233,17 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
               : JSON.stringify(request.body),
         });
       } catch (error) {
-        if (signal?.aborted || isAbortError(error)) throw error;
+        signal?.throwIfAborted();
+        if (isAbortError(error)) throw error;
         const refused = hostRefusal(error);
         if (refused === "too_large") throw new CatalogLiveError("provider", undefined, "Catalog answer exceeds the size limit", undefined, TOO_LARGE);
         if (refused === "reconnect") throw new CatalogLiveError("needs_auth", undefined, "Account is unavailable to this request");
         if (refused) throw new CatalogLiveError("configuration", undefined, "Request refused before it was sent", undefined, "catalog.error.host-refused");
         throw new CatalogLiveError("network", undefined, "Catalog request failed");
       }
+      signal?.throwIfAborted();
       const refusal = await serviceRefusal(response);
+      signal?.throwIfAborted();
       if (refusal === "rate_limited") {
         const at = now().getTime(), asked = parseRetryAfter(response.headers.get("retry-after"), at);
         const retryAfterAt = new Date(asked !== undefined && asked > at ? asked : at + 60_000).toISOString();
@@ -266,7 +258,12 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
       }
       let json: unknown;
       try { json = exactJson(await response.text()); }
-      catch { throw new CatalogLiveError("provider", response.status, "Invalid catalog response JSON"); }
+      catch (error) {
+        signal?.throwIfAborted();
+        if (isAbortError(error)) throw error;
+        throw new CatalogLiveError("provider", response.status, "Invalid catalog response JSON");
+      }
+      signal?.throwIfAborted();
       if (!json || typeof json !== "object") throw new CatalogLiveError("provider", response.status, "Expected a catalog response object");
       throwIfProviderPayloadFailed(json, response.status);
       return { status: response.status, json, headers: response.headers };
@@ -289,5 +286,6 @@ function throwIfProviderPayloadFailed(json: unknown, status: number): void {
   if (typeof record.code === "number" && record.code !== 0 && ("msg" in record || "tenant_access_token" in record)) {
     throw refused(record.code === 99991663 || record.code === 99991661);
   }
-  if (record.success === false || (Array.isArray(record.errors) && record.errors.length > 0 && record.data == null)) throw refused(false);
+  // A partial GraphQL answer may contain both data and errors. It cannot establish a complete page.
+  if (record.success === false || (Array.isArray(record.errors) && record.errors.length > 0)) throw refused(false);
 }

@@ -24,8 +24,7 @@ export default spec("google-calendar", "Google Calendar", "mail", { key: "google
       const now = Date.now();
       const window = `${EVENTS}&timeMin=${new Date(now - DAY_MS).toISOString()}&timeMax=${new Date(now + 30 * DAY_MS).toISOString()}`;
       return readPages(http, page => get(page ? `${window}&pageToken=${encodeURIComponent(page)}` : window, bearer(ctx)), json => ({
-        items: mapList(json, "google-calendar", (row) => item({
-          externalId: `gcal-${text(row.id)}`,
+        items: mapList(asRecord(json)?.items, "google-calendar", (row) => item("gcal", text(row.id), {
           title: text(row.summary) || catalogFallback("catalog.fallback.untitled-event", undefined, ctx.locale),
           summary: text(nestedText(asRecord(row.start), ["dateTime"]), nestedText(asRecord(row.start), ["date"])),
           url: text(row.htmlLink) || undefined,

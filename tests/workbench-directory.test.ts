@@ -149,11 +149,12 @@ function directoryReader() {
     },
   });
   let item: string | null = null;
+  const opened: string[] = [];
   const visit = (id: string | null) => { item = id; document.dispatchEvent(new Event("molis-work:place-changed")); };
   const handle = dir.mountDirectoryList({
     route: (path: string) => path, open: () => true, front: () => ({ plugin: "notes", item }),
     places: () => ({ home: { surface: "home", name: "Home" }, personal: [], groups: [{ surface: "notes", name: "Notes" }] }),
-    openRow: (_plugin: string, row: { id: string }) => visit(row.id), chosen() {},
+    openRow: (_plugin: string, row: { id: string }) => { opened.push(row.id); visit(row.id); }, chosen() {},
   }, () => null);
   const send = (type: string, dataset: Record<string, string>, value = "", keys = {}) => {
     const target = new DirectoryTarget(dataset, value);
@@ -164,11 +165,11 @@ function directoryReader() {
     return event;
   };
   handle.refresh();
-  return { list, requests, visit, send, refresh: () => handle.refresh(true) };
+  return { list, requests, visit, send, opened, refresh: () => handle.refresh(true) };
 }
 
 test("an opened result belongs only to the displayed filter and expires on leaving, even during a refresh", async () => {
-  const { list, requests, visit, send, refresh } = directoryReader();
+  const { list, requests, visit, send, opened, refresh } = directoryReader();
   await requests.shift()!.reply("Already read", "New note", "Other");
   send("click", { dirFilter: "status", dirValue: "unread" });
   const filtered = requests.shift()!;
@@ -176,6 +177,7 @@ test("an opened result belongs only to the displayed filter and expires on leavi
   await filtered.reply("New note", "Other");
   assert.ok(!list.innerHTML.includes("Already read"));
   send("click", { directoryPlugin: "notes", directoryRow: "New note" });
+  assert.deepEqual(opened, ["Already read", "New note"]);
   refresh();
   const reading = requests.shift()!;
   assert.equal(reading.query.opened, "New note");
@@ -209,7 +211,7 @@ test("a row held under the pointer while filtered results arrive cannot become a
 
 test("cancelling a directory press releases the pending redraw without opening a result", async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const { list, requests, send, refresh } = directoryReader();
+  const { list, requests, send, opened, refresh } = directoryReader();
   await requests.shift()!.reply("Previous");
   const row = { directoryPlugin: "notes", directoryRow: "Previous" };
   send("pointerdown", row);
@@ -219,6 +221,7 @@ test("cancelling a directory press releases the pending redraw without opening a
   send("pointercancel", row);
   t.mock.timers.runAll();
   assert.ok(list.innerHTML.includes("Updated") && !list.innerHTML.includes("Previous"));
+  assert.deepEqual(opened, []);
   refresh();
   assert.equal(requests.shift()!.query.opened, undefined);
 });

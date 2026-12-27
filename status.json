@@ -1,6 +1,6 @@
 {
   "revision": "c4cc2ae72e727e0d6b430936a18c22de097a142a",
-  "generatedAt": "2026-12-27T06:35:15Z",
+  "generatedAt": "2026-12-27T06:36:24Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10151,6 +10151,10 @@
     {
       "number": 4192,
       "title": "refactor(workbench): split discussion room, consolidate scripts loaders, and add ./testing entry (Card-P1-09, D1-F12, B-10)"
+    },
+    {
+      "number": 4194,
+      "title": "修复收件箱来源卡片遮挡「转为待办」等页底操作"
     }
   ]
 }

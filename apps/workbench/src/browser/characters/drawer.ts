@@ -355,7 +355,7 @@ export class RoleDrawer extends RoleDrawerView {
     const onEdit = (event: Event) => {
       if (!(event.target instanceof Element) || !event.target.closest("[data-character-title], [data-character-instructions], [data-character-inherit], [data-character-tools]")) return;
       if (this.editor.active && event.type === "input") {
-        this.editor.size();
+        this.editor.align();
         if (event.target === this.part("title") && !(event as InputEvent).isComposing) this.editor.typeName();
       }
       this.part("tools-field").hidden = this.part<HTMLInputElement>("inherit").checked;

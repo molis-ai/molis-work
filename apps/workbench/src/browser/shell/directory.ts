@@ -70,7 +70,7 @@ function buildDirectoryHtml(
     const answer = known.get(place.surface),
       rows: TextDirectoryRow[] = [];
     const sections = answer?.sections?.map(section => ({ ...section, rows: section.rows.filter(row =>
-      !row.retained || (front.plugin === place.surface && front.item === row.id)) }));
+      !row.retained || tools.queryFor(place.surface).input.opened === row.id) }));
     const total = sections?.reduce((sum, section) => sum + section.rows.filter(row => !row.retained).length, answer?.more ?? 0);
     const controls = tools.controls(place.surface, total);
     // A read that failed says so above what was last known, with a way to try again.
@@ -232,7 +232,8 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     for (const request of pending.values()) request.abort();
     pending.clear();
   };
-  const read = async (plugins: readonly string[]): Promise<boolean> => {
+  const read = async (requested: readonly string[]): Promise<boolean> => {
+    const plugins = requested.filter(tools.canRead);
     if (!plugins.length || !host.open()) return false;
     const request = new AbortController();
     for (const plugin of plugins) {
@@ -244,7 +245,7 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     let replies: Group[] | undefined;
     try {
       const { groups } = await molisWorkRequest<{ groups: Group[] }>(host.route("/api/directory/list"), {
-        body: { plugins, limit: ROWS, queries }, signal: request.signal,
+        body: { plugins, limit: ROWS, queries: queries.map(query => query.input) }, signal: request.signal,
       });
       replies = groups;
     } catch {
@@ -252,13 +253,14 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
       // Keep previous rows only for a transport error on the very same query.
     }
     let applied = false;
-    for (const query of queries) {
-      const { plugin } = query;
+    for (const { key: requestKey, input } of queries) {
+      const { plugin } = input;
       // A new read of just one group leaves the other answers in an earlier batch usable.
       if (pending.get(plugin) !== request) continue;
       pending.delete(plugin);
-      const requestKey = JSON.stringify(query);
-      if (requestKey !== JSON.stringify(tools.queryFor(plugin))) continue;
+      const current = tools.queryFor(plugin);
+      if (requestKey !== current.key) continue;
+      if (input.opened !== current.input.opened) { void read([plugin]); continue; }
       const answer = replies?.find(group => group.plugin === plugin);
       const prior = known.get(plugin);
       if (!replies || answer?.unreadable) {
@@ -276,16 +278,20 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     if (host.open()) draw();
     return applied && host.open();
   };
-  const tools = directoryTools(list, host, plugin => known.get(plugin)?.tools, draw, plugin =>
+  const tools = directoryTools(list, host, plugin => known.get(plugin), draw, plugin =>
     host.places().groups.some(place => place.surface === plugin) ? read([plugin]) : Promise.resolve(false));
   /** What is in front, or whether the list shows, may have changed: what is known stands at once and is read again. */
   const refresh = (again = false) => {
+    const left = tools.releaseDeparted();
     if (!host.open()) return;
     if (again) publishing()?.shown();
     const plugins = host.places().groups.map((place) => place.surface),
       key = plugins.join(" ");
     draw();
-    if (!again && key === asked) return;
+    if (!again && key === asked) {
+      if (left && plugins.includes(left)) void read([left]);
+      return;
+    }
     asked = key;
     cancel();
     void read(plugins);

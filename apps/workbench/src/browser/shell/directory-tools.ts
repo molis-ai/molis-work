@@ -8,6 +8,7 @@ import type { DirectoryListHost } from "./ports.js";
 export type DirectoryGroup = {
   plugin: string;
   unreadable?: boolean;
+  partial?: boolean;
   sections?: { title?: string; rows: DirectoryListRow[] }[];
   more?: number;
   tools?: DirectoryTools<string>;
@@ -54,11 +55,14 @@ export function directoryTools(list: HTMLElement, host: DirectoryListHost,
     clearTimeout(stateOf(plugin).timer);
     return read(plugin);
   };
+  const setQuery = (state: State, query?: string) => {
+    if ((state.query ?? "").trim() !== (query ?? "").trim()) state.opened = undefined;
+    state.query = query;
+  };
   const search = (plugin: string, open: boolean) => {
     const state = stateOf(plugin);
     const was = state.query;
-    if (was) state.opened = undefined;
-    state.query = open ? was ?? "" : undefined;
+    setQuery(state, open ? was ?? "" : undefined);
     draw();
     find(plugin, open ? "[data-dir-query]" : "[data-dir-search]")?.focus();
     if (!open && was) void run(plugin);
@@ -68,8 +72,7 @@ export function directoryTools(list: HTMLElement, host: DirectoryListHost,
     const plugin = ownerOf(input);
     if (!plugin || !input.hasAttribute("data-dir-query") || ime.active() || (event as InputEvent).isComposing) return;
     const state = stateOf(plugin);
-    state.opened = undefined;
-    state.query = input.value;
+    setQuery(state, input.value);
     clearTimeout(state.timer);
     state.timer = setTimeout(() => void run(plugin), SEARCH_PAUSE_MS);
   };
@@ -132,13 +135,14 @@ export function directoryTools(list: HTMLElement, host: DirectoryListHost,
       menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
       return;
     }
+    const before = queryFor(owner).key;
     if ("dirClear" in d) state.selected.clear();
     else if (d.dirFilter && d.dirValue) {
       const field = view.tools.filters?.find(filter => filter.id === d.dirFilter);
       if (field?.choices[0]?.value === d.dirValue) state.selected.delete(d.dirFilter);
       else state.selected.set(d.dirFilter, d.dirValue);
     } else return;
-    state.opened = undefined;
+    if (before !== queryFor(owner).key) state.opened = undefined;
     button.closest<HTMLElement>(".mw-anchored-menu")?.hidePopover();
     draw();
     find(owner, "[data-dir-menu]")?.focus({ preventScroll: true });

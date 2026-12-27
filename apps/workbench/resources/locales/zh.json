@@ -12562,6 +12562,7 @@
     "workbench.directory.name": "目录",
     "workbench.directory.under-way": "进行中",
     "workbench.directory.unreadable": "加载失败，点击重试",
+    "workbench.directory.partial": "部分内容未加载，点击重试",
     "workbench.directory.more-n": "还有 {n} 条",
     "workbench.directory.empty": "还没有内容",
     "workbench.directory.filter": "筛选与排序",

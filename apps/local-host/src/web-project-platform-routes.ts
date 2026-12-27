@@ -88,7 +88,7 @@ import type { WebRequestContext, WebRoute } from "./web-routing.js";
 import { serviceProcessId } from "./web-runtime-settings.js";
 
 /** One plugin's part of the directory as the page draws it: words resolved, or that it could not be read just now. */
-export type WorkbenchDirectoryGroup = { readonly plugin: string; readonly sections: ReadonlyArray<{ readonly title?: string; readonly rows: readonly DirectoryListRow[] }>; readonly more: number; readonly tools?: DirectoryTools<string> }
+export type WorkbenchDirectoryGroup = { readonly plugin: string; readonly sections: ReadonlyArray<{ readonly title?: string; readonly rows: readonly DirectoryListRow[] }>; readonly more: number; readonly partial?: boolean; readonly tools?: DirectoryTools<string> }
   | { readonly plugin: string; readonly unreadable: true };
 
 const DIRECTORY_ROOM = 200;
@@ -131,7 +131,7 @@ export async function handleWorkbenchDirectoryHttp(
       try {
         const answer = await client.invoke<DirectoryListInput, DirectoryList>({ capability_id: view.capability_id, provider_id: view.provider.provider_id, operation: view.operation, action: view.action }, directoryInput(body.queries, plugin, limit));
         const list = directoryList(answer.sections, limit);
-        return { plugin, more: answer.more + list.more, ...await directoryWordsOf(view, { ...list, tools: answer.tools }, running) };
+        return { plugin, more: answer.more + list.more, ...(answer.partial && { partial: true }), ...await directoryWordsOf(view, { ...list, tools: answer.tools }, running) };
       } catch (error) {
         if (signal.aborted) throw error;
         // One plugin that fails leaves the others be: its group says it could not be read, with a way to try again.

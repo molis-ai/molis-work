@@ -9,7 +9,8 @@ import { createContext, runInContext } from "node:vm";
 import { ActionError, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { directoryList, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { bindDirectoryListHandler, directoryList, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { attachmentFilesByOwner } from "@molis-ai/molis-work-service-materials";
@@ -75,15 +76,22 @@ test("the platform's own pages answer under the ids the shell names them by", { 
 });
 
 test("workbench-directory-http returns localized 405 without hardcoded Chinese and routes ActionError through sendLocalWebRefusal", async t => {
+  const source = defineDirectoryListAction("notes.directory.list", []);
+  const handler = bindDirectoryListHandler(source, () => ({ sections: [{ rows: rows("One", "Two") }], partial: true }));
+  const id = PACKAGE_PLUGIN_ID;
+  const { boundActions } = createIsolatedPluginHarness({ plugins: [{
+    id, actions: [{ ...source, provider: { kind: "plugin", plugin_id: id, provider_id: id, title: "Notes" }, availability: { available: true } }],
+    invoke: (_reference, input, caller) => handler.handle({ ...caller, beforeEffect: async () => {} }, input),
+  }] });
   let throwError: unknown = null;
   const server = createServer((req, res) => {
     const locale = req.headers["accept-language"] === "en" ? "en" : "zh";
     void runWithLocale(locale, () => handleWorkbenchDirectoryHttp(
       req, res, new URL(req.url!, "http://127.0.0.1"),
-      () => ({
-        discover: async () => { if (throwError) throw throwError; return []; },
-        invoke: async () => { throw new Error("unexpected"); },
-      }) as never,
+      () => ({ ...boundActions, discover: async (...args) => {
+        if (throwError) throw throwError;
+        return boundActions.discover(...args);
+      } }),
       async () => null,
     ));
   });
@@ -102,6 +110,12 @@ test("workbench-directory-http returns localized 405 without hardcoded Chinese a
   const zhBody = await zh405.json() as { error: string };
   assert.notEqual(zhBody.error, enBody.error);
 
+  await t.test("a plain group can report a partial read through the SDK and Host even when clipped", async () => {
+    const response = await fetch(url, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ plugins: [id], limit: 1 }) });
+    assert.deepEqual(await response.json(), { groups: [{ plugin: id, sections: [{ rows: rows("One") }], more: 1, partial: true }] });
+  });
+
   throwError = new ActionError("actions.forbidden", "Directory access denied", { text_key: "common.error.forbidden" });
   const refused = await fetch(url, { method: "POST", headers: { "accept-language": "en", "content-type": "application/json" }, body: JSON.stringify({ plugins: ["pages"] }) });
   assert.equal(refused.status, 403);
@@ -117,29 +131,31 @@ function directoryReader() {
     closest: () => null, toggleAttribute() {}, contains: (node: { dataset: Record<string, string> }) => Boolean(node.dataset.directoryRow),
   });
   const document = Object.assign(new EventTarget(), {
-    activeElement: null, body: { dataset: {} },
+    activeElement: null, body: { dataset: {} }, documentElement: {},
     querySelector: (s: string) => s === "[data-directory-list]" ? list : s.startsWith("meta[name=\"molis-work-page-session") ? { content: "a.b.session" } : null,
   });
   const window = Object.assign(new EventTarget(), { document, setTimeout, clearTimeout });
   type Query = { search?: string; opened?: string; filters?: { id: string; value: string }[] };
-  const requests: Array<{ query: Query; reply(...ids: string[]): Promise<void> }> = [];
+  const requests: Array<{ query: Query; reply(...ids: string[]): Promise<void>; partial(...ids: string[]): Promise<void> }> = [];
   const controls = { search: "Find", filters: [{ id: "status", label: "Status",
     choices: [{ value: "all", label: "All" }, { value: "unread", label: "Unread" }] }] };
-  const dir = browserModule("shell/directory", {
+  const realm = createContext({
     window, document, Node: EventTarget, Element: DirectoryElement, HTMLElement: DirectoryElement,
     AbortController, setTimeout, clearTimeout, CSS: { escape: String },
     addEventListener: window.addEventListener.bind(window), BroadcastChannel: class { postMessage() {} },
     navigator: { locks: { request: () => new Promise(() => {}) } },
-    t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
     molisWorkRequest: (_url: string, { body }: { body: { queries: Query[] } }) => {
       const request = Promise.withResolvers<{ groups: unknown[] }>();
-      requests.push({ query: body.queries[0]!, async reply(...ids) {
-        request.resolve({ groups: [{ plugin: "notes", tools: controls, sections: [{ rows: rows(...ids) }], more: 0 }] });
+      const answer = async (ids: string[], partial: boolean) => {
+        request.resolve({ groups: [{ plugin: "notes", tools: controls, sections: [{ rows: rows(...ids) }], more: 0, partial }] });
         await new Promise<void>(resolve => setImmediate(resolve));
-      } });
+      };
+      requests.push({ query: body.queries[0]!, reply: (...ids) => answer(ids, false), partial: (...ids) => answer(ids, true) });
       return request.promise;
     },
   });
+  runInContext(pageTextScriptForPacks("en", [shippedPagePack("workbench", "en")]), realm);
+  const dir = browserModule("shell/directory", realm);
   let item: string | null = null;
   const visit = (id: string | null) => { item = id; document.dispatchEvent(new Event("molis-work:place-changed")); };
   const handle = dir.mountDirectoryList({
@@ -150,7 +166,7 @@ function directoryReader() {
   const send = (type: string, dataset: Record<string, string>, value = "", keys = {}) => {
     const target = Object.assign(new DirectoryElement(), {
       dataset, value, hasAttribute: (name: string) => name === "data-dir-query" && "dirQuery" in dataset,
-      closest: (s: string): unknown => s === "button" ? target : s === "[data-dir-owner]" && !dataset.directoryRow ? { dataset: { dirOwner: "notes" } } : null,
+      closest: (s: string): unknown => s === "button" ? target : s === "[data-dir-owner]" && !dataset.directoryRow && !dataset.directoryRetry ? { dataset: { dirOwner: "notes" } } : null,
     });
     const event = Object.assign(new Event(type, { cancelable: true }), keys);
     Object.defineProperty(event, "target", { value: target });
@@ -161,6 +177,24 @@ function directoryReader() {
   handle.refresh();
   return { list, requests, visit, send, refresh: () => handle.refresh(true) };
 }
+
+test("partial directory reads keep available rows, withhold counts and retry the same filter", async () => {
+  const { list, requests, send } = directoryReader();
+  await requests.shift()!.reply("One", "Two");
+  send("click", { dirFilter: "status", dirValue: "unread" });
+  const filtered = requests.shift()!;
+  await filtered.partial("One");
+  assert.ok(list.innerHTML.includes("One") && !list.innerHTML.includes("Two"));
+  assert.ok(list.innerHTML.includes("Retry") && !list.innerHTML.includes("1 result"));
+  send("click", { directoryRetry: "notes" });
+  const retry = requests.shift()!;
+  assert.deepEqual(retry.query, filtered.query);
+  await retry.partial();
+  assert.ok(list.innerHTML.includes("Retry") && !list.innerHTML.includes("No matches"));
+  send("click", { directoryRetry: "notes" });
+  await requests.shift()!.reply("One", "Two");
+  assert.ok(list.innerHTML.includes("2 results") && !list.innerHTML.includes("Retry"));
+});
 
 test("an opened result belongs only to the displayed filter and expires on leaving, even during a refresh", async () => {
   const { list, requests, visit, send, refresh } = directoryReader();
@@ -176,8 +210,12 @@ test("an opened result belongs only to the displayed filter and expires on leavi
   refresh();
   const reading = requests.shift()!;
   assert.equal(reading.query.opened, "New note");
-  visit(null);
   await reading.reply("New note", "Other");
+  send("click", { dirFilter: "status", dirValue: "unread" });
+  const repeated = requests.shift()!;
+  assert.equal(repeated.query.opened, "New note");
+  visit(null);
+  await repeated.reply("New note", "Other");
   const latest = requests.shift()!;
   assert.equal(latest.query.opened, undefined);
   await latest.reply("Other");

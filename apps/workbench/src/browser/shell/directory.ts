@@ -63,12 +63,12 @@ function buildDirectoryHtml(
     const sections = answer?.sections?.map(section => ({ ...section, rows: section.rows.filter(row =>
       !row.retained || query.input.opened === row.id) }));
     // Previous rows can stay under the pointer, but their count does not describe a newly selected filter.
-    const current = answer?.requestKey === query.key;
+    const current = answer?.requestKey === query.key && !answer.partial && !answer.unreadable;
     const total = current ? sections?.reduce((sum, section) => sum + section.rows.filter(row => !row.retained).length, answer.more ?? 0) : undefined;
     const controls = tools.controls(place.surface, total);
-    // A read that failed says so above what was last known, with a way to try again.
-    if (answer?.unreadable)
-      rows.push({ label: t.text("workbench.directory.unreadable"), attrs: { "data-directory-retry": "" } });
+    if (answer?.unreadable || answer?.partial)
+      rows.push({ label: t.text(answer.unreadable ? "workbench.directory.unreadable" : "workbench.directory.partial"),
+        attrs: { "data-directory-retry": place.surface } });
     if (answer && sections) {
       for (const section of sections) {
         if (section.title && section.rows.length) rows.push({ label: section.title, as: "heading" });
@@ -108,7 +108,7 @@ function bindDirectoryInteractions(
   list: HTMLElement,
   host: DirectoryListHost,
   publishing: () => DirectoryPublishing | null,
-  refresh: (again?: boolean) => void,
+  retry: (plugin: string) => void,
 ) {
   list.addEventListener("pointerdown", (event) => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button");
@@ -129,7 +129,7 @@ function bindDirectoryInteractions(
     if (published === "goes") host.chosen();
     if (published) return;
     const { directoryPlace: place, directoryRow: id, directoryPlugin: plugin } = target.dataset;
-    if (target.hasAttribute("data-directory-retry")) return refresh(true);
+    if (target.dataset.directoryRetry) return retry(target.dataset.directoryRetry);
     const behind = event.metaKey || event.ctrlKey || event.button === 1;
     if (place) host.openPlace(place, event.altKey);
     else if (plugin && id) {
@@ -201,7 +201,8 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
         )
         .join("");
     const scope = at?.closest<HTMLElement>("[data-dir-owner]")?.dataset.dirOwner;
-    const caret = at?.matches("[data-dir-query]") ? (at as HTMLInputElement).selectionStart : null;
+    const input = at?.matches("[data-dir-query]") ? at as HTMLInputElement : null;
+    const range = input && [input.selectionStart, input.selectionEnd, input.selectionDirection] as const;
     const scroll = list.scrollTop;
     // Where it floats over the page its lines come clear one after another, in this order (workbench-frame.ts); a redraw while
     // it floats (the rows' read answering) stands still instead of playing that again, while the synchronous draw on opening keeps the stagger.
@@ -218,7 +219,7 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     if (back) {
       const node = list.querySelector<HTMLElement>((scope ? `[data-dir-owner="${CSS.escape(scope)}"] ` : "") + back);
       node?.focus({ preventScroll: true });
-      if (node && caret !== null) (node as HTMLInputElement).setSelectionRange(caret, caret);
+      if (node && range) (node as HTMLInputElement).setSelectionRange(...range);
     }
   };
   const cancel = () => {
@@ -271,8 +272,9 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     if (host.open()) draw();
     return applied && host.open();
   };
-  const tools = directoryTools(list, host, plugin => known.get(plugin), draw, plugin =>
-    host.places().groups.some(place => place.surface === plugin) ? read([plugin]) : Promise.resolve(false));
+  const readGroup = (plugin: string) =>
+    host.places().groups.some(place => place.surface === plugin) ? read([plugin]) : Promise.resolve(false);
+  const tools = directoryTools(list, host, plugin => known.get(plugin), draw, readGroup);
   /** What is in front, or whether the list shows, may have changed: what is known stands at once and is read again. */
   const refresh = (again = false) => {
     const left = tools.releaseDeparted();
@@ -290,7 +292,7 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
     void read(plugins);
   };
 
-  bindDirectoryInteractions(list, host, publishing, refresh);
+  bindDirectoryInteractions(list, host, publishing, readGroup);
   const invalidateClosed = (plugin?: string) => {
     clearTimeout(stale);
     cancel();

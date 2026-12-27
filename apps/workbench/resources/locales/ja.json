@@ -12427,6 +12427,7 @@
     "workbench.directory.name": "目次",
     "workbench.directory.under-way": "進行中",
     "workbench.directory.unreadable": "読み込めませんでした。クリックして再試行",
+    "workbench.directory.partial": "一部を読み込めませんでした。再試行",
     "workbench.directory.more-n": "ほか {n} 件",
     "workbench.directory.empty": "まだ何もありません",
     "workbench.directory.filter": "絞り込みと並べ替え",

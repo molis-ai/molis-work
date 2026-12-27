@@ -14,6 +14,7 @@ test("Inbox names open and in-progress entries across pages in time order, witho
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en"), shippedPagePack("inbox", "en")] }));
   const entry = (entry_id: string, status: string, day: number, subject_type = "feed_item") => ({
     owner_plugin_uuid: FEED_PLUGIN_ID, entry_id, subject_type, subject_id: "object-" + entry_id, status,
+    reason: subject_type === "source_fault" ? "source_fault" : "manual", detail: {},
     updated_at: "2026-12-0" + day + "T10:00:00Z",
   });
   let unavailableOn: "first" | "last" | undefined;
@@ -30,7 +31,7 @@ test("Inbox names open and in-progress entries across pages in time order, witho
     assert.equal(capability_id, "feed.briefs.read");
     if (input.item_ids) {
       requested.push(input.item_ids);
-      const names = [{ item_id: "object-new", title: "Morning mail" }, { item_id: "object-closed", title: "Afternoon mail" },
+      const names = [{ item_id: "object-new", title: "Morning mail", source_label: "Library", summary: "Secret summary" }, { item_id: "object-closed", title: "Afternoon mail" },
         { item_id: "object-hidden", title: "Ignored news" }];
       return { items: names.filter(item => input.item_ids!.includes(item.item_id)), sources: [] };
     }
@@ -67,11 +68,23 @@ test("Inbox names open and in-progress entries across pages in time order, witho
   assert.deepEqual((await filter("all", "MAIL")).sections, [{ rows: [done, { id: FEED_PLUGIN_ID + ":new", title: "Morning mail" }] }]);
   assert.deepEqual((await filter("open", "Afternoon")).sections, []);
 
+  const morning = { id: FEED_PLUGIN_ID + ":new", title: "Morning mail" };
+  assert.deepEqual((await filter("open", "library")).sections, [{ rows: [morning] }]);
+  assert.deepEqual((await filter("open", "Added manually")).sections, [{ rows: [
+    morning, { id: FEED_PLUGIN_ID + ":missing", title: "Original Feed item unavailable" },
+  ] }]);
+  assert.deepEqual((await filter("all", "Secret summary")).sections, []);
+
   await t.test("a missing first page cannot prove a search empty, and a retry recovers the match", async () => {
     unavailableOn = "first";
     await assert.rejects(filter("done", "Afternoon"), { code: "actions.service_unavailable" });
-    assert.deepEqual((await filter("open", "Morning")).sections, [{ rows: [{ id: FEED_PLUGIN_ID + ":new", title: "Morning mail" }] }]);
+    const partial = await filter("all", "mail");
+    assert.equal(partial.partial, true);
+    assert.deepEqual(partial.sections, [{ rows: [morning] }]);
     unavailableOn = undefined;
+    const recovered = await filter("all", "mail");
+    assert.equal(recovered.partial, undefined);
+    assert.deepEqual(recovered.sections, [{ rows: [done, morning] }]);
     assert.deepEqual((await filter("done", "Afternoon")).sections, [{ rows: [done] }]);
   });
   await t.test("a missing last page also differs from a complete search with no matches", async () => {

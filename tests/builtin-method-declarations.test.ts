@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isSkillAppliesTo, SKILL_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { RESULT_READERS, ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { AGENT_TOOLS, SURFACE_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
@@ -21,7 +22,7 @@ test("builtin-methods: the three built-in plugins declare their methods, each wi
 
 // Ordinary English compounds can contain hyphens. Compare identifiers against the actual catalog.
 const machineNames = new Set<string>([
-  ...AGENT_TOOLS.map(tool => tool.name), ...SURFACE_TOOLS, ...SKILL_TOOLS,
+  ...AGENT_TOOLS.map(tool => tool.name), ...SURFACE_TOOLS, ...SKILL_TOOLS, ...RESULT_READERS, ROUND_TEXT_READER,
   ...SHIPPED_REGISTRATIONS.flatMap(({ manifest }) => (manifest.methods ?? []).map(method => method.skill_id)),
 ]);
 function hasMachineName(text: string): boolean {
@@ -33,6 +34,11 @@ test("builtin-methods: ordinary compounds and registered identifiers are distinc
   for (const id of ["todo.items.get", "todo-organize", "risk-review", "coding-review-change", "read-capability", "board-wait", "read-file", "change-reversible", "delegate-work", "list-memories", "surface-act"]) {
     assert.equal(hasMachineName("Use " + id + "."), true, id);
   }
+});
+
+test("builtin-methods: tool names added when a result or message is too long stay out of descriptions", () => {
+  const text = (id: string) => hasMachineName(`Continue with ${id}.`);
+  assert.deepEqual(["read-resource", "grep-resource", "read-round-text"].map(text), [true, true, true]);
 });
 
 test("builtin-methods: every method says when to use it and who may pick it, within the limits", () => {

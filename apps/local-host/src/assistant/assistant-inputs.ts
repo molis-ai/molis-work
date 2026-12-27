@@ -38,7 +38,7 @@ type RoundInputOutcome = "steered" | "queued";
 
 /** Host-authored events carry their own data. The displayed message is not parsed or sent as the person's task. */
 export type DelegationEvent =
-  | { source: "delegation"; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegation.js").ListedRequirement[] }
+  | { source: "delegation"; /** The person's own words it is handed out for, each as they wrote it. */ person_said?: readonly string[]; brief: string; acceptance?: string; requirements?: readonly import("./assistant-delegation.js").ListedRequirement[] }
   | HandBackEvent;
 /** What a work's parts brought back while it waited for them: the parts by name, and how many are still under way. */
 export interface HandBackEvent { source: "handback"; results: string[]; pending: number }
@@ -255,7 +255,7 @@ export async function deliverAssistantInput(round: AgentRunView, text: string, m
  * runtime keeps a supplement as it is, it does not cut it to a material's size.
  */
 export function composeAssistantInput(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null,
-  { bindings, event, key, roles }: { bindings?: string; event?: NonNullable<ReturnType<typeof inputEvent>>["event"]; key?: string;
+  { bindings, event, key, roles }: { bindings?: string; event?: NonNullable<ReturnType<typeof inputEvent>>["event"] | Pick<Extract<DelegationEvent, { source: "delegation" }>, "source" | "person_said">; key?: string;
     roles?: readonly PromptMaterial[] } = {}): MaterialText & { delivery?: TaskPromptDelivery } {
   if (!context?.selection && !materials.length && !bindings && !event) return { text };
   const data = { source: "supplement", event, bindings, selection: context?.selection, materials: materials.map(sentMaterial) };

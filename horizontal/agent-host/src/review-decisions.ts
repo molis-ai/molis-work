@@ -387,6 +387,8 @@ const FIELD_KEYS = {
   "hand-to": "workbench.assistant-review.field.hand-to",
   "hand-way": "workbench.assistant-review.field.hand-way",
   "hand-folder": "workbench.assistant-review.field.hand-folder",
+  "hand-said": "workbench.assistant-review.field.hand-said",
+  "hand-skill": "workbench.assistant-review.field.hand-skill",
   "hand-task": "workbench.assistant-review.field.hand-task",
   "hand-done": "workbench.assistant-review.field.hand-done",
   "hand-look": "workbench.assistant-review.field.hand-look",

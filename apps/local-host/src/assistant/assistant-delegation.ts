@@ -1,3 +1,4 @@
+import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { Dispatches, eachRound, openPart, replyIn, stopThere, theirOwn, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
@@ -133,12 +134,32 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       current();
       return opened;
     },
-    start: async (part, { brief, acceptance, materials, scene }, request, check) => {
+    async original(parent) {
+      if (!parent.session_id) return undefined;
+      const adapter = (await host()).adapter(RUNTIME), { runs } = await adapter.readSession({ runtime_id: RUNTIME, session_id: parent.session_id }), rounds = store.rounds(parent.id);
+      // The latest round in which they said something: one the Host goes on with is for what they said before it.
+      for (const run of [...runs].reverse()) {
+        const view = await adapter.read(run), round = rounds.find(one => one.run_id === run.run_id), opened = view.original_input?.written_by === "person" ? view.original_input.text : round && !round.written_by ? round.text : undefined;
+        const said = [...(opened?.trim() ? [{ input_id: run.run_id, text: opened }] : []), ...view.turns.flatMap(({ steer, text }) => {
+          const added = steer && steer.state !== "withdrawn" ? personalInputText(text, steer) : undefined;
+          return added ? [{ input_id: steer!.id, text: added }] : [];
+        })];
+        if (!said.length) continue;
+        const own = round?.materials.filter(item => item.explicit) ?? [];
+        // What the Host read of their terminal is the Assistant's alone (S-assistant-terminal); what came from an external session keeps no text here.
+        const materials = own.flatMap(({ kind, title, text, terminal }) => text && !terminal && kind !== "method" && kind !== "image" ? [{ title, text }] : []);
+        const skills = own.flatMap(({ title, method }) => method?.kind === "skill" ? [{ title: method.name ?? title, ref: method.ref }] : []);
+        return { said, ...(materials.length ? { materials } : {}), ...(skills.length ? { skills } : {}) };
+      }
+      return undefined;
+    },
+    start: async (part, { original, brief, acceptance, materials, scene }, request, check) => {
       const child = work(part);
       if (part.taken) hear(part);
       // The texts a part is handed go whole: the part's round splits a long one into parts.
-      return ports.dispatch(child, { source: "delegation", brief, ...(acceptance === undefined ? {} : { acceptance, requirements: scene?.requirements as readonly ListedRequirement[] | undefined ?? [] }) },
-        materials.map(({ title, text }, index) => ({ material_id: `delegated-${index + 1}`, kind: "text", title, text, explicit: true, source: { surface: "assistant", title: child.delegated_by!.title } })),
+      return ports.dispatch(child, { source: "delegation", ...(original ? { person_said: original.said.map(({ text }) => text) } : {}), brief, ...(acceptance === undefined ? {} : { acceptance, requirements: scene?.requirements as readonly ListedRequirement[] | undefined ?? [] }) },
+        [...[...original?.materials ?? [], ...materials].map(({ title, text }, index) => ({ material_id: `delegated-${index + 1}`, kind: "text" as const, title, text, explicit: true, source: { surface: "assistant", title: child.delegated_by!.title } })),
+          ...(original?.skills ?? []).map(({ title, ref }, index) => ({ material_id: `named-${index + 1}`, kind: "method" as const, title, explicit: true, method: { kind: "skill" as const, ref, name: title } }))],
         request, () => { check(); return true; });
     },
     startOf(part, request, run) {

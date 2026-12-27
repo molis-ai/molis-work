@@ -5470,6 +5470,8 @@
     "workbench.assistant-review.field.hand-to": "担当",
     "workbench.assistant-review.field.hand-way": "進め方",
     "workbench.assistant-review.field.hand-folder": "フォルダー",
+    "workbench.assistant-review.field.hand-said": "あなたの言葉",
+    "workbench.assistant-review.field.hand-skill": "指定したスキル",
     "workbench.assistant-review.field.hand-task": "作業内容",
     "workbench.assistant-review.field.hand-done": "完了の条件",
     "workbench.assistant-review.field.hand-look": "ご自身で確認する項目",

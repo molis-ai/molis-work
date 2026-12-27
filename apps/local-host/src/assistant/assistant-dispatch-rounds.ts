@@ -6,7 +6,7 @@ import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendResult, 
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { agentActions, askedNow, tellsOf, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { agentActions, askedNow, PERSON_SAID, tellsOf, withRoundSkillHandles, type AgentHost, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { replyLanguage } from "../product-home.js";
 import { ASSISTANT_REPORT_ROLE_ID, ASSISTANT_SCHEDULED_ROLE_ID, assistantRoleOf, SCHEDULED_CONVERSATION, SCHEDULED_REQUEST } from "./assistant-agent.js";
@@ -148,12 +148,14 @@ export async function dispatchToExecutor(deps: DispatchBaseDeps & {
   const page = pageEventOf(intent) ? inputEvent(intent, text) : undefined;
   const resume = intent?.event?.source === "parked-answer" ? intent.event : page?.event;
   let initial: ReturnType<typeof composeAssistantInput> | undefined;
-  const openingTask = () => initial ??= composeAssistantInput(resume ? "" : text, told, context, { event: resume, roles: intent?.roles });
+  // A part goes there with the person's words beside the brief, told apart: the brief is the Assistant's.
+  const handed = intent?.event?.source === "delegation" && intent.event.person_said?.length ? { source: intent.event.source, person_said: intent.event.person_said } : undefined;
+  const openingTask = () => initial ??= composeAssistantInput(resume ? "" : text, told, context, { event: resume ?? handed, roles: intent?.roles });
   // Words a page wrote for the person, with nothing else for this executor to be given once: its round shows them as written.
   const relayed = intent?.byHost && intent.id && (!intent.event || page) && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
   // A part another plugin took begins and is called back in the Assistant's words. An answer to a question there goes on from the round that asked.
   const own_words = work.delegated_by?.taken && intent?.byHost && !resume && text.trim() ? text : undefined;
-  const executor = await deps.executorOf(work, undefined, { pageInstruction: page?.prompt, original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,
+  const executor = await deps.executorOf(work, undefined, { pageInstruction: page?.prompt ?? (handed && PERSON_SAID), original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,
     roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
     ...(intent?.schedule_label ? { scheduled: true as const } : {}), pieces_of_work: asHanded(deps.store, work, { host: intent?.byHost === true }).handed_for,
     opened: conversationId => deps.link.openedIn(work.work_id, conversationId), tells: work.delegated_by ? tellsOf(!intent?.byHost) : WORK_EXECUTOR_TELLINGS,

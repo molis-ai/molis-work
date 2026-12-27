@@ -5927,6 +5927,8 @@
     "workbench.assistant-review.field.hand-to": "Assigned to",
     "workbench.assistant-review.field.hand-way": "Approach",
     "workbench.assistant-review.field.hand-folder": "Folder",
+    "workbench.assistant-review.field.hand-said": "Your words",
+    "workbench.assistant-review.field.hand-skill": "Skills you named",
     "workbench.assistant-review.field.hand-task": "Task",
     "workbench.assistant-review.field.hand-done": "Completion criteria",
     "workbench.assistant-review.field.hand-look": "Items for you to verify",

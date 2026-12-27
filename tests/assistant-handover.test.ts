@@ -153,6 +153,25 @@ test("what it asks the person is on its step here and answered here, also after 
   });
 });
 
+test("what the person wrote and attached goes along with a part as it is, on the card as in what is sent, and a call-back brings only what they said since", { timeout: 90_000 }, async t => {
+  const WORDS = "按钮改成蓝色，\n  「别的」都别动\t！", MORE = "再深一点 ——  一点点";
+  // Fenced as JSON inside the JSON of the request.
+  const times = (said: string, words: string) => said.split(JSON.stringify(JSON.stringify({ person_said: [words] }).slice(1, -1)).slice(1, -1)).length - 1;
+  let part = "";
+  const seen: number[][] = [];
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "蓝色好了。", () => ({ name: "follow-up-delegated-work", input: { work_id: part, text: "颜色调深。" } }), () => "转过去了。", () => "都好了。"],
+    maker: [said => { seen.push([times(said, WORDS), times(said, MORE), said.split("圆角 4px").length - 1]); return "蓝色好了。"; }, said => { seen.push([times(said, WORDS), times(said, MORE), said.split("圆角 4px").length - 1]); return "深蓝好了。"; }] });
+  const { work: { work_id: id } } = await b.service.send({ text: WORDS, request_id: randomUUID(), materials: [{ material_id: "spec", kind: "text", title: "规范", text: "圆角 4px", explicit: true }] }, { project_ref: PROJECT });
+  const [card] = await until(async () => { const { reviews } = await b.read(id); return reviews.length ? reviews : undefined; }, "the card");
+  assert.deepEqual(card!.fields!.filter(({ value }) => value === WORDS || value === "圆角 4px").length, 2, JSON.stringify(card!.fields));
+  await b.allow(id);
+  await b.ended(id, 2);
+  part = (await b.part(id))!.work_id;
+  await b.say(MORE, id);
+  await b.ended(id, 4);
+  assert.deepEqual(seen, [[1, 0, 1], [1, 1, 1]], "each once, in the round it is for");
+});
+
 test("two parts that wait for the person at once are both asked in the conversation that handed them out, and an answer reaches only the one that asked", { timeout: 90_000 }, async t => {
   const ask = (said: string): Call => ({ name: "ask-user", input: { purpose: "person", why: said.includes("PAINT_THE_TITLE") ? "哪种红？" : "哪种蓝？" } });
   const held = Promise.withResolvers<void>(), done = (said: string) => said.includes("PAINT_THE_TITLE") ? "标题好了。" : "按钮好了。";

@@ -2,7 +2,7 @@ import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/module
 import { WORK_EXECUTOR_TELLINGS, type WorkExecutorRunControl, type WorkExecutorRunStart, type WorkExecutorSession, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import type { AgentDelegatedWork, AgentDelegation, AgentParentAnswer, AgentRunRef, AgentStartExecution, AgentStartRequest, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentDelegatedWork, AgentDelegation, AgentHandoutOriginal, AgentParentAnswer, AgentRunRef, AgentStartExecution, AgentStartRequest, AgentSubagentCommand, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "../index.js";
 import type { DispatchRole } from "./roles.js";
 import type { DispatchSlots } from "./slots.js";
@@ -98,7 +98,7 @@ export interface DispatchPermission {
 }
 
 /** What a part is handed: its assignment, and for a follow-up what to change. */
-export type DispatchInput = Pick<AgentHandoutPending, "brief" | "acceptance" | "materials" | "scene">;
+export type DispatchInput = Pick<AgentHandoutPending, "original" | "brief" | "acceptance" | "materials" | "scene">;
 
 type StartInput = Parameters<AgentDelegation["start"]>[0];
 
@@ -161,6 +161,8 @@ export interface DispatchScene {
   watch(parts: readonly string[], changed: (id: string) => void): () => void;
   /** The words a fact may be quoted from: the person's instruction it was handed out under, and what it was handed. */
   words(parent: DispatchConversation, handout: AgentHandout): readonly { readonly key: string; readonly text: string }[] | Promise<readonly { readonly key: string; readonly text: string }[]>;
+  /** What the person said last for what `parent` is at, and named or attached with it, to go along with each part. Absent: these conversations hand out their Agent's words alone. */
+  original?(parent: DispatchConversation): Promise<AgentHandoutOriginal | undefined>;
   answer(part: DispatchConversation, run: AgentRunRef, answer: Omit<AgentAnswerControl, "kind">, assertCurrent: () => void, from: AgentParentAnswer): Promise<void>;
   /** The latest round the scene knows it has, in the same tick. */
   latestRun(of: DispatchConversation): string | undefined;

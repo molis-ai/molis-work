@@ -698,8 +698,19 @@ export interface AgentHandoutInput {
   requirements?: AgentDelegatedRequirement[];
 }
 
-/** The person's yes to a part going to another plugin: who takes it, in which folder, and whether it holds for this one alone. Made by `permit` and used by the call it was made for. */
-export interface AgentHandoutPermit { readonly role: string; readonly plugin_id: string; readonly workspace_id: string | null; readonly once: boolean }
+/**
+ * What goes along with a part as the person gave it: their words, whole, and what they named or attached with them. The Host puts it in from its own
+ * record. The Agent that hands the part out neither writes it nor can say that words of its own are the person's.
+ */
+export interface AgentHandoutOriginal {
+  /** Each thing they said for it, oldest first, by what the runtime knows it as: what opened the round, and what they added while it ran. */
+  readonly said: ReadonlyArray<{ readonly input_id: string; readonly text: string }>;
+  readonly materials?: ReadonlyArray<{ readonly title: string; readonly text: string }>;
+  readonly skills?: ReadonlyArray<{ readonly title: string; readonly ref: SkillSelection }>;
+}
+
+/** The person's yes to a part going to another plugin: who takes it, in which folder, and whether it holds for this one alone. `original`: what they were shown goes along. Made by `permit` and used by the call it was made for. */
+export interface AgentHandoutPermit { readonly role: string; readonly plugin_id: string; readonly workspace_id: string | null; readonly once: boolean; readonly original?: AgentHandoutOriginal }
 
 export interface AgentDelegation {
   /** Its parts take requirements item by item and a place on the work line (`start`); absent, the tool does not offer them. */

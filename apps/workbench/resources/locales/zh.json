@@ -5485,6 +5485,8 @@
     "workbench.assistant-review.field.hand-to": "负责方",
     "workbench.assistant-review.field.hand-way": "处理方式",
     "workbench.assistant-review.field.hand-folder": "目标文件夹",
+    "workbench.assistant-review.field.hand-said": "你的原话",
+    "workbench.assistant-review.field.hand-skill": "点名的技能",
     "workbench.assistant-review.field.hand-task": "任务内容",
     "workbench.assistant-review.field.hand-done": "完成条件",
     "workbench.assistant-review.field.hand-look": "需你确认的项目",

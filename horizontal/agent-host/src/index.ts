@@ -100,7 +100,7 @@ export { goOn, mayGoOnAlone, withDefaults, type AgentConversationRules, type Age
 export type { SuppliedWords } from "./agent-actions.js";
 import { WORK_POLICIES } from "./run-prompts.js";
 export { WORK_POLICIES };
-export { ASSIGNMENT, TASKBOARD_PROMPT } from "./run-prompts.js";
+export { ASSIGNMENT, PERSON_SAID, TASKBOARD_PROMPT } from "./run-prompts.js";
 export { ROLE_SKILLS_PROMPT } from "./run-prompts.js";
 export { AGENT_RUNTIME, AGENT_TOOLS, changesFiles, SURFACE_TOOLS } from "./tool-catalog.js";
 export { prologueModelConfiguration, prologueProtocolFor, type ModelWireTraits, type ResolvedModelSelection } from "./model-dispatch.js";

@@ -3,6 +3,7 @@ import test from "node:test";
 import { actionInputSubject, actionResultSubject, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { shelfActions, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { manifestAdvisories } from "@molis-ai/molis-work-plugin-sdk";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { gitManifest } from "@molis-ai/molis-work-plugin-git";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
@@ -67,4 +68,22 @@ test("122-3 a command that takes its object away names it and keeps no result to
   assert.deepEqual(of(feedManifest)("feed.sources.delete", { source_id: "s1", history_decision: "retain_history" }, { source: { source_id: "s1" }, history_decision: "retain_history" }), [null, "source:s1"]);
   assert.deepEqual(shelf("shelf.items.delete", { item_id: "m1" }, { deleted: true }), [null, "shelf_item:m1"]);
   assert.deepEqual(shelf("shelf.items.hide", { item_id: "m1" }, { hidden: true }), [null, "shelf_item:m1"]);
+});
+
+test("122-3 an author is told of a command that names no object, and of no other", () => {
+  const id = { type: "string" }, object = (properties: object) => ({ type: "object", properties }), subject = object({ kind: id, id });
+  const told = (action: object, operation = "command") => manifestAdvisories({ actions: [{ capability_id: "notes.save", operation,
+    action: { kind: "operation", effect: "local_write", subject_kinds: ["note"], input_schema: object({ text: id }), output_schema: object({ saved: { type: "boolean" } }), ...action } }] })
+    .map(note => [note.code, note.path]);
+  const unnamed = [["unnamed-action-object", "actions[0].action.result_subject"]];
+  assert.deepEqual(told({}), unnamed);
+  assert.deepEqual(told({ output_schema: { type: "object" } }), unnamed, "an open answer says nothing outright");
+  assert.deepEqual(told({ output_schema: object({ note: object({ id }), copy: object({ id }) }) }), unnamed, "either could be the one");
+  assert.deepEqual(told({ subject_kinds: ["note", "folder"], input_schema: object({ id }) }), [["unnamed-action-object", "actions[0].action.subject_kinds"]], "of which kind the id is stays open");
+  for (const named of [
+    { result_subject: { id: "saved" } }, { input_subject: { id: "text" } }, { result_subject: false }, { subject_kinds: [] },
+    { input_schema: object({ id }) }, { output_schema: object({ note: object({ id }) }) },
+    { subject_kinds: ["note", "folder"], input_schema: object({ subject }) }, { kind: "navigation" }, { effect: "read" },
+  ]) assert.deepEqual(told(named), [], JSON.stringify(named));
+  assert.deepEqual(told({ kind: "query" }, "query"), []);
 });

@@ -4,9 +4,8 @@ import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/p
 import { type TrustedReviewOffer, withKeptEdits } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { createPartitionStores, type PartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { gitErrors, gitRefusal, vcsUnavailable } from "./errors.js";
-import type { PullSend, SendAsk } from "./pull-send-schemas.js";
 import { readGitSummary } from "./operations.js";
-import type { PullMessage } from "./pull-schemas.js";
+import type { PullMessage, PullSend, SendAsk } from "./schemas.js";
 import { remotePlace, type gitPulls, type Where } from "./pulls.js";
 import type { GitPlatform } from "./vcs.js";
 

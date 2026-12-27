@@ -7,8 +7,7 @@ import type { DirectoryListSection } from "@molis-ai/molis-work-contracts/platfo
 import { GITHUB_SLOT, pullId } from "./changes.js";
 import { GIT_PLUGIN_ID } from "./manifest.js";
 import { gitErrors, gitRefusal } from "./errors.js";
-import { noteOf } from "./schemas.js";
-import type { PullCheck, PullDetail, PullFile, PullMessage, PullHere, PullsAnswer, PullStanding, PullSummary, PullTalk } from "./pull-schemas.js";
+import { noteOf, type PullCheck, type PullDetail, type PullFile, type PullHere, type PullMessage, type PullsAnswer, type PullStanding, type PullSummary, type PullTalk } from "./schemas.js";
 import { currentBranch, folder, notRepository, optionalGit, remoteBranch, runGit, type GitPlatform } from "./vcs.js";
 
 /** The plain comments the person is done with. GitHub has no such state for them, so it is kept here and nobody else sees it. */

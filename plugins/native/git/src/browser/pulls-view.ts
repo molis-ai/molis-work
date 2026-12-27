@@ -1,9 +1,9 @@
 import { compareHunks, renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { escapeHtml as esc, icon, renderStateRing, type PluginIconName, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullSummary, PullTalk, PullThread } from "../pull-schemas.js";
+import { checkTarget } from "../changes.js";
+import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullSummary, PullTalk, PullThread } from "../schemas.js";
 import { diffLabels } from "./diff.js";
-import { checkTarget } from "../pull-fix-block.js";
 import { fixNote, fixPart, notePart, shipPlace, type FixState } from "./pull-fix-view.js";
 import { baseName, commentActs, commentPart, lineSends, mergePart, rerunPart, reviewPart, threadActs, type WritesState } from "./pull-writes-view.js";
 

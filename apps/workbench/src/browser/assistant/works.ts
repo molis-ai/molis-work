@@ -454,7 +454,12 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
   left.addEventListener("click", () => { if (!on) return; toggle(workspace.dataset.assistantDirectory === "closed"); if (drawer) directory.focus(); }, { signal });
   dismiss.addEventListener("click", () => { if (!drawer) return; closeDrawer(); left.focus({ preventScroll: true }); }, { signal }); small.addEventListener("change", () => { if (on) { drawer = false; place(); } }, { signal });
   right.onclick = () => { closeDrawer(); const back = workspace.querySelector<HTMLButtonElement>("[data-side-files-preview][data-returnable] [data-side-files-action=back]"); if (back) { back.click(); return; } reading.reopen(); talk.move(() => layout.setSide(!layout.sideOpen())); reading.show(); if (front() === side) focusStops(side)[0]?.focus(); };
-  document.addEventListener("molis:side-shown", event => { if (!on) return; const { tab: sideTab, open, target } = (event as SideShown<FilesTarget>).detail; if (!open || sideTab === "files" && (target?.preview?.origin || target?.origin)) return; if (target || !document.body.hasAttribute("data-side-reading")) set(false); }, { signal });
+  document.addEventListener("molis:side-shown", event => {
+    if (!on) return;
+    const { tab: sideTab, open, target, revealed } = (event as SideShown<FilesTarget>).detail;
+    if (!open || revealed || sideTab === "files" && (target?.preview?.origin || target?.origin)) return;
+    if (target || !document.body.hasAttribute("data-side-reading")) set(false);
+  }, { signal });
   bindPresentationKeys({ signal, island, directoryNav: directory.nav, header, side, left, right, layout, directory, isOn: () => on, isDrawer: () => drawer, closeDrawer, restore, front });
   signal.addEventListener("abort", () => set(false), { once: true });
   return { set, paint: talk.paint, problem: talk.problem, showDirectory: () => { toggle(true); directory.focus(); refresh(); }, closeDrawer, restore, get on() { return on; } };

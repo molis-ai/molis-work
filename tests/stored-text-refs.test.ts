@@ -108,7 +108,7 @@ test("BL-action-card-outcome-text: the same stored card reads in the language sh
   assert.equal(en(stale.outcome!), pageText("en")("common.action-card.data-changed"));
   assert.notEqual(en(stale.outcome!), zh(stale.outcome!));
   const late = await run(k, await k.draft({ todo_item_id: "x", title: "写周报", due: "2026-10-18" }, "2026-10-15T09:00:00Z"));
-  assert.match(en(late.outcome!), /^The date on the card \(.*2026.*\) has passed/);
+  assert.match(en(late.outcome!), /^The selected date \(.*2026.*\) has passed/);
   assert.doesNotMatch(en(late.outcome!), /2026-10-18/, "the date is formatted when shown, in that language");
   const drawn = withPageText("en", [], () => assistantCardHtml({ ...actionCardView(stale), run_id: null }, pageText("en")));
   assert.ok(drawn.includes(en(stale.outcome!)));

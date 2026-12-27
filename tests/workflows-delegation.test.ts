@@ -42,7 +42,7 @@ test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs,
     ["workflows.definition.pin"]);
   for (const permission of ["projects:settings", "delegate:admin"]) assert.equal(workflowsManifest.permissions.some(item => item.permission === permission), false, permission);
 
-  const database: PluginDatabase = { get: () => null, all: () => [], transaction: () => { throw new Error("no write is made while starting"); } };
+  const database: PluginDatabase = { get: () => null, all: () => [], requests: { done: () => null }, transaction: () => { throw new Error("no write is made while starting"); } };
   const directory: PluginActionDirectory = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw new Error("nothing is reached while starting"); }, check: async () => {} };
   const contextWith = (grants: readonly string[], services: PluginStartContext["services"]): PluginStartContext => ({ install_id: "workflows-test", installation_generation: "1", plugin_id: WORKFLOWS_PLUGIN_ID, provider_id: WORKFLOWS_PLUGIN_ID,
     deployment: "local", grants: [...grants], project_id: "p", services,

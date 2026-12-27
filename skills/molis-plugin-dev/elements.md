@@ -24,7 +24,7 @@ Read exact field types in `PluginManifest` (`@molis-ai/molis-work-contracts/plat
   - `ui.views[].toolbar_actions`: workbench-rendered header buttons dispatched via `action_id` or `host.onToolbarAction`.
   - **Lazy frame mounting** (`C-10`). Each plugin view runs in its own isolated `srcdoc` frame. Declare the main view once. The host can split it, move its tab to the right or [embed a target object](ui.md#objects-and-host-controls-in-your-page) without another Manifest entry. The target keeps its own permissions and DOM.
 - **Public web access (`materials:fetch`)**: Once the person consents to network reading, plugins may read any public web page without per-site allowlist prompts; `C-04` blocks private/intranet/metadata destinations unconditionally.
-- **Partition database**: Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). Never touch foreign tables or attempt cross-DB transactions.
+- **Partition database**: Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). For an action with a `request_id`, do the work in `tx.requests.once({ operation, key, input }, make)` (or `madeOnce` from the SDK for something with an id): a repeated request gets what the first one made, another use of the id is refused, and you keep no table of requests. Never touch foreign tables or attempt cross-DB transactions.
 
 ## Side views
 
@@ -54,7 +54,7 @@ Use `slot: "side"` for a tool with its own tab. A moved main tab keeps its origi
 
 ## Your plugin and AI
 
-You declare roles, Skills, actions open to `agent`, a conversation and whether it takes work; the platform runs it all (choose among exposing actions to `agent`, declaring `methods` Skills, declaring `agent.roles`, calling `services.model.complete`, starting bounded `services.agents.start` work, or attaching `agent.conversation`). To have an AI do something, call `services.agents.start` and keep the id: `read` says how it goes, `stop` ends it, and it needs your call no longer once it has answered.
+You declare roles, Skills, actions open to `agent`, a conversation and whether it takes work; the platform runs it all (choose among exposing actions to `agent`, declaring `methods` Skills, declaring `agent.roles`, calling `services.model.complete`, starting bounded `services.agents.start` work, or attaching `agent.conversation`). For bounded agent work, keep the id returned by `services.agents.start`. Use `read` to check progress and `stop` to end the task.
 
 It works until something is really done when it has a goal. Pass the person's own words as `goal` to `services.agents.start`, or set it on a conversation you keep with `agentConversationActions.setGoal`. The platform checks the goal's tasks at every reply.
 
@@ -169,7 +169,7 @@ Pending operations, receipts, person-authored input provenance, and read-only pr
 
 ## Platform services and `system.*` actions
 
-`PluginHostServices` (`@molis-ai/molis-work-contracts/platform/plugin`) is the complete set of Host services passed in `context.services` to `start(context)`. In Studio's isolated test sandbox, only `ui`, `database`, `storage`, `retrieval`, and `interaction` are provided; installed copies in a Home receive each service whose Manifest block and permission are declared and granted:
+`PluginHostServices` (`@molis-ai/molis-work-contracts/platform/plugin`) is the complete set of Host services passed in `context.services` to `start(context)`. Studio's isolated test sandbox provides `storage`, `interaction` and `retrieval`. It adds `ui` when `ui:register` is granted and `database` when the Manifest declares `databases.partition`. Installed services depend on the Manifest and granted permissions.
 
 | Group | `PluginHostServices` fields |
 | --- | --- |
@@ -178,11 +178,11 @@ Pending operations, receipts, person-authored input provenance, and read-only pr
 | AI, models & judgments | `model` (`model:read` / `model:invoke` inside concurrent actions), `imageGeneration` (trusted image generation consumer), `agents` (`services.agents.start` / `read` / `stop`), `judgments` (`judgment_uses` + `judgments:*`), `interaction` (question/action/next-step cards, always present), `savedHistory` (read-only canonical session archive projection) |
 | Materials, search & sources | `materials` (extractors, fetch, originals — `materials:read` / `materials:original` / `materials:fetch` / `materials:fetch_local`), `retrieval` (local full-text candidate ranking), `connections` (bound account requests, `connections:use`), `sourcePull` (`sources:pull_public_feed` / `sources:pull_query` / `evidence:read`), `evidence` (evidence ledger holds, `evidence:collect`) |
 | Work, time & notifications | `due` (`services.due.register` / `repeat` / `watch` / `missed`, delivered to `onDue`), `background` (bounded continuation of an accepted action), `unattended` (commands with `trusted_grant`), `attention` (`attention:read` / `write`), `contextLedger` (`context-ledger:read` / `write`, joins partition DB transaction), `notifications` (`notifications.channels` + `notifications:write`) |
-| Workspace & UI | `ui` (always present), `terminal` (`terminal:run`, Host-managed runtime/program), `vcs` (`vcs` + `vcs:run`, read-only), `reviews` (`reviews.kinds`, person-reviewed operations), `localTools` (`local_tools` + `local-tools:read`) |
+| Workspace & UI | `ui`, `terminal` (`terminal:run`, Host-managed runtime/program), `vcs` (`vcs` + `vcs:run`, read-only), `reviews` (`reviews.kinds`, person-reviewed operations), `localTools` (`local_tools` + `local-tools:read`) |
 
 ### Active `system.*` platform actions
 
-Platform capabilities run under `system.*` providers in the Action directory (`@molis-ai/molis-work-contracts`). Invoke them through `services.actions` (or the dedicated SDK helpers) rather than reaching across boundaries:
+Platform capabilities run under `system.*` providers in the Action directory (`@molis-ai/molis-work-contracts`). The table identifies providers. Call an action through `services.actions` or its SDK helper only when it accepts plugin calls and the Host permits it. User-only actions require the person to act.
 
 | Provider | Key actions & SDK helpers |
 | --- | --- |

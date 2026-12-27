@@ -90,6 +90,6 @@ test("115-9 how a waiting commit is signed is changed beside its card, and the c
   await frame.waitFor("document.querySelector('[data-git-identity=name]')?.value === 'Second Bot'", 30_000);
   await type("name", "Third Bot");
   await frame.click("[data-git-identity-save]");
-  await frame.waitFor("document.querySelector('[data-git-signing-say]').innerText.includes('还是原来的')", 30_000);
+  await frame.waitFor("document.querySelector('[data-git-signing-say]').innerText.includes('当前待审批的请求未变更')", 30_000);
   assert.equal(await frame.evaluate("document.activeElement.dataset.gitIdentity"), "email");
 });

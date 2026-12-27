@@ -1194,11 +1194,11 @@ test("un-run own question renders not-done-yet cleanly and Chinese locale uses d
   await flush(16);
   const zhBody = root.querySelector("[data-ev-side-body]")!;
   assert.equal(zhBody.querySelector("[data-ev-quote]")?.textContent, "「去重后共 4 人」");
-  assert.equal(zhBody.querySelector("[data-ev-review-verdict]")?.textContent, "做对");
+  assert.equal(zhBody.querySelector("[data-ev-review-verdict]")?.textContent, "通过");
   assert.equal(zhBody.querySelector("[data-ev-review-rationale]")?.textContent, "理由：人工核对通过");
   zhBody.querySelector("[data-ev-full]")!.click();
   await flush(4);
-  assert.ok((zhBody.querySelector("[data-ev-board]")?.textContent ?? "").includes("去重报名表 · 办完"));
+  assert.ok((zhBody.querySelector("[data-ev-board]")?.textContent ?? "").includes("去重报名表 · 已完成"));
 });
 
 test("a shipped question's checks and the reason of a result are written in the reader's language, the person's figures kept", async () => {

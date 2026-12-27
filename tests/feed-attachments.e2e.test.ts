@@ -56,8 +56,8 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
   await view.click(row);
   await view.waitFor(`document.querySelectorAll('[data-feed-attachment]').length === 7`);
   assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('[data-feed-attachment]')].map(node => [node.querySelector('strong').textContent, node.querySelector('small').textContent, ...[...node.querySelectorAll('button')].map(one => one.textContent)])`), [
-    ["布景清单.txt", "1.2 MB", "问", "打开"], ["报价.xls", "86 KB · 可能带程序，只能问，不在这里打开", "问"], ["合同扫描.pdf", "40 MB", "问", "打开"], ["搭建录像.mov", "18 MB", "打开"], ["灯光控制.exe", "3 MB · 只存着，不在这里打开"],
-    ["合同.docx", "41 KB", "问", "打开"], ["预算.xlsx", "20 KB", "问", "打开"]]);
+    ["布景清单.txt", "1.2 MB", "提问", "打开"], ["报价.xls", "86 KB · 仅支持提问，不能在这里打开", "提问"], ["合同扫描.pdf", "40 MB", "提问", "打开"], ["搭建录像.mov", "18 MB", "打开"], ["灯光控制.exe", "3 MB · 只支持保存，无法在这里打开"],
+    ["合同.docx", "41 KB", "提问", "打开"], ["预算.xlsx", "20 KB", "提问", "打开"]]);
   await shot("wide-list");
 
   await view.click(`${file("1")} [data-feed-attachment-action=open]`);
@@ -71,7 +71,7 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
   // The shell opens a program only within five seconds of a press: after a longer download the person is told, and the next press opens it.
   await b.evaluate("window.answersAfter = 5_300; true");
   await view.click(`${file("6")} [data-feed-attachment-action=open]`);
-  await b.waitFor("document.body.innerText.includes('「合同.docx」已经存到这台电脑，再按一次「打开」')", 15_000);
+  await b.waitFor("document.body.innerText.includes('「合同.docx」已保存到本机，请再次点击「打开」。')", 15_000);
   await shot("wide-open-again");
   assert.deepEqual(await b.evaluate("window.opened"), []);
   await b.evaluate("window.answersAfter = 0; true");
@@ -86,7 +86,7 @@ test("124-5 a mail's files: listed with their size, opened beside the page, put 
 
   // No account is connected here: the row says so where it stands, and the button can be pressed again.
   await view.click(`${file("7")} [data-feed-attachment-action=open]`);
-  await view.waitFor(`document.querySelector('${file("7")} small')?.textContent.includes('账号连不上')`, 15_000);
+  await view.waitFor(`document.querySelector('${file("7")} small')?.textContent.includes('账号未连接')`, 15_000);
   assert.equal(await view.evaluate(`document.querySelector('${file("7")} [data-feed-attachment-action=open]').disabled`), false);
   await shot("wide-failed");
   await b.setViewport(390, 780, false);

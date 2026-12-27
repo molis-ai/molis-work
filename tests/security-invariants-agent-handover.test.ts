@@ -183,7 +183,7 @@ for (const gap of [0, 400]) test(`S-agent-handover the person lets a part go to 
   const stopped = await h.read(id);
   assert.deepEqual([stopped.rounds[0]!.phase, stopped.unsettled_writes, stopped.reviews], ["stopped", undefined, []]);
   await h.say("再交一次", id);
-  assert.equal((await h.card(id)).summary, "把「登录页标题」交给 Coding 做");
+  assert.equal((await h.card(id)).summary, "将「登录页标题」交给 Coding 处理");
 });
 
 test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, done in Coding, its approval answered from here, the result back, and called back once", { timeout: 300_000 }, async t => {
@@ -197,8 +197,8 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   coding: [said => { assert.ok(said.includes(NOTE) && said.includes("字号不变"), "what the card showed is what it is told"); return paint("blue"); }, () => "按钮改成蓝色了。", said => { assert.match(said, /再深一点/u); return paint("navy"); }, () => "改成深蓝了。"] });
   const id = await h.say("把登录页按钮改成蓝色");
   const card = await h.card(id);
-  assert.deepEqual([card.kind, card.hand_over, card.decisions.keep, card.summary], ["tool-operation", {}, ["permanent"], "把「登录页按钮」交给 Coding 做"]);
-  assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["由谁做", "Coding"], ["怎么做", "直接改"], ["在哪个文件夹", "work"], ["要做的事", "把登录页按钮改成蓝色"], ["做到什么算完", "按钮是蓝色的\n- 字号不变"], ["一起交过去的 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
+  assert.deepEqual([card.kind, card.hand_over, card.decisions.keep, card.summary], ["tool-operation", {}, ["permanent"], "将「登录页按钮」交给 Coding 处理"]);
+  assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["负责方", "Coding"], ["处理方式", "直接改"], ["目标文件夹", "work"], ["任务内容", "把登录页按钮改成蓝色"], ["完成条件", "按钮是蓝色的\n- 字号不变"], ["随附材料 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
   assert.deepEqual([await h.sessions(), await h.parts(id)], [[], []], "nothing exists before the yes");
   // The work line has no second card with fewer words: it says what is asked and leads to this one.
   const waiting = await h.read(id), [row] = assistantBackgroundTasks([{ work: assistantStoreFor(h.f.home)().get("web-user", id), state: waiting.work.state, reviews: waiting.reviews }]);
@@ -259,7 +259,7 @@ test("S-agent-handover C-08 a no hands nothing over, and 「以后都行」 stan
   assert.equal((await h.sessions()).length, 2, "it is let for good here: nothing is asked");
   const { origin, controlToken, web } = h.f, GRANTS = "/api/settings/authorizations", page = await fetch(origin + GRANTS, { headers: { origin, "x-molis-work-control-token": controlToken } });
   const row = (await page.json() as { entries: Grant[] }).entries.find(entry => entry.owner === "plugin-handover")!;
-  assert.deepEqual([row.title, row.actor, row.project_id, row.changes], ["把活交给 Coding", "助理", h.project_id, ["revoke"]]);
+  assert.deepEqual([row.title, row.actor, row.project_id, row.changes], ["将工作交给 Coding", "助理", h.project_id, ["revoke"]]);
   await web.post(GRANTS, { owner: row.owner, id: row.id, expected: row.expected, kind: "revoke" });
   assert.deepEqual(await h.grants(), []);
   const fourth = await say();
@@ -632,7 +632,7 @@ for (const how of ["works", "asks", "waits for its turn", "waits for something o
 });
 
 const helper = (instruction: string) => ({ name: "delegate-work", input: { subagent: { instruction, idempotencyKey: instruction, background: true } } });
-test("S-agent-handover S-executor-handed C-09 no round of a part in another plugin starts by itself once the work it is for was taken back, and the person's own there does", { timeout: 120_000 }, async t => {
+test("S-agent-handover S-agent-works C-09 no round of a part in another plugin starts by itself once the work it is for was taken back, and the person's own there does", { timeout: 120_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
   let working = false;
@@ -658,7 +658,7 @@ test("S-agent-handover S-executor-handed C-09 no round of a part in another plug
   assert.deepEqual([w.worked.length, (await w.dispatches.parts(w.session.session_id))[0]!.works_for], [2, undefined], "what they start themselves is theirs, and goes on by itself when its helper is back");
 });
 
-test("S-agent-handover S-executor-handed C-09 what a part waits for is asked about for the work it is for, whatever the person said there meanwhile: taken back, it does not go on", { timeout: 120_000 }, async t => {
+test("S-agent-handover S-agent-works C-09 what a part waits for is asked about for the work it is for, whatever the person said there meanwhile: taken back, it does not go on", { timeout: 120_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
   const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over."], part: [() => helper("CHECK_THE_FIGURES: find the sources"), ...Array.from({ length: 4 }, () => async (body: Body) => {
@@ -678,7 +678,7 @@ test("S-agent-handover S-executor-handed C-09 what a part waits for is asked abo
   assert.deepEqual([(await w.rounds(id)).length, w.worked], [2, [from, from]]);
 });
 
-test("S-agent-handover S-executor-handed C-09 a part for another plugin that waited for its turn while the work was taken back never runs", { timeout: 120_000 }, async t => {
+test("S-agent-handover S-agent-works C-09 a part for another plugin that waited for its turn while the work was taken back never runs", { timeout: 120_000 }, async t => {
   const w = await world(t, { parent: [() => step, () => handOut(MAKER), () => "Handed over.", ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I stop here.")], part: [] }, { taker: true, limit: 0 });
   const { ref: from } = await w.start("WRITE_THE_REPORT");
   await answer(w, "approve");
@@ -688,7 +688,7 @@ test("S-agent-handover S-executor-handed C-09 a part for another plugin that wai
   assert.deepEqual([w.taker.started, w.seen.part.length, (await w.subtasks().list(from))[0]!.error_code], [[], 0, "agent.delegation_ended"]);
 });
 
-for (const [who, role] of [["a role", undefined], ["another plugin", MAKER]] as const) test(`S-agent-handout S-agent-handover S-executor-handed C-09 what ${who} did is called back only while the work it is for may go on, also after the person went on with it, and with room for it at once`, { timeout: 120_000 }, async t => {
+for (const [who, role] of [["a role", undefined], ["another plugin", MAKER]] as const) test(`S-agent-handout S-agent-handover S-agent-works C-09 what ${who} did is called back only while the work it is for may go on, also after the person went on with it, and with room for it at once`, { timeout: 120_000 }, async t => {
   let id = "", codes = "";
   const again = [() => ({ name: "board-open", input: { id: "again", title: "Again", onFailure: "block-for-human" } }), () => ({ name: "follow-up-delegated-work", input: { work_id: id, text: "April is missing." } }), (body: Body) => { codes = last(body); return "Sent back."; }];
   const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed out.", ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "Ready.")], part: [() => "March is right.", () => "May as well.", () => "April too."] }, { taker: true });
@@ -1005,7 +1005,7 @@ for (const how of ["works", "waits for its turn", "waits for something of its ow
   const { part_id } = (await w.parts())[0]!, shown = async () => (await w.subtasks().list(from))[0]!;
   if (own) await until(async () => openWait((await w.adapter.collaboration!.read(OWNER.project_id, part_id))[0]));
   else if (how !== "waits for its turn") await until(async () => w.seen.part.length);
-  if (how === "needs a check") t.mock.method(w.takers, "read", async () => ({ session_id: `made:${part_id}`, title: "", mode: null, runs: [], runtime_session_id: part_id, recovery: null, for_caller: null, state: "needs-check" }) as never);
+  if (how === "needs a check") t.mock.method(w.takers, "read", async () => ({ session_id: `made:${part_id}`, title: "", mode: null, runs: [], runtime_session_id: part_id, recovery: null, state: "needs-check" }) as never);
   const at_work = await shown();
   assert.deepEqual([OVER.includes(at_work.state), at_work.state === "reconcile-required", at_work.queued ?? false], [false, how === "needs a check", how === "waits for its turn"]);
   t.mock.restoreAll();
@@ -1237,7 +1237,7 @@ test("S-agent-handover C-09 whoever handed a part out is up while a round of it 
   const [question] = (await w.rounds(part_id))[0]!.awaiting_input;
   await w.takers.control(OWNER.project_id, { plugin_id: TAKER, session_id: `made:${part_id}` }, (await w.rounds(part_id))[0]!.ref.run_id, { kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision ?? 1, text: "March" }, () => {});
   await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
-  assert.deepEqual([w.giver.woken, w.told.get(part_id), [...new Set(w.toldEver.map(([, what]) => what))], w.giver.up, w.taker.up], [2, undefined, ["asks"], 0, 0]);
+  assert.deepEqual([w.giver.woken, w.told.get(part_id), [...new Set(w.toldEver.flatMap(([id, what]) => id === part_id ? [what] : []))], w.giver.up, w.taker.up], [2, undefined, ["asks"], 0, 0]);
   assert.deepEqual(w.failures, []);
 });
 
@@ -1503,7 +1503,7 @@ for (const [who, role] of WHO) for (const speaks of [false, true]) test(`S-agent
 for (const [who, role] of WHO) test(`S-agent-handout S-continuation-start C-09 once the person stopped all it had handed out, a conversation is theirs to go on with and does not read as at work, also after a restart: from ${who}`, { timeout: 120_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
-  const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "Too late."; }] }, { taker: true, answered: true });
+  const w = await world(t, { parent: [() => step, () => handOut(role), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "Too late."; }] }, { taker: true });
   const { ref } = await w.start("WRITE_THE_REPORT");
   if (role) await answer(w, "approve");
   await w.ended(ref);
@@ -1561,7 +1561,7 @@ for (const spoke of [false, true]) test(`S-agent-handout S-continuation-start C-
 test("S-agent-handout S-continuation-start C-09 a conversation whose part may not go back to it, with nobody having stopped anything, waits for the person and does not say that they stopped it", { timeout: 120_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
-  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "March is right."; }] }, { answered: true });
+  const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed over.", ...Array.from({ length: 5 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I do it myself.")], part: [async () => { await held.promise; return "March is right."; }] });
   await w.ended((await w.start("WRITE_THE_REPORT")).ref);
   await until(async () => w.seen.part.length);
   w.choose(false); held.resolve();

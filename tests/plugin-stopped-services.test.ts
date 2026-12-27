@@ -1,5 +1,5 @@
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
-import { HomeConsentLedger, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { homeConsentLedger, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -68,7 +68,7 @@ function projectRig(t: TestContext, probe: ReturnType<typeof stopProbe>) {
   t.after(events.subscribe(events.cursor, frame => { if (frame.kind === "invalidate" && frame.topics.includes("self")) invalidated.push(frame.plugin_uuid); }));
   const executor = new PluginHostExecutor({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: "user",
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
-    processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(), home: { directory, completeText: () => null, consents: new HomeConsentLedger(directory), assertStorageOwner: () => { throw new Error("probe does not open a Home database"); }, storedServiceAllows: () => undefined },
+    processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(), home: { directory, completeText: () => null, consents: homeConsentLedger(directory), assertStorageOwner: () => { throw new Error("probe does not open a Home database"); }, storedServiceAllows: () => undefined },
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions: pluginActions(store, DEMO_PROJECT_ID) });
   const installs: string[] = [];

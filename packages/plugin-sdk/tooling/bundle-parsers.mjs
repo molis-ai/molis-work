@@ -31,6 +31,15 @@ for (const file of files) {
   await rm(`${file}.map`, { force: true });
 }
 
+// Keep `dist/browser.js` a self-contained zero-import ESM leaf (W1-02) while allowing modular `src/browser/*.ts` sources.
+const browserEntry = join(dist, "browser.js");
+const browserBundle = await build({
+  entryPoints: [browserEntry], bundle: true, write: false, format: "esm", target: "es2022", charset: "utf8", legalComments: "inline", logLevel: "silent",
+  platform: "neutral",
+});
+await writeFile(browserEntry, browserBundle.outputFiles[0].text);
+await rm(`${browserEntry}.map`, { force: true });
+
 // Their licences ask to stay with the copy.
 const notices = [];
 for (const [id, folder] of [...packages].sort(([a], [b]) => a < b ? -1 : 1)) {

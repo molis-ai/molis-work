@@ -224,7 +224,7 @@ test("what the person does in the plugin settles what it made redundant: a sugge
     f.notes.set("n7", { text: "short by hand", version: 2 });
     view = await f.service.read(sent.work.work_id);
     assert.equal(view.cards[0]!.status, "stale");
-    assert.match(view.cards[0]!.outcome ? chinese(view.cards[0]!.outcome) : "", /你在原处改过「a long note」/);
+    assert.match(view.cards[0]!.outcome ? chinese(view.cards[0]!.outcome) : "", /「a long note」已更改/);
     const clicked = await f.service.offers.runCard(sent.work.work_id, view.cards[0]!.card_id, { revision: view.cards[0]!.revision });
     assert.equal(clicked.status, "stale");
     assert.deepEqual(f.notes.get("n7"), { text: "short by hand", version: 2 }, "the suggestion never ran over their edit");

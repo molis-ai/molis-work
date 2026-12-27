@@ -38,7 +38,7 @@ test("PTOC-06 Work Brief keeps a draft across chapter and version changes and cl
     await page.command("Page.navigate", { url: home.origin + "/locale?lang=zh&next=" + encodeURIComponent(projectPath) });
     const toggle = ".mw-reading-index__toggle", list = ".mw-reading-index__list";
     const sections = () => frame.evaluate(`[...document.querySelectorAll('${list} button')].map(node => node.textContent)`);
-    const chapters = ["各来源", "现在怎么样", "要你处理", "和上次比", "下一步"];
+    const chapters = ["信息来源", "当前进展", "待处理事项", "与上一版相比", "下一步"];
     await frame.waitFor(`document.querySelector('${toggle}')?.checkVisibility()`);
     await page.wait("document.querySelector('[data-framed-area] .surface-slot-body')?.innerText.includes('北门临时封路')");
     await frame.click(toggle);

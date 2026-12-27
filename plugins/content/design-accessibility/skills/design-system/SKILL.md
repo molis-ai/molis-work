@@ -35,7 +35,7 @@ When styling:
 
 - Use semantic color tokens (`text-primary`, `text-secondary`, `accent`, `danger`), never raw hex values or palette ramps (`blue-500`) unless the project only exposes raw scales.
 - Use tokens for spacing, border radius, font sizes, shadows, and durations too.
-- Never ship OS-default controls as product UI: native `<select>` popups, system color/date pickers, or browser `alert`/`confirm`. Use the design system's components; native inputs may sit underneath for form semantics and keyboard handling.
+- Use the project's approved components and follow its rules for native controls and system dialogs. Preserve form semantics and keyboard handling.
 - Pick icons only from the project's chosen icon set at documented sizes.
 - Pair status colors (success, warning, danger, active) with text or shape, never color alone.
 - Use motion tokens and remove spatial travel under `prefers-reduced-motion`.

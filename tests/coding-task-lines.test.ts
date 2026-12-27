@@ -25,9 +25,9 @@ test("a stage the person folded still says that something in it waits for them, 
   assert.match(line({}), /data-task="ask"/, "a stage with work under way is open");
   const folded = line({ stage: false });
   assert.doesNotMatch(folded, /data-task="ask"/);
-  assert.match(folded, /<button[^>]*data-task="stage"[^>]*data-state="waiting"[\s\S]*等你/);
+  assert.match(folded, /<button[^>]*data-task="stage"[^>]*data-state="waiting"[\s\S]*待你处理/);
   const failed = boardHtml({ kind: "board", view: view(task("stage", "running"), task("broken", "failed", { parent: "stage" })), at: 0 }, { stage: false });
-  assert.match(failed, /data-task="stage"[^>]*data-state="failed"[\s\S]*没成/);
+  assert.match(failed, /data-task="stage"[^>]*data-state="failed"[\s\S]*失败/);
 });
 
 test("a board that cannot be read is never an empty one, and one kept through a cut says from when it is", () => {
@@ -42,13 +42,13 @@ test("a board that cannot be read is never an empty one, and one kept through a 
 test("the one line at the conversation's end names what needs the person before what is merely under way", () => {
   const line = (...tasks: AgentBoardTask[]) => glanceHtml({ kind: "board", view: view(...tasks), at: 0 });
   const waiting = line(task("write", "running"), task("ask", "waiting"), task("send", "queued"));
-  assert.match(waiting, /ask/); assert.match(waiting, /等你/);
+  assert.match(waiting, /ask/); assert.match(waiting, /待你处理/);
   assert.match(line(task("write", "done"), task("send", "done")), /2/, "nothing under way: how many are done");
   const coming = line(task("plan", "queued"), task("write", "queued", { parent: "plan" }), task("send", "queued"));
-  assert.match(coming, /write/, "nothing taken up yet: the step that comes next"); assert.doesNotMatch(coming, /办完|data-state="done"/, "that none is done says nothing");
+  assert.match(coming, /write/, "nothing taken up yet: the step that comes next"); assert.doesNotMatch(coming, /已完成|data-state="done"/, "that none is done says nothing");
   assert.match(line(task("write", "done"), task("send", "queued")), /send/);
   const stood = line(task("doing", "held"), task("part", "done", { parent: "doing" }));
-  assert.match(stood, /doing[^]*停着/, "the AI was at it itself, though all that it holds is done"); assert.doesNotMatch(stood, /办完/);
+  assert.match(stood, /doing[^]*已暂停/, "the AI was at it itself, though all that it holds is done"); assert.doesNotMatch(stood, /已完成/);
   assert.equal(line(), "", "no tasks, no line");
   assert.notEqual(glanceHtml({ kind: "unreadable" }), "", "a board that cannot be read is not one without tasks");
 });
@@ -291,7 +291,7 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
 
   // What was done at the step stands at its head; it is read again as the step moves on, and not for every drawing.
   await setImmediate();
-  assert.match(workEl.innerHTML, /谁做的：AI[^]*改了 1 个文件[^]*src\/a\.ts[^]*跑了 1 条命令[^]*npm test[^]*成功/);
+  assert.match(workEl.innerHTML, /执行方：AI[^]*修改了 1 个文件[^]*src\/a\.ts[^]*运行了 1 条命令[^]*npm test[^]*成功/);
   assert.equal(reads.at(-1), "/sessions/sess-1/steps?step=t-round");
   const before = reads.length;
   drawRecords(fakePage);
@@ -310,9 +310,9 @@ test("drawRecords marks task record tabs inert when board is offline, unreadable
     drawRecords(fakePage); await setImmediate();
     return workEl.innerHTML;
   };
-  assert.match(await headed("sub-r", { subagent_id: "sub-r", role_id: "reader", role_name: "Reader" }), /谁做的：查资料/);
+  assert.match(await headed("sub-r", { subagent_id: "sub-r", role_id: "reader", role_name: "Reader" }), /执行方：查资料/);
   const there = await headed("sub-t", { subagent_id: "sub-t", role_id: "maker", role_name: "Maker", works_in: { title: "画图", session: { kind: "drawing", id: "d-1" } } });
-  assert.match(there, /谁做的：画图[^]*data-step-work-there[^>]*>[^]*在画图里打开/);
+  assert.match(there, /执行方：画图[^]*data-step-work-there[^>]*>[^]*在画图里打开/);
   goThere!(); assert.deepEqual(opened, [["surface:drawing", "d-1", "画按钮"]]);
-  assert.match(await headed("sub-gone"), /谁做的：子任务/, "one that cannot be found any more is called a sub-task");
+  assert.match(await headed("sub-gone"), /执行方：子任务/, "one that cannot be found any more is called a sub-task");
 });

@@ -15,12 +15,12 @@ export {
 } from "./configured-models.js";
 export {
   hostHasTextModel, hostTextForCommit, hostTextGeneration, hostTextOrigin, isModelCallFailureCode, mergeHostTextReceipts,
-  observeHostTextUsage, promptIdFromKey, recordingModelUsage, textModelAvailability, textModelRequired, textModelUnavailable, type HostCompleteText,
+  observeHostTextUsage, recordingModelUsage, textModelAvailability, textModelRequired, textModelUnavailable, type HostCompleteText,
   type HostTextCommitResult, type HostTextGeneration, type HostTextGenerationFailure, type HostTextGenerationResult,
   type HostTextObservationOrigin, type HostTextOptions, type HostTextReceipt, type HostTextRequestOptions,
 } from "./host-complete-text.js";
 export {
-  bindPrologueInference, CONVERSATION_ASIDE, resolvePrologueInference,
+  bindPrologueInference, resolvePrologueInference,
 } from "./prologue-inference-host.js";
 export { MODEL_SETTINGS_HOME_TABLES, savedDefaultModel, savedModelIdleMinutes } from "./model-settings.js";
 export {

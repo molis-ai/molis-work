@@ -74,9 +74,9 @@ test('the sync Host translates a saved round and a live refusal in each request 
     failure = serverCode;
     await service.run();
     for (const [language, retained] of [
-      ['en', /Local originals and queued changes are safe/],
+      ['en', reason === 'sync.maintenance' ? /Local originals and queued changes are safe/ : /Local originals and queued changes are preserved/],
       ['zh', /本机原件和待同步内容已保留/],
-      ['ja', /端末の原本と同期待ちは保持されています/],
+      ['ja', reason === 'sync.maintenance' ? /端末の原本と同期待ちは保持されています/ : /端末の原本と同期待ちの変更は保持されています/],
     ] as const) {
       const response = await fetch(origin + '/api/sync', {headers:{'accept-language':language}});
       const status = await response.json();
@@ -98,7 +98,7 @@ test('the sync Host translates a saved round and a live refusal in each request 
   assert.equal(restored.status, 409);
   const unknown = await restored.json();
   assert.equal(unknown.code, 'fixture.sync_invalid');
-  assert.equal(unknown.error, '同步暂时不可用，本地改动都保留着，稍后再试即可。');
+  assert.equal(unknown.error, '同步暂时不可用，本地更改已保留，请稍后重试。');
   const resolved = await send('resolve', 'en');
   assert.equal(resolved.status, 409);
   const declaration = await resolved.json();
@@ -121,9 +121,9 @@ test('Pages names a refused sync item in the status, indicator and retry respons
   const origin = await serve(t, service, space.spaceId);
   const reason = 'pages.error.sync_key_scope';
   for (const [language, words] of [
-    ['zh', '文档同步标识不属于这个位置'],
-    ['en', 'The document’s sync ID belongs to another location.'],
-    ['ja', 'この文書の同期識別子は別の場所に属しています。'],
+    ['zh', '这份同步记录不属于当前空间。'],
+    ['en', 'This sync record belongs to another space.'],
+    ['ja', 'この同期記録は現在のスペースに属していません。'],
   ] as const) {
     const headers = {'accept-language':language};
     const status = await (await request(origin + '/api/sync', {headers})).json();

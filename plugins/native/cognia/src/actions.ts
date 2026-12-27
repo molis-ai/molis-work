@@ -67,7 +67,7 @@ export type DraftInput = (InferActionInput<typeof synthesizeInput> & { mode: "sy
 
 const read = ["cognia:read"], write = [...read, "cognia:write"];
 const pubPermissions = { read, write };
-const domainPub = definePublishedKind<{ title: string }>({ ...pubPermissions, kind: "cognia_domain", artifact_type_id: "cognia.domain", title: "知识域", title_text: { key: "cognia.domain.artifact" } });
+const domainPub = definePublishedKind<{ title: string }>({ ...pubPermissions, kind: "cognia_domain", artifact_type_id: "cognia.domain", title: "知识领域", title_text: { key: "cognia.domain.artifact" } });
 const sourcePub = definePublishedKind<{ title: string; kind: SourceKind }>({ ...pubPermissions, kind: "cognia_source", artifact_type_id: "cognia.source", title: "来源", title_text: { key: "cognia.source.artifact" } });
 const materialPub = definePublishedKind<{ title: string; body: string; attachment?: { data: string; extension: string; mime: string } }>({ ...pubPermissions, kind: "cognia_material", artifact_type_id: "cognia.material", title: "资料", title_text: { key: "cognia.material.artifact" } });
 export const cogniaPublications = [domainPub, sourcePub, materialPub];
@@ -191,7 +191,7 @@ export const cogniaActions = {
   draft: define<{ draft: Draft }>()("draft.get", "读取审阅草稿", "Read an unarchived review draft with its cited fixed versions, if any.", "query", object({ id }), object({ draft: draftSchema })),
   saveDraft: define<{ material: Material; version: string }>()("draft.save", "采纳知识草稿", "Adopt a reviewed draft as a library material, or as the next version of the conclusion it replaces. Repeating the save returns the existing material.", "local_write", object({ id }), object({ material: materialSchema, version: text })),
   archiveDraft: define<{ deleted: true }>()("draft.archive", "归档审阅草稿", "Remove a draft from the review list. Preserve adopted materials and their citations.", "local_write", object({ id }), deleted),
-  rechecks: withResultItems(define<Page<Recheck>>()("recheck.list", "列出要重看的结论", "List conclusions whose cited materials have different text now, with the version each cites and the current one. Read both versions with material.get to see what changed. Nothing is changed.", "query",
+  rechecks: withResultItems(define<Page<Recheck>>()("recheck.list", "列出待核对的结论", "List conclusions whose cited materials have different text now, with the version each cites and the current one. Read both versions with material.get to see what changed. Nothing is changed.", "query",
     object({ material_id: id, ...pageFields }, []), object({ items: array(recheckSchema), next_cursor: pageFields.cursor })), { list: "items", id: "id", title: "title" }),
   settleRecheck: define<{ settled: boolean }>()("recheck.settle", "标记结论不受影响", "Record that the person looked at these material versions and the conclusion stands, or take that back. Text changed after them asks again.", "local_write",
     object({ id, seen: { ...array(object(materialVersion)), minItems: 1 }, settled: { type: "boolean" } }), object({ settled: { type: "boolean" } }), write, false, undefined, undefined, ["user"]),

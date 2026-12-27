@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
+import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { readsWholeByKind, readWholeMaterial } from "@molis-ai/molis-work-service-materials";
@@ -66,9 +67,9 @@ export function detectMaterialSecret(filePath: string, text: string): { reason: 
   if (!byName && names.size === 0) return null;
   const previewNames = [...names].slice(0, 6);
   const reason = previewNames.length > 3
-    ? readWorkbenchText("workbench.context-onboarding.secret-hold.by-content-more", undefined, textArgs({ names: previewNames.slice(0, 3).join(", "), count: String(previewNames.length) }))
+    ? readWorkbenchText("workbench.context-onboarding.secret-hold.by-content-more", undefined, textArgs({ names: listArg(previewNames.slice(0, 3)), count: String(previewNames.length) }))
     : previewNames.length
-      ? readWorkbenchText("workbench.context-onboarding.secret-hold.by-content", undefined, textArgs({ names: previewNames.join(", ") }))
+      ? readWorkbenchText("workbench.context-onboarding.secret-hold.by-content", undefined, textArgs({ names: listArg(previewNames) }))
       : readWorkbenchText("workbench.context-onboarding.secret-hold.by-filename", undefined, textArgs({ filename }));
   return { reason, previewNames };
 }
@@ -315,7 +316,7 @@ export function classifyContextModelFailure(error: unknown, needsModel = false):
     case "model_provider.context_overflow":
     case "context_length_exceeded": return "context_limit";
   }
-  if (rec?.name === "AbortError" || rec?.name === "TimeoutError" || rec?.kind === "timeout") return "timeout";
+  if (isAbortError(error) || rec?.name === "TimeoutError" || rec?.kind === "timeout") return "timeout";
   if (rec?.kind === "rate_limited") return "rate_limit";
   if (rec?.recovery === "adjust_materials") return "context_limit";
   return "unknown";

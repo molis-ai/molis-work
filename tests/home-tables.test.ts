@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { HomeConsentLedger } from "@molis-ai/molis-work-app-local-host/testing";
+import { homeConsentLedger } from "@molis-ai/molis-work-app-local-host/testing";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { existingHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, releaseHomeTables } from "@molis-ai/molis-work-host-base";
 import { activePermissionService, onHomePermissionRevoked } from "../apps/local-host/dist/permission-host.js";
@@ -93,7 +93,7 @@ test("a standalone consent revocation reaches the same Home listeners as a runni
   const off = onHomePermissionRevoked(home, event => { revoked.push(event.capability); });
   t.after(off);
 
-  const ledger = new HomeConsentLedger(home);
+  const ledger = homeConsentLedger(home);
   const pluginId = "00000000-0000-4000-8000-0000000000ab";
   const [record] = ledger.record({
     plugin_id: pluginId,

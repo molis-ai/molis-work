@@ -19,7 +19,7 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   assert.equal(await browser.evaluate("!!document.querySelector('[data-issue-root]')"), false);
   assert.equal(await main.evaluate("document.querySelector('[data-issue-id] strong').textContent"), raw);
   assert.equal(await main.evaluate("!!(window.ran || document.querySelector('[data-issue-list] :is(a,em,script)'))"), false);
-  assert.match(await main.evaluate<string>("document.querySelector('[data-issue-composer] textarea').placeholder"), /^What went wrong\?/u);
+  assert.match(await main.evaluate<string>("document.querySelector('[data-issue-composer] textarea').placeholder"), /^Describe the issue/u);
   assert.doesNotMatch(await main.evaluate<string>("document.querySelector('[data-issue-root]').textContent"), /[一-鿿]/u);
   await main.click("[data-issue-id]");
   await main.waitFor("document.querySelector('[data-issue-text]').textContent");

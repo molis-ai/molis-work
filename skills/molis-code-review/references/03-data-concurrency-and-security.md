@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | **1. 权限链** | `UnifiedPermissionService`（`horizontal/permissions`：`check` / `holdsService` / `recordGrant` / `onRevoked` / `revocationSignal`） | 见下节「全量权限 100% 过 UPS 专项深审」七大破窗点 |
 | **2. 插件链** | `PartitionPluginHost` + 按 `local_access` 分档 `ExtensionHost`（至多 4 进程，`A9`）+ 分区独立 WAL 库 + 懒加载 `srcdoc` iframe | 内置插件同进程特权、共用 `molis-work.db` 遗留表、未打开就预挂全部页面、按固定数量强制回收隐藏框（`D17`）、插件越界访问外层文档 |
-| **3. 模型链** | Local Host -> `horizontal/agent-host`（全仓唯一 `@prologue/sdk` 依赖方）-> `@prologue/sdk` | 业务模块或插件直连厂商 HTTP API、绕过 `agent-host` 私调 SDK、多进程争抢同一 Home 模型运行时 |
+| **3. 模型链** | `horizontal/models`（选型、连接与发送前后核对）-> `horizontal/agent-host`（全仓唯一 `@prologue/sdk` 依赖方）-> `@prologue/sdk`（Local Host 仅接线与路由） | 业务模块或插件直连厂商 HTTP API、绕过 `agent-host` 私调 SDK、多进程争抢同一 Home 模型运行时 |
 | **4. 动作链** | `ActionService`（`[provider_id, capability_id, project_id]`）+ 唯一回环网关 `/api/internal/action-service` | 调用方从 JSON 请求体自报 `actor`/`user` 身份（必须由宿主注入 `ActionCallContext` 并经 `isDirectLocalPerson(caller)` / `isDirectPerson(caller)` 校验，且网关入口拒绝自称 `agent:` 的外部客户端）、漏标 `EffectClass`、绕过动作服务直接调处理器（输入检查与权限核对随之一起跳过，处理器里“schema 已保证”的前提也不再成立） |
 | **5. 刷新链** | 插件写后发精准作用域 `invalidate(target)` -> 外壳唯一 leader-elected 复用 `/api/events` SSE -> `host.onRefresh` + `(plugin_uuid, partition_id, revision)` 切片缓存 | 外壳散落 `setInterval` 轮询、盲目全局广播刷新、非语言切换调 `location.reload()` / `refreshShell`（`D10` 已删）、臆测 TTL 缓存过期 |
 
@@ -107,7 +107,7 @@
   - `*.discard` 撤销新建动作必须只认一次性创建凭据（`C-08` `D1`），防误删既有正式对象。
 - **替本人往外发、代本人办事的命令（`C-08` / `C-11`）**：
   - 自己往下走的过程（后台接续、定时）里不得直接对外发送：必须停在那一步，把将要发出的内容原样给本人看；命令声明 `trusted_send` 时，只能在平台自己的发送卡（`host.sendCard`）上点头：插件页面不得自己画确认再代提交，核对卡上读的是冻结的动作与输入、发出的就是那一份，且只放行一次。断在半路、结果不明的发送须标「待核对」，不得自动重发。团队空间里本人决定即其一票，仅认本人工作台页（`shellPageRead`）及经路由核验的宿主发送/授权卡（`shellCardRequest`），专用卡须先核验再投票并按原请求法定人数执行，CLI、管理入口、外部 MCP 与插件页自发请求一律拒投（`S-acceptance-person-decides`）。
-  - 插件让 AI 办一件活（`services.agents`，[S-agent-works](../../../docs/system/security-invariants/S-agent-works.md)）时，核对要出这个插件的活只有本人按下的才开得了，外部工具、定时与后台任务发起的调用进不来；交给别的插件的，第一次要在平台的卡上问过本人；插件只能看和停自己开的那些；停用、卸载、收回 `agent:run` 后它不再继续，等着接着做的也算。跨插件文件执行器（`executors.handed.*`）仅本人或持含 `.run`/`.read` 无人值守授权卡可调，只回状态与改动文件、不露正文（`S-executor-handed`）；外部留话去修只认本人原话且提交推送仍须批准（`S-git-pull-notes`）。
+  - 插件让 AI 办一件活（`services.agents`，[S-agent-works](../../../docs/system/security-invariants/S-agent-works.md)）时，核对要出这个插件的活只有本人按下的、或本人在卡上打开的无人值守工作交给卡上写明的那个插件，才开得了，外部工具、定时与后台任务发起的调用进不来；交给别的插件的，第一次要在平台的卡上问过本人；插件只能看和停自己开的那些；停用、卸载、收回 `agent:run` 后它不再继续，等着接着做的也算，收回那张卡的授权后也一样。交活只有这一条路，不许另建；外部留话去修只认本人原话且提交推送仍须批准（`S-git-pull-notes`）。
   - 真删除对象或项目必须连带清理全部版本、后台作业输入、关联授权记录与孤立 Blob GC；而**普通卸载/停用插件（或普通卸载应用）必须完整保留用户原分区库文件、账号绑定与 UPS `permanent` 长期授权**，重新启用/重装后即刻恢复（不写 `:memory:` schema diff 或整块重建）。
   - 本人删掉自己写的内容后，同一份原文还可能留在幂等回执、检索索引、通知列表和草稿里：顺着写入路径找一遍，撤回期过了就一起清掉，只留「这里删过一条」。不拦：系统承诺保留的审计记录、别人自己另存的副本。
 - **预 1.0 零迁移铁律（决定 69）与 Postel 宽容度**：

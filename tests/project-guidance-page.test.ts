@@ -17,8 +17,8 @@ test("118-2 the guidance page marks only the row whose sources cannot be read, a
 
   const html = await (await fetch(`${web.origin}${prefix}/settings/guidance`, { headers: { "accept-language": "zh" } })).text();
   const row = (id: string) => html.split(`data-guidance-entry="${id}"`)[1]!.split("</article>")[0]!;
-  assert.ok(row(broken).includes("读得到的正文") && row(broken).includes("来源读不出"));
-  assert.ok(row(plain).includes("没有来源") && !row(plain).includes("来源读不出"), "an entry with no sources is not marked");
+  assert.ok(row(broken).includes("读得到的正文") && row(broken).includes("暂时无法读取来源"));
+  assert.ok(row(plain).includes("没有来源") && !row(plain).includes("暂时无法读取来源"), "an entry with no sources is not marked");
   const inactive = html.split("guidance-inactive-list")[1]!.split("</ul>")[0]!;
   assert.ok(inactive.includes(`data-guidance-edit="${off}"`) && inactive.includes(`data-guidance-action="restore" data-guidance-id="${off}"`));
 });

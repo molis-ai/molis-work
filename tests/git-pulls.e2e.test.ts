@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import test, { type TestContext } from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
@@ -38,11 +39,13 @@ test("115-9 pull requests open in their place on Git's page and keep what was re
     store.bind({ scopeId: pluginBindingScope({ install_id: builtinPluginUuid("git") }), pluginId: builtinPluginUuid("git"), slotId: "github", serviceId: "github", connectionId: connection_id });
   });
   await refresh("document.querySelectorAll('.pr-row').length === 3");
-  assert.match(await said(), /轮到你的 PR\s*3[\s\S]*加上外带窗口[\s\S]*1 项检查没过 · 1 条讨论没处理[\s\S]*请你评审[\s\S]*可以合并[\s\S]*2 个在等别人 · 1 个刚合并/u);
+  const list = await said(), title = pageText("zh", "git")("git.pulls.your-turn");
+  assert.ok(list.includes(title), list);
+  assert.match(list.slice(list.indexOf(title) + title.length), /^\s*3[\s\S]*加上外带窗口[\s\S]*1 项检查未通过 · 1 条未处理讨论[\s\S]*待你评审[\s\S]*可以合并[\s\S]*2 个等待他人处理 · 1 个近期已合并/u);
 
   await frame.click(pressed("row:18"));
   await frame.waitFor("document.querySelector('.pr-log')?.textContent.includes('tests/visual/order.spec.ts:31')");
-  assert.match(await said(), /还差 3 件才能合并/u);
+  assert.match(await said(), /合并前还剩 3 项待处理/u);
   assert.doesNotMatch(await said(), /Node\.js 20 is deprecated/u, "a warning beside a failure is not why it failed");
   // A stranger's words are drawn as text, and what the page would not show is told and shown on asking.
   world.pulls[0]!.comments.push({ id: "c9", body: "<img src=x onerror=\"window.ran=1\"><script>window.ran=1</script> **bold**", url: null, createdAt: "2026-12-23T03:00:00Z", lastEditedAt: null, viewerDidAuthor: false, author: { login: "stranger", __typename: "User" }, authorAssociation: "NONE", editor: null, isMinimized: false });
@@ -62,11 +65,11 @@ test("115-9 pull requests open in their place on Git's page and keep what was re
   // A new commit: what was read of the old one goes.
   world.pulls[0]!.headRefOid = NEXT;
   world.pulls[0]!.checks = world.pulls[0]!.checks.map(check => ({ ...check, status: "IN_PROGRESS", conclusion: null, completedAt: null }));
-  await refresh("document.querySelector('[data-git-pulls]').innerText.includes('检查在跑')");
-  assert.doesNotMatch(await said(), /检查没过|Screenshot comparison/u);
+  await refresh("document.querySelector('[data-git-pulls]').innerText.includes('检查运行中')");
+  assert.doesNotMatch(await said(), /检查未通过|Screenshot comparison/u);
 
   world.offline = true;
-  await refresh("document.querySelector('.pr-group > .git-note')?.innerText.includes('连不上 GitHub')");
+  await refresh("document.querySelector('.pr-group > .git-note')?.innerText.includes('无法连接 GitHub')");
   assert.match(await said(), /加上外带窗口[\s\S]*店里打烊前半小时/u, "what was read stays on show");
   // Pressed from the keyboard, "try again" goes once it worked, and the focus stays with the pull request that is open.
   await frame.evaluate("document.querySelector('[data-pull-do=list]').focus()");
@@ -75,7 +78,7 @@ test("115-9 pull requests open in their place on Git's page and keep what was re
   await frame.waitFor("!document.querySelector('.pr-group > .git-note')");
   assert.equal(await frame.evaluate("document.activeElement.dataset.pullAnchor"), "row:18");
   world.answer = () => Response.json({ data: { viewer: { login: "linwan" }, repository: null }, errors: [{ type: "NOT_FOUND", path: ["repository"] }] });
-  await refresh("document.querySelector('.pr-none')?.innerText.includes('linwan 看不到 corner-coffee/shop-site')");
+  await refresh("document.querySelector('.pr-none')?.innerText.includes('linwan 无权访问 corner-coffee/shop-site')");
   world.answer = () => new Response("", { status: 401 });
   await refresh("document.querySelector('[data-pull-do=connect]')?.innerText.includes('重新登录')");
   git("remote", "set-url", "origin", "git@gitlab.example.com:corner/shop.git");
@@ -155,7 +158,7 @@ test("115-9 a reply, a merge that is cut off, a review and a new pull request go
   await frame.click("[data-pull-do=merge]");
   world.nextWrite = "lost-after";
   await send();
-  await frame.waitFor("document.querySelector('[data-pull-anchor=\"row:16\"]').innerText.includes('合并了')");
+  await frame.waitFor("document.querySelector('[data-pull-anchor=\"row:16\"]').innerText.includes('已合并')");
   assert.equal(world.writes.length, 2);
 
   // A review asked of the person: a note under its line, and everything as one. Cut off, it is looked for, and never sent a second time.

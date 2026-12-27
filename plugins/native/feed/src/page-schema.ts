@@ -1,5 +1,5 @@
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageSize as contractPageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { compareCodeUnits, finishCursorPage, isIsoTimestamp, isRecord, objectSchema as object, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { FEED_PAGE_SIZE } from "./constants.js";
 import { feedErrors, type FeedItemPage } from "./contract/feed.js";
@@ -8,9 +8,11 @@ export const cursorSchema = { anyOf: [{ type: "string" }, { type: "null" }] } as
 export const pageFields = { cursor: cursorSchema, page_size: { type: "integer", minimum: 1 } } as const;
 
 export function pageSize(request: PageRequest): number {
-  const size = request.page_size ?? FEED_PAGE_SIZE;
-  if (!Number.isSafeInteger(size) || size < 1) throw feedErrors.invalid_transition("Invalid Feed page size", { key: "common.error.invalid" });
-  return Math.min(size, Number.MAX_SAFE_INTEGER - 1);
+  try {
+    return contractPageSize(request.page_size, FEED_PAGE_SIZE);
+  } catch {
+    throw feedErrors.invalid_transition("Invalid Feed page size", { key: "common.error.invalid" });
+  }
 }
 
 export function pageOf<T>(rows: T[], size: number, key: (row: T) => string): Page<T> {

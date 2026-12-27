@@ -6,7 +6,7 @@ import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesActio
   type ActionExecutionContext, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowItemRef, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { attentionEntryKey, type PluginAttentionEntryRecord } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { format, t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { FEED_PLUGIN_ID, GOALS_PLUGIN_ID, INBOX_PLUGIN_ID } from "./identity.js";
 import { inboxOrigin, inboxStatusLabel, isActiveInboxStatus, isInboxFeedItem, isInboxSourceFault, sortWaitingEntries } from "./projection.js";
@@ -25,10 +25,10 @@ export const inboxContentActions = { ...workflowActions, receive: invalidateAfte
 const INBOX_CAPTURE_INTAKE = "inbox";
 const { workflow_content: _station, intake: _delivered, input_type: _input, output_type: _output, ...delivery } = workflowActions.receive.action;
 export const inboxCaptureActions = {
-  capture: invalidateAfterCommit({ ...workflowActions.receive, capability_id: "inbox.capture", action: { ...delivery, title: "放进收件箱",
+  capture: invalidateAfterCommit({ ...workflowActions.receive, capability_id: "inbox.capture", action: { ...delivery, title: "添加到收件箱",
     description: "Keep a passage or a matter in Inbox to look at later, before deciding what to do with it. Use a to-do for something already known to need doing. Reuse request_id when retrying.",
-    audiences: ["user", "agent", "mcp"], result_subject: { id: "subject.id" }, result_view: { summary: "已放进收件箱", title_pointer: "/title" },
-    intake: { intake_id: INBOX_CAPTURE_INTAKE, item_kind: "inbox_entry", title: "Inbox", verb: "放进收件箱", verb_text: { key: "inbox.intake.capture.verb" }, material_field: "body",
+    audiences: ["user", "agent", "mcp"], result_subject: { id: "subject.id" }, result_view: { summary: "已添加到收件箱", summary_text: { owner: "workbench", key: "common.presentation.done" }, title_pointer: "/title" },
+    intake: { intake_id: INBOX_CAPTURE_INTAKE, item_kind: "inbox_entry", title: "Inbox", verb: "添加到收件箱", verb_text: { key: "inbox.intake.capture.verb" }, material_field: "body",
       describe: "Material or a matter to look at later, before deciding what to do with it. Use other destinations for something already known to need doing, or for a passing idea.",
       examples: ["Keep this for next week's review", "Deal with this customer's feedback later"], prepare: { capability_id: "inbox.intake.offers" } } } }),
   /** The input of 「放进收件箱」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `capture`. */
@@ -61,7 +61,7 @@ const REASON_KEYS = {
   source_rule: "inbox.presentation.source_rule",
 } as const;
 
-type ContentEntry = Omit<AttentionEntryRecord, "project_id">;
+type ContentEntry = Omit<AttentionEntryRecord, "project_id"> & Pick<PluginAttentionEntryRecord, "asks">;
 
 /** What Feed shows an item an entry points at (`feed.briefs.read`): its name and where it came from, never its text. */
 export interface InboxItemBrief { item_id: string; title: string; source_label: string | null; source_kind: string | null; category: ConnectionServiceCategory; summary: string; disposition: string }
@@ -129,12 +129,13 @@ function createInboxHomeEventsHandler(ports: InboxContentPorts) {
         : { kind: "item" as const, surface: INBOX_PLUGIN_ID, id: key, title, label: uiText.text("inbox.work-event.view-item") };
       return { event_kind: "attention-created", event_id: "inbox:" + key, subject: { kind: "inbox_entry", id: key }, occurred_at: entry.created_at, placement: "active",
         category: (sourceFault ? source?.category : item?.category) ?? DEFAULT_CONNECTION_SERVICE_CATEGORY,
-        title, summary: sourceFault ? uiText.text("inbox.work-event.source-needs-attention") : goal ? uiText.text("inbox.work-event.waiting-decision") : item?.summary || sourceLabel,
+        title, summary: sourceFault ? uiText.text("inbox.work-event.source-needs-attention") : entry.asks === "needs_decision" ? uiText.text("inbox.work-event.waiting-decision") : item?.summary || sourceLabel,
         content: sourceFault && typeof entry.detail?.user_action === "string" ? entry.detail.user_action
           : related?.content || uiText.text("inbox.work-event.original-unavailable"),
         facts: [[uiText.text("inbox.work-event.fact-from"), sourceLabel], [uiText.text("inbox.work-event.fact-state"), inboxStatusLabel(entry.status, uiText.text)],
           [uiText.text("inbox.work-event.fact-attached"), goalLabel]],
-        needs_attention: true, open: target };
+        // What its owner says it asks: a decision or an acceptance has stopped for the person, and so has what failed; a message put here to look at has not.
+        ...(entry.asks ? { state: entry.asks === "failed" ? "failed" as const : "answer" as const } : {}), needs_attention: true, open: target };
     }));
     return { source: { surface: INBOX_PLUGIN_ID, title: "Inbox", icon: "inbox" }, events: events.filter((event): event is WorkEvent => event !== null) };
   });

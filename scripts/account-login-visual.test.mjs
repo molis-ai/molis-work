@@ -157,7 +157,7 @@ try {
   for (const [tag, label] of [
     ["en", "Email code"],
     ["ja", "メール確認コード"],
-    ["zh", "邮箱验证"],
+    ["zh", "邮箱验证码"],
   ]) {
     await Promise.all([
       browser.event("Page.domContentEventFired"),

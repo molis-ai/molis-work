@@ -6,8 +6,7 @@ import test from "node:test";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { DatabaseSync } from "node:sqlite";
 import { AssistantStore, onPartitionReminder, tellPartitionReminder, type PartitionReminder } from "@molis-ai/molis-work-app-local-host/testing";
-import { overviewRemindersRead, ownReminderMoved, tellReminder } from "../apps/local-host/dist/notifications/reminders.js";
-import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { overviewRemindersRead, ownReminderMoved, tellReminder, withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -30,7 +29,7 @@ test("a reminder that fell due in a partition is told once, where to open it; on
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
   assert.equal(tell(store, reminder({})), true);
   let notices = toldNow(store.notices);
-  assert.deepEqual(notices.map(notice => [notice.channel_id, notice.work_id, noticeText(notice), notice.open]), [["reminder", undefined, "给王总回电话\n17:03 到点", { surface: builtinPluginUuid("todo"), id: "t1", title: "给王总回电话", project_id: "project-a" }]]);
+  assert.deepEqual(notices.map(notice => [notice.channel_id, notice.work_id, noticeText(notice), notice.open]), [["reminder", undefined, "给王总回电话\n17:03 到期", { surface: builtinPluginUuid("todo"), id: "t1", title: "给王总回电话", project_id: "project-a" }]]);
   // Told once, however often the same occurrence is handed over (a wake retried after a failure, say).
   assert.equal(tell(store, reminder({})), false);
   assert.equal(toldNow(store.notices).length, 1);
@@ -53,9 +52,9 @@ test("a reminder that fell due in a partition is told once, where to open it; on
     const saved = toldNow(store.notices).find(n => n.open?.id === "poster");
     assert.ok(saved);
     assert.equal(saved.open?.title, "🌃 海报");
-    assert.match(noticeText(saved, "zh"), late ? /🌃 海报\n中断了，原定/u : /🌃 海报\n.*中断了/u);
-    assert.match(noticeText(saved, "en"), late ? /🌃 海报\nInterrupted\. It was due/u : /🌃 海报\nInterrupted at/u);
-    assert.match(noticeText(saved, "ja"), late ? /🌃 海报\n中断しました（予定/u : /🌃 海报\n.*に中断しました/u);
+    assert.match(noticeText(saved, "zh"), late ? /🌃 海报\n中断了，原定/u : /🌃 海报\n原定 .* 的提醒中断了/u);
+    assert.match(noticeText(saved, "en"), late ? /🌃 海报\nInterrupted\. It was due/u : /🌃 海报\nReminder interrupted \(due at .*\)/u);
+    assert.match(noticeText(saved, "ja"), late ? /🌃 海报\n中断しました（予定/u : /🌃 海报\n.* に予定していたリマインダーが中断されました/u);
     assert.equal(store.notices.settle({ notice_id: saved.notification_id }, "seen"), 1);
   }
 });
@@ -153,7 +152,7 @@ test("W2-18-S8-TODO-01: a real Todo reminder automatically produces one Assistan
       assert.ok(Date.now() < deadline, "the due registry did not wake Todo for its reminder");
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    assert.equal(notices.length, 1); assert.deepEqual([notices[0]!.channel_id, notices[0]!.level, notices[0]!.from, notices[0]!.kind], ["reminder", "strong", "待办", "到点提醒"]);
+    assert.equal(notices.length, 1); assert.deepEqual([notices[0]!.channel_id, notices[0]!.level, notices[0]!.from, notices[0]!.kind], ["reminder", "strong", "待办", "定时提醒"]);
     assert.match(JSON.stringify(notices[0]), new RegExp(created.item.id));
     assert.equal(notices[0]!.open?.project_id, PERSONAL_SPACE_PROJECT_ID, "the notice opens the todo where it is");
     await new Promise(resolve => setTimeout(resolve, 500));

@@ -11,8 +11,7 @@ import test, { type TestContext } from "node:test";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { newsOfPart } from "../horizontal/agent-host/dist/dispatch/news.js";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ownAsksOver, tellPart } from "../apps/local-host/dist/notifications/parts.js";
-import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { ownAsksOver, tellPart, withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { finishSteps } from "./fixtures/board-report.js";
 import { handOut, OWNER, said, step, world, type Body } from "./fixtures/dispatch-world.js";
 import { MAKER, TAKER } from "./fixtures/work-taker.js";
@@ -38,7 +37,9 @@ async function handed(t: TestContext, role: string | undefined, script: Paramete
   const { part_id } = (await w.parts())[0]!;
   const command = async (more: object) => w.subtasks().command!(from, part_id, { child_run: (await w.subtasks().list(from))[0]!.child_run!, request_id: randomUUID(), ...more } as never, { actor_id: OWNER.actor_id, original_text: "March", execution: {} } as never);
   const answers = async () => { const [question] = (await w.subtasks().conversation!(from, part_id)).questions; return command({ kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision, text: "March" }); };
-  return { w, from, part_id, command, answers, news: () => w.told.get(part_id)?.what };
+  return { w, from, part_id, command, answers, news: () => w.told.get(part_id)?.what,
+    /** What was told of the part. The conversation above is one of the plugin's own, and what is told of that stands by itself. */
+    told: () => w.toldEver.flatMap(([id, what]) => id === part_id ? [what] : []), above: () => w.toldEver.flatMap(([id, what]) => id === part_id ? [] : [what]) };
 }
 
 for (const [who, role] of [["a role", undefined], ["another plugin", MAKER]] as const) {
@@ -47,12 +48,13 @@ for (const [who, role] of [["a role", undefined], ["another plugin", MAKER]] as 
     await until(() => h.news() === "asks", "the question");
     const { key } = h.w.told.get(h.part_id)!;
     await h.w.restart();
-    await until(() => h.w.toldEver.length > 1, "the same one again");
-    assert.deepEqual([...new Set(h.w.toldEver.map(([id, what]) => `${id} ${what}`))], [`${h.part_id} asks`]);
+    await until(() => h.told().length > 1, "the same one again");
+    assert.deepEqual([[...new Set(h.told())], h.above()], [["asks"], []], "the conversation above is not over while its part asks");
     assert.equal(h.w.told.get(h.part_id)!.key, key, "the same key: the person is told once");
     await h.answers();
     await until(async () => (await h.w.rounds()).length === 2 && (await h.w.rounds())[1]!.ended_at, "what came back");
-    assert.deepEqual([h.news(), h.w.toldEver.some(([, what]) => what !== "asks"), h.w.failures], [undefined, false, []], "its end is the conversation's above to tell");
+    await until(() => h.above().length === 1, "the end of the conversation above");
+    assert.deepEqual([h.news(), h.told().some(what => what !== "asks"), h.above(), h.w.failures], [undefined, false, ["done"], []], "its end is the conversation's above to tell");
   });
 
   test(`a fact ${who} asks for is the conversation's above to answer, and the person's once that had its turn and did not`, { timeout: 120_000 }, async t => {
@@ -68,11 +70,11 @@ for (const [who, role] of [["a role", undefined], ["another plugin", MAKER]] as 
       id = h.part_id;
       await until(async () => (await h.w.rounds()).length === 2, "the conversation's turn");
       await new Promise(resolve => setTimeout(resolve, 200));
-      before.push(...h.w.toldEver);
+      before.push(...h.told());
       thinks.resolve();
       if (answered) await until(async () => (await h.w.rounds(h.part_id)).at(-1)!.phase === "completed", "the part's end");
       else await until(() => h.news() === "asks", "the person's question");
-      assert.deepEqual([before, h.w.toldEver.length, h.w.failures], [[], answered ? 0 : 1, []]);
+      assert.deepEqual([before, h.told().length, h.w.failures], [[], answered ? 0 : 1, []]);
     });
   });
 }
@@ -92,12 +94,12 @@ test("how an exchange the person started in a role's part ended is told, for no 
   for (const role of [undefined, MAKER]) await t.test(role ? "another plugin's" : "a role's", async t => {
     const h = await handed(t, role, { parent: ends(8), part: [() => "March is right.", () => "May as well."] });
     await until(async () => (await h.w.rounds()).length === 2 && (await h.w.rounds())[1]!.ended_at, "what came back");
-    assert.equal(h.w.toldEver.length, 0);
+    assert.equal(h.told().length, 0);
     await h.command({ kind: "continue", text: "And May?" });
     await until(async () => (await h.w.rounds(h.part_id))[1]?.ended_at, "their exchange");
     if (role === undefined) await until(() => h.news() === "done", "its end");
     await new Promise(resolve => setTimeout(resolve, 300));
-    assert.deepEqual([h.w.toldEver.map(([, what]) => what), h.w.failures], [role ? [] : ["done"], []]);
+    assert.deepEqual([h.told(), h.w.failures], [role ? [] : ["done"], []]);
   });
 });
 

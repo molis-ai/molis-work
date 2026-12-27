@@ -1,5 +1,5 @@
 import { icon, mountPluginStage, renderButton, renderMenuItem, renderPageHead, renderSelectionBar } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { installChat, installMaterial } from "./chat.js";
+import { HANDOVER_MESSAGE_LIMIT, installChat, installMaterial } from "./chat.js";
 import { installCommands } from "./commands.js";
 import { installEditor } from "./editor.js";
 import { installList, installLoad } from "./list.js";
@@ -53,7 +53,7 @@ function mountLingguangWorkbench(root: HTMLElement): void {
             <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-doc title="${uiText("lingguang.convert.doc-hint")}">${uiText("lingguang.convert.doc")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-jelly title="${uiText("lingguang.convert.jelly-hint")}">${uiText("lingguang.convert.jelly")}</button>
             <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-goal title="${uiText("lingguang.convert.goal-hint")}">${uiText("lingguang.convert.goal")}</button>
-            <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-todo data-context-intake="todo">${uiText("lingguang.convert.todo")}</button>
+            <button class="mw-btn mw-btn--ghost" type="button" data-lingguang-to-other>${uiText("lingguang.convert.other")}</button>
           </div>
         </details>
         <details class="plugin-stage-more" name="lingguang-bar-menu" data-lingguang-one>
@@ -68,7 +68,7 @@ function mountLingguangWorkbench(root: HTMLElement): void {
         <input class="mw-input" data-lingguang-ask-input autocomplete="off" aria-label="${uiText("lingguang.assistant.ask")}" placeholder="${uiText("lingguang.assistant.ask")}">
         <button class="mw-btn mw-btn--secondary" type="button" data-lingguang-ask-bring>${uiText("lingguang.assistant.bring")}</button>
         <button class="mw-btn mw-btn--primary" type="submit">${uiText("lingguang.assistant.hand")}</button>
-        <p class="lingguang-hint">${uiText("lingguang.assistant.note")}</p>
+        <p class="lingguang-hint">${uiText("lingguang.assistant.note", { limit: HANDOVER_MESSAGE_LIMIT })}</p>
       </form>
       <div class="lingguang-editor" data-lingguang-pane="editor" data-draft-kept>
         <input class="mw-input lingguang-title" data-lingguang-title autocomplete="off" aria-label="${uiText("lingguang.editor.title-label")}" placeholder="${uiText("lingguang.editor.title-placeholder")}">

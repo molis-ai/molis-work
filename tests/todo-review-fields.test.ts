@@ -40,8 +40,8 @@ const written = { status: "waiting", title: "Title: 明天 9:00 交表", notes: 
 
 test("creating and changing a to-do asks for approval with field names in the person's language, and shows what was written unchanged", () => {
   const names: Record<Locale, readonly string[]> = {
-    zh: ["标题", "说明", "提醒时间", "在等谁", "等什么", "哪天跟进"],
-    en: ["Title", "Description", "Reminder time", "Waiting on", "Waiting for", "Follow up on"],
+    zh: ["标题", "备注", "提醒时间", "等待对象", "等待事项", "跟进日期"],
+    en: ["Title", "Notes", "Reminder time", "Waiting on", "Waiting for", "Follow-up date"],
     ja: ["タイトル", "メモ", "リマインダー日時", "待っている相手", "待っている内容", "フォローアップ日"],
   };
   for (const [capability, input] of [["todo.items.create", written], ["todo.items.update", { id: "todo-1", ...written }]] as const) {
@@ -61,7 +61,7 @@ test("the Host words the card from Todo's own package, outside any running plugi
   const document = actionToolReview(view("todo.items.create"), "change-capability", written);
   const request = { review_id: "r", reference: { version: "1" }, requested_at: "2026-12-23T00:00:00Z", document } as unknown as AgentReviewRequest;
   const decisions = { approve: { available: true }, reject: { available: true } } as AgentReviewDecisions;
-  for (const [locale, word, title, waiting] of [["zh", "提醒时间", "待办 · 新建待办", "等待他人"], ["en", "Reminder time", "Todo · Create to-do", "Waiting on others"], ["ja", "リマインダー日時", "ToDo · タスクを作成", "相手待ち"]] as const) {
+  for (const [locale, word, title, waiting] of [["zh", "提醒时间", "待办 · 新建待办", "等待他人"], ["en", "Reminder time", "Todo · Create to-do", "Waiting on others"], ["ja", "リマインダー日時", "ToDo · ToDo を作成", "相手待ち"]] as const) {
     const review = runWithLocale(locale, () => {
       const pending = projectAssistantReview(request, () => null, decisions);
       drawAssistantReply({ work: { work_id: "w", state: "waiting-review", executor: { kind: "assistant" } }, rounds: [], cards: [], objects: [], reviews: [pending], steps: [] }, { say: readText, drafts: () => ({}), card: () => "" });
@@ -88,7 +88,7 @@ test("a background task's review and the Assistant's suggestion card read the sa
   const suggest = (capability: string, input: unknown) => cardView({ card_id: "c", work_id: "w", revision: 1, run_id: null, title: "", summary: "", provider: "", capability_title: "", effect: "local_write",
     reference: { capability_id: capability, provider_id: TODO_PLUGIN_ID }, input, input_schema: view(capability).action.input_schema, text_owner: owner, editable: [], missing: [], status: "ready", created_at: at, updated_at: at } as StoredCard).fields;
   const labels = (capability: string, input: unknown) => suggest(capability, input).map(field => field.label);
-  for (const [locale, reminder, title, linked, who, day, kind] of [["zh", "提醒时间", "标题", "关联对象", "在等谁", "哪天跟进", "目标"], ["en", "Reminder time", "Title", "Linked to", "Waiting on", "Follow up on", "Goal"],
+  for (const [locale, reminder, title, linked, who, day, kind] of [["zh", "提醒时间", "标题", "关联对象", "等待对象", "跟进日期", "目标"], ["en", "Reminder time", "Title", "Linked item", "Waiting on", "Follow-up date", "Goal"],
     ["ja", "リマインダー日時", "タイトル", "関連付ける対象", "待っている相手", "フォローアップ日", "目標"]] as const) runWithLocale(locale, () => {
     assert.ok(projectReviewForTask(row)?.review_html?.includes(reminder), locale);
     assert.deepEqual(labels("todo.items.create", { title: "x", remind_at: written.remind_at }), [title, reminder]);

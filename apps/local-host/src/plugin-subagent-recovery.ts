@@ -1,13 +1,12 @@
 import { waitForSubagent } from "./subagent-queue.js";
-import { LOCAL_PERSON_ACTOR_ID, workExecutorRoleOf } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { partsOfTurnedOff, PluginDispatches, sessionSubagentExecution, type AgentHost, type AgentStartAuthority, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentWorks } from "./agent-works.js";
 import { isPlatformAgent } from "./agent-definitions/builtin-agents.js";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
-import { onwardHanded } from "./assistant/executor-handed.js";
-import { ownAsksOver, tellPart } from "./notifications/parts.js";
+import { endPassed, ownAsksOver, tellPart } from "./notifications/person-notices.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { onPluginChanged } from "./partition-plugin-scope.js";
 import { onHomePermissionRevoked } from "./permission-host.js";
@@ -23,16 +22,14 @@ export const conversationsChanged = (homeDirectory: string, { plugin_id, project
   pluginPagesFor(homeDirectory).events.invalidate({ plugin_uuid: plugin_id, provider_id: plugin_id, partition_id: project_id, current: () => true }, { topics: ["self"] });
 
 /** What the Agent of a running installation hands to roles in this project, on the Home's one budget of what runs at once (dispatch/plugin-scene.ts). `takers`: the other plugins there that take work. `works`: what plugins have done by id, which a part may be for. */
-export function bindPluginDispatches(caller: HostPluginCaller, project_id: string, homeDirectory: string, host: AgentHost, store: SharedAssistantStore, assertMayStart: () => void, authorize: () => Promise<AgentStartAuthority>, takers: DispatchTakers | undefined, works: Pick<AgentWorks, "atWork" | "onward">): void {
+export function bindPluginDispatches(caller: HostPluginCaller, project_id: string, homeDirectory: string, host: AgentHost, store: SharedAssistantStore, assertMayStart: () => void, authorize: () => Promise<AgentStartAuthority>, takers: DispatchTakers | undefined, works: Pick<AgentWorks, "onward">): void {
   const owner = { project_id, plugin_id: caller.plugin_id, install_id: caller.install_id, actor_id: caller.actor_id }, home = store();
   if (host.dispatches(owner) || caller.signal?.aborted) return;
   host.bindDispatches(owner, new PluginDispatches(host, { owner, slots: home.dispatchSlots(LOCAL_PERSON_ACTOR_ID), failures: dispatching, assertActive: () => caller.assertActive(), assertMayStart, authorize, ...(takers ? { takers } : {}),
     // What a part asks stands in the conversation that handed it out, on this plugin's page.
     tell: (of, part, news, since) => { tellPart(homeDirectory, owner, of, part, news, since); if (of.id !== part.id) conversationsChanged(homeDirectory, owner); },
-    // One that answers for the work it takes itself (`defineWorkExecutorActions`) keeps its conversations itself, and tells of them.
-    ...(caller.declaration.manifest.actions?.some(({ action }) => workExecutorRoleOf(action)) ? {} : { answered: { changed: () => conversationsChanged(homeDirectory, owner) } }),
-    atWork: () => works.atWork(owner),
-    onward: (round, start) => works.onward(round, () => onwardHanded(homeDirectory, host.adapter("prologue"), project_id, caller.plugin_id, round, start)),
+    changed: () => conversationsChanged(homeDirectory, owner), passed: of => endPassed(homeDirectory, owner, of),
+    onward: (round, start) => works.onward(round, start),
     limits: () => { const { materialsPerSend, followUps } = home.preferences.budgets(LOCAL_PERSON_ACTOR_ID); return { materials: materialsPerSend, followUps }; } }, caller.signal), caller.signal);
 }
 
@@ -102,7 +99,7 @@ export function recoverPluginSubagents(caller: Pick<HostPluginCaller, "project_i
         // Verify the sealed attempt here. The SDK conditionally replaces it under its board lock.
         // The following fences must keep checking the installation, permission and slot through that replacement.
         port.assertCurrent!(parent_run, subagent_id, child_run);
-        // One that works for what another plugin handed over begins only while that may still go on (S-executor-handed).
+        // One that works for what another plugin handed over begins only while that may still go on (S-agent-works).
         const begun = await host.dispatches(owner)?.onward(parent_run, async () => { await port.resumeQueued!(parent_run, subagent_id, child_run, { actor_id, execution: {
           ...execution, childSlot: async () => slot,
           assertBeforeStart: () => { execution.assertBeforeStart?.(); authority.assertMayStart?.(); check(); fence(); },

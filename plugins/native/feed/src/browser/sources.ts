@@ -1,4 +1,4 @@
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbortError, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { refreshSurface } from "./stage.js";
 import type { UiConnectionSlotChoice } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FeedSourceRunRecord } from "../projection.js";
@@ -24,7 +24,7 @@ const RUN_FAILURE: Readonly<Record<FeedRunFailure, string>> = Object.freeze({
 function showSyncResult(host: FeedPage["host"], { created, deduped, run }: SyncAnswer): void {
   const kind = run && feedRunFailure({ ...run, http_status: feedRunHttpStatus(run.receipt) }), reason = kind ? uiText.text(RUN_FAILURE[kind]) : null;
   if (reason) host.showToast(uiText.text("feed.sources.pull-failed-reason", { reason }), true);
-  else host.showToast(uiText.text("feed.sources.pull-complete-created-new-deduped-deduplicated", { created: created || 0, deduped: deduped || 0 }));
+  else host.showToast(uiText.text(run?.outcome === "partial" ? "feed.sources.pull-partial" : "feed.sources.pull-complete-created-new-deduped-deduplicated", { created: created || 0, deduped: deduped || 0 }));
 }
 
 const OPEN_CONFIG = "[data-feed-task-config]:not([hidden])", ADD_FORM = "[data-feed-add-form]", REGISTER = "[data-feed-source-register]";
@@ -133,7 +133,7 @@ function sourceAccounts(page: FeedPage, status: (area: ParentNode | null, messag
       await page.reread(check, changed());
       showSyncResult(host, result);
     } catch (error) {
-      if ((error as Error).name === "AbortError") return;
+      if (isAbortError(error)) return;
       page.failed(check, error, () => { if (picker) picker.hidden = false; place.remove(); status(region, error); });
     }
   };

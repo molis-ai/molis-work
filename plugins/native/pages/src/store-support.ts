@@ -3,7 +3,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PRESENTATION_VALUES_INPUT_SCHEMA, definePresentationOverviewAction, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { PresentationDeclaration, PresentationOverview, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { PagesSql, PagesSqlValue } from "./store.js";
-import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { PAGE_REQUEST_PROPERTIES, pageSize as contractPageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { collectPagesSync, finishMappedPage, pageOutputSchema, parseJsonTupleCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { MAX_BODY_CHARS, generationErrors, generationWords, pagesErrors } from "./document.js";
@@ -47,7 +47,6 @@ const PAGES_SCHEMA = `
   CREATE TABLE page_creations (token TEXT PRIMARY KEY, page_id TEXT NOT NULL, created_version INTEGER NOT NULL, created_at TEXT NOT NULL);
   -- The documents kept as templates. A row comes and goes in the same transaction as a write of its document, which is what sync follows.
   CREATE TABLE page_templates (page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE, template_key TEXT NOT NULL);
-  CREATE TABLE page_imports (request_id TEXT PRIMARY KEY, request_hash TEXT NOT NULL, document_ids_json TEXT NOT NULL, created_at TEXT NOT NULL);
   -- The pictures documents hold, each kept once by its bytes; a body only refers to them (pictures.ts). unused_since: when no document was found to show it.
   CREATE TABLE page_pictures (sha256 TEXT PRIMARY KEY, media_type TEXT NOT NULL, bytes BLOB NOT NULL, unused_since TEXT);
 `;
@@ -152,7 +151,7 @@ export const pageFields = PAGE_REQUEST_PROPERTIES;
 export const pageOutput = (item: object) => pageOutputSchema(item);
 
 export function pageSize(input: PageRequest): number {
-  return Math.min(input.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
+  return contractPageSize(input.page_size, 50);
 }
 
 type Row = Readonly<Record<string, unknown>>;

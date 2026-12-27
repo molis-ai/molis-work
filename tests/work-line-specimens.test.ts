@@ -43,13 +43,13 @@ test("WLN-17: an event's accessible name says who registered it, what kind it is
     assert.doesNotMatch(tag, / aria-current="false"/u, "aria-current is only written when it is true");
   }
   const waiting = events.find(tag => attr(tag, "data-state") === "wait")!;
-  assert.equal(attr(waiting, "aria-label"), "Checklist · 待办 · 回复供应商报价 · 等你定 · 选哪一家");
+  assert.equal(attr(waiting, "aria-label"), "Checklist · 待办 · 回复供应商报价 · 待决定 · 选哪一家");
   const denied = events.find(tag => attr(tag, "data-state") === "denied")!;
   assert.equal(attr(denied, "aria-label"), "Roadmap · 目标 · 无权查看", "WLN-28: an event the person may not view has no name");
   const states = new Set(events.map(tag => attr(tag, "data-state")));
   for (const state of ["", "queued", "running", "wait", "failed", "stopped", "verify", "done", "gone", "denied", "unreadable"]) assert.ok(states.has(state), `state ${state}`);
   // A state that asks for attention is a word on the row, not only a colour (WLN-17); the quiet ones keep theirs for the reader.
-  for (const [state, word] of [["wait", "等你定"], ["failed", "失败"], ["stopped", "已停止"], ["verify", "结果待核对"], ["gone", "已不在"], ["denied", "无权查看"]] as const) {
+  for (const [state, word] of [["wait", "待决定"], ["failed", "失败"], ["stopped", "已停止"], ["verify", "结果待核对"], ["gone", "已不存在"], ["denied", "无权查看"]] as const) {
     assert.match(html, new RegExp(`data-state="${state}" data-attn[^>]*>(?:(?!</button>)[\\s\\S])*?<span class="work-event-note">${word}[ <]`, "u"), state);
   }
   assert.doesNotMatch(html, /data-state="running" data-attn/u);
@@ -66,10 +66,10 @@ test("121-2 (the parts): what the circle opens is one flat list, a row each with
     // The owner's own card has its place in an open one, and only there.
     assert.match(asked, /data-open[\s\S]*class="work-stack-ask"[\s\S]*data-work-stack-object/u);
     assert.doesNotMatch(row, /data-open|data-work-stack-(object|open|later)/u, "one that is closed is its row and nothing else");
-    assert.match(bare(stack), locale === "zh" ? /已同意/u : /Agreed/u);
+    assert.match(bare(stack), locale === "zh" ? /已批准/u : /Approved/u);
     // …and the objects that want a look (the bell's objects, user 2026-11-17 第 19 条) are one row that lists them.
     assert.match(stack, /data-work-stack-look aria-haspopup="true"/u);
-    assert.match(bare(stack), locale === "zh" ? /有 3 样东西要你看/u : /3 things for you to look at/u);
+    assert.match(bare(stack), locale === "zh" ? /有 3 项待查看/u : /3 items to review/u);
   }
 });
 
@@ -113,7 +113,7 @@ test("WLN-35, WLN-36, POLISH-69: background tasks have one way in, 在办: a tas
   assert.deepEqual([...now.matchAll(/data-level="(\d)"[^>]*><button type="button" class="work-task-row-main" data-(task|subtask)-open="([^"]+)"/gu)].map(match => [match[1], match[2], match[3]]),
     [["1", "task", "t-fix"], ["2", "subtask", "s-shots"], ["1", "task", "t-talk"], ["1", "task", "t-notes"]]);
   assert.ok(now.indexOf('data-work-event="fix"') < now.indexOf('data-task-open="t-fix"') && now.indexOf('data-task-open="t-fix"') < now.indexOf('data-work-event="goal"'), "a task stands under its event");
-  assert.match(now, /class="work-task-row-step">跑测试 · 第 3\/4 步 · Workshop</u, "the step comes first, then who");
+  assert.match(now, /class="work-task-row-step">运行测试 · 第 3\/4 步 · Workshop</u, "the step comes first, then who");
   assert.match(now, /<p class="work-list-group">不属于事件<\/p><div class="work-task-row" data-level="1"[^>]*><button[^>]*data-task-open="t-notes"/u, "tasks that belong to no event close 在办 as their own group");
   assert.match(now, /data-task-control="stop" data-task="t-fix"[\s\S]*data-task-control="retry" data-task="t-talk"/u, "stop or retry in place");
   // A row opens the task's card (in the float that takes the information column's place), which leads back to what the column showed.
@@ -131,7 +131,7 @@ test("WLN-35, WLN-36, POLISH-69: background tasks have one way in, 在办: a tas
 
 test("WLN-32: a reply says where the work went in one of five ways, each with a way to change it", () => {
   const reply = part(main(frame("zh")), "wl-reply");
-  for (const [kind, words] of [["new-event", "新事件「修首屏布局」"], ["none", "不属于事件 · 在后台任务里"], ["supplement", "补充给「回复供应商报价」"], ["for-event", "为「周五评审」办"], ["other-item", "放到事项「品牌规范落地」"]] as const) {
+  for (const [kind, words] of [["new-event", "新事件「修首屏布局」"], ["none", "不属于事件 · 在后台任务里"], ["supplement", "补充给「回复供应商报价」"], ["for-event", "关联到「周五评审」"], ["other-item", "关联到事项「品牌规范落地」"]] as const) {
     assert.match(reply, new RegExp(`data-placed="${kind}">[\\s\\S]*?<span class="work-reply-placed-where" title="${words}">${words}</span><button[^>]*data-place-change=`, "u"), kind);
   }
   assert.match(reply, /class="work-reply-returned" data-state="failed">[\s\S]*?任务失败 · 写讲稿提纲[\s\S]*?data-task-control="retry"[\s\S]*?data-task-open="t-talk"/u, "a failed task says so and offers retry and the task");
@@ -144,10 +144,10 @@ test("WLN-06: a task that waits on the person is the platform's own row in the c
     const open = rows.find(row => row.includes('data-waiting="open"')), settled = rows.find(row => row.includes('data-waiting="settled"'));
     assert.ok(open && settled, locale);
     assert.match(open, /role="status"/u);
-    assert.match(open, new RegExp(`<button[^>]*data-waiting-go="t-quote"[^>]*>[\\s\\S]*?${locale === "zh" ? "去处理" : "Handle"}`, "u"), "the one button says 「去处理」");
+    assert.match(open, new RegExp(`<button[^>]*data-waiting-go="t-quote"[^>]*>[\\s\\S]*?${locale === "zh" ? "查看处理" : "Review"}`, "u"), "the one button says 「查看处理」");
     assert.doesNotMatch(open, /去定|>Decide</u);
     assert.doesNotMatch(settled, /<button/u, "a folded row offers nothing to press");
-    assert.match(settled, locale === "zh" ? /不再等你了/u : /no longer needs you/u, "and says so in words");
+    assert.match(settled, locale === "zh" ? /已无需你处理/u : /no longer needs your input/u, "and says so in words");
   }
 });
 
@@ -163,10 +163,10 @@ test("WLN-08, WLN-09, WLN-11: what is known about an event is said in a fixed or
     assert.match(card, /data-event-park=/u, "every form can be parked in the side panel");
   }
   assert.match(live, /data-card-ask hidden>/u, "nothing is asked while it is only being worked on");
-  assert.match(live, /class="work-card-quote">把首屏错位修了[\s\S]*data-level="1"[^>]*><button[^>]*data-task-open="t-fix"[\s\S]*class="work-task-row-step">跑测试 · 第 3\/4 步 · Workshop<[\s\S]*data-level="2"[^>]*><button[^>]*data-subtask-open="s-shots"/u, "the words asked, the task behind it with its step and who does it, and the step it gave a sub-agent under it");
+  assert.match(live, /class="work-card-quote">把首屏错位修了[\s\S]*data-level="1"[^>]*><button[^>]*data-task-open="t-fix"[\s\S]*class="work-task-row-step">运行测试 · 第 3\/4 步 · Workshop<[\s\S]*data-level="2"[^>]*><button[^>]*data-subtask-open="s-shots"/u, "the words asked, the task behind it with its step and who does it, and the step it gave a sub-agent under it");
   assert.equal(live.split(">停止<").length - 1, 1, "one way to stop the work: on its task's row");
   assert.match(decision, /data-card-ask>[\s\S]*data-task-decision="d-quote"[\s\S]*data-task-open="t-quote"/u, "the question heads the card, the task that asks stands below");
-  assert.match(acceptance, /class="work-card-source"[\s\S]*已核对 v3[\s\S]*等你看[\s\S]*>认可<[\s\S]*>再改改<[\s\S]*>逐项审阅<[\s\S]*aria-label="打开成标签"[\s\S]*aria-label="放到置物架"/u);
+  assert.match(acceptance, /class="work-card-source"[\s\S]*已核对 v3[\s\S]*待你查看[\s\S]*>认可<[\s\S]*>请求修改<[\s\S]*>逐项审阅<[\s\S]*aria-label="在新标签页打开"[\s\S]*aria-label="添加到置物架"/u);
 });
 
 test("WLN-07, POLISH-22 (the parts): the page the platform draws for an event that has none of its own says what is asked first, then what its owner registered — its words and its facts — beside who registered it, how it stands and the tasks done for it", () => {
@@ -177,14 +177,14 @@ test("WLN-07, POLISH-22 (the parts): the page the platform draws for an event th
   assert.match(page.slice(ask, own), /data-task-decision="d-quote"[\s\S]*data-decision-answer="approve"[\s\S]*data-decision-answer="revise"[\s\S]*data-decision-answer="reject"/u);
   assert.equal((page.match(/mw-btn--primary/gu) ?? []).length, 1, "POLISH-51: one primary on the page, the first answer");
   assert.match(page.slice(own, side), /<p class="work-card-own-words">第一家 4\.2 万[^<]*<\/p><dl class="work-card-own-facts"><dt>截止<\/dt><dd title="周五 18:00">周五 18:00<\/dd><\/dl>/u, "the owner's own words and facts, as registered");
-  assert.match(page.slice(side), /<dd data-fact-owner[^>]*>Checklist<\/dd>[\s\S]*<dd data-fact-state[^>]*>等你定<\/dd>[\s\S]*data-card-tasks>[\s\S]*data-task-open="t-quote"/u);
+  assert.match(page.slice(side), /<dd data-fact-owner[^>]*>Checklist<\/dd>[\s\S]*<dd data-fact-state[^>]*>待决定<\/dd>[\s\S]*data-card-tasks>[\s\S]*data-task-open="t-quote"/u);
 });
 
 test("WLN-03: what goes with the next message stands in the product's own strip above the one composer", () => {
   const hand = part(main(frame("zh")), "wl-hand");
-  assert.match(hand, /<div class="assistant-context-strip" role="group" aria-label="这次发送带上的">/u);
+  assert.match(hand, /<div class="assistant-context-strip" role="group" aria-label="将随本次消息发送">/u);
   assert.equal([...hand.matchAll(/class="assistant-strip-chip"/gu)].length, 3);
-  assert.equal([...hand.matchAll(/class="assistant-strip-act" aria-label="不带上：[^"]+"/gu)].length, 3, "each can be left out");
+  assert.equal([...hand.matchAll(/class="assistant-strip-act" aria-label="移除：[^"]+"/gu)].length, 3, "each can be left out");
 });
 
 test("POLISH-11, POLISH-18, POLISH-68, POLISH-69, WLN-07: the conversation is two columns — one line that names what is talked about with three keys, then only what was said; the information column's four tabs, one thing at a time; no tab row, no list in the conversation column", () => {
@@ -225,7 +225,7 @@ test("every button in the specimens has a name, in both languages, and no key is
     assert.doesNotMatch(html, /class="(?:task|reply|event-card)[-"]/u, "every class of these parts starts with work-");
   }
   const en = main(frame("en"));
-  assert.match(en, /data-work-state data-state="run"[^>]*aria-label="2 under way"/u);
+  assert.match(en, /data-work-state data-state="run"[^>]*aria-label="2 in progress"/u);
   assert.match(en, /New event “Fix/u);
   assert.match(en, /A new conversation/u);
   assert.doesNotMatch(en.replace(/林夏|Lin Xia/gu, ""), /[一-鿿]/u, "the English frame has no Chinese left");
@@ -264,11 +264,11 @@ test("CSS Anchor Positioning in the workbench stylesheet only ever applies where
 });
 
 test("a finished event's result goes to its one other place in one press, and to one of several through the menu", () => runWithLocale("zh", () => {
-  const shelf = { station: "platform.shelf", title: "置物架", icon: "bookmark" }, cards = { station: "cards", title: "卡片夹", icon: "file" }, notes = { station: "notes", title: "笔记", icon: "file" };
+  const shelf = { place: "platform.shelf", title: "置物架", icon: "bookmark" }, cards = { place: "cards", title: "卡片夹", icon: "file" }, notes = { place: "notes", title: "笔记", icon: "file" };
   const card = (targets: (typeof shelf)[], placed?: string) => renderCardResult({ id: "event", preview: "", open: true, shelf: placed ? "done" : "", placed, targets, choosing: true });
-  const stations = (html: string) => [...html.matchAll(/ data-event-receive="([^"]*)"/gu)].map(match => match[1]);
+  const places = (html: string) => [...html.matchAll(/ data-event-receive="([^"]*)"/gu)].map(match => match[1]);
   const two = card([shelf, cards]);
-  assert.deepEqual(stations(two), ["platform.shelf", "cards"]);
+  assert.deepEqual(places(two), ["platform.shelf", "cards"]);
   assert.doesNotMatch(two, /data-event-receive-more|data-event-receive-menu/u, "one choice needs no menu");
   assert.match(bare(card([shelf, cards], "cards")), /data-event-receive="cards"[^>]*disabled|disabled[^>]*data-event-receive="cards"/u, "once placed it cannot be placed twice");
   const three = card([shelf, cards, notes]);

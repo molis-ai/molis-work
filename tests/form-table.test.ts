@@ -8,7 +8,7 @@ import { FORM_ACTION_PERMISSIONS, FORM_PLUGIN_ID, formActions } from "@molis-ai/
 import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
-import { personNotifications } from "../apps/local-host/dist/notifications/list.js";
+import { personNotifications } from "../apps/local-host/dist/notifications/person-notices.js";
 
 async function openForm(t: TestContext) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });
@@ -62,7 +62,10 @@ test("123-2 answers reach the chosen table under its own columns, each once; not
   await answer("高远", "3", "a-5");
   assert.equal((await status()).waiting, 1);
   assert.equal((await actions.invoke(formActions.linkTable, { id: form.id, target, automatic: true })).waiting, 0);
-  assert.equal((await table()).rows.length, 6);
+  const afterEnable = await table();
+  assert.equal(afterEnable.rows.length, 6);
+  assert.deepEqual(afterEnable.rows.at(-1), ["3", "高远", "", ""], "enabling automatic updates immediately adds the response submitted while updates were off");
+  assert.deepEqual(await actions.invoke(formActions.fillTable, { id: form.id }), { added: 0 });
 });
 
 test("123-2 while the table's plugin is off the form keeps collecting, and afterwards only the missing answers go in", async t => {
@@ -129,6 +132,7 @@ test("123-2 a new table is a new one every time, holds when and from where each 
   const make = (title: string, request_id: string) => actions.invoke(formActions.makeTable, { id: form.id, provider_id: DATASET_PLUGIN_ID, title, request_id });
   const first = await make("本周答卷", "make-1");
   assert.deepEqual([first.added, first.kind, (await make("本周答卷", "make-1")).table.item_id], [2, "dataset", first.table.item_id], "the same ask makes one table");
+  await assert.rejects(make("别的答卷", "make-1"), { code: "actions.request_reused" }, "the same id for another table is not answered with the first");
   const read = async (id: string) => (await actions.invoke(datasetActions.get, { id })).dataset;
   const made = await read(first.table.item_id);
   assert.deepEqual([made.columns.length, made.columns.slice(2).map(column => [column.name, column.type]), made.rows.map(row => made.columns.slice(2).map(column => row.cells[column.id]))],

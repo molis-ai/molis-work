@@ -28,12 +28,12 @@ test("Settings links the docs page that lists every outbound class, in the inter
   assert.doesNotMatch(zhPage, /class="settings-footnote"/u);
   const zh = link(zhPage);
   assert.equal(zh?.[1], "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.md");
-  assert.equal(zh?.[2], "Molis Work 会联网去哪里");
+  assert.equal(zh?.[2], "Molis Work 的联网地址");
   const enPage = await (await fetch(`${origin}/settings/connectors`, { headers: { "accept-language": "en-US" } })).text();
   assert.match(enPage, /<h1 id="settings-title">External connections<\/h1>/u);
   const en = link(enPage);
   assert.equal(en?.[1], "https://github.com/molis-ai/molis-work/blob/main/docs/platform/NETWORK.md");
-  assert.equal(en?.[2], "Where Molis Work connects to");
+  assert.equal(en?.[2], "Where Molis Work connects");
   const jaPage = await (await fetch(`${origin}/settings/connectors`, { headers: { "accept-language": "ja-JP" } })).text();
   assert.match(jaPage, /<h1 id="settings-title">外部接続<\/h1>/u);
   const ja = link(jaPage);

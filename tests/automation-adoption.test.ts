@@ -466,7 +466,7 @@ test("SCAF-03 AUT-08 undo preserves a previously enabled skill and a skill the p
   assert.ok(undo);
   const after = await fixture.web.post<AssistantWorkView>(sample.path + "/undo/" + undo.undo_id, {}), current = await skills();
   assert.equal(after.undoable?.find(row => row.undo_id === undo.undo_id)?.state, "undone");
-  assert.match(after.undoable?.find(row => row.undo_id === undo.undo_id)?.detail ?? "", /改过|changed/u);
+  assert.match(after.undoable?.find(row => row.undo_id === undo.undo_id)?.detail ?? "", /修改|changed/u);
   assert.deepEqual([named(current, sample.on.label).state, named(current, sample.on.label).settings_revision], ["manual", before.settings_revision]);
   assert.deepEqual([named(current, sample.hide.label).state, named(current, sample.hide.label).settings_revision], ["manual", edited.settings_revision]);
 });

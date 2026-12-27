@@ -6,6 +6,7 @@ import { codingOutputs, codingReportSteps, codingReportEntry, codingReportKept, 
 import { codingDraft } from "./drafts.js";
 import { codingActions, type CodingBeforeWrite, bodyOf } from "./route-entry.js";
 import { runGoalContext } from "./goal-context.js";
+import { displayCatalog } from "./skills.js";
 import { artifactReferenceOf } from "./materials.js";
 import { codingRouteActions } from "./route-actions.js";
 import { type CodingActivation, runCoalescedRead, selected } from "./route-activation.js";
@@ -45,7 +46,8 @@ export const roundReport = async (a: CodingActivation, record: CodingSessionReco
     } catch (error) { rethrowIfCancelledOrDenied(error); return { call_id: command.call_id, output: null }; }
   }));
   // The round number keeps two fixed reports of one session apart wherever they are listed.
-  const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${sessionTitleFor(record)} · ${codingText("coding.turn.number", { number: snapshot.runs.indexOf(ref) + 1 })}`, run, commands, steps: codingReportSteps(context, record.session_id, run), ...runGoalContext(context, run) });
+  const report = createCodingExecutionReport({ session_id: record.session_id, runtime_id: record.runtime_id, title: `${sessionTitleFor(record)} · ${codingText("coding.turn.number", { number: snapshot.runs.indexOf(ref) + 1 })}`, run, commands, steps: codingReportSteps(context, record.session_id, run),
+    ...(run.frozen.skills.length ? { skills: await displayCatalog(codingActions(context, beforeWrite)) } : {}), ...runGoalContext(context, run) });
   if (!save) return { report, reference: null, saved_at: null };
   await beforeWrite(); beforeWrite.assert_current();
   // One save of a round at a time: concurrent clicks share the version the first one keeps, with isolated caller checks and abort.

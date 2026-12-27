@@ -271,7 +271,7 @@ test("B47-F3 S-94 project package repair keeps the exact installation and its da
     const repair = (body: Record<string, unknown> = {}) => served.web.post(settings + "/installed/repair", { plugin_id: PACKAGE_PLUGIN_ID, target, ...body });
     assert.equal(row.recovery_error, "plugin.package_missing");
     const html = await (await fetch(new URL(prefix + "/", served.origin), { headers: { "accept-language": "zh" } })).text();
-    assert.match(html, /装回这一版/);
+    assert.match(html, /恢复此版本/);
     assert.ok(html.includes('data-package-repair="project"'));
     // UUID-05: even with the very same Manifest, a different entrypoint cannot repair this installation.
     const other = { payload: { ...bundle.payload, files: bundle.payload.files.map(file => file.path === PLUGIN_PACKAGE_FILES.entry

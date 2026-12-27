@@ -3,7 +3,8 @@ import { createPartitionStores, createPluginRouteBinder, modelAvailabilityOf } f
 import { ActionError, type ActionReference, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginActionDirectory, type PluginAgentClient, type PluginDefinition, type PluginExecutionControl, type PluginRouteRequest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
-import { createWorkflowsActionHandlers, workflowsActions, type WorkflowsActionPorts } from "./actions.js";
+import { createWorkflowsActionHandlers } from "./action-handlers.js";
+import { workflowsActions, type WorkflowsActionPorts } from "./actions.js";
 import { stepTitle } from "./uses.js";
 import { WORKFLOWS_PLUGIN_ID } from "./errors.js";
 import type { ActionReach } from "./execute.js";

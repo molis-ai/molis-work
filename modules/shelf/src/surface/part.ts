@@ -11,7 +11,7 @@ import {
 import { RUN_MATERIAL_BYTES, type BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MATERIAL_FILE_MAX_BYTES, materialFormatOf, type MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
 import { bindPluginActionRoute, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { say, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, say, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { ShelfButton } from "../buttons.js";
 import { openShelfCopy, readShelfCopy } from "../errors.js";
@@ -75,7 +75,7 @@ async function prepareSources(
   seesPictures: boolean,
 ): Promise<PreparedSources> {
   const { files } = input, ready: PreparedSources = { text: [], images: [], coverage: [], notes: [], use: [] };
-  const { text, images, coverage, notes, use } = ready, separator = tryUiText("shelf.ai.issue-separator") ?? "; ";
+  const { text, images, coverage, notes, use } = ready;
   let totalBytes = 0, characters = 0;
   /** One file into the request; its answer is what to say when only part of it went in. */
   const readFile = async (relative: string, byteLength: number, display: string, kind?: string, mime?: string): Promise<ShelfUseReason | undefined> => {
@@ -95,15 +95,17 @@ async function prepareSources(
     let content: string, partial: ShelfUseReason | undefined;
     if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html" || format?.office) {
       const extracted = await materials.extract({ file_name: kind === "pdf" ? "source.pdf" : path.posix.basename(relative), blob },
-        { signal: control.signal, pdfMode: "text", textFormat: "markdown", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
+        { signal: control.signal, textFormat: "markdown", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
       content = extracted.text;
       if (!content.trim()) throw noText("No text extracted from material");
       partial = partialReason(extracted);
       if (partial) {
-        const { status, processed_pages: processed, total_pages: total, issues } = extracted.coverage;
+        const { processed_pages: processed, total_pages: total, issues } = extracted.coverage;
         coverage.push({ ...extracted.coverage, source: display });
-        notes.push(tryUiText("shelf.ai.coverage-note", { source: display, status, processed, total, issues: issues.join(separator) })
-          ?? `${display}: ${status}, ${processed}/${total} pages; ${issues.join(separator)}`);
+        const reason = tryUiText(partial.text_key, partial.text_args) ?? `Partially read (${processed}/${total} pages)`;
+        const note = issues.length ? tryUiText("shelf.ai.coverage-issues", { source: display, reason, issues: listArg(issues) })
+          : tryUiText("shelf.ai.coverage-note", { source: display, reason });
+        notes.push(note ?? [display, reason, ...issues].join("; "));
       }
     } else {
       // R8 / A7 external model context budget (175,000 cumulative material chars per Shelf call).
@@ -231,7 +233,7 @@ export function shelfAiPorts(model: PluginModelClient, materials: ShelfMaterialP
         execution = result.execution;
         await check();
         const truncated = result.truncated || result.stop_reason === "max_tokens";
-        if (truncated) {
+        if (truncated && !unnamed) {
           filed.push(tryUiText("shelf.ai.output-truncated") ?? "Model output reached the length limit. The end may be incomplete; split the input or continue generating if needed.");
         }
         return { text: finalizeShelfRecipeResult(result, filed), ...(execution ? { execution } : {}), ...(truncated ? { truncated } : {}) };

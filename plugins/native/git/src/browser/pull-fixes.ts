@@ -1,6 +1,5 @@
-import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { PullFix, PullFixes } from "../schemas.js";
-import type { PullDetail } from "../pull-schemas.js";
+import { isAbort, openAgentWork } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { PullDetail, PullFix, PullFixes } from "../schemas.js";
 import { inFolder, request, type GitPage } from "./page.js";
 import { fixPlace, goes, messageOf, shipPlace, type FixState } from "./pull-fix-view.js";
 import type { WritesState } from "./pull-writes-view.js";
@@ -40,14 +39,14 @@ export async function readFixes(on: FixingPage): Promise<void> {
 const going = (state: FixState) => state.fixes?.fixes.some(goes) ?? false;
 const wait = (on: FixingPage) => { clearTimeout(on.state.fixTimer); on.state.fixTimer = setTimeout(() => { if (on.current() && on.page.lifetime.visible) void readFixes(on); }, GOING_MS); };
 
-async function start(on: FixingPage, place: string): Promise<void> {
+async function start(on: FixingPage, place: string, plugin_id?: string): Promise<void> {
   const { page, state } = on, at = place.indexOf(":"), kind = place.slice(0, at) as PullFix["kind"], target = place.slice(at + 1), { open } = state, here = () => on.current() && state.open === open;
   if (state.starting !== null || open === null) return;
-  state.starting = place; state.fixTrouble = null;
+  state.starting = place; state.startingWith = plugin_id ?? null; state.fixTrouble = null;
   on.draw();
   on.reveal(`fix:${place}`);
   try {
-    const { fix } = await request<{ fix: PullFix }>(page, "/pulls/fixes", "POST", { workspace_id: state.workspace, number: open, kind, target });
+    const { fix } = await request<{ fix: PullFix }>(page, "/pulls/fixes", "POST", { workspace_id: state.workspace, number: open, kind, target, ...(plugin_id ? { plugin_id } : {}) });
     if (here() && state.fixes) state.fixes = { ...state.fixes, fixes: [...state.fixes.fixes.filter(one => one.id !== fix.id), fix] };
   } catch (error) { if (here() && !isAbort(error)) state.fixTrouble = { place, error }; }
   // Another pull request has its own.
@@ -133,11 +132,12 @@ export function fixing(on: FixingPage, name: string, value: string, inFile: bool
   const { page, state } = on, fix = state.fixes?.fixes.find(one => one.id === value);
   switch (name) {
     case "fix": void start(on, value); return true;
+    case "fix-with": { const at = value.indexOf(" "); void start(on, value.slice(at + 1), value.slice(0, at)); return true; }
     case "fix-ship": if (fix) void ship(on, fix, inFile); return true;
     case "fix-card": if (fix && !state.card) void (page.inPlace = inPlace(on, fix, inFile)).show(); return true;
     case "fix-stop": if (fix) void stop(on, fix); return true;
     // Beside this page, not in its place.
-    case "fix-open": { const surface = fix?.session && page.host.surfaceFor(fix.session.kind); if (surface) page.host.openBeside(surface, fix!.session!.id); return true; }
+    case "fix-open": if (fix?.open) openAgentWork(page.host, fix.open); return true;
     case "fix-branch": void page.hooks.prepare({ action: "branch-switch", name: value }, uiText.text("git.op.switch-to", { name: value })); return true;
     case "fix-file": void page.hooks.openDiff(value.split("/"), "worktree"); return true;
   }

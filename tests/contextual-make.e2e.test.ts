@@ -77,8 +77,8 @@ test("selected words open what will be made, with what it needs; made on one pre
   // Shown before anything is made: the words, what it needs, and that no model is chosen.
   await open("zh", false);
   assert.equal(await evaluate(`${lead}.value`), LINES[0]);
-  assert.deepEqual(await evaluate(`[...${PANEL}.querySelectorAll('.mw-make__need')].map(row => [row.querySelector('label').textContent, row.dataset.state, row.querySelector('small')?.textContent])`), [["截止日期", "blank", "空着就是没有期限"]]);
-  await waitFor(`${PANEL}.textContent.includes('还没选模型')`);
+  assert.deepEqual(await evaluate(`[...${PANEL}.querySelectorAll('.mw-make__need')].map(row => [row.querySelector('label').textContent, row.dataset.state, row.querySelector('small')?.textContent])`), [["截止日期", "blank", "留空表示不设截止日期"]]);
+  await waitFor(`${PANEL}.textContent.includes('还未配置模型')`);
   assert.equal(todos().length, 0);
   await clean("the creation panel");
   await shot("one-zh");
@@ -89,7 +89,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   await to("存为文档");
   await waitFor(`${lead}?.dataset.field === 'title' && ${lead}.value === ${JSON.stringify(LINES[0])}`);
   assert.equal(await evaluate(`Boolean(${PANEL}.querySelector('[data-make=split]'))`), false, "a destination without multiple never shows split");
-  await to("记成待办");
+  await to("添加为待办");
   await waitFor(`${due}?.value === '2026-12-25'`);
   // Escape puts it away and the words are still selected where they were.
   await press("Escape");
@@ -107,13 +107,13 @@ test("selected words open what will be made, with what it needs; made on one pre
   assert.deepEqual(todos().map(item => [item.title, item.sources[0]?.subject?.id]), [["领工作牌", from]]);
 
   // 「改放到」: the first is taken back only once the second is made — both for another creation entry and for attaching to an existing object.
-  await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '改放到…').click()`);
+  await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '移动到…').click()`);
   await waitFor(lead);
   assert.equal(todos().length, 1);
-  await evaluate(`[...${PANEL}.querySelectorAll('[data-make=to]')].find(button => button.title === '放进收件箱').click()`);
-  await waitFor(`${lead}?.value && ${PANEL}.querySelector('[data-make=to][aria-pressed=true]').title === '放进收件箱'`);
+  await evaluate(`[...${PANEL}.querySelectorAll('[data-make=to]')].find(button => button.title === '添加到收件箱').click()`);
+  await waitFor(`${lead}?.value && ${PANEL}.querySelector('[data-make=to][aria-pressed=true]').title === '添加到收件箱'`);
   await act("make");
-  await waitFor(`${CARD}?.textContent.includes('放进收件箱')`, 20_000);
+  await waitFor(`${CARD}?.textContent.includes('添加到收件箱')`, 20_000);
   assert.equal(todos().length, 0);
 
   // 「改放到」→「加到已有的…」(`put()`): undoes the first item once added to an existing document.
@@ -122,7 +122,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   await press("Enter");
   await waitFor(`${CARD}?.textContent.includes('待转移到文档')`, 20_000);
   assert.equal(todos().length, 1);
-  await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '改放到…').click()`);
+  await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '移动到…').click()`);
   await waitFor(lead);
   await act("attach");
   await waitFor(`document.activeElement?.matches('[data-make-find]')`);
@@ -155,7 +155,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   await shot("many-zh");
   await evaluate(`(() => { const field = ${dates}[0]; field.value = "2026-12-25"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await act("make");
-  await waitFor(`${CARD}?.textContent.includes('建好 2 条')`, 20_000);
+  await waitFor(`${CARD}?.textContent.includes('已创建 2 项')`, 20_000);
   assert.deepEqual(todos().map(item => [item.title, item.due_date ?? null]).sort(), [[LINES[0], "2026-12-25"], [LINES[1], null]].sort());
   await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '撤销').click()`);
   await waitFor(`${CARD}?.textContent.includes('已撤销')`);

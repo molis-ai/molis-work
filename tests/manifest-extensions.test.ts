@@ -1430,7 +1430,7 @@ test("S11 home-plugin-page resolves TextRef toolbar_actions via locale.readText 
   }
 });
 
-test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package declared SVG icons and agent skills cleanly", async t => {
+test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package declared SVG icons and Skills cleanly", async t => {
   const dir = await mkdtemp(join(tmpdir(), "molis-1132-svg-pack-"));
   const out = join(dir, "studio-out");
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -1447,17 +1447,8 @@ test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package dec
   const manifest = makeManifest({
     name: "SVG Pack Test",
     prompts: [{ prompt_id: "role", kind: "agent", class: "editable", reply_language: "follow", title: { literal: "Role" } }],
-    agent: {
-      roles: [{ role_id: "role", name: "Role" }],
-      skills: [{
-        skill_id: "helper",
-        name: "Helper",
-        summary: "Help",
-        description: "Helper skill",
-        body: "skills/helper/SKILL.md",
-        tools: ["read"],
-      }],
-    },
+    agent: { roles: [{ role_id: "role", name: "Role" }] },
+    methods: [{ skill_id: "helper", name: "Helper", summary: "Help", description: "Helper skill", applies_to: "both", body: "skills/helper/SKILL.md", tools: [] }],
     ui: {
       contributions: [`${PLUGIN_UUID}.main`],
       icon: { svg_path: "assets/icon.svg" },
@@ -1472,18 +1463,18 @@ test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package dec
   });
   await writeFile(join(srcDir, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
 
-  // 1. CLI bundlePluginProject packs SVG icons + agent.skills and passes readCodePackage end-to-end.
+  // 1. CLI bundlePluginProject packs SVG icons and Skills and passes readCodePackage end-to-end.
   const cliBundle = await bundlePluginProject(srcDir);
   const cliPaths = new Set(cliBundle.payload.files.map(file => file.path));
   assert.ok(cliPaths.has("assets/icon.svg"), "CLI packs ui.icon svg_path");
   assert.ok(cliPaths.has("assets/btn.svg"), "CLI packs toolbar_actions svg_path");
-  assert.ok(cliPaths.has("skills/helper/SKILL.md"), "CLI packs agent.skills body");
+  assert.ok(cliPaths.has("skills/helper/SKILL.md"), "CLI packs a Skill's body");
   const parsed = readCodePackage(cliBundle.payload);
   assert.ok(parsed.iconDataUris?.["assets/icon.svg"]?.startsWith("data:image/svg+xml;charset=utf-8,"));
   assert.ok(parsed.iconDataUris?.["assets/btn.svg"]?.startsWith("data:image/svg+xml;charset=utf-8,"));
-  assert.equal(parsed.agentSkillBodies?.length, 1);
-  assert.equal(parsed.agentSkillBodies?.[0]?.entry_id, "helper");
-  assert.ok(parsed.agentSkillBodies?.[0]?.body.includes("Help cleanly."));
+  assert.equal(parsed.agentBodies.length, 1);
+  assert.equal(parsed.agentBodies[0]?.entry_id, "helper");
+  assert.ok(parsed.agentBodies[0]?.body.includes("Help cleanly."));
 
   // 2. Studio buildDraft also copies declared SVG icons into its build outputs.
   const studioResult = await buildDraft({ root: srcDir, out });

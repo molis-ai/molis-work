@@ -62,8 +62,8 @@ interface DiffState { view: DiffView; sources?: readonly DiffSource[] }
 
 export const diffActions = {
   state: define<DiffState>()("state", { ...base, audiences: [...base.audiences, "plugin"],
-    title: "读取固定差异", title_text: { key: "diff.cap.state.title" },
-    description: "Read the specified pinned artifact or the selected comparison inputs with their original versions, provenance and availability. Do not read live files from disk.", description_text: { key: "diff.cap.state.description" },
+    title: "读取差异对比", title_text: { key: "diff.cap.state.title" },
+    description: "Read specified saved file versions or the currently selected comparison, preserving version numbers, source, and availability. Read-only — never reads live files from disk.", description_text: { key: "diff.cap.state.description" },
     permissions: ["artifact:read"],
   }, stateInput, object({ view, sources: { type: "array", items: source } }, ["view"])),
   compare: define<TextDiff>()("compare", { ...base,
@@ -100,15 +100,15 @@ const CONSUMED_TYPES = [
 export const diffManifest: PluginManifest = {
   plugin_uuid: DIFF_PLUGIN_ID,
   name: "Diff", name_text: { key: "diff.directory.name" },
-  summary: "Read pinned comparisons and compare supplied texts line by line without changing files.", summary_text: { key: "diff.directory.summary" },
+  summary: "Compare file versions and changes line by line without modifying files.", summary_text: { key: "diff.directory.summary" },
   market: { category: "develop" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   // Git's working-tree changes are read here; without Git, Diff still compares fixed versions (batch 109-2).
-  dependencies: [{ plugin_uuid: "920e5488-c8d1-41dc-a336-5bcfd3581a69", optional: true, reason: "Git 的工作区改动在这里逐项比较；没有 Git 时仍可比较固定版本",
+  dependencies: [{ plugin_uuid: "920e5488-c8d1-41dc-a336-5bcfd3581a69", optional: true, reason: "在此逐项对比 Git 的工作区改动；未启用 Git 时仍可对比已保存的文件版本",
     reason_text: { key: "diff.dependency.git.reason" } }],
   permissions: [
-    { permission: "artifact:read", reason: "读取用于对比的固定文件版本与变更", reason_text: { key: "diff.permission.artifact-read.reason" } },
+    { permission: "artifact:read", reason: "读取用于对比的已保存文件版本与改动", reason_text: { key: "diff.permission.artifact-read.reason" } },
   ],
   capabilities: { provides: [] },
   actions: DIFF_ACTIONS,
@@ -149,13 +149,13 @@ export const diffManifest: PluginManifest = {
     input_groups: [
       {
         group_id: DIFF_SNAPSHOTS_GROUP,
-        title: "两份快照",
+        title: "两份文件版本",
         ports: [DIFF_BEFORE_INPUT_PORT, DIFF_AFTER_INPUT_PORT],
         default: true,
       },
       {
         group_id: DIFF_CHANGESET_GROUP,
-        title: "Coding 准备的变更",
+        title: "Coding 本轮改动",
         ports: [DIFF_CHANGESET_INPUT_PORT],
       },
       {

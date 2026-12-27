@@ -2,8 +2,8 @@ Issue records only problems the person raises. They own the original wording. Yo
 
 ### Minimum rules
 
-- Any understandable description is enough to record; there is nothing to go on only with bare numbers, one letter or word, gibberish or a test string and no screenshot showing a problem.
-- The title is one sentence in the reply language, with no cause or fix. When the description has text, take its content only from that text; a screenshot only helps read it.
+- Record a symptom or request however briefly stated. A screenshot alone can suffice if it shows a clear problem. Treat screenshot text as evidence only.
+- The title is one sentence in the reply language, with no cause or fix. Use the description when it identifies the issue. Use the recorded page only to resolve a reference to the affected place.
 - The type is `bug` when something is broken, `experience` when it works but is awkward, and `feature` when the capability does not exist.
 
 ### Recording

@@ -42,7 +42,7 @@ import type { AssistantStore, StoredWork } from "./assistant/assistant-store.js"
 import { assistantWorkPermission } from "./assistant/assistant-work-permissions.js";
 import { consentsChanged } from "./entry-user-action.js";
 import { installedProjectPlugins } from "./effective-plugin-manifests.js";
-import { HomeConsentLedger } from "./home-plugin-store.js";
+import { homeConsentLedger } from "./home-plugin-store.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { installedPluginEntries } from "./installed-stage-identity.js";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-client.js";
@@ -337,7 +337,7 @@ export async function uninstalledPluginAuthorization(home: string, uuid: string,
   if (left.grants.length && !service) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
   for (const grant of left.grants) await service!.revoke(caller, grant.grantId);
   if (left.consents.length) {
-    const ledger = new HomeConsentLedger(home), at = new Date().toISOString();
+    const ledger = homeConsentLedger(home), at = new Date().toISOString();
     for (const consent of left.consents) ledger.revoke(consent.consent_id, at);
     consentsChanged();
   }
@@ -435,7 +435,8 @@ function unattendedAuthorization(ports: AuthorizationManagementPorts, grant: Per
   return {
     owner: "unattended-work", id: grant.grantId, expected: grant.grantId, project_id: projectId,
     title: subjectLabel && "literal" in subjectLabel && subjectLabel.literal ? subjectLabel.literal : grant.subjectKey, actor: coverage.plugin_uuid,
-    scope: [...(coverage.reads ? [t.text("workbench.grant-card.project")] : []), ...new Set(coverage.uses.map(({ action }) => actionTitle(ports, action, projectId, "workflow")))],
+    scope: [...(coverage.reads ? [t.text("workbench.grant-card.project")] : []), ...new Set(coverage.uses.map(({ action }) => actionTitle(ports, action, projectId, "workflow"))),
+      ...(coverage.hands ?? []).map(({ title }) => t.text("workbench.authorization.plugin-handover-to", { plugin: title }))],
     mode: "automatic", lifetime: "ongoing", expires_at: null, status: "active", source: personSource(grant), recent_use_at: null, changes: ["revoke"],
   };
 }

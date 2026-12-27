@@ -8,11 +8,9 @@ import test, { type TestContext } from "node:test";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { ASSISTANT_HOME_TABLES, AssistantStore } from "../apps/local-host/dist/assistant/assistant-store.js";
-import { personNotifications } from "../apps/local-host/dist/notifications/list.js";
-import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
+import { personNotifications, withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { tellDirectoryRead } from "../apps/local-host/dist/plugin-directory-service.js";
-import { tellDiscussions } from "../apps/local-host/dist/notifications/platform-notices.js";
-import { tellReviews } from "../apps/local-host/dist/notifications/reviews.js";
+import { tellDiscussions, tellReviews } from "../apps/local-host/dist/notifications/platform-notices.js";
 import { readDiscussionPlace } from "@molis-ai/molis-work-contracts/services/im";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -249,7 +247,7 @@ test("what a plugin said is not shown while it is turned off in that project, or
   withPersonNotices(home.home, true, notices => { notices.say({ plugin_id: todo, install_id: todo, partition_id: project.project_id }, { channel_id: "nudge", recommended: "gentle" },
     { text: { literal: project.project_id }, detail: { owner: todo, key: "todo.notification.nudge-who", args: [{ name: "who", kind: "text", text: "场地方" }] }, open: { surface: todo, id: "1", project_id: project.project_id } }, "one"); });
   const details = (locale: "zh" | "en" | "ja") => runWithLocale(locale, () => personNotifications(home.home, null, () => ({})).items.flatMap(one => one.detail ?? []));
-  assert.deepEqual([details("zh"), details("en"), details("ja")], [[{ literal: "等场地方回复，到跟进的日子了" }], [{ literal: "Still waiting on 场地方. It’s time to follow up" }], [{ literal: "场地方 からの返信を待っています。フォローアップの日になりました" }]]);
+  assert.deepEqual([details("zh"), details("en"), details("ja")], [[{ literal: "等待 场地方 回复的事项已到跟进日期" }], [{ literal: "Still waiting on 场地方 — it’s time to follow up" }], [{ literal: "场地方 からの返信待ちがフォローアップ日になりました" }]]);
   await home.web.delete(path, await change());
   assert.deepEqual(texts(), [other.project_id, "platform"].sort(), "only there, and what the platform said stands");
   await home.web.post(path, await change());

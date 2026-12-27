@@ -1,6 +1,6 @@
 import { toldNow } from "./fixtures/told-now.js";
 import { scheduledMessage } from "../apps/local-host/dist/assistant/assistant-errors.js";
-import { tellReminder } from "../apps/local-host/dist/notifications/reminders.js";
+import { tellReminder } from "../apps/local-host/dist/notifications/person-notices.js";
 import { noticeText, savedText } from "./fixtures/assistant-saved-text.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -122,7 +122,7 @@ test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned in
     assert.notEqual(en, zh);
     assert.equal(missed!.text, "未改写的安排");
     assert.deepEqual(missed!.last!.detail, { owner: "workbench", key: "workbench.assistant-followup.missed" });
-    assert.match(savedText(missed!.last!.detail, "en")!, /Molis Work was not running/u);
+    assert.match(savedText(missed!.last!.detail, "en")!, /Molis Work wasn’t running/u);
     const told = toldNow(restarted.store.notices), keyed = (key: string) => told.find(one => "key" in one.text && one.text.key === key);
     assert.ok(keyed("workbench.assistant-notice.followup-failed") && told.length === 2, "one that could not start is told too");
     const notice = keyed("workbench.assistant-notice.followup-missed");
@@ -130,7 +130,7 @@ test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned in
     assert.deepEqual(notice.text.args, [{ name: "label", kind: "text", text: "DST 原文" },
       { name: "at", kind: "date", at: missedAt, style: "datetime-with-seconds", time_zone: timeZone }]);
     assert.match(noticeText(notice, "en"), /DST 原文.*3:00:37\sAM/u, "the due time after the DST jump is drawn to the second in its stored zone");
-    assert.match(noticeText(notice, "zh"), /错过了「DST 原文」.*03:00:37/u);
+    assert.match(noticeText(notice, "zh"), /03:00:37 的「DST 原文」已错过/u);
     const { notification_id: _id, channel_id: _kind, arrived_at: _arrived, ...body } = notice;
     assert.equal(restarted.store.notices.raise("stuck", PERSONAL_SPACE_PROJECT_ID, body, `followup:${missedId}:${missedAt}:missed`), false);
     assert.deepEqual(toldNow(restarted.store.notices), told, "a restart and replay of the same request cannot duplicate or rewrite the row");
@@ -192,7 +192,7 @@ test("W4-05-01 a follow-up removed before its time does not run, and archiving s
   const [stopped] = h.followUps.list("w1");
   assert.equal(stopped?.followup_id, second.followup_id);
   assert.equal(stopped?.enabled, false);
-  assert.equal(savedText(stopped?.last?.detail), "这项工作已归档，定时已停用");
+  assert.equal(savedText(stopped?.last?.detail), "这项工作已归档，定时跟进已停用。");
   assert.deepEqual(h.waiting(), []);
   assert.equal(h.followUps.pending(), false);
   await h.close();

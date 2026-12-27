@@ -35,8 +35,7 @@ import type { AutomationRecommender } from "./automation-recommender/index.js";
 import { hostBlueprints, scenePacks } from "./blueprint-http.js";
 import { commandTierProvider } from "./board-permission.js";
 import { agentNetworkProvider } from "./agent-network.js";
-import { notificationsProvider } from "./notifications/http.js";
-import { installedPagesPort } from "./notifications/quiet-pages.js";
+import { installedPagesPort, notificationsProvider } from "./notifications/http.js";
 import { browserSettingsProvider } from "./browser/browser-http.js";
 import { computerHolderFor, computerSettingsProvider } from "./computer/computer-http.js";
 import { type ConnectorMcpDirectory, type ProjectMcpManagementPort } from "@molis-ai/molis-work-service-connectors";
@@ -44,7 +43,7 @@ import { connectionsActionProvider } from "./connector-actions.js";
 import { contextOnboardingProvider } from "./context-onboarding-service.js";
 import { stateMachineRegistryProvider } from "./effective-plugin-manifests.js";
 import { hostOverviewSource } from "./home-overview.js";
-import { HomeConsentLedger } from "./home-plugin-store.js";
+import { homeConsentLedger } from "./home-plugin-store.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { pluginConsentProvider } from "./installed-plugin-consent-actions.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
@@ -218,7 +217,7 @@ export function buildHostPlatformProviders(parts: {
       syncStatusActionsProvider(home),
       pluginStudioActionProvider(home, () => ownerFilesRoot(home, PERSONAL_SPACE_PROJECT_ID), { agent: () => pluginStudioRoundsFor(localHost), browser: () => pluginStudioQaBrowserFor(home), sandbox: () => pluginStudioSandboxFor(home) }),
       skillCatalogProviderFor(home, plugins, options.systemSkillsDirectory, options.completeText),
-      pluginConsentProvider(new HomeConsentLedger(home), home),
+      pluginConsentProvider(homeConsentLedger(home), home),
       pluginInstallProviderFor(home, plugins, options.completeText, options.systemSkillsDirectory, localHost.permissions!.service),
       withConnectorsKitReport(connectionsActionProvider(home, (...args) => connectorMcp()!.remember(...args), projectMcp,
         caller => localHost.inspectActions(caller, host.projects().find(project => project.project_id === caller.project_id)),

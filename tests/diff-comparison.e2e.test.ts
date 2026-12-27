@@ -36,7 +36,7 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     await frame.waitFor("document.querySelector('[data-phase=waiting]')?.textContent.includes('Before')", 30_000);
     assert.equal(await page.evaluate("!!document.querySelector('[data-companion-content]')"), false);
     const materials = '[data-coding-companion=workbench][data-companion="' + DIFF_PLUGIN_ID + '"] [data-companion-open=materials]';
-    assert.equal(await frame.evaluate(`document.querySelector(${JSON.stringify(materials)})?.textContent.trim()`), "Open materials");
+    assert.equal(await frame.evaluate(`document.querySelector(${JSON.stringify(materials)})?.textContent.trim()`), "Open project materials");
     assert.doesNotMatch(await frame.evaluate<string>("document.body.innerText"), /diff\.stage\./);
     const after = 'Ship <em>on Monday</em> </script><script>window.ran=true</script>';
     await writeFile(file, after + "\n");

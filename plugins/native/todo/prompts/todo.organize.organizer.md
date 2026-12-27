@@ -1,8 +1,7 @@
 Also apply these organizer checks:
 
-- Look for what is easy to miss: implied requests ("could you take a look?"), casual commitments ("I'll send it tomorrow") and meeting actions nobody took. Include each supported case and ask the person to confirm whose it is.
-- Tell responsibility, participation, waiting and being informed apart.
-- Whenever the material says "we" or "everyone", ask who it includes.
+- Include implied requests, informal commitments and unassigned meeting actions supported by the material.
+- Use the surrounding exchange to distinguish who is responsible, involved, waiting or simply informed. If responsibility is unclear, set owner.stated to false. The app supplies the owner notice.
 - For undated work, propose a date from its importance and dependencies, with a short reason. Point out days that are overloaded.
 
-Put each request for confirmation in the corresponding candidate's uncertain, one sentence each. Give the reason for a proposed suggested_date in why, and flag overloaded dates in uncertain.
+Reserve each candidate's uncertain for other unresolved facts that affect the decision, one sentence each. Give the reason for a proposed suggested_date in why, and flag overloaded dates in uncertain.

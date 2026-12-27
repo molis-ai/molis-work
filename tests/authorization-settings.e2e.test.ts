@@ -286,7 +286,7 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
   assert.equal(await evaluate(`document.querySelector('${narrow}').disabled`), true);
   await click(detail + " .authorization-operation:nth-of-type(2) > label > input");
   assert.equal(await evaluate(`document.querySelector('${narrow}').disabled`), false);
-  assert.equal(await evaluate(`document.querySelector('${narrow}').textContent`), "保存收窄");
+  assert.equal(await evaluate(`document.querySelector('${narrow}').textContent`), "保存缩小后的范围");
   await click(narrow);
   await waitFor(`document.querySelector('${detail} [data-authorization-status]').textContent.includes('权限已更新')`);
   await openManager();

@@ -215,7 +215,7 @@ test("real Home HTTP and capability library use installed plugin grants without 
     await assert.rejects(async () => local.validate_authority!({ ...definition, provider_id: plugin.manifest.plugin_uuid }), { code: "actions.forbidden" });
     await assert.rejects(read(), { code: "actions.forbidden" }); assert.equal(reads, 1);
     const revoked = await (await fetch(`${origin}/settings/library?project=${project.project_id}&action=${definition.capability_id}&version=1`)).text();
-    assert.ok(revoked.includes("引用的能力或版本已不可访问"));
+    assert.ok(revoked.includes("所选能力或版本当前不可用"));
     await runtime.stop(installId); await runtime.uninstall(installId);
     const previousId = installId;
     installId = runtime.install({ definition: replacementPlugin, deployment: "local", grants: ["newcomer:read"] }).install.install_id;

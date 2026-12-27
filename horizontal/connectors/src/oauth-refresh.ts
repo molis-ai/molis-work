@@ -5,6 +5,7 @@ import { isLoopbackHttpOrigin } from "@molis-ai/molis-work-contracts/platform/lo
 import type { OAuthGrant, OAuthTokenRequestDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { actionErrorKind, controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { isDeclaredOAuth } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { assertSecretStoreWritable, homeKey } from "@molis-ai/molis-work-storage";
 import { untilAborted } from "@molis-ai/molis-work-host-base";
@@ -42,7 +43,8 @@ export interface SharedRefresh<T> {
 function cancelledBy(signal: AbortSignal): boolean {
   if (!signal.aborted) return false;
   const reason: unknown = signal.reason;
-  if (reason instanceof DOMException) return reason.name === "AbortError" || reason.name === "TimeoutError";
+  if (isAbortError(reason)) return true;
+  if (reason instanceof DOMException && reason.name === "TimeoutError") return true;
   const kind = actionErrorKind(reason);
   return kind === "cancelled" || kind === "timeout";
 }

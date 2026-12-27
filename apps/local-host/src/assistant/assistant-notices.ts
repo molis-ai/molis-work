@@ -1,4 +1,3 @@
-import { NEWS } from "../notifications/parts.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
@@ -14,7 +13,7 @@ import { identity, type WorkIdentity } from "./assistant-relations.js";
 import { memoryLearningSources } from "./assistant-inputs.js";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
-import type { StoredNotice } from "../notifications/person-notices.js";
+import { NEWS, type StoredNotice } from "../notifications/person-notices.js";
 import { LOOKBACK_DEFAULT, lookbackHours } from "./assistant-setting-records.js";
 import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonActions } from "./assistant-executor.js";
@@ -70,7 +69,7 @@ export class AssistantNotices {
     else if (state === "needs-check") { if (!this.link.rewinding.has(work.work_id) && !this.store.notices.stands("confirm", this.#heldKey(work))) this.#tell(work, "held", this.#heldKey(work)); }
     // What they said became of what was broken off, or that they closed it, is no news to them.
     else if (state === "failed" && before !== "needs-check") raise("unfinished");
-    // An approval, the question before a next step included, is told from the platform's queue (`notifications/reviews.ts`).
+    // An approval, the question before a next step included, is told from the platform's queue (`notifications/platform-notices.ts`).
     else if (state === "waiting-input") raise("asks");
     else if (state === "completed" && assistantRoundOpen(before)) this.#unlessPartsAreOut(work, rounds.map(one => one.run_id), still, () => raise("done"));
     // What the person said in this work may hold a standing wish worth keeping: the platform memory decides (a sub-task's
@@ -84,12 +83,12 @@ export class AssistantNotices {
   }
   #heldKey(work: StoredWork): string { return `${work.work_id}:${this.store.rounds(work.work_id).at(-1)?.run_id ?? "none"}:needs-check`; }
 
-  /** What was last looked at of each plugin-carried work: its state, and the news the plugin left to the Assistant with it. */
+  /** What was last looked at of each plugin-carried work: its state, and the news of it that is the Assistant's to tell. */
   readonly #looked = new Map<string, string>();
 
   /**
-   * A plugin-carried work: the plugin says what there is to tell of its session's latest round and is the Assistant's to tell
-   * (`WorkExecutorSession.for_caller`), so each is told once and by one of the two: nothing of a round the person started on its page, and no
+   * A plugin-carried work: of its session's latest round, what the Assistant said it tells when it handed it over
+   * (`AgentHost.newsForCaller`), so each is told once and by one of the two: nothing of a round the person started on its page, and no
    * end while the round only waits to go on.
    */
   #carried(work: StoredWork, state: AssistantWorkState): void {

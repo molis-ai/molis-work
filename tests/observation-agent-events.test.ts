@@ -15,7 +15,7 @@ const ref: AgentRunRef = { run_id: "run-1", session_id: "session-1" };
 const skill: AgentRoundSkill = {
   ref: { source: { kind: "plugin", plugin_id: "io.example" }, skill_id: "release-notes",
     install_id: "install-1" },
-  origin: "own", name: "Release notes", tools: [], named: true, body: "Group the notes by area.",
+  name: "Release notes", tools: [], named: true, body: "Group the notes by area.",
 };
 const material: AgentTextMaterial = { material_id: "m1", title: "Release notes", text: "v2: faster sync" };
 const frozen: AgentRunView["frozen"] = {

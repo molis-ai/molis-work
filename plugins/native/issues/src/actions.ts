@@ -1,10 +1,11 @@
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { ActionError, actionErrorFromAvailability, bindActionHandler, defineErrorCodes, defineSearchEntriesAction, defineSubjectContextAction, searchText,
+import { ActionError, actionErrorFromAvailability, assertCallerCurrent, bindActionHandler, defineErrorCodes, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { planPromptMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindDirectoryListHandler, bindSearchEntriesHandler, collectPagesSync, createActionDefinition, createInFlightCoalescer, objectSchema as object, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ENTERED_VIA, ISSUE_TYPES, ISSUES_PLUGIN_ID, captureInput, createInput, creationToken, cursor, deleteInput, description,
@@ -83,14 +84,13 @@ interface CoalescedLane<T> {
 const missingDraft = () => new ActionError("actions.conflict", "Issue draft is no longer held", { text_key: "issues.error.capture-expired" });
 const abortError = () => new DOMException("The operation was aborted", "AbortError");
 const fitsOptionalText = (value: unknown, max: number) => value === null || (typeof value === "string" && [...value].length <= max);
-const assertCallerCurrent = (caller: ActionExecutionContext) => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); };
 const createLane = <T>(): CoalescedLane<T> => ({ coalescer: createInFlightCoalescer(), waiters: new Map(), committer: new Map() });
 
 /** Failures of a shared naming call after its model answer arrived; see `IssueCaptures.name`. */
 const answeredFailures = new WeakSet<object>();
 
 function isPeerScopedEnd(error: unknown): boolean {
-  if (error instanceof Error && error.name === "AbortError") return true;
+  if (isAbortError(error)) return true;
   return error instanceof ActionError && (
     error.code === "actions.cancelled"
     || error.code === "actions.forbidden"
@@ -375,7 +375,7 @@ const questionSchema = object({ status: { const: "needs_input" }, question: { ty
 const issueResult = { id: "id", revision: "version" };
 const subjectReader = defineSubjectContextAction("issues.subject.read", "issue", "issue", ["issues:read"]);
 const subject: typeof subjectReader = { ...subjectReader, action: { ...subjectReader.action, audiences: ["user"], execution: { cost: "none" } } };
-const nameDraft = action<IssueNamed>()("name_draft", "整理并保存录入的问题", "Use the configured text model to name and classify a draft. Save once when both are available. Otherwise return a follow-up question or a title for the person to classify.", "local_write", object({ draft_id: id }), { anyOf: [object({ status: { const: "saved" }, issue: createdIssueSchema }), questionSchema, object({ status: { const: "needs_type" }, title })] }, ["user"], { ...namingMeta("issues:write"), result_subject: { id: "issue.id", revision: "issue.version" } });
+const nameDraft = action<IssueNamed>()("name_draft", "整理并保存问题", "Use the configured text model to name and classify a draft. Save once when both are available. Otherwise return a follow-up question or a title for the person to classify.", "local_write", object({ draft_id: id }), { anyOf: [object({ status: { const: "saved" }, issue: createdIssueSchema }), questionSchema, object({ status: { const: "needs_type" }, title })] }, ["user"], { ...namingMeta("issues:write"), result_subject: { id: "issue.id", revision: "issue.version" } });
 // Writes nothing; execution cost ("metered") and model:invoke keep it out of auto-run read queries without mislabeling it a command (Decision 107 #26).
 const suggestName = action<IssueNaming>()("suggest_name", "重新整理标题和类型", "Use the configured text model to suggest a title and type for an edit. Return a question if necessary or a null type for the person to choose. This does not save the issue.", "read", namingInput, { anyOf: [object({ status: { const: "named" }, title, type: { anyOf: [type, { type: "null" }] } }), questionSchema] }, ["user"], { ...namingMeta("issues:read") });
 
@@ -394,9 +394,9 @@ export const issuesActions = {
   searchEntries: { ...searchSource, action: { ...searchSource.action, search_source: { kinds: searchKinds, refresh: {} } } },
   directoryList: defineDirectoryListAction("issues.directory.list", ["issues:read"]),
   // Saves a page's draft as a new record named by the person on that page.
-  capture: action<CreatedIssue>()("capture", "保存录入的问题", "Save a prepared draft under the title and type chosen by the person. A new record can be undone.", "local_write", captureInput, createdIssueSchema, ["user"], { undo, result_subject: issueResult }),
+  capture: action<CreatedIssue>()("capture", "保存问题草稿", "Save a prepared draft under the title and type chosen by the person. A new record can be undone.", "local_write", captureInput, createdIssueSchema, ["user"], { undo, result_subject: issueResult }),
   // Taking a new record back requires the one-time creation_token returned by issues.create / issues.capture and deletes only while unchanged (Decision 88 / Ruling 28 D1, C-08).
-  discard: action<{ id: string; discarded: true }>()("discard", "撤销记录", "Undo a new issue using the one-time creation_token returned when it was saved. Only an unchanged issue can be removed this way.", "local_write", discardInput, object({ id, discarded: { const: true } }), ["user", "agent"]),
+  discard: action<{ id: string; discarded: true }>()("discard", "撤销新建问题", "Undo a new issue using the one-time creation_token returned when it was saved. Only an unchanged issue can be removed this way.", "local_write", discardInput, object({ id, discarded: { const: true } }), ["user", "agent"]),
   list: action<IssueListResult>()("list", "查看问题列表", "List the person's issues in the current space. Filter by type or ID and pass next_cursor as cursor to continue. Each row includes an image count.", "read", listInput, object({ items: { type: "array", items: object(properties) }, next_cursor: cursor })),
   read: action<Issue>()("read", "查看问题详情", "Read the person's issue in this space, including its full description, screenshots and current version.", "read", object({ id }), issueSchema),
   create: action<CreatedIssue>()("create", "记录问题", "Record an issue in the current space with the person's exact words and follow-up answers, a short title and a type. A new record can be undone.", "local_write", createInput, createdIssueSchema, undefined, { undo, result_subject: issueResult, intake: ISSUE_INTAKE }),

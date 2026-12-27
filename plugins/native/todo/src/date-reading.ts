@@ -212,12 +212,12 @@ export type TodoOrganizeReply = InferActionInput<typeof TODO_ORGANIZE_REPLY_SCHE
 
 const partSchema = object({ field: { enum: ["due_date", "planned_date", "remind_at"] }, phrase: text, date, time: nullable(time), note: nullable(text) });
 const MORNING = "09:00";
-const readInput = object({ text: { ...text, minLength: 1, title: "这一句待办" },
-  now: { ...text, pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$", title: "此刻（本人所在地的日期和时间）" } }, ["text"]);
+const readInput = object({ text: { ...text, minLength: 1, title: "To-do text" },
+  now: { ...text, pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$", title: "Current local date and time" } }, ["text"]);
 
 export const todoDateActions = {
   read: createActionDefinition<InferActionInput<typeof readInput>, TodoQuickRead>("todo.dates.read", "query", {
-    title: "读出一句待办里的日期", description: "Read planned dates, deadlines and reminders from a one-line to-do and resolve their dates without saving anything.",
+    title: "识别待办中的日期", description: "Read planned dates, deadlines and reminders from a one-line to-do and resolve their dates without saving anything.",
     scope: "project", audiences: ["user"], permissions: ["todo:read", "model:invoke"], subject_kinds: [], scheduling: "concurrent", execution: { cost: "metered" },
     input_schema: readInput,
     output_schema: object({ parts: array(partSchema), raw_reply: text, json_invalid: { const: true }, truncated: { const: true } }, ["parts"]),

@@ -1,4 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page as ListPage } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { archivedListHtml, homeListHtml, savedListHtml, welcomeHtml, type WelcomePlace } from "../../page/home-list.js";
@@ -78,21 +79,27 @@ export function homeStatus(page: Page, said?: unknown): void {
   if (typeof said === "string") line.textContent = said; else if (said) showFailure(line, said); else line.textContent = "";
 }
 
-const shown = new WeakMap<HTMLElement, { html: string; rows: Map<string, { html: string; node: Element }> }>();
+const shown = new WeakMap<HTMLElement, string>();
 /** Draws a list only when it says something else, and keeps the rows that do not: a press or the focus on one survives the next read. */
 function paint(place: HTMLElement, html: string): void {
-  const before = shown.get(place);
-  if (before?.html === html) return;
-  const next = document.createElement("template"), rows = new Map<string, { html: string; node: Element }>();
+  if (shown.get(place) === html) return;
+  const next = document.createElement("template");
   next.innerHTML = html;
+  // The directory already drew buttons before the first state read. Keep an unchanged
+  // button even when that read adds facts (such as the step counts) beside it.
+  if (!shown.has(place) && place.innerHTML === next.innerHTML) { shown.set(place, html); return; }
+  const sessions = new Map<string, HTMLElement>();
+  for (const button of place.querySelectorAll<HTMLElement>("[data-coding-session]")) sessions.set(button.dataset.codingSession!, button);
   const focused = place.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.codingSession : undefined;
-  for (const row of [...next.content.querySelectorAll(".mw-item")]) {
-    const id = row.querySelector<HTMLElement>("[data-coding-session]")?.dataset.codingSession ?? "", same = before?.rows.get(id), own = row.outerHTML;
-    if (same?.html === own) row.replaceWith(same.node);
-    if (id) rows.set(id, { html: own, node: same?.html === own ? same.node : row });
+  for (const button of next.content.querySelectorAll<HTMLElement>("[data-coding-session]")) {
+    const same = sessions.get(button.dataset.codingSession!);
+    if (!same) continue;
+    const row = button.closest(".mw-item"), previous = same.closest(".mw-item");
+    if (row && previous && previous.outerHTML === row.outerHTML) row.replaceWith(previous);
+    else if (same.outerHTML === button.outerHTML) button.replaceWith(same);
   }
   place.replaceChildren(next.content);
-  shown.set(place, { html, rows });
+  shown.set(place, html);
   if (focused && document.activeElement === document.body) place.querySelector<HTMLElement>(`[data-coding-session="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 
@@ -109,8 +116,20 @@ export function drawWelcome(page: Page): void {
   holdExamples(page);
 }
 
-/** The conversations of the project: those somebody began, and what was written elsewhere and never sent. */
+/** A state read can finish between down and up on a row already shown by the directory. */
+export function bindHomeList(page: Page): void {
+  const list = page.q("[data-coding-sessions]");
+  const settled = afterPress(target => list.contains(target), page.lifetime.signal);
+  const draw = () => drawHome(page);
+  page.refs.drawHome = () => settled(draw);
+}
+
 export function renderHome(page: Page): void {
+  page.refs.drawHome();
+}
+
+/** The conversations of the project: those somebody began, and what was written elsewhere and never sent. */
+function drawHome(page: Page): void {
   const { q, s } = page, list = q("[data-coding-sessions]");
   const mine = s.state.sessions.find(item => item.unstarted)?.session_id;
   const known = s.state.sessions.filter(item => !item.unstarted || item.unstarted === "words" && item.session_id !== mine);

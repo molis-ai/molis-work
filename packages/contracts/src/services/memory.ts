@@ -5,6 +5,7 @@ import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "../platform/partit
 import { UUID_PATTERN } from "../platform/uuid.js";
 import { type MemoryPrefs, type MemoryReadersView, type MemoryReaderWriteRequest, memoryPageAction, isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas, MEMORY_SCENE_SCHEMA } from "./memory-parts.js";
 import type { ActionDefinition } from "../platform/actions.js";
+import type { TextArgs, TextArgValue } from "../platform/ui-surface-types.js";
 import { defineDirectoryListAction } from "../platform/workbench-directory.js";
 
 export { type MemoryPrefs, type MemoryPrefsChange, type MemoryReader, type MemoryReadersView, type MemoryReaderWriteRequest } from "./memory-parts.js";
@@ -751,7 +752,10 @@ export const memoryActions = {
     output_schema: { type: "object", properties: { written: { type: "integer" }, skipped: { type: "integer" }, refused: { type: "integer" } }, required: ["written", "skipped", "refused"] } } } as ActionDefinition<{ spaces: MemorySpaces; package: object }, MemoryImportResult>,
 };
 
-export type MemoryTextReader = (key: string, args?: Record<string, string>) => string | undefined;
+export type MemoryTextReader = (key: string, args?: TextArgs) => string | undefined;
+
+const listValue = (items: readonly string[]): TextArgValue => ({ kind: "list", items });
+const dateValue = (at: string): TextArgValue => ({ kind: "date", at, style: "date" });
 
 /** Plain words for where a memory is used and when it applies, for replies and the settings page. `projectTitles`: of the projects it names, in order. */
 export function memoryAppliesText(place: { spaces: MemorySpaces; character_title?: string | null }, applies: MemoryApplies, projectTitles?: readonly (string | null)[], readText?: MemoryTextReader): string {
@@ -762,30 +766,29 @@ export function memoryAppliesText(place: { spaces: MemorySpaces; character_title
     : place.spaces.includes(MEMORY_EVERYWHERE)
       ? readText?.("workbench.memory.applies.everywhere") ?? "Everywhere"
       : place.spaces.includes(PERSONAL_SPACE_PROJECT_ID)
-        ? readText?.("workbench.memory.applies.personal-space") ?? "Only in the personal space"
-        : readText?.("workbench.memory.applies.project", { project: projects.join(readText("workbench.memory.applies.item-separator") ?? ", ") }) ?? `Only in project "${projects.join(", ")}"`;
-  const itemSep = readText?.("workbench.memory.applies.item-separator") ?? ", ";
-  const limitSep = readText?.("workbench.memory.applies.limit-separator") ?? ", ";
+        ? readText?.("workbench.memory.applies.personal-space") ?? "Only in the Personal Space"
+        : readText?.("workbench.memory.applies.project", { project: listValue(projects) }) ?? `Only in project "${projects.join(", ")}"`;
+  const untilDay = applies.until?.slice(0, 10);
   const limits = [
     applies.plugin_ids?.length
-      ? readText?.("workbench.memory.applies.plugins", { plugins: applies.plugin_ids.join(itemSep) }) ?? `plugins ${applies.plugin_ids.join(", ")}`
+      ? readText?.("workbench.memory.applies.plugins", { plugins: listValue(applies.plugin_ids) }) ?? `plugins ${applies.plugin_ids.join(", ")}`
       : "",
     applies.object_kinds?.length
-      ? readText?.("workbench.memory.applies.kinds", { kinds: applies.object_kinds.join(itemSep) }) ?? `types ${applies.object_kinds.join(", ")}`
+      ? readText?.("workbench.memory.applies.kinds", { kinds: listValue(applies.object_kinds) }) ?? `types ${applies.object_kinds.join(", ")}`
       : "",
     applies.objects?.length
-      ? readText?.("workbench.memory.applies.objects", { objects: applies.objects.map(obj => `${obj.plugin_id}/${obj.kind}:${obj.id}`).join(itemSep) })
+      ? readText?.("workbench.memory.applies.objects", { objects: listValue(applies.objects.map(obj => `${obj.plugin_id}/${obj.kind}:${obj.id}`)) })
         ?? `items ${applies.objects.map(obj => `${obj.plugin_id}/${obj.kind}:${obj.id}`).join(", ")}`
       : "",
     applies.task
       ? readText?.("workbench.memory.applies.task", { task: applies.task }) ?? `when doing "${applies.task}"`
       : "",
-    applies.until
-      ? readText?.("workbench.memory.applies.until", { date: applies.until.slice(0, 10) }) ?? `until ${applies.until.slice(0, 10)}`
+    untilDay
+      ? readText?.("workbench.memory.applies.until", { date: dateValue(untilDay) }) ?? `until ${untilDay}`
       : "",
   ].filter(Boolean);
   return limits.length
-    ? readText?.("workbench.memory.applies.limited", { where, limits: limits.join(limitSep) }) ?? `${where}; limited to ${limits.join(", ")}`
+    ? readText?.("workbench.memory.applies.limited", { where, limits: listValue(limits) }) ?? `${where}; limited to ${limits.join(", ")}`
     : where;
 }
 

@@ -54,7 +54,6 @@ const DATASET_SCHEMA = `
     snapshot_json TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
-  CREATE TABLE dataset_receipts (request_id TEXT PRIMARY KEY, dataset_id TEXT NOT NULL, version_uuid TEXT, created_at TEXT NOT NULL);
   CREATE TABLE dataset_source_bindings (
     source_key TEXT PRIMARY KEY,
     dataset_id TEXT NOT NULL,
@@ -108,11 +107,11 @@ const ACTION_TEXT = {
 } as const;
 
 const PERMISSION_REASONS = {
-  "storage:private": { reason: "在这台电脑上保存当前项目的数据表与历史版本", key: "dataset.permission.storage-private.reason" },
-  "artifact:write": { reason: "把数据表保存为成果库里的固定版本", key: "dataset.permission.artifact-write.reason" },
-  "dataset:read": { reason: "查看当前项目的数据表、列、行与历史版本", key: "dataset.permission.dataset-read.reason" },
+  "storage:private": { reason: "在这台电脑上保存当前空间的数据表和历史版本", key: "dataset.permission.storage-private.reason" },
+  "artifact:write": { reason: "将数据表保存为「成果」中的固定版本", key: "dataset.permission.artifact-write.reason" },
+  "dataset:read": { reason: "查看当前空间的数据表、列、行与历史版本", key: "dataset.permission.dataset-read.reason" },
   "dataset:write": { reason: "新建、编辑、导入、删除数据表，以及保存或恢复历史版本", key: "dataset.permission.dataset-write.reason" },
-  "model:invoke": { reason: "在你明确触发 AI 拟列名时调用已配置的文字模型", key: "dataset.permission.model-invoke.reason" },
+  "model:invoke": { reason: "在你主动使用 AI 命名列时调用已配置的文字模型", key: "dataset.permission.model-invoke.reason" },
 } as const;
 
 const syncError = definePluginSyncErrors("dataset", {
@@ -207,7 +206,7 @@ export const datasetManifest: PluginManifest = {
   plugin_uuid: DATASET_PLUGIN_ID,
   sync: datasetSync,
   name: "Dataset", name_text: { key: "dataset.directory.name" },
-  summary: "Work with tables, import CSV, and restore earlier versions.", summary_text: { key: "dataset.directory.summary" },
+  summary: "Create and edit tables, import or export CSV, and restore earlier versions.", summary_text: { key: "dataset.directory.summary" },
   market: { category: "data" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],

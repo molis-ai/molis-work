@@ -4,15 +4,15 @@
   "locale": "en",
   "messages": {
     "google-calendar.event.list": "List Google Calendar events",
-    "google-calendar.event.list.description": "List events in the primary Google calendar between two timestamps with offsets.",
+    "google-calendar.event.list.description": "List events in the primary Google calendar for a time range. Include a UTC offset in both timestamps.",
     "google-calendar.event.read": "Read a Google Calendar event",
     "google-calendar.event.read.description": "Read an event by ID in the primary Google calendar.",
     "google-calendar.event.create": "Create a Google Calendar event",
     "google-calendar.event.create.description": "Add an event to the primary Google calendar. Include a UTC offset in each time.",
     "google-calendar.event.update": "Update a Google Calendar event",
     "google-calendar.event.update.description": "Change the specified fields of an event in the primary Google calendar.",
-    "google-calendar.connection.auth-help": "Use a Google access token with calendar.readonly. You can use the same OAuth client as Gmail if its scopes include Calendar.",
-    "google-calendar.connection.inbound": "Feed retrieves schedules and meetings",
+    "google-calendar.connection.auth-help": "Reading events requires a Google access token with calendar.readonly. You can reuse your Gmail OAuth client but must grant calendar access separately. Creating or editing events also requires calendar.events.owned.",
+    "google-calendar.connection.inbound": "Feed reads primary calendar events from the past 24 hours through the next 30 days",
     "google-calendar.connection.summary": "Schedules and meetings.",
     "google-calendar.connection.token-label": "Google access token (calendar.readonly)",
     "google-calendar.guide.mcp-connected-note": "Access to the Google Workspace Developer Preview is required.",
@@ -27,6 +27,6 @@
     "google-calendar.permission.secret.reason": "Use your securely stored Google Calendar connection credentials",
     "google-calendar.does.things": "events",
     "google-calendar.does.writes": "creating or changing events",
-    "google-calendar.does.watches": "events and meetings"
+    "google-calendar.does.watches": "recent and upcoming events on your primary calendar"
   }
 }

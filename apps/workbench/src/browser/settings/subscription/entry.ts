@@ -311,7 +311,11 @@ function createController(root: HTMLElement) {
         listAt = Date.now();
         q.replace = false;
       }
-      entries.push(...items);
+      // A cursor can overlap after a concurrent insert or deletion. Keep the first
+      // position, but apply the latest status before grouping and counting rows.
+      const byId = new Map(entries.map(item => [item.id, item]));
+      for (const item of items) byId.set(item.id, item);
+      entries = [...byId.values()];
       hasLoadedList = true;
       cursor = items.length && nextCursor && nextCursor !== at ? nextCursor : null;
       q.hops++;

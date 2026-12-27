@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { enablePersonalPlugin, openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -62,7 +63,10 @@ test("what is put aside is published from its circle, and the project looks befo
   assert.equal(await evaluate(`document.querySelector('${project(boat)}').checked`), false);
   await click("[data-publish=send]");
   await waitFor("document.querySelector('[data-publish=done]')", 30_000);
-  assert.match(await text(PANEL), /第 2 版 .*还在用第 1 版/u);
+  const zh = pageText("zh");
+  assert.equal(await text(`${PANEL} h3`), `Checklist ${zh("workbench.publishing.version-heading", { n: 2 })}`);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('${PANEL} .publish-row[data-state]')].map(row => [row.dataset.state, row.innerText.replace(/\\s+/g, " ").trim()])`),
+    [["there", `目录交互验证 ${zh("workbench.publishing.there-still-uses", { version: zh("workbench.publishing.version", { n: 1 }) })}`]], "only the selected project received v2 and it still uses v1");
 
   await open(`/projects/${river}/`);
   await waitFor("document.querySelector('[data-directory-reference]')");

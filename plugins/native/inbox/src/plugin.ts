@@ -9,7 +9,7 @@ import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-
 import { FEED_PLUGIN_ID } from "./identity.js";
 import { createInboxActionHandlers, createInboxPagesHandlers, createInboxRouteHandlers, entryOrUndefined, inboxErrors, INBOX_PAGE_SIZE, isFeedMissingError, readInboxEntries, readInboxStageSubjects, recheckFeedSource, type InboxActionEntry, type InboxPagesDocument, type InboxPagesGeneration, type InboxPagesInputSnapshot } from "./actions.js";
 import { createInboxContentHandlers, createInboxPresentationHandlers, inboxDirectoryListAction, type InboxBriefs, type InboxContentPorts, type InboxItemBrief, type InboxSourceBrief } from "./content-actions.js";
-import { INBOX_VIEWS, INBOX_VIEW_KEYS, inInboxView, inboxEntryTitle, inboxOrigin, isActiveInboxStatus, isInboxFeedItem, sortWaitingEntries } from "./projection.js";
+import { INBOX_VIEWS, INBOX_VIEW_KEYS, inInboxView, inboxEntryReason, inboxEntrySource, inboxEntryTitle, inboxOrigin, inboxSearchText, isActiveInboxStatus, isInboxFeedItem, sortWaitingEntries } from "./projection.js";
 import { inboxManifest } from "./manifest.js";
 import { createInboxJudgments, readInboxJudgmentSlot, saveInboxJudgmentSlot, type InboxFeedContent, type InboxJudgmentEntry } from "./judgments.js";
 import { inboxUiContribution } from "./ui.js";
@@ -253,11 +253,19 @@ export function createInboxPlugin(): PluginDefinition {
       const entries = waiting.filter(entry => inInboxView(entry.status, view));
       const names = await stageSubjects(entries, caller);
       const search = input.search?.trim().toLocaleLowerCase();
-      const rows = entries.map((entry, index) => ({ id: entry.entry_key, title: inboxEntryTitle(entry, names[index]!.title, uiText.text) }))
-        .filter(row => !search || row.title.toLocaleLowerCase().includes(search));
+      const rows = entries.flatMap((entry, index) => {
+        const subject = names[index]!;
+        const title = inboxEntryTitle(entry, subject.title, uiText.text);
+        if (search) {
+          const reason = inboxEntryReason(entry, uiText.text);
+          const source = inboxEntrySource(entry, subject.source_label, uiText.text);
+          if (!inboxSearchText(title, reason, source).includes(search)) return [];
+        }
+        return [{ id: entry.entry_key, title }];
+      });
       // Keep readable matches. An incomplete search cannot establish that nothing matches.
       if (partial && !rows.length) throw new ActionError("actions.service_unavailable", "Inbox sources could not all be read", { text_key: "inbox.ui.partial-load" });
-      return { sections: [{ rows }], tools: {
+      return { sections: [{ rows }], partial, tools: {
         search: { key: "inbox.ui.search" },
         add: { label: { key: "inbox.ui.new-from-sentence" }, target: "intake", id: "inbox" },
         filters: [{ id: "status", label: { key: "inbox.ui.views-label" },

@@ -93,7 +93,7 @@ async function ownerFixture(t: TestContext) {
         const system = ensureSystemAgentService(host, f.home); await system.ready;
         failedRun = await system.agentHost.adapter("prologue").read({ session_id: current.work.session_id, run_id: round.run_id });
         assert.equal(failedRun.phase, "failed"); assert.match(failedRun.stop_reason ?? "", /A memory this round looked up was taken back/);
-        assert.match(round.stop_reason ?? "", /因中断结束，已核实的操作都保留/);
+        assert.equal(round.stop_reason, "本轮因中断结束，已核实的操作均已保留。发送新消息即可继续。");
         return current;
       }
       assert.notEqual(current.work.state, "failed", JSON.stringify(current));

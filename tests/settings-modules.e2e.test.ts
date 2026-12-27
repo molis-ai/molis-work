@@ -723,6 +723,7 @@ test("settings keep the latest preference, draft and unique billing rows across 
               barrier.snapshot = result.values.find(row => row.key === '${key}').value;
               await barrier.promise;
               barrier.done = true;
+              if (barrier.rejectRead) throw Error('late read failure');
             }
             return result;
           }
@@ -1375,6 +1376,78 @@ test("settings keep the latest preference, draft and unique billing rows across 
         await check("three");
         await page.evaluate("race.offline = race.unreadable = race.refuse = false");
       }
+
+      const snapshotVersion = () => page.evaluate<number>(`Number(race.field().closest('[data-model-uses]').dataset.${use}Revision)`);
+      const storedVersion = async () => (await home.web.get<{ values: {key:string; revision:string}[] }>("/api/settings/model-preferences"))
+        .values.find(item => item.key === key)!.revision;
+      // Either receipt may arrive first while all subsequent reads are offline.
+      for (const remount of [true, false]) for (const calibrating of [true, false]) {
+        await choose("one");
+        assert.equal(String(await snapshotVersion()), await storedVersion());
+        await page.evaluate("race.pause(); race.oldField = race.field(); race.pick('two')");
+        await page.wait("race.sending");
+        count++;
+        if (remount) {
+          await detail();
+          await open("models");
+          await page.wait("race.field()?.value && race.value() === 'one'");
+        } else await refresh(++version);
+        await page.evaluate("race.stopReceipt(race.writes.length + 1); race.pick('three')");
+        await page.wait("race.committed");
+        count++;
+        if (calibrating) {
+          await page.evaluate("race.stopRead('early'); race.release()");
+          await page.wait("race.early.snapshot?.model_id === 'three'");
+        }
+        await page.evaluate("race.unreadable = race.offline = true; race.send.resolve()");
+        await page.wait("race.missed");
+        await page.evaluate(calibrating ? "race.early.rejectRead = true; race.early.resolve()" : "race.release()");
+        await page.wait("race.released && race.value() === 'two' && !race.field().disabled");
+        await check("two");
+        assert.equal(await page.evaluate("race.notices.length === race.startNotices"), true);
+        await page.evaluate("race.offline = race.unreadable = false");
+      }
+
+      // A confirmed calibration remains authoritative if the next preflight fails.
+      await page.evaluate("race.pause(); race.oldField = race.field(); race.pick('one')");
+      await page.wait("race.sending");
+      count++;
+      await detail();
+      await page.evaluate(holdHtml);
+      await open("models");
+      await page.wait("race.taken");
+      await page.evaluate("race.send.resolve(); race.release()");
+      await page.wait("race.released && !race.oldField.disabled");
+      await deferredCalibration();
+      await page.evaluate("race.stopRead('failing'); race.pick('three')");
+      await page.wait("race.failing.snapshot");
+      await page.evaluate("race.deferred.resolve()");
+      await page.wait("race.deferred.done");
+      await page.evaluate("race.offline = race.unreadable = race.failing.rejectRead = true; race.failing.resolve()");
+      await page.wait(refusal);
+      await check("one");
+      await page.evaluate("race.offline = race.unreadable = false");
+
+      // Replacing both rows after changing the other use must transfer the
+      // newer revision even if the rendered choice appears unchanged.
+      await choose("three");
+      await page.evaluate("race.pause(); race.block = 0; race.oldField = race.field(); race.pick('two')");
+      await page.wait("race.committed");
+      count++;
+      await writeOther("three");
+      const priorRevision = await storedVersion();
+      await page.evaluate(`(() => {
+        const other = document.querySelector('[data-model-${use === "image" ? "default" : "image"}-choice]');
+        other.value = JSON.stringify(['${use === "image" ? "timing" : "pictures"}','one']);
+        other.dispatchEvent(new Event('change',{bubbles:true}));
+      })()`);
+      await page.wait("race.notices.length > race.startNotices && race.oldField !== race.field()");
+      assert.equal(String(await snapshotVersion()), priorRevision);
+      await page.evaluate("race.offline = race.unreadable = true; race.release()");
+      await page.wait("race.released && !race.oldField.disabled");
+      await check("three");
+      assert.equal(await storedVersion(), priorRevision);
+      await page.evaluate("race.offline = race.unreadable = false");
 
       // Exercise the real shared toast, including restoration of a removed preference.
       await writeOther("removed");

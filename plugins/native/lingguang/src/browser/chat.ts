@@ -34,14 +34,14 @@ function createDraftCard(): { draft: HTMLElement; draftBody: HTMLParagraphElemen
 
 /*
  * Handing this spark to the Assistant: the spark itself and recent brainstorm messages.
- * A short conversation can fit in full. Submitting the form is the person's asking; “只带过去” leaves Send to them.
+ * Submitting the form sends the request. Attaching just the materials leaves the request in the editor.
  */
 function handOverSpark(page: LingguangPage, purpose: string, text: string): void {
   const { host, el, s } = page;
   const open = s.selected;
   if (!open) return;
-  const recent = s.shownMessages.slice(-HANDOVER_MESSAGE_LIMIT);
-  const name = open.title || uiText.text("lingguang.page.title");
+  const recent = s.shownMessages?.spark === open.id ? s.shownMessages.messages.slice(-HANDOVER_MESSAGE_LIMIT) : [];
+  const name = open.title || uiText.text("lingguang.untitled");
   const materials = [{ title: uiText.text("lingguang.handover.material", { title: name }), text: (open.title || "") + (open.body ? "\n" + open.body : "") }];
   if (recent.length) {
     materials.push({
@@ -54,8 +54,10 @@ function handOverSpark(page: LingguangPage, purpose: string, text: string): void
     object: { kind: "lingguang_spark", id: open.id, title: name, version: open.updated_at },
     text, materials,
   } }));
+  if (s.selected?.id !== open.id) return;
+  if (text && text !== el.askInput.value.trim()) return;
+  if (text) el.askInput.value = "";
   page.showAsk(false);
-  el.askInput.value = "";
 }
 
 async function copySparkItems(page: LingguangPage, button: Element, ids: readonly string[]): Promise<void> {
@@ -86,26 +88,48 @@ export function installChat(page: LingguangPage): void {
   };
   el.chatInput.addEventListener("input", () => { if (s.conversation) unsent.set(s.conversation.id, el.chatInput.value); });
   const renderMessages = (messages: readonly Message[] | undefined) => {
-    s.shownMessages = [...(messages || [])];
-    el.messagesEl.replaceChildren(...s.shownMessages.map(messageCard), ...(waiting && waiting.id === s.conversation?.id ? waiting.cards : []));
+    const ideas = s.conversation?.spark_ids;
+    s.shownMessages = ideas?.length === 1 ? { spark: ideas[0]!, messages: messages ?? [] } : undefined;
+    el.messagesEl.replaceChildren(...(messages ?? []).map(messageCard), ...(waiting && waiting.id === s.conversation?.id ? waiting.cards : []));
     talk()?.pin();
   };
   const renderContext = (sparks: readonly Spark[] | undefined) => {
     el.contextEl.replaceChildren(...(sparks || []).map(spark => textCard(spark.title, spark.body || "")));
   };
 
-  page.handOver = (purpose, text) => handOverSpark(page, purpose, text);
+  const requests = new Map<string, string>();
+  page.switchRequest = id => {
+    const previous = s.selected?.id;
+    if (id === previous) return;
+    if (previous && el.askInput.value) requests.set(previous, el.askInput.value);
+    else if (previous) requests.delete(previous);
+    el.askInput.value = id ? requests.get(id) ?? "" : "";
+    page.showAsk(false);
+    s.shownMessages = undefined;
+  };
+  page.handOver = async purpose => {
+    const id = s.selected?.id, place = host.placeKey;
+    if (!id) return;
+    const text = purpose === "delegate" ? el.askInput.value.trim() : "";
+    if (purpose === "delegate" && !text) { el.askInput.focus(); return; }
+    try { await page.save(); }
+    catch (error) { page.showFailure(error, uiText.text("lingguang.save.failed")); return; }
+    if (page.life.alive && host.placeKey === place && s.selected?.id === id) handOverSpark(page, purpose, text);
+  };
   page.copySparks = (button, ids) => copySparkItems(page, button, ids);
   el.askForm.addEventListener("submit", async event => {
     event.preventDefault();
-    const text = String(el.askInput.value || "").trim();
-    if (!text) { el.askInput.focus(); return; }
-    try { await page.save(); }
-    catch (error) { page.showFailure(error, uiText.text("lingguang.save.failed")); return; }
-    handOverSpark(page, "delegate", text);
+    await page.handOver("delegate");
   });
+  const askIme = createImeGuard();
+  askIme.bind(el.askInput, page.life.signal);
   el.askForm.addEventListener("keydown", event => {
+    if (askIme.isActive(event)) return;
     if (event.key === "Escape") { page.showAsk(false); el.workbench.querySelector<HTMLElement>("[data-lingguang-ask-toggle]")?.focus(); }
+    if (event.key === "Enter" && event.target === el.askInput && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      el.askForm.requestSubmit();
+    }
   });
 
   page.refreshConversation = async signal => {
@@ -118,9 +142,14 @@ export function installChat(page: LingguangPage): void {
   };
   page.openBrainstorm = async ids => {
     if (!ids.length) throw new Error(uiText.text("lingguang.error.select-one"));
+    const editor = s.editorBase, place = host.placeKey;
+    const current = () => page.life.alive && host.placeKey === place && s.editorBase === editor;
     await page.save();
-    ids.forEach(id => s.fresh.delete(id));
+    if (!current()) return;
     const payload = await request<ConversationPayload>("POST", `${api}/conversations`, { spark_ids: ids });
+    ids.forEach(id => s.fresh.delete(id));
+    if (!current()) return;
+    if (s.selected && ids.includes(s.selected.id)) host.view.onClosing(null);
     const own = s.selected && ids.length === 1 && s.selected.id === ids[0] ? s.selected : null;
     s.conversation = payload.conversation;
     el.workbench.setAttribute("data-expanded", "true");

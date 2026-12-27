@@ -7,6 +7,7 @@ import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionAvailabilityForCaller, ActionError, bindActionHandler, bindWorkflowContentHandlers, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, defineWorkflowContentActions, FRAGMENT_ANY_OBJECT, searchText, type ActionAvailability, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type FragmentActionOffer, type FragmentOffersInput, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { firstSparkLine } from "./first-line.js";
 import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkSummary } from "./contract.js";
 import { lingguangErrors, type LingguangConversationState, type LingguangStores } from "./store.js";
 
@@ -92,7 +93,7 @@ export const lingguangActions = {
   get: define<{ spark: LingguangSpark }>()("get", "读取灵光", "Read one spark in the current space, including a discarded spark.", "query", object({ id }), object({ spark }), read),
   // Noting a spark is taken back by discarding it (kept as a discarded record, not erased), only while it is as it was noted:
   // A replay keeps created_at even after edits, so it cannot bless a later revision for undo.
-  create: declaring(define<{ spark: LingguangSpark }>()("create", "记下灵光", "Save an idea in this space. Retry with the same content and request_id to get the original spark. Different content under the same request_id is rejected.", "local_write",
+  create: declaring(define<{ spark: LingguangSpark }>()("create", "记下灵光", "Save an idea in this space. Retrying the same request_id and content returns the idea if it is still here. After a move it returns not found. Different content under the same request_id is rejected.", "local_write",
     createInput, object({ spark }), write), { intake: LINGGUANG_INTAKE,
     undo: { capability_id: "lingguang.revert", input: { id: "spark.id", expected_updated_at: "spark.created_at" } } }),
   update: define<{ spark: LingguangSpark; previous: LingguangSpark }>()("update", "修改灵光", "Edit an active spark and return its previous contents. Pass read with the body you started from, and body changes saved since then are merged: where both sides changed the same lines, both are kept. Without read, the supplied fields replace what is stored.", "local_write",
@@ -127,14 +128,15 @@ export function prepareLingguangFragmentOffers(input: FragmentOffersInput): Frag
   const body = input.fragment.targets.map(target => target.text).join("\n").trim();
   if (!body) return [];
   // Decision 91: keep the person's text verbatim in `body`; record provenance in the structured `source` field instead of mutating `body`.
-  const title = body.split("\n")[0]!.trim();
+  const title = firstSparkLine(body);
   const sourceTitle = input.fragment.object.title?.trim();
   // `project`: written on the space's own page by hand, so there is no object it came from.
   const source = input.fragment.object.kind && input.fragment.object.kind !== "project" && input.fragment.object.id
     ? { kind: input.fragment.object.kind, id: input.fragment.object.id, ...(sourceTitle ? { title: sourceTitle } : {}) }
     : undefined;
-  const offerTitle = tryUiText("lingguang.intake.capture.verb") ?? "Save as idea";
-  const summary = tryUiText("lingguang.offer.capture-summary", { title }) ?? `Save to Lingguang: ${title}`;
+  // A caller without a UI locale still gets the selected title, without a second copy of the UI wording.
+  const offerTitle = tryUiText("lingguang.intake.capture.verb") ?? title;
+  const summary = tryUiText("lingguang.offer.capture-summary", { title }) ?? title;
   return [{ offer_id: "capture", title: offerTitle, action: { capability_id: "lingguang.create" },
     input: { title, body, ...(source ? { source } : {}), request_id: input.request_id }, summary, editable: ["title", "body"] }];
 }

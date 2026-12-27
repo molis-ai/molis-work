@@ -103,7 +103,8 @@ test("灵光由项目按分区启用（第 107 批做法 A），岛上叫灵光�
   assert.equal(entry?.glyph, "idea");
   const market = pluginMarketCards(pagePluginDirectory()).find((card) => card.surface === LINGGUANG_PLUGIN_ID);
   assert.equal(market?.id, lingguangManifest.plugin_uuid);
-  assert.equal(market?.copy, "快速记录想法与灵感，随时展开头脑风暴，或转为文档、待办与目标。");
+  assert.ok(market?.copy.trim());
+  assert.equal(market.copy, pageText("zh", "lingguang")("lingguang.directory.summary"));
   parsePluginManifest(lingguangManifest);
   assert.ok(lingguangManifest.ui.views?.some(view => view.slot === "stage" && view.view_id === "workbench"));
 });

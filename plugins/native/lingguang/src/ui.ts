@@ -46,19 +46,20 @@ export const LINGGUANG_STYLES = `
   .lingguang-editor, .lingguang-talk, .lingguang-chat-form, .lingguang-ask { --lingguang-edge: max(24px, calc((100% - 46rem) / 2)); }
   .lingguang-hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
   .lingguang-ask {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; flex: none; padding: 8px var(--lingguang-edge) 12px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 8px; flex: none; padding: 8px var(--lingguang-edge) 12px;
+    .mw-textarea { min-height: 36px; --fit-max: 160px; padding-block: 7px; line-height: 20px; }
     > .lingguang-hint { grid-column: 1 / -1; }
   }
 
   .lingguang-editor { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; padding: 24px var(--lingguang-edge) 48px; overflow: auto; overscroll-behavior: contain; }
-  .lingguang-editor :is(.mw-input, .mw-textarea) {
+  .lingguang-editor .mw-textarea {
     flex: none; width: calc(100% + 24px); margin-inline: -12px;
     /* Written straight onto the page; the field's own edge shows while it is being written in. */
     &:not(:focus) { border-color: transparent; background-color: transparent; box-shadow: none; }
   }
-  .lingguang-editor .mw-input:hover:not(:focus) { background-color: var(--nav-hover); }
-  .lingguang-editor .mw-input { height: auto; padding: 8px 12px; font-size: 24px; font-weight: var(--weight-title, 600); letter-spacing: -.025em; line-height: 1.35; }
-  .lingguang-editor .mw-textarea { flex: 1 0 auto; min-height: 12rem; max-height: none; padding: 12px; overflow: hidden; font-size: 15px; line-height: 1.85; color: var(--ink); }
+  .lingguang-editor .lingguang-title:hover:not(:focus) { background-color: var(--nav-hover); }
+  .lingguang-editor .lingguang-title { min-height: 46px; --fit-max: 200px; padding: 8px 12px; font-size: 24px; font-weight: var(--weight-title, 600); letter-spacing: -.025em; line-height: 1.35; }
+  .lingguang-editor .lingguang-body { flex: 1 0 auto; min-height: 12rem; max-height: none; padding: 12px; overflow: hidden; font-size: 15px; line-height: 1.85; color: var(--ink); }
 
   .lingguang-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .lingguang-talk { display: flex; flex-direction: column; gap: 24px; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 24px var(--lingguang-edge); }
@@ -113,9 +114,9 @@ export const LINGGUANG_STYLES = `
   }
   @container plugin-stage (max-width: 760px) {
     .lingguang-editor, .lingguang-talk, .lingguang-chat-form, .lingguang-ask { --lingguang-edge: 16px; }
-    .lingguang-editor .mw-input { font-size: 20px; }
-    .lingguang-editor .mw-textarea, .lingguang-chat-form .mw-textarea, .lingguang-ask .mw-input { font-size: 16px; }
+    .lingguang-editor .lingguang-title { font-size: 20px; }
+    .lingguang-editor .lingguang-body, .lingguang-chat-form .mw-textarea, .lingguang-ask .mw-textarea { font-size: 16px; }
     .lingguang-chat-form { .mw-textarea { min-height: 44px; padding-block: 11px; } .mw-btn { min-height: 44px; } }
-    .lingguang-ask { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); > .mw-input { grid-column: 1 / -1; } }
+    .lingguang-ask { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); > .mw-textarea { grid-column: 1 / -1; } }
   }
 `;

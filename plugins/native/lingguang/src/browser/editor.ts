@@ -63,7 +63,7 @@ async function leaveBlankSpark(page: LingguangPage): Promise<void> {
   const id = s.selected?.id, given = id ? s.fresh.get(id) : undefined;
   if (!id || given === undefined || !isBlank(el.titleInput.value, el.bodyInput.value, given)) return;
   await page.save();
-  if (s.selected?.id !== id) return;
+  if (s.selected?.id !== id || !isBlank(el.titleInput.value, el.bodyInput.value, given)) return;
   page.closeWorkspace();
   await dropBlankSpark(page, id);
 }
@@ -86,18 +86,21 @@ function putText(field: HTMLTextAreaElement, text: string): void {
 }
 
 /** A save met a change made elsewhere: say what became of it, with one press to have it the other way. */
-function sayMerged(page: LingguangPage, base: EditorBase, met: { readonly id: string; readonly body?: { readonly mine: string; readonly merged: string }; readonly title?: string }): void {
+function sayMerged(page: LingguangPage, base: EditorBase, met: { readonly id: string; readonly body?: { readonly mine: string; readonly merged: string }; readonly title?: string; readonly kept: string }): void {
   const { host, el, s, request, api } = page, { id, body, title } = met;
   const said = [...(body ? [uiText.text("lingguang.save.merged")] : []), ...(title === undefined ? [] : [uiText.text("lingguang.save.title-kept", { title: title || uiText.text("lingguang.untitled") })])];
   host.showToast?.(said.join(" "), { duration: "long", undo: () => {
     if (s.editorBase === base) {
       // Taken out of what is on screen, so words typed since stay.
       if (body) putText(el.bodyInput, mergeWritten({ base: body.merged, mine: el.bodyInput.value, theirs: body.mine }));
-      else el.titleInput.value = title!;
+      if (title !== undefined && el.titleInput.value.trim() === met.kept.trim()) putText(el.titleInput, title);
       page.queueSave();
       return;
     }
-    void request("POST", `${api}/${encodeURIComponent(id)}`, body ? { body: body.mine, read: { body: body.merged } } : { title })
+    void request("POST", `${api}/${encodeURIComponent(id)}`, {
+      ...(body ? { body: body.mine, read: { body: body.merged } } : {}),
+      ...(title !== undefined ? { title } : {}),
+    })
       .then(() => page.loadList()).catch((error: unknown) => page.showFailure(error, uiText.text("lingguang.save.failed")));
   } });
 }
@@ -134,14 +137,18 @@ function saveOpenSpark(page: LingguangPage, follow: (write: Promise<unknown> | n
     page.remember(spark, base);
     if (open()) {
       // An emptied title does not get its stored one while the person is naming the spark there.
-      const next = title.trim() || document.activeElement !== el.titleInput ? fieldAfterSave(el.titleInput.value, title, spark.title) : title;
-      if (el.titleInput.value === title && next !== title) { el.titleInput.value = next; base.read.title = base.read.stored = spark.title; }
+      const next = title.trim() || document.activeElement !== el.titleInput ? fieldAfterSave(el.titleInput.value, title, spark.title.replace(/\r\n?/gu, "\n")) : title;
+      if (el.titleInput.value === title && next !== title) {
+        putText(el.titleInput, next);
+        base.read.title = el.titleInput.value;
+        base.read.stored = spark.title;
+      }
       if (el.bodyInput.value === body && !s.composing) { putText(el.bodyInput, spark.body); base.read.body = el.bodyInput.value; }
       if (settled()) { setEditorSave(page, "saved"); page.showNote("", false); }
     }
     const merged = sending.body !== undefined && spark.body !== body ? { mine: body, merged: spark.body } : undefined;
     const theirs = sending.title !== undefined && title.trim() && previous.title !== read.stored && previous.title !== spark.title ? previous.title : undefined;
-    if (merged || theirs !== undefined) sayMerged(page, base, { id, body: merged, title: theirs });
+    if (merged || theirs !== undefined) sayMerged(page, base, { id, body: merged, title: theirs, kept: title });
     return spark;
   }).catch((error: unknown) => {
     if (open()) setEditorSave(page, "failed");
@@ -178,7 +185,7 @@ function saveOpenSpark(page: LingguangPage, follow: (write: Promise<unknown> | n
  * is done, the blank spark is left like any other. An event with no item that is not followed by a fold leaves it open.
  */
 export function installEditor(page: LingguangPage): void {
-  const { life, el, s, request, api } = page;
+  const { life, el, s } = page;
   const saveWatcher = createSaveWatcher({
     line: el.saveStatus,
     words: { unsaved: uiText.text("lingguang.save.unsaved"), saving: uiText.text("lingguang.save.saving"), saved: uiText.text("lingguang.save.saved"),
@@ -210,14 +217,9 @@ export function installEditor(page: LingguangPage): void {
     page.markSelected(id);
     publishEditorContext(page, s.saveState !== "saved");
   };
-  page.openRecord = async id => {
-    const { spark } = await request<{ spark: Spark }>("GET", `${api}/${encodeURIComponent(id)}`);
-    if (spark.status !== "inbox") return false;
-    page.fillEditor(spark);
-    return true;
-  };
   page.fillEditor = record => {
     const left = s.selected && s.selected.id !== record.id ? s.selected.id : undefined;
+    page.switchRequest(record.id);
     s.selected = record;
     el.titleInput.value = record.title;
     el.bodyInput.value = record.body || "";
@@ -228,12 +230,14 @@ export function installEditor(page: LingguangPage): void {
     el.titleEl.textContent = record.title || uiText.text("lingguang.untitled");
     resetSaveLine();
     setEditorSave(page, "saved");
+    window.molisFit?.(el.titleInput);
     window.molisFit?.(el.bodyInput);
     page.markSelected(record.id);
     void page.dropBlank(left);
   };
   page.closeWorkspace = () => {
     clearTimeout(s.saveTimer);
+    page.switchRequest();
     s.selected = null;
     s.editorBase = null;
     s.conversation = null;

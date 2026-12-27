@@ -1,3 +1,6 @@
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { firstSparkLine } from "./first-line.js";
+
 export const LINGGUANG_PLUGIN_ID = "1664eed4-14e6-4a1d-816d-0583cff24bab";
 
 export type LingguangSourceKind = "manual";
@@ -32,8 +35,7 @@ export interface LingguangSparkSummary extends Omit<LingguangSpark, "body"> {
 
 /** The first line of a body with text on it, cut to `LINGGUANG_SUMMARY_CHARS` characters. */
 export function sparkSummaryText(body: string): string {
-  const line = body.split(/\r?\n/).map(part => part.trim()).find(Boolean) ?? "";
-  return [...line].slice(0, LINGGUANG_SUMMARY_CHARS).join("");
+  return firstSparkLine(cutCharacters(body.trimStart(), LINGGUANG_SUMMARY_CHARS));
 }
 
 export interface LingguangConversation {

@@ -93,13 +93,10 @@ export function installCommands(page: LingguangPage): void {
     await page.loadList();
   });
   page.pick = async id => {
-    try {
-      s.wantedId = null;
-      if (s.selected && s.selected.id !== id && (!await page.leaveEditing() || !page.life.alive)) return;
-      if (!s.records.some(item => item.id === id)) return;
-      await page.openRecord(id);
-      page.renderList();
-    } catch (error) { page.showFailure(error); }
+    if (!s.records.some(item => item.id === id)) return;
+    s.wantedId = id;
+    s.wantedByLink = false;
+    await page.openWanted();
   };
 
   // What each button does. The first one the click is inside answers; a row opens through the list's own selection (list.ts).
@@ -111,11 +108,15 @@ export function installCommands(page: LingguangPage): void {
     ["[data-lingguang-discard-current]", () => s.selected && discardSparks(page, [s.selected.id])],
     ["[data-lingguang-discard]", () => discardSparks(page, [...s.picks])],
     ["[data-lingguang-ask-toggle]", () => { const open = el.askForm.hidden; page.showAsk(open); if (open) el.askInput.focus(); }],
-    ["[data-lingguang-ask-bring]", async () => { await page.save(); page.handOver("suggest", ""); }],
+    ["[data-lingguang-ask-bring]", () => page.handOver("suggest")],
     ["[data-lingguang-text]", () => page.closeBrainstorm()],
     ["[data-lingguang-brainstorm-current]", () => s.selected && !s.conversation && page.openBrainstorm([s.selected.id])],
     ["[data-lingguang-brainstorm]", () => page.openBrainstorm([...s.picks])],
-    ["[data-lingguang-dispatch-current]", async button => { await page.save(); if (s.selected) await page.copySparks(button, [s.selected.id]); }],
+    ["[data-lingguang-dispatch-current]", async button => {
+      const id = s.selected?.id;
+      await page.save();
+      if (id && page.life.alive && s.selected?.id === id) await page.copySparks(button, [id]);
+    }],
     ["[data-lingguang-dispatch]", button => page.copySparks(button, [...s.picks])],
     ["[data-lingguang-back]", back],
   ];

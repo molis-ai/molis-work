@@ -42,7 +42,7 @@ const PERMISSION_REASONS = {
   "artifact:write": { reason: "将所选内容保存为可供发布的只读固定版本", key: "lingguang.permission.artifact-write.reason" },
   "lingguang:read": { reason: "读取当前空间的灵光想法、关联信息与对话历史", key: "lingguang.permission.lingguang-read.reason" },
   "lingguang:write": { reason: "在当前空间新建、编辑、移动、复制或移出想法，并保存对话记录", key: "lingguang.permission.lingguang-write.reason" },
-  "model:invoke": { reason: "调用已配置的文字模型，围绕所选想法生成对话回复", key: "lingguang.permission.model-invoke.reason" },
+  "model:invoke": { reason: "将所选想法、对话记录和当前消息交给已配置的文字模型生成回复", key: "lingguang.permission.model-invoke.reason" },
   "materials:read": { reason: "从你上传的文件或图片中提取文字内容", key: "lingguang.permission.materials-read.reason" },
   "materials:fetch": { reason: "读取你提供的网页、文档或视频字幕中的文字", key: "lingguang.permission.materials-fetch.reason" },
   "storage:private": { reason: "在本机保存你的灵光想法与对话历史", key: "lingguang.permission.storage-private.reason" },

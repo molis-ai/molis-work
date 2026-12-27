@@ -944,15 +944,17 @@ test("real platform offers: search looks up a selected word; 灵光 prepares a s
   const word = { request_id: "r1", fragment: { object: { kind: "feed_item", id: "f1", title: "周报" }, granularity: "word" as const, targets: [{ kind: "text_range" as const, text: " 转化率 " }] } };
   assert.deepEqual(prepareSearchFragmentOffers(word).map(offer => offer.input), [{ query: "转化率" }]);
   assert.deepEqual(prepareSearchFragmentOffers({ ...word, fragment: { ...word.fragment, granularity: "range" } }), [], "only a word is looked up");
+  const first = "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。需要对照首周访谈记录再核对。";
+  const second = "竞品普遍提供十四天试用。";
   const [spark] = prepareLingguangFragmentOffers({ request_id: "r2", fragment: { object: { kind: "pages_document", id: "d1", title: "留存分析" }, granularity: "blocks",
-    targets: [{ kind: "text_range", text: "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。" }, { kind: "text_range", text: "竞品普遍提供十四天试用。" }] } });
+    targets: [{ kind: "text_range", text: first }, { kind: "text_range", text: second }] } });
   const input = spark!.input as { title: string; body: string; request_id: string; source?: { kind: string; id: string; title?: string } };
   assert.equal(input.request_id, "r2");
-  assert.ok(input.title.length <= 40 && input.title.startsWith("新手引导"));
-  assert.equal(input.body, "新手引导要在第一周内让用户完成一次有价值的操作，这是留存的关键。\n竞品普遍提供十四天试用。", "body stays verbatim without appending 出自：...");
+  assert.equal(input.title, first);
+  assert.equal(input.body, first + "\n" + second, "the body keeps both passages without adding a source line");
   assert.deepEqual(input.source, { kind: "pages_document", id: "d1", title: "留存分析" });
   assert.deepEqual(spark!.editable, ["title", "body"]);
-  assert.match(spark!.summary!, /Save to Lingguang:/);
+  assert.equal(spark!.summary, first, "without a UI locale the offer still identifies the idea");
 });
 
 for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo fragment offers localize titles, summaries and reasons in " + locale, async () => withPageText(locale, ["lingguang", "todo"], async () => {
@@ -976,7 +978,11 @@ for (const locale of ["zh", "en", "ja"] as const) test("Lingguang and Todo fragm
     assert.doesNotMatch(todo.summary ?? "", /[\u4e00-\u9fff]/, "English Todo offer summary has no hardcoded Chinese");
     assert.doesNotMatch(todo.reason ?? "", /[\u4e00-\u9fff]/, "English Todo offer reason has no hardcoded Chinese");
   }
-  assert.ok(spark.summary!.includes("Follow up"));
+  const text = pageText(locale, "lingguang");
+  const selected = fragment.fragment.targets[0]!.text;
+  assert.equal(spark.title, text("lingguang.intake.capture.verb"));
+  assert.equal(spark.summary, text("lingguang.offer.capture-summary", { title: selected }));
+  assert.ok(spark.summary!.includes(selected));
   assert.ok(todo.summary!.includes("Spec"));
   const title = "Confirm Friday's quote";
   const object = { kind: "inbox_entry", id: "inbox-quote", title };
@@ -1348,6 +1354,10 @@ test("RAC-1669 灵光 titles a selection by its whole first line (decision 91)",
   const whole = offered(`${wide(300)}\n第二行`);
   assert.equal(whole.title, wide(300), "the whole first line is the title, not cut to 40");
   assert.equal(whole.body, `${wide(300)}\n第二行`, "the body keeps the whole selection");
+  for (const newline of ["\r\n", "\r"]) {
+    const text = "First line" + newline + "  第二行";
+    assert.deepEqual(offered(text), { title: "First line", body: text, source: { kind: "pages_document", id: "d1" }, request_id: "wide" });
+  }
 });
 
 test("RAC-1684 / B2 L1 灵光 keeps the whole body of a selection, however long (decision 70)", () => {

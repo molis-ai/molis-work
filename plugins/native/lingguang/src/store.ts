@@ -1,6 +1,7 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, collectPagesSync, defineErrorCodes, finishMappedPage, isRecord, ObjectChanges, pageWindow, parseJson, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { mergeWritten } from "@molis-ai/molis-work-plugin-sdk/merge";
+import { firstSparkLine } from "./first-line.js";
 import { sameCarriedRecord, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {
@@ -131,6 +132,9 @@ interface LingguangSql {
 }
 type LingguangSqlValue = string | number | null;
 
+// SQLite's default ltrim handles only U+0020. Skip the same leading whitespace as String.trimStart before taking the bounded preview.
+const LEADING_SPACE = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+
 export interface LingguangStores {
   read<T>(run: (store: LingguangStore) => T): T;
   write<T>(run: (store: LingguangStore) => T): Promise<T>;
@@ -156,9 +160,9 @@ export class LingguangStore {
       if (reason === "cursor") throw lingguangErrors.invalid("Spark page cursor is not valid", { key: "common.error.invalid" });
       throw new ActionError("actions.input_invalid", "Invalid page_size", { text_key: "common.error.invalid" });
     });
-    const rows = this.db.all(`SELECT id, rowid AS position, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, source_json, status, created_at, updated_at
+    const rows = this.db.all(`SELECT id, rowid AS position, title, substr(ltrim(body, ?), 1, ${LINGGUANG_SUMMARY_CHARS}) AS body, source_kind, source_json, status, created_at, updated_at
       FROM sparks WHERE status = 'inbox' ${after ? "AND (created_at, rowid) < (?, ?)" : ""}
-      ORDER BY created_at DESC, rowid DESC LIMIT ?`, [...after ?? [], size + 1]) as unknown as (SparkRow & { position: number })[];
+      ORDER BY created_at DESC, rowid DESC LIMIT ?`, [LEADING_SPACE, ...after ?? [], size + 1]) as unknown as (SparkRow & { position: number })[];
     return finishMappedPage(rows, size, row => [row.created_at, row.position], row => {
       const { body, ...spark } = fromSparkRow(row, this.partition);
       return { ...spark, summary: sparkSummaryText(body) };
@@ -173,8 +177,7 @@ export class LingguangStore {
 
   /**
    * A request id names one save. Repeating it with the same input (a retried workflow delivery) returns the spark it
-   * created the first time, wherever that spark lives now; another input under the same id is refused, so a save is
-   * never silently dropped in favour of someone else's spark.
+   * created in this partition, or reports it missing after a move. Another input under the same id is refused.
    */
   create(input: LingguangCreateInput): LingguangSpark {
     const body = input.body ?? "";
@@ -204,7 +207,7 @@ export class LingguangStore {
   /**
    * Run `make` once for a request id in this partition. The stored key is the id plus a fingerprint of the input: the table
    * has no column for one, and its schema version is not raised for it (an existing store would be refused). A repeat with
-   * the same fingerprint returns the earlier spark by its id alone, because the person may have moved it since.
+   * the same fingerprint looks up the earlier spark in this partition even when a move left only the receipt here.
    */
   private once(requestId: string, inputFingerprint: string, make: () => LingguangSpark): LingguangSpark {
     return this.transaction(() => {
@@ -449,7 +452,7 @@ function uniqueSparkIds(value: readonly string[]): string[] {
 
 function normalizeTitle(value: string, body: string): string {
   // A title left empty becomes the body's whole first line (decision 91); the page shortens it only in display.
-  return value.trim() || (body.trim().split(/\r?\n/u)[0]?.trim() ?? "");
+  return value.trim() || firstSparkLine(body);
 }
 
 /** A carried spark's record, as `exportRecord` wrote it; anything else is refused before a row is written. */

@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, installHostUiText, pluginPackageText, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, pluginPackageText, type WebLocale } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { seedDemoGoals } from "./demo-seed.js";
 import assert from "node:assert/strict";

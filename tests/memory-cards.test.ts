@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryCardAccess, MemoryCardChange, MemoryKind, MemorySpaces } from "@molis-ai/molis-work-contracts/services/memory";
-import { memoryRuntimePolicy } from "@molis-ai/molis-work-app-local-host";
+import { memoryRuntimePolicy } from "@molis-ai/molis-work-app-local-host/testing";
 import type { BroughtCategories, MemoryCaller, MemoryCardsPort } from "@molis-ai/molis-work-service-memory";
 import { memoryServiceHome, originalMemorySources, policyFacts, scriptedMemoryExtraction, STORE, storedText } from "./fixtures/memory-service-home.js";
 

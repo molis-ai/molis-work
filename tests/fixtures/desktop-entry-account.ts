@@ -5,7 +5,8 @@ import {join} from 'node:path';
 import type {TestContext} from 'node:test';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
-import {NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER,WEB_CONTROL_TOKEN_RELATIVE_PATH} from '@molis-ai/molis-work-app-local-host';
+import {WEB_CONTROL_TOKEN_RELATIVE_PATH} from '@molis-ai/molis-work-app-local-host';
+import {NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
 import {accountPeer} from './account-peer.js';
 import {completeInstallationLogin} from './installation-login.js';
 export async function desktopEntryAccount(t:TestContext){

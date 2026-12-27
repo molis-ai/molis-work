@@ -8,7 +8,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, typ
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementActions, placementAttachActions, publishingActions, PUSH_REFERENCE_KIND } from "@molis-ai/molis-work-contracts/services/placement";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSET_BLOBS_HOME_TABLES, openAssetBlobStore, openHomeSqliteDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
-import { ASSISTANT_STORE_NAME, AssistantStore, molisWorkHostProjectReference, openAssetBlob } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, molisWorkHostProjectReference, openAssetBlob } from "@molis-ai/molis-work-app-local-host/testing";
 import { PLACEMENT_LEDGER_ACCESS, PublishingService } from "@molis-ai/molis-work-service-placement";
 import { createContextLedger, createContextLedgerSchema, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";

@@ -8,7 +8,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
 import { PLUGIN_ICON_NAMES } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
-import { pluginInstallActions, readCodePackage } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions, readCodePackage } from "@molis-ai/molis-work-app-local-host/testing";
 import { PACKAGE_PLUGIN_ID, packageAuthor, packageFiles, payloadOf, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
 import { fixture as homeFixture, sandboxTimeout, person, ref } from "./fixtures/home-sandbox.js";
 

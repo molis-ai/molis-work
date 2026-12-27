@@ -5,7 +5,7 @@ import test from "node:test";
 import { WORKSPACE_PACKAGES } from "../scripts/workspace-packages.mjs";
 import { OBSERVATION_SERVICE_PREFIXES } from "@molis-ai/molis-work-contracts/services/observation";
 import { OBSERVATION_COVERAGE_PLAN, type CoveragePlanEntry } from "@molis-ai/molis-work-service-observation";
-import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 import { shippedRegistration } from "./fixtures/shipped-registrations.js";
 
 // OCL-09, OCL-16 (specs/observation-collection/spec.md; contract-design §8): the coverage plan says what this build records, and it is checked

@@ -4,16 +4,17 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LocalHost, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { hostEventDecisionAuthority, GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { readProjectGuidance } from "@molis-ai/molis-work-app-local-host";
+import { readProjectGuidance } from "@molis-ai/molis-work-app-local-host/testing";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalEventTypeDefinitionInput } from "@molis-ai/molis-work-plugin-goals/contract";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 import { readFileSync } from "node:fs";
 import { goalsManifest, mergeGoalHistoryItems } from "@molis-ai/molis-work-plugin-goals";
-import { installHostUiText, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 const packMessages = (locale: string): Record<string, string> =>

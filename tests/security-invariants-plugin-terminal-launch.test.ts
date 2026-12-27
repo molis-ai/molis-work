@@ -12,7 +12,7 @@ import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { localizeActionErrorResponse, captureHostLog, readWorkbenchText, type HostLogEntry } from "@molis-ai/molis-work-host-base";
-import { LocalHost, LocalProjectDatabase, PluginHostExecutor, hostDependencyCheck, partitionMembersMoved, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, PluginHostExecutor, hostDependencyCheck, partitionMembersMoved, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";

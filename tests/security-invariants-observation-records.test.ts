@@ -8,7 +8,8 @@ import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallCo
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { createHostObservation, installHostUiText, observationShellDoor, webEntryDoor, type HostObservation } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { createHostObservation, observationShellDoor, webEntryDoor, type HostObservation } from "@molis-ai/molis-work-app-local-host/testing";
 import { readRecords, RETENTION_KEY, retentionActions, withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observed } from "./fixtures/observation-block.js";

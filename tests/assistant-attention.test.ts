@@ -13,10 +13,11 @@ import type { AssistantFollowUp } from "@molis-ai/molis-work-contracts/services/
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the
 // Host's text context installed, as a running Host has it.
 installHostUiText();
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantService } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ASSISTANT_FOLLOW_UP_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";

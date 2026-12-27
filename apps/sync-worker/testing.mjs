@@ -60,6 +60,7 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
       '../../server/src/ai-gateway/settlement.mjs','../../server/src/ai-gateway/recovery.mjs',
       '../../server/src/ai-gateway/admission.mjs','../../server/src/ai-gateway/auth-client.mjs','../../server/src/ai-gateway/billing-client.mjs','../../server/src/ai-gateway/deepseek.mjs',
       '../../server/src/ai-gateway/ledger.mjs','../../server/src/ai-gateway/receipts.mjs','../../server/src/ai-gateway/guard-do.mjs','../../server/src/ai-gateway/reconciliation.mjs',
+      '../../server/src/ai-gateway/task-context.mjs',
     ].map(path=>({type:'ESModule',path:fileURLToPath(new URL(path,import.meta.url))})));
     options.durableObjects={REALTIME_ROOMS:{className:'RealtimeRoom',useSQLite:true},TEAM_AI_INVOCATIONS:{className:'TeamAIInvocation',useSQLite:true},AI_BILLING_GUARDS:{className:'AIBillingGuard',useSQLite:true}};
     options.bindings.AUTH_INTERNAL_SECRET='fixture-secret';

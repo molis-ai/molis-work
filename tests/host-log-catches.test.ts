@@ -4,7 +4,8 @@ import test from "node:test";
 import { pageText } from "./fixtures/page-text.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectCatalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
-import { createProjectArrivalHttp, handleBrowserHttp, installHostUiText, projectOrNull } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { createProjectArrivalHttp, handleBrowserHttp, projectOrNull } from "@molis-ai/molis-work-app-local-host/testing";
 import { captureHostLog, logPreviewFailure, repeatingFailure, runWithLocale, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 
 /**

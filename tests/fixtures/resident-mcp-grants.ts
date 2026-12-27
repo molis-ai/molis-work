@@ -1,4 +1,4 @@
-import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { grantMcpAction, orderGrantViews } from "@molis-ai/molis-work-test-kit/local-host-http";

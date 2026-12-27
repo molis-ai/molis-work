@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existingPartitionPluginHost, openPartitionPluginDatabase, partitionPluginScope, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost, openPartitionPluginDatabase, partitionPluginScope, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host/testing";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ownerVersionRegistration } from "@molis-ai/molis-work-module-artifacts";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";

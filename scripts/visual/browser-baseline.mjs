@@ -17,7 +17,7 @@ const home = await mkdtemp(join(tmpdir(), 'molis-visual-browser-'));
 process.env.MOLIS_WORK_HOME = home;
 process.env.MOLIS_WORK_SECRET_BACKEND = 'file';
 const { openMolisWorkProjectCatalog, createDesktopWebCore } = await import('@molis-ai/molis-work-app-desktop');
-const { seedDemoBoard } = await import('@molis-ai/molis-work-app-local-host');
+const { seedDemoBoard } = await import('@molis-ai/molis-work-app-local-host/testing');
 const { BUILTIN_PLUGIN_IDS } = await import('@molis-ai/molis-work-app-local-host');
 const { ChromeHarness } = await import('@molis-ai/molis-work-test-kit/browser');
 const round = value => Math.round(value * 100) / 100;

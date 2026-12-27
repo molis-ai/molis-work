@@ -1,6 +1,6 @@
 import { compactionAnswer } from "./fixtures/compaction.js";
 import { newCallId } from "@molis-ai/molis-work-kernel";
-import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { declaredPrompts, agentPrompt, guidanceEntry } from "./fixtures/agent-prompts.js";

@@ -3,7 +3,7 @@ import test from 'node:test';
 import {join} from 'node:path';
 import { FeedModule, SignalsModule, fromProjectConnection } from '@molis-ai/molis-work-plugin-feed/store';
 import { FEED_PLUGIN_ID, createFeedPlugin } from '@molis-ai/molis-work-plugin-feed';
-import { partitionPluginScope } from '@molis-ai/molis-work-app-local-host';
+import { partitionPluginScope } from '@molis-ai/molis-work-app-local-host/testing';
 import { createContextLedger } from '@molis-ai/molis-work-module-context-ledger';
 import { LocalSqliteStorage, personalStorageSpace, createEvidenceContentStore, createLazyFileSecretStore } from '@molis-ai/molis-work-storage';
 import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';

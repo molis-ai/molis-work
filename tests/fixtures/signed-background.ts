@@ -8,7 +8,7 @@ import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle } f
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
-import { pluginInstallActions } from '@molis-ai/molis-work-app-local-host';
+import { pluginInstallActions } from '@molis-ai/molis-work-app-local-host/testing';
 import { fixture, person, ref } from './home-sandbox.js';
 import { packageAuthor, codeBundle } from './code-package.js';
 import { projectInstallation } from './installed-package-host.js';

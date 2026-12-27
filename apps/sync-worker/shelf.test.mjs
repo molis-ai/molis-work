@@ -7,7 +7,8 @@ import { ensureStorageSpace,personalStorageSpace } from '@molis-ai/molis-work-st
 import { bindActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
 import { shelfActions,SHELF_ACTION_PERMISSIONS,shelfManifest } from '@molis-ai/molis-work-module-shelf/surface';
 import { hashBytes } from '@molis-ai/molis-work-module-shelf';
-import { createPersonalSync,MolisWorkLocalHost,bindPersonalSpaceAuthority } from '@molis-ai/molis-work-app-local-host';
+import { MolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
+import { createPersonalSync, bindPersonalSpaceAuthority } from '@molis-ai/molis-work-app-local-host/testing';
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { cloudFixture } from './testing.mjs';

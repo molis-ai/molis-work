@@ -14,7 +14,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { RECURRENCE_MAX_COUNT } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { testPermissionService } from "./fixtures/test-permissions.js";
-import { AssistantFollowUpRecords, AssistantFollowUps, AssistantStore, type AssistantFollowUpPorts } from "@molis-ai/molis-work-app-local-host";
+import { AssistantFollowUpRecords, AssistantFollowUps, AssistantStore, type AssistantFollowUpPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { dueClock } from "./fixtures/due-clock.js";
 import { listenerAttachments } from "./fixtures/web-core-attachments.js";
 

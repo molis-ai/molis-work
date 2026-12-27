@@ -11,7 +11,7 @@ import {
   validatePlanningGraph,
 } from "./fixtures/goals-modules.js";
 
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import type { GoalRecord, GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { pluginLegalSql } from "./fixtures/plugin-legal-sql.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";

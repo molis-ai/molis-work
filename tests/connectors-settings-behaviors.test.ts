@@ -24,7 +24,7 @@ import { feedManifest, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-
 import { renderFeedWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import {
   DEMO_PROJECT_ID, liveHostJudgmentRuleAuthoringCatalog, LocalProjectDatabase, pagePluginDirectory, pluginPackageText, PREINSTALLED_LIST, seedDemoBoard,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorDirectory, listConnectorSettingsCards, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { connectorAccountActions, readConnectorAccount } from "@molis-ai/molis-work-service-connectors/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";

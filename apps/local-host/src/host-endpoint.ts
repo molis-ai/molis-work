@@ -53,7 +53,6 @@ export class HostSleepWatch {
 const ENDPOINT_FILE = "endpoint.json";
 const ENDPOINT_SCHEMA_VERSION = 1;
 
-export const SPARE_HOST_PORT_MIN = 4174;
 export const SPARE_HOST_PORT_MAX = 4199;
 /** The ports the Host tries, as a person reads them in a message. */
 export const HOST_PORT_SPAN = `${DEFAULT_HOST_PORT}–${SPARE_HOST_PORT_MAX}`;

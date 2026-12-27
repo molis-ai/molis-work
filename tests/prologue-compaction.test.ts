@@ -4,7 +4,7 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
 import { replyLanguage } from "../apps/local-host/dist/product-home.js";
 import { agentPrompt, declaredPrompts, offeredAction, resolvedPrompt } from "./fixtures/agent-prompts.js";
-import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import { until, write } from "./fixtures/assistant-gateway.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";

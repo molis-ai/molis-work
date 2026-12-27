@@ -36,7 +36,8 @@ async function callMeter(t: TestContext) {
   const { DatabaseSync } = await import("node:sqlite");
   assert.equal(DatabaseSync, sqlite.DatabaseSync, "the same constructor must reach the Host's ESM imports");
 
-  const { LocalHost, MolisWorkLocalHost, MolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-local-host");
+  const { MolisWorkLocalHost, MolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-local-host");
+  const { LocalHost } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { ActionService } = await import("@molis-ai/molis-work-kernel");
   const prepare = MolisWorkLocalHost.prototype.inspectPreparedActionMetadata;
   t.mock.method(MolisWorkLocalHost.prototype, "inspectPreparedActionMetadata", function (this: typeof MolisWorkLocalHost.prototype, ...args: Parameters<typeof prepare>) {
@@ -89,7 +90,7 @@ async function publishedDocument(home: Awaited<ReturnType<typeof import("./fixtu
   const { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, publishingActions } = await import("@molis-ai/molis-work-contracts/services/placement");
   const { pagesActions, PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, PAGES_SUBJECT_KIND } = await import("@molis-ai/molis-work-plugin-pages");
-  const { molisWorkHostProjectReference } = await import("@molis-ai/molis-work-app-local-host");
+  const { molisWorkHostProjectReference } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { space, target } = await home.host.ensureWebCatalog(home.home, openCatalog).withCatalog({ homeDirectory: home.home }, async catalog => {
     const space = await catalog.ensurePersonalSpace();
     catalog.addProjectPlugin({ project_id: space.project_id, plugin_id: PAGES_PLUGIN_ID, actor_id: LOCAL_PERSON_ACTOR_ID });
@@ -126,7 +127,7 @@ test("S-partition-wake-scope · the personal overview opens no sleeping project,
   await home.createProject("Overview wake scope", ["goals", "pages"].map(builtinPluginUuid));
   let now = startedAt;
   const { OVERVIEW_PROVIDER_ID, overviewReadAction } = await import("@molis-ai/molis-work-contracts/platform/plugin");
-  const { existingPartitionPluginHost } = await import("@molis-ai/molis-work-app-local-host");
+  const { existingPartitionPluginHost } = await import("@molis-ai/molis-work-app-local-host/testing");
   const overviewRead = { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID };
   const overviewPerson = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null } as const;
   const readPage = () => home.host.homeActionClient().invoke(overviewPerson, overviewRead, {}) as Promise<OverviewReadResult>;

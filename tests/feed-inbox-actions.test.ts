@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { FEED_PLUGIN_ID, createFeedInboxHandlers, feedInboxActions, type FeedAdmission, type FeedAdmitted, type FeedBriefs, type FeedInboxActionPorts, type FeedMaterial } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 

@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceCorrectionInput, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { createSurfaceCorrections } from "@molis-ai/molis-work-service-surfaces";

@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { checkConnectorConnection, pluginSlotScope } from "@molis-ai/molis-work-service-connectors/testing";
 import {
   completeApiOAuth, connectorAccountActionProvider, createPluginConnectionsPort, declaredRequestService, listConnectorConnectionViews, pollDeviceOAuth,

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { servicePermission } from "@molis-ai/molis-work-app-local-host/testing";
 import type { PluginDefinition, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionOwnerFiles, partitionOwnerFilesProbe, withPartitionLibrary } from "./fixtures/partition-plugin-fixture-b.js";

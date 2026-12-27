@@ -9,12 +9,13 @@ import { DatabaseSync } from "node:sqlite";
 
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { formActions } from "@molis-ai/molis-work-plugin-form";
 import { SEARCH_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/search";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantService } from "@molis-ai/molis-work-app-local-host/testing";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { compactionAnswer } from "./fixtures/connector-assistant-model.js";
 import { roundPointers } from "./fixtures/round-parts.js";
 import { answeringTitles } from "./fixtures/background-calls.js";

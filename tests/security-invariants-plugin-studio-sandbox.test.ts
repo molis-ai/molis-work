@@ -16,7 +16,7 @@ import { runInNewContext } from "node:vm";
 import {
   assertCodeRoots, closePluginStudioSandbox, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   handlePluginStudioSandboxPreviewHttp, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_DIRECTORY, studioSandboxLibraryScope,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, renderStudioSandboxPreviewSrcdoc, STUDIO_LEAD, StudioDrafts, StudioSettingsStore, type StudioSandboxCall, type StudioSandboxPreview, type StudioSandboxReport } from "@molis-ai/molis-work-plugin-studio";
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";

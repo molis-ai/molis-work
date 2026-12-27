@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { readOriginalFile, registerOriginalFile, releaseOriginalFile } from "@molis-ai/molis-work-service-materials";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
-import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { holdServicesAsGranted, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { localOriginalProbe } from "./fixtures/materials-local-original.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";

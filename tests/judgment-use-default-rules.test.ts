@@ -2,7 +2,7 @@ import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { withFunctionsService, HOST_CODE_OWNERS, watchPluginManifests } from "@molis-ai/molis-work-app-local-host";
+import { withFunctionsService, HOST_CODE_OWNERS, watchPluginManifests } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-feed";

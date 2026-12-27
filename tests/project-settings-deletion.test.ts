@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { grantProjectTerminal, linkOutputFolder, projectTerminalProbe, startProjectTerminal, type ProjectTerminalProbe } from "./fixtures/project-terminal.js";
 

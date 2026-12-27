@@ -7,7 +7,7 @@ import type { PluginOwnerFilesDeclaration } from "@molis-ai/molis-work-contracts
 import { homeBinding, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { canReachPersonalSpaceAsset, type PersonalSpaceAssetMode } from "@molis-ai/molis-work-service-permissions";
 import { createAtomicFileDocument, ensureOwnerFilesBase, ensureStorageSpace } from "@molis-ai/molis-work-storage";
-import { attentionChanged } from "./attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { syncDocumentFiles } from "./sync-owner-connections.js";
 
 /**

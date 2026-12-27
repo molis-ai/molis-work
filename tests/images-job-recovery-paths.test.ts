@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { openHomePluginStore, openProjectVersionStores, pluginPackageText, startPartitionPluginInstance } from "@molis-ai/molis-work-app-local-host";
+import { openHomePluginStore, openProjectVersionStores, pluginPackageText, startPartitionPluginInstance } from "@molis-ai/molis-work-app-local-host/testing";
 import { createImagesPlugin, imagesActions as actions, imagesManifest } from "@molis-ai/molis-work-plugin-images";
 import { IMAGE_PNG, imageRuntimeFixture, imageTerminal } from "./fixtures/images-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";

@@ -1,5 +1,5 @@
 import { frozenCompactionOf } from "./compaction.js";
-import { homePrompts, PluginStudioRounds, type PluginStudioAgentPorts } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, PluginStudioRounds, type PluginStudioAgentPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionService } from "@molis-ai/molis-work-kernel";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { createActionDefinition, defineAction } from "@molis-ai/molis-work-plugin-sdk";

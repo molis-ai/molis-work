@@ -13,11 +13,12 @@ import { declaredUndo, objectLinkAt } from "@molis-ai/molis-work-contracts/platf
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createDesktopWebCore, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
-  bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, existingPartitionPluginHost, homeAgentDefinitions, homeIntegrationRegistry, installDatabaseOf,
-  molisWorkHostProjectReference, MolisWorkLocalHost, PluginHostExecutor, pluginInstallRecords, pluginPackageExport, PREINSTALLED_PLUGINS_DIRECTORY,
-  projectArtifactDeclaration, readArtifactDisplayFor, runningPluginDirectory, runningPluginPlatform,
-} from "@molis-ai/molis-work-app-local-host";
+  bindPersonalSpaceAuthority, discoverRuntimeSyncCollections, existingPartitionPluginHost, homeAgentDefinitions, homeIntegrationRegistry,
+  installDatabaseOf, molisWorkHostProjectReference, PluginHostExecutor, pluginInstallRecords, pluginPackageExport,
+  PREINSTALLED_PLUGINS_DIRECTORY, projectArtifactDeclaration, readArtifactDisplayFor, runningPluginDirectory, runningPluginPlatform,
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 

@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {createImagesPlugin,imagesActions,imagesManifest} from '@molis-ai/molis-work-plugin-images';
 import {ownerSyncFixture} from './fixtures/plugin-sync-stores.js';
-import {bindPersonalSpaceAuthority, openPartitionPluginDatabase, partitionPluginScope, sweepDeletedOriginals} from '@molis-ai/molis-work-app-local-host';
+import {bindPersonalSpaceAuthority, openPartitionPluginDatabase, partitionPluginScope, sweepDeletedOriginals} from '@molis-ai/molis-work-app-local-host/testing';
 import { ensureStorageSpace, personalStorageSpace, bindDatabaseSpace } from '@molis-ai/molis-work-storage';
 import { replicaSchemaSql, retainLocalReplicaSnapshot } from '@molis-ai/molis-work-sync-journal';
 import { partitionLibraryFile } from './fixtures/plugin-home-stores.js';

@@ -3,7 +3,8 @@ import { frozenGoalsStage, goalParts, goalsFirstPaint } from "./fixtures/goals-s
 import { withGoalLocale } from "./goals-page-mount.js";
 import { goalStagePresentation } from "@molis-ai/molis-work-plugin-goals";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { createLocalHostWorkbenchRenderer, currentLocale, installHostUiText, pluginPackageText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host";
+import { createLocalHostWorkbenchRenderer, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { currentLocale, pluginPackageText, type buildMolisWorkWebView } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { buildFeedReaderUiModel, buildFeedStageUiModel } from "../plugins/native/feed/dist/browser/stage-ui.js";
@@ -24,7 +25,7 @@ export {
 } from "@molis-ai/molis-work-plugin-goals";
 export type { GoalDocumentCollection } from "@molis-ai/molis-work-plugin-goals";
 import { creatableKinds } from "@molis-ai/molis-work-ui-host";
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { renderStagePage, stageContributionId, pluginDirectoryFor, HOST_FRAMED_SURFACES, pluginOnDemandStylesheet } from "@molis-ai/molis-work-app-workbench";
 export type { MolisWorkOnboardingRenderOptions } from "@molis-ai/molis-work-app-workbench";
 

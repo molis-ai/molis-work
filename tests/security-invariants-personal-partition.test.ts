@@ -9,20 +9,19 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { hostInstaller, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
-  hostInstaller,
   createHomeSnapshot,
   describePluginTablesRefusal,
   diagnosticId,
   executeLocalProjectsCopy,
-  MolisWorkLocalHost,
   molisWorkHostProjectReference,
   previewLocalProjectsCopy,
   partitionPluginScope,
   ProjectDeletionService,
   restoreHomeSnapshot,
   type HomeSnapshotManifest,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { openDueRegistry } from "@molis-ai/molis-work-service-scheduler";
 import { homeBusinessTree } from "./fixtures/home-storage-files.js";
 import {

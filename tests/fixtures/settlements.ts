@@ -1,4 +1,4 @@
-import type { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import type { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 
 /** One settlement the Host told its call log about: what ran, for whom, and how it ended. */
 export interface Settlement {

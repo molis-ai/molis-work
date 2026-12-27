@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { mock } from "node:test";
 
-import { bindStandaloneReviewActions, dispatchCliProjectCommand, MolisWorkLocalHost, molisWorkHostProjectReference, residentManagementActions, runV1Cli } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { bindStandaloneReviewActions, dispatchCliProjectCommand, molisWorkHostProjectReference, residentManagementActions, runV1Cli } from "@molis-ai/molis-work-app-local-host/testing";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";

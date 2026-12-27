@@ -1,4 +1,4 @@
-import { runV1Cli } from "@molis-ai/molis-work-app-local-host";
+import { runV1Cli } from "@molis-ai/molis-work-app-local-host/testing";
 
 // Ownership tests select a Home through the public embedding port; the shipped installation CLI still requires account attachment.
 const [homeDirectory, ...args] = process.argv.slice(2);

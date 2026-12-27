@@ -7,12 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import {
-  ensureSystemAgentService,
-  LocalMcpServer,
-  MolisWorkLocalHost,
-  molisWorkHostProjectReference,
-} from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   SYNC_PROVIDER_ID,
   SYNC_READ_PERMISSION,

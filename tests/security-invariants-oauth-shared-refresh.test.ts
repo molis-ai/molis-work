@@ -14,7 +14,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { homeIntegrationRegistry, pluginPageRequest, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, pluginPageRequest, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { createPluginConnectionsClient, createSourceAccountClient, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { connectionsProbe, grantConnections } from "./fixtures/connections-runtime.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";

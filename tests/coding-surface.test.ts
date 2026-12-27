@@ -12,7 +12,7 @@ import {
   releaseProjectPlugins,
   seedDemoBoard,
   openProjectVersionStores,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { CODING_OPENED, CODING_UNAVAILABLE, codingView } from "./fixtures/coding-view.js";
 
@@ -71,7 +71,7 @@ test("W5-01-CODING-20 面板来自运行中的插件，会话来自它自己的�
     assert.match(panel, /g1/);
 
     // 页面一打开就读 Coding 的路由；路由经 Goals 的公开读动作读标题并记下，之后目录画的就是标题。
-    const { handleProjectPluginHttp } = await import("@molis-ai/molis-work-app-local-host");
+    const { handleProjectPluginHttp } = await import("@molis-ai/molis-work-app-local-host/testing");
     const server = createServer((request, response) => {
       void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), host).catch(error => { response.writeHead(500); response.end(String(error)); });
     });
@@ -129,7 +129,7 @@ test("没有对话时首屏照样是 Coding 自己的页；怎么开始由页面
 });
 
 test("recovery receipt lists cross the formal HTTP surface without being rendered as conversation turns", async () => {
-  const { handleProjectPluginHttp } = await import("@molis-ai/molis-work-app-local-host");
+  const { handleProjectPluginHttp } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { agentHostCapabilities } = await import("@molis-ai/molis-work-contracts/services/agent-host");
   const directory = mkdtempSync(join(tmpdir(), "coding-recovery-http-"));
   const store = project(directory), sessions = codingSessions(directory, DEMO_PROJECT_ID);

@@ -10,7 +10,7 @@ import { memoryLine } from "@molis-ai/molis-work-contracts/services/memory";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { HostTextGeneration } from "@molis-ai/molis-work-service-models";
-import { ASSISTANT_STORE_NAME, AssistantStore, assistantMemorySourcePort, memoryRuntimePolicy, memorySources, memoryExtractor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, assistantMemorySourcePort, memoryRuntimePolicy, memorySources, memoryExtractor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentMemoryCapability, AgentMemoryExecutionControl, AgentMemoryFormationResult, AgentMemorySourceSnapshot, AgentRunRef, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { memoryServiceHome, openAccess, originalMemorySources, scriptedMemoryExtraction, STORE } from "./fixtures/memory-service-home.js";

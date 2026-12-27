@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";

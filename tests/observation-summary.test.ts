@@ -7,7 +7,7 @@ import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-p
 import { observationActions, type ObservationFactInput, type ObservationModelBilling } from "@molis-ai/molis-work-contracts/services/observation";
 import { withObservationSource, withToolAttempt, type ExitAction, type ExitObservation } from "@molis-ai/molis-work-service-observation";
 import { hostTextGeneration, type HostTextOptions, observeHostTextUsage, hostTextOrigin } from "@molis-ai/molis-work-service-models";
-import { hostWorkTitler } from "@molis-ai/molis-work-app-local-host";
+import { hostWorkTitler } from "@molis-ai/molis-work-app-local-host/testing";
 import { liveObservation, setLiveObservation } from "../apps/local-host/dist/observation-live.js";
 import { managedTeamReceipt } from "../apps/local-host/dist/team-ai.js";
 import { materialPrompt, promptRequest } from "../apps/local-host/dist/agent-definitions/instructions.js";

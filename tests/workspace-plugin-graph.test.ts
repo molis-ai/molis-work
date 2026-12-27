@@ -6,7 +6,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, PartitionPeers, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, PartitionPeers, openHomePluginStore, openProjectVersionStores, partitionPluginScope, startPartitionPluginInstance, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { CODING_PLUGIN_ID, codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { ArtifactsModule } from "@molis-ai/molis-work-module-artifacts";

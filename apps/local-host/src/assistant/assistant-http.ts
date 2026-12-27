@@ -27,7 +27,7 @@ import { assistantWorkLineRegistration, readPersonPath } from "./assistant-work-
 import { putOffWaiting } from "../notifications/later.js";
 import { waitingPlace } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
-import { onAttentionChangeOf } from "../attention-reader.js";
+import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { platformChanged } from "../platform-sync-catalog.js";
 import { announceAssistantWorkChanged, recordAssistantWorkStep } from "./assistant-relations.js";
 import { executorInputActions, assistantPersonActions, purgeAssistantProject } from "./assistant-action-policy.js";

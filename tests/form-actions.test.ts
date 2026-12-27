@@ -17,7 +17,7 @@ import { openFormStore, openPartitionLibraryDatabase } from "./fixtures/plugin-h
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { type HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
-import { homeAgentDefinitions, rememberUiLocale, pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, rememberUiLocale, pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host/testing";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pageText } from "./fixtures/page-text.js";

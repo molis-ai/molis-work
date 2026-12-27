@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host/testing";
 import { PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActions, StudioDrafts, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
 import { localWebActionContext } from "../apps/local-host/dist/local-web-actions.js";
 import { assertMcpActionAuthority, authorizeMcpActions, openByDefault } from "../apps/local-host/dist/mcp-action-client.js";

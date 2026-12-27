@@ -5,7 +5,7 @@ import type { PluginVcsClient, PluginVcsRunInput, PluginVcsWriteClient } from "@
 import type { PluginReviewDocument } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { WorkspaceFileQuery, WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createVcsInstall, createVcsReadClient, createVcsWriteClient, readWorkspaceFile, vcsDerivedNamespace, type VcsReadCall } from "@molis-ai/molis-work-app-local-host";
+import { createVcsInstall, createVcsReadClient, createVcsWriteClient, readWorkspaceFile, vcsDerivedNamespace, type VcsReadCall } from "@molis-ai/molis-work-app-local-host/testing";
 import { createGitWorktreePort, type GitReadContext, type WriterWorktree } from "@molis-ai/molis-work-plugin-git";
 
 /**

@@ -1,5 +1,6 @@
 import "./own-home.js";
-import { installHostUiText, createSourcePullPort, IntegrationRegistry, type SourcePullPortOptions } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { createSourcePullPort, IntegrationRegistry, type SourcePullPortOptions } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { PluginSourcePullClient, SourcePullMaterial, SourcePullOptions, SourcePullRequest, SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { servicePlugin, startFixture } from "./integration-plugins.js";

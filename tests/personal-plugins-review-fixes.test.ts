@@ -1,5 +1,6 @@
 import { NO_JUDGE } from "./fixtures/judgment-provider.js";
-import { hostInstaller, installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -8,8 +9,9 @@ import * as goalsPluginExports from "@molis-ai/molis-work-plugin-goals";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { servePages } from "./fixtures/pages-runtime.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MolisWorkLocalHost, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
-import { handleFunctionsHttp, seedUseRules } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
+import { handleFunctionsHttp, seedUseRules } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, realpath, rm, writeFile, stat } from "node:fs/promises";
@@ -24,8 +26,8 @@ import {
 } from "@molis-ai/molis-work-app-workbench";
 import {
   DEMO_PROJECT_ID,
-} from "@molis-ai/molis-work-app-local-host";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -44,7 +46,7 @@ import {
 import { pptManifest } from "@molis-ai/molis-work-plugin-ppt";
 import { ensureStorageSpace, homeSqlitePath, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
-import { homeStores } from "@molis-ai/molis-work-app-local-host";
+import { homeStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";

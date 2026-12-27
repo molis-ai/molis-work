@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LocalSqliteStorage, personalStorageSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import { createSchedulePlugin, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { partitionPluginSyncFixture } from "./fixtures/project-plugin-sync.js";
 

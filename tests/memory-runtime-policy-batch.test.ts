@@ -3,7 +3,7 @@ import test from "node:test";
 import type { AgentMemoryCaller } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindableSpaces, defaultPrefs, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
-import { memoryRuntimePolicy, type MemoryForgettingPhase, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
+import { memoryRuntimePolicy, type MemoryForgettingPhase, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { memoryServiceHome, openAccess, STORE } from "./fixtures/memory-service-home.js";
 import { saveOperationStep } from "./fixtures/memory-operation-steps.js";
 

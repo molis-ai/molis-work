@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";

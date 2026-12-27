@@ -18,8 +18,8 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { RawEventAdapter } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 
-import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { feedDatabaseOf } from "./fixtures/feed-assembly.js";
 
 function openFeedStore(databasePath: string): LocalProjectDatabase {

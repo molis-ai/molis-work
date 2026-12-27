@@ -30,7 +30,8 @@ import { judgmentQuestions, judgmentState, planContextualLayout, readContextualJ
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { MemoryService, openMemoryLedger, bindableSpaces, switchesOf } from "@molis-ai/molis-work-service-memory";
 import { openAccess } from "./fixtures/memory-service-home.js";
-import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, molisWorkHostProjectReference, assistantRoundActions, ensureSystemAgentService, memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, molisWorkHostProjectReference, assistantRoundActions, ensureSystemAgentService, memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UNTRUSTED_MATERIALS_NOTICE, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { COGNIA_ACTION_PERMISSIONS, cogniaActions } from "@molis-ai/molis-work-plugin-cognia";

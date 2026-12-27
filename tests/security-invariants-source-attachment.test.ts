@@ -9,7 +9,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { createConnectorSourcePort, homeIntegrationRegistry, receiveOwnerFile } from "@molis-ai/molis-work-app-local-host";
+import { createConnectorSourcePort, homeIntegrationRegistry, receiveOwnerFile } from "@molis-ai/molis-work-app-local-host/testing";
 import type { IntegrationProviderPort, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionCardDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { SourceAttachmentLocation } from "@molis-ai/molis-work-contracts/services/connector-host";

@@ -8,7 +8,7 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ImMessage, ImMessagePage, ImRoom, ImSearchPage, ImThreadState } from "@molis-ai/molis-work-contracts/services/im";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
-import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 async function json<T>(response: Response, status = 200): Promise<T> {

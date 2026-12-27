@@ -7,11 +7,12 @@ import { dirname, join, relative } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type MolisWorkProjectCatalog, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
+import { type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
+import { type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { projectDatabases } from "@molis-ai/molis-work-app-local-host";
+import { projectDatabases } from "@molis-ai/molis-work-app-local-host/testing";
 import { readSqliteStore } from "@molis-ai/molis-work-storage";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 
 async function withTemporaryDirectory<T>(run: (directory: string) => Promise<T>): Promise<T> {

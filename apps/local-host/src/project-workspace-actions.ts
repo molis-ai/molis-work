@@ -9,7 +9,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { MaterialOriginQuery, MaterialPin, RecentMaterial } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { attentionChanged } from "./attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { writeDirectoryAccess } from "./directory-access.js";
 import { pickedDirectory, type pickLocalDirectory } from "./directory-picker.js";
 import { MaterialRecentUses, readMaterialOrigins, type MaterialRecentCaller } from "@molis-ai/molis-work-service-materials";

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LOCALE_COOKIE } from "@molis-ai/molis-work-app-local-host";
+import { LOCALE_COOKIE } from "@molis-ai/molis-work-app-local-host/testing";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 

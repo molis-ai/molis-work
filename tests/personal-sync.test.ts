@@ -21,11 +21,12 @@ import {PersonalSync,PROJECT_SECTIONS_INLINE_ENCODING,receiveProjectSections,syn
 import type { SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 
 import {openMolisWorkProjectCatalog,withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {bindPersonalSpaceAuthority,createPersonalSync,createWebCatalogAccess,discoverRuntimeSyncCollections,MolisWorkLocalHost,molisWorkHostProjectReference,pluginSyncNamespace,projectCatalogSyncSelection,ProjectDeletionService} from '@molis-ai/molis-work-app-local-host';
+import {MolisWorkLocalHost} from '@molis-ai/molis-work-app-local-host';
+import {bindPersonalSpaceAuthority,createPersonalSync,createWebCatalogAccess,discoverRuntimeSyncCollections,molisWorkHostProjectReference,pluginSyncNamespace,projectCatalogSyncSelection,ProjectDeletionService} from '@molis-ai/molis-work-app-local-host/testing';
 import {pagesManifest} from '@molis-ai/molis-work-plugin-pages';
 
-import {artifactSyncSelection,createPersonalArtifactRegistration,createPersonalFixedVersionBindings,createProjectChunkedContent,createProjectEvidenceContent} from '@molis-ai/molis-work-app-local-host';
-import {LocalProjectDatabase,openProjectVersionStores} from '@molis-ai/molis-work-app-local-host';
+import {artifactSyncSelection,createPersonalArtifactRegistration,createPersonalFixedVersionBindings,createProjectChunkedContent,createProjectEvidenceContent} from '@molis-ai/molis-work-app-local-host/testing';
+import {LocalProjectDatabase,openProjectVersionStores} from '@molis-ai/molis-work-app-local-host/testing';
 import {ARTIFACT_PRODUCER,ArtifactsModule,artifactContentDigest,canonicalArtifactJson,createArtifactReplication,createProcessItemReplication,libraryBodyOf,ProcessItemsModule} from '@molis-ai/molis-work-module-artifacts';
 import {IMPORTED_DOCUMENT_TYPE} from '@molis-ai/molis-work-contracts/modules/artifacts';
 import {FILE_SNAPSHOT_TYPE} from '@molis-ai/molis-work-contracts/modules/workspace-artifacts';

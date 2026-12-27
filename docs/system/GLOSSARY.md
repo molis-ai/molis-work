@@ -580,7 +580,7 @@ Grouped by kind. Sizes were counted on main `bf99c8cb` on 2026-10-08 and only es
 
 ### R-A Identifier-only renames (no persisted data, no contract ids; the compiler and existing tests can check them)
 
-Most R-A slices landed in October–November 2026 (`W5-14` slices 1–6, `T-111`, `T-392`, `BL-900`, `PG-098`, `SC-4`): Goals dropped `board-` file prefixes and renamed `requireBoard` → `requireGoalsLibrary`; Functions types, package, and directories moved to `judgment-rules` and `*Option`/`recommendation-catalog`; Agent method types/files moved to `AgentSkill*`/`SKILL_TOOLS`/`*Skills`/`skills.ts`; the old `work` plugin and old `*en.ts` files were removed. The remaining follow-ups are listed below:
+Most R-A slices landed in October–November 2026 (`W5-14` slices 1–6, `T-111`, `T-392`, `BL-900`, `PG-098`, `SC-4`): Goals dropped `board-` file prefixes and renamed `requireBoard` → `requireGoalsLibrary`; Functions types, package, and directories moved to `judgment-rules` and `*Option`/`recommendation-catalog`; Agent method types/files moved to `AgentSkill*`/`SKILL_TOOLS`/`*Skills`/`skills.ts`; the old `work` plugin and old `*en.ts` files were removed. The old Sessions plugin was taken offline (`SC-4`); its redo is [BL-177](../../specs/backlog/BL-177.md). The remaining follow-ups are listed below:
 
 | # | Old identifier | Proposed new name | Status / Notes |
 | --- | --- | --- | --- |

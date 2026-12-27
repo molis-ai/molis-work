@@ -4,7 +4,7 @@ import http from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { handleBrowserHttp } from "@molis-ai/molis-work-app-local-host";
+import { handleBrowserHttp } from "@molis-ai/molis-work-app-local-host/testing";
 import { browserTransport } from "./fixtures/surface-transport.js";
 
 /** The side panel browser's file upload (`/api/browser/upload`): the files the person picked reach the page's chooser under their own names. */

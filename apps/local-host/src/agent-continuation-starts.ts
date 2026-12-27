@@ -22,7 +22,7 @@ import {
 import { hostLog, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { currentPluginInvocation } from "@molis-ai/molis-work-plugin-runtime";
 import type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "@molis-ai/molis-work-service-agent-host";
-import { attentionChanged } from "./attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 
 // ── Who starts a continuation ────────────────────────────────────────────────────────────────────────────────────────
 

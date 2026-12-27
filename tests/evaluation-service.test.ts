@@ -18,7 +18,8 @@ import {
 import { observationActions, type ObservationQueryOutput, type ObservationFactInput } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
-import { evaluationJudge, installHostUiText, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { evaluationJudge, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { TODO_ACTION_PERMISSIONS, TODO_PLUGIN_ID, todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { EvaluationService, collectTaskWork, type EvaluationBench, type EvaluationJudge } from "@molis-ai/molis-work-service-evaluation";
 import { judgeAnswer, judgedIn, startStandInModelServer } from "@molis-ai/molis-work-service-evaluation/harness";

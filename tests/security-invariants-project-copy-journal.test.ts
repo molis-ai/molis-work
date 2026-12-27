@@ -6,7 +6,7 @@ import {mkdtempSync,readFileSync,readdirSync,writeFileSync,rmSync,renameSync,sym
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createProjectCopyJournal,previewProjectCopy,executeProjectCopy,projectCopyIdentities,type ProjectCopyPlan,type ProjectCopyExecution} from '@molis-ai/molis-work-service-placement';
-import {openProjectCopyJournal} from '@molis-ai/molis-work-app-local-host';
+import {openProjectCopyJournal} from '@molis-ai/molis-work-app-local-host/testing';
 import { ensureStorageSpace, personalStorageSpace, createAtomicFileDocument } from '@molis-ai/molis-work-storage';
 import { type AggregateCopyContext } from '@molis-ai/molis-work-module-sync-replication';
 

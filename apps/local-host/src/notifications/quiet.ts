@@ -1,15 +1,11 @@
-import { randomUUID } from "node:crypto";
 import { REMINDER_CHANNEL_ID } from "@molis-ai/molis-work-contracts/platform/notifications";
-import { ActionError, type ActionSchema, bindActionHandler, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_FIELD_CHOICE_KEYS, type ActionSchema, bindActionHandler, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { NotificationKindRef, NotificationQuietInput, NotificationQuietRule } from "@molis-ai/molis-work-contracts/services/notifications";
 import { type ActionShape, createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { option } from "../assistant/assistant-service-shared.js";
 import { notificationKinds, OWN_KINDS } from "./kinds.js";
 import { withPersonNotices } from "./person-notices.js";
 
-/** The person's quiet times: checked here strictly when they are written, applied by the platform exactly as written afterwards. */
+/** The person's quiet times as the page and the Assistant write them; what one may say is checked by `@molis-ai/molis-work-service-notifications`. */
 
 const text = { type: "string", minLength: 1 } as const;
 export const kindRef = { type: "object", properties: { owner_id: text, channel_id: text }, required: ["owner_id", "channel_id"] } as const satisfies ActionSchema;
@@ -23,6 +19,10 @@ export const quietInput = { type: "object", properties: {
   enabled: { type: "boolean" },
 }, required: ["kind"] } as const satisfies ActionSchema;
 
+/** Keep the option value literal for InferActionInput. Both title and $comment are standard JSON Schema annotations. */
+const option = <const T extends keyof typeof ACTION_FIELD_CHOICE_KEYS>(value: T, title: string) => ({ const: value, title,
+  $comment: "i18n:" + ACTION_FIELD_CHOICE_KEYS[value] } as const);
+
 /** The same for the Assistant, in choices the confirmation card can show in the reader's words. */
 const askedInput = { type: "object", properties: {
   kind: { type: "string", title: "Quiet time", oneOf: [option("places", "While selected pages are in front"), option("pause", "Until a time"), option("hours", "Between two times every day")] },
@@ -35,39 +35,15 @@ const askedInput = { type: "object", properties: {
   label: { ...quietInput.properties.label, title: "Name", description: "The person’s exact words, for example “No reminders while writing, except failures.”" },
 }, required: ["kind", "label"] } as const satisfies ActionSchema;
 
-const refuse = (kind: "actions.input_invalid" | "actions.missing", message: string, key: `workbench.notification.${string}`, args?: TextArgs) =>
-  new ActionError(kind, message, { text_key: key, ...(args ? { text_args: args } : {}) });
-
 /**
- * Adds a quiet time, or changes one. A page it names has to be installed and a kind it lets through has to exist, except those the one
- * being changed names already, so that turning it on or off still works after a plugin was taken out. Reading the pages waits, so the
+ * Adds a quiet time, or changes one (`Notifications.changeQuiet`), with the pages and kinds there are now. Reading the pages waits, so the
  * original call is checked again right before it is written (C-09).
  */
-export async function saveQuiet(home: string, pages: () => Promise<readonly string[]>, input: NotificationQuietInput, beforeEffect: () => Promise<void>, ruleId?: string, now = new Date()): Promise<NotificationQuietRule[]> {
+export async function saveQuiet(home: string, pages: () => Promise<readonly string[]>, input: NotificationQuietInput, beforeEffect: () => Promise<void>, ruleId?: string): Promise<NotificationQuietRule[]> {
   const installed = await pages();
   await beforeEffect();
-  return withPersonNotices(home, true, ({ all }) => {
-    const existing = ruleId === undefined ? undefined : all.quietRules().find(rule => rule.rule_id === ruleId);
-    if (ruleId !== undefined && !existing) throw refuse("actions.missing", "Quiet time not found", "workbench.notification.error-quiet-gone");
-    const rule = checkedQuiet(home, installed, input, existing, now);
-    all.saveQuietRule(rule);
-    return all.quietRules();
-  })!;
-}
-
-function checkedQuiet(home: string, installed: readonly string[], input: NotificationQuietInput, existing: NotificationQuietRule | undefined, now: Date): NotificationQuietRule {
-  const { kind } = input, label = input.label?.trim(), until = input.until ? new Date(input.until) : undefined;
-  if (until && !(until.getTime() > now.getTime())) throw refuse("actions.input_invalid", "A quiet time must end in the future", "workbench.notification.error-quiet-past");
-  if (kind === "pause" && !until) throw refuse("actions.input_invalid", "A pause needs an end", "workbench.notification.error-pause-end");
-  if (kind === "hours" && (!input.from || !input.to || input.from === input.to)) throw refuse("actions.input_invalid", "Quiet hours need a start and another end", "workbench.notification.error-quiet-hours");
-  const surfaces = kind === "places" ? [...new Set(input.surfaces)] : [], missing = surfaces.filter(page => !installed.includes(page) && !existing?.surfaces?.includes(page));
-  if (missing.length) throw refuse("actions.input_invalid", "Quiet time names pages that are not installed", "workbench.notification.error-pages-missing", { missing: listArg(missing), pages: listArg([...installed].sort()) });
-  const same = (one: NotificationKindRef) => (other: NotificationKindRef) => one.owner_id === other.owner_id && one.channel_id === other.channel_id;
-  const known = notificationKinds(home).flatMap(group => group.kinds.map(({ channel_id }) => ({ owner_id: group.owner_id, channel_id }))), except = input.except ?? [];
-  if (except.some(one => !known.some(same(one)) && !existing?.except.some(same(one)))) throw refuse("actions.input_invalid", "Unknown notification kind in except", "workbench.notification.error-kind-missing");
-  return { rule_id: existing?.rule_id ?? randomUUID(), kind, except: except.map(({ owner_id, channel_id }) => ({ owner_id, channel_id })), ...(surfaces.length ? { surfaces } : {}),
-    ...(kind !== "hours" && until ? { until: until.toISOString() } : {}), ...(kind === "hours" ? { from: input.from!, to: input.to! } : {}), ...(label ? { label } : {}),
-    enabled: input.enabled ?? true, created_at: existing?.created_at ?? now.toISOString() };
+  const kinds = notificationKinds(home).flatMap(group => group.kinds.map(({ channel_id }) => ({ owner_id: group.owner_id, channel_id })));
+  return withPersonNotices(home, true, ({ all }) => all.changeQuiet(input, { pages: installed, kinds }, ruleId))!;
 }
 
 export function removeQuiet(home: string, ruleId: string): NotificationQuietRule[] {

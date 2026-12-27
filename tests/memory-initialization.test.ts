@@ -10,7 +10,8 @@ import { MEMORY_PERMISSIONS, memoryActions, type MemoryPrefs } from "@molis-ai/m
 import { acquireStorageOwner, openHomeSqliteDatabase, homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { MemoryService, isCompletePrefs, type MemoryCaller, openMemoryLedger, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
 import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
-import { MolisWorkLocalHost, ensureSystemAgentService, prologueMemoryBackend, ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, prologueMemoryBackend, ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { createDesktopWebCore, MolisWorkServer, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { prepareMemoryForInstall } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { homeBusinessTree, homeStorageTree } from "./fixtures/home-storage-files.js";

@@ -1,4 +1,5 @@
-import { MCP_TOOLS, assembleMcpCatalog } from "@molis-ai/molis-work-app-local-host";
+import { MCP_TOOLS } from "@molis-ai/molis-work-app-local-host";
+import { assembleMcpCatalog } from "@molis-ai/molis-work-app-local-host/testing";
 import type { MolisWorkRuntimeConnection } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionDefinition, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { RUNTIME_MCP_TOOLS, molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";

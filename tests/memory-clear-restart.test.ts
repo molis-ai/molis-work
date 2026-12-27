@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { MemoryService, purgeProjectMemories, type MemoryCaller, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-service-memory";
-import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
 import { openAccess, memoryServiceHome, observeMemoryBackend } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";

@@ -16,7 +16,7 @@ import { promisify } from "node:util";
 import {
   createVcsInstall, createVcsReadClient, createVcsWriteClient, planVcsRun, pluginVcsFor, readKeptPackage, spawnVcsProcess,
   type VcsDirectoryPort, type VcsProcessPort, type VcsProcessRequest, type VcsReadCall, type VcsReviewBinding,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";

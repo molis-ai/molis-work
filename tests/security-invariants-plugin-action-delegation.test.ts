@@ -9,7 +9,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { LOCAL_OWNER_PERMISSIONS, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_OWNER_PERMISSIONS, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { openTestHome } from "./fixtures/test-home.js";
 import { INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";

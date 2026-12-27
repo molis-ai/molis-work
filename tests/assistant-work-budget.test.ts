@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { combineAgentUsageCoverage, type AgentRunView, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { stopInWords } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";

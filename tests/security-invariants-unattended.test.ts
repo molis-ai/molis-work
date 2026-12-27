@@ -9,7 +9,7 @@ import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/p
 import { PRESENTATION_OVERVIEW_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, trustedReviewActions } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { PluginDefinition, PluginManifest, PluginStartContext, UnattendedCoverage, UnattendedUse } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { bindStandaloneReviewActions, homeIntegrationRegistry, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { bindStandaloneReviewActions, homeIntegrationRegistry, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { objectSchema, serviceAction } from "@molis-ai/molis-work-plugin-sdk";
 import { listActionAccounts, resolveActionAccount, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions as w, type AutoView, type RunSummary, type RunView } from "@molis-ai/molis-work-plugin-workflows";

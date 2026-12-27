@@ -14,7 +14,8 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { homePrompts, installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentInputSend } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 

@@ -1,6 +1,7 @@
 import {accountPeer} from './fixtures/account-peer.js';
 import {completeInstallationLogin} from './fixtures/installation-login.js';
-import { hostInstaller, changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtempSync, rmSync, readFileSync, cpSync, copyFileSync, mkdirSync, readdirSync, statSync, writeFileSync, existsSync } from 'node:fs';
@@ -14,11 +15,11 @@ import {
   ensureStorageSpace, personalStorageSpace, teamStorageSpace, bindDatabaseSpace, readDatabaseSpace, spaceAssetRef,
   openHomeSqliteDatabase, homeSqlitePath, openBaselineHomeSqlite, openExistingBaselineHomeSqlite,
 } from '@molis-ai/molis-work-storage';
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { createMolisWorkWebServer } from '../apps/desktop/launchers/web/server.js';
 import { LocalActionGatewayClient } from '@molis-ai/molis-work-app-local-host';
-import { attachMolisWorkPtySocket } from '@molis-ai/molis-work-app-local-host';
+import { attachMolisWorkPtySocket } from '@molis-ai/molis-work-app-local-host/testing';
 import { MolisWorkPtyHost } from '@molis-ai/molis-work-service-runtime-host';
 import { listenerAttachments } from './fixtures/web-core-attachments.js';
 

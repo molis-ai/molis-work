@@ -1,9 +1,10 @@
 import "./fixtures/own-home.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { CATALOG_SCHEMA_VERSION, LocalProjectDatabase, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { CATALOG_SCHEMA_VERSION, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";

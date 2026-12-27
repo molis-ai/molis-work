@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTasksReadResult, WaitingReadResult, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -75,7 +75,7 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
 test("Recent uses persisted rounds: starting again and editing a session preserve the first ending and its window", { timeout: 60_000 }, async t => {
   const { codingSdkRuntime } = await import("./fixtures/coding-sdk-runtime.js");
   const { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
-  const { DEMO_PROJECT_ID } = await import("@molis-ai/molis-work-app-local-host");
+  const { DEMO_PROJECT_ID } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { codingWorkEventsAction } = await import("../plugins/native/coding/dist/work-events.js");
   const f = await codingSdkRuntime(t); await f.create("history");
   const opened = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();

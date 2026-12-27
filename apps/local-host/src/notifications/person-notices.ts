@@ -5,7 +5,7 @@ import type { NotificationReceipt, NotificationRecord, NotificationState, Person
 import { NOTIFICATION_HOME_TABLES, Notifications } from "@molis-ai/molis-work-service-notifications";
 import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import type { SavedFailure } from "../assistant/assistant-errors.js";
-import { attentionChanged } from "../attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { OWN_KINDS, PLATFORM, type OwnKind } from "./kinds.js";
 
 /** What a notification says and where it goes. */

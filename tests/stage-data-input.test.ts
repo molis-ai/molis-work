@@ -10,7 +10,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_PAGE_ROUTE_PARAM_LIMIT, type UiPageRouteDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PAGE_ROUTE_LIMITS, parsePluginManifest, matchDeclaredPageRoute, matchPageRoute, pageRouteProblems, stageRequestParams } from "@molis-ai/molis-work-plugin-sdk";
 import { renderStagePage, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
-import { declaredStageRequests } from "@molis-ai/molis-work-app-local-host";
+import { declaredStageRequests } from "@molis-ai/molis-work-app-local-host/testing";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems, declarationIssues, declarationRefusal } from "./fixtures/declaration-manifest.js";
 
 

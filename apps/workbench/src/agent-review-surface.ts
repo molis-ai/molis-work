@@ -527,6 +527,7 @@ function reviewLabel(row: Pick<AgentReviewRow, "request">): string {
     : document.kind === "command" && isReviewDocumentReadable(document) ? [document.command, ...document.args].map(shellWord).join(" ")
     // A plugin's operation is named by the title its kind declared, in that plugin's words.
     : (document.kind === "file-changes" || document.kind === "operation") && isReviewDocumentReadable(document) ? say.text(document.title_text)
+    : document.kind === "mcp" && isReviewDocumentReadable(document) ? document.server + " · " + document.tool
     : document.kind === "rewind" ? uiText.text("workbench.agent-review.rewind")
     : document.kind === "step-continuation" && isReviewDocumentReadable(document) ? uiText.text("workbench.agent-review.step-next", { title: document.next.title })
     : row.request.kind === "command" ? uiText.text("workbench.agent-review.execute-command")
@@ -535,6 +536,11 @@ function reviewLabel(row: Pick<AgentReviewRow, "request">): string {
 }
 
 function reviewMark(row: Pick<AgentReviewRow, "request" | "receipt">, phase: AgentReviewPhase) {
+  // These questions settle when the person answers. They cannot attest to the work that follows.
+  const { operation, document } = row.request;
+  if (phase === "done" && (operation?.kind === "external-session" || operation?.kind === "hand-work" || document.kind === "step-continuation")) {
+    return { ...PHASE_MARK.done, label: uiText.text("workbench.authorization.review-approved") };
+  }
   const mark = phase === "done" && row.request.kind === "command"
     ? { ...PHASE_MARK.done, get label() { return uiText.text("workbench.agent-review.executed"); } }
     : phase === "failed" && row.receipt?.reconciliation ? { ...PHASE_MARK.failed, get label() { return uiText.text("workbench.agent-review.not-happened"); } } : PHASE_MARK[phase];
@@ -550,7 +556,7 @@ export function reviewSourceSummary(row: Pick<AgentReviewRow, "request" | "recei
     id: row.request.review_id, project_id: row.request.project_id,
     title: row.request.document.kind === "tool-operation" && isReviewWords(row.request.document.summary_text) && row.request.document.summary_text.length
       ? wordsText(row.request.document.summary_text) : reviewLabel(row),
-    phase: reviewMark(row, phase).label,
+    phase: receipt?.decision_save_error ? noticeText(receipt.decision_save_error) : reviewMark(row, phase).label,
     decision: decided ? uiText.text(receipt.status === "approved" ? "workbench.authorization.review-approved" : "workbench.authorization.review-rejected") : null,
     source: decided ? uiText.text(source ? SOURCE_WORD[source.kind] : "workbench.agent-review.source-unrecorded") : null,
     person: decided && source?.kind === "person" ? source.actor_id : null,

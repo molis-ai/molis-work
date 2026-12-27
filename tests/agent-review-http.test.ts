@@ -93,6 +93,21 @@ test("review history keeps person, personal-space and unfiltered reads distinct 
   assert.deepEqual(await ids("?project="), []);
   assert.deepEqual(await ids("?project=" + other.project_id), ["other-agent-review"]);
   assert.deepEqual(await ids(""), [...own, "other-agent-review"].sort());
+  const detach = service.agentHost.reviews.registerRefresh(async scope => {
+    if (scope === project_id) throw new Error("Simulated review owner outage");
+  });
+  try {
+    assert.deepEqual(await ids("?project=" + other.project_id), ["other-agent-review"]);
+    const partial = await f.request("/api/settings/authorizations/reviews");
+    assert.equal(partial.status, 200);
+    const body = await partial.json() as { incomplete?: true; rows: { id: string; title: string; decision: string | null }[] };
+    const history = body.rows.find(item => item.id === decision.decision_id);
+    assert.ok(history?.title && history.title !== "draft");
+    assert.equal(history.decision, null, "a missing choice label cannot expose its internal ID");
+    assert.equal(body.incomplete, true, "an unavailable owner cannot return a complete review history");
+    assert.deepEqual(body.rows.map(row => row.id).sort(), [decision.decision_id, "other-agent-review"].sort());
+  } finally { detach(); }
+  assert.deepEqual(await ids("?project=" + project_id), [...own].sort());
 });
 
 test("the review list names an action's fields from the dictionary of the plugin that declares it", async () => {

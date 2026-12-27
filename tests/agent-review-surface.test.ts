@@ -149,6 +149,21 @@ test("批准之后、真实回执之前，是「已批准，执行结果待确�
   assert.doesNotMatch(html, /已完成/);
 });
 
+test("approval of a next step does not claim the step has finished, and history names an MCP target", () => {
+  const step = row({ receipt: receipt({ effect_settled: true }) });
+  step.request = { ...step.request, kind: "step-continuation", document: reviewDocuments["step-continuation"].readable };
+  const mcp = row();
+  mcp.request = { ...mcp.request, kind: "mcp", document: reviewDocuments.mcp.readable };
+  for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => {
+    const summary = reviewSourceSummary(step);
+    assert.equal(summary.phase, pageText(locale)("workbench.authorization.review-approved"));
+    assert.equal(summary.phase, summary.decision);
+    const { server, tool } = reviewDocuments.mcp.readable;
+    const title = reviewSourceSummary(mcp).title;
+    assert.ok(title.includes(server) && title.includes(tool));
+  });
+});
+
 test("拿到真实回执才是已完成", () => {
   const done = row({ receipt: receipt({ effect_settled: true }) });
   assert.equal(reviewPhase(done), "done");
@@ -409,7 +424,10 @@ test("a text edit reads as a unified diff with context and counts; a command rea
   command.request.document = { kind: "command", command: "node", args: ["--test", "a b.test.js", "it's"], cwd: ".", timeout_ms: 15000 };
   const commandHtml = renderAgentReviewSurface({ rows: [command], primitives: p });
   assert.match(commandHtml, /\$<\/span> node --test (&#39;|')a b\.test\.js(&#39;|') (&#39;|')it(&#39;|')\\(&#39;|')(&#39;|')s(&#39;|')</);
-  assert.match(commandHtml, /在 项目根文件夹 运行/);
+  const text = pageText("zh");
+  assert.ok(commandHtml.includes(p.escape(text("workbench.agent-review.command-scope", {
+    directory: text("workbench.agent-review.workspace-root"), scope: text("workbench.agent-review.scope-missing"),
+  }))));
 });
 
 test("only an in-boundary command offers 'allow for this session', and a rule's approval says so", () => {

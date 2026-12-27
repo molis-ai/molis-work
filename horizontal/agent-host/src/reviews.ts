@@ -180,7 +180,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return () => { this.#state.refreshers.delete(handler); };
   }
 
-  refresh(projectId: string): Promise<void> { return refreshReviews(this.#state, projectId); }
+  refresh(projectId: string, onIncomplete?: () => void): Promise<void> { return refreshReviews(this.#state, projectId, onIncomplete); }
 
   /** Use the original settled receipts. A saved but undelivered approval does not count as use. */
   recentAuthorizationUses() { return recentReviewAuthorizationUses(this.#state); }

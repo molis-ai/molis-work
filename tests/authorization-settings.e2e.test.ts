@@ -135,6 +135,15 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   queue.registerDecisionHandler(reviewId, async (_input, commit) => commit(), { available: async () => () => true });
   await queue.respond({ review_id: reviewId, version: review.reference.version, decision: "approve", actor_id: LOCAL_PERSON_ACTOR_ID });
 
+  for (const id of ["Awaiting response", "Withdrawn proposal", "Declined proposal"]) {
+    const current = queue.request({ ...review, reference: { ...review.reference, id }, review_id: id,
+      document: { kind: "tool-operation", tool: "fixture.note", summary_text: [id], fields: [] } });
+    if (id === "Withdrawn proposal") queue.cancel(id, null);
+    if (id === "Declined proposal") {
+      queue.registerDecisionHandler(id, async (_input, commit) => commit(), { available: async () => () => true });
+      await queue.respond({ review_id: id, version: current.reference.version, decision: "reject", actor_id: LOCAL_PERSON_ACTOR_ID });
+    }
+  }
   const harness = await chrome.harness();
   assert.ok(harness, "Chrome is required for authorization settings E2E");
   const context = await harness.context();
@@ -160,7 +169,7 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
     const shot = await page.command<{ data: string }>("Page.captureScreenshot", { format: "png" });
     await writeFile(join(shots, name + ".png"), Buffer.from(shot.data, "base64"));
   };
-  for (const locale of ["zh", "en"]) {
+  for (const locale of ["zh", "en", "ja"]) {
     await go(`/locale?lang=${locale}&next=${encodeURIComponent(pagePath)}`);
     await page.wait(`!!document.querySelector(${JSON.stringify(rows)})`);
     for (const width of [1440, 1024, 390]) for (const theme of ["light", "dark"]) {
@@ -183,13 +192,32 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
       await selectProject();
       await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && !document.querySelector(${JSON.stringify(reviewsBody + "[aria-busy]")}) && document.querySelector(${JSON.stringify(reviewsBody)})?.textContent.includes('Review a note title')`);
       const reviewDetailText = await page.evaluate<string>(`document.querySelector(${JSON.stringify(reviewsBody)})?.innerText ?? ""`);
-      assert.match(reviewDetailText, locale === "en" ? /User decision/ : /本人决定/);
+      const hints = await page.evaluate<Record<string, string>>(`Object.fromEntries([...document.querySelectorAll('.up-review-row')].map(row =>
+        [row.querySelector("strong").textContent, row.querySelector(".up-grant-hint").textContent]))`);
+      for (const [title, key] of [["Review a note title", "workbench.agent-review.approved-pending"], ["Review a note title", "workbench.agent-review.source-person"],
+        ["Awaiting response", "workbench.agent-review.pending"], ["Withdrawn proposal", "workbench.agent-review.withdrawn"],
+        ["Declined proposal", "workbench.agent-review.rejected"]] as const) {
+        const word = await page.evaluate<string>(`t.text(${JSON.stringify(key)})`);
+        assert.ok(word && hints[title]?.includes(word), JSON.stringify({ title, locale, word, hints }));
+      }
       assert.doesNotMatch(reviewDetailText, /local:person|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/);
       await capture(`source-${locale}-${width}-${theme}`);
       await page.evaluate("(() => { const select = document.querySelector('[data-authorization-project]'); select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })); })()");
       await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && !!document.querySelector(${JSON.stringify(rows)})`);
     }
   }
+
+  const detach = queue.registerRefresh(async scope => {
+    if (scope === project.project_id) throw new Error("Simulated review owner outage");
+  });
+  try {
+    await selectProject();
+    await page.wait(`document.querySelector(${JSON.stringify(reviewsBody + ' [role=alert]')})?.textContent === t.text("workbench.authorization.review-incomplete")`);
+    assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(reviewsBody)})?.textContent.includes("Review a note title")`), false);
+    assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(reviewsBody)})?.textContent.includes(t.text("workbench.authorization.review-empty"))`), false);
+  } finally { detach(); }
+  await page.click(reviewsBody + " button");
+  await page.wait(`document.querySelector(${JSON.stringify(reviewsBody)})?.textContent.includes("Review a note title") && !document.querySelector(${JSON.stringify(reviewsBody + ' [role=alert]')})`);
 
   const revoked = await page.evaluate<string>(`document.querySelector('${rows} [data-authorization-revoke]').closest('.authorization-row').querySelector('strong').textContent`);
   await page.click(rows + " [data-authorization-revoke]");

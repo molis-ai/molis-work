@@ -48,7 +48,7 @@ export interface ReviewQueueState {
   readonly claims: Map<string, DecisionClaim>;
   decisionStore?: ReviewDecisionStore;
   /** Once, what the Host itself asked and was answered before this process is read back. */
-  alone?: Promise<void> | undefined;
+  alone?: Promise<boolean> | undefined;
   readonly rows: Map<string, ReviewRow>;
   readonly consumed: Set<string>;
   readonly settlements: Set<ReviewSettlementListener>;

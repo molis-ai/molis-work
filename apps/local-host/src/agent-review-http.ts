@@ -502,8 +502,9 @@ const historyPageSize = 100;
 
 function projectDecisionSource(project: string, record: ProjectTrustedDecision): ReturnType<typeof reviewSourceSummary> {
   const chosen = record.presentation?.choices.find(row => row.id === record.decision);
-  return { id: record.decision_id, project_id: project, title: record.presentation?.summary ?? record.review.target.subject.id,
-    phase: uiText.text("workbench.authorization.project-review-recorded"), decision: chosen ? say.text(chosen.label) : record.decision,
+  const decision = chosen ? say.text(chosen.label) : null;
+  return { id: record.decision_id, project_id: project, title: record.presentation?.summary ?? uiText.text("workbench.authorization.project-review"),
+    phase: decision ?? uiText.text("workbench.authorization.project-review-recorded"), decision,
     source: uiText.text("workbench.agent-review.source-person"), person: record.actor_id, at: record.decided_at,
     detail: record.note };
 }
@@ -565,14 +566,20 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
     if (history) {
       if (request.method !== "GET") { sendMethodNotAllowed(response, ["GET"]); return true; }
       await context.agentReady();
+      control.assertCurrent();
       const historyLimit = Number(url.searchParams.get("take") ?? historyPageSize);
       if (!Number.isSafeInteger(historyLimit) || historyLimit <= 0) throw new ActionError("actions.input_invalid", "Invalid approval record limit", { text_key: "common.error.invalid" });
       const queue = context.agentHost.reviews;
       const targetProjects = projectId ? [projects.get(projectId)!] : url.searchParams.has("project") ? [] : [...projects.values()];
       const scopes = targetProjects.map(project => project.project_id);
-      await Promise.all(scopes.map(scope => queue.refresh(scope).catch(() => undefined)));
+      // A failed owner may still have stale rows in the queue. Keep independent project decisions available.
+      let missingRecords = false;
+      const refreshed = await Promise.allSettled(scopes.map(scope => queue.refresh(scope, () => { missingRecords = true; })));
+      control.assertCurrent();
+      const incomplete = missingRecords || refreshed.some(result => result.status === "rejected");
       const seenReviews = new Set<string>();
-      const candidates = scopes.flatMap(scope => queue.list(scope)).filter(review => !seenReviews.has(review.review_id) && Boolean(seenReviews.add(review.review_id)));
+      const candidates = scopes.flatMap((scope, i) => refreshed[i]?.status === "fulfilled" ? queue.list(scope) : [])
+        .filter(review => !seenReviews.has(review.review_id) && Boolean(seenReviews.add(review.review_id)));
       let platformTotal = 0;
       const platformRows: ReturnType<typeof reviewSourceSummary>[] = [];
       for (const project of targetProjects) {
@@ -581,6 +588,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
           const total = decisions.count();
           return { rows: decisions.recent(Math.min(total, historyLimit)).map(record => projectDecisionSource(project.project_id, record)), total };
         });
+        control.assertCurrent();
         platformTotal += part.total;
         platformRows.push(...part.rows);
       }
@@ -589,7 +597,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       }))), ...platformRows]
         .sort((a, b) => b.at.localeCompare(a.at)).slice(0, historyLimit);
       control.assertCurrent();
-      sendLocalWebJson(response, 200, { rows, omitted: Math.max(candidates.length + platformTotal - rows.length, 0) });
+      sendLocalWebJson(response, 200, { rows, ...(incomplete ? { incomplete } : {}), omitted: Math.max(candidates.length + platformTotal - rows.length, 0) });
       return true;
     }
     if (!assistant) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
@@ -611,6 +619,6 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
     } else { sendMethodNotAllowed(response, ["GET", "POST"]); }
   } catch (error) {
     if (!response.destroyed) sendLocalWebRefusal(response, error);
-  }
+  } finally { control.dispose(); }
   return true;
 }

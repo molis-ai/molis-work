@@ -1,6 +1,6 @@
 # 统一目录里的组内操作
 
-状态：复查整改中（2026-12-27）。初版已由 #4183、#4187、#4188 合入。
+> 2026-12-27 归档。**已实现，待本人试用**。[#4183](https://github.com/molis-ai/molis-work/pull/4183)、[#4187](https://github.com/molis-ai/molis-work/pull/4187)、[#4188](https://github.com/molis-ai/molis-work/pull/4188) 已交付公共目录和首批两个插件。[#4233](https://github.com/molis-ai/molis-work/pull/4233) 和 [#4234](https://github.com/molis-ai/molis-work/pull/4234) 补齐公共状态与历史消息，Inbox 的搜索和失败恢复随本次归档复验。本人试用步骤见 [BL-directory-group-tools-acceptance](../../backlog/BL-directory-group-tools-acceptance.md)。
 
 一骏已确认工作台整窗样例，首批为 Feed 和 Inbox。两者已通过目录查询提供标题，但 Feed 原来只列每来源五篇，Inbox 只列待办，目录里无法查找或换范围。Feed 在宽屏读正文时还会自画一列。
 
@@ -34,20 +34,20 @@
 
 ## 其他插件的目录盘点
 
-基于 `17135a705d`，沿 `plugins/native` 下 20 个插件的目录查询绑定和页面入口核查。19 个提供全局目录行，只有 Diff 没有绑定。是否保留自己的导航是独立选择。[官方连接器](../../plugins/official-integrations/catalog/src/index.ts)提供设置面板，[内容包](../../plugins/content/README.md)只提供声明，未发现它们自建主页面目录。下面只盘点首批之外的 18 个插件，未调整它们的页面。
+基于 `17135a705d`，沿 `plugins/native` 下 20 个插件的目录查询绑定和页面入口核查。19 个提供全局目录行，只有 Diff 没有绑定。是否保留自己的导航是独立选择。[官方连接器](../../../plugins/official-integrations/catalog/src/index.ts)提供设置面板，[内容包](../../../plugins/content/README.md)只提供声明，未发现它们自建主页面目录。下面只盘点首批之外的 18 个插件，未调整它们的页面。
 
 | 类型 | 插件和入口 | 实际用途 |
 | --- | --- | --- |
-| 与 Feed 最接近 | [Jelly 的笔记](../../plugins/native/jelly/src/browser/views.ts) | 宽屏左边可搜笔记，右边编辑。同一批笔记也有[全局目录行](../../plugins/native/jelly/src/actions.ts)。日历的当天安排栏另有用途。 |
-| 自建层级列表 | [Goals](../../plugins/native/goals/src/page/composition.ts)、[Pages](../../plugins/native/pages/src/browser/list.ts) | 目标树与列表、看板、画布切换，文档的文件夹展开收起和批量管理。进入单个对象后不常驻第二份列表。 |
-| 对象内部导航 | [PPT](../../plugins/native/ppt/src/browser/workbench.ts)、[Coding](../../plugins/native/coding/src/page/page-content.ts) | 一份演示文稿内的幻灯片，一次开发任务内的结果与变更文件。全局目录列的是文稿或任务。 |
+| 与 Feed 最接近 | [Jelly 的笔记](../../../plugins/native/jelly/src/browser/views.ts) | 宽屏左边可搜笔记，右边编辑。同一批笔记也有[全局目录行](../../../plugins/native/jelly/src/actions.ts)。日历的当天安排栏另有用途。 |
+| 自建层级列表 | [Goals](../../../plugins/native/goals/src/page/composition.ts)、[Pages](../../../plugins/native/pages/src/browser/list.ts) | 目标树与列表、看板、画布切换，文档的文件夹展开收起和批量管理。进入单个对象后不常驻第二份列表。 |
+| 对象内部导航 | [PPT](../../../plugins/native/ppt/src/browser/workbench.ts)、[Coding](../../../plugins/native/coding/src/page/page-content.ts) | 一份演示文稿内的幻灯片，一次开发任务内的结果与变更文件。全局目录列的是文稿或任务。 |
 | 列表与详情 | Cognia、Dataset、Form、Git、Images、Issues、Lingguang、Todo、Workflows | 各自有列表、筛选或编辑操作。未发现与正文常驻并排、重复导航同一批对象的左栏。 |
-| 专用工作面 | [Schedule](../../plugins/native/schedule/src/browser/client.ts)、[Risk](../../plugins/native/risk/src/browser/views.ts)、[Work Brief](../../plugins/native/work-brief/src/browser/brief.ts) | 计划表行内展开、风险工作视图和简报版本选择。 |
-| 无全局目录行 | [Diff](../../plugins/native/diff/src/browser/page.ts) | 比较页面的本地内容，无独立全局目录查询。 |
+| 专用工作面 | [Schedule](../../../plugins/native/schedule/src/browser/client.ts)、[Risk](../../../plugins/native/risk/src/browser/views.ts)、[Work Brief](../../../plugins/native/work-brief/src/browser/brief.ts) | 计划表行内展开、风险工作视图和简报版本选择。 |
+| 无全局目录行 | [Diff](../../../plugins/native/diff/src/browser/page.ts) | 比较页面的本地内容，无独立全局目录查询。 |
 
 ## 验证
 
-用独立 Home 和测试浏览器验证目录开关、搜索、筛选、清除、分组隔离、新增入口、点行阅读、宽窄屏与返回。按[插件开发文档](../../docs/platform/PLUGIN-DEVELOPMENT.md#optional-controls-on-a-directory-group)检查只提供列表的插件和选择接入的插件。
+用独立 Home 和测试浏览器验证目录开关、搜索、筛选、清除、分组隔离、新增入口、点行阅读、宽窄屏与返回。按[插件开发文档](../../../docs/platform/PLUGIN-DEVELOPMENT.md#optional-controls-on-a-directory-group)检查只提供列表的插件和选择接入的插件。
 
 ```sh
 pnpm build
@@ -63,3 +63,14 @@ pnpm health:check && pnpm boundary:check && pnpm lint:ci && pnpm typecheck:tests
 - 在独立 Home 和测试浏览器验证左侧组内查找、筛选、跨来源打开、未读数更新、清除和两个新增面板。宽屏收起目录后 Feed 保留本地列表，窄屏选中条目后浮层关闭。新增验证到打开面板为止。
 - Inbox 详情已有的处理结果依赖文稿服务。只装 Feed、Inbox 的验证项目里，该栏提示服务不可用。加上 Pages 后，原条目能打开，结果接口返回空列表且页面无报错。没有修改这项依赖或把请求失败当成空结果。
 - 其他插件以源码盘点为主。未跑全量回归、未发布，未代替本人验收。
+
+## 整改复验
+
+使用临时 Home、内置插件和项目专用测试浏览器验证。三个改动共同基于 `1ff0a01246` 复查，后续同步见各 PR。
+
+- [DGT-01](#整改验收标准)　[公共目录用例](../../../tests/workbench-directory.test.ts)覆盖普通列表、部分结果、截断、重试和恢复。另核对插件样例与公开 schema 的一致性。覆盖 17 个插件的目录用例。首页简报更新文案预期后单独复跑通过。
+- [DGT-02](#整改验收标准)　工作台与 Feed 的六个浏览器场景通过。确认反向选区可直接替换，重选未读时计数和当前行各自正确，1440 宽屏和 390 窄屏保持原阅读方式。另核对中英日多条件列表和带标点的来源名。
+- [DGT-03](#整改验收标准)　[Feed 的存储用例](https://github.com/molis-ai/molis-work/blob/c5f9962acce148d077f39f99955af7c2b703f09b/tests/feed-directory-list.test.ts)覆盖保留与删除、归档、搜索、已保存、未读和 61 条跨来源结果截断。[浏览器走查](https://github.com/molis-ai/molis-work/blob/c5f9962acce148d077f39f99955af7c2b703f09b/tests/feed-source-menu-refresh.e2e.test.ts#L652)验证移除来源后可从整页和目录找到同一条已保存的消息。
+- [DGT-04](#整改验收标准)　[Inbox 目录](../../../tests/inbox-directory-list.test.ts)核对分页失败与恢复，四个状态均有用例。[Inbox 整页](../../../tests/inbox.e2e.test.ts)三项通过，包括两个入口按来源和加入原因筛选、打开已处理条目、操作和撤销。
+
+以上为受影响路径的定向验证。平台及叠加 Inbox 的初轮 T1 因本机时长限制未跑完。Feed 初轮 T1 有两处范围外失败，角色输入框随主线同步后复验通过，另有 Todo 的公开常量清单（RAC-823）尚未对齐。各分支的健康、规格引用、包边界、静态、密钥和测试类型检查通过。独立复核覆盖 25 条不同路径。本人试用单独记录。

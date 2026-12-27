@@ -181,7 +181,7 @@ export const INBOX_STYLES = `
   .inbox-compose-dialog fieldset label { display: flex; gap: 12px; padding: 4px 0; line-height: 1.5; }
   .inbox-compose-dialog fieldset input { flex: none; align-self: start; margin-top: 4px; }
   .inbox-compose-dialog [role=status] { color: var(--muted); font-size: 13px; }
-  .inbox-compose-dialog :is([role=status], [data-inbox-compose-results]):empty { display: none; }
+  .inbox-compose-dialog :is([role=status], [data-inbox-drafts], [data-inbox-compose-results]):empty { display: none; }
   .inbox-compose-result { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
   .inbox-compose-result > span { flex-basis: 100%; }
   .inbox-compose-note { display: flex; align-items: baseline; gap: 8px; flex-basis: 100%; margin: 0; color: var(--ink-soft); font-size: 12px; }

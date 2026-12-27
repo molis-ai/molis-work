@@ -6,7 +6,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { observePageRefresh, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
@@ -98,6 +98,7 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   const project = await inboxProject(t);
   if (!project) return;
   const { b, keys, seeded, inboxId } = project;
+  b.observePageClient(inboxId, observePageRefresh);
   const { command, sessionId, origin, projectId, store } = b;
   /** The person's handling, as the platform records it (the owner's own row is not written). */
   const handled = (title: string) => { const entry = keys.get(title)!; return new AttentionDispositions(store.db).get(projectId!, entry.owner, entry.id)?.status ?? "open"; };
@@ -214,6 +215,8 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await waitFor("document.activeElement?.dataset.inboxComposeMode === 'compose'");
   await press("ArrowDown", "ArrowDown", 40);
   assert.equal(await evaluate("document.activeElement?.dataset.inboxComposeMode"), "verify");
+  await evaluate("window.notifyPageRefresh()");
+  await waitFor("document.activeElement?.closest(':popover-open') && document.activeElement.dataset.inboxComposeMode === 'verify'");
   await press("Escape", "Escape", 27);
   await waitFor(`${openDetail(first)} && document.activeElement?.matches('[aria-haspopup=menu][aria-expanded=false]')`);
   assert.equal(handled(first), "open");
@@ -281,11 +284,12 @@ async function inboxProject(t: TestContext, extra: string[] = []) {
   return { b, keys, seeded, inboxId };
 }
 
+// DGT-04
 test("Directory tools find a handled Inbox entry and open the existing new-entry panel", { timeout: 90_000 }, async t => {
   // Handled entries also read the project's document receipts in the detail.
   const project = await inboxProject(t, ["pages"]);
   if (!project) return;
-  const { b, keys, inboxId } = project;
+  const { b, keys, inboxId, seeded } = project;
   // Both groups are visible in split view. Terms for one must never reach the other.
   const feedId = builtinPluginUuid("feed");
   const { groups } = await b.web.post<{ groups: { plugin: string; sections: { rows: { title: string }[] }[] }[] }>(
@@ -302,6 +306,20 @@ test("Directory tools find a handled Inbox entry and open the existing new-entry
   await b.setViewport(1440, 900);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${inboxId}` }, b.sessionId));
   await view.waitFor("document.querySelectorAll('[data-inbox-row]').length === 6");
+  const searchPage = (value: string) => view.evaluate(`(() => {
+    const field = document.querySelector('[data-inbox-search]');
+    field.value = ${JSON.stringify(value)};
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    return [...document.querySelectorAll('[data-inbox-row]:not([hidden])')].map(row => row.dataset.frameAssetTitle).sort();
+  })()`);
+  const waiting = seeded.filter(([, status]) => status === "open").map(([title]) => title).sort();
+  for (const search of ["研究库", "手动加入"]) {
+    assert.deepEqual(await searchPage(search), waiting);
+    const page = await b.web.post<{ groups: typeof groups }>(
+      `/projects/${b.projectId}/api/directory/list`, { plugins: [inboxId], queries: [{ plugin: inboxId, search }] });
+    assert.deepEqual(page.groups[0]!.sections.flatMap(section => section.rows.map(item => item.title)).sort(), waiting);
+  }
+  await searchPage("");
   const group = `[data-dir-owner="${inboxId}"]`, row = `[data-directory-plugin="${inboxId}"][data-directory-row]`;
   await b.click("[data-directory-toggle]");
   await b.waitFor(`document.querySelectorAll('${row}').length === 4`);

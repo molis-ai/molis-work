@@ -1,8 +1,8 @@
 ---
 name: design-system
-description: "Use, extend and audit a design system in code: look for existing design tokens and components before writing interface code; when something new is truly needed, name it by layer, complete its states, themes and accessibility, and add its specimen to the component board; audit a codebase for drift from the design system (hard-coded colors and sizes, one-off components, operating-system controls) and give an order for migrating. Use it when writing or changing interface code, adding a component or design token, or cleaning up interface inconsistencies."
-when_to_use: "You are writing interface code in a project that has a design system (design tokens, a component library, a component board or a design document); you need to decide between reusing and building new; you want to take stock of and gather up inconsistencies in the interface."
-when_not_to_use: "You want to judge whether an interface is easy to use (use design-critique); you want an accessibility check (use accessibility-review); you are writing a handoff for developers (use design-handoff); the project has no design system yet and this is a one-off prototype."
+description: "Check existing design tokens and components before writing UI code. Name additions by layer, cover states, themes, and accessibility, and add examples to the component board. Audit colors, spacing, components, and native controls against project rules and prioritize fixes."
+when_to_use: "When building UI in a project with a design system, deciding whether to reuse or create components, or auditing UI inconsistencies."
+when_not_to_use: "When evaluating overall usability (use “Design critique”), auditing accessibility (use “Accessibility review”), writing developer handoff specs (use “Design handoff”), or building a one-off prototype without a design system."
 argument_hint: "Interface change, component to add or directory to audit"
 applies_to: coding
 ---

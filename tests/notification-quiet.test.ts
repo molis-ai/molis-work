@@ -11,8 +11,7 @@ import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "
 import type { NotificationQuietRule, NotificationSettings } from "@molis-ai/molis-work-contracts/services/notifications";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { NOTIFICATIONS_PROVIDER, QUIET_ACTIONS, quietHandlers, removeQuiet, saveQuiet } from "../apps/local-host/dist/notifications/quiet.js";
-import { installedPagesPort, pageChoices } from "../apps/local-host/dist/notifications/quiet-pages.js";
+import { installedPagesPort, NOTIFICATIONS_PROVIDER, pageChoices, QUIET_ACTIONS, quietHandlers, removeQuiet, saveQuiet } from "../apps/local-host/dist/notifications/http.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";

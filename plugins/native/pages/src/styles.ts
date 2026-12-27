@@ -1001,7 +1001,7 @@ const PAGES_COMMENT_STYLES = `
       }
       footer { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
       [data-comment-ai] {
-        flex: none; padding: 0 7px; color: var(--ink-soft); white-space: nowrap;
+        flex: none; gap: 0; padding: 0 7px; color: var(--ink-soft); white-space: nowrap;
         &:hover { background: var(--nav-hover); text-decoration: none; }
         &[aria-pressed=true] { color: var(--accent); background: var(--nav-active); }
       }
@@ -1034,8 +1034,9 @@ const PAGES_COMMENT_STYLES = `
   @container page-comments (height < 360px) {
     .pages-comments:has(:is([data-comment-failure], [data-comment-scope]):not([hidden])):has([data-comment-form]:not([hidden])) {
       .pages-comment-context { display: block; flex: 1 1 0; min-height: 44px; overflow: auto; }
-      [data-comment-failure] { flex: none; margin-inline: 12px; padding: 0; max-height: max(44px, 28cqh); overflow: auto; }
-      [data-comment-error] { display: flex; align-items: center; gap: 6px; }
+      /* Leave the mode switch, reply and editor three touch rows plus the form's insets. */
+      [data-comment-failure] { flex: none; margin-inline: 12px; padding: 0; max-height: clamp(44px, 28cqh, 100cqh - 138px); overflow: auto; }
+      [data-comment-error] { display: flex; align-items: start; gap: 6px; }
       .mw-failure-actions { flex: none; max-width: 50%; margin-top: 0; }
     }
   }
@@ -1057,6 +1058,32 @@ const PAGES_COMMENT_STYLES = `
       }
     }
   }
+  /* A narrow tool column has room for two controls across. Put the actions beside
+     the reply and draft instead of squeezing the field between both actions. */
+  @container page-comments (width < 220px) {
+    .pages-comments {
+      form[data-comment-form] { padding-inline: 4px; }
+      [data-molis-failure-step] { padding-inline: 2px; }
+      .pages-comment-composer {
+        padding-inline: 3px;
+        [data-comment-replying] { min-width: 0; gap: 2px; padding-inline-start: 4px; }
+        [data-comment-ai] { padding-inline: 2px; min-width: 44px; }
+        [data-comment-ai] span { display: none; }
+      }
+    }
+  }
+  @container page-comments (width < 220px) and (height < 300px) {
+    .pages-comments .pages-comment-composer {
+      grid-template-columns: minmax(0, 1fr) 44px; column-gap: 3px;
+      [data-comment-replying] { grid-column: 1; }
+      [data-comment-draft] { grid-area: 2 / 1; }
+      [data-comment-replying][hidden] + [data-comment-draft] { grid-row: 1 / 3; }
+      footer { display: contents; }
+      [data-comment-ai] { grid-area: 1 / 2; }
+      [data-comment-shortcut] { grid-column: 1 / -1; text-align: center; }
+      [data-comment-send] { grid-area: 2 / 2; margin-inline: 0; justify-self: center; }
+    }
+  }
   @media (pointer: coarse) {
     .pages-comments[data-pages-comments] :is(button, summary, [data-comment-unsaved], [data-comment-replying] button) { min-height: 44px; min-width: 44px; }
     .pages-comments .pages-comment-composer [data-comment-send] { min-height: 44px; height: 44px; width: 44px; }
@@ -1064,7 +1091,7 @@ const PAGES_COMMENT_STYLES = `
     /* Four touch rows fit in the shortest stack: mode, recovery, reply and send.
        Spend the remaining height on the thread, keeping each target at 44px. */
     @container page-comments (height < 230px) {
-      .pages-comments:has([data-comment-replying]:not([hidden])) {
+      .pages-comments:has([data-comment-form]:not([hidden])) {
         .pages-comment-context { display: block; flex: 1 1 0; min-height: 44px; overflow: auto; }
         .mw-toggle-group, .pages-comment-composer { padding-block: 0; }
         [data-comment-form] { padding-block: 2px 4px; }

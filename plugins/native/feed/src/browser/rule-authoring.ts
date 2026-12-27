@@ -1,7 +1,7 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { readStoredJson, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { collectPages, readStoredJson, writeStoredJson, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { FEED_CAPTURE_USE_ID, FEED_OPEN_OPTION_ID, FEED_PLUGIN_ID, INBOX_ADMIT_OPTION_ID } from "../constants.js";
 import type { FeedPage } from "./factory.js";
 
@@ -128,14 +128,23 @@ export function feedRules(page: FeedPage) {
         if (sourceId) {
           // R8 batch size per cursor page; loops until every item in the source is evaluated (3C #31). The pages are read as steps of
           // this write, so opening something else does not stop it halfway.
-          const seen = new Set<string>(); let cursor: string | null = null; let evaluatedAny = false;
-          do {
-            const query: URLSearchParams = new URLSearchParams({ filter: JSON.stringify({ source_id: sourceId }), page_size: "50", ...(cursor ? { cursor } : {}) });
-            const snapshot: { feed_items: Array<{ item_id: string }>; next_cursor?: string | null } = await page.send<{ feed_items: Array<{ item_id: string }>; next_cursor?: string | null }>("/snapshot?" + query);
-            if (snapshot.feed_items.length) { evaluatedAny = true; await page.api("/out-rules/evaluate", "POST", { item_ids: snapshot.feed_items.map((item: { item_id: string }) => item.item_id) }); }
-            const next: string | null = snapshot.next_cursor ?? null;
-            if (!next || seen.has(next)) { cursor = null; } else { seen.add(next); cursor = next; }
-          } while (cursor);
+          let evaluatedAny = false;
+          await collectPages<{ item_id: string }>(
+            async cursor => {
+              const query = new URLSearchParams({ filter: JSON.stringify({ source_id: sourceId }), page_size: "50", ...(cursor ? { cursor } : {}) });
+              const snapshot = await page.send<{ feed_items: Array<{ item_id: string }>; next_cursor?: string | null }>("/snapshot?" + query);
+              return { items: snapshot.feed_items, next_cursor: snapshot.next_cursor ?? null };
+            },
+            {
+              onPage: async snapshot => {
+                if (snapshot.items.length) {
+                  evaluatedAny = true;
+                  await page.api("/out-rules/evaluate", "POST", { item_ids: snapshot.items.map(item => item.item_id) });
+                }
+              },
+              onRepeatCursor: () => false,
+            },
+          );
           if (!evaluatedAny) throw new Error(uiText.text("feed.rule-authoring.collect-source-content-first"));
         } else await page.api("/out-rules/" + encodeURIComponent(manage.dataset.feedOutRuleToggle || manage.dataset.feedOutRuleDelete!), manage.dataset.feedOutRuleDelete ? "DELETE" : "PATCH", manage.dataset.feedOutRuleDelete ? undefined : { enabled: manage.dataset.enabled !== "true" });
         host.invalidate?.(); await page.reread(check, page.refresh());

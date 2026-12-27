@@ -12,7 +12,7 @@ import { studioErrors, type StudioBuildMessage, type StudioBuildResult } from ".
 import type { StudioAgentPort, StudioDraftWork } from "./agent.js";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
 import { StudioQa, STUDIO_QA_RESULTS, studioQaVerdict, type StudioQaState } from "./qa.js";
-import { effectiveStudioSettings, studioStandardsText, StudioSettingsStore, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
+import { effectiveStudioSettings, readStudioSettings, resetStudioSettings, saveStudioSettings, studioStandardsText, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
 import { PLUGIN_STUDIO_QA_ROLE_ID } from "./team.js";
 
 // The Studio's capabilities, registered once in the action catalog (113 K2-a, the action chain): the Studio page, the Assistant, MCP and
@@ -337,7 +337,6 @@ function parseSessionControl(caller: ActionExecutionContext, given: SessionContr
 /** The Studio's provider for one Home. */
 export function pluginStudioActionProvider(home: string, personalPartitionRoot: () => string, ports: PluginStudioPorts = {}): ActionProviderRegistration {
   const drafts = new StudioDrafts(home, personalPartitionRoot);
-  const settings = new StudioSettingsStore(home);
   const qa = new StudioQa(home);
   const inLine = createDraftSerializer();
   const requirePort = <T>(getter: (() => T | undefined) | undefined, unavailable: () => Error): T => {
@@ -361,7 +360,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
   const stateOf = (buildId: string) => qa.state(buildId, drafts.version(buildId));
   const workOn = (item: StudioDraft): StudioDraftWork => ({
     build_uuid: item.build_uuid, title: item.title, directory: realpathSync(drafts.folders(item.build_uuid).draft),
-    settings: role_id => effectiveStudioSettings(settings.read().settings, role_id),
+    settings: role_id => effectiveStudioSettings(readStudioSettings(home).settings, role_id),
   });
   /** QA's own page of this draft on its latest build: the sandbox starts it when it does not run yet. */
   const qaPage = async (caller: ActionExecutionContext, buildId: string) => {
@@ -521,15 +520,15 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       return { ok: true as const };
     }),
     defineAction(pluginStudioActions.package, async (_caller, input) => ({ ...await drafts.package(input.build_uuid), qa: stateOf(input.build_uuid) })),
-    defineAction(pluginStudioActions.settingsGet, (_caller, input) => view(settings.read(), input.role_id)),
+    defineAction(pluginStudioActions.settingsGet, (_caller, input) => view(readStudioSettings(home), input.role_id)),
     defineAction(pluginStudioActions.settingsSave, (caller, input) => {
       caller.signal?.throwIfAborted();
-      return view(settings.save(input.settings as PluginStudioAdvancedSettings));
+      return view(saveStudioSettings(home, input.settings as PluginStudioAdvancedSettings));
     }),
     defineAction(pluginStudioActions.settingsReset, caller => {
       caller.signal?.throwIfAborted();
-      settings.reset();
-      return view(settings.read());
+      resetStudioSettings(home);
+      return view(readStudioSettings(home));
     }),
   ];
   return {

@@ -1,4 +1,5 @@
 import type { UiPluginClientHost, UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbortError as defaultIsAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderGoalHistory } from "../event-history-body.js";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
@@ -15,7 +16,7 @@ export interface EventDocumentHost {
   readonly references?: Pick<UiPluginClientHost<HTMLElement>, "invokeAction" | "subjectKinds" | "surfaceFor" | "pluginTitle" | "view">;
   readonly documentPane: HTMLElement;
   readonly route: Route;
-  readonly isAbortError: (error: unknown) => boolean;
+  readonly isAbortError?: (error: unknown) => boolean;
   readonly showError?: (fallback: string, error?: unknown) => void;
   readonly showStatus?: (message: string) => void;
   readonly surfaceFor?: (kind: string) => string | null;
@@ -363,7 +364,7 @@ function createDocumentHandlers(
 
 /** The event document of a Goal: its readers, forms and decisions. */
 export function eventDocumentClient(host: EventDocumentHost) {
-  const { documentPane, route, isAbortError, showError, drafts } = host;
+  const { documentPane, route, isAbortError = defaultIsAbortError, showError, drafts } = host;
   const reading: EventDocumentReading = { goal: "", item: "", filter: "all", reader: "", form: "", typeId: "", infoOpen: null, hold: "" };
   const root = () => documentPane.querySelector<HTMLElement>("[data-goal-event-document]");
   const goalId = () => root()?.dataset.goalView || "";

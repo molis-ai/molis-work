@@ -4,7 +4,7 @@ import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import type { Route } from "./dom.js";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { collectPages, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { historyStatusLabel, historyTypeLabel, isHistoryType } from "../event-history-keys.js";
 import { relationWord } from "../relation-words.js";
 
@@ -76,19 +76,18 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
     try {
       const read = <T>(path: string) => molisWorkRequest<T>(route(path), { fallback: globalThis.t.text("goals.event-document-deliverables.deliverable-list-could-not-be-read-check-again") });
       const readPages = async <T>(kind: "deliverables" | "candidates") => {
-        const rows: T[] = [];
-        let cursor: string | null = null;
-        do {
-          const query = new URLSearchParams();
-          if (kind === "candidates") query.set("kind", kind);
-          if (cursor !== null) query.set("cursor", cursor);
-          const path = GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(currentGoal) + "/deliverables";
-          const page: Page<T> = await read<Page<T>>(query.size ? path + "?" + query : path);
-          if (left()) return [];
-          for (const item of page.items) rows.push(item);
-          cursor = page.next_cursor;
-        } while (cursor !== null);
-        return rows;
+        let stopped = false;
+        const rows = await collectPages<T>(
+          cursor => {
+            const query = new URLSearchParams();
+            if (kind === "candidates") query.set("kind", kind);
+            if (cursor !== null) query.set("cursor", cursor);
+            const path = GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(currentGoal) + "/deliverables";
+            return read<Page<T>>(query.size ? path + "?" + query : path);
+          },
+          { onPage: () => { if (left()) { stopped = true; return false; } } },
+        );
+        return stopped ? [] : rows;
       };
       const [library, recorded, candidates] = await Promise.all([read<{ versions?: LibraryVersion[] }>("/api/artifacts/versions"),
         readPages<RecordedDeliverable>("deliverables"), readPages<PinCandidate>("candidates")]);

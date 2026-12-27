@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { afterPress, createElement, isAbort, pluginRequest, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { afterPress, collectPages, createElement, isAbort, pluginRequest, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 // The workbench's page helpers on `window` (molisFit …): types only.
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -139,16 +139,10 @@ function todoRequest(host: TodoClientHost, changed: (item: TodoItem) => void): T
 
 /** Follow the owner's cursor across every page for surfaces that need all matches. */
 export async function readTodoPages<T>(request: TodoRequest, path: string, signal?: AbortSignal): Promise<T[]> {
-  const items: T[] = [];
-  let cursor: string | null = null;
-  do {
-    signal?.throwIfAborted();
-    const url: string = cursor === null ? path : path + (path.includes("?") ? "&" : "?") + new URLSearchParams({ cursor });
-    const page = await request<Page<T>>("GET", url, undefined, signal);
-    for (const item of page.items) items.push(item);
-    cursor = page.next_cursor;
-  } while (cursor !== null);
-  return items;
+  return collectPages(
+    cursor => request<Page<T>>("GET", cursor === null ? path : path + (path.includes("?") ? "&" : "?") + new URLSearchParams({ cursor }), undefined, signal),
+    { signal },
+  );
 }
 
 const requireTodoElement = requiredQuery(selector => `Todo page is missing ${selector}`);

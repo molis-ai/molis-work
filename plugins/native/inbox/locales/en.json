@@ -36,7 +36,13 @@
     "inbox.client.research-draft": "Draft from sources",
     "inbox.client.resume": "Resume editing",
     "inbox.client.resume-draft": "Continue editing “{title}”",
-    "inbox.client.resume-materials": "Continue editing the draft with {count} sources",
+    "inbox.client.resume-materials": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Continue editing the draft with {count} source",
+        "other": "Continue editing the draft with {count} sources"
+      }
+    },
     "inbox.client.return-material": "Back to “{title}”",
     "inbox.client.saved-pages-original-inbox-items-still-await-review": "Document saved. Creating it doesn’t change the status of the Inbox items.",
     "inbox.client.select-least-one-material": "Select at least one source item",

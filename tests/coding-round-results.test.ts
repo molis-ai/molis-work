@@ -184,7 +184,7 @@ test("P1-18: absolute/non-canonical paths normalize across activity and turn_cha
     write_checks: [{ call_id: "w1", exit_code: 1 }],
   });
   assert.deepEqual(roundChecks(run).edited, ["src/a.ts"]);
-  assert.deepEqual(rows(run).results, ["1 个文件的写后检查没过"]);
+  assert.deepEqual(rows(run).results, ["1 个文件的写后检查未通过"]);
 
   // Without frozen.directory (e.g. saved report), unique workspace-relative suffix still matches.
   const withoutRoot = ended([wrote("w1", "/other/work/src/../src//a.ts")], {
@@ -192,19 +192,19 @@ test("P1-18: absolute/non-canonical paths normalize across activity and turn_cha
     write_checks: [{ call_id: "w1", exit_code: 1 }],
   });
   assert.deepEqual(roundChecks(withoutRoot).edited, ["src/a.ts"]);
-  assert.deepEqual(rows(withoutRoot).results, ["1 个文件的写后检查没过"]);
+  assert.deepEqual(rows(withoutRoot).results, ["1 个文件的写后检查未通过"]);
 
   // Even when a path cannot match turn_changes at all, failed or cancelled write_checks are preserved.
   const unmatchedFailed = ended([wrote("w1", "alias/a.ts")], {
     turn_changes: [{ sequence: 20, turn: 1, files: [{ path: "real/a.ts", checkpoint_id: "cp1", byte_length: 10, digest: "d1" }] }],
     write_checks: [{ call_id: "w1", exit_code: 1 }],
   });
-  assert.deepEqual(rows(unmatchedFailed).results, ["1 个文件的写后检查没过"]);
+  assert.deepEqual(rows(unmatchedFailed).results, ["1 个文件的写后检查未通过"]);
   const unmatchedCancelled = ended([wrote("w1", "alias/a.ts")], {
     turn_changes: [{ sequence: 20, turn: 1, files: [{ path: "real/a.ts", checkpoint_id: "cp1", byte_length: 10, digest: "d1" }] }],
     write_checks: [{ call_id: "w1", cancelled: true }],
   });
-  assert.deepEqual(rows(unmatchedCancelled).results, ["1 个文件没检查"]);
+  assert.deepEqual(rows(unmatchedCancelled).results, ["1 个文件没有完整的写后检查记录"]);
 });
 
 test("P1-18: a second unchecked edit to the same file in the same turn never reports all checks passed", () => {
@@ -214,7 +214,7 @@ test("P1-18: a second unchecked edit to the same file in the same turn never rep
     write_checks: [{ call_id: "w1", exit_code: 0 }],
   });
   assert.deepEqual(roundChecks(run).writes, { passed: 0, failed: 0, unknown: 0, unchecked: 1 });
-  assert.deepEqual(rows(run).results, ["1 个文件没检查"]);
+  assert.deepEqual(rows(run).results, ["1 个文件没有完整的写后检查记录"]);
 });
 
 test("P1-18: colliding redacted paths with a leading no-op edit never overwrite a failed check with a later turn's unchecked edit", () => {
@@ -233,13 +233,13 @@ test("P1-18: colliding redacted paths with a leading no-op edit never overwrite 
 
   const liveRun = ended(stream.activity, { turn_changes: stream.turn_changes, write_checks: [{ call_id: "w1", exit_code: 1 }] });
   assert.deepEqual(roundChecks(liveRun).writes, { passed: 0, failed: 1, unknown: 0, unchecked: 1 });
-  assert.deepEqual(rows(liveRun).results, ["1 个文件的写后检查没过", "1 个文件没检查"]);
+  assert.deepEqual(rows(liveRun).results, ["1 个文件的写后检查未通过", "1 个文件没有完整的写后检查记录"]);
 
   // 2. Legacy saved history without activity.file_number still isolates Turn 1 vs Turn 2 by turn boundary.
   const legacyActivity = stream.activity.map(({ file_number: _strip, ...item }) => item);
   const legacyRun = ended(legacyActivity, { turn_changes: stream.turn_changes, write_checks: [{ call_id: "w1", exit_code: 1 }] });
   assert.deepEqual(roundChecks(legacyRun).writes, { passed: 0, failed: 1, unknown: 0, unchecked: 1 });
-  assert.deepEqual(rows(legacyRun).results, ["1 个文件的写后检查没过", "1 个文件没检查"]);
+  assert.deepEqual(rows(legacyRun).results, ["1 个文件的写后检查未通过", "1 个文件没有完整的写后检查记录"]);
 });
 
 test("decision ③: the commits a folder gained are counted, by name, and nobody is said to have made them", () => {

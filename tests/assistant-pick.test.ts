@@ -78,7 +78,7 @@ test("W3-A3b PICK-01: a click on a result card picks up the whole object as what
   const { card } = page(), one = card("current");
   assert.equal(one.node.tabIndex, 0);
   assert.equal(one.node.getAttribute("role"), "group");
-  assert.equal(one.node.getAttribute("aria-label"), "拿起：发布计划");
+  assert.equal(one.node.getAttribute("aria-label"), "选中对象：发布计划");
   click(one.node);
   const [focus] = one.reported;
   assert.ok(focus);

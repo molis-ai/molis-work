@@ -26,7 +26,7 @@ export { createPluginPlatform, bindDeclaredDefaults, type PluginPlatform } from 
 export { HOME_DATABASE_TABLES, homeStores, describePluginTablesRefusal, describeUnavailable, diagnosticId, storeRefusal } from "./home-stores.js";
 export { pluginReachesPersonalSpace, bindPersonalSpaceAuthority } from "./personal-space.js";
 export {
-  HomeConsentLedger, actionPermission, createHostPermissions, hasInheritablePredecessorGrants, hostEnabledPlugins, hostPermissionAnswers, inheritPredecessorGrants,
+  actionPermission, createHostPermissions, hasInheritablePredecessorGrants, hostEnabledPlugins, hostPermissionAnswers, inheritPredecessorGrants,
   recordInstallConsent, recordProjectEnabledConsentAtHome, servicePermission, type HostEnabledPlugins,
 } from "./permission-host.js";
 export { pluginPredecessorFor } from "./plugin-predecessor.js";
@@ -104,7 +104,7 @@ export {
 } from "./skill-authoring.js";
 export { readKeptPackage } from "./plugin-package.js";
 export { PluginPackageStore } from "./plugin-package-store.js";
-export { openHomePluginStore } from "./home-plugin-store.js";
+export { HomeConsentLedger, openHomePluginStore } from "./home-plugin-store.js";
 export { createConnectorSourcePort, createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { receiveOwnerFile } from "./plugin-owner-files.js";
 export {

@@ -15,13 +15,14 @@ import { holdAssetEditPermission, hostAssetEditPermission } from "./board-permis
 import { bundledPackagesDirectory } from "./bundled-packages.js";
 import { capabilityOffered, homeInstallationDirectory, installedProjectPlugins } from "./effective-plugin-manifests.js";
 import { installDependencies } from "./plugin-install-dependencies.js";
+import { HomeConsentLedger } from "./home-plugin-store.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { type HostCompleteText, textModelAvailability } from "@molis-ai/molis-work-service-models";
 import { hasPackage } from "./installed-release.js";
 import { homeIntegrationRegistry, integrationRegistryFor } from "./integration-registry.js";
 import { pluginKitHeaders, pluginsKitReport } from "./kit-actions.js";
 import { skillAudienceActive } from "./plugin-scenes.js";
-import { HomeConsentLedger, activePermissionService, closedPluginPermissions, closePluginPermissions, hasInheritablePredecessorGrants, inheritPredecessorGrants, openPluginPermissions, recordInstallConsent } from "./permission-host.js";
+import { activePermissionService, closedPluginPermissions, closePluginPermissions, hasInheritablePredecessorGrants, inheritPredecessorGrants, openPluginPermissions, recordInstallConsent } from "./permission-host.js";
 import { PLUGIN_INSTALL_PROVIDER_ID, PLUGIN_INSTALL_READ, pluginInstallDefinitions, pluginInstallHandlers, type SkillAuthoring } from "./plugin-install-actions.js";
 import { PluginInstallService } from "./plugin-install-service.js";
 import { projectCompanions } from "./plugin-registry.js";

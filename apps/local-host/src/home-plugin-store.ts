@@ -4,9 +4,10 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
 import { SERVER_DATABASE_BASELINE } from "@molis-ai/molis-work-module-local-collab";
 import {
-  PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
+  PermissionConsentLedger, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
   SqlitePluginPrivateStorage,
 } from "@molis-ai/molis-work-plugin-runtime";
+import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import {
   applySqliteBaseline, homeSqlitePath, idempotentSqliteSchema,
   openExistingHomeBlockDatabase, openHomeBlockDatabase, openSqliteConnection, readHomeSqliteSnapshot,
@@ -188,5 +189,21 @@ export function withReadOnlyHomePluginStore<T>(
     }, { allowUnbound: true });
   } catch (error) {
     throw opened ? error : namedOpenRefusal(error);
+  }
+}
+
+let readHomePermissions: ((home: string) => LocalPermissionService) | undefined;
+
+/** The Host supplies the same resolver for live and standalone calls, keeping this storage module acyclic. */
+export function registerHomePermissionServiceReader(reader: (home: string) => LocalPermissionService): void {
+  readHomePermissions = reader;
+}
+
+export class HomeConsentLedger extends PermissionConsentLedger {
+  constructor(home: string) {
+    super(() => {
+      if (!readHomePermissions) throw new Error("Home permission service is not registered");
+      return readHomePermissions(home);
+    });
   }
 }

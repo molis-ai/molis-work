@@ -42,7 +42,7 @@ import type { AssistantStore, StoredWork } from "./assistant/assistant-store.js"
 import { assistantWorkPermission } from "./assistant/assistant-work-permissions.js";
 import { consentsChanged } from "./entry-user-action.js";
 import { installedProjectPlugins } from "./effective-plugin-manifests.js";
-import { HomeConsentLedger } from "./permission-host.js";
+import { HomeConsentLedger } from "./home-plugin-store.js";
 import { homePermissionServiceNow } from "./home-side.js";
 import { installedPluginEntries } from "./installed-stage-identity.js";
 import { grantClientId, grantProjectId, listClientGrants } from "./mcp-action-client.js";

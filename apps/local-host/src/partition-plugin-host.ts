@@ -13,7 +13,7 @@ import { mayGoOnAlone } from "@molis-ai/molis-work-service-agent-host";
 import type { PermissionChange } from "@molis-ai/molis-work-service-permissions";
 import { servesSyncCollection } from "./declared-plugin-sync.js";
 import { pluginReachDirectory } from "./effective-plugin-manifests.js";
-import { HomeConsentLedger } from "./permission-host.js";
+import { HomeConsentLedger } from "./home-plugin-store.js";
 import { everyShippedPluginWithoutCatalog } from "./home-side.js";
 import { installedLocalePacks } from "./installed-code-definition.js";
 import {

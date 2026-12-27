@@ -2,7 +2,7 @@ import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platfor
 import type { InteractionPicked, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderInteractionQuestion, type InteractionQuestionView, type InteractionControl, type InteractionField } from "@molis-ai/molis-work-design-system";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, type AgentPendingQuestion, type AgentQuestion, type AgentQuestionProblem, type AgentQuestionProblemReason } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, isCalendarDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { dateTimeLocale } from "./web-locale.js";
 
 /**
@@ -26,8 +26,7 @@ type Say = (text: string, values?: Record<string, string | number>) => string;
 const two = (part: number) => String(part).padStart(2, "0");
 /** The weekday of a real `YYYY-MM-DD`, and nothing for anything else; written as the shared client rewrites it while typing. */
 function weekday(date: string): string {
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(`${date}T12:00:00Z`) : null;
-  return day && !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === date ? format.date(date, "weekday") : "";
+  return isCalendarDate(date) ? format.date(date, "weekday") : "";
 }
 /** A moment written with an offset, as this computer's date and time; nothing when it is not one. */
 function localMoment(value: unknown): { date: string; time: string } | undefined {

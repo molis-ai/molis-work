@@ -76,10 +76,10 @@ test("WLN-11 objects.open@1 asks the owner's reader as the caller: its place is 
   t.after(installTextForTest({ locale: "zh", packs: [packOf("apps/workbench/resources/locales/zh.json")] }));
   assert.deepEqual([mainlineActions.open.capability_id, mainlineActions.open.action.effect, mainlineActions.open.action.audiences], ["objects.open", "read", ["user", "agent", "workflow", "mcp"]]);
   const note = { subject: { kind: "note", id: "n1" }, revision: "3", title: "季度计划", content: "…", truncated: false };
-  const paged = clientOf([reader("note"), reader("thing")], () => ({ ...note, open: { surface: builtinPluginUuid("pages"), id: "n1" } }));
+  const paged = clientOf([reader("note"), reader("thing")], () => ({ ...note, truncated: true, next_cursor: "more-body", open: { surface: builtinPluginUuid("pages"), id: "n1" } }));
   assert.deepEqual(await openObject(CALLER, paged.client, { subject: note.subject }),
     { subject: note.subject, title: "季度计划", target: { kind: "item", surface: builtinPluginUuid("pages"), id: "n1", title: "季度计划", label: "打开" } });
-  assert.deepEqual(paged.calls, [["note.context.read", { subject_id: "n1" }]], "one read, by the reader of that kind");
+  assert.deepEqual(paged.calls, [["note.context.read", { subject_id: "n1", page_size: 1 }]], "only the header, without following the body cursor");
 
   const bare = clientOf([reader("note")], () => ({ ...note, title: "  " }));
   assert.deepEqual(await openObject(CALLER, bare.client, { subject: note.subject }), { subject: note.subject, title: "n1", target: null }, "no page of its own: no place, and a name to say so with");

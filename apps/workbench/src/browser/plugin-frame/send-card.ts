@@ -1,5 +1,6 @@
 import { withKeptEdits } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import type { UiGrantCardTarget, UiSendCardOutcome, UiSendCardTarget } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { grantCardFoot, grantCardHtml, type GrantCardContent } from "../../grant-card.js";
 import { SEND_CARD_HEIGHTS, sendCardFoot, sendCardHtml, sendIsBlank, sendValue, withSendValue, type SendCardContent, type SendCardStage } from "../../send-card.js";
 import { childFramedAreaRequest, gateFramedAreaPress, maybeDone, type FramedArea, type PageFramedAreas } from "./framed-area.js";
@@ -127,7 +128,7 @@ export function pageSendCard(port: MessagePort, scope: FrameScope, areas: PageFr
       Object.assign(own, { from: given, content: { ...content, rows: content.rows.filter(row => !(accounts && row.at[0] === "account")), input: kept ? withKeptEdits(kept, given) : given }, stage: "ready", note: "", failure: undefined, key: undefined });
       draw(own);
       own.area.unread();
-    } catch (error) { if (entry === own && (error as { name?: string }).name !== "AbortError") say(own, "gone", t(own.grants ? "workbench.grant-card.unread" : "workbench.send-card.unread"), error); }
+    } catch (error) { if (entry === own && !isAbortError(error)) say(own, "gone", t(own.grants ? "workbench.grant-card.unread" : "workbench.send-card.unread"), error); }
   };
   const deliver = async (own: Entry) => {
     // The same press sent again after a lost answer is the same decision.

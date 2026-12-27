@@ -1,4 +1,5 @@
 import type { UiLetterCard, UiLetterDraft, UiLetterOptions, UiLetterOutcome } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { isLetterAddress, LETTER_CARD_HEIGHTS, letterCardFoot, letterCardHtml, letterRecipients, type LetterStage } from "../../letter-card.js";
 import { childFramedAreaRequest, gateFramedAreaPress, maybeDone, type FramedArea, type PageFramedAreas } from "./framed-area.js";
 import { isSafePositiveId } from "./port-rpc.js";
@@ -74,7 +75,7 @@ export function pageLetter(port: MessagePort, scope: FrameScope, areas: PageFram
       say(own, accounts.length ? "ready" : "none", accounts.length ? already(own) : "");
       own.area.unread();
     } catch (error) {
-      if (entry === own && (error as { name?: string }).name !== "AbortError") {
+      if (entry === own && !isAbortError(error)) {
         own.justChanged = false;
         say(own, "failed", t("workbench.letter-card.mailboxes-unread"), error);
         own.area.unread();

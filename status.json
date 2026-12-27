@@ -1,6 +1,6 @@
 {
-  "revision": "2c32e520bef54d50e6ac664767e99a87fbf2545c",
-  "generatedAt": "2026-12-27T13:26:32Z",
+  "revision": "11217a313ed147fe215c44f8c48442420f089158",
+  "generatedAt": "2026-12-27T13:48:21Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8958,7 +8958,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2c32e520bef54d50e6ac664767e99a87fbf2545c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/11217a313ed147fe215c44f8c48442420f089158/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10142,14 +10142,6 @@
     {
       "number": 4226,
       "title": "委派写入按原审核项交付本人的核对结果"
-    },
-    {
-      "number": 4227,
-      "title": "refactor: split workbench browser/plugins, workflows actions, fold git pull schemas, adopt collectPages in ppt"
-    },
-    {
-      "number": 4228,
-      "title": "refactor(contracts,sdk,agent-host): unify pageSize/assertCallerCurrent/isAbortError, drop promptIdFromKey, split prologue-action-gateway (Wave 7 Lane 3)"
     },
     {
       "number": 4229,

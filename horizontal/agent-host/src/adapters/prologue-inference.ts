@@ -9,7 +9,7 @@ import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { constants as bufferLimits } from "node:buffer";
 import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { DispatchControl } from "./prologue-node-kit.js";
-import { type InferenceWait, type TrackTextRun, inferenceMaterialReader, inferenceRefusal, runTextCompletion, safeError } from "./prologue-inference-text.js";
+import { type InferenceWait, type TextRunStarter, type TrackTextRun, inferenceMaterialReader, inferenceRefusal, runTextCompletion, safeError } from "./prologue-inference-text.js";
 
 export { inferenceMaterialReader, type TrackTextRun };
 
@@ -241,9 +241,17 @@ export function createPrologueInference(runtime: Runtime,
   };
   const execute = <T>(input: ExecutionInput, wait: InferenceWait, operation: ExecutionOperation<T>) =>
     executeWithCredentials(host, input, wait, operation);
+  const startTextRun: TextRunStarter = (session, { readers, toolNames, start }, windowTokens) =>
+    // Neither path has a workspace root. The only executors here are the supplied read-only material readers.
+    // Decision 88 D8: disarm the SDK's default 15-minute wall-clock kill on on-demand material reading runs.
+    readers.length ? runtime.startAgentRun({
+      session, start, tools: readers, grants: { toolNames, paths: [] },
+      ...(windowTokens ? { context: { windowTokens } } : {}),
+      agent: { mode: "read-only", toolNames, skillNames: [], mcpConnections: [], budget: { maxWallClockMs: Infinity }, memory: { skip: true, recall: false, write: false } },
+    }).then(started => started.run) : session.startRun(start);
   const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => hearGateway(async answer => {
     const result = await bounded(input, wait => execute(input, wait, (credentialRef, check, checkAuthorityOnly, fallback, targetOf, modelIdleMs) =>
-      runTextCompletion(input, { runtime, budgets, trackTextRun, wait, credentialRef, check, checkAuthorityOnly, fallback, targetOf, modelIdleMs })));
+      runTextCompletion(input, { runtime, budgets, trackTextRun, launchRun: startTextRun, wait, credentialRef, check, checkAuthorityOnly, fallback, targetOf, modelIdleMs })));
     return answer.effectiveMaxOutputTokens ? { ...result, effective_max_output_tokens: answer.effectiveMaxOutputTokens } : result;
   });
   return {

@@ -56,10 +56,21 @@ export interface InferenceWait {
 /** A private inference session has one start. The SDK can list it before the start hands us its run id. */
 export type TrackTextRun = (sessionId: string, runId: Promise<string | undefined>) => () => void;
 
+export type TextRunStarter = (
+  session: Awaited<ReturnType<Runtime["sessions"]["create"]>>,
+  prepared: {
+    readonly readers: readonly DynamicTool[];
+    readonly toolNames: readonly string[];
+    readonly start: Parameters<Awaited<ReturnType<Runtime["sessions"]["create"]>>["startRun"]>[0];
+  },
+  windowTokens?: number,
+) => Promise<Parameters<typeof collectRun>[0]>;
+
 export interface TextCompletionContext {
   readonly runtime: Runtime;
   readonly budgets: AssistantBudgets;
   readonly trackTextRun?: TrackTextRun;
+  readonly launchRun: TextRunStarter;
   readonly wait: InferenceWait;
   readonly credentialRef: ExactRef<"credential"> | undefined;
   readonly check: () => Promise<void>;
@@ -402,13 +413,7 @@ export function runTextCompletion(input: PrologueTextInput, ctx: TextCompletionC
     try {
       ctx.wait.signal.throwIfAborted();
       const { readers, toolNames, route, start } = buildTextRunStart(input, session, ctx, attachments);
-      // Neither path has a workspace root. The only executors here are the supplied read-only material readers.
-      // Decision 88 D8: disarm the SDK's default 15-minute wall-clock kill on on-demand material reading runs.
-      const starting = readers.length ? ctx.runtime.startAgentRun({
-        session, start, tools: readers, grants: { toolNames, paths: [] },
-        ...(input.window_tokens ? { context: { windowTokens: input.window_tokens } } : {}),
-        agent: { mode: "read-only", toolNames, skillNames: [], mcpConnections: [], budget: { maxWallClockMs: Infinity }, memory: { skip: true, recall: false, write: false } },
-      }).then(started => started.run) : session.startRun(start);
+      const starting = ctx.launchRun(session, { readers, toolNames, start }, input.window_tokens);
       forget = ctx.trackTextRun?.(session.ref.id, starting.then(run => run.ref.id, () => undefined));
       const run = await starting;
       const collected = await collectTextRun(input, run, readers.length, ctx);

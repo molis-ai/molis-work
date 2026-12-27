@@ -5,17 +5,23 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { CODING_CHANGESET_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
 import { GIT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-git";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
-import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { diffPageText } from "./fixtures/diff-page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 test("129-2 Diff opens the two pinned versions, escapes file content and refreshes without reading live edits", { timeout: 120_000 }, async t => {
   const home = await serveHomeRuntime(t);
-  const { project_id } = await home.project("Shipping notes", [DIFF_PLUGIN_ID]);
+  const project = await home.project("Shipping notes", [DIFF_PLUGIN_ID, CODING_PLUGIN_ID]);
+  const { project_id } = project;
   const prefix = "/projects/" + project_id, directory = join(home.home, "shipping-notes");
   await mkdir(directory);
   const { workspace_id } = await setProjectDefaultFolder(home.web, project_id, directory);
@@ -34,6 +40,7 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     const next = prefix + "/?openPlugin=" + DIFF_PLUGIN_ID;
     await page.command("Page.navigate", { url: home.origin + "/locale?lang=en&next=" + encodeURIComponent(next) });
     await frame.waitFor("document.querySelector('[data-phase=waiting]')?.textContent.includes('Before')", 30_000);
+    const instructions = await frame.evaluate<string>("document.querySelector('[data-phase=waiting]').innerText");
     assert.equal(await page.evaluate("!!document.querySelector('[data-companion-content]')"), false);
     const materials = '[data-coding-companion=workbench][data-companion="' + DIFF_PLUGIN_ID + '"] [data-companion-open=materials]';
     assert.equal(await frame.evaluate(`document.querySelector(${JSON.stringify(materials)})?.textContent.trim()`), "Open project materials");
@@ -46,6 +53,10 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     await page.click('[data-side-file] span[title="notes.txt"]');
     await page.wait(`document.querySelector('[data-side-materials-window]')?.textContent.includes(${JSON.stringify(after)})`);
     await page.click("[data-side-materials=pin]");
+    for (const selector of ["[data-side-materials=pin]", "[data-side-materials-menu] [data-port=after]"]) {
+      const item = await page.evaluate<string>(`document.querySelector(${JSON.stringify(selector)}).innerText.trim()`);
+      assert.ok(item && instructions.includes(item), `the missing version is found under ${item}`);
+    }
     await page.click("[data-side-materials-menu] [data-port=after]");
     await frame.waitFor("document.querySelector('[data-phase=ready] .mw-diff-rows')", 30_000);
     const rows = "document.querySelector('.mw-diff-rows').textContent";
@@ -61,6 +72,27 @@ test("129-2 Diff opens the two pinned versions, escapes file content and refresh
     assert.equal(await frame.evaluate("window.firstRows.isConnected"), true);
     assert.ok(await frame.evaluate(rows + ".includes(" + JSON.stringify(after) + ")"));
     assert.equal(await frame.evaluate(rows + ".includes('Live only')"), false);
+
+    // Same file and proposal twice, then the identical text once applied. The active row and receipt follow the selected occurrence.
+    const { platform } = await partitionInstallation(home.host, project, CODING_PLUGIN_ID);
+    const { artifact } = await home.host.withProject(project.reference, ({ processItems }) => processItems.commands.registerVersion({
+      ...pinnedArtifact("Review notes"), project_id, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "review-notes", version: 1,
+      artifact_type_id: CODING_CHANGESET_TYPE, schema_version: 1, producer: { plugin_id: CODING_PLUGIN_ID },
+      content: { kind: "inline", payload: { scope: "run-frozen", run_id: "r", applied: false, coverage: "text-reviews",
+        origin: { session_id: "s", runtime_session_id: "r", workspace_id, workspace_name: "Shipping notes" },
+        files: [false, false, true].map((applied, i) => ({ path: "draft.txt", kind: "added", added_lines: 1, removed_lines: 0,
+          review: { review_id: String(i), before_text: null, after_text: before, decision: applied ? "approved" : "rejected", execution: applied ? "applied" : "not-applied" } })) } },
+    }));
+    platform.wiring.publish({ plugin_id: CODING_PLUGIN_ID, port: "changeset", reference: { version_uuid: artifact.version_uuid } });
+    await frame.click("[data-companion-refresh]");
+    const read = diffPageText("en");
+    const selected = (index: number, status: string) => `document.querySelector('[data-change-index][aria-current=true]')?.dataset.changeIndex === '${index}' && document.body.innerText.includes(${JSON.stringify(read(status))})`;
+    await frame.waitFor(selected(0, "diff.review.rejected"));
+    await frame.click('[data-change-index="1"]');
+    await frame.waitFor(selected(1, "diff.review.rejected"));
+    await frame.click('[data-change-index="2"]');
+    await frame.waitFor(selected(2, "diff.review.applied"));
+    assert.equal(await frame.evaluate(`document.body.innerText.includes(${JSON.stringify(read("diff.review.rejected"))})`), false);
   } finally { await browser.close(); }
 });
 

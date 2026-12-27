@@ -41,6 +41,18 @@ function waitingView(view: DiffView, sources: readonly DiffSource[]): DiffView {
     ? uiText.text(pinned[0] === "before" ? "diff.empty.need-after" : "diff.empty.need-before") : uiText.text("diff.empty.body") };
 }
 
+/** Approval alone does not establish that a proposed write took effect. */
+function reviewStatus(review: NonNullable<DiffView["review"]>): string {
+  switch (review.execution) {
+    case "applied": return uiText.text("diff.review.applied");
+    case "failed": return uiText.text("diff.review.failed");
+    case "unknown": return uiText.text("diff.review.unknown");
+    case "not-applied": return uiText.text({
+      pending: "diff.review.pending", rejected: "diff.review.rejected", cancelled: "diff.review.cancelled", approved: "diff.review.not-applied",
+    }[review.decision]);
+  }
+}
+
 /** The producer's original facts remain unchanged when this page uses another language. */
 function drawComparison(view: DiffView, mode: DiffMode = "unified", sources: readonly DiffSource[] = []): string {
   const { display } = view;
@@ -49,7 +61,11 @@ function drawComparison(view: DiffView, mode: DiffMode = "unified", sources: rea
     ...(display?.recovery ? { recovery: globalThis.say.text(display.recovery) } : {}),
     ...(display?.metadata ? { metadata_changes: display.metadata.map(ref => globalThis.say.text(ref)) } : {}),
   };
-  return renderDiff({ labels: { ...DIFF_LABELS, pinned: HELD[view.group ?? "snapshots"] }, fold_context: 3, view: { ...said, mode },
+  const proposed = view.review && view.review.execution !== "applied";
+  return renderDiff({ labels: { ...DIFF_LABELS, pinned: HELD[view.group ?? "snapshots"],
+    ...(proposed ? { created: "diff.notice.proposed-create", removed: "diff.notice.proposed-delete" } : {}) },
+    fold_context: 3, view: { ...said, mode, identical: said.identical && !said.created && !said.removed,
+      ...(view.review ? { metadata_changes: [reviewStatus(view.review), ...(said.metadata_changes ?? [])] } : {}) },
     primitives: { escape: escapeHtml, text: uiText.text, icon: name => icon(name as Parameters<typeof icon>[0]) },
   });
 }
@@ -92,7 +108,7 @@ export function diffPage(host: Host): void {
   const reload = required<HTMLButtonElement>(root, "[data-companion-refresh]"), body = required(root, "[data-companion-content]"), note = required(root, "[data-companion-status]");
   const sources = required(root, "[data-diff-sources]");
   let read = 0, view: AbortSignal | undefined, index = 0, chosen: DiffInputGroup | undefined;
-  let layout: DiffMode = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified", shown: StateAnswer | undefined, drawn = "", tools: HTMLElement | undefined;
+  let layout: DiffMode = readStoredText(LAYOUT_KEY) === "split" ? "split" : "unified", shown: (StateAnswer & { index: number }) | undefined, drawn = "", tools: HTMLElement | undefined;
   const opened = new Set<string>();
 
   const narrow = () => window.innerWidth < SPLIT_FROM;
@@ -114,7 +130,7 @@ export function diffPage(host: Host): void {
     drawn = html;
     body.innerHTML = html;
     body.querySelectorAll<HTMLElement>("[data-change-index]").forEach(button => {
-      if (Number(button.dataset.changeIndex) === index) button.setAttribute("aria-current", "true");
+      if (Number(button.dataset.changeIndex) === shown?.index) button.setAttribute("aria-current", "true");
     });
     opened.forEach(fold => revealDiffFold(body.querySelector(".mw-diff-rows"), fold));
     const bar = body.querySelector(".mw-diff-sides"), empty = waitingForSnapshots(shown.view) ? body.querySelector(".mw-empty") : null;
@@ -160,9 +176,9 @@ export function diffPage(host: Host): void {
         state = await ask(group, at);
         if (!state) return;
       }
-      if (at !== index || comparisonKey(shown) !== comparisonKey(state)) { opened.clear(); drawn = ""; tools = undefined; }
+      if (at !== shown?.index || comparisonKey(shown) !== comparisonKey(state)) { opened.clear(); drawn = ""; tools = undefined; }
       index = at;
-      shown = state;
+      shown = { ...state, index: at };
       draw();
       note.textContent = "";
     } catch (error) {

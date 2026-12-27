@@ -20,7 +20,7 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantSearchRecords } from "./assistant-search.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
-import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantHeldDraft, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -33,6 +33,7 @@ import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-plugin-
 import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { isDeepStrictEqual } from "node:util";
+import { insertedText } from "../team-page-drafts.js";
 
 /** The Home SQLite handle, as the storage package opens it (the App boundary does not import `node:sqlite`). */
 type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;
@@ -86,6 +87,11 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
   delegated_by?: { taskboard_id: string; node_id: string; title: string; acceptance: string; taken_back_at?: string; requirements?: number; taken?: { plugin_id: string; role: { id: string; character_id: string } }; origin_character?: { character_id: string; title: string } };
   /** Half-written answers to the questions its rounds wait on, by pending id, as the question card's fields hold them. Never shown as the work. */
   question_drafts?: Record<string, Record<string, unknown>>;
+  /** In a team space: what the box held before the person typed `draft`, and the latest view baseline so remounts preserve it. */
+  draft_base?: string;
+  draft_view_base?: string;
+  /** Whole messages newer words displaced from `draft`, with optional team recovery `base`. */
+  held_drafts?: Array<AssistantHeldDraft & { base?: string }>;
   /** The person's explicit choice to hold automatic continuation; the SDK still owns the actual wait. */
   continuation_hold?: "input" | "paused" | "stopped";
   /** 「每步先问我」 turned on before the work had a conversation: its next round puts it on that one, which keeps it from then on (`step_pause_mode`). */
@@ -483,7 +489,7 @@ export class AssistantStore extends AssistantStoreEntries {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "remembering" | "handoff_preview" | "created_work_items">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "title_is_words" | "terminal_hidden" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "draft_base" | "draft_view_base" | "held_drafts" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "remembering" | "handoff_preview" | "created_work_items">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {
@@ -491,12 +497,14 @@ export class AssistantStore extends AssistantStoreEntries {
         throw assistantErrors.conflict("Cannot replace a bound session", { key: "common.error.conflict" });
       if (current.session_id === patch.session_id && Object.keys(patch).length === 1) return current;
     }
-    const next: StoredWork = { ...current, ...patch, draft_revision: current.draft_revision + (Object.hasOwn(patch, "draft") ? 1 : 0), revision: current.revision + 1, updated_at: touch ? this.now().toISOString() : current.updated_at };
+    const cleared = Object.hasOwn(patch, "draft") && (patch.draft === "" || !Object.hasOwn(patch, "draft_base") && patch.draft !== current.draft)
+      ? { draft_base: undefined, draft_view_base: undefined } : {};
+    const next: StoredWork = { ...current, ...patch, ...cleared, draft_revision: current.draft_revision + (Object.hasOwn(patch, "draft") ? 1 : 0), revision: current.revision + 1, updated_at: touch ? this.now().toISOString() : current.updated_at };
     const changed = this.db.prepare("UPDATE assistant_works SET revision=?, updated_at=?, archived=?, body=? WHERE work_id=? AND actor_id=? AND revision=?")
       .run(next.revision, next.updated_at, next.archived ? 1 : 0, JSON.stringify(next), workId, actorId, current.revision).changes;
     if (!changed) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     const keys = Object.keys(patch);
-    this.emitChange(workId, keys.length > 0 && keys.every(key => key === "draft" || key === "held_drafts" || key === "question_drafts") ? "draft" : "changed");
+    this.emitChange(workId, keys.length > 0 && keys.every(key => key === "draft" || key === "draft_base" || key === "draft_view_base" || key === "held_drafts" || key === "question_drafts") ? "draft" : "changed");
     return next;
   }
 
@@ -710,13 +718,26 @@ export function recoverAssistantDrafts(
 ): RecoveredAssistantDraft[] {
   if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='assistant_works'").get()) return [];
   const rows = db.prepare(`SELECT work_id, json_extract(body,'$.project_ref.project_id') AS project_id,
-    json_extract(body,'$.draft') AS draft, json_extract(body,'$.draft_revision') AS revision,
+    json_extract(body,'$.draft') AS draft, json_extract(body,'$.draft_base') AS draft_base,
+    json_extract(body,'$.draft_revision') AS revision,
     json_extract(body,'$.held_drafts') AS held, json_extract(body,'$.question_drafts') AS questions FROM assistant_works WHERE actor_id=?`).all(LOCAL_PERSON_ACTOR_ID);
   return rows.flatMap(row => {
     if (typeof row.draft !== "string" || typeof row.revision !== "number") throw new Error("TEAM_DRAFT_UNREADABLE");
     const source = { owner: "assistant" as const, projectId: row.project_id === null ? null : String(row.project_id), key: String(row.work_id), revision: row.revision };
-    const drafts: RecoveredAssistantDraft[] = row.draft ? [{ ...source, text: row.draft }] : [];
-    if (row.held !== null) drafts.push(...readHeld(row.held).map((text, index) => ({ ...source, key: source.key + ":held:" + index, text })));
+    const drafts: RecoveredAssistantDraft[] = [];
+    if (row.draft && typeof row.draft_base === "string") {
+      const text = insertedText(row.draft, row.draft_base);
+      if (text) drafts.push({ ...source, text });
+    }
+    if (row.held !== null) {
+      const texts = readHeld(row.held), entries: { base?: unknown }[] = JSON.parse(String(row.held));
+      texts.forEach((heldText, index) => {
+        const base = entries[index]?.base;
+        if (typeof base !== "string") return;
+        const text = insertedText(heldText, base);
+        if (text) drafts.push({ ...source, key: source.key + ":held:" + index, text });
+      });
+    }
     const questions = row.questions === null ? {} : JSON.parse(String(row.questions)) as Record<string, unknown>;
     for (const [id, values] of Object.entries(questions)) {
       drafts.push({ ...source, key: source.key + ":question:" + id, text: JSON.stringify(values, null, 2) });

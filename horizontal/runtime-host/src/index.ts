@@ -25,4 +25,4 @@ export {
   type ResolveLocalExecutableOptions,
 } from "./local-executable.js";
 export { resolveLoginShell } from "./login-environment.js";
-export { completeServiceEnvironment, systemProxyEnvironment, type MachineSetup } from "./service-environment.js";
+export { completeServiceEnvironment, onServiceEnvironmentUpdated, systemProxyEnvironment, trustExtraCertificates, type MachineSetup } from "./service-environment.js";

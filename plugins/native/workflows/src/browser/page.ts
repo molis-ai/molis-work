@@ -111,8 +111,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
   const request = pluginRequest(host, { readRefusal: true, fallback: () => t.text("workflows.error.request") });
   const listEl = required(root, "[data-wf-list]"), view = required(root, "[data-wf-view]");
   return { host, root, listEl, yes: required(root, "[data-wf-yes]"), space: required(root, "[data-wf-workspace]"), view, pop: required(root, "[data-wf-pop]"),
-    // A select brings no click: its list opens on the press.
-    settled: afterPress(target => (listEl.contains(target) || view.contains(target)) && target.nodeName !== "SELECT", host.scope.signal),
+    settled: afterPress(target => listEl.contains(target) || view.contains(target), host.scope.signal),
     api: (path, body) => request(body === undefined ? "GET" : "POST", "/workflows" + path, body), failure: createFailureToast(root, host.scope),
     ui: { list: [], listCursor: null, loaded: false, flow: null, gaps: {}, auto: null, asking: null, timing: false, ai: false, run: null, past: false, runs: [], runsCursor: null, abilities: null, sources: [], objects: null, rest: [], seeking: false, rules: null, roles: null,
       menu: null, query: "", within: null, undo: null, asked: false, folds: {}, opened: null, busy: false },

@@ -218,16 +218,21 @@ export function afterPress(inside: (target: Node) => boolean, signal?: AbortSign
   // and then; what waited is drawn after it.
   const over = (event?: Event) => {
     clearTimeout(timer);
+    if (!held && !waiting.size) return;
     timer = window.setTimeout(flush, event?.type === "pointerup" && (event as PointerEvent).pointerType !== "mouse" ? tapMs : 0);
   };
   window.addEventListener("pointerdown", event => {
+    if (typeof event.button === "number" && event.button !== 0) return;
     clearTimeout(timer);
-    if (event.target instanceof Node && inside(event.target)) held = true;
+    const target = event.target;
+    const select = (target instanceof Element ? target : target instanceof Node ? target.parentElement : null)?.closest("select");
+    if (!select && target instanceof Node && inside(target)) held = true;
     else flush();
   }, { capture: true, signal });
   window.addEventListener("click", () => { held = false; over(); }, { capture: true, signal });
-  for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, over, { capture: true, signal });
+  for (const type of ["pointerup", "pointercancel", "contextmenu", "dragstart"]) window.addEventListener(type, over, { capture: true, signal });
   window.addEventListener("blur", event => { if (event.target === window) over(); }, { signal });
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => over(), { signal });
   return draw => {
     if (held) waiting.add(draw);
     else {

@@ -270,6 +270,10 @@ export function startChooser(ui: Pick<ShellUi, "interaction" | "receipts">) {
 export function chooserAssistantHost(ui: Pick<ShellUi, "interaction" | "receipts">, route: Host["route"]): Host {
   return {
     translate: globalThis.t.text, route, headers: () => molisWorkControlHeaders(), project: null,
+    showToast: (message, failed = false) => {
+      const text = typeof message === "string" ? message : molisWorkRequest.text(message);
+      if (text) window.molisToast?.(text, { tone: failed || typeof message !== "string" ? "error" : "default" });
+    },
     interaction: (root, host) => ui.interaction(root, {
       references: (source, query) => molisWorkRequest<import("@molis-ai/molis-work-contracts/services/search").SearchReferencesResponse>(
         route("/api/search/references"), { body: { kinds: source.split(","), query },

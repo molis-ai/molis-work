@@ -15,6 +15,33 @@ interface LibraryVersion { readonly reference: VersionReference; readonly title:
 export interface Tick { readonly name: string; readonly value: string; readonly checked: boolean; readonly proposed: boolean }
 interface PinCandidate { readonly subject: unknown; readonly title: string }
 
+const isToggleControl = (control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement): control is HTMLInputElement =>
+  control.type === "checkbox" || control.type === "radio";
+
+/** Whether any non-deliverable control in the closure form differs from how the page drew it. */
+function closureControlsEdited(form: ParentNode): boolean {
+  for (const control of form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>("input[name], textarea[name], select[name]")) {
+    if (control.closest("[data-closure-deliverables]")) continue;
+    if (isToggleControl(control)) { if (control.checked !== control.defaultChecked) return true; }
+    else if (control instanceof HTMLSelectElement) {
+      const options = [...control.options];
+      const drawn = options.some((option) => option.defaultSelected) ? options.every((option) => option.selected === option.defaultSelected) : control.selectedIndex <= 0;
+      if (!drawn) return true;
+    } else if (control.value !== control.defaultValue) return true;
+  }
+  return false;
+}
+
+/** Propagates cleared proposal ticks back to `DraftStore` and dismisses a restored-draft banner when no edits remain. */
+function syncClosureDraft(form: HTMLElement): void {
+  form.dispatchEvent(new Event("change", { bubbles: true }));
+  const formStatus = form.querySelector<HTMLElement>("[data-form-status]");
+  if (formStatus?.querySelector("[data-form-draft-clear]") && !editedTicks(form).length && !closureControlsEdited(form)) {
+    formStatus.hidden = true;
+    formStatus.replaceChildren();
+  }
+}
+
 /** The ticks a closure form holds: what the person changed in its list, or, before the list was read, what their draft puts back in it. */
 export function editedTicks(form: ParentNode): Tick[] {
   const box = form.querySelector<HTMLElement>("[data-closure-deliverables]");
@@ -70,12 +97,14 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       const listed = new Set(recorded.map(item => key(item.reference)));
       const was = new Set(recorded.filter(item => !item.proposed).map(item => key(item.reference)));
       const chosen = new Set(was), pins = new Set<string>();
+      let droppedProposal = false;
       for (const tick of editedTicks(form)) {
         if (tick.name === "deliverable-pin") { pins.add(tick.value); continue; }
         const version = key(JSON.parse(tick.value) as VersionReference);
         if (!tick.checked) chosen.delete(version);
         // A proposal that is gone was turned down: its tick goes with it.
         else if (!tick.proposed || listed.has(version)) chosen.add(version);
+        else droppedProposal = true;
       }
       delete box.dataset.ticks;
       const named = (item: RecordedDeliverable) => item.title ?? globalThis.t.text("goals.inputs.version-can-t-be-found");
@@ -112,6 +141,7 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
       list.replaceChildren(...(pinnable.length || versions.length ? [...pinnable, ...versions]
         : [Object.assign(document.createElement("p"), { className: "form-note", textContent: globalThis.t.text("goals.event-document-deliverables.results-library-has-no-versions-yet-save-one") })]));
       box.dataset.loadedFor = currentGoal;
+      if (droppedProposal) syncClosureDraft(form);
       if (reconcile) {
         delete box.dataset.pinUnknown;
         const reconcileButton = box.querySelector<HTMLElement>("[data-reconcile-deliverables]");
@@ -153,10 +183,26 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
   };
   /** The person answered proposals on the Goal page: one they turned down loses a tick it still had here, and the list is read again when next shown. */
   const proposalsAnswered = (form: HTMLElement, left: ReadonlySet<string>) => {
+    let changed = false;
     for (const input of form.querySelectorAll<HTMLInputElement>('input[name="deliverable"][data-proposed]')) {
-      if (!left.has((JSON.parse(input.value) as VersionReference).version_uuid)) input.checked = false;
+      if (!left.has((JSON.parse(input.value) as VersionReference).version_uuid)) {
+        if (input.checked) changed = true;
+        input.checked = false;
+      }
     }
-    delete form.querySelector<HTMLElement>("[data-closure-deliverables]")?.dataset.loadedFor;
+    const box = form.querySelector<HTMLElement>("[data-closure-deliverables]");
+    if (box?.dataset.ticks) {
+      const parsed = JSON.parse(box.dataset.ticks) as Tick[];
+      const kept = parsed.filter((tick) =>
+        tick.name !== "deliverable" || !tick.proposed || left.has((JSON.parse(tick.value) as VersionReference).version_uuid));
+      if (kept.length !== parsed.length) {
+        changed = true;
+        if (kept.length) box.dataset.ticks = JSON.stringify(kept);
+        else delete box.dataset.ticks;
+      }
+    }
+    delete box?.dataset.loadedFor;
+    if (changed) syncClosureDraft(form);
   };
   return { loadDeliverables, saveDeliverables, proposalsAnswered };
 }

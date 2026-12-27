@@ -8,10 +8,14 @@ import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
  * order decides: only what ran since its first change speaks for the change.
  */
 
-type Step = Pick<AgentToolActivity, "call_id" | "name" | "activity_kind" | "target" | "command_end" | "sequence"> & { readonly state: string };
+type Step = Pick<AgentToolActivity, "call_id" | "name" | "activity_kind" | "target" | "file_number" | "command_end" | "sequence"> & { readonly state: string };
 
 export interface WriteRun {
   readonly activity: readonly Step[];
+  readonly frozen?: {
+    readonly directory?: { readonly canonical_path?: string } | undefined;
+    readonly text_materials?: readonly unknown[] | undefined;
+  };
   readonly turn_changes?: readonly Pick<AgentTurnChanges, "sequence" | "files">[];
   readonly write_checks?: readonly WriteCheck[];
 }
@@ -69,35 +73,174 @@ export interface RoundChecks {
   readonly none: boolean;
 }
 
+/** Pure POSIX path normalization shared by `activity.target` and `turn_changes` so `./`, `..`, `//`, and workspace-root prefixes agree. */
+function normalizeWritePath(raw: string, root?: string): string {
+  const slash = raw.trim().replaceAll("\\", "/");
+  if (!slash) return "";
+  const collapse = (input: string): string => {
+    const abs = input.startsWith("/");
+    const parts: string[] = [];
+    for (const segment of input.split("/")) {
+      if (!segment || segment === ".") continue;
+      if (segment === "..") {
+        if (parts.length && parts.at(-1) !== "..") parts.pop();
+        else if (!abs) parts.push("..");
+      } else parts.push(segment);
+    }
+    return (abs ? "/" : "") + parts.join("/");
+  };
+  let normalized = collapse(slash);
+  if (root) {
+    const normalizedRoot = collapse(root.trim().replaceAll("\\", "/")).replace(/\/+$/u, "");
+    if (normalizedRoot && normalized.startsWith(`${normalizedRoot}/`)) normalized = normalized.slice(normalizedRoot.length + 1);
+  }
+  return normalized.replace(/^(?:\.\/)+/u, "").replace(/\/+$/u, "");
+}
+
+const isAbsolutePath = (value: string): boolean => value.startsWith("/") || /^[a-zA-Z]:\//u.test(value);
+const checkFailedOrUnknown = (check: WriteCheck | undefined): boolean =>
+  Boolean(check && !check.cancelled && (check.timed_out || check.exit_code !== 0));
+
 /** A write of identical content also returns successfully. When the runtime reports changes, only a write through
  * that file's last receipt can have changed it. A later no-op must not cover the check on the actual write. */
 function fileWrites(run: WriteRun) {
-  const recorded = new Map<string, { last: number; originals: (string | number)[]; checked: number; next: number }>();
-  for (const turn of run.turn_changes ?? []) for (const file of turn.files) {
-    const path = file.display_path ?? file.path;
-    const group = recorded.get(path) ?? { last: turn.sequence, originals: [], checked: 0, next: 0 };
-    group.last = turn.sequence;
-    group.originals.push(file.file_number ?? file.path);
-    recorded.set(path, group);
-  }
-  const checked = new Set(run.write_checks?.map(one => one.call_id));
-  const candidates = run.activity.flatMap((item, at) => {
-    if (item.activity_kind !== "file-change" || item.state !== "completed") return [];
-    const path = item.target.trim().replaceAll("\\", "/").replace(/^(?:\.\/)+/u, "").replace(/\/+$/u, "");
-    const file = recorded.get(path);
-    if (run.turn_changes && (!file || item.sequence !== undefined && item.sequence > file.last)) return [];
-    if (file && checked.has(item.call_id)) file.checked++;
-    return [{ item, at, path, file }];
-  });
-  // A batch can contain both a write and an unchanged retry before the very same receipt. Only real writes
-  // can have checks. Once they account for every change, the unchecked calls did not write anything.
-  return candidates.filter(({ item, file }) => !file || file.checked < file.originals.length || checked.has(item.call_id))
-    .map(({ item, at, path, file }) => {
-      // Writes are serial. A display name can hide several different files. The original receipt is a grouping
-      // key only, never the text used by the conversation or report.
-      const key = file ? file.originals[Math.min(file.next++, file.originals.length - 1)]! : path;
-      return { item, at, path, key };
+  const root = run.frozen?.directory?.canonical_path;
+  const writeByCall = new Map(run.write_checks?.map(one => [one.call_id, one]));
+  if (!run.turn_changes) {
+    return run.activity.flatMap((item, at) => {
+      if (item.activity_kind !== "file-change" || item.state !== "completed") return [];
+      const path = normalizeWritePath(item.target, root);
+      return [{ item, at, path, key: item.file_number ?? path }];
     });
+  }
+
+  type TurnFile = { readonly path: string; readonly key: string | number; readonly fileNumber?: number };
+  type TurnBucket = { readonly sequence: number; readonly files: readonly TurnFile[]; readonly byNumber: Map<number, TurnFile[]>; readonly byPath: Map<string, TurnFile[]> };
+  const turns: TurnBucket[] = [...run.turn_changes]
+    .sort((a, b) => a.sequence - b.sequence)
+    .map(turn => {
+      const files: TurnFile[] = [];
+      const byNumber = new Map<number, TurnFile[]>();
+      const byPath = new Map<string, TurnFile[]>();
+      for (const file of turn.files) {
+        const shown = normalizeWritePath(file.display_path ?? file.path, root);
+        const raw = normalizeWritePath(file.path, root);
+        const entry: TurnFile = { path: shown, key: file.file_number ?? raw, ...(file.file_number !== undefined ? { fileNumber: file.file_number } : {}) };
+        files.push(entry);
+        if (entry.fileNumber !== undefined) {
+          const list = byNumber.get(entry.fileNumber) ?? [];
+          list.push(entry);
+          byNumber.set(entry.fileNumber, list);
+        }
+        const byShown = byPath.get(shown) ?? [];
+        byShown.push(entry);
+        byPath.set(shown, byShown);
+      }
+      return { sequence: turn.sequence, files, byNumber, byPath };
+    });
+
+  const allPaths = new Set(turns.flatMap(turn => [...turn.byPath.keys()]));
+  const lastTurnForNumber = new Map<number, number>();
+  const lastTurnForPath = new Map<string, number>();
+  turns.forEach((turn, idx) => {
+    for (const num of turn.byNumber.keys()) lastTurnForNumber.set(num, idx);
+    for (const p of turn.byPath.keys()) lastTurnForPath.set(p, idx);
+  });
+
+  const resolvePath = (rawTarget: string): string => {
+    const normalized = normalizeWritePath(rawTarget, root);
+    if (!normalized || allPaths.has(normalized) || !isAbsolutePath(normalized)) return normalized;
+    const suffixMatches = [...allPaths].filter(candidate => candidate && !isAbsolutePath(candidate) && normalized.endsWith(`/${candidate}`));
+    return suffixMatches.length === 1 ? suffixMatches[0]! : normalized;
+  };
+
+  type Candidate = { readonly item: Step; readonly at: number; readonly path: string; readonly turnIndex: number; readonly receiptFiles?: readonly TurnFile[]; readonly bucketKey: string };
+  const candidates: Candidate[] = [];
+  for (const [at, item] of run.activity.entries()) {
+    if (item.activity_kind !== "file-change" || item.state !== "completed") continue;
+    const path = resolvePath(item.target);
+    const hasCheck = writeByCall.has(item.call_id);
+    const seq = item.sequence;
+    const ownTurnIndex = seq !== undefined ? turns.findIndex(turn => turn.sequence >= seq) : -1;
+
+    // 1. Prefer exact pre-redaction `file_number` match within the owning turn window.
+    if (item.file_number !== undefined && lastTurnForNumber.has(item.file_number)) {
+      const targetTurn = seq === undefined ? lastTurnForNumber.get(item.file_number)! : ownTurnIndex;
+      const matched = targetTurn >= 0 ? turns[targetTurn]!.byNumber.get(item.file_number) : undefined;
+      if (matched?.length) {
+        candidates.push({ item, at, path: matched[0]!.path || path, turnIndex: targetTurn, receiptFiles: matched, bucketKey: `${targetTurn}:#${item.file_number}` });
+        continue;
+      }
+      if (hasCheck) {
+        candidates.push({ item, at, path, turnIndex: -1, bucketKey: `unmatched:${at}` });
+      }
+      continue;
+    }
+
+    // 2. Match by unified normalized path within the owning turn window.
+    if (lastTurnForPath.has(path)) {
+      const targetTurn = seq === undefined ? lastTurnForPath.get(path)! : ownTurnIndex;
+      const matched = targetTurn >= 0 ? turns[targetTurn]!.byPath.get(path) : undefined;
+      if (matched?.length) {
+        candidates.push({ item, at, path, turnIndex: targetTurn, receiptFiles: matched, bucketKey: `${targetTurn}:p:${path}` });
+        continue;
+      }
+      if (hasCheck) {
+        candidates.push({ item, at, path, turnIndex: -1, bucketKey: `unmatched:${at}` });
+      }
+      continue;
+    }
+
+    // 3. Never drop a completed write that carries an after-write check receipt (e.g. failed/cancelled/unreadable) due to path mismatch.
+    if (hasCheck) {
+      candidates.push({ item, at, path, turnIndex: -1, bucketKey: `unmatched:${at}` });
+    }
+  }
+
+  // Group matched candidates per `(turn, file)` bucket so turn boundaries stay isolated and a passing check never masks a later unchecked edit.
+  const buckets = new Map<string, Candidate[]>();
+  for (const candidate of candidates) {
+    const list = buckets.get(candidate.bucketKey) ?? [];
+    list.push(candidate);
+    buckets.set(candidate.bucketKey, list);
+  }
+
+  const kept = new Map<Candidate, string | number>();
+  for (const list of buckets.values()) {
+    const receiptFiles = list[0]!.receiptFiles;
+    if (!receiptFiles) {
+      for (const entry of list) kept.set(entry, entry.item.file_number ?? entry.path);
+      continue;
+    }
+    const checkedCount = list.filter(entry => writeByCall.has(entry.item.call_id)).length;
+    let lastChecked: WriteCheck | undefined;
+    const filtered: Candidate[] = [];
+    for (const entry of list) {
+      const check = writeByCall.get(entry.item.call_id);
+      if (check) {
+        lastChecked = check;
+        filtered.push(entry);
+        continue;
+      }
+      // Keep unchecked writes unless every turn receipt in this bucket is already accounted for by checked writes
+      // AND keeping this unchecked call would hide an earlier failed/unknown check (identical no-op retry in the same batch).
+      if (checkedCount < receiptFiles.length || !checkFailedOrUnknown(lastChecked)) {
+        filtered.push(entry);
+      }
+    }
+    let next = 0;
+    for (const entry of filtered) {
+      const key = entry.item.file_number !== undefined
+        ? entry.item.file_number
+        : receiptFiles[Math.min(next++, receiptFiles.length - 1)]!.key;
+      kept.set(entry, key);
+    }
+  }
+
+  return candidates.flatMap(entry => {
+    const key = kept.get(entry);
+    return key === undefined ? [] : [{ item: entry.item, at: entry.at, path: entry.path, key }];
+  });
 }
 
 /** The files a round wrote, each once, in the order they were first written. */

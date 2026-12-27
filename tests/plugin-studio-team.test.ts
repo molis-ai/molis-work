@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
@@ -128,17 +131,72 @@ test("S-continuation-start what a draft waited for is back and its next turn can
   await world.until(async () => (await world.session(build_uuid)).latest_run?.ended_at);
   let tried = 0;
   const started = t.mock.method(world.host, "start", async () => { tried++; throw new ActionError("actions.model_required", "No model configured", { text_key: "common.error.model-required" }); });
-  over.resolve();
-  const view = async () => (await world.adapter.collaboration!.read("personal", session_id))[0]?.continuation?.reason?.code;
-  await world.until(async () => await view());
-  assert.equal(await view(), "actions.model_required");
   const notices = () => withPersonNotices(world.home, false, ({ all }) => all.current().filter(({ content: { open } }) => open?.id === build_uuid).map(({ content: { text } }) => "key" in text ? text.key : ""));
-  await world.until(() => notices()!.length === 1);
-  await new Promise(resolve => setTimeout(resolve, 2_500));
-  assert.deepEqual([tried, notices()!.length], [1, 1], "asked for once, told once");
+  // Observe retry timers scheduled by `askLater` (e.g. AGAIN_MS.first = 2_000ms) instead of sleeping >500ms.
+  const delayedTimers: Array<{ fire: () => void; timer: ReturnType<typeof setTimeout> }> = [];
+  const realSetTimeout = globalThis.setTimeout;
+  const patchedSetTimeout = ((fn: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+    const timer = realSetTimeout(fn, delay, ...args);
+    if (typeof fn === "function" && typeof delay === "number" && delay >= 1_000 && delay <= 30_000 && new Error().stack?.includes("prologue-collaboration")) {
+      delayedTimers.push({ timer, fire: () => { clearTimeout(timer); fn(...args); } });
+    }
+    return timer;
+  }) as typeof globalThis.setTimeout;
+  globalThis.setTimeout = patchedSetTimeout;
+  try {
+    over.resolve();
+    const view = async () => (await world.adapter.collaboration!.read("personal", session_id))[0]?.continuation?.reason?.code;
+    await world.until(async () => await view());
+    assert.equal(await view(), "actions.model_required");
+    await world.until(() => notices()!.length === 1);
+    assert.equal(delayedTimers.length, 0, "a refused continuation must not arm a retry timer");
+    await new Promise(resolve => realSetTimeout(resolve, 100));
+    assert.deepEqual([tried, notices()!.length], [1, 1], "asked for once, told once");
+  } finally {
+    if (globalThis.setTimeout === patchedSetTimeout) globalThis.setTimeout = realSetTimeout;
+    for (const item of delayedTimers) clearTimeout(item.timer);
+  }
   started.mock.restore();
   await world.send(build_uuid, "Go on");
   await world.until(() => told.length);
   assert.match(told[0]!, /Verified/u);
   await world.until(() => notices()!.length === 0);
+});
+
+test("114-1 a draft cut off by an ungraceful crash recovers via session.continue instead of deadlocking", { timeout: 90_000 }, async t => {
+  const entered = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
+  const world = await studioWorld(t, {
+    lead: [
+      () => file("notes.txt", "before crash"),
+      async () => { entered.resolve(); await held.promise; return "never reached"; },
+      () => "Recovered cleanly.",
+      () => "Follow up ok.",
+    ],
+  });
+  t.after(() => held.resolve());
+  const { build_uuid } = await world.draft("Crashed");
+  await world.send(build_uuid, "Build after crash");
+  await entered.promise;
+  // Snapshot runtime state while the turn is still live (simulating SIGKILL before adapter.close writes terminal markers).
+  const snapshotDir = mkdtempSync(join(tmpdir(), "molis-studio-crash-snap-"));
+  t.after(() => rmSync(snapshotDir, { recursive: true, force: true }));
+  cpSync(join(world.home, "runtime"), join(snapshotDir, "runtime"), { recursive: true });
+  await world.adapter.close();
+  rmSync(join(world.home, "runtime"), { recursive: true, force: true });
+  cpSync(join(snapshotDir, "runtime"), join(world.home, "runtime"), { recursive: true });
+  await world.restart();
+
+  const crashed = await world.session(build_uuid);
+  assert.equal(crashed.recovery?.required, true, "crashed session restores with recovery required");
+  assert.equal(crashed.latest_run?.phase, "reconcile-required");
+  await assert.rejects(world.send(build_uuid, "Blocked before recovery"), { code: "agent.session_busy" });
+
+  const resumed = await world.call<{ session_id: string; run_id: string | null }>("session.continue", { build_uuid });
+  assert.ok(resumed.run_id, "session.continue closes the cleanly interrupted turn and resumes");
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.phase === "completed", 30_000);
+  assert.equal((await world.session(build_uuid)).recovery, undefined);
+
+  await world.send(build_uuid, "Now follow up");
+  await world.until(() => world.calls.length === 4, 30_000);
+  await world.until(async () => (await world.session(build_uuid)).latest_run?.phase === "completed", 30_000);
 });

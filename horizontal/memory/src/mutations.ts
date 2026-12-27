@@ -13,7 +13,7 @@ import type { MemoryPromotionApi } from "./forgetting.js";
 import type { MemoryOperations, MemoryPurgeTarget } from "./operations.js";
 import { keptUntil, assertManagedMemorySession, completeRevisionSnapshot, correctedMemoryMeta } from "./policy.js";
 import type { MemoryPreferencesApi } from "./preferences.js";
-import { reachedFrom, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
+import { reachedFrom, viewedSpaces, type Located, type MemoryScopeCommandsApi } from "./scope-commands.js";
 import { covers, sameSpaces } from "./spaces.js";
 import { isErrorCode, memoryErrors, optSignal, type MemoryBackendEntry, type MemoryBackendPort, type MemoryCaller } from "./support.js";
 import { sameRestatement } from "./text.js";
@@ -54,7 +54,7 @@ export function createMemoryEdits(ports: {
       ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
       ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
       disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-      return ports.record(caller, { kind: "edited", spaces: facts.spaces, memory_kind: facts.kind, memory_id: entry.memory_id,
+      return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id,
         text: entry.text, by: memoryActor(caller), rule: null, applied_version: entry.version,
         reason: tryUiText("workbench.memory.change.renewed", { expiry }) ?? `Renewed until ${expiry}`, undo: null });
     });
@@ -89,7 +89,7 @@ export function createMemoryEdits(ports: {
       ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
       ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by: memoryActor(caller), at });
       disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-      return ports.record(caller, { kind: "edited", spaces: facts.spaces, memory_kind: facts.kind, memory_id: entry.memory_id,
+      return ports.record(caller, { kind: "edited", spaces: facts.spaces, character_id: facts.character_id, memory_kind: facts.kind, memory_id: entry.memory_id,
         text: entry.text, by: memoryActor(caller), rule: null, reason: null, applied_version: entry.version, undo: { action: "restore", version: where.expected_version } });
     });
     return { memory: ports.scopes.item(caller, { ...located, entry, meta: facts }), change: changeView(change) };
@@ -112,6 +112,9 @@ export function createMemoryEdits(ports: {
           if (request.text !== undefined || request.kind !== undefined || request.applies !== undefined || request.expires_at !== undefined || request.version !== undefined)
             throw memoryErrors.invalid("Changing where a memory is used changes nothing else", { key: "common.error.invalid" });
           const next = [...spaces].sort(), before = ports.operations.find(caller, `spaces:${located.entry.memory_id}`)?.expected_version ?? located.entry.version;
+          const allowed = viewedSpaces(caller, undefined);
+          if (allowed && next.some(space => !allowed.includes(space) && !located.meta.spaces.includes(space)))
+            throw memoryErrors.scope("Requested memory space is outside the current project", { key: "workbench.memory.error.operation-scope" });
           const character_id = request.character === undefined ? located.meta.character_id : request.character?.id ?? null;
           if (sameSpaces(next, located.meta.spaces) && character_id === located.meta.character_id && located.entry.version === before) throw memoryErrors.invalid("Memory is already used there", { key: "workbench.memory.error.already-there" });
           // Where it is used from now on may be other work than it came from: its words of origin then name none of it.
@@ -147,7 +150,7 @@ export function createMemoryEdits(ports: {
             ports.operations.committed(caller, mark, { memory_id: entry.memory_id, version: entry.version });
             ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: "edited", by, at });
             if (!undoing) disableEarlierContentUndo(ports.ledger, entry.memory_id, entry.version);
-            return ports.record(caller, { kind: "edited", spaces: meta.spaces, memory_kind: meta.kind, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, applied_version: entry.version,
+            return ports.record(caller, { kind: "edited", spaces: meta.spaces, character_id: meta.character_id, memory_kind: meta.kind, memory_id: entry.memory_id, text: entry.text, by, rule: null, reason: null, applied_version: entry.version,
               undo: undoing ? null : { action: "restore", version: baseVersion } });
           });
           return { memory: ports.scopes.item(caller, { entry, meta: fromEntryMeta(entry)! }), change: changeView(change) };

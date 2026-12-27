@@ -1,6 +1,6 @@
 import path from "node:path";
 import {
-  ActionError, LOCAL_PERSON_ACTOR_ID,
+  ActionError, isSearchEntriesSource, LOCAL_PERSON_ACTOR_ID,
   type ActionCallContext, type ActionDefinition, type ActionReference, type ActionSubject, type ActionView, type BoundActionClient, type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectClient, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -34,6 +34,7 @@ import { backgroundWorkUnderWay, hostOverviewSource } from "./home-overview.js";
 import { bindHomeSide, bindPluginCatalog, releaseHomeSide } from "./home-side.js";
 import { closeHomeStorageLifetime, ensureHomeStorageOwner, releaseHomeStorageOwner, retainInitializationCleanup } from "./home-storage-lifetime.js";
 import { currentInstalledPluginHost, installedPluginsStarting } from "./installed-plugin-host.js";
+import { installedPluginEntries } from "./installed-stage-identity.js";
 import { admitProviderRules, SystemFunctionsActions } from "./judgment-rules-actions.js";
 import { completeUseRuleTargets, registeredSubjectOffers, resolveJoinedRule, seedUseRules, type SubjectOfferSource } from "./judgment-rules-host.js";
 import type { HostActionClient } from "./local-host-project-line.js";
@@ -198,22 +199,51 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
       const catalogOwner = () => this.catalog.owner();
       if (home) { this.callLog = new ActionCallLog(home); this.recommendations = new AutomationRecommender(home); }
       const documentAuthority = artifactDocumentAuthority(projectId => this.host.openRuntimes().find(runtime => runtime.project_id === projectId));
+      const markAttentionSearchChanged = (project: string) => {
+        if (!this.search) return;
+        const runtime = this.host.openRuntimes().find(item => item.project_id === project && item.store.db.open);
+        if (!runtime) return;
+        const readers = new Set(installedPluginEntries(runtime.store.db)
+          .filter(({ record, manifest }) => record.state === "running" && manifest?.permissions.some(p => p.permission === "attention:read") && !manifest.attention?.subjects.length)
+          .map(({ record }) => record.plugin_id));
+        if (!readers.size) return;
+        for (const descriptor of this.host.capabilities.descriptors()) {
+          const provider = descriptor.action_provider;
+          if (provider && provider.project_id === project && provider.plugin_id && readers.has(provider.plugin_id) && descriptor.action && isSearchEntriesSource(descriptor.action)) {
+            this.search.changed(provider.provider_id, project);
+          }
+        }
+      };
       this.host = new LocalHost({
         instanceId: options.instanceId, reservedSystemActions: platformActions(), reservedJudgmentUses: platformJudgmentUses(),
         assertProjectAvailable: projectId => { if (home) assertPassiveProjectAvailable(home, projectId); },
-        actionSettled: this.callReports.settled, actionObserved: this.callReports.observed,
+        actionSettled: this.callReports.settled,
+        actionObserved: (caller, action, observation) => {
+          this.callReports.observed(caller, action, observation);
+          if (!observation.outcome.ok || action.operation !== "command" || !action.plugin?.partition) return;
+          const descriptor = this.host.capabilities.descriptors().find(entry => entry.capability_id === action.capability_id
+            && entry.action_provider?.provider_id === action.provider_id && entry.action_provider?.project_id === action.plugin!.partition);
+          if (descriptor?.action?.permissions.includes("attention:write")) markAttentionSearchChanged(action.plugin.partition);
+        },
         admitActionProvider: (provider, uses) => admitProviderRules(home, provider, uses),
         ...(options.recordedAnswer ? { recordedAnswer: options.recordedAnswer } : {}),
         pluginPermits: actionPermission(() => this.permissions?.service),
         inputAuthority: (caller, definition, provider, input) => {
           const document = documentAuthority(caller, definition, provider, input);
+          const reading = this.search?.aiReading(caller, definition, input);
           if (!definition.action.account) {
-            const reading = this.search?.aiReading(caller, definition, input);
             return document && reading ? { ...reading, assertCurrent() { document.assertCurrent(); reading.assertCurrent(); } } : document ?? reading;
           }
           if (!home || document) throw new ActionError("actions.forbidden", "Invalid service action context", { text_key: "common.error.forbidden" });
-          return resolveActionAccount(home, caller, definition, provider, input, this.permissions?.service,
+          const account = resolveActionAccount(home, caller, definition, provider, input, this.permissions?.service,
             projectSavedFiles(home, projectId => this.host.openRuntimes().find(runtime => runtime.project_id === projectId), () => this.permissions?.service));
+          if (!reading) return account;
+          return {
+            ...account,
+            ...(reading.kept ? { kept: reading.kept } : {}),
+            ...(reading.deliver ? { deliver: result => reading.deliver!(account.deliver ? account.deliver(result) : result) } : {}),
+            assertCurrent() { account.assertCurrent(); reading.assertCurrent(); },
+          };
         },
         actionProvidersChanged: (provider, uses, offersChanged) => {
           this.search?.providerChanged(provider);
@@ -244,7 +274,10 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
       if (home) {
         const { pages, release } = retainHostPluginPages(home);
         const unbind = pages.events.bindSubjectReader(shellSubjectReader(this, home));
-        const attention = onAttentionChangeOf(project => pages.events.attention(project));
+        const attention = onAttentionChangeOf(project => {
+          pages.events.attention(project);
+          if (project !== null) markAttentionSearchChanged(project);
+        });
         const platformChanges = onPlatformChange(home, (topic, project) => pages.events.platform(topic, project));
         this.stopShellEvents = () => { attention(); platformChanges(); unbind(); release(); };
         this.assistantStore = assistantStoreFor(home);

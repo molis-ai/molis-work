@@ -61,7 +61,7 @@ test("a Character's memory is used only in work that Character carries: not by a
   await service.change(personIn("project-q4"), { memory_id: kept.memory!.memory_id, action: "enable" });
 
   // Used in one more project it is still that Character's alone there.
-  await service.change(personIn("project-q4"), { memory_id: kept.memory!.memory_id, action: "spaces", spaces: ["project-q1", "project-q4"] });
+  await service.change(personIn(null), { memory_id: kept.memory!.memory_id, action: "spaces", spaces: ["project-q1", "project-q4"] });
   assert.deepEqual(texts((await service.recall(work(writer, "project-q1"), query)).items), ["写周报时语气克制，不用感叹号", "周报用要点列表"]);
   assert.deepEqual(texts((await service.recall(work(analyst, "project-q1"), query)).items), ["周报用要点列表"]);
 

@@ -177,6 +177,71 @@ test("CUI-26: a shared redaction cannot turn a failed check into a pass", () => 
   }
 });
 
+test("P1-18: absolute/non-canonical paths normalize across activity and turn_changes, and failed/cancelled write_checks are never dropped", () => {
+  const run = ended([wrote("w1", "/repo/src/../src//a.ts")], {
+    frozen: { directory: { canonical_path: "/repo" } },
+    turn_changes: [{ sequence: 20, turn: 1, files: [{ path: "./src/a.ts", checkpoint_id: "cp1", byte_length: 10, digest: "d1" }] }],
+    write_checks: [{ call_id: "w1", exit_code: 1 }],
+  });
+  assert.deepEqual(roundChecks(run).edited, ["src/a.ts"]);
+  assert.deepEqual(rows(run).results, ["1 个文件的写后检查没过"]);
+
+  // Without frozen.directory (e.g. saved report), unique workspace-relative suffix still matches.
+  const withoutRoot = ended([wrote("w1", "/other/work/src/../src//a.ts")], {
+    turn_changes: [{ sequence: 20, turn: 1, files: [{ path: "src/a.ts", checkpoint_id: "cp1", byte_length: 10, digest: "d1" }] }],
+    write_checks: [{ call_id: "w1", exit_code: 1 }],
+  });
+  assert.deepEqual(roundChecks(withoutRoot).edited, ["src/a.ts"]);
+  assert.deepEqual(rows(withoutRoot).results, ["1 个文件的写后检查没过"]);
+
+  // Even when a path cannot match turn_changes at all, failed or cancelled write_checks are preserved.
+  const unmatchedFailed = ended([wrote("w1", "alias/a.ts")], {
+    turn_changes: [{ sequence: 20, turn: 1, files: [{ path: "real/a.ts", checkpoint_id: "cp1", byte_length: 10, digest: "d1" }] }],
+    write_checks: [{ call_id: "w1", exit_code: 1 }],
+  });
+  assert.deepEqual(rows(unmatchedFailed).results, ["1 个文件的写后检查没过"]);
+  const unmatchedCancelled = ended([wrote("w1", "alias/a.ts")], {
+    turn_changes: [{ sequence: 20, turn: 1, files: [{ path: "real/a.ts", checkpoint_id: "cp1", byte_length: 10, digest: "d1" }] }],
+    write_checks: [{ call_id: "w1", cancelled: true }],
+  });
+  assert.deepEqual(rows(unmatchedCancelled).results, ["1 个文件没检查"]);
+});
+
+test("P1-18: a second unchecked edit to the same file in the same turn never reports all checks passed", () => {
+  const path = "lib/file.ts", file = { path, checkpoint_id: "cp", byte_length: 4, digest: "abc" };
+  const run = ended([wrote("w1", path), wrote("w2", path)], {
+    turn_changes: [{ sequence: 30, turn: 1, files: [file] }],
+    write_checks: [{ call_id: "w1", exit_code: 0 }],
+  });
+  assert.deepEqual(roundChecks(run).writes, { passed: 0, failed: 0, unknown: 0, unchecked: 1 });
+  assert.deepEqual(rows(run).results, ["1 个文件没检查"]);
+});
+
+test("P1-18: colliding redacted paths with a leading no-op edit never overwrite a failed check with a later turn's unchecked edit", () => {
+  const first = "src/sk-settings.ts", second = "src/sk-checkout.ts";
+  // 1. Live / replayed stream with pre-redaction file_number bound on both activity and turn_changes.
+  const stream = emptyPrologueStreamState();
+  const call = (id: string, name: "edit" | "write", path: string) => {
+    applyRunEvent(stream, { type: "tool-call", call: { id, name, input: { path } } }, null);
+    applyRunEvent(stream, { type: "tool-result", name, callId: id, outcome: "returned", text: "" }, null);
+  };
+  call("w0", "edit", first); // Turn 0 no-op
+  call("w1", "write", first); // Turn 1 real write (failed check)
+  applyRunEvent(stream, { type: "turn-changes", turn: 1, changes: [{ path: first, checkpointId: "cp1", byteLength: 4, digest: "d1" }] }, null);
+  call("w2", "write", second); // Turn 2 real write (unchecked)
+  applyRunEvent(stream, { type: "turn-changes", turn: 2, changes: [{ path: second, checkpointId: "cp2", byteLength: 4, digest: "d2" }] }, null);
+
+  const liveRun = ended(stream.activity, { turn_changes: stream.turn_changes, write_checks: [{ call_id: "w1", exit_code: 1 }] });
+  assert.deepEqual(roundChecks(liveRun).writes, { passed: 0, failed: 1, unknown: 0, unchecked: 1 });
+  assert.deepEqual(rows(liveRun).results, ["1 个文件的写后检查没过", "1 个文件没检查"]);
+
+  // 2. Legacy saved history without activity.file_number still isolates Turn 1 vs Turn 2 by turn boundary.
+  const legacyActivity = stream.activity.map(({ file_number: _strip, ...item }) => item);
+  const legacyRun = ended(legacyActivity, { turn_changes: stream.turn_changes, write_checks: [{ call_id: "w1", exit_code: 1 }] });
+  assert.deepEqual(roundChecks(legacyRun).writes, { passed: 0, failed: 1, unknown: 0, unchecked: 1 });
+  assert.deepEqual(rows(legacyRun).results, ["1 个文件的写后检查没过", "1 个文件没检查"]);
+});
+
 test("decision ③: the commits a folder gained are counted, by name, and nobody is said to have made them", () => {
   const commits = { from: "a".repeat(40), to: "b".repeat(40), count: 3, commits: [{ commit: "b".repeat(40), subject: "修 <草稿>" }, { commit: "c".repeat(40), subject: "补用例" }] };
   const { made } = readRound(ended([wrote("w")], { commits }));

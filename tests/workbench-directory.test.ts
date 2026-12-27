@@ -113,7 +113,7 @@ test("workbench-directory-http returns localized 405 without hardcoded Chinese a
 function directoryReader() {
   const list = Object.assign(new EventTarget(), {
     innerHTML: "", dataset: {}, querySelector: () => null, querySelectorAll: () => [],
-    closest: () => null, toggleAttribute() {}, contains: () => false,
+    closest: () => null, toggleAttribute() {}, contains: (node: { dataset: Record<string, string> }) => Boolean(node.dataset.directoryRow),
   });
   const document = Object.assign(new EventTarget(), {
     activeElement: null, body: { dataset: {} },
@@ -125,7 +125,7 @@ function directoryReader() {
   const controls = { search: "Find", filters: [{ id: "status", label: "Status",
     choices: [{ value: "all", label: "All" }, { value: "unread", label: "Unread" }] }] };
   const dir = browserModule("shell/directory", {
-    window, document, HTMLElement: class {}, AbortController, setTimeout, clearTimeout, CSS: { escape: String },
+    window, document, Node: Object, HTMLElement: class {}, AbortController, setTimeout, clearTimeout, CSS: { escape: String },
     addEventListener: window.addEventListener.bind(window), BroadcastChannel: class { postMessage() {} },
     navigator: { locks: { request: () => new Promise(() => {}) } },
     t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
@@ -150,6 +150,7 @@ function directoryReader() {
       closest: (s: string): unknown => s === "button" ? target : s === "[data-dir-owner]" && !dataset.directoryRow ? { dataset: { dirOwner: "notes" } } : null };
     const event = Object.assign(new Event(type, { cancelable: true }), keys);
     Object.defineProperty(event, "target", { value: target });
+    if (type === "click" || type.startsWith("pointer")) window.dispatchEvent(event);
     list.dispatchEvent(event);
     return event;
   };
@@ -176,6 +177,23 @@ test("an opened result belongs only to the displayed filter and expires on leavi
   await latest.reply("Other");
   assert.ok(list.innerHTML.includes("Other") && !list.innerHTML.includes("New note"));
   visit("New note");
+  refresh();
+  assert.equal(requests.shift()!.query.opened, undefined);
+});
+
+test("a row held under the pointer while filtered results arrive cannot become a retained match", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { list, requests, send, refresh } = directoryReader();
+  await requests.shift()!.reply("Read earlier", "New note");
+  send("click", { dirFilter: "status", dirValue: "unread" });
+  const previous = { directoryPlugin: "notes", directoryRow: "Read earlier" };
+  send("pointerdown", previous);
+  await requests.shift()!.reply("New note");
+  assert.ok(list.innerHTML.includes("Read earlier"), "the pressed row stays in place until release");
+  send("pointerup", previous, "", { pointerType: "mouse" });
+  send("click", previous);
+  t.mock.timers.runAll();
+  assert.ok(!list.innerHTML.includes("Read earlier"));
   refresh();
   assert.equal(requests.shift()!.query.opened, undefined);
 });

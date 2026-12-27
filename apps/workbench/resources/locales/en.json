@@ -13866,7 +13866,13 @@
     "workbench.directory.clear": "Clear filters",
     "workbench.directory.close-search": "Clear and close search",
     "workbench.directory.no-match": "No matches",
-    "workbench.directory.count": "{n} results",
+    "workbench.directory.count": {
+      "plural_arg": "n",
+      "forms": {
+        "one": "{n} result",
+        "other": "{n} results"
+      }
+    },
     "workbench.tab-workspace-menus.stack-them": "Stack them",
     "workbench.tab-workspace-menus.side-by-side": "Side by side",
     "workbench.tab-workspace-menus.move-to-other-pane": "Move this page to the other pane",

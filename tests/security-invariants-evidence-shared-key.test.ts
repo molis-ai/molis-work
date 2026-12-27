@@ -6,8 +6,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SOURCE_PULL_EVIDENCE_KEY_MISSING } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
+import { createSourcePullPort, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { createEvidenceContentStore, createLazyFileSecretStore, type SecretStore } from "@molis-ai/molis-work-storage";
 import { createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { homeStorageTree } from "./fixtures/home-storage-files.js";
@@ -120,5 +121,33 @@ test("P1-F4: a corrupted evidence key reports missing and is never overwritten; 
       { code: "feed.source_sync_interrupted", text_key: "feed.error.evidence-key-missing" },
     );
     assert.equal(service.feed.sources.get(DEMO_PROJECT_ID, source.source_id).last_error_code, SOURCE_PULL_EVIDENCE_KEY_MISSING);
+  });
+});
+
+test("evidence reads distinguish absence from key loss without hiding a missing body", t => {
+  const h = isolatedHome(t);
+  const content = h.feed();
+  const port = createSourcePullPort({ home: h.home, content });
+  const ref = content.write("stored body").contentRef;
+  assert.equal(port.readEvidence(ref), "stored body");
+  h.loseKey();
+  assert.throws(() => port.readEvidence(ref), {
+    code: "host.source_pull.evidence_unavailable", text_key: "workbench.storage.error.evidence-key",
+  });
+  content.delete(ref);
+  assert.equal(port.readEvidence(ref), null, "no key is needed to report a missing body");
+});
+
+test("evidence reads preserve refusals from storage and distinguish damage from absence", t => {
+  const h = isolatedHome(t), content = h.feed();
+  const ref = content.write("original body").contentRef;
+  const refused = new ActionError("actions.forbidden", "Read refused", { text_key: "common.error.forbidden" });
+  const readWithError = (error: Error) =>
+    createSourcePullPort({ home: h.home, content: { ...content, read() { throw error; } } }).readEvidence(ref);
+  assert.throws(() => readWithError(refused), { code: "actions.forbidden" });
+  assert.throws(() => readWithError(new DOMException("Stopped", "AbortError")), { name: "AbortError" });
+  h.secrets.put(KEY_REF, Buffer.alloc(32, 17).toString("base64"));
+  assert.throws(() => createSourcePullPort({ home: h.home, content }).readEvidence(ref), {
+    code: "host.source_pull.evidence_unavailable", text_key: "workbench.source-pull.error.evidence-unavailable",
   });
 });

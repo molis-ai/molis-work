@@ -10242,6 +10242,7 @@
     "workbench.skill-import.error.duplicate": "同一个技能包里已有「{skill}」，请改名后再导入。",
     "workbench.skill-import.error.problem-at": "{file}：{reason}",
     "workbench.skill-import.error.problems": "这个技能的文件格式有误，无法导入：{problems}",
+    "workbench.source-pull.error.evidence-unavailable": "无法读取已保存的正文。请检查原文件和密钥是否可用。",
     "workbench.source-pull.error.evidence-key-missing": "找不到保存正文用的密钥，同步已暂停。已有内容仍在。请恢复原密钥，重启应用后再同步。",
     "common.error.state-transition-invalid": "这项内容目前的状态不允许这项操作。请刷新后查看可用的操作。",
     "workbench.storage.error.asset-damaged": "这份内容与固定时不一致，无法打开。",

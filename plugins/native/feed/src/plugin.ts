@@ -6,6 +6,7 @@ import { createFeedPresentationHandlers, feedPublicationHandlers } from "./platf
 import { promptBodies } from "./native-markdown.js";
 import { releaseHeldHistory, releaseHistoryPages } from "./source-history.js";
 import { ActionError, bindActionHandler, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { SOURCE_PULL_EVIDENCE_UNAVAILABLE } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { feedPresentationRecords } from "./store/presentation.js";
 import { SourcesModule } from "./store/sources.js";
@@ -78,7 +79,11 @@ export function createFeedPlugin(): PluginDefinition {
       if (!item.materials.some(material => material.content_ref && isFeedBodyRef(material.content_ref))) return item;
       return { ...item, materials: await Promise.all(item.materials.map(async material => {
         if (!material.content_ref || !isFeedBodyRef(material.content_ref)) return material;
-        const content = evidenceBodies ? await evidenceBodies.read(material.content_ref) : null;
+        let content: string | null = null;
+        try { if (evidenceBodies) content = await evidenceBodies.read(material.content_ref); }
+        catch (error) {
+          if (!(error instanceof ActionError && error.code === SOURCE_PULL_EVIDENCE_UNAVAILABLE)) throw error;
+        }
         return content === null ? { ...material, content: null, content_available: false } : { ...material, content, content_available: true };
       })) };
     };

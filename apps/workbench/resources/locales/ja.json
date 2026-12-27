@@ -10112,6 +10112,7 @@
     "workbench.skill-import.error.duplicate": "このパッケージにはすでに「{skill}」があります。名前を変更してからインポートしてください。",
     "workbench.skill-import.error.problem-at": "{file}：{reason}",
     "workbench.skill-import.error.problems": "このスキルはファイルの記述に問題があるため、インポートできません：{problems}",
+    "workbench.source-pull.error.evidence-unavailable": "保存した本文を読み込めません。元のファイルと鍵を利用できるか確認してください。",
     "workbench.source-pull.error.evidence-key-missing": "本文の保存に使う鍵が見つからないため、同期を一時停止しました。保存済みの内容は残っています。元の鍵を復元し、アプリを再起動してから同期してください。",
     "common.error.state-transition-invalid": "現在の状態ではこの操作はできません。画面を更新して、利用できる操作を確認してください。",
     "workbench.storage.error.asset-damaged": "保存時と内容が一致しないため、このファイルを開けません。",

@@ -11116,6 +11116,7 @@
     "workbench.skill-import.error.duplicate": "This package already contains “{skill}”. Rename one of the Skills before importing.",
     "workbench.skill-import.error.problem-at": "{file}: {reason}",
     "workbench.skill-import.error.problems": "This Skill can’t be imported because of issues in its files: {problems}",
+    "workbench.source-pull.error.evidence-unavailable": "The saved text couldn’t be read. Check that the original file and key are available.",
     "workbench.source-pull.error.evidence-key-missing": "Sync paused because the key for saving text is missing. Existing content is intact. Restore the original key and restart the app before syncing again.",
     "common.error.state-transition-invalid": "This action isn’t available in the current state. Refresh to see what you can do now.",
     "workbench.storage.error.asset-damaged": "This copy no longer matches the saved version and can’t be opened.",

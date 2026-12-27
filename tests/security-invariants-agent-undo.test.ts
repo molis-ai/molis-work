@@ -50,7 +50,7 @@ test("S-agent-undo a plugin's AI makes a change that can be taken back without a
   assert.match(h.answers[1]!, /change-reversible/u, "the directory says which ones need no asking");
   assert.deepEqual([await h.titles(), (await h.pending()).length], [["补上退款金额校验"], 0]);
   const [undo, ...more] = await here.undos(run);
-  assert.deepEqual([undo?.step, undo?.title, undo?.state, more], ["change-reversible", "待办 · 新建待办", "available", []]);
+  assert.deepEqual([undo?.step, undo?.title, undo?.what, undo?.state, more], ["change-reversible", "待办 · 新建待办", "补上退款金额校验", "available", []]);
 
   // Another conversation, and another round, name nothing of this one.
   const elsewhere = await h.session(), other = await elsewhere.start(make("别的会话"));
@@ -78,4 +78,20 @@ test("S-agent-undo what the person wants to be asked each time is asked of every
   await h.ended(run);
   assert.deepEqual([await h.titles(), (await h.pending()).length], [[], 0], "it is not made without asking");
   assert.match(h.answers[2]!, /change-capability/u, "the round is told to ask");
+
+  // One the person was asked for and said yes to can be taken back as well.
+  const asked = here.start({ name: "change-capability", input: { ...CREATE, input: { title: "问过了" } } }), next = await asked;
+  const card = await (async () => { for (const end = Date.now() + 15_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 50))) { const [found] = await h.pending(); if (found) return found.request; } return assert.fail("no card"); })();
+  assert.deepEqual(await h.titles(), []);
+  await h.f.call(h.project_id, "/api/agent/reviews/decide", { review_id: card.review_id, version: card.reference.version, decision: "approve" });
+  await h.ended(next);
+  const [undo] = await here.undos(next);
+  assert.deepEqual([await h.titles(), undo?.state], [["问过了"], "available"]);
+  assert.equal((await h.takeBack(next, undo!.undo_id)).status, 200);
+  assert.deepEqual(await h.titles(), []);
+
+  // What a deletion was can never run so: it has no undo to offer, and the tool for changes without asking refuses it.
+  const gone = await here.start({ name: "change-reversible", input: { capability_id: "todo.items.delete", provider_id: TODO, input: { id: "none" } } });
+  await h.ended(gone);
+  assert.equal(h.answers.some(text => text.includes("change-capability")), true);
 });

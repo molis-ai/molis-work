@@ -1,9 +1,11 @@
 import type { ActionReference, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionResultSubject, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionStep, AgentRunView, AgentStepUndo } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { hostLog, readWorkbenchRef } from "@molis-ai/molis-work-host-base";
 import { GATEWAY_TOOLS } from "@molis-ai/molis-work-service-agent-host";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { titleIn } from "./assistant/assistant-present.js";
 import {
   actionKey, type ChangeUndo, CHANGE_UNDOS_HOME_TABLES, directEligible, readUndos, spentUndos, TakingBack, UNDONE_TITLE, undoneSince, undoneText, undoOf, undosTold, undoView, writeUndo,
 } from "./change-undos.js";
@@ -12,6 +14,8 @@ import {
  * What a plugin's AI changes without asking, as the Assistant does (change-undos.ts): which changes those are for one round, their record under the
  * conversation, what a step shows of them, and taking one back. The plugin declares nothing for it and keeps none of it.
  */
+/** One line of a row, whatever the thing is called. */
+const TITLE_CHARS = 200;
 const inUndos = <T>(home: string, work: Parameters<typeof withHomeDatabase<T>>[2]): T => withHomeDatabase<T>(home, CHANGE_UNDOS_HOME_TABLES, work);
 const conversation = (conversation_id: string) => ({ actor_id: LOCAL_PERSON_ACTOR_ID, conversation_id });
 const refOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
@@ -46,7 +50,8 @@ export class RoundChanges {
   made(view: ActionView, input: unknown, output: unknown, step: AgentActionStep | undefined): void {
     if (view.operation !== "command") return;
     try {
-      const now = new Date(), at = { ...conversation(this.session_id), project_id: this.project_id }, undo = undoOf(view, output, now, step ? { step } : {});
+      const now = new Date(), at = { ...conversation(this.session_id), project_id: this.project_id }, of = actionResultSubject(view.action, input, output)?.subject.id, title = of === undefined ? null : titleIn(output, of, view.action.result_subject ? view.action.result_subject.id : undefined);
+      const undo = undoOf(view, output, now, { ...(step ? { step } : {}), ...(title ? { what: cutHead(title, TITLE_CHARS) } : {}) });
       inUndos<void>(this.home, ({ writer }) => {
         for (const spent of spentUndos(readUndos(writer, at), view, input, now)) writeUndo(writer, at, spent);
         // Without a step there is no place to offer it at.
@@ -67,7 +72,7 @@ function undosOf(home: string, run: AgentRunView): Map<string, ChangeUndo[]> {
 }
 const stepUndo = (undo: ChangeUndo): AgentStepUndo => {
   const { undo_id, title, state, detail } = undoView(undo, readWorkbenchRef);
-  return { undo_id, title, state, ...(detail ? { detail } : {}) };
+  return { undo_id, title, ...(undo.what ? { what: undo.what } : {}), state, ...(detail ? { detail } : {}) };
 };
 
 /** A round as it is read: each step with what it changed that can be taken back (`AgentToolActivity.undos`). */

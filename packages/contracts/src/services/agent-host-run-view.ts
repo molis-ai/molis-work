@@ -325,9 +325,9 @@ const MISWRITTEN = /* @__PURE__ */ new Set<string | undefined>(["TOOL_ARGUMENTS_
  * What an owner itself refuses is a failure, whatever kind it gives it. */
 export const isMiswrittenCall = ({ error_code }: Pick<AgentToolActivity, "error_code">): boolean => MISWRITTEN.has(error_code);
 
-/** A change the AI made without asking, because the person can take it back: `agent.conversation.undo` does, on their press. `detail`: why that did not work, in their words. */
-export interface AgentStepUndo { readonly undo_id: string; readonly title: string; readonly state: "available" | "undone" | "failed"; readonly detail?: string }
-export const AGENT_STEP_UNDO_SCHEMA = { type: "object", required: ["undo_id", "title", "state"], properties: { undo_id: { type: "string", minLength: 1 }, title: { type: "string" }, state: { enum: ["available", "undone", "failed"] }, detail: { type: "string" } } } as const;
+/** A change of the AI's that the person can take back: `agent.conversation.undo` does, on their press. `what`: the thing it was done to, by its title. `detail`: why that did not work, in their words. */
+export interface AgentStepUndo { readonly undo_id: string; readonly title: string; readonly what?: string; readonly state: "available" | "undone" | "failed"; readonly detail?: string }
+export const AGENT_STEP_UNDO_SCHEMA = { type: "object", required: ["undo_id", "title", "state"], properties: { undo_id: { type: "string", minLength: 1 }, title: { type: "string" }, what: { type: "string" }, state: { enum: ["available", "undone", "failed"] }, detail: { type: "string" } } } as const;
 
 export interface AgentToolActivity {
   /** The exact attempt that started this child step, which may outlive this round. */

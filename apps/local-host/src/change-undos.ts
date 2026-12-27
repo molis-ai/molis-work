@@ -27,8 +27,9 @@ export interface ChangeUndo extends AssistantUndoable {
   reference: ExactActionReference;
   input: Record<string, unknown>;
   failure?: SavedFailure;
-  /** The step that made it, for a conversation shown by its steps. */
+  /** The step that made it, for a conversation shown by its steps, and the title of what it was done to, where its answer has one. */
   step?: AgentActionStep;
+  what?: string;
   /** Told to the next round once undone. */
   told?: boolean;
 }
@@ -74,7 +75,7 @@ export function changeIdentity(view: Omit<ActionView, "availability">) {
 }
 
 /** The record of a change that declares how it is undone, with the exact input its output gives; none for any other. */
-export function undoOf(view: ActionView, output: unknown, now: Date, more: Partial<Pick<ChangeUndo, "undo_id" | "made" | "step">> = {}): ChangeUndo | null {
+export function undoOf(view: ActionView, output: unknown, now: Date, more: Partial<Pick<ChangeUndo, "made" | "step" | "what">> = {}): ChangeUndo | null {
   const undo = declaredUndo(view, output);
   return undo && { undo_id: randomUUID(), ...changeIdentity(view), state: "available", created_at: now.toISOString(), ...more, ...undo };
 }
@@ -92,7 +93,7 @@ export function spentUndos(undos: readonly ChangeUndo[], view: ActionView, input
 const undone = (undo: ChangeUndo, now: Date, detail?: string): ChangeUndo => ({ ...undo, state: "undone", failure: undefined, undone_at: now.toISOString(), detail });
 
 /** What the person sees of a record: none of how it is undone. */
-export const undoView = ({ action: _action, reference, input: _input, told: _told, failure, step: _step, ...view }: ChangeUndo, words: (failure: SavedFailure) => string): AssistantUndoable =>
+export const undoView = ({ action: _action, reference, input: _input, told: _told, failure, step: _step, what: _what, ...view }: ChangeUndo, words: (failure: SavedFailure) => string): AssistantUndoable =>
   ({ ...view, capability_id: reference.capability_id, ...(failure ? { detail: words(failure) } : {}) });
 
 export interface UndoRecord { read(): ChangeUndo | undefined; save(undo: ChangeUndo): void }

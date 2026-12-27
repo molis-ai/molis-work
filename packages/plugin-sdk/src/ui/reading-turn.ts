@@ -159,7 +159,7 @@ function refusal(steps: readonly ReadingStep[], good: ReadonlySet<ReadingStep>):
 }
 
 /** One change that the person can take back, or has: said where it was made, with the one press that undoes it (`bindTakeBack`). */
-const undoRow = (run: string, { undo_id, title, state, detail }: AgentStepUndo): MwMadeRow => ({ name: title, attrs: { "data-reading-key": `undo:${undo_id}` },
+const undoRow = (run: string, { undo_id, title, what, state, detail }: AgentStepUndo): MwMadeRow => ({ name: what ? t.text("common.reading.change-of", { action: title, what }) : title, attrs: { "data-reading-key": `undo:${undo_id}` },
   verb: t.text(state === "undone" ? "common.reading.undone" : "common.reading.changed"),
   ...(state === "failed" ? { meta: detail || t.text("common.reading.undo-failed"), attention: true } : {}),
   ...(state === "undone" ? {} : { actions: [{ variant: "ghost" as const, label: t.text("common.reading.undo"), attrs: { "data-agent-undo": undo_id, "data-agent-undo-run": run } }] }) });

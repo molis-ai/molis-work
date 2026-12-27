@@ -183,7 +183,7 @@ export const JELLY_STYLES = `
   .jelly-pick { margin: auto; padding-bottom: 10%; }
   .jelly-ebar { display: flex; align-items: center; gap: 8px; flex: none; min-height: 44px; padding-inline: var(--jelly-edge); }
   .jelly-note-day { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; .mw-input { width: 9.5rem; } }
-  .jelly-writing { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding-block: 16px 48px; padding-inline: var(--jelly-edge); > .jelly-md-src { flex: 1 0 auto; min-height: 12rem; overflow: hidden; } }
+  .jelly-writing { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding-block: 16px 48px; padding-inline: var(--jelly-edge); > .jelly-md-src { flex: 1 0 auto; min-height: 12rem; padding: 0; overflow: hidden; } }
   .jelly-md {
     font-size: 15px; line-height: 1.75; overflow-wrap: anywhere;
     > :first-child { margin-top: 0; }

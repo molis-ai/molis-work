@@ -542,6 +542,10 @@ test("shipped plugin columns stay on the window axis when either or both sides o
           const { box: pane } = await bounds("[data-jelly-notes-editor]");
           const start = Math.max(pane.left + 24, 900 - measureWidth / 2);
           checkColumn("note beside the index", box, start, start + measureWidth);
+          for (const part of [".jelly-ebar", ".jelly-writing"]) {
+            const column = await bounds("[data-jelly-notes-editor] " + part);
+            checkColumn(part, column.box, start, start + measureWidth);
+          }
         });
       }
     });

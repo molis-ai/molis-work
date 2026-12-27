@@ -26,6 +26,8 @@ test("a diagnostic number can be copied from the standalone recovery page, even 
       addEventListener("error", event => errors.push(event.message));
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
       window.copyButton = document.querySelector("[data-copy-value]"); true`);
+    if (locale === "ja") await page.evaluate("document.documentElement.dataset.resolvedTheme = 'dark'");
+    assert.ok(await page.evaluate("document.querySelector('.settings-content').getBoundingClientRect().bottom >= innerHeight - 1"));
     const check = async (words: string) => {
       await page.click("[data-copy-value]");
       assert.deepEqual(await page.evaluate("window.errors"), []);
@@ -37,5 +39,9 @@ test("a diagnostic number can be copied from the standalone recovery page, even 
     await page.evaluate('Object.defineProperty(navigator, "clipboard", { value: { async writeText(value) { window.written = value; } } }); true');
     await check(readWorkbenchText("common.request-client.copied", locale));
     assert.equal(await page.evaluate("window.written"), id);
+    await page.viewport(390, 280);
+    await page.evaluate("copyButton.scrollIntoView({block:'center',behavior:'instant'})");
+    await page.click("[data-copy-value]");
+    assert.ok(await page.evaluate("copyButton.getBoundingClientRect().bottom <= innerHeight && copyButton.getBoundingClientRect().top >= 0"));
   }
 });

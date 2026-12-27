@@ -169,7 +169,7 @@ const PROJECT_SETTINGS_PAGE_BODY = `
   :is(.project-preferences-page, .settings-stage) .launcher-section ul { padding: 0; border: 0; background: transparent; }
   :is(.project-preferences-page, .settings-stage) .launcher-section li { border-radius: 0; border-bottom: 1px solid var(--line); padding: 16px 0; }
   :is(.project-preferences-page, .settings-stage) .launcher-section li:last-child { border-bottom: 0; }
-  :is(body.project-preferences-page, .settings-stage) .settings-shell--standalone { grid-template-columns: minmax(0, 1fr); }
+  :is(body.project-preferences-page, .settings-stage) .settings-shell--standalone { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   @media (max-width: 760px) {
     :is(.project-preferences-page, .settings-stage) .settings-nav-group-label { display: none; }
     .settings-segmented { width: 100%; }

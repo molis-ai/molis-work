@@ -74,7 +74,9 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
   assert.match(await issue.ask<string>("getComputedStyle(d.documentElement).getPropertyValue('--font')"), /Nunito Variable/u);
   assert.ok(requests.some(path => path === "/assets/folio-nunito-latin.woff2"));
   assert.equal(await b.evaluate(`document.querySelector(${JSON.stringify(candidate)}).getAttribute('aria-pressed')`), "true");
-  await b.waitFor(`${toast}?.classList.contains('is-visible') && ${toast}.textContent === '已切换为「Folio · Folio 圆润」'`);
+  await b.waitFor(`${toast}?.classList.contains('is-visible') && ${toast}.querySelector('span')?.textContent === '已切换为「Folio · Folio 圆润」'
+    && ${toast}.querySelector('[data-toast-action]')?.checkVisibility()
+    && ${toast}.querySelector('[data-toast-action]').textContent === '撤销'`);
   await issue.shot("02-folio-workbench-and-issues");
   for (const theme of ["light", "dark"]) {
     await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: theme }] }, b.sessionId);
@@ -93,7 +95,7 @@ test("FSS-01 FSS-02 FSS-08 FSS-20 FSS-27 FSS-32 a click in real settings puts a 
   await b.click("[data-toast-action]");
   await b.waitFor(`${pageSkin} === '${standard}' && ${shown} === 'pure-studio'`);
   await issue.until(`d.documentElement.dataset.uiSkin === '${standard}'`);
-  await b.waitFor(`${toast}.textContent.includes('已撤销')`);
+  await b.waitFor(`${toast}.querySelector('span')?.textContent === '已撤销' && !${toast}.querySelector('[data-toast-action]')`);
   assert.equal(await issue.frame.frameId(), originalFrame);
 
   // Restoring the default (the native tray calls the same hook) writes the baseline back.

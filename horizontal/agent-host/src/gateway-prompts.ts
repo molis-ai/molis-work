@@ -97,8 +97,8 @@ export const GATEWAY_GUIDES = {
     /** Where the round has helpers as well: the runtime offers both forms under this one name and refuses a call that mixes them. */
     withHelper: internalPrompt("system:agent-host", "tool.delegate.with-helper", [
       "Hand out one part of your work. Each call takes exactly one of two forms. A field of one form beside a field of the other is refused, and nothing runs.",
-      "1. For a small piece of this turn's work, send subagent alone. Put the instruction, idempotencyKey, tools and background settings inside it. Include any necessary text in instruction.",
-      `2. An assignment, for a part worth a conversation of its own: no subagent. ${ASSIGNMENT_FORM}`,
+      `1. For a small piece of this turn's work, send subagent alone. Put any necessary text in instruction. Keep tools and background settings inside subagent too. Example: {"subagent": {"instruction": "Count the returned orders in orders.csv.", "idempotencyKey": "count-returns"}}`,
+      `2. An assignment, for a part worth a conversation of its own: no subagent. ${ASSIGNMENT_FORM} Example: {"title": "Check the totals", "brief": "Compare the totals in orders.csv with the sales report.", "acceptance": "List any differences by day."}`,
       HANDED_OUT,
     ].join("\n")),
     title: internalPrompt("system:agent-host", "tool.delegate.title",

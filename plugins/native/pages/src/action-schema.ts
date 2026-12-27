@@ -56,7 +56,8 @@ export const generateInput = {
 export type PagesGenerate = InferActionInput<typeof generateInput>;
 
 export const aiInput = object({ id, command: { enum: PAGES_AI_COMMANDS.map(command => command.id) }, text: { type: "string", minLength: 1, pattern: "\\S" },
-  style: { enum: PAGES_AI_STYLES } }, ["id", "command", "text"]);
+  style: { enum: PAGES_AI_STYLES },
+  target_language: { ...id, description: "For translate or translate_new only, the BCP 47 language tag the person requested. Omit to use the current reply language." } }, ["id", "command", "text"]);
 export type PagesAiRequest = Omit<InferActionInput<typeof aiInput>, "id">;
 
 export const commentId = { type: "string", minLength: 1, maxLength: 160 } as const;
@@ -112,8 +113,8 @@ export interface CreatedPagesDocument {
 
 /**
  * The one way `pages.create` writes a document. With a `request_id` the same request makes one document: a retry returns it as it is
- * now, and other content under the same request is refused. That is the import ledger (`page_imports`) the import dialog already
- * keeps, so a request id here shares its namespace.
+ * now, and other content under the same request is refused. A request of the import dialog is kept under the same name, so a request id
+ * belongs to one of them.
  *
  * `creation_token` is the one-time ledger token `pages.discard` requires (Decision 88 / Ruling 28 D1, C-08): a retry returns the
  * document as it is now, possibly edited since, so a retry issues no token and offers no undo.

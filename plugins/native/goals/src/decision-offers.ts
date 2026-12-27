@@ -1,4 +1,4 @@
-import { ActionError, type ActionCallContext, type ActionHandlerBinding, bindActionHandler, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionHandlerBinding, type ActionUserAction, bindActionHandler, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { goalEventTrustedAuthoritySources, type GoalAcceptanceReading, type GoalEventTrustedAuthority, type GoalEventDecisionRequestView, type GoalEventStateView } from "./contract/goals.js";
 import { bindPreparedGoalAction, isDirectGoalHuman } from "./action-schema.js";
 import { goalEntryActions, type treeDecideInputSchema } from "./contract/goal-actions.js";
@@ -12,16 +12,21 @@ import type { GoalTreeProposalRecord } from "./contract/governance-collaboration
 
 export const goalDecisionAction = goalEntryActions.decide;
 
-function authority(caller: ActionCallContext): GoalEventTrustedAuthority {
+const notTheirAct = () => new ActionError("goals.event_decision.runtime_dialogue_not_user", "A model conversation cannot authorize a decision", { text_key: "goals.error.decision-person-only" });
+/** Whether the decision is open to this caller. A management entry reads the request, which asks this as well, and decides nothing (`authority`). */
+function requirePersonAct(caller: ActionCallContext): ActionUserAction {
   const provenance = caller.user_action;
   if (!isDirectGoalHuman(caller) || !caller.actor_id.trim()
     || !provenance?.conversation_ref.trim() || !provenance.message_ref.trim()) {
     throw new ActionError("goals.event_decision.untrusted_actor", "Decision lacks a verified user or action source", { text_key: "goals.error.decision-person-only" });
   }
-  const source = goalEventTrustedAuthoritySources.find(value => value === provenance.source);
-  if (!source) {
-    throw new ActionError("goals.event_decision.runtime_dialogue_not_user", "A model conversation cannot authorize a decision", { text_key: "goals.error.decision-person-only" });
-  }
+  if (!["web", "management"].includes(provenance.source)) throw notTheirAct();
+  return provenance;
+}
+
+function authority(caller: ActionCallContext): GoalEventTrustedAuthority {
+  const provenance = requirePersonAct(caller), source = goalEventTrustedAuthoritySources.find(value => value === provenance.source);
+  if (!source) throw notTheirAct();
   return { actor_id: caller.actor_id, actor_kind: "user", authority_source: source,
     conversation_ref: provenance.conversation_ref, message_ref: provenance.message_ref };
 }
@@ -30,7 +35,7 @@ export function createGoalDecisionActionHandler(events: GoalEventApplication, pr
   return { ...bindPreparedGoalAction(goalDecisionAction, (input, caller, acceptance?: GoalAcceptanceReading) =>
     events.recordTrustedDecision({ ...input, project_id: projectId, authority: authority(caller), acceptance })),
     availability(caller) {
-      try { authority(caller); return { available: true }; }
+      try { requirePersonAct(caller); return { available: true }; }
       catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message, text_key: error.text_key, text_args: error.text_args }; throw error; }
     },
   };

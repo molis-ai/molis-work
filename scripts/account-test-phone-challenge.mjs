@@ -2,7 +2,7 @@
 export async function submitPhoneNumber(page, nationalNumber) {
   await page.wait(`(() => {
     const mode = [...document.querySelectorAll('.account-dialog .account-modes button')]
-      .find(button => button.textContent === '手机验证' && !button.disabled && button.getClientRects().length);
+      .find(button => button.textContent === '短信验证码' && !button.disabled && button.getClientRects().length);
     if (!mode) return false;
     mode.setAttribute('data-test-phone-login', '');
     return true;

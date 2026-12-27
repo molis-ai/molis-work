@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createFeedRouteHandlers, feedManifest, type FeedPluginHttpMethod, type FeedPluginRouteResponse } from "@molis-ai/molis-work-plugin-feed";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
-import { readLocalWebBody, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
+import { readLocalWebBody, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host/testing";
 
 /** Where Feed's page routes live: its Manifest's routes, under the plugin prefix. */
 export const FEED_API = "/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51";

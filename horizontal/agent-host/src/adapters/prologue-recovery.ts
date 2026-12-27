@@ -1,6 +1,7 @@
 import { attemptPictures, forgetKept } from "./prologue-pictures.js";
-import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput, buildExport, isPrologueError, readExport, redactText, type SessionExport, type ModelEvent, type PurgePreview, type Effect, type UnknownForHandoff } from "@prologue/sdk";
-import { type PrologueEvent, turnChangeFacts } from "./prologue-stream.js";
+import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput, buildExport, isPrologueError, isTerminalEventType, readExport, redactText, type SessionExport, type ModelEvent, type PurgePreview, type Effect, type UnknownForHandoff } from "@prologue/sdk";
+import { normalizeWritePath, type PrologueEvent, turnChangeFacts } from "./prologue-stream.js";
+import { agentToolActivityKind } from "../tool-catalog.js";
 import { originalInputOf } from "./prologue-model-switch.js";
 import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
 import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
@@ -13,7 +14,7 @@ import type { PrologueAdapterPorts, RoundState, SettledStep } from "./prologue-n
 import { recordRecoveredRun } from "./prologue-effects.js";
 import { restorePrologueRun, type CommandEnd } from "./prologue-run-store.js";
 import { applyToolFailures, nameCapabilitySteps, replaceActivity, type ToolFailureRecords } from "./prologue-stream-helpers.js";
-import { type createPrologueCheckpoints, inspectReviewEffect, readReviewEffect } from "./prologue-checkpoints.js";
+import { type createPrologueCheckpoints, inspectReviewEffect } from "./prologue-checkpoints.js";
 import { claimsRun, type SessionIndex, type SessionIndexStore, latestPlan, SESSION_INDEX_SCHEMA, validRunTiming } from "./prologue-session-index.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
@@ -123,6 +124,20 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
   const onlyWriteLeft = (session: string, unended: readonly unknown[]) => !unended.length
     && runtime.effects.openEffects().some(effect => effect.state === "reconcile-required" && effect.proposal.origin?.session === session);
 
+  type RecoveredRun = Awaited<ReturnType<typeof runtime.sessions.inspectRecovery>>["runs"][number];
+  /**
+   * An intentional park on one open factual question carries no unverified effect. Only the direct
+   * parent that dispatched it may resume its own turn. An orphan or an unknown write still blocks.
+   */
+  const asksParent = (child: ReturnType<typeof childrenToReconcile>[number], runs: readonly RecoveredRun[], parent: string): boolean => {
+    const turn = runs.length === 1 ? runs[0] : undefined;
+    return turn?.ref.id === child.run.id && turn.canAnswer && turn.parked !== undefined && !turn.blockers.length
+      && !turn.operations.some(item => item.outcome === "unknown")
+      && runtime.effects.pendings.openOf(child.session.id).some(item => item.ref.id === turn.parked!.pending.id
+        && item.origin?.run === child.run.id && (item.kind === "text" || item.kind === "questionnaire")
+        && item.purpose === "information" && item.questionParent?.session === parent);
+  };
+
   /**
    * What waits for the next round, without the platform's reminders (taken back here, where every page reads the queue); a session
    * that cannot be opened leaves it unknown (undefined), never empty.
@@ -148,8 +163,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     if (report.runs.some(run => !index.attempts.some(attempt => attempt.run_id === run.ref.id))) blockers.push(tryUiText("workbench.agent-host.recovery.unlinked-turn") ?? "A turn is not linked to this session's start records and needs review.");
     if (open.unavailable.length) blockers.push(tryUiText("workbench.agent-host.recovery.storage-unreadable") ?? "Some execution records could not be read. Restore storage access and check again.");
     if (items.some(item => !report.runs.some(run => run.ref.id === item.run || run.ref.id === item.id))) blockers.push(tryUiText("workbench.agent-host.recovery.unlinked-open-work") ?? "A pending wait or operation is not linked to an interrupted turn, so it cannot safely continue yet.");
-    type RecoveredRun = Awaited<ReturnType<typeof runtime.sessions.inspectRecovery>>["runs"][number];
-    const view = (run: RecoveredRun, subagent?: { subagent_id: string }) => {
+    const view = (run: RecoveredRun, subagent?: { subagent_id: string; asks_parent?: true }) => {
       const reasons: string[] = [];
       if (run.live) reasons.push(tryUiText("workbench.agent-host.recovery.live-run") ?? "This session still has an active execution. Stop it from the execution controls.");
       if (run.operations.some(operation => operation.outcome === "unknown")) reasons.push(tryUiText("workbench.agent-host.recovery.unknown-operation") ?? "An operation has no verifiable result; it will not be replayed automatically or marked succeeded.");
@@ -168,7 +182,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
       if (!own) { blockers.push(tryUiText("workbench.agent-host.recovery.child-unreadable") ?? "A delegated task's interrupted record could not be read, so it cannot safely continue yet."); continue; }
       if (onlyWriteLeft(child.session.id, own.runs)) continue;
       if (!own.runs.length) blockers.push(tryUiText("workbench.agent-host.recovery.child-missing-turn") ?? "A delegated task's result needs review, but no interrupted turn was found to close.");
-      children.push(...own.runs.map(run => view(run, { subagent_id: child.ref.id })));
+      children.push(...own.runs.map(run => view(run, { subagent_id: child.ref.id, ...(asksParent(child, own.runs, sessionId) ? { asks_parent: true as const } : {}) })));
     }
     const queue = await queued(index);
     return { session_id: sessionId, blockers, ...(queue ? { inputs: queue } : {}),
@@ -185,16 +199,8 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     if (mine.length && mine.every(item => parked.some(run => item.id === run.ref.id || item.id === run.parked!.pending.id))) reasons.push(tryUiText("workbench.agent-host.recovery.parked-question") ?? "The previous turn stopped at a question waiting for your answer: answer to continue, or close that turn");
     else if (mine.length) reasons.push(tryUiText("workbench.agent-host.recovery.open-items") ?? "This session still has interrupted execution, waits, or operations with unknown results that need review");
     for (const child of childrenToReconcile(id)) {
-      // An intentional park on one open factual question carries no unverified effect. Only the direct
-      // parent that dispatched it may resume its own turn. An orphan or an unknown write still blocks.
       const own = await runtime.sessions.inspectRecovery(child.session).catch(() => undefined);
-      if (own && onlyWriteLeft(child.session.id, own.runs)) continue;
-      const turn = own?.runs.length === 1 ? own.runs[0] : undefined;
-      if (turn?.ref.id === child.run.id && turn.canAnswer && turn.parked && !turn.blockers.length
-        && !turn.operations.some(item => item.outcome === "unknown")
-        && runtime.effects.pendings.openOf(child.session.id).some(item => item.ref.id === turn.parked!.pending.id
-          && item.origin?.run === child.run.id && (item.kind === "text" || item.kind === "questionnaire")
-          && item.purpose === "information" && item.questionParent?.session === id)) continue;
+      if (own && (onlyWriteLeft(child.session.id, own.runs) || asksParent(child, own.runs, id))) continue;
       reasons.push(tryUiText("workbench.agent-host.recovery.children-pending") ?? "A delegated task was interrupted with results awaiting review: review and close its interrupted turn before starting a new turn");
       break;
     }
@@ -263,7 +269,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
       ...(reasons.length ? { recovery: { required: true as const, reason: [...new Set(reasons)].join(tryUiText("workbench.agent-host.recovery.joiner") ?? "; ") } } : {}) };
   };
 
-  /** The recovery port: inspect, and close an interrupted round once nothing about it is left unknown. */
+  /** The recovery port: inspect, and close an interrupted round. A write of it that nobody can vouch for stays unknown, with its card. */
   const port: NonNullable<PrologueRuntimePort["recovery"]> = {
     inspect: session => inspect(session.session_id),
     checkSteps: async run => {
@@ -317,6 +323,8 @@ export interface PrologueSavedHistoryPort {read(sessionId:string,owner:SavedHist
 type SavedRoundRecord = { request?: string; materials: AgentSavedHistoryRun["materials"][number][]; started_at: string; /** The round acted through actions: internal ids are kept out of its answer. */ acts?: true;
   /** Run-local ordinals in receipt order, only when export redaction would merge different files. */
   file_numbers?: number[];
+  /** Run-local ordinals for `file-change` tool-calls in event order, paired with `file_numbers` when export redaction collides paths. */
+  write_file_numbers?: number[];
   /** Per-call outcomes only. A saved copy never carries the local decision, effect handle or authority to act. */
   settled_steps?: readonly SettledStep[];
   /** What the round's events cannot say of its steps: who refused one and why, and how a command ended by its receipt. */
@@ -328,16 +336,36 @@ interface SavedRoundReads { failures(run: AgentRunRef): Promise<ToolFailureRecor
 type SavedHistory = Omit<SessionExport, "runs"> & { runs: Array<SessionExport["runs"][number] & { round: SavedRoundRecord }> };
 
 /** Preserve equality only. Do not send the unredacted path or a fingerprint of it to another device. */
-function fileNumbers(events: readonly ModelEvent[]): Pick<SavedRoundRecord, "file_numbers"> {
-  const files = new Map<string, number>(), shown = new Set<string>(), numbers: number[] = [];
-  for (const event of events) if (event.type === "turn-changes") for (const { path } of event.changes) {
-    if (!files.has(path)) {
-      files.set(path, files.size);
-      shown.add(redactText(path));
+function fileNumbers(events: readonly ModelEvent[], root?: string): Pick<SavedRoundRecord, "file_numbers" | "write_file_numbers"> {
+  const files = new Map<string, number>(), shown = new Set<string>(), numbers: number[] = [], writeNumbers: number[] = [], seenTurns = new Set<number>();
+  const numberOf = (rawPath: string) => {
+    const key = normalizeWritePath(rawPath, root);
+    if (!key) return undefined;
+    if (!files.has(key)) {
+      files.set(key, files.size);
+      shown.add(normalizeWritePath(redactText(rawPath), root));
     }
-    numbers.push(files.get(path)!);
+    return files.get(key)!;
+  };
+  for (const event of events) {
+    if (isTerminalEventType(event.type)) break;
+    if (event.type === "tool-call") {
+      if (agentToolActivityKind(event.call.name) !== "file-change") continue;
+      const input = event.call.input as Record<string, unknown> | undefined;
+      const rawPath = input?.path ?? input?.file_path;
+      const id = typeof rawPath === "string" ? numberOf(rawPath) : undefined;
+      if (id !== undefined) writeNumbers.push(id);
+      continue;
+    }
+    if (event.type !== "turn-changes") continue;
+    if (!Number.isSafeInteger(event.turn) || !Array.isArray(event.changes) || !event.changes.length || seenTurns.has(event.turn)) continue;
+    seenTurns.add(event.turn);
+    for (const { path } of event.changes) {
+      const id = numberOf(path);
+      numbers.push(id ?? files.size);
+    }
   }
-  return shown.size < files.size ? { file_numbers: numbers } : {};
+  return shown.size < files.size ? { ...(numbers.length ? { file_numbers: numbers } : {}), ...(writeNumbers.length ? { write_file_numbers: writeNumbers } : {}) } : {};
 }
 
 async function savedRoundRecord(index: SessionIndex, attempt: SessionIndex["attempts"][number], events: readonly ModelEvent[], reads: SavedRoundReads): Promise<SavedRoundRecord> {
@@ -368,6 +396,7 @@ const isSavedRoundRecord = (value: unknown): value is SavedRoundRecord => {
   const round = value as SavedRoundRecord | undefined;
   return typeof round === "object" && round !== null && text(round.started_at) && optional(round.request, text) && optional(round.acts, (acts: unknown) => acts === true)
     && optional(round.file_numbers, (ids: number[]) => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id >= 0))
+    && optional(round.write_file_numbers, (ids: number[]) => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id >= 0))
     && optional(round.settled_steps, isSettledSteps)
     && optional(round.stop_intent, (intent: string) => intent === "stopped" || intent === "cancelled") && optional(round.stop_reason, text) && optional(round.stop_category, (category: AgentStopCategory) => AGENT_STOP_CATEGORIES.includes(category))
     && optional(round.timing, validRunTiming) && optional(round.failures, entries(isFailure)) && optional(round.ends, entries((end: CommandEnd) => Number.isInteger(end) || ["cancelled", "timed-out", "signal"].includes(end as string)))
@@ -402,13 +431,26 @@ const saidWhileRunning = (event: ModelEvent) => event.type !== "prompt" || event
 export function savedAgentHistoryView(json:string):AgentSavedHistoryView {
   const value = readSavedAgentHistory(json);
   return { runs: value.runs.map(({ runId, events, round }) => {
-    const { request, materials, started_at, acts, failures, ends, file_numbers, ...record } = round, ref = { session_id: value.sessionId, run_id: runId };
+    const { request, materials, started_at, acts, failures, ends, file_numbers, write_file_numbers, ...record } = round, ref = { session_id: value.sessionId, run_id: runId };
     const { state, phase, endedAt } = restorePrologueRun({ ...record, ref, started_at, task: request ?? "", frozen: { skills: [], text_materials: [] }, events: events.filter(saidWhileRunning) as PrologueEvent[] }, undefined, acts);
     nameCapabilitySteps(state);
     if (file_numbers) {
       let at = 0;
       state.turn_changes = state.turn_changes.map(turn => ({ ...turn, files: turn.files.map(file => ({ ...file, file_number: file_numbers[at++]! })) }));
       if (at !== file_numbers.length) throw agentErrors.history_invalid("Incomplete file identities", { key: "workbench.prologue.error.history-damaged" });
+    }
+    if (write_file_numbers) {
+      let at = 0;
+      state.activity = state.activity.map(item => {
+        if (item.activity_kind !== "file-change" || item.file_number === undefined) return item;
+        const id = write_file_numbers[at++];
+        if (id === undefined) throw agentErrors.history_invalid("Incomplete write file identities", { key: "workbench.prologue.error.history-damaged" });
+        return { ...item, file_number: id };
+      });
+      if (at !== write_file_numbers.length) throw agentErrors.history_invalid("Incomplete write file identities", { key: "workbench.prologue.error.history-damaged" });
+    } else if (file_numbers) {
+      // Legacy saved export has pre-redaction `file_numbers` on `turn_changes` only; clear post-redaction activity numbers so colliding paths do not falsely merge.
+      state.activity = state.activity.map(({ file_number: _postRedaction, ...item }) => item);
     }
     if (failures) applyToolFailures(state.activity, failures);
     for (const item of [...state.activity]) if (item.activity_kind === "command" && item.state === "completed" && ends && Object.hasOwn(ends, item.call_id)) replaceActivity(state.activity, item, { command_end: ends[item.call_id] });
@@ -438,12 +480,13 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
   const portable=buildExport({sessionId:exported.sessionId,runs,...(exported.entries?{entries:exported.entries}:{})});
   const settlements = await readSettlements(runtime, index, sessionId); authorize();
   const rounds=[];for(const run of portable.runs){
-   const round=await savedRoundRecord(saved,saved.attempts.find(attempt=>attempt.run_id===run.runId)!,run.events,reads);authorize();
+   const attempt = saved.attempts.find(attempt => attempt.run_id===run.runId)!;
+   const round=await savedRoundRecord(saved,attempt,run.events,reads);authorize();
    const confirmed = await settlements(run.runId, run.events); authorize();
    // A timeout can leave a call without a result. Match the call itself in the redacted export, and never guess between two.
    const settled_steps = confirmed.map(({ call_id, settled }) => ({ call_id: redactText(call_id), settled }))
      .filter(step => run.events.filter(event => event.type === "tool-call" && event.call.id === step.call_id).length === 1);
-   rounds.push({...run,round:{...round,...fileNumbers(runs[rounds.length]!.events),...(settled_steps.length ? { settled_steps } : {})}});
+   rounds.push({...run,round:{...round,...fileNumbers(runs[rounds.length]!.events, attempt.frozen.directory?.canonical_path),...(settled_steps.length ? { settled_steps } : {})}});
   }
   const result=JSON.stringify({...portable,runs:rounds});
   readSavedAgentHistory(result);authorize();return result;
@@ -553,7 +596,7 @@ function writeState(effect: Effect | undefined) {
 }
 
 export async function readHandoffWrite(runtime: Runtime, effect_id: string) {
-  return { effect_id, state: writeState(await readReviewEffect(runtime, effectRef(effect_id))) };
+  return { effect_id, state: writeState(runtime.effects.get(effectRef(effect_id))) };
 }
 
 /** Use the same original receipt and in-flight settlement as the review queue. Never invoke the tool here. */

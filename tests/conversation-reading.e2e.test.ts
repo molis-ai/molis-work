@@ -92,7 +92,7 @@ for (const end of ENDS) test(`CUI-26 ${end}: a doubtful step is checked by keybo
     await draw(page, [drawn("zh", { ...withBoardText("zh", () => readingChecked(say, end, checked)), asked: all.mixed.asked, answer: all.mixed.answer })]);
     const now = await strip();
     assert.deepEqual([now.count, now.state, now.focus], [1, checked, true], "the button in hand is gone, the focus is not lost");
-    assert.deepEqual(now.buttons, checked === "settled" && end === "coding" ? ["再推一次"] : [], "again only once it is known not to have happened");
+    assert.deepEqual(now.buttons, checked === "settled" && end === "coding" ? ["重新推送"] : [], "again only once it is known not to have happened");
   }
   assert.equal(await page.evaluate("document.querySelector('.mw-unsettled').getBoundingClientRect().top"), top);
   assert.equal(await page.evaluate("document.querySelectorAll('.mw-made__item[data-attention]').length"), 0, "never also a failure");

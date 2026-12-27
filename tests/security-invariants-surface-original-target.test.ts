@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { AgentReviewQueue, createPrologueNodeAdapter, reviewText } from "@molis-ai/molis-work-service-agent-host";
-import { ComputerSettings } from "@molis-ai/molis-work-app-local-host";
+import { ComputerSettings } from "@molis-ai/molis-work-app-local-host/testing";
 import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
 import { createBrowserSurfaceDriver } from "@molis-ai/molis-work-service-browser";
 import { isHostSurfaceRefusal, type HostSurfaceDriver, type HostSurfaceExpectedTarget } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
@@ -320,7 +320,7 @@ async function realRun(t: TestContext, surface: HostSurfaceDriver, actions: read
     app: { appId: "7a87e44a-d54b-4c78-bdfc-b7f8604afdcc", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface.kind === "browser" ? surface : null,
-      ...(surface.kind === "desktop" ? { desktop: () => surface } : {}), siteDecisions: () => [] },
+      ...(surface.kind === "desktop" ? { desktop: () => surface } : {}) },
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
@@ -407,7 +407,7 @@ for (const outcome of ["same", "changed", "truncated"] as const) test(`APR-11/13
     const click = await real.pending(text.review_id);
     assert.equal(click.document.kind, "tool-operation");
     assert.equal(click.document.round_allow, undefined);
-    assert.match(JSON.stringify(click.document), /控件名称过长/u);
+    assert.match(JSON.stringify(click.document), /控件名称被截断/u);
     await real.queue.respond({ review_id: click.review_id, version: click.reference.version, actor_id: "person", decision: "reject" });
     await real.completed();
     assert.equal(f.frames.some(frame => frame.op === "input.pointer"), false);

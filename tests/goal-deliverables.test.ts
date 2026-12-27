@@ -3,7 +3,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -36,7 +36,7 @@ test("a Goal records, lists and removes deliverables from the 成果库, and its
     try {
       return await keepLibraryVersion(served.home, library.artifacts, { project_id: DEMO_PROJECT_ID, actor_id: "web-user",
         artifact_id, version, artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-        producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
+        producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
         payload: { title, body: { type: "doc", content: [] } }, ...pinnedArtifact(title, { kind: "pages_document", id: artifact_id }, String(version)),
         ...(version > 1 ? { supersedes_version: version - 1 } : {}) });
     } finally { release(); }

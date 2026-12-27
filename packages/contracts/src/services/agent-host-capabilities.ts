@@ -6,6 +6,7 @@ import { MODEL_PROVIDER_REASONS } from "./models.js";
 import { MAX_TIMER_MS } from "../platform/timer.js";
 import { MCP_WAIT_PROPERTIES } from "../platform/mcp-connection.js";
 import { WORK_EXECUTOR_SESSION_STATES } from "../platform/work-schedule-types.js";
+import { AGENT_STEP_UNDO_SCHEMA } from "./agent-host-run-view.js";
 import { AGENT_ACTIVITY_KINDS, AGENT_USAGE_UNAVAILABLE_CODES, type AgentWriteCheckResult, type AgentCommandOutput, type AgentCommandOutputRef, type AgentEvidenceCheck, type AgentEvidenceCheckRequest, type AgentKeptAnswerControl, type AgentRunControl, type AgentRunHandle, type AgentRunView, type AgentSessionList, type AgentSessionStatus, type AgentSessionView } from "./agent-host-run-view.js";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "./agent-interaction.js";
 import type { ActionDefinition, ActionView } from "../platform/actions.js";
@@ -15,7 +16,7 @@ import { REVIEW_REFERENCE_SCHEMA } from "../platform/placement-review-types.js";
 import { LOCALE_TAG } from "../platform/ui-surface-types.js";
 import { CHOSEN_CHARACTER_PROPERTIES } from "../modules/characters.js";
 import { MEMORY_SCENE_SCHEMA } from "./memory-parts.js";
-import { AGENT_STOP_CATEGORIES, type AgentConversationEnded, type AgentRunRef, type AgentRuntimeDescriptor, type AgentSessionLifecycleView, type AgentSessionRef, type AgentBackgroundTask, type AgentMessageAttachment, type AgentPeopleMessageAction, type AgentPeopleMessageInput, type AgentProjectConversation, type AgentProjectConversationOverlap, type AgentSessionMessage } from "./agent-host-runtime.js";
+import { AGENT_STOP_CATEGORIES, type AgentConversationEnded, type AgentRunRef, type AgentRuntimeDescriptor, type AgentSessionLifecycleView, type AgentSessionRef, type AgentBackgroundTask, type AgentProjectConversation, type AgentProjectConversationOverlap, type AgentSessionMessage } from "./agent-host-runtime.js";
 import type { AgentSubagentCommand, AgentSubagentConversation, AgentSubagentRequestResult, AgentMcpServerInput, AgentMcpServerView, AgentCheckpoint, AgentStepOutcome, AgentRecoveryReport, AgentSubagentView } from "./agent-host-ports.js";
 import type { AgentReviewReceipt, AgentReviewRequest } from "./agent-host-reviews.js";
 import { AGENT_PICK_CHANGED_POLICIES, type AgentCreateSessionInput, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentStartInput } from "./agent-host-start.js";
@@ -23,19 +24,15 @@ import { AGENT_PICK_CHANGED_POLICIES, type AgentCreateSessionInput, type AgentMa
 /** The parts of a session-message or background-command action's input (BL-364): a runtime, a session, a message or task id. */
 const runtimeId = { type: "string", minLength: 1 } as const;
 const entryId = { type: "string", minLength: 1 } as const;
-const attachments = { type: "array", items: { type: "object", required: ["kind", "id"],
-  properties: { kind: entryId, id: entryId, version: { type: "integer", minimum: 1 }, title: { type: "string" } } } } as const;
 /** Runtime outputs follow the stored message/task contracts, not the limits for new input. */
 const messageState = { enum: ["queued", "delivered", "accepted", "rejected", "completed", "expired", "cancelled"] } as const;
-const messageAttachments = { type: "array", items: { type: "object", required: ["kind", "id"],
-  properties: { kind: { type: "string" }, id: { type: "string" }, version: { type: "number" }, title: { type: "string" } } } } as const;
 const messageOutput = { type: "object",
   required: ["message_id", "from_session", "to_session", "from_title", "to_title", "kind", "body", "state", "sent_at_ms"],
   properties: { message_id: { type: "string" }, from_session: { type: "string" }, to_session: { type: "string" }, from_title: { type: "string" }, to_title: { type: "string" },
     kind: { enum: ["request", "notice", "reply"] }, body: { type: "string" }, state: messageState, sent_at_ms: { type: "number" },
-    in_reply_to: { type: "string" }, await_reply: { const: true }, audience: { const: "people" }, attachments: messageAttachments, hops: { type: "number" },
+    in_reply_to: { type: "string" }, await_reply: { const: true },
     history: { type: "array", items: { type: "object", required: ["event", "state", "at_ms"],
-      properties: { event: { type: "string" }, state: messageState, at_ms: { type: "number" }, by: { type: "string" }, note: { type: "string" }, attachments: messageAttachments, late: { const: true } } } } } } as const;
+      properties: { event: { type: "string" }, state: messageState, at_ms: { type: "number" }, by: { type: "string" }, note: { type: "string" }, late: { const: true } } } } } } as const;
 const backgroundOutput = { type: "object", required: ["task_id", "session_id", "summary", "state", "started_at_ms"],
   properties: { task_id: { type: "string" }, session_id: { type: "string" }, run_id: { type: "string" }, summary: { type: "string" },
     state: { enum: ["running", "succeeded", "failed", "stopped", "interrupted"] }, exit_code: { type: "number" }, started_at_ms: { type: "number" }, ended_at_ms: { type: "number" } } } as const;
@@ -70,7 +67,7 @@ const recoveryOutput = { type: "object", required: ["session_id", "blockers", "r
     blockers: strings,
     operations: { type: "array", items: { type: "object", required: ["effect_id", "kind", "summary", "outcome"], properties: {
       effect_id: { type: "string" }, kind: { type: "string" }, summary: { type: "string" }, outcome: { enum: ["completed", "failed", "not-dispatched", "unknown"] } } } },
-    subagent: { type: "object", required: ["subagent_id"], properties: { subagent_id: { type: "string" } } } } } } } } as const;
+    subagent: { type: "object", required: ["subagent_id"], properties: { subagent_id: { type: "string" }, asks_parent: { const: true } } } } } } } } as const;
 /** The person's answer to a question a round stopped on (`AgentAnswerControl`). */
 const questionValue = { anyOf: [{ type: "string" }, { type: "number" }, { type: "null" }, { type: "array", items: { type: "object", required: ["kind", "id", "label"],
   properties: { kind: entryId, id: entryId, label: { type: "string" } } } }] } as const;
@@ -99,12 +96,12 @@ const list = <const I>(items: I) => ({ type: "array", items }) as const;
 const coverage = { enum: ["unknown", "reported", "estimated", "partial", "partial-estimated"] } as const;
 const turnOutput = shape(["turn_id", "kind", "text", "at"], { turn_id: string, kind: { enum: ["user", "assistant", "system", "notice"] }, text: string, at: { type: ["string", "null"] }, sequence: number,
   report_for: string, steer: shape(["id", "state"], { id: string, state: { enum: ["received", "applied", "read", "unread", "withdrawn"] }, read_by: string, key: string, about: string, questions: objects }) });
-const activityOutput = shape(["call_id", "name", "target", "state", "summary", "at"], { call_id: string, name: string, activity_kind: { enum: AGENT_ACTIVITY_KINDS }, target: string, state: { enum: ["started", "completed", "failed", "unknown"] },
+const activityOutput = shape(["call_id", "name", "target", "state", "summary", "at"], { call_id: string, name: string, activity_kind: { enum: AGENT_ACTIVITY_KINDS }, target: string, file_number: number, state: { enum: ["started", "completed", "failed", "unknown"] },
   provider_id: string, capability: shape(["title", "provider"], { title: string, title_text: object, provider: shape(["provider_id", "kind", "title"], { provider_id: string, kind: string, title: string, title_text: object, title_args: object, text_prefix: string, plugin_id: string }) }),
   read_material_id: string, error_code: string, error_kind: { enum: ACTION_ERROR_KIND_NAMES },
   error_fields: list(shape(["path", "rule"], { path: string, rule: string })),
   failure_reason: { enum: ["declined", "not-authorized", "interrupted", "unavailable"] }, command_end: { anyOf: [{ type: "integer" }, { enum: ["signal", "cancelled", "timed-out"] }] },
-  summary: string, answers: list(strings), output: string, output_truncated: { type: "boolean" }, output_hidden_lines: number, at: { type: ["string", "null"] }, sequence: number });
+  summary: string, answers: list(strings), undos: list(AGENT_STEP_UNDO_SCHEMA), output: string, output_truncated: { type: "boolean" }, output_hidden_lines: number, at: { type: ["string", "null"] }, sequence: number });
 const usageOutput = shape(["tokens"], { tokens: shape(["input", "output"], { input: number, output: number, cached_input: number, cache_creation: number, reasoning: number }),
   compaction: shape(["recorded_calls", "incomplete"], { recorded_calls: number, incomplete: { type: "boolean" } }), cost_usd: number, cost_cny: number, coverage: object, unavailable_reason: { enum: AGENT_USAGE_UNAVAILABLE_CODES },
   context: shape(["tokens", "coverage"], { tokens: number, coverage }) });
@@ -142,12 +139,12 @@ const frozenOutput = shape(["role_id", "execution", "model_id", "prompts", "skil
   role_id: string, execution: { enum: ["read-only", "text-edit", "operate"] }, provider_id: string, model_id: string, budget: { type: ["object", "null"] },
   directory: object, call_id: string,
   prompts: list(shape(["prompt_id", "hash", "layer"], { prompt_id: string, owner_id: string, hash: string, layer: { enum: ["base", "role", "project", "task"] }, user_revision: number })),
-  skills: list(shape(["ref", "origin", "name", "tools", "named"], { ref: object, origin: { enum: ["own", "catalog"] }, name: string, tools: strings, named: { type: "boolean" } })),
+  skills: list(shape(["ref", "name", "tools", "named"], { ref: object, name: string, tools: strings, named: { type: "boolean" } })),
   auto_skills: { const: false }, goes_on: { enum: ["wait", "answer"] }, one_call: { const: true }, caller_tells: strings, reply_locale: { type: "string", pattern: LOCALE_TAG.source },
   instructions: shape(["trusted", "files"], { trusted: { type: "boolean" }, files: list(shape(["path", "chars", "truncated", "sha256"], { path: string, chars: number, truncated: { type: "boolean" }, sha256: string })) }),
   code_intelligence: shape(["languages"], { problem: string, languages: list(shape(["language", "command", "state"], { language: string, command: string,
     state: { enum: ["ready", "missing"] }, source: { enum: ["this_machine", "tools"] } })) }),
-  mcp_tools: objects, mcp_sources: objects, host_tools: strings, action_tools: objects, character: object, character_skill_ids: strings, execution_plan: object, subagent_workspaces: objects,
+  mcp_tools: objects, mcp_sources: objects, host_tools: strings, action_tools: objects, character: object, character_skill_ids: strings, execution_plan: object,
   directories: shape(["directories_revision", "default", "read_write", "read", "execution"], { directories_revision: string, default: string, read_write: strings, read: strings, review_each_change: { const: true },
     execution: { anyOf: [shape(["kind", "workspace_id"], { kind: { const: "folder" }, workspace_id: string }), shape(["kind", "worktree_id"], { kind: { const: "worktree" }, worktree_id: string })] } }),
   text_materials: list({ anyOf: [
@@ -235,14 +232,13 @@ const startInput = { type: "object", required: ["session", "task"], properties: 
       id: entryId, title: string, acceptance: string, depends_on: ids, parent_id: entryId,
       story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: string } } } } },
   continue_plan_of: entryId, queued_wait_id: entryId, background_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string, session_item: { type: "string", minLength: 1, maxLength: 200 },
-  subagent_workspaces: { type: "array", items: { type: "object", required: ["worktree_id", "directory"], properties: { worktree_id: entryId, directory: directoryInput } } },
   ...CHOSEN_CHARACTER_PROPERTIES, session: sessionRef, task: { type: "string", minLength: 1 }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, role_id: entryId,
   model_selection: { type: "object", required: ["provider_id", "model_id"], properties: { provider_id: entryId, model_id: entryId } },
   reasoning_effort: { enum: ["low", "medium", "high"] },
   text_materials: { type: "array", items: { anyOf: [
-    { type: "object", required: ["material_id", "title", "text"], properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId, quotes: materialQuotes, told_once: { const: true }, this_round_only: { const: true }, unread: entryId } },
+    { type: "object", required: ["material_id", "title", "text"], properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId, quotes: materialQuotes, during_round: { enum: ["archived", "never"] }, told_once: { const: true }, this_round_only: { const: true }, unread: entryId } },
     { type: "object", required: ["material_id", "title", "text", "source_version_uuid"],
-      properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId, quotes: materialQuotes, told_once: { const: true }, this_round_only: { const: true }, unread: entryId, ...materialSource } },
+      properties: { ...materialFields, text: string, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, read_by_range: { const: true }, instruction_prompt_id: entryId, quotes: materialQuotes, during_round: { enum: ["archived", "never"] }, told_once: { const: true }, this_round_only: { const: true }, unread: entryId, ...materialSource } },
   ] } },
   image_materials: { type: "array", items: { type: "object", required: ["material_id", "title", "attachment", "media_type"], properties: { material_id: entryId, title: string,
     attachment: MATERIAL_REF_SCHEMA, media_type: entryId } } },
@@ -428,24 +424,6 @@ export const agentHostCapabilities = {
       output_schema: { type: "object", required: ["notified", "paths"],
         properties: { notified: { type: "array", items: { type: "string" } }, paths: { type: "array", items: { type: "string" } } } } },
   } as ActionDefinition<[runtimeId: string, sessionId: string], { notified: string[]; paths: string[] }>,
-  /** Send a message for people (a delegation, a delivery), on the person's behalf. */
-  sendPeopleMessage: {
-    capability_id: "agent.messages.send", operation: "command",
-    action: { title: "Send a message between sessions", description: "Deliver a human-readable delegation or handoff between sessions on the person's behalf through the calling plugin.", kind: "operation", effect: "local_write", ...pluginOnly,
-      output_schema: messageOutput,
-      input_schema: inputSchemaFor<[runtimeId: string, input: AgentPeopleMessageInput]>()({ type: "array", minItems: 2, maxItems: 2, additionalItems: false, items: [runtimeId, { type: "object", required: ["from_session", "to_session", "kind", "body"],
-        properties: { from_session: entryId, to_session: entryId, kind: { enum: ["request", "reply"] }, body: { type: "string", minLength: 1 },
-          in_reply_to: entryId, attachments, ttl_ms: { type: "integer", minimum: 1 }, hops: { type: "integer", minimum: 0 } } }] }) },
-  } as ActionDefinition<[runtimeId: string, input: AgentPeopleMessageInput], AgentSessionMessage>,
-  /** Move a message for people on, recording who and why. */
-  actOnPeopleMessage: {
-    capability_id: "agent.messages.act", operation: "command",
-    action: { title: "Update a message between sessions", description: "Deliver, accept, decline with a reason, complete, withdraw or add a note to a human-readable message.", kind: "operation", effect: "local_write", ...pluginOnly,
-      output_schema: messageOutput,
-      input_schema: inputSchemaFor<[runtimeId: string, messageId: string, action: AgentPeopleMessageAction, detail?: { event?: string; note?: string; attachments?: AgentMessageAttachment[] }]>()({ type: "array", minItems: 3, maxItems: 4, additionalItems: false, items: [runtimeId, entryId,
-        { enum: ["deliver", "accept", "reject", "complete", "cancel", "record"] },
-        { type: "object", properties: { event: { type: "string", minLength: 1 }, note: { type: "string" }, attachments } }] }) },
-  } as ActionDefinition<[runtimeId: string, messageId: string, action: AgentPeopleMessageAction, detail?: { event?: string; note?: string; attachments?: AgentMessageAttachment[] }], AgentSessionMessage>,
   /** The person withdraws an open message. */
   cancelMessage: {
     capability_id: "agent.messages.cancel", operation: "command",

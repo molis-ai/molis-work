@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { validMcpSignInHeader } from "@molis-ai/molis-work-contracts/platform/mcp-connection";
 import type { McpSession } from "@molis-ai/molis-work-contracts/services/mcp-client";

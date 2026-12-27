@@ -130,11 +130,12 @@ function usageBody({ actorUserId, owner, referenceId, occurredAt }, extra = {}) 
 }
 
 export function buildHoldRequest({
-  actorUserId, owner, referenceId, occurredAt, amount, expiresAt, idempotencyKey,
+  actorUserId, owner, referenceId, occurredAt, amount, expiresAt, idempotencyKey, task,
 }) {
   const body = usageBody({
     actorUserId, owner, referenceId, occurredAt,
   }, {
+    ...(task ? { task } : {}),
     amount: requireAmountString(amount),
     ...(expiresAt === undefined || expiresAt === null ? {} : { expiresAt }),
   });

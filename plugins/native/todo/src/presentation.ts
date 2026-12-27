@@ -11,7 +11,7 @@ const values: typeof reader = { ...reader, action: { ...reader.action, input_sch
   subjects: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties.subjects, maxItems: 50 } } } } };
 const overview = definePresentationOverviewAction("todo.presentation.overview", "待办首页概况", ["todo:read"]);
 /** 「建成待办」 and 「完成」 on the line of matters. Written rows announce themselves, so neither names a topic to refresh. */
-const itemCreate = defineItemCreateAction("todo.work-item.create", { kind: TODO_SUBJECT_KIND, title: "建成待办", date: "optional", permissions: ["todo:write"],
+const itemCreate = defineItemCreateAction("todo.work-item.create", { kind: TODO_SUBJECT_KIND, title: "创建待办", date: "optional", permissions: ["todo:write"],
   description: "Creates a to-do with this title for a work item, due on date when the person named a day. Retrying the same request creates no second to-do." });
 const itemComplete = defineItemCompleteAction("todo.work-item.complete", { kind: TODO_SUBJECT_KIND, title: "完成待办", permissions: ["todo:write"],
   description: "Marks a to-do done, or open again with completed false. Use only when the person says it is done." });
@@ -35,9 +35,6 @@ export const todoPresentation = {
   }],
   overview: { capability_id: overview.capability_id },
 } as const satisfies PresentationDeclaration;
-
-/** The home opens a plugin's section with five rows. Every to-do is on the Todo page. */
-const HOME_ROWS = 5;
 
 /** The counts are the page's own view counts, so the home and the page say the same numbers. */
 function summaryOf(active: readonly ViewItem[], today: string): PresentationOverview["summary"] {
@@ -71,7 +68,7 @@ export function createTodoPresentationHandlers(read: TodoStores["read"], today: 
     // Todo has nothing that starts from empty input: a new to-do needs its title.
     bindPresentationOverviewHandler(overview, 50, () => read(store => {
       const active = store.active(), day = today();
-      return { summary: summaryOf(active, day), subjects: homeItems(active, day, HOME_ROWS).map(id => ({ kind: TODO_SUBJECT_KIND, id })), start: [] };
+      return { summary: summaryOf(active, day), subjects: homeItems(active, day).map(id => ({ kind: TODO_SUBJECT_KIND, id })), start: [] };
     })),
   ];
 }

@@ -3,9 +3,9 @@ import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { subagentExecution } from "@molis-ai/molis-work-service-agent-host";
-import { roundLookups } from "../horizontal/agent-host/dist/rounds/memory.js";
+import { roundLookups } from "../horizontal/agent-host/dist/rounds/going-on.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -75,8 +75,7 @@ test("115-2A: a subagent of a Coding round looks up what is kept and keeps nothi
   const KEPT = "回答先给结论", { memory, round, child } = await coding(t);
   await memory.invoke(memoryActions.write, { spaces: ["*"], text: KEPT, said: KEPT });
   let answer = "";
-  await round("execute", [request => ({ name: "delegate-work", input: { subagent: { instruction: "SUBAGENT_LOOKS: 看看记着什么", idempotencyKey: "looks",
-    character: /molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u.exec(JSON.stringify(request.system))![0] } } }), request => { answer = said(request); return undefined; }]);
+  await round("execute", [() => ({ name: "delegate-work", input: { subagent: { instruction: "SUBAGENT_LOOKS: 看看记着什么", idempotencyKey: "looks" } } }), request => { answer = said(request); return undefined; }]);
   assert.ok(child[0], answer);
   assert.deepEqual(offered(child[0]), ["list-memories"]);
   assert.ok(child[1] && said(child[1]).includes(KEPT), "its look-up brings what is kept");

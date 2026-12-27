@@ -149,7 +149,7 @@ const STATUS_KEYS = {
   completed: "goals.resume.status.completed",
   cancelled: "goals.resume.status.cancelled",
 } as const satisfies Record<GoalEventDirectoryItem["work_status"], string>;
-const STATUS_FALLBACK: Record<GoalEventDirectoryItem["work_status"], string> = { open: "In progress", completed: "Completed", cancelled: "Cancelled" };
+const STATUS_FALLBACK: Record<GoalEventDirectoryItem["work_status"], string> = { open: "In progress", completed: "Completed", cancelled: "Canceled" };
 const rank = (goal: GoalEventDirectoryItem): number => {
   if (goal.work_status === "open" && goal.pending_decision_count > 0) return 0;
   if (goal.work_status === "open" && goal.can_record) return 1;

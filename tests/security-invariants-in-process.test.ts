@@ -1,4 +1,4 @@
-import { HOST_CODE_OWNERS, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { HOST_CODE_OWNERS, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -13,7 +13,8 @@ import { join as m_in_process_host_join } from "node:path";
 import m_in_process_host_test from "node:test";
 import { ActionError as m_in_process_host_ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import { homeProbePlugin, probePlugin } from "./fixtures/probe-plugin.js";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 import { listedPackage, ownersOf } from "./fixtures/isolated-host.js";

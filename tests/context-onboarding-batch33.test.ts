@@ -6,12 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
-import {
-  classifyContextModelFailure,
-  MolisWorkLocalHost,
-  startContextJourney,
-  waitContextJourney,
-} from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { classifyContextModelFailure, startContextJourney, waitContextJourney } from "@molis-ai/molis-work-app-local-host/testing";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";

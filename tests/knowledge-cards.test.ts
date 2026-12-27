@@ -91,6 +91,8 @@ test("K1: the organizer distinguishes a partial set of section anchors from a co
   assert.equal(sent.sections.at(-1)?.anchor, "h60");
   assert.equal(sent.material?.length, body.length);
   assert.equal(card(f, "p1").state, "ready");
+  // The person sees the piece's contents to its end: the sections past the model's stand there by their titles.
+  assert.deepEqual(card(f, "p1").outline.filter(note => !note.summary).map(note => note.title), ["Chapter 61", "Chapter 62", "Chapter 63", "Chapter 64"]);
 });
 
 test("Decision 91: the production organizer reads the end of a long source on demand and only its final answer becomes a card", { timeout: 30_000 }, async t => {

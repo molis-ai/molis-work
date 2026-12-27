@@ -68,19 +68,22 @@ export interface AgentStartExecution extends ActionCallOrigin {
   images?: ReadonlyArray<{ material_id: string; bytes: Uint8Array }>;
   /**
    * Reads text the caller keeps and named to the round by id without sending it, each time the model asks for it with the round text
-   * reader. The caller answers from what it holds now: undefined means there is nothing to read under that id any more. Never persisted
+   * reader. The caller answers from what it holds now, with the sources it repeats: undefined means there is nothing to read under that id any more. Never persisted
    * with the round, and never given to a child.
    */
-  readHeldText?(id: string, signal: AbortSignal): Promise<string | undefined>;
+  readHeldText?(id: string, signal: AbortSignal): Promise<{ text: string; quotes?: readonly MaterialRef[] } | undefined>;
   /** The platform has the conversation go on and gives the round nothing itself: what the one it goes on from was given of how things are (`AgentTextMaterial.stands`) is given to it still. */
   goes_on?: AgentFrozenStart["goes_on"];
   /** The person's pick of a role that this start was made with at hand (`AgentConversationRecord.picked`): one they make while it is under way is for the round after it. */
   saw_pick?: string;
   /**
    * Which of these sources the caller can no longer read: deleted, archived, kept from it now, or its owner is off. Asked as a round
-   * starts, of what earlier rounds of the conversation were told (`AgentTextMaterial.quotes`). Absent: none of them can be.
+   * starts, of what earlier rounds of the conversation were told (`AgentTextMaterial.quotes`). Absent: none of them can be. `during` a round,
+   * before each of its requests, an owner that does not say is waited for, a while, and then its source is gone; `archived`: being so does not count.
    */
-  goneSources?(quotes: readonly MaterialRef[]): Promise<readonly MaterialRef[]>;
+  goneSources?(quotes: readonly MaterialRef[], during?: "any" | "archived"): Promise<readonly MaterialRef[]>;
+  /** Whether the person keeps this from AI now: the platform's own record, looked up at once. */
+  keptFromAi?(subject: ActionSubject): boolean;
   /** Host-delivered child question pending IDs included in this round's opening materials, for durable delivery receipts. */
   delivered_questions?: readonly string[];
   /** The work owner's exact subject for this Run, supplied only by the trusted Host. */
@@ -162,6 +165,12 @@ export type AgentTextMaterial = MaterialNotices & {
    * caller can no longer read one of them the Host takes the text out of it, with the summaries made from it. A picked piece names itself; what an action listed names that action too (`actionSource`).
    */
   quotes?: readonly MaterialRef[];
+  /**
+   * When a round under way gives this text up with one of its `quotes`. Always as soon as the person keeps one from AI. Left out: also once one can
+   * no longer be read. `archived`: it was archived already as the round began, which alone does not take it. `never`: the rest waits for the
+   * next round, for what nobody could read again to begin with, and for what says how many things stand: a directory, how a session goes.
+   */
+  during_round?: "archived" | "never";
   /**
    * Told once and true for good: what the person sent with this message, a result, a letter. A later round does not give it again and it still
    * stands. Any other material is how things are now: give it every round it holds, and the first round without it is told it no longer does.
@@ -358,13 +367,11 @@ export function agentTextMaterialContent(material: AgentTextMaterial, maxChars =
   return content;
 }
 
-/** A Skill a round was frozen with (`AgentRunView.frozen.skills`), without its body (specs/capability-pack/contract-design.md §2.5). */
+/** A Skill a round was frozen with (`AgentRunView.frozen.skills`), without its body (specs/archive/capability-pack/contract-design.md §2.5). */
 export interface AgentFrozenSkill {
   ref: SkillSelection;
-  /** `own`: the starting plugin's own `agent.skills`; `catalog`: another plugin's Manifest `methods`, read from `system.skills`. */
-  origin: "own" | "catalog";
   name: string;
-  /** Declared. For `catalog`, only a description; what the round could use is `host_tools`. */
+  /** Declared, only a description; what the round could use is `host_tools`. */
   tools: string[];
   /** It was in the round's frozen named list. */
   named: boolean;
@@ -489,8 +496,6 @@ interface AgentFrozenStartFields {
   execution_plan?: AgentExecutionPlan;
   /** The earlier round of this session whose unfinished plan (its cells on the conversation's board) this Run continues, instead of a new plan. */
   continues_plan_of?: string;
-  /** Child directory grants frozen for this run; never a grant to write the parent. */
-  subagent_workspaces?: AgentSubagentWorkspace[];
   /**
    * Where the round works, as the project's folders were when it started (specs/shared-sources-and-surfaces §3): this says where,
    * never whether. Present on a round in a directory; a view shows it beside the project's folders now.
@@ -534,14 +539,14 @@ interface AgentFrozenStartFields {
   one_call?: true;
   /**
    * The platform has the plugin's conversation do this work (`agent.conversation.takes_work`, `services.agents`), and whoever asked for it tells the person these things
-   * of it itself, and of what goes on from it (`continued_from`: that round has it from this one); the platform tells the rest. Absent on every other round.
+   * of it itself, and of what goes on from it as a wait is over or its question is answered (`goes_on`: that round has it from this one); the platform tells the
+   * rest, and a round the person starts or has go on after it was over. Absent on every other round.
    */
   caller_tells?: import("../platform/work-schedule-types.js").WorkExecutorTelling[];
   /** The language the round was told to reply in (`AgentStartAuthority.reply_language`); absent when it was told none. */
   reply_locale?: UiLanguageTag;
   /**
-   * The person's execution reminder switches as this round started on them (`agent.execution_reminders`, 62-4B-1f): `repeat_notice` as
-   * the runtime holds it since the Home started it. Absent on a round the runtime started without them.
+   * The execution reminders this round may be given (62-4B-1f). Absent on a round the runtime started without them.
    */
   execution_reminders?: import("./agent-execution-reminders.js").AgentExecutionReminders;
   /**
@@ -605,12 +610,6 @@ export interface AgentFrozenSubagentRole {
   /** `HELPER_ROLE_ID` is the platform's own: the one a dispatch that names no Character gets, and the only one that reads memory as its parent does. */
   role_id: string; name: string; execution: AgentRoleExecution;
   prompts: Array<AgentPromptText & { position?: "after_character" | "round_tail" }>; host_tools: string[];
-}
-
-/** A writing child's own directory: one of the Host's worktrees of the output, named by its `worktree_id` (never a directory of the project). */
-export interface AgentSubagentWorkspace {
-  worktree_id: string;
-  directory: AgentWorkingDirectory;
 }
 
 /**
@@ -853,7 +852,6 @@ export interface AgentFrozenRole {
   /** Trusted Host composition only. Never serialized into run history. */
   actions?: { tools: ActionView[]; client: AgentActionClient };
   character_skill_ids?: string[];
-  subagent_workspaces?: AgentSubagentWorkspace[];
   /**
    * Trusted Host composition only: the round may use the side panel's browser and the computer (specs/archive/side-panel), under the person's
    * switches; a round that may not operate only looks. Asked again before each look and act: false once the person took the permission back.
@@ -863,8 +861,11 @@ export interface AgentFrozenRole {
   one_call?: true;
   /** Trusted Host composition only: `frozen.caller_tells`. */
   caller_tells?: import("../platform/work-schedule-types.js").WorkExecutorTelling[];
-  /** Who starts the round: the person, or a job of the plugin with nobody there: with `side_panel`, only as it goes on from a round that had it. */
-  started_by?: "person" | "job";
+  /**
+   * Who starts the round: the person, or a job of the plugin with nobody there: with `side_panel`, only as it goes on from a round that had it.
+   * `telling`: the Host, only to tell the person something in their conversation. It neither counts among the rounds the session went on in by itself nor begins that count again.
+   */
+  started_by?: "person" | "job" | "telling";
   /** Trusted Host composition only: where the round works, frozen into its record (`directories`). */
   directories?: RunDirectories;
   subagents?: AgentFrozenSubagentRole[];
@@ -939,8 +940,6 @@ interface AgentStartInputFields extends MaterialNotices {
    * opens it there (`open.id` of a notification). It means nothing else to the platform, names nothing of another plugin's and lets nobody at anything.
    */
   session_item?: string;
-  /** Selected child roots; the Host must independently verify every directory grant. */
-  subagent_workspaces?: AgentSubagentWorkspace[];
   /**
    * The role chosen for the task, as a stable choice (an original, a member of this project, or the Assistant itself); never a
    * version. The Host pins the version: a session keeps the version its earlier round froze for the same choice, and a new choice
@@ -977,8 +976,8 @@ interface AgentStartInputFields extends MaterialNotices {
   /** Images for the model to see in this Run; refused when the selected model is marked as not seeing images. */
   image_materials?: AgentImageMaterial[];
   /**
-   * Exact references: the starting plugin's own `agent.skills`, or Skills of the shared catalog (`skills.catalog.list@1`), once each. What to load, not who named them: a `manual` Skill is read only if the Host's frozen named list for
-   * this round has it (specs/capability-pack/contract-design.md §3.1).
+   * Exact references to Skills of the shared catalog (`skills.catalog.list@1`), once each. What to load, not who named them: a `manual` Skill is read only if the Host's frozen named list for
+   * this round has it (specs/archive/capability-pack/contract-design.md §3.1).
    */
   skills?: SkillSelection[];
   /** `false`: the person asked for this round without automatic Skills; only those in `skills` can be read (`skill_round.auto`). */

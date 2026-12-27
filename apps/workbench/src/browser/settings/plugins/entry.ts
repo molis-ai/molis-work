@@ -9,7 +9,8 @@ import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/u
 import { closedPermissions } from "../../closed-permissions.js";
 import { connectorMarkFallback as connectorMark } from "./connector-mark.js";
 import { retainedWords } from "./retained.js";
-import { bindInstall, pluginPage, restoreChoices, type Plugin, type PluginList, type Preview } from "./page.js";
+import { bindInstall } from "./install.js";
+import { pluginPage, restoreChoices, type Plugin, type PluginList, type Preview } from "./page.js";
 interface Outcome {
   name: string;
   index: number;

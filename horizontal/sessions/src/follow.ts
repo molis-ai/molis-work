@@ -9,7 +9,7 @@ import type { AgentFollowedSession, AgentFollowedSessionsCapability, AgentFollow
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import type { SessionControl } from "./control.js";
 import type { SessionsPorts } from "./ports.js";
-import { isSessionInScopeWithMaps, materializeFullRow, resolveDerivedSnapshot, scopeMapOf, titleLine, type SessionsCaller } from "./runtime-view.js";
+import { filedProject, titleLine, type SessionsCaller } from "./runtime-view.js";
 import type { SessionsStore, StoredExternalSessionRow } from "./store.js";
 
 /** What the board says of a session. One that asks, or would not stop, is the person's; one open elsewhere is under way there. */
@@ -109,15 +109,8 @@ export class SessionFollows {
     return project && await board.latest(project, await this.ports.board!.plugins(project)) || null;
   }
 
-  /** The project a session that may be read is in; none for one out of scope. */
   private filed(session: StoredExternalSessionRow): Promise<string | null> {
-    const { store, ports } = this;
-    return ports.projects.read(snapshot => {
-      const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports);
-      if (!isSessionInScopeWithMaps(session, scopeMapOf(store.decisions.readScopes()), dirMap, workspaces, ports)) return null;
-      return materializeFullRow(session, dirMap, store.decisions.allAttributionDecisions(), store.decisions.allSuggestions(), snapshot.bindings, projectMap,
-        store.duplicateLocalNativeKeys()).resolved.effective_project_id;
-    });
+    return filedProject(session, this.store, this.ports);
   }
 
   private async reach(): Promise<AgentFollowedSessionsCapability> {

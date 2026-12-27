@@ -8,7 +8,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
-import { changeMcpClientCredential, MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host/testing";
 
 export async function homeContextHost(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "home-context-resident-"));

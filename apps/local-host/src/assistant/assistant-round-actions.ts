@@ -10,6 +10,7 @@ import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memo
 import { isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
+import { actionKey, directEligible } from "../change-undos.js";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
@@ -44,7 +45,6 @@ function observeUnsettledCommand(view: ActionView | undefined, call: Promise<unk
   call.then(() => signal.removeEventListener("abort", left), () => signal.removeEventListener("abort", left));
 }
 
-export const actionKey = (ref: Pick<ActionReference, "capability_id" | "provider_id">) => JSON.stringify([ref.capability_id, ref.provider_id ?? ""]);
 
 export const actionReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
@@ -98,17 +98,6 @@ export function assistantActionScope(caller: ActionCallContext, rows: readonly O
   })) };
 }
 
-/**
- * Whether a change may run without the person's confirmation: it declares how it is undone, that undo is offered here
- * now, and the person has not asked to confirm it each time. Irreversible changes never do.
- */
-export function directEligible(view: ActionView, offered: readonly ActionView[], confirmAlways: ReadonlySet<string>): boolean {
-  const undo = view.action.undo;
-  if (!undo || view.operation !== "command" || isIrreversible(view.action.effect)) return false;
-  if (confirmAlways.has(actionKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))) return false;
-  return offered.some(row => row.capability_id === undo.capability_id && row.provider.provider_id === view.provider.provider_id && row.availability.available);
-}
-
 const invokeDirectly: ReturnType<typeof assistantWorkConnections> = Object.assign(
   (_action: ActionReference, _input: unknown, invoke: () => Promise<unknown>) => invoke(), { visibility: async () => undefined });
 
@@ -158,7 +147,7 @@ export function assistantRoundActions(
   const supplemented = new Set<string>();
   let context_reader = turn;
   const base = (sessionId = work.session_id ?? undefined, signal?: AbortSignal): ActionCallContext => ({ ...assistantActionContext(work, { call_id: callId, locale, signal }), selected_files, runtime_session_id: sessionId, context_reader,
-    // This round's Skill reads are the Assistant's (`skill_round`, specs/capability-pack/contract-design.md §2.3): the catalog
+    // This round's Skill reads are the Assistant's (`skill_round`, specs/archive/capability-pack/contract-design.md §2.3): the catalog
     // lists the ones written for it first and lets it read a `manual` one only when the person named it. Host-written, never from input.
     // The round's number lets the catalog add up the Skills the round reads of its own choice against their budget (SKL-02).
     skill_round: { consumer: "assistant", named: roundSkills, round: callId, ...(autoSkills ? {} : { auto: false as const }),

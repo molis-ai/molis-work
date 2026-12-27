@@ -224,7 +224,7 @@ test("an answer without an explanation uses the caller's fallback, then a neutra
   assert.equal(given.callId, null);
   assert.equal(given.body, "<html>Bad gateway</html>");
   const neutral = await failureOf(request("/api/things"));
-  assert.equal(neutral.message, "暂时处理不了，请稍后重试");
+  assert.equal(neutral.message, "暂时无法处理，请稍后重试。");
   const empty = harness(() => new Response(null, { status: 500 }));
   const none = await failureOf(empty.request("/api/things"));
   assert.equal(none.body, null);
@@ -319,11 +319,11 @@ test("no answer: a read says the service cannot be reached, a write says the out
   const { request } = harness(() => { calls++; throw new TypeError("Failed to fetch"); });
   const read = await failureOf(request("/api/things"));
   assert.equal(read.code, "ui_host.unreachable");
-  assert.equal(read.message, "连不上 Molis Work 服务，请稍后重试");
+  assert.equal(read.message, "无法连接 Molis Work 服务，请稍后重试。");
   assert.deepEqual([read.status, read.callId, read.body], [0, null, null]);
   const write = await failureOf(request("/api/things", { body: { a: 1 } }));
   assert.equal(write.code, "ui_host.outcome_unknown");
-  assert.equal(write.message, "不知道这次操作有没有完成，请刷新后核对");
+  assert.equal(write.message, "无法确认操作是否完成，请刷新页面后核对。");
   assert.deepEqual([write.status, write.callId, write.body], [0, null, null]);
   const removal = await failureOf(request("/api/things/1", { method: "DELETE" }));
   assert.equal(removal.code, "ui_host.outcome_unknown", "a delete is a write");
@@ -369,9 +369,9 @@ test("text() gives a request failure's message, a page's own Error's message, an
   assert.equal(view.text(failure, "兜底"), "服务说的话");
   assert.equal(view.text(new Error("这个文件不是记忆包"), "兜底"), "这个文件不是记忆包");
   assert.equal(view.text(new TypeError("Failed to fetch"), "兜底"), "兜底", "a browser's own words are never shown");
-  assert.equal(view.text(Object.assign(new Error("x"), { name: "SyntaxError" })), "暂时处理不了，请稍后重试");
+  assert.equal(view.text(Object.assign(new Error("x"), { name: "SyntaxError" })), "暂时无法处理，请稍后重试。");
   assert.equal(view.text("a string", "兜底"), "兜底");
-  assert.equal(view.text(undefined), "暂时处理不了，请稍后重试");
+  assert.equal(view.text(undefined), "暂时无法处理，请稍后重试。");
   assert.equal(view.text(Object.assign(new Error("aborted"), { name: "AbortError" }), "兜底"), "", "a request that was cancelled says nothing");
 });
 
@@ -756,7 +756,7 @@ test("the request helper reads fixed failures from the mounted page language", a
   assert.equal(english, "Can’t reach the Molis Work service. Try again in a moment.");
   const plain = pageContext({ fetch: async () => { throw new TypeError("Failed to fetch"); } });
   run(plain, UI_REQUEST_CLIENT_SCRIPT);
-  assert.equal(await run(plain, `molisWorkRequest("/api/things").catch(error => error.message)`), "连不上 Molis Work 服务，请稍后重试");
+  assert.equal(await run(plain, `molisWorkRequest("/api/things").catch(error => error.message)`), "无法连接 Molis Work 服务，请稍后重试。");
 });
 
 // The page budget counts the Workbench program byte for byte (W1-07), and the helper goes into it (W3-10-1b): the page program
@@ -794,7 +794,8 @@ test("protected GET sends the page control token only to its own origin", async 
 });
 
 test("UXP-12 Home, side and independent pages carry appearance, feedback and keyboard handling", async () => {
-  const { installHostUiText, createLocalHostWorkbenchRenderer, pagePluginDirectory, htmlLang } = await import("@molis-ai/molis-work-app-local-host");
+  const { installHostUiText, createLocalHostWorkbenchRenderer } = await import("@molis-ai/molis-work-app-local-host");
+  const { pagePluginDirectory, htmlLang } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { runWithLocale, readText } = await import("@molis-ai/molis-work-host-base");
   const { desktopWorkbenchRendererPorts } = await import("@molis-ai/molis-work-app-desktop");
   const { renderHomePluginPage, renderPluginDocumentShell, renderPluginFrameClientScript } = await import("@molis-ai/molis-work-app-workbench");

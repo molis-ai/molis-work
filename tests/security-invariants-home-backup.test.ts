@@ -5,6 +5,7 @@ import { STORE } from "./fixtures/memory-service-home.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { createRequire } from "node:module";
 import { existsSync, linkSync, lstatSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -14,9 +15,11 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryItem, type MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";
-import { changeMcpClientCredential, createHomeSnapshot, createMcpClientProof, createMolisWorkLocalHost, hasMcpClientCredential, listRestoredOriginals,
-  mcpClientCredentialRef, MolisWorkLocalHost, removeRestoredOriginals, restoreHomeSnapshot,
-  type HomeSnapshotManifest } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import {
+  changeMcpClientCredential, createHomeSnapshot, createMcpClientProof, createMolisWorkLocalHost, hasMcpClientCredential,
+  listRestoredOriginals, mcpClientCredentialRef, removeRestoredOriginals, restoreHomeSnapshot, type HomeSnapshotManifest,
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { acquireStorageOwner, createLazyFileSecretStore, readExistingSecret, registerHomeTables, releaseHeldHomeSqlite, resetSecretStoreCache, withHomeDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -261,15 +264,25 @@ test("HB-14 C-02 C-09 S-mcp-client-credentials a restore takes the MCP client cr
 
   // The later client, with a proof issued before the restore, gets nothing from the restored Home until the person connects it again.
   const token = randomUUID(), server = createSingleHomeTestWebServer({ homeDirectory: f.home, controlToken: token });
-  t.after(async () => { server.closeAllConnections(); await new Promise<void>(done => server.close(() => done())); });
-  await new Promise<void>(done => server.listen(0, "127.0.0.1", done));
-  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, homeId = createHash("sha256").update(f.home).digest("hex");
-  const discover = (proof: string) => fetch(`${origin}/api/internal/action-service`, { method: "POST", headers: { origin, "content-type": "application/json",
-    "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-client-proof": proof, "x-molis-work-operation": "discover" },
-  body: JSON.stringify({ operation: "discover", home_id: homeId, project_id: null }) });
-  assert.equal((await discover(createMcpClientProof(f.home, "runtime:codex", f.home, null))).status, 200, "a client the snapshot had still reaches the Home");
-  assert.equal((await discover(issued)).status, 403, "the later client's proof is refused");
-  assert.throws(() => createMcpClientProof(f.home, "runtime:claude", f.home, null), { code: "actions.connection_required" });
+  // initializedHome registered removal first. A later after hook would run after removal, or never if removal failed.
+  try {
+    await once(server.listen(0, "127.0.0.1"), "listening");
+    const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`, homeId = createHash("sha256").update(f.home).digest("hex");
+    const discover = (proof: string) => fetch(`${origin}/api/internal/action-service`, { method: "POST", headers: { origin, "content-type": "application/json",
+      "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-client-proof": proof, "x-molis-work-operation": "discover" },
+    body: JSON.stringify({ operation: "discover", home_id: homeId, project_id: null }) });
+    assert.equal((await discover(createMcpClientProof(f.home, "runtime:codex", f.home, null))).status, 200, "a client the snapshot had still reaches the Home");
+    assert.equal((await discover(issued)).status, 403, "the later client's proof is refused");
+    assert.throws(() => createMcpClientProof(f.home, "runtime:claude", f.home, null), { code: "actions.connection_required" });
+    assert.throws(() => acquireStorageOwner(f.root), { code: "storage.owner.busy" });
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close(error => error ? reject(error) : resolve());
+      server.closeAllConnections();
+    });
+  }
+  // The restored Home must already be free for another owner before the test harness removes it.
+  acquireStorageOwner(f.root).release();
 });
 
 test("HB-12 C-12 a snapshot is one point in time for the runtime: its records are one SQLite library, backed up like every other; a leftover per-record folder is refused", { timeout: 90_000 }, async t => {

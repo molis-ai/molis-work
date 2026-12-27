@@ -1,4 +1,4 @@
-import { defineErrorCodes, type ActionError } from "../platform/action-errors-and-client.js";
+import { defineErrorCodes, hasErrorCodePrefix, type ActionError } from "../platform/action-errors-and-client.js";
 import type { BlobSource } from "../platform/asset-ref.js";
 import type { PluginManifest } from "../platform/plugin-core-specs.js";
 import catalog from "./material-catalog.json" with { type: "json" };
@@ -33,6 +33,8 @@ export interface MaterialExtraction {
     processed_pages: number;
     total_pages: number;
     issues: string[];
+    /** Only for a PDF with pages that hold no text of their own: they were recognized (`used`), or why they could not be. */
+    recognition?: "used" | "unavailable" | "timeout" | "failed";
   };
 }
 export interface MaterialLimits {
@@ -48,6 +50,7 @@ export interface MaterialExtractionOptions {
   startPage?: number;
   timeoutMs?: number;
   textFormat?: "text" | "markdown";
+  /** Left out, a PDF gives its own text, and pages that hold none (a scan) are recognized. `text` stops at its own text; `ocr` goes to the recognizer at once. */
   pdfMode?: "text" | "ocr";
   /** Explicit BCP 47 recognition languages, in order. Otherwise the native engine auto-detects, preferring the active UI language. */
   ocrLanguages?: readonly string[];
@@ -79,8 +82,7 @@ export const materialSourceErrors = /* @__PURE__ */ defineErrorCodes("material.s
 });
 /** Whether a failure is one of the source reader's (read by its code, not its class). */
 export function isMaterialSourceFailure(error: unknown): error is ActionError {
-  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-  return typeof code === "string" && code.startsWith("material.source.");
+  return hasErrorCodePrefix(error, "material.source.");
 }
 
 /** Read an explicitly authorized HTTP(S) page; the Host owns bounded transport and HTML extraction. */

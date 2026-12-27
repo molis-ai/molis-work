@@ -1,3 +1,4 @@
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
 import { pluginsOn, toastFailure } from "../browser-utils.js";
 import { downloadPageBlob, responseFileName } from "../plugin-frame/links.js";
@@ -152,9 +153,7 @@ function filterMarketCatalog(m: MarketCtx) {
       item.type = "button";
       item.className = "plugin-market-installed-item";
       item.dataset.marketFocus = id;
-      item.title = name;
-      item.setAttribute("aria-label", name);
-      item.append(card.querySelector<HTMLElement>(".plugin-market-icon")!.cloneNode(true));
+      item.append(card.querySelector<HTMLElement>(".plugin-market-icon")!.cloneNode(true), name);
       return [item];
     }),
   );
@@ -237,11 +236,16 @@ async function toggleMarketMembership(button: HTMLButtonElement, m: MarketCtx, l
       .filter(Boolean)
       .map((part) => globalThis.t.text("workbench.plugin-workbench.relation-note", { note: part }))
       .join("");
-    stat.textContent =
-      globalThis.t.text(
-        removing ? "workbench.plugin-workbench.removed-from-project" : "workbench.plugin-workbench.added-to-project",
-        { project: project.display_name },
-      ) + note;
+    const receipt =
+      targetProject === PERSONAL_SPACE_PROJECT_ID
+        ? globalThis.t.text(
+            removing ? "workbench.plugin-workbench.removed-from-personal" : "workbench.plugin-workbench.added-to-personal",
+          )
+        : globalThis.t.text(
+            removing ? "workbench.plugin-workbench.removed-from-project" : "workbench.plugin-workbench.added-to-project",
+            { project: project.display_name },
+          );
+    stat.textContent = receipt + note;
     if (!removing) window.molisCraft?.land(clickedCard);
   } catch (error) {
     molisWorkRequest.show(stat, error);

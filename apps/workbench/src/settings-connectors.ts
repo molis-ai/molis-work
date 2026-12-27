@@ -4,10 +4,11 @@ import { credentialInputs, recommendedMethod, type ConnectorPrimitives, connecto
 import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkSettingsView } from "./settings-view.js";
 import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { connectorMarkFallback, renderConnectionProgress } from "./service-connection-parts.js";
-import { checkable, connectionLineState, renderConnectionBox, renderConnectionLine, renderJudgmentSentence, renderWebSearchSentence } from "./settings-connection-lines.js";
+import { checkable, connectionLineState, renderConnectionBox, renderConnectionLine, renderWebSearchSentence } from "./settings-connection-lines.js";
 import { renderPluginSlots } from "./settings-plugins.js";
 import { WEB_SEARCH_BUILTIN_SOURCE } from "@molis-ai/molis-work-contracts/services/web-search";
-import { RuntimePluginDirectory } from "./plugin-catalog.js";
+import { pluginDirectoryFor, pluginUsingService } from "./plugin-catalog.js";
+import type { PluginDirectory } from "./plugin-directory.js";
 
 /** Kept in the existing connection detail; the four dimensions are never collapsed into one success badge. */
 export function renderConnectionStatus(status: ConnectorConnectionStatus | undefined, p: { readText(text: string, values?: Record<string, string | number>): string; escapeHtml(value: unknown): string }): string {
@@ -251,7 +252,7 @@ export function renderConnectorMark(connectorId: string, escapeHtml: ConnectorsS
   return `<span class="settings-connector-mark" data-connector-mark="${escapeHtml(connectorId)}" data-on="light" aria-hidden="true">${mark}</span>`;
 }
 
-function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly ConnectorConnectionView[], plugins: RuntimePluginDirectory, p: ConnectorsSettingsPrimitives): string {
+function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly ConnectorConnectionView[], plugins: PluginDirectory, p: ConnectorsSettingsPrimitives): string {
   const { escapeHtml: e } = p;
   const active = connections.filter(connection => connection.state === "connected" && connection.enabled !== false);
   if (!active.length || card.availability !== "live") return "";
@@ -260,7 +261,7 @@ function renderNextSteps(card: ConnectorSettingsCardView, connections: readonly 
   if (active.some(row => row.auth_method === "mcp" && row.agent_available === false)) instructions.push({ text: uiText.text("workbench.settings-connectors.connection-uses-provider-s-native-transport-under-advanced") });
   if (active.some(row => row.auth_method === "cli")) instructions.push({ text: uiText.text("workbench.settings-connectors.account-managed-client-machine-can-check-connection-view") });
   if (active.some(row => row.auth_method === "oauth" || row.auth_method === "token")) {
-    const sourcePlugin = plugins.using(PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION);
+    const sourcePlugin = pluginUsingService(plugins, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION);
     if (card.ui_kind === "models" && card.declared_by === null) instructions.push({ text: uiText.text("workbench.settings-connectors.choose-connection-model-settings-then-pick-model-check"), label: uiText.text("workbench.settings-connectors.open-model-settings"), href: "/settings/models" });
     else if (card.uses?.includes("source_pull")) instructions.push(!sourcePlugin ? { text: uiText.text("workbench.settings-connectors.no-plugin-takes-sources") } : { text: uiText.text("workbench.settings-connectors.add-source-in-plugin", { plugin: sourcePlugin.name }), label: uiText.text("workbench.settings-connectors.choose-project-add-source"), projectLabel: uiText.text("workbench.connectors-settings.open-plugin-add-source", { plugin: sourcePlugin.name }), href: "/", plugin: sourcePlugin.plugin_id });
     else if (card.ui_kind !== "mcp" || card.declared_by !== null) instructions.push({ text: uiText.text("workbench.settings-connectors.can-check-account-s-authorization-api-connection-doesn") });
@@ -275,7 +276,7 @@ function renderAdvanced(body: string, _p: ConnectorsSettingsPrimitives): string 
 }
 
 /** A service's own part: where it comes from, its accounts, the way to connect it (or one more account), what to do next, and 高级. */
-function renderServiceBody(card: ConnectorSettingsCardView, connections: readonly ConnectorSettingsConnection[], plugins: RuntimePluginDirectory, p: ConnectorsSettingsPrimitives): string {
+function renderServiceBody(card: ConnectorSettingsCardView, connections: readonly ConnectorSettingsConnection[], plugins: PluginDirectory, p: ConnectorsSettingsPrimitives): string {
   const { escapeHtml: e } = p;
   // null is the platform's own; an object names the declaring package; undefined means nothing said where the service comes from, so
   // no source line is shown rather than a trust label the page cannot back.
@@ -304,14 +305,14 @@ function renderPanelDialog(options: { id: string; title: string; body: string; a
 }
 
 export function renderConnectorsSettings(
-  view: Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup" | "capabilities" | "judgment" | "plugin_slots" | "context_project" | "plugin_directory" | "web_search">,
+  view: Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup" | "capabilities" | "plugin_slots" | "context_project" | "plugin_directory" | "web_search">,
   primitives: ConnectorsSettingsPrimitives,
 ): string {
   const { readText, escapeHtml: e } = primitives;
   const cards = view.connectors ?? [];
   if (view.connector_setup !== undefined) return renderConnectorRequest(view.connector_setup, cards, primitives);
   const connections = [...view.connector_connections ?? []].sort((a, b) => connectionOrder(a) - connectionOrder(b));
-  const plugins = new RuntimePluginDirectory(view.plugin_directory);
+  const plugins = pluginDirectoryFor(view.plugin_directory);
   const cardOf = (serviceId: string) => cards.find(card => card.connector_id === serviceId);
   const of = (serviceId: string) => connections.filter(connection => connection.service_id === serviceId);
   const lines = connections.map(connection => ({ connection, card: cardOf(connection.service_id) }))
@@ -336,7 +337,7 @@ export function renderConnectorsSettings(
     <div class="settings-body" data-connectors-list>
       ${lines ? `<ul class="connection-lines">${lines}</ul>` : `<p class="connection-say">${uiText(view.web_search?.default_source === WEB_SEARCH_BUILTIN_SOURCE && !view.web_search.default_unusable ? "workbench.connection-lines.none-yet" : "workbench.connection-lines.none-yet-plain")}</p>`}
       ${slots ? `<p class="connection-say connection-say--quiet">${uiText("workbench.connection-lines.plugins-choose", { count: view.plugin_slots?.length ?? 0 })}<button class="connection-say__link" type="button" data-source-dialog-open="slots">${uiText("workbench.connection-lines.plugins-look")}</button></p>` : ""}
-      <div class="connection-says">${renderJudgmentSentence(view.judgment)}${renderWebSearchSentence(view.web_search, cards)}</div>
+      <div class="connection-says">${renderWebSearchSentence(view.web_search, cards)}</div>
       ${renderConnectionBox(cards, connected, flows)}
     </div>
     ${dialogs}${orphans}
@@ -355,9 +356,9 @@ function CLIENT_TEMPLATES(p: ConnectorsSettingsPrimitives): string {
     <template data-connector-template="progress-key">${progress([uiText.text("workbench.settings-connectors.step-enter-key"), uiText.text("workbench.settings-connectors.step-check-key"), uiText.text("workbench.settings-connectors.step-ready")])}</template>
     <template data-connector-template="running">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.connecting"), state: "running", tone: "progress", plain: true })}</template>
     <template data-connector-template="switching">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.switch-account"), state: "answer", tone: "attention", plain: true })}</template>
-    <template data-connector-template="reach-connected">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.reachable-checked-time"), state: "connected", tone: "done", plain: true })}</template>
-    <template data-connector-template="reach-failed">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.check-failed-time"), state: "failed", tone: "blocked", plain: true })}</template>
-    <template data-connector-template="reach-limited">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.rate-limited-service-checks-again-time"), state: "retrying", tone: "hold", plain: true })}</template>
+    <template data-connector-template="reach-connected">${renderStatusMark({ label: "", state: "connected", tone: "done", plain: true })}</template>
+    <template data-connector-template="reach-failed">${renderStatusMark({ label: "", state: "failed", tone: "blocked", plain: true })}</template>
+    <template data-connector-template="reach-limited">${renderStatusMark({ label: "", state: "retrying", tone: "hold", plain: true })}</template>
     <template data-connector-template="draft">${draftNote(p)}</template>`;
 }
 

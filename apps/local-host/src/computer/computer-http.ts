@@ -19,7 +19,7 @@ import { writeLocalJson } from "../web-http.js";
 import { resolveWebLocale } from "../web-locale.js";
 import type { WebCoreAttachments } from "../web-routing.js";
 import { createDesktopActionRiskAssessor } from "./computer-action-risk.js";
-import { ComputerSettings } from "./computer-settings.js";
+import { BUNDLE_ID_PATTERN, ComputerSettings } from "./computer-settings.js";
 import { ComputerDesk, ComputerRecords, HelperConnection, computerErrors, listVerifiableComputerApps, presentComputerRecord, type DiscoveredComputerApp, type HelperPermission } from "@molis-ai/molis-work-service-computer";
 
 // ── Computer tab HTTP endpoints ──────────────────────────────────────────────
@@ -64,9 +64,13 @@ export function computerRoundStop(ports: {
 }
 
 const PERMISSIONS: readonly HelperPermission[] = ["accessibility", "screen_recording", "input_monitoring"];
-const BUNDLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]{0,199}$/u;
 const computerDoor = webEntryDoor<ComputerSettingsEntry>("computer");
 const computerWrite = { scope: "home", effect: "local_write" } as const;
+
+function assertBundleId(bundleId: unknown): asserts bundleId is string {
+  if (typeof bundleId !== "string") throw new ActionError("actions.input_invalid", "Missing app bundle id", { text_key: "common.error.invalid" });
+  if (!BUNDLE_ID_PATTERN.test(bundleId)) throw new ActionError("actions.input_invalid", "Invalid app bundle id", { text_key: "common.error.invalid" });
+}
 
 export interface ComputerForbiddenEntry {
   readonly bundle_id: string;
@@ -86,8 +90,7 @@ function writeComputerSettings(entry: ComputerSettingsEntry, enabled: boolean) {
 
 function updateComputerForbidden(entry: ComputerSettingsEntry, input: { readonly remove?: string; readonly bundle_id?: string; readonly name?: string }): { readonly forbidden: readonly ComputerForbiddenEntry[] } {
   if (input.remove) return { forbidden: entry.settings.allow(input.remove) };
-  if (typeof input.bundle_id !== "string") throw new ActionError("actions.input_invalid", "Missing app bundle id", { text_key: "common.error.invalid" });
-  if (!BUNDLE_ID_PATTERN.test(input.bundle_id)) throw new ActionError("actions.input_invalid", "Invalid app bundle id", { text_key: "common.error.invalid" });
+  assertBundleId(input.bundle_id);
   return { forbidden: entry.settings.forbid({ bundle_id: input.bundle_id, name: typeof input.name === "string" ? input.name : input.bundle_id }) };
 }
 
@@ -203,10 +206,7 @@ export const computerActions = {
       },
     },
   }, async (entry, input, caller) => {
-    if (!input.remove) {
-      if (typeof input.bundle_id !== "string") throw new ActionError("actions.input_invalid", "Missing app bundle id", { text_key: "common.error.invalid" });
-      if (!BUNDLE_ID_PATTERN.test(input.bundle_id)) throw new ActionError("actions.input_invalid", "Invalid app bundle id", { text_key: "common.error.invalid" });
-    }
+    if (!input.remove) assertBundleId(input.bundle_id);
     await caller.beforeEffect();
     requireSynchronous(caller.assert_authority_current?.());
     caller.signal?.throwIfAborted();
@@ -441,10 +441,7 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
         const input: { remove?: string; bundle_id?: string; name?: string } = body.remove && typeof body.remove === "string"
           ? { remove: body.remove }
           : { ...(typeof body.bundle_id === "string" ? { bundle_id: body.bundle_id } : {}), ...(typeof body.name === "string" ? { name: body.name } : {}) };
-        if (!input.remove) {
-          if (typeof input.bundle_id !== "string") throw new ActionError("actions.input_invalid", "Missing app bundle id", { text_key: "common.error.invalid" });
-          if (!BUNDLE_ID_PATTERN.test(input.bundle_id)) throw new ActionError("actions.input_invalid", "Invalid app bundle id", { text_key: "common.error.invalid" });
-        }
+        if (!input.remove) assertBundleId(input.bundle_id);
         const result = call
           ? await computerDoor.invoke(call, computerActions.setForbidden.definition, input)
           : updateComputerForbidden(entry, input);
@@ -467,7 +464,7 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
         try {
           assertWorkbench();
           let status: Awaited<ReturnType<HelperConnection["ensure"]>>;
-          try { status = await ports.helper.ensure(); }
+          try { status = await ports.helper.ensure({ by_person: true }); }
           catch (error) {
             assertWorkbench();
             const problem = localizeWebErrorMessage(error, "common.error.unavailable");

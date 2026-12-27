@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { backgroundTaskRow, backgroundTaskRows, readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
 import { ActionError, bindActionClient, defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAINLINE_CONTROL_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMISSION, mainlineActions, type BackgroundTaskDecideRequest, type BackgroundTaskRow, type BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { MAINLINE_CONTROL_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMISSION, mainlineActions, type BackgroundTaskDecideRequest, type BackgroundTaskRow, type BackgroundTasksReadResult, type WaitingReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { waitingMark, workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { reviewDocuments } from "./fixtures/agent-review-row.js";
+import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -155,6 +157,15 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   assert.deepEqual(unprotected.tasks.find(task => task.subject.id === "held")?.decisions, [], "web-shaped provenance alone does not reveal the proposal");
   const postTable = await home.web.post<BackgroundTasksReadResult>(route, {});
   assert.deepEqual(postTable.tasks.find(task => task.subject.id === "held")?.decisions.map(decision => decision.id), ["owned"]);
+  // Put off at the page, by what it asks there, it waits for them nowhere: neither on Home nor for the Assistant, who are not shown what it proposes.
+  const readsLine = () => client.invoke(assistant, { capability_id: "assistant.background.read" }, {}) as Promise<{ line: { now: Array<{ title: string }> } }>;
+  // A brief is kept for a few seconds in each language, so each look here is in another one.
+  const waits = async (language: string) => [(await (await fetch(`${home.origin}/api/projects/${project.project_id}/brief`, { headers: { "accept-language": language, "x-molis-work-control-token": home.controlToken } })).json() as { summary: { waiting: number } }).summary.waiting,
+    (await readsLine()).line.now.length, (await home.web.post<WaitingReadResult>(projectRoute + "/api/mainline/waiting", workLineWindow(Date.now()))).items.length];
+  assert.deepEqual(await waits("zh"), [1, 1, 1]);
+  assert.deepEqual([row.asks, copy.tasks.find(task => task.subject.id === "held")?.asks], [["owned"], []], "only that it is still open is told to everybody");
+  withPersonNotices(home.home, true, ({ all }) => all.putOff({ owner_id: view.provider.plugin_id! }, { partition_id: project.project_id, object_id: "held", mark: waitingMark([row]), until: "changed" }));
+  assert.deepEqual(await waits("en"), [0, 0, 0]);
   const answer: BackgroundTaskDecideRequest = { source: row.source, subject: row.subject, decision: "owned", role: "approve", review_version: "proposal-1" };
   const post = (input: BackgroundTaskDecideRequest) => home.web.post(route + "/decide", input);
   await assert.rejects(client.invoke(me, mainlineActions.decide, answer), { code: "actions.forbidden" }, "a user-shaped invocation needs the actual page entry");

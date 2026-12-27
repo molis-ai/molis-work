@@ -2,7 +2,7 @@ import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/ac
 import type { FeedOutRuleMatch, FeedOutRuleWrite } from "./page-schema.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cursorPair, pageOf, pageSize } from "./page-schema.js";
-import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, isAbortError } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { feedErrors } from "./contract/feed.js";
 import type { ArtifactJsonValue } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -194,7 +194,7 @@ const CALL_REFUSALS: ReadonlySet<string> = new Set([
 export function throwIfCallRefused(error: unknown): void {
   if (!error || typeof error !== "object") return;
   const code = "code" in error && typeof error.code === "string" ? error.code : "";
-  const aborted = "name" in error && error.name === "AbortError";
+  const aborted = isAbortError(error);
   if (aborted || CALL_REFUSALS.has(code) || actionErrorKind(error) === "forbidden") throw error;
 }
 

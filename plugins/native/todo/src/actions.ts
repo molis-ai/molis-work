@@ -5,7 +5,7 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { arraySchema as array, bindDirectoryListHandler, clockInstant, bindSearchEntriesHandler, createActionDefinition, definePublishedKind, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
-import { format, listArg, recurrenceText, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiIntlLocale, format, listArg, recurrenceText, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { batchChange, choices, createInput, date, id, idsInput, instant, isTodoDate, itemFields, itemSchema, linkChangeInput, localDate, pageFields, pageOutput, relation, revertInput, revision, statusInput, status, text, todoErrors, todoModelRequired, updateInput, waiting } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoEditableField, type TodoItem, type TodoView, type TodoWaitingPerson } from "./contract.js";
 import { createTodoDateHandlers, todoDateActions, type TodoModelCall } from "./date-reading.js";
@@ -48,8 +48,16 @@ export const todoSearchActions = {
 export const todoWorkEventsAction = defineWorkEventsAction("todo.events", [TODO_SUBJECT_KIND], "待办事件", ["todo:read"], ["todo-changed"]);
 
 const STATUS_LABELS: Record<TodoItem["status"], [string, string]> = {
-  open: ["todo.status.open", "Open"], doing: ["todo.status.doing", "In progress"], waiting: ["todo.status.waiting", "Waiting"], done: ["todo.status.done", "Done"], cancelled: ["todo.status.cancelled", "Cancelled"],
+  open: ["todo.status.open", "Not started"], doing: ["todo.status.doing", "In progress"], waiting: ["todo.status.waiting", "Waiting on others"], done: ["todo.status.done", "Completed"], cancelled: ["todo.status.cancelled", "Canceled"],
 };
+const RELATION_LABELS: Record<NonNullable<TodoItem["links"][number]["relation"]>, [string, string]> = {
+  blocked_by: ["todo.relation.blocked-by", "This to-do depends on the linked one"],
+  blocks: ["todo.relation.blocks", "The linked to-do depends on this one"],
+  split_from: ["todo.relation.split-from", "Split from"],
+  merged: ["todo.relation.merged", "Merged from"],
+  related: ["todo.relation.related", "Related"],
+};
+const fallbackList = (items: readonly string[]) => new Intl.ListFormat(activeUiIntlLocale()).format(items);
 const FIELD_LABELS: Record<TodoEditableField, [string, string]> = {
   title: ["todo.field.what", "Title"], notes: ["todo.field.notes", "Notes"], due_date: ["todo.field.due-date", "Due date"], due_time: ["todo.field.due-time", "Due time"],
   planned_date: ["todo.field.planned-date-long", "Planned date"], remind_at: ["todo.quick.remind", "Reminder"], important: ["todo.field.important", "Important"], waiting: ["todo.field.waiting-who", "Waiting on"], repeat: ["todo.field.repeat", "Repeat"],
@@ -66,27 +74,30 @@ export function todoText(item: TodoItem): string {
     item.remind_at ? (tryUiText("todo.context.remind-line", { at: item.remind_at }) ?? `Reminder: ${item.remind_at}`) : "",
     item.important ? (tryUiText("todo.context.important-line") ?? "Important: Yes (marked by you)") : "",
     item.status === "waiting" && item.waiting
-      ? (item.waiting.follow_up_on ? (tryUiText("todo.context.waiting-followup-line", { details: listArg(waitingParts), date: item.waiting.follow_up_on }) ?? `Waiting on: ${waitingParts.join(", ")}; follow up on ${item.waiting.follow_up_on}`)
-        : (tryUiText("todo.context.waiting-line", { details: listArg(waitingParts) }) ?? `Waiting on: ${waitingParts.join(", ")}`)) : "",
+      ? (item.waiting.follow_up_on ? (tryUiText("todo.context.waiting-followup-line", { details: listArg(waitingParts), date: item.waiting.follow_up_on }) ?? `Waiting on: ${fallbackList(waitingParts)}; follow up on ${item.waiting.follow_up_on}`)
+        : (tryUiText("todo.context.waiting-line", { details: listArg(waitingParts) }) ?? `Waiting on: ${fallbackList(waitingParts)}`)) : "",
     item.status === "waiting" && item.waiting ? (tryUiText("todo.context.asked-line", { date: item.waiting.since }) ?? `Asked on: ${item.waiting.since}`) : "",
-    item.status === "waiting" && item.waiting?.nudged_at ? (tryUiText("todo.context.nudged-line", { at: item.waiting.nudged_at }) ?? `Last nudged: ${item.waiting.nudged_at}`) : "",
+    item.status === "waiting" && item.waiting?.nudged_at ? (tryUiText("todo.context.nudged-line", { at: item.waiting.nudged_at }) ?? `Last followed up: ${item.waiting.nudged_at}`) : "",
     item.repeat ? (tryUiText("todo.context.repeat-line", { rule: recurrenceText(item.repeat.rule) }) ?? `Repeats: ${JSON.stringify(item.repeat.rule)}`) : "",
     item.notes ? (tryUiText("todo.context.notes-line", { notes: item.notes }) ?? `Notes:\n${item.notes}`) : "",
     ...item.sources.map(source => {
       const sourceTitle = source.title || (source.plugin_id === TODO_PLUGIN_ID && "key" in source.label_ref
-        ? source.label_ref.key === "todo.source.assistant" ? (tryUiText("todo.source.created-by-assistant") ?? "Created by assistant")
-          : source.label_ref.key === "todo.source.manual" ? (tryUiText("todo.source.created-manually") ?? "You added this manually") : source.label_ref.key : "");
+        ? source.label_ref.key === "todo.source.assistant" ? (tryUiText("todo.source.created-by-assistant") ?? "Created by the Assistant at your request")
+          : source.label_ref.key === "todo.source.manual" ? (tryUiText("todo.source.created-manually") ?? "Added manually") : source.label_ref.key : "");
       const reason = source.reason ? tryUiText("todo.source.reason", { reason: source.reason }) ?? ` (${source.reason})` : "";
       const evidence = source.excerpt ? tryUiText("todo.source.evidence", { text: source.excerpt }) ?? `Evidence: ${source.excerpt}` : "";
       return (tryUiText("todo.source.title-line", { title: sourceTitle }) ?? `Source: ${sourceTitle}`) + reason + (evidence ? "\n  " + evidence : "");
     }),
-    ...item.links.map(link => link.relation ? (tryUiText("todo.context.link-relation-line", { title: link.title, relation: link.relation }) ?? `Link: ${link.title} (${link.relation})`)
-      : link.outcome === "draft" ? (tryUiText("todo.context.link-draft-line", { title: link.title }) ?? `Link: ${link.title} (draft)`)
-        : link.outcome === "done" ? (tryUiText("todo.context.link-done-line", { title: link.title }) ?? `Link: ${link.title} (completed action)`)
-          : (tryUiText("todo.context.link-line", { title: link.title }) ?? `Link: ${link.title}`)),
+    ...item.links.map(link => {
+      const relationText = link.relation ? (tryUiText(RELATION_LABELS[link.relation][0]) ?? RELATION_LABELS[link.relation][1]) : "";
+      return link.relation ? (tryUiText("todo.context.link-relation-line", { title: link.title, relation: relationText }) ?? `Link: ${link.title} (${relationText})`)
+        : link.outcome === "draft" ? (tryUiText("todo.context.link-draft-line", { title: link.title }) ?? `Link: ${link.title} (draft)`)
+          : link.outcome === "done" ? (tryUiText("todo.context.link-done-line", { title: link.title }) ?? `Link: ${link.title} (completed action)`)
+            : (tryUiText("todo.context.link-line", { title: link.title }) ?? `Link: ${link.title}`);
+    }),
     item.edited_fields.length
       ? (tryUiText("todo.context.edited-fields-line", { fields: listArg(item.edited_fields.map(field => tryUiText(FIELD_LABELS[field][0]) ?? FIELD_LABELS[field][1])) })
-        ?? `Edited by you: ${item.edited_fields.map(field => FIELD_LABELS[field][1]).join(", ")}`) : "",
+        ?? `Edited manually by you: ${fallbackList(item.edited_fields.map(field => FIELD_LABELS[field][1]))}`) : "",
   ].filter(Boolean).join("\n");
 }
 
@@ -156,7 +167,15 @@ export function todoWorkEvents(store: TodoStore, access: TodoAccess, now: Date, 
   return events;
 }
 
-const viewSchema = choices([["today", "今天"], ["waiting", "等待中"], ["unscheduled", "未安排"], ["upcoming", "即将到期"], ["all", "全部进行中"], ["closed", "已完成或已取消"], ["search", "全部未归档待办"]], "视图");
+const viewSchema = choices([
+  ["today", "Today", { key: "todo.date.today" }],
+  ["waiting", "Waiting on others", { key: "todo.view.waiting" }],
+  ["unscheduled", "Unscheduled", { key: "todo.view.unscheduled" }],
+  ["upcoming", "Upcoming", { key: "todo.view.upcoming" }],
+  ["all", "All active", { key: "todo.view.all" }],
+  ["closed", "Closed", { key: "todo.view.closed" }],
+  ["search", "All unarchived to-dos", { key: "todo.view.search" }],
+], "View");
 const flagSchema = { enum: ["overdue", "due_today", "planned_past", "planned_today", "stale"] };
 const listedSchema = object({ ...itemFields, flags: array(flagSchema), person: nullable(text) });
 const personSchema = object({ key: text, who: text, contact: waiting.properties.contact, total: { type: "integer", minimum: 1 }, since: nullable(date), nudged_at: nullable(text), follow_up_on: nullable(date) });
@@ -185,12 +204,12 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
     input_schema: input, output_schema: output, ...extra });
 const resultSubject = { id: "item.id", revision: "item.revision" };
 const undoChange = { capability_id: "todo.changes.revert", input: { change_id: "change_id" } };
-const TODO_INTAKE = { intake_id: "todo", item_kind: TODO_SUBJECT_KIND, title: "待办", title_text: { key: "todo.directory.name" }, verb: "记成待办", verb_text: { key: "todo.intake.todo.verb" }, material_field: "notes",
+const TODO_INTAKE = { intake_id: "todo", item_kind: TODO_SUBJECT_KIND, title: "待办", title_text: { key: "todo.directory.name" }, verb: "添加为待办", verb_text: { key: "todo.intake.todo.verb" }, material_field: "notes",
   describe: "Work for someone to do or follow up on, possibly with a date or a dependency on another person. Exclude ideas and material kept only for reference.",
   examples: ["Send Lee the proposal by next Wednesday", "Follow up on reimbursement", "Schedule a design review"], prepare: { capability_id: "todo.fragment.offers" }, multiple: true,
-  accepts: [{ kind: "text" }, { kind: "file", hint: "建一条待办，标题用文件名", hint_text: { key: "todo.intake.file.hint" }, prepare: { capability_id: "todo.fragment.offers" }, name_only: true }],
-  needs: [{ field: "title", title: "要做的事", title_text: { key: "todo.intake.need.title" } },
-    { field: "due_date", title: "截止日期", title_text: { key: "todo.intake.need.due" }, blank: "空着就是没有期限", blank_text: { key: "todo.intake.need.due-blank" } }] } as const;
+  accepts: [{ kind: "text" }, { kind: "file", hint: "以文件或文件夹名称作为标题新建待办，不读取文件内容", hint_text: { key: "todo.intake.file.hint" }, prepare: { capability_id: "todo.fragment.offers" }, name_only: true }],
+  needs: [{ field: "title", title: "待办内容", title_text: { key: "todo.intake.need.title" } },
+    { field: "due_date", title: "截止日期", title_text: { key: "todo.intake.need.due" }, blank: "留空表示不设截止日期", blank_text: { key: "todo.intake.need.due-blank" } }] } as const;
 const onCommit = <I, O>(def: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...def, action: { ...def.action, invalidates: [] } });
 const described = <I, O>(def: ActionDefinition<I, O>, description: string): ActionDefinition<I, O> => ({ ...def, action: { ...def.action, description } });
 
@@ -202,25 +221,25 @@ export const todoActions = {
   get: define<{ item: TodoItem; flags: TodoFlag[]; history: Page<TodoChange>; related: Pick<TodoItem, "id" | "status">[]; backlinks: { item_id: string; title: string; relation: string | null }[] }>()("items.get", "读取待办", "Read a to-do with its reminder markers, linked items and their status, backlinks, and a page of its change history.", "query",
     object({ id, ...pageFields }, ["id"]), object({ item: itemSchema, flags: array(flagSchema), history: object({ ...pageOutput(changeSchema).properties, total: { type: "integer" } }), related: array(object({ id, status })), backlinks: array(object({ item_id: id, title: text, relation: nullable(relation) })) })),
   create: define<{ item: TodoItem; change_id: string; replayed: boolean }>()("items.create", "新建待办", "Create a to-do. Set dates only when explicitly given in the source or by the person. Reuse request_id when retrying the same request to avoid duplicates.", "local_write",
-    createInput, object({ item: itemSchema, change_id: id, replayed: { type: "boolean" } }), { invalidates: [], result_subject: resultSubject, result_view: { summary: "已加入待办", title_pointer: "/item/title" }, undo: undoChange, intake: TODO_INTAKE }),
+    createInput, object({ item: itemSchema, change_id: id, replayed: { type: "boolean" } }), { invalidates: [], result_subject: resultSubject, result_view: { summary: "Added to to-dos", summary_text: { owner: "workbench", key: "common.presentation.done" }, title_pointer: "/item/title" }, undo: undoChange, intake: TODO_INTAKE }),
   update: define<{ item: TodoItem; change_id: string | null }>()("items.update", "修改待办", "Update only the supplied fields. Include read_revision, read_title and read_notes from the original read. Concurrent notes merge by line. Conflicts keep your lines followed by the other edits, marked in notes_marks. A conflicting title goes in other_title until the next title edit. Omitting read_notes may restore deleted lines. Omitting read_revision intentionally replaces the supplied text without merging. Other fields take the supplied values. Undo with todo.changes.revert.", "local_write",
-    updateInput, changedSchema, { invalidates: [], result_subject: resultSubject, input_subject: { id: "id", expected_revision: "read_revision" }, result_view: { summary: "已修改待办", title_pointer: "/item/title" }, undo: undoChange }),
-  status: define<{ item: TodoItem; change_id: string | null; next: TodoItem | null }>()("items.status", "改待办状态", "Set a to-do to open, doing, waiting, done or cancelled only when explicitly asked to change status. Requests to advance, follow up or do the work do not imply a status change. Propose a change if needed and let the person decide. Mark done only when the person confirms completion. Completing a repeating to-do makes the next one, returned as next.", "local_write",
-    object({ id, status: statusInput }, ["id", "status"]), statusChangedSchema, { invalidates: [], result_subject: resultSubject, result_view: { summary: "已改状态", title_pointer: "/item/title" }, undo: undoChange }),
-  archive: define<{ item: TodoItem; change_id: string | null }>()("items.archive", "归档或取回待办", "Archives a completed or canceled to-do, or brings an archived one back without changing its status.", "local_write",
+    updateInput, changedSchema, { invalidates: [], result_subject: resultSubject, input_subject: { id: "id", expected_revision: "read_revision" }, result_view: { summary: "Updated to-do", summary_text: { owner: "workbench", key: "common.presentation.done" }, title_pointer: "/item/title" }, undo: undoChange }),
+  status: define<{ item: TodoItem; change_id: string | null; next: TodoItem | null }>()("items.status", "更改待办状态", "Set a to-do to open, doing, waiting, done or cancelled only when explicitly asked to change status. Requests to advance, follow up or do the work do not imply a status change. Propose a change if needed and let the person decide. Mark done only when the person confirms completion. Completing a repeating to-do makes the next one, returned as next.", "local_write",
+    object({ id, status: statusInput }, ["id", "status"]), statusChangedSchema, { invalidates: [], result_subject: resultSubject, result_view: { summary: "Updated to-do status", summary_text: { owner: "workbench", key: "common.presentation.done" }, title_pointer: "/item/title" }, undo: undoChange }),
+  archive: define<{ item: TodoItem; change_id: string | null }>()("items.archive", "归档或取消归档待办", "Archives a completed or canceled to-do, or brings an archived one back without changing its status.", "local_write",
     object({ id, archived: { type: "boolean", title: "Archived", title_text: { key: "todo.field.archived" } } }, ["id", "archived"]), changedSchema, { invalidates: [], result_subject: resultSubject, undo: undoChange }),
   remove: define<{ deleted: true; id: string }>()("items.delete", "删除待办", "Permanently deletes a to-do and its change history. This can’t be undone.", "destructive",
     object({ id }, ["id"]), object({ deleted: { const: true }, id }), { invalidates: deleteTopics, removes_subject: true }),
-  batch: define<{ items: TodoItem[]; changed_count: number; batch_id: string | null }>()("items.batch", "批量处理待办", "Apply one change to selected to-dos atomically. Change status, planned date or deadline, defer by days, or archive. Count only actual changes. A batch_id for undo is returned only if something changed.", "local_write",
+  batch: define<{ items: TodoItem[]; changed_count: number; batch_id: string | null }>()("items.batch", "批量更新待办", "Apply one change to selected to-dos atomically. Change status, planned date or deadline, defer by days, or archive. Count only actual changes. A batch_id for undo is returned only if something changed.", "local_write",
     object({ ids: idsInput, change: batchChange }, ["ids", "change"]),
     object({ items: array(itemSchema), changed_count: { type: "integer", minimum: 0 }, batch_id: nullable(id) }), { invalidates: [], undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } } }),
   revert: define<{ items: TodoItem[]; removed_ids: string[] }>()("changes.revert", "撤销待办修改", "Undoes a single or batch change if nothing newer modified the item. Undoing a new item removes it.", "local_write",
     revertInput, object({ items: array(itemSchema), removed_ids: array(id) }), { invalidates: [] }),
-  link: define<{ item: TodoItem; change_id: string }>()("items.link", "关联到待办", "Add or remove a link to a goal, material, another to-do (dependency, split, merge or related work), an outcome (draft or completed action), or assistant work.", "local_write",
+  link: define<{ item: TodoItem; change_id: string }>()("items.link", "管理待办关联", "Add or remove a link to a goal, material, another to-do (dependency, split, merge or related work), an outcome (draft or completed action), or assistant work.", "local_write",
     linkChangeInput, object({ item: itemSchema, change_id: id }), { invalidates: [], result_subject: resultSubject, undo: undoChange }),
-  dueReminders: define<Page<{ item: TodoItem; late: boolean }>>()("reminders.due", "到了时间的提醒", "List unfinished to-dos with unacknowledged reminders that have fallen due, however long ago. The late flag identifies reminders missed while nobody was watching.", "query",
+  dueReminders: define<Page<{ item: TodoItem; late: boolean }>>()("reminders.due", "列出到期提醒", "List unfinished to-dos with unacknowledged reminders that have fallen due, however long ago. The late flag identifies reminders missed while nobody was watching.", "query",
     object(pageFields, []), pageOutput(object({ item: itemSchema, late: { type: "boolean" } }))),
-  acknowledgeReminder: define<{ item: TodoItem }>()("reminders.acknowledge", "知道了", "Dismisses the current due reminder without changing the to-do or its reminder time.", "local_write",
+  acknowledgeReminder: define<{ item: TodoItem }>()("reminders.acknowledge", "确认提醒", "Dismisses the current due reminder without changing the to-do or its reminder time.", "local_write",
     object({ id, remind_at: { ...instant, format: "date-time" } }), object({ item: itemSchema }), { invalidates: [], result_subject: { id: resultSubject.id } }),
   placementExport: described(defineObjectExportAction("todo.placement.export", [TODO_SUBJECT_KIND, TODO_BATCH_SUBJECT_KIND], "待办", TODO_READ),
     "Read a to-do with its history or a review batch for transfer to another personal space or project."),
@@ -233,7 +252,7 @@ export const todoActions = {
   directoryList: defineDirectoryListAction("todo.directory.list", TODO_READ),
   subject: todoSearchActions.subject,
   composerPick: todoSearchActions.pick,
-  fragmentOffers: described(defineFragmentOffersAction("todo.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以记成待办", [...TODO_READ], []),
+  fragmentOffers: described(defineFragmentOffersAction("todo.fragment.offers", [FRAGMENT_ANY_OBJECT], "准备将选中内容添加为待办", [...TODO_READ], []),
     "Prepares ready-to-run to-do actions from your selected snippet without creating anything yet."),
 };
 
@@ -246,8 +265,8 @@ const readText = (key: string, values: Record<string, string | number>, fallback
 function prepareTodoFromFile({ fragment: { object: file }, request_id }: FragmentOffersInput): FragmentActionOffer[] {
   const title = file.title?.trim();
   if (!title) return [];
-  return [{ offer_id: "todo", title: readText("todo.intake.todo.verb", {}, "记成待办"), action: { capability_id: "todo.items.create" }, input: { title, request_id,
-    sources: [{ ...todoSourceRef("todo.source.material"), title, reason: readText("todo.offer.from-file-reason", {}, "从文件记成待办"), subject: { kind: file.kind, id: file.id }, open: null }] },
+  return [{ offer_id: "todo", title: readText("todo.intake.todo.verb", {}, "Add as a to-do"), action: { capability_id: "todo.items.create" }, input: { title, request_id,
+    sources: [{ ...todoSourceRef("todo.source.material"), title, reason: readText("todo.offer.from-file-reason", {}, "Added as a to-do from a file"), subject: { kind: file.kind, id: file.id }, open: null }] },
     editable: ["title", "notes", "due_date"] }];
 }
 
@@ -258,13 +277,15 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
   const title = (value.split("\n")[0] ?? value).trim() || value;
   const { object: target } = input.fragment, written = target.kind === "project";
   const chars = [...title];
-  const snippet = chars.length <= 80 ? title : readText("todo.preview.truncated-chars", { text: chars.slice(0, 80).join(""), count: chars.length - 80 }, `${chars.slice(0, 80).join("")}…（还有 ${chars.length - 80} 字）`);
-  const summary = target.title ? readText("todo.offer.summary-from-object", { title: snippet, source: target.title }, `记一条待办：「${snippet}」（记下它出自「${target.title}」）`)
-    : readText("todo.offer.summary-from-selection", { title: snippet }, `记一条待办：「${snippet}」（记下它出自选中的内容）`);
-  return [{ offer_id: "todo", title: readText("todo.intake.todo.verb", {}, "记成待办"), action: { capability_id: "todo.items.create" }, input: {
+  const snippet = chars.length <= 80 ? title : readText("todo.preview.truncated-chars", { text: chars.slice(0, 80).join(""), count: chars.length - 80 }, `${chars.slice(0, 80).join("")}… (${chars.length - 80} more characters)`);
+  // A whole Inbox item already supplies its title. Keep the full source on the to-do.
+  const summary = target.title === title ? snippet
+    : target.title ? readText("todo.offer.summary-from-object", { title: snippet, source: target.title }, `${snippet} · ${target.title}`)
+    : readText("todo.offer.summary-from-selection", { title: snippet }, snippet);
+  return [{ offer_id: "todo", title: readText("todo.intake.todo.verb", {}, "Add as a to-do"), action: { capability_id: "todo.items.create" }, input: {
     title, ...(value !== title ? { notes: value } : {}), request_id: input.request_id,
-    ...(written ? {} : { sources: [{ ...todoSourceRef("todo.source.material"), title: target.title || readText("todo.offer.selected-content", {}, "选中的内容"), excerpt: value,
-      reason: readText("todo.offer.from-selection-reason", {}, "从选中的内容记成待办"), subject: { kind: target.kind, id: target.id }, open: null }] }) },
+    ...(written ? {} : { sources: [{ ...todoSourceRef("todo.source.material"), title: target.title || readText("todo.offer.selected-content", {}, "Selected text"), excerpt: value,
+      reason: readText("todo.offer.from-selection-reason", {}, "Added as a to-do from selected text"), subject: { kind: target.kind, id: target.id }, open: null }] }) },
   ...(written ? {} : { summary }), editable: ["title", "notes", "due_date"] }];
 }
 
@@ -321,7 +342,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     bindActionHandler(todoActions.archive, (input, caller) => write(store => store.setArchived(input.id, input.archived, todoAccess(caller)))),
     bindActionHandler(todoActions.remove, (input, caller) => deleteItem(store => { store.delete(input.id, todoAccess(caller)); return { deleted: true as const, id: input.id }; })),
     bindActionHandler(todoActions.batch, (input, caller) => write(store => store.batch(input.ids, input.change, todoAccess(caller)))),
-    bindActionHandler(todoActions.revert, (input, caller) => write(store => store.revert(input, todoAccess(caller)))),
+    bindActionHandler(todoActions.revert, (input, caller) => write(store => new TodoOrganizer(store).revert(input, todoAccess(caller)))),
     bindActionHandler(todoActions.link, (input, caller) => write(store => store.link(input.id, { add: input.add, remove_link_id: input.remove_link_id }, todoAccess(caller)))),
     bindActionHandler(todoActions.dueReminders, (input, caller) => read(store => store.dueReminders(todoAccess(caller), ports.now?.(), input))),
     bindActionHandler(todoActions.acknowledgeReminder, (input, caller) => write(store => ({ item: store.acknowledgeReminder(input.id, input.remind_at, todoAccess(caller)) }))),

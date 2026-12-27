@@ -14,7 +14,7 @@ import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, typ
 import {
   assertCodeRoots, codePackageDefinition, createHostPermissions, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   codeClientKey, codeClientRequest, installedCodeClient, openPartitionPluginDatabase, partitionPluginScope, PLUGIN_STOP_HOOK_MS, PARTITION_PLUGIN_IDLE_MS, readCodePackage,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { installedLocalAccess } from "../apps/local-host/dist/installed-code-definition.js";
 import { codeBundle, packageAuthor, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
 import { connectorControl } from "./fixtures/connector-control.js";
@@ -620,35 +620,6 @@ test("the last instance stop cancels passive discovery awaiting its host", async
   await definition.start(here);
   await definition.stop!(here);
   assert.throws(project, { code: "extension_host.plugin_stopped" });
-});
-
-const withSkills = `export default {
-  agent_skills: [{ skill_id: "count", name: "Count", summary: "Count notes", tools: [], body: crypto.randomUUID() }],
-  start({ project_id }) { if (project_id === "failed") throw Object.assign(new Error(), { code: "counter.failed" }); return {}; },
-};`;
-
-test("a non-deferred definition drops stopped workers and keeps the remaining partition's skills", async t => {
-  const workerHost = lifecycleHost(t);
-  const definition = await installed(withSkills, view, { host: async () => workerHost });
-  const first = context("first"), second = context("second");
-  const packaged = definition.agent_skills;
-  await definition.start(first);
-  const firstBody = definition.agent_skills?.[0].body;
-  assert.ok(firstBody);
-  await definition.start(second);
-  assert.notEqual(definition.agent_skills?.[0].body, firstBody);
-  await definition.stop!(second);
-  assert.equal(definition.agent_skills?.[0].body, firstBody);
-  await definition.stop!(first);
-  assert.equal(definition.agent_skills, packaged);
-});
-
-test("a non-deferred definition drops a worker whose start failed after publishing its skills", async t => {
-  const workerHost = lifecycleHost(t);
-  const definition = await installed(withSkills, view, { host: async () => workerHost });
-  const packaged = definition.agent_skills;
-  await assert.rejects(definition.start(context("failed")), { code: "counter.failed" });
-  assert.equal(definition.agent_skills, packaged);
 });
 
 test("a code package's instance that stopped answering is started again on its next use; the hanging call is not repeated", async () => {

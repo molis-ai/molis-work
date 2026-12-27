@@ -1,10 +1,12 @@
-import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { HOST_FRAMED_SURFACES, pluginMarketCards, railEntries, renderPlatformFrameSurface, renderPluginFrameSurface, renderStagePage } from "@molis-ai/molis-work-app-workbench";
+import { HOST_FRAMED_SURFACES, renderPluginFrameSurface, renderStagePage } from "@molis-ai/molis-work-app-workbench";
+import { pluginMarketCards, railEntries, renderPlatformFrameSurface } from "@molis-ai/molis-work-app-workbench/testing";
 import { renderMolisWorkBarSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { uiHelpDeclarationProblems } from "@molis-ai/molis-work-plugin-sdk/ui";

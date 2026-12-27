@@ -136,10 +136,10 @@ type ElementExcess<I extends readonly unknown[], T extends readonly unknown[]> =
 type InputMatches<I, S> = [InferActionInput<S>] extends [I]
   ? [I] extends [StrictTarget<InferActionInput<S>>]
     ? [DeepExcess<I, InferActionInput<S>>] extends [never]
-      ? [DeepExcess<InferActionInput<S>, I>] extends [never] ? unknown : "schema 有接口没写的键"
-      : "接口有 schema 不认识的键"
-    : "接口比 schema 宽"
-  : "schema 比接口松";
+      ? [DeepExcess<InferActionInput<S>, I>] extends [never] ? unknown : "the schema has keys the interface does not"
+      : "the interface has keys the schema does not know"
+    : "the interface is wider than the schema"
+  : "the schema is looser than the interface";
 /** A public interface and its schema are two facts, so the compiler holds them together. Returns `ActionSchema`: the literal stays out of `.d.ts`. */
 export const inputSchemaFor = <I>() => <const S extends ActionSchema>(schema: S & InputMatches<I, S>): ActionSchema => schema;
 
@@ -160,7 +160,7 @@ export type DeepReadonly<T> = { readonly [K in keyof T]: DeepReadonly<T[K]> };
 
 // ── action-named-skills.ts ──
 
-// The two Host-written call context fields that carry Skills the person named (specs/capability-pack/contract-design.md §2.3); the
+// The two Host-written call context fields that carry Skills the person named (specs/archive/capability-pack/contract-design.md §2.3); the
 // fields themselves, and who writes them, are on `ActionCallContext.named_skills` and `skill_round`. Re-exported by `platform/actions`.
 
 /** Skills the person named, bound to the one action call the Host delivered them to. */
@@ -248,13 +248,43 @@ export function defineSubjectOffersAction(capabilityId: string, kinds: string[],
  * Shared platform presentation keys an action result view may name for its summary (Decision 97):
  * resolved in the viewer's language when the result is shown, instead of freezing registration locale.
  */
-export const ACTION_RESULT_SUMMARY_KEYS = ["common.presentation.done"] as const;
+export const ACTION_RESULT_SUMMARY_KEYS = [
+  "common.presentation.done",
+  "workbench.action-result.arrangement-tidy-opened",
+  "workbench.action-result.arrangement-setup-ready",
+  "workbench.action-result.guidance-saved",
+  "workbench.action-result.guidance-updated",
+  "workbench.action-result.guidance-proposed",
+  "workbench.action-result.automation-applied",
+  "workbench.action-result.automation-undone",
+  "workbench.action-result.connector-setup-prepared",
+  "workbench.action-result.connector-cli-prepared",
+  "workbench.action-result.connector-local-prepared",
+] as const;
 export type ActionResultSummaryKey = (typeof ACTION_RESULT_SUMMARY_KEYS)[number];
 export interface ActionResultSummaryRef {
   readonly owner: "workbench";
   readonly key: ActionResultSummaryKey;
 }
 const RESULT_SUMMARY_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(ACTION_RESULT_SUMMARY_KEYS);
+
+/**
+ * Shared platform presentation keys an action result view may name for its link label (Decision 97):
+ * resolved in the viewer's language when the result is shown, instead of freezing registration locale.
+ */
+export const ACTION_RESULT_LINK_KEYS = [
+  "workbench.automation-adoption.open-kit",
+  "workbench.action-result.open-tidy",
+  "workbench.action-result.review-setup",
+  "workbench.action-result.view-guidance",
+  "workbench.action-result.continue-setup",
+] as const;
+export type ActionResultLinkKey = (typeof ACTION_RESULT_LINK_KEYS)[number];
+export interface ActionResultLinkRef {
+  readonly owner: "workbench";
+  readonly key: ActionResultLinkKey;
+}
+const RESULT_LINK_KEYS: ReadonlySet<string> = /* @__PURE__ */ new Set(ACTION_RESULT_LINK_KEYS);
 
 /** Provider-owned presentation of a successful return, separate from the business output contract. */
 export interface ActionResultView {
@@ -273,6 +303,8 @@ export interface ActionResultView {
   /** A same-origin product destination. Placeholders are {project_id} or {/output/pointer}. */
   readonly link?: {
     readonly label: string;
+    /** Optional shared platform presentation key resolved in the viewer's current locale at display time. */
+    readonly label_text?: ActionResultLinkRef;
     readonly href_template: string;
     /** Used when the trusted call has no project. Only output pointers are available here. */
     readonly home_href_template?: string;
@@ -295,7 +327,7 @@ export interface ActionResultPresentation {
   readonly text?: string;
   /** Only `true` at `truncated_pointer` sets it. */
   readonly truncated?: true;
-  readonly link?: { readonly label: string; readonly href: string };
+  readonly link?: { readonly label: string; readonly label_text?: ActionResultLinkRef; readonly href: string };
   /** The authorization the card reads its state from and cancels; only a string of letters, digits and `-`, at most 100 characters. */
   readonly pending_connection?: { readonly authorization_id: string };
 }
@@ -313,6 +345,13 @@ export function validActionResultSummaryRef(value: unknown): value is ActionResu
   return keys.length === 2 && value.owner === "workbench" && typeof value.key === "string" && RESULT_SUMMARY_KEYS.has(value.key);
 }
 
+/** Accepts only an exact platform-owned shared link label key from `ACTION_RESULT_LINK_KEYS`. */
+export function validActionResultLinkRef(value: unknown): value is ActionResultLinkRef {
+  if (!object(value)) return false;
+  const keys = Object.keys(value);
+  return keys.length === 2 && value.owner === "workbench" && typeof value.key === "string" && RESULT_LINK_KEYS.has(value.key);
+}
+
 function validTemplate(value: unknown, allowProject: boolean): boolean {
   if (!nonemptyText(value) || !internal(value)) return false;
   return [...value.matchAll(TOKEN)].every(([, token]) => (allowProject && token === "project_id") || pointer(token))
@@ -328,7 +367,9 @@ export function validActionResultView(value: unknown): value is ActionResultView
     || (value.pending_connection !== undefined && !(object(value.pending_connection) && pointer(value.pending_connection.authorization_pointer)
       && value.pending_connection.authorization_pointer !== ""))) return false;
   if (value.link === undefined) return true;
-  return object(value.link) && nonemptyText(value.link.label) && validTemplate(value.link.href_template, true)
+  return object(value.link) && nonemptyText(value.link.label)
+    && (value.link.label_text === undefined || validActionResultLinkRef(value.link.label_text))
+    && validTemplate(value.link.href_template, true)
     && (value.link.home_href_template === undefined || validTemplate(value.link.home_href_template, false));
 }
 
@@ -356,7 +397,9 @@ function presentLink(link: NonNullable<ActionResultView["link"]>, result: unknow
     // A malformed surrogate in provider text must not invalidate its successful operation.
     try { return encodeURIComponent(value); } catch { complete = false; return ""; }
   });
-  if (complete && internal(href)) return { label: link.label, href };
+  if (complete && internal(href)) {
+    return { label: link.label, ...(validActionResultLinkRef(link.label_text) ? { label_text: link.label_text } : {}), href };
+  }
 }
 
 /** Rendering cannot fail an already completed business call or expose unselected output fields. */

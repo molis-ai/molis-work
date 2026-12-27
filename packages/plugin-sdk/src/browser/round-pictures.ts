@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 /// <reference lib="dom.iterable" />
 
-import { t } from "../ui/text.js";
+import { t } from "#ui-text";
 
 /** A picture as its owner hands it over, in base64. */
 export interface PictureData { readonly media_type: string; readonly data: string }

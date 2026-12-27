@@ -12,7 +12,7 @@ import type { AgentDefinitionRegistration } from "@molis-ai/molis-work-contracts
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
-import { homeAgentDefinitions, personalConfigRegistrations, preparePrompt, promptEditor, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, personalConfigRegistrations, preparePrompt, promptEditor, promptOverrideActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { WebSessions, withWebSessionRequest, WEB_PAGE_SESSION_HEADER } from "@molis-ai/molis-work-host-base";
 import { ensureStorageSpace, openBaselineHomeSqlite, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { handleAgentDefinitionsHttp } from "../apps/local-host/dist/agent-definitions/skill-settings-http.js";

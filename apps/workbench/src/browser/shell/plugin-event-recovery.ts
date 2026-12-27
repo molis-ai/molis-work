@@ -2,6 +2,7 @@ import type {
   PluginEventRecoveryView,
   PluginEventResolutionRecord,
 } from "@molis-ai/molis-work-contracts/platform/plugin-events";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { readRefusedResponse } from "@molis-ai/molis-work-ui-host";
 import { toastFailure } from "../browser-utils.js";
 import type { FrameScope } from "../plugin-frame/types.js";
@@ -451,7 +452,7 @@ export async function openArtifactFileWithHandler(button: HTMLElement) {
       target.content_base64 = btoa(binary);
       target.size_bytes = bytes.length;
     } catch (error) {
-      if ((error as { name?: string } | null)?.name !== "AbortError") {
+      if (!isAbortError(error)) {
         toastFailure(error, undefined, { retry: () => void openArtifactFileWithHandler(button) });
       }
       return;

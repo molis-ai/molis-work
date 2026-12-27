@@ -34,8 +34,6 @@ test("project manager right pane only edits identity and deletion", () => {
       project_id: "project-1",
       display_name: "工作台",
       database_path: "/tmp/molis-work.db",
-      source: "created",
-      data_class: "user",
       created_at: "2026-01-01T00:00:00.000Z",
     }],
     web_service: webService,

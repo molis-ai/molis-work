@@ -8,7 +8,7 @@ import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/proje
 import { withCallId } from "@molis-ai/molis-work-kernel";
 import type { MolisWorkUninstallService } from "@molis-ai/molis-work-service-installer";
 import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 
 async function fixture(t: TestContext) {
   const directory = await fs.mkdtemp(join(tmpdir(), "molis-work-uninstall-receipt-"));
@@ -18,7 +18,7 @@ async function fixture(t: TestContext) {
   const userFile = join(home, "projects", "user.data");
   await fs.writeFile(userFile, "existing private user data\n");
   const projects: ProjectRecord[] = [
-    { project_id: "user", display_name: "User", database_path: userFile, source: "created", data_class: "user", created_at: "2026-10-24", updated_at: "2026-10-24" },
+    { project_id: "user", display_name: "User", database_path: userFile, created_at: "2026-10-24", updated_at: "2026-10-24" },
   ];
   const primary = new Error("Private service stop failure");
   const privateValue = "private-receipt-material-do-not-log";

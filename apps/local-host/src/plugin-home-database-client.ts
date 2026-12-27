@@ -20,11 +20,13 @@ import { decisionOwnerMatches, projectApprovalRules, projectReviewDecisions } fr
 import { assertPluginReadCurrent, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginDatabaseClient } from "./plugin-database-client.js";
 import { projectJournalBinding } from "./plugin-database-client.js";
+import { pluginRequests } from "./plugin-requests.js";
 import { readPluginApprovalOutcomeRecord } from "./project-replication-content.js";
-import { persistProjectReview, prepareProjectReview, recordConsumedDecision } from "./project-review-commands.js";
+import { recordConsumedDecision } from "@molis-ai/molis-work-service-permissions";
+import { persistProjectReview, prepareProjectReview } from "./project-review-commands.js";
 import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { overviewWriteJoiner, partitionOverviewLibraries } from "./partition-platform-services.js";
-import { attentionChanged } from "./attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, homeTablesKey } from "@molis-ai/molis-work-host-base";
 
 /** How long a pooled partition library with no active lease stays open before closing; `releaseHeldHomeSqlite` closes it immediately. */
@@ -394,7 +396,8 @@ function libraryServices(options: {
         transactionEnded: () => { pendingDecisionRecord = undefined; },
       } : {}),
       ...(reads && writes ? {perform: <T>(connection: typeof writer, sql: string, parameters: readonly import("@molis-ai/molis-work-contracts/platform/plugin").PluginSqlValue[], mode: 'read' | 'write', run: () => T) => (connection === reader ? reads : writes)(sql, parameters, mode, run)} : {}),
-    }, declaration, authorize, instance, () => closed, journal);
+    }, declaration, authorize, instance, () => closed,
+      pluginRequests({ project_id: options.partitionId ?? "", owner: manifest?.plugin_uuid ?? "", writer: new LocalSqliteJournal(writer), reader: new LocalSqliteJournal(reader) }), journal);
     const assertActive = () => { if (closed) throw new Error('PLUGIN_LIBRARY_CLOSED'); authorize('storage:private'); };
     const sync = home !== null && manifest && business && writes ? pluginSyncForVerifiedLibrary({home, manifest, declaration: business, db: writer, client, databasePath: writer.location() ?? undefined,
       ...(options.partitionId === undefined ? {} : { projectId: options.partitionId }),

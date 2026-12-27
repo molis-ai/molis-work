@@ -154,7 +154,7 @@ export const WORKSPACE_FRAME_STYLES = `
   .mw-text-dir {
     display: flex; flex-direction: column; gap: 20px; min-width: 0; padding: 8px 12px 24px 26px; box-sizing: border-box; font-size: 13px;
     section { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
-    button { position: relative; display: inline-flex; align-items: center; max-width: 100%; margin: 0; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); font: inherit; text-align: start; cursor: pointer; transition: color var(--dur-hover) var(--ease-quint); }
+    button:where(:not(.mw-menu__item)) { position: relative; display: inline-flex; align-items: center; max-width: 100%; margin: 0; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); font: inherit; text-align: start; cursor: pointer; transition: color var(--dur-hover) var(--ease-quint); }
     button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     button:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
     button:is(:hover, :focus-visible, [aria-current]), .mw-text-dir__group { color: var(--ink); }
@@ -162,7 +162,32 @@ export const WORKSPACE_FRAME_STYLES = `
     [aria-current]::before { content: ""; position: absolute; inset-inline-start: -12px; top: 50%; width: 5px; height: 5px; margin-top: -2.5px; border-radius: 50%; background: var(--accent); }
   }
   /* A group's items stand in under its name, past the glyph (14 + 7); those under a heading one step further. The dot of the current one keeps to its own row. */
-  .mw-text-dir section > .mw-text-dir__group ~ * { --in: 21px; margin-inline-start: var(--in); max-width: calc(100% - var(--in)); }
+  .mw-text-dir mark { background: var(--accent-soft); color: var(--accent); border-radius: 2px; }
+  .mw-text-dir__head, .mw-text-dir__tools, .mw-text-dir__query, .mw-text-dir__summary { min-width: 0; display: flex; align-items: center; }
+  .mw-text-dir__head { width: 100%; justify-content: space-between; gap: 4px; }
+  .mw-text-dir__head .mw-text-dir__group { min-width: 0; }
+  .mw-text-dir__tools { flex: none; }
+  .mw-text-dir .mw-text-dir__tool {
+    flex: none; width: 28px; height: 28px; justify-content: center;
+    svg { width: 15px; height: 15px; }
+    &:is(:hover, :focus-visible, [aria-expanded=true]) { background: var(--nav-hover); color: var(--ink); }
+    &[data-active] { color: var(--accent); }
+    &[data-active]::after { content: ""; position: absolute; width: 4px; height: 4px; top: 4px; right: 4px; border-radius: 50%; background: currentColor; }
+  }
+  .mw-text-dir .mw-text-dir__menu { width: min(230px, calc(100vw - 32px)); font-size: 13px; }
+  .mw-text-dir__menu .mw-menu__item > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mw-text-dir__query, .mw-text-dir__summary { width: 100%; margin-block: 2px; gap: 4px; }
+  .mw-text-dir__query input { min-width: 0; flex: 1; padding: 4px 0; font: inherit; border: 0; border-bottom: 1px solid var(--line); color: var(--ink); background: none; }
+  .mw-text-dir__query input::-webkit-search-cancel-button { display: none; }
+  .mw-text-dir__summary { font-size: 12px; color: var(--muted); }
+  .mw-text-dir__summary button[data-dir-edit] { min-width: 0; flex: 1; color: var(--accent); }
+  .mw-text-dir__summary small { font-size: inherit; white-space: nowrap; }
+  @media (pointer: coarse) {
+    .mw-text-dir .mw-text-dir__tool { width: 44px; height: 44px; }
+    .mw-text-dir__query input { min-height: 44px; font-size: 16px; }
+    .mw-text-dir__summary button[data-dir-edit], .mw-text-dir__menu .mw-menu__item { min-height: 44px; }
+  }
+  .mw-text-dir section > :is(.mw-text-dir__group, .mw-text-dir__head) ~ * { --in: 21px; margin-inline-start: var(--in); max-width: calc(100% - var(--in)); }
   .mw-text-dir section > .mw-text-dir__heading ~ :is(.mw-text-dir__row, .mw-text-dir__line):not([data-whole]) { --in: 33px; }
   .mw-text-dir .mw-text-dir__row > svg { flex: none; width: 14px; height: 14px; margin-inline-end: 1px; color: var(--hue-gray); }
   .mw-text-dir .mw-text-dir__row { gap: 6px; min-height: 26px; &[data-live] { color: var(--ink-soft); } &:is(:hover, :focus-visible, [aria-current]) { color: var(--ink); } }
@@ -245,9 +270,6 @@ const ASSISTANT = ".assistant-composer[data-composer-tools-in-add] > .mw-compose
 /** The bar with something standing above the editor: who it goes to, the matter it is about. A page's always has its own ground. */
 const ABOVE = `${DOCK}:is([data-receiver="page"], :has(> .assistant-composer > .mw-composer > .mw-composer__context))`;
 const PHONE = `${BOX}:not([data-receiver="page"] *):has(.mw-composer__to, .mw-btn-group:not([data-composer-tools-in-add] *))`;
-/** A single page picker can stay visible at the left without a More button. */
-const LONE = `[data-receiver="page"] ${IN}:has(.mw-composer__controls > :is(.mw-select-picker,.mw-composer__choice):only-child)`;
-const MODE = `[data-receiver="page"] ${IN}:has(.mw-composer__controls > .mw-composer__choice:only-child)`;
 
 export const CAPSULE_COMPOSER_STYLES = `
   :is(${DOCK}, .work-line-row) { --capsule-pad: 9px; --capsule-h: 38px; --capsule-gap: 8px; --bar-circle-size: var(--capsule-h); --capsule-radius: calc(var(--capsule-h) / 2); }
@@ -333,20 +355,14 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${IN} .mw-composer__more { display: block; grid-area: 7 / 5; margin: 0; }
   ${IN} .mw-composer__controls { position: absolute; z-index: 60; right: 0; bottom: calc(100% + 8px); display: none; flex-wrap: wrap; gap: 4px; max-width: 100%; margin: 0; padding: 6px; border-radius: 12px; background: var(--popover); box-shadow: var(--lift-3); animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); }
   ${IN} .mw-composer__more:has(> [aria-expanded="true"]) + .mw-composer__controls { display: flex; }
-  ${LONE} .mw-composer__more { display: none; }
-  ${LONE} .mw-composer__controls { position: static; display: flex; grid-area: 7 / 3; margin-inline: var(--capsule-gap) 0; padding: 0; background: none; box-shadow: none; animation: none; }
-  ${LONE}[data-notice="readonly"] > .mw-composer__notice:has(use[href="#icon-lock"]):not(:has(> .mw-btn)) { display: none; }
-  ${MODE} .mw-composer__choice {
-    position: relative; display: block; flex: none; width: var(--capsule-h); height: var(--capsule-h);
-    > .mw-select-picker { width: 100%; min-width: 0; }
-    .mw-select-picker__trigger {
-      ${BAR_CIRCLE}
-      min-width: 0; min-height: 0; background-image: none;
-      > span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
-      &:disabled { box-shadow: none; background: var(--control-fill); cursor: not-allowed; }
-    }
-    > svg { display: block; position: absolute; inset: 0; margin: auto; width: 17px; height: 17px; color: var(--ink-soft); pointer-events: none; }
-    &:has(select:disabled) > svg[aria-hidden] { color: var(--muted); }
+  /* What a page sets for the next words stands beside who they go to: small keys on the line over the box. */
+  ${IN} > .mw-composer__context > .mw-composer__controls {
+    position: static; display: flex; flex: none; flex-wrap: nowrap; gap: 8px; margin: 0; padding: 0; background: none; box-shadow: none; animation: none;
+    > .mw-btn { min-height: var(--context-h); height: var(--context-h); padding: 0 12px; border: 0; border-radius: 99px; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line), var(--lift-1); color: var(--muted); font-size: 12px; }
+    > .mw-btn > svg { width: 14px; height: 14px; }
+    > .mw-btn:hover:not(:disabled) { color: var(--ink); }
+    > .mw-btn[aria-pressed="true"] { background: var(--ink); box-shadow: var(--lift-1); color: var(--paper); }
+    > .mw-btn:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   }
   ${IN} .mw-composer__start > .mw-compose__anchor { grid-area: 7 / 7; }
   /* The conversation key sits just before ＋, or before the actions when a child takes no attachments. */
@@ -374,12 +390,12 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${IN} [data-composer-mode] > [data-slot=button-label] { position: absolute; bottom: calc(100% + 4px); inset-inline-end: 0; white-space: nowrap; pointer-events: none; }
   /* Conversation titles stay in the header. Give the words a little more room beside the clock. */
   ${ASSISTANT}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 12px; }
-  .work-line-slot:has([data-composer-tools-in-add], [data-receiver="discussion"]) .work-expand,
-  :is(${ASSISTANT}, [data-receiver="discussion"] ${IN}) > .mw-composer__box :is([data-composer-add], [data-composer-voice]) {
+  .work-line-slot:has([data-composer-tools-in-add]) .work-expand,
+  ${ASSISTANT} > .mw-composer__box :is([data-composer-add], [data-composer-voice]) {
     background: transparent; box-shadow: none;
     &:is(:hover, [aria-expanded="true"]):not(:disabled) { background: var(--control-fill-hover); color: var(--ink); box-shadow: none; }
   }
-  :is(${ASSISTANT}, [data-receiver="discussion"] ${IN}) > .mw-composer__box :is([data-composer-add], [data-composer-voice]) > svg { width: 20px; height: 20px; }
+  ${ASSISTANT} > .mw-composer__box :is([data-composer-add], [data-composer-voice]) > svg { width: 20px; height: 20px; }
   /* It waits while the line above says how the last recording is doing. */
   ${IN}:has(.mw-voice--line) > .mw-composer__box [data-composer-voice] { display: none; }
   ${ASSISTANT} .mw-composer__start .mw-compose__menu:has([data-composer-control]) { right: 0; left: auto; }
@@ -459,6 +475,9 @@ export const CAPSULE_COMPOSER_STYLES = `
       flex: 1 1 44%; max-width: 44%;
       .mw-tag { width: 100%; }
     }
+    /* What blocks the send comes before what it is set to; otherwise a place is told by its glyph. */
+    ${IN} > .mw-composer__context:has(> .mw-composer-requirement) > .mw-composer__controls { display: none; }
+    ${IN} > .mw-composer__context > .mw-composer__controls > .mw-btn:not([aria-pressed]):has(> svg) { padding: 0; width: var(--context-h); font-size: 0; }
     ${IN} > .mw-composer__context .mw-composer-requirement {
       flex: 1 1 56%; gap: 6px; padding-inline: 10px 0;
       > [role=status] { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
@@ -469,7 +488,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   @container mw-composer (max-width: 298px) { ${BOX} .mw-composer__end > [data-composer-voice] { display: none; } }
   /* Stop, Send and its arrow fill the narrowest row while a turn runs; the microphone comes back when it ends. */
   @container mw-composer (max-width: 340px) { ${BOX} .mw-composer__end:has([data-composer-stop]) > [data-composer-voice] { display: none; } }
-  /* A round that can also be paused has a fourth key there, and one that changes no files says so beside them, so that row runs out sooner. */
+  /* A round that can also be paused has a fourth key there, so that row runs out sooner. */
   @container mw-composer (max-width: 460px) { [data-receiver="page"] ${BOX} .mw-composer__end:has([data-composer-stop]) > [data-composer-voice] { display: none; } }
   @container mw-composer (max-width: 370px) {
     ${ASSISTANT}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 5px; }
@@ -477,15 +496,6 @@ export const CAPSULE_COMPOSER_STYLES = `
   /* The return shares the line. Only the text area shrinks when it appears, never the Send target. */
   @container work-input (max-width: 370px) {
     ${ASSISTANT} .mw-composer__end { --send-width: 44px; --send-inset: 8px; }
-  }
-  /* A running round needs room for the stop and delivery buttons, and its mode is fixed. One that changes no files still says so. */
-  @container mw-composer (max-width: 600px) {
-    ${LONE}:has([data-composer-stop]):not([data-notice="readonly"]) .mw-composer__controls { display: none; }
-  }
-  /* A phone's one line keeps its words: the scene's choices come once the person is in it. */
-  @media (max-width: 600px) { ${DOCK}[data-receiver="page"]:not(:focus-within) > ${REST} .mw-composer__more { display: none; } }
-  @media (max-width: 440px) {
-    ${LONE}[data-rest] > .mw-composer__box > .mw-composer__text { padding-inline: 4px; }
   }
   @media (max-width: 360px) {
     ${DOCK}[data-receiver="page"] { --capsule-gap: 2px; }

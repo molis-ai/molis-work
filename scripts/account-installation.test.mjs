@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createDesktopWebHost} from '@molis-ai/molis-work-app-desktop';
-import {NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host';
+import {NATIVE_SESSION_FILE,NATIVE_SESSION_HEADER} from '@molis-ai/molis-work-app-local-host/testing';
 import {ChromeHarness} from '@molis-ai/molis-work-test-kit/browser';
 import {reserveLoopbackPort} from './account-test-port.mjs';
 const source=process.env.MOLIS_AUTH_SOURCE;assert.ok(source&&isAbsolute(source));
@@ -78,7 +78,7 @@ async function login(phone,direct=false,other){await proxy.env.DB.prepare('UPDAT
  }
  server.off('request',countStarts);
  await page.evaluate(`{const call=window.molisWorkRequest;window.molisWorkRequest=Object.assign(async(...args)=>{const result=await call(...args);if(result?.loginAttempt)window.startedId=result.loginAttempt;return result;},call);}`);
-}else{started=await begin();previousPage=page;page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;window.fetch=async(...args)=>{const r=await original(...args);if(!r.ok)window.qaFailure={path:new URL(args[0],location.href).pathname,status:r.status,step:args[1]?.body?JSON.parse(args[1].body).step:undefined,body:await r.clone().json().catch(()=>null)};return r;};})()`});await page.viewport(1440,900);await page.command('Page.navigate',{url:started.loginUrl});}await page.command('Page.bringToFront');await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");if(direct)await page.screenshot(join(evidence,'direct-login.png'));const click=async text=>{await page.evaluate(`{const b=[...document.querySelectorAll('.account-dialog button')].find(b=>b.textContent===${JSON.stringify(text)}&&!b.disabled);if(!b)throw Error('Missing '+${JSON.stringify(text)});document.querySelectorAll('[data-qa]').forEach(b=>b.removeAttribute('data-qa'));b.dataset.qa='';}`);await page.click('[data-qa]');};await page.wait("!document.querySelector('.account-form').hasAttribute('aria-busy')");await click('手机验证');await page.fill('input[name=address]',phone.slice(3));await page.click('.account-form input[type=checkbox]');await page.click('.account-form button[type=submit]');await page.wait("Boolean(document.querySelector('input[name=code]'))");if(direct){
+}else{started=await begin();previousPage=page;page=await browser.page();await page.command('Page.enable');await page.command('Network.enable');await page.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const original=fetch;window.fetch=async(...args)=>{const r=await original(...args);if(!r.ok)window.qaFailure={path:new URL(args[0],location.href).pathname,status:r.status,step:args[1]?.body?JSON.parse(args[1].body).step:undefined,body:await r.clone().json().catch(()=>null)};return r;};})()`});await page.viewport(1440,900);await page.command('Page.navigate',{url:started.loginUrl});}await page.command('Page.bringToFront');await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");if(direct)await page.screenshot(join(evidence,'direct-login.png'));const click=async text=>{await page.evaluate(`{const b=[...document.querySelectorAll('.account-dialog button')].find(b=>b.textContent===${JSON.stringify(text)}&&!b.disabled);if(!b)throw Error('Missing '+${JSON.stringify(text)});document.querySelectorAll('[data-qa]').forEach(b=>b.removeAttribute('data-qa'));b.dataset.qa='';}`);await page.click('[data-qa]');};await page.wait("!document.querySelector('.account-form').hasAttribute('aria-busy')");await click('短信验证码');await page.fill('input[name=address]',phone.slice(3));await page.click('.account-form input[type=checkbox]');await page.click('.account-form button[type=submit]');await page.wait("Boolean(document.querySelector('input[name=code]'))");if(direct){
  await browserCookie();
  started=await json('/api/personal/login',{});
  assert.equal(started.loginAttempt,await page.evaluate('window.startedId'));
@@ -162,7 +162,7 @@ process.stdout.write('PASS installation login A\n');const firstAToken=control;co
  await json('/api/personal/status?page=html-wait-owner');
  const waiting=await json('/api/personal/prepare?action=start&page=html-wait-owner&intent=logout',{});
  const waitPage=await browser.page();await waitPage.command('Page.enable');await waitPage.command('Page.navigate',{url:origin});
- await waitPage.wait("document.querySelector('[data-account-entry-status]')?.textContent==='账号正在切换，请稍候'");
+ await waitPage.wait("document.querySelector('[data-account-entry-status]')?.textContent==='正在切换账号，请稍候。'");
  assert.equal(await waitPage.evaluate("Boolean(document.querySelector('.account-dialog'))"),false);
  assert.equal((await json('/api/personal/status')).loginPending,false);
  let recovered=false;const stopRecovery=browser.on('Page.frameNavigated',(params,session)=>{if(session===waitPage.sessionId&&!params.frame.parentId)recovered=true;});

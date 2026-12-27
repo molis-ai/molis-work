@@ -8,7 +8,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { CODING_COMPOSER, CODING_READONLY_READY, CODING_SEND_READY, CODING_TAKEN, CODING_MODEL, CODING_MODELS_LISTED, codingSetting } from "./fixtures/coding-composer.js";
+import { CODING_COMPOSER, CODING_ONLY_LOOKS, CODING_SEND_READY, CODING_TAKEN, CODING_MODEL, CODING_MODELS_LISTED, codingLookOnly, codingSetting } from "./fixtures/coding-composer.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { asideReply } from "./fixtures/background-calls.js";
@@ -65,7 +65,7 @@ async function openCoding(t: TestContext, ask: object) {
   // while it is still rising into place (BL-1074, pointerdown/pointerup on different elements on native Linux).
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   const frame = await pluginFrameBrowser(t, b, builtinPluginUuid("coding"));
-  const { click, evaluate } = frame;
+  const { evaluate } = frame;
 
   const workspace = join(homeDirectory, "coding-question-fixture");
   await mkdir(workspace, { recursive: true });
@@ -90,12 +90,11 @@ async function openCoding(t: TestContext, ask: object) {
   await b.waitFor(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.getBoundingClientRect().width > 100`);
   await b.waitFor(`document.querySelector('[data-work-surface="${builtinPluginUuid("coding")}"]')?.dataset.uiClientState === 'ready'`);
   assert.equal(await evaluate<boolean>("matchMedia('(prefers-reduced-motion: reduce)').matches"), true, "the Coding frame is held still with its page");
-  await click(`${coding} [data-coding-new]`);
   await b.waitFor(`${CODING_TAKEN} && !document.querySelector('${CODING_COMPOSER} .mw-composer__input').disabled`, 30_000);
   await frame.waitFor(CODING_MODELS_LISTED, 30_000);
   await frame.evaluate(codingSetting(CODING_MODEL, JSON.stringify(["local-only", "fixture-plain"])));
-  await barFill(`${CODING_COMPOSER} [data-composer-control=intent]`, "discuss");
-  await b.waitFor(CODING_READONLY_READY, 30_000);
+  await b.evaluate(codingLookOnly(true));
+  await b.waitFor(CODING_ONLY_LOOKS, 30_000);
   await barFill(`${CODING_COMPOSER} .mw-composer__input`, "登录和导出都坏了，先修哪个？");
   await b.waitFor(CODING_SEND_READY, 30_000);
   return { ...b, ...frame, owner: b, coding, fill, bodies };
@@ -124,7 +123,7 @@ test("AC-22: Coding answers a typed questionnaire through the shared question ca
   assert.equal(await evaluate<boolean>(`Boolean(document.querySelector(${JSON.stringify(card)}).querySelector('[aria-checked="true"], [aria-pressed="true"]'))`), false,
     "nothing is picked for the person, not even the recommendation");
   // AC-25: beside the composer, a set of two questions is only a way to the card.
-  assert.deepEqual(await evaluate<string[]>(`[...document.querySelectorAll('${coding} [data-coding-steps]:not([hidden]) [data-ix-step-label]')].map(step => step.textContent)`), ["去回答（2 题）"]);
+  assert.deepEqual(await evaluate<string[]>(`[...document.querySelectorAll('${coding} [data-coding-steps]:not([hidden]) [data-ix-step-label]')].map(step => step.textContent)`), ["回答问题（2 题）"]);
 
   if (shouldSaveReviewScreenshots()) {
     const evidence = reviewEvidenceUrl("ai-interaction/"); await mkdir(evidence, { recursive: true });
@@ -420,7 +419,7 @@ test("AC-10-3, AC-10-4, AC-10-5, AC-10-8: Coding's card by keyboard and input me
   await owner.evaluate(`document.querySelector(${JSON.stringify(composer)}).focus()`);
   // The composer is the workbench bar's (one input): Shift+Tab goes back through its ＋ and 发给, the Dock, then into the page from its end.
   for (let i = 0; i < 20 && !(await evaluate<boolean>(`document.activeElement.matches('[data-ix-step-id]')`)); i++) await press(opened, "Tab", SHIFT);
-  assert.equal(await evaluate<string>(`document.activeElement.querySelector('[data-ix-step-label]')?.textContent ?? ''`), "去回答（3 题）", "Shift+Tab from the composer reaches the step");
+  assert.equal(await evaluate<string>(`document.activeElement.querySelector('[data-ix-step-label]')?.textContent ?? ''`), "回答问题（3 题）", "Shift+Tab from the composer reaches the step");
   await press(opened, "Enter");
   assert.deepEqual(await focused(), ["q0", "radio", "0"], "「去回答」 lands on the first question's first option");
   await press(opened, "ArrowDown");

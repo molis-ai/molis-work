@@ -132,7 +132,7 @@ test("CBC-06 charts and composed parts are flat and in one ink: no gradient, no 
 
 test("UXUP-01 the principles name the three questions; UXUP-02 each colour has one meaning and the contrast is measured on the board", () => {
   const language = sectionOf("language");
-  for (const question of ["我在哪", "现在怎样", "下一步"]) assert.ok(language.includes(`<strong>${question}</strong>`), question);
+  for (const question of ["我在哪里", "当前状态", "下一步"]) assert.ok(language.includes(`<strong>${question}</strong>`), question);
   assert.equal(language.split("<li>").length - 1, 5, "five pairing rules");
 
   const pairing = sectionOf("pairing");

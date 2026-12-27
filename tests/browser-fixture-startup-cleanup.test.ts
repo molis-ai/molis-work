@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
@@ -186,4 +190,110 @@ test("a Coding host whose Home cannot be removed still closes its servers, so th
   t.after(async () => { await chmod(held, 0o700); await cleanup.closeAsNode(); await rm(home.home, { recursive: true, force: true }); });
   await assert.rejects(cleanup.closeAsNode(), { code: "EACCES" });
   for (const address of [home.origin, home.providerEndpoint]) await assert.rejects(fetch(address), TypeError, address);
+});
+
+// P2-15: ChromeHarness.start registers exit/SIGINT/SIGTERM cleanup so orphan Chrome processes and /tmp/*-chrome-* profiles never leak.
+test("P2-15: ChromeHarness cleans up orphan Chrome process and /tmp/*-chrome-* profile on SIGTERM, SIGINT, and abrupt exit, and detaches listeners on close", {
+  timeout: 60_000,
+  skip: process.platform === "win32" ? "POSIX signals required" : false,
+}, async t => {
+  const workDir = await mkdtemp(join(tmpdir(), "molis-cdp-cleanup-"));
+  t.after(() => rm(workDir, { recursive: true, force: true }));
+
+  const fakeChrome = join(workDir, "fake-chrome.mjs");
+  await writeFile(fakeChrome, `#!/usr/bin/env node
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+const profileArg = process.argv.find(a => a.startsWith("--user-data-dir="));
+const profileDir = profileArg ? profileArg.slice("--user-data-dir=".length) : "";
+if (profileDir) writeFileSync(join(profileDir, "marker.txt"), String(process.pid));
+const server = createServer();
+server.on("upgrade", (req, socket) => {
+  const key = req.headers["sec-websocket-key"] ?? "";
+  const accept = createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+  socket.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: " + accept + "\\r\\n\\r\\n");
+});
+server.listen(0, "127.0.0.1", () => {
+  const { port } = server.address();
+  process.stderr.write("DevTools listening on ws://127.0.0.1:" + port + "/devtools/browser/stub\\n");
+  process.stderr.write("FAKE_CHROME_INFO " + JSON.stringify({ chromePid: process.pid, profileDir }) + "\\n");
+});
+`, { mode: 0o755 });
+
+  const cdpUrl = pathToFileURL(fileURLToPath(new URL("../packages/test-kit/dist/browser/cdp.js", import.meta.url))).href;
+  const driver = join(workDir, "driver.mjs");
+  await writeFile(driver, `import { readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { ChromeHarness } from ${JSON.stringify(cdpUrl)};
+const mode = process.argv[2];
+const tagDir = process.argv[3];
+const beforeTerm = process.listenerCount("SIGTERM");
+const beforeInt = process.listenerCount("SIGINT");
+const harness = await ChromeHarness.start(tagDir, { executable: ${JSON.stringify(fakeChrome)} });
+const prefix = basename(tagDir) + "-chrome-";
+const profileDir = join(tmpdir(), readdirSync(tmpdir()).find(name => name.startsWith(prefix)));
+const chromePid = Number(readFileSync(join(profileDir, "marker.txt"), "utf8").trim());
+if (mode === "close") {
+  await harness.close();
+  console.log(JSON.stringify({ chromePid, profileDir, afterTerm: process.listenerCount("SIGTERM"), beforeTerm, afterInt: process.listenerCount("SIGINT"), beforeInt }));
+  process.exit(0);
+}
+console.log(JSON.stringify({ chromePid, profileDir }));
+if (mode === "exit") {
+  process.stdin.resume();
+  process.stdin.once("data", () => process.exit(1));
+} else {
+  setInterval(() => {}, 60_000);
+}
+`);
+
+  const pidAlive = (pid: number): boolean => {
+    try { process.kill(pid, 0); return true; }
+    catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
+  };
+  const waitDead = async (pid: number) => {
+    for (const end = Date.now() + 5_000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 25))) {
+      if (!pidAlive(pid)) return;
+    }
+    assert.fail(`Orphan Chrome pid ${pid} stayed alive`);
+  };
+
+  for (const mode of ["SIGTERM", "SIGINT", "exit"] as const) {
+    const tagDir = join(workDir, `case-${mode.toLowerCase()}`);
+    const child = spawn(process.execPath, [driver, mode, tagDir], { stdio: ["pipe", "pipe", "pipe"] });
+    let stdout = "", stderr = "";
+    child.stderr.on("data", chunk => { stderr += String(chunk); });
+    const info = await new Promise<{ chromePid: number; profileDir: string }>((resolve, reject) => {
+      child.stdout.on("data", chunk => {
+        stdout += String(chunk);
+        const line = stdout.split("\n").find(l => l.startsWith("{"));
+        if (line) resolve(JSON.parse(line));
+      });
+      child.once("exit", (code, sig) => reject(new Error(`driver exited early (${code}/${sig}): ${stderr}`)));
+    });
+    assert.equal(existsSync(info.profileDir), true, `${mode}: temp profile exists while running`);
+    assert.equal(pidAlive(info.chromePid), true, `${mode}: fake Chrome is alive while running`);
+    if (mode === "SIGTERM" || mode === "SIGINT") child.kill(mode);
+    else child.stdin.end("go\n");
+    const [code, signal] = await once(child, "exit") as [number | null, NodeJS.Signals | null];
+    if (mode === "exit") assert.equal(code, 1);
+    else assert.equal(signal, mode, `re-raised ${mode} preserves signal exit`);
+    await waitDead(info.chromePid);
+    assert.equal(existsSync(info.profileDir), false, `${mode}: /tmp/*-chrome-* profile removed`);
+  }
+
+  // Normal close detaches all signal listeners cleanly and removes profile directory.
+  const closeChild = spawn(process.execPath, [driver, "close", join(workDir, "case-close")], { stdio: ["ignore", "pipe", "pipe"] });
+  let closeOut = "", closeErr = "";
+  closeChild.stdout.on("data", chunk => { closeOut += String(chunk); });
+  closeChild.stderr.on("data", chunk => { closeErr += String(chunk); });
+  const [closeCode] = await once(closeChild, "exit") as [number | null, NodeJS.Signals | null];
+  assert.equal(closeCode, 0, closeErr);
+  const closed = JSON.parse(closeOut.trim()) as { chromePid: number; profileDir: string; beforeTerm: number; afterTerm: number; beforeInt: number; afterInt: number };
+  assert.deepEqual([closed.afterTerm, closed.afterInt], [closed.beforeTerm, closed.beforeInt], "normal close detaches SIGTERM/SIGINT listeners");
+  await waitDead(closed.chromePid);
+  assert.equal(existsSync(closed.profileDir), false, "normal close removes profile directory");
 });

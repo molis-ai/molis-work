@@ -6,7 +6,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { projectGuidanceActions as g } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { createProjectGuidance } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
@@ -53,9 +54,15 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
     assert.equal(duplicate.entry.guidance_id, legacy.entry.guidance_id);
     const addView = g.add.action.result_view;
     assert.ok(validActionResultView(addView));
-    const link = { label: "查看项目说明", href: `/projects/${encodeURIComponent(project.project_id)}/settings/guidance` };
+    const link = {
+      label: "View project guidance",
+      label_text: { owner: "workbench", key: "workbench.action-result.view-guidance" },
+      href: `/projects/${encodeURIComponent(project.project_id)}/settings/guidance`,
+    };
     for (const result of [legacy, replayed, duplicate]) assert.deepEqual(presentActionResult(addView, result, project.project_id), {
-      summary: "项目长期说明已保存", text: input.content, link,
+      summary: "Project guidance saved",
+      summary_text: { owner: "workbench", key: "workbench.action-result.guidance-saved" },
+      text: input.content, link,
     }, "created, replayed and same-content results share a truthful saved-content entry without claiming a new row");
     assert.equal(presentActionResult(addView, duplicate)?.link, undefined, "without the original project context no management link is guessed");
     await assert.rejects(bound.invoke(g.add, { ...input, content: "不同请求" }), { code: "projects.guidance.idempotency_key_reused" });
@@ -81,7 +88,9 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
     const updateView = g.update.action.result_view;
     assert.ok(validActionResultView(updateView));
     for (const result of [edited, deactivated, reactivated]) assert.deepEqual(presentActionResult(updateView, result, project.project_id), {
-      summary: "项目长期说明变更已保存", text: update.content, link,
+      summary: "Project guidance changes saved",
+      summary_text: { owner: "workbench", key: "workbench.action-result.guidance-updated" },
+      text: update.content, link,
     }, "edit, deactivate and restore point to the original content without claiming deletion or continued activation");
     const restored = await bound.invoke(g.read, {});
     assert.equal(restored.entries[0]?.revision, 4); assert.equal(restored.revisions.length, 4);

@@ -1,7 +1,7 @@
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host/testing";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";

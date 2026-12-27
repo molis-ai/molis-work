@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { AcceptanceSubject, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { openAcceptance } from "@molis-ai/molis-work-module-acceptance";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";

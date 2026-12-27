@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ensureSystemAgentService, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { memoryWorkEventsAction } from "../apps/local-host/dist/memory/memory-plugin-scene.js";

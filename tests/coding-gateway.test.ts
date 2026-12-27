@@ -2,7 +2,7 @@
 // inside its Character's actions, and may suggest any of them. The real Host, HTTP routes, permissions and SDK; only the model is scripted.
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capabilityStepName, type AgentReviewRequest, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -81,7 +81,7 @@ test("2A-2 a Coding round finds an action nobody ticked and uses it, with no tur
     [["change-capability", CREATE.capability_id, "completed"], ["read-capability", LIST.capability_id, "completed"]]);
   // The person reads what was used by its name, in the language they have now, and a page already open gets the same.
   for (const locale of ["zh", "en", "ja"] as const) {
-    const words = { zh: ["待办", "新建待办"], en: ["Todo", "Create to-do"], ja: ["ToDo", "タスクを作成"] }[locale];
+    const words = { zh: ["待办", "新建待办"], en: ["Todo", "Create to-do"], ja: ["ToDo", "ToDo を作成"] }[locale];
     const read = await h.f.call<{ runs: Array<{ activity: AgentRunView["activity"] }> }>(h.projectId, round.url, undefined, locale);
     const step = read.body.runs[0]!.activity.find(item => item.name === "change-capability");
     assert.equal(step && capabilityStepName(step), words.join(" · "), locale);
@@ -148,7 +148,8 @@ test("2A-2 a suggestion of an action nobody ticked lands as a card and runs when
   assert.deepEqual(await h.titles(), [], "suggesting changes nothing");
   // Nor is project knowledge the person turned off for the built-in AI handed over beside it.
   const listed = (view: AgentRunView) => view.frozen.text_materials.some(item => item.material_id === "knowledge-catalog");
-  assert.equal(listed(run), true, "the project's materials are listed while the AI may list them");
+  assert.equal(listed(run), false, "a conversation nobody had spoken in yet is no material");
+  assert.equal(listed(await h.ended((await h.start([])).ref)), true, "the project's materials are listed while the AI may list them");
   await allowClientActions(h.f.host, "agent:prologue", h.projectId, [{ capability_id: "knowledge.list", provider_id: "system.knowledge" }], false);
   assert.equal(listed(await h.ended((await h.start([])).ref)), false);
   const cards = async () => (await h.f.call<SessionRead>(h.projectId, round.url)).body.runs[0]!.cards;

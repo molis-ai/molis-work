@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
+import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SessionsService } from "@molis-ai/molis-work-service-sessions";
 

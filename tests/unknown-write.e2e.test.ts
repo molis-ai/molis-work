@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import test from "node:test";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -58,9 +58,12 @@ test("a letter nobody knows was sent is asked about at the end of the conversati
     assert.match(await page.evaluate<string>(`${answer}.closest("[data-agent-review-item]").innerText`), /The hall opens at nine/, "which letter it asks about can be read on it");
     await shot("asked");
     await page.click('[data-review-said="not-happened"]');
+    const confirmBtn = "[data-page-dialog=confirm][open] [type=submit]";
+    await page.wait(`document.querySelector(${JSON.stringify(confirmBtn)})?.checkVisibility() || !${answer}`, { timeoutMs: 30_000 });
+    if (await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(confirmBtn)}) !== null`)) await page.click(confirmBtn);
     await page.wait(`!${answer}`, { timeoutMs: 30_000 });
     await frame.waitFor(`!document.querySelector("[data-coding-inline-review]")`, 30_000);
-    await frame.waitFor(`/没做成/.test(document.querySelector('.mw-unsettled[data-state=settled]')?.innerText ?? "")`, 30_000);
+    await frame.waitFor(`/执行失败/.test(document.querySelector('.mw-unsettled[data-state=settled]')?.innerText ?? "")`, 30_000);
     assert.equal(await frame.evaluate("document.querySelectorAll('.mw-unsettled[data-state=open]').length"), 0, "its round does not send them to check it again");
     await shot("said");
     // The AI goes on only by their press, which stands at the end of the conversation.
@@ -68,7 +71,7 @@ test("a letter nobody knows was sent is asked about at the end of the conversati
     await frame.click("[data-coding-answered-go-on]");
     await frame.waitFor("document.querySelectorAll('[data-run]').length === 3 && !document.querySelector('[data-coding-answered-go-on]')", 30_000);
     await frame.waitFor("[...document.querySelectorAll('[data-run]')].at(-1).innerText.includes('Going on.')", 30_000);
-    assert.match(await frame.evaluate<string>("[...document.querySelectorAll('[data-run]')].at(-1).innerText"), /结果已经核对过了，接着做吧。/);
+    assert.match(await frame.evaluate<string>("[...document.querySelectorAll('[data-run]')].at(-1).innerText"), /已反馈执行结果，请继续。/);
     await shot("went-on");
     assert.deepEqual(mail.sent, ["The hall opens at nine."]);
   } finally { await browser.close(); }
@@ -117,12 +120,12 @@ for (const said of ["happened", "not-happened"] as const) test(`the Assistant as
     await shot("asked");
     await page.click(`[data-unsettled] [data-write-said="${said}"]`);
     await page.wait("!document.querySelector('[data-unsettled]')", { timeoutMs: 30_000 });
-    await page.wait(`/${said === "happened" ? "已经做成" : "没有做成"}/.test(document.querySelector('.mw-unsettled[data-state=settled]')?.innerText ?? "")`, { timeoutMs: 30_000 });
+    await page.wait(`/${said === "happened" ? "已完成" : "未完成"}/.test(document.querySelector('.mw-unsettled[data-state=settled]')?.innerText ?? "")`, { timeoutMs: 30_000 });
     await shot("said");
     // The AI goes on only by their press, which stands where the card stood, under the later round.
     await page.click("[data-word-said] [data-word-go-on]");
     const went = await until("the round that goes on", async () => { const { rounds } = await read(id); return rounds.length === 3 && rounds[2]!.ended_at ? rounds[2] : undefined; });
-    assert.equal(went!.text, "结果已经核对过了，接着做吧。");
+    assert.equal(went!.text, "已反馈执行结果，请继续。");
     await page.wait("!document.querySelector('[data-word-go-on]')", { timeoutMs: 30_000 });
     await shot("went-on");
     assert.deepEqual(mail.sent, ["The hall opens at nine."], "nothing is sent by either answer");
@@ -214,6 +217,9 @@ test("a part's buttons stand clear of what its record says, wide and narrow, and
     await shot("answered-wide");
     await page.viewport(360, 844);
     await clear(3, false);
+    const thread = 'document.querySelector(".assistant-task-record [data-subtask-thread][role=region]")';
+    const mask = `getComputedStyle(${thread}).maskImage`;
+    await page.wait(`${thread}.scrollTop === 0 && !${thread}.dataset.more && ${mask} === "none"`);
     // With two rows of buttons over it the text still has most of a narrow record, all of it in view. What went up ends softly under them,
     // by the one shared fade; with the keyboard on it the ring is whole.
     const text = await page.evaluate<{ height: number; below: number; more: string; soft: string; ringed: boolean; focused: string }>(`(async () => {
@@ -229,5 +235,23 @@ test("a part's buttons stand clear of what its record says, wide and narrow, and
     assert.match(text.soft, /^linear-gradient\(rgba\(0, 0, 0, 0\)/);
     assert.deepEqual([text.ringed, text.focused], [true, "none"]);
     await shot("answered-narrow");
+
+    const ring = `(() => {
+      const read = ${thread}, style = getComputedStyle(read);
+      return read.matches(":focus-visible") && style.maskImage === "none" && style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+    })()`;
+    assert.equal(await page.evaluate(ring), true, "the reading area has an unmasked keyboard focus ring");
+    await page.evaluate(`${thread}.blur()`);
+    assert.equal(await page.evaluate(mask), text.soft, "leaving keyboard focus restores the fade");
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+    await page.wait(`${thread}.scrollTop > 1 && ${mask} === "none"`);
+    await page.evaluate(`${thread}.focus({ focusVisible: true })`);
+    assert.equal(await page.evaluate(ring), true, "forced colours keep the focus ring");
+    await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Home", code: "Home", windowsVirtualKeyCode: 36 });
+    await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Home", code: "Home", windowsVirtualKeyCode: 36 });
+    await page.wait(`${thread}.scrollTop === 0 && !${thread}.dataset.more`);
+    await page.evaluate(`${thread}.blur()`);
+    assert.equal(await page.evaluate(mask), "none", "the first line stays fully visible after Home");
   } finally { await browser.close(); }
 });

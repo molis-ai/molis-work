@@ -82,12 +82,14 @@ const text = (className: string, value: string) => `<span class="${className}">$
 export const renderOwnerMark = (owner: LineOwnerView) => `<span class="work-event-mark"${owner.hue ? ` style="--event-hue:var(--hue-${escapeHtml(owner.hue)})"` : ""} aria-hidden="true">${icon(owner.glyph)}</span>`;
 
 /**
- * One line of plain words from what may be Markdown: a place that holds one line (a card of the stack, a row, a fact) shows
- * the words only: emphasis, code and heading marks, list and quote marks go, a link keeps its words.
+ * One line of plain words from what a model may have written in Markdown: a place that holds one line (a card of the stack, a row, a fact)
+ * shows the words only. Only marks that come as Markdown writes them go: a pair around words, a mark that starts a line, a link's address.
+ * What a person named something (a title), and what they are asked to approve, are shown as they are and never come here (decision 91): `__init__.py` and 「2024. 总结」 are names.
  */
 export function plainLine(value: string): string {
-  return value.replace(/```[^\n]*/gu, " ").replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/gu, "$1").replace(/^[ \t]*(?:#{1,6}|>+|[-*+]|\d+[.)])[ \t]+/gmu, "")
-    .replace(/\*\*|__|~~|`/gu, "").replace(/(^|[\s（(「“])\*([^*\n]+)\*(?=$|[\s，。；：！？,.;:!?）)」”])/gmu, "$1$2").replace(/\s+/gu, " ").trim();
+  const list = (value.match(/^[ \t]*\d{1,9}[.)][ \t]/gmu)?.length ?? 0) > 1;
+  return value.replace(/```[^\n]*/gu, " ").replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/gu, "$1").replace(list ? /^[ \t]*(?:#{1,6}|>+|[-*+]|\d{1,9}[.)])[ \t]+/gmu : /^[ \t]*(?:#{1,6}|>+|[-*+])[ \t]+/gmu, "")
+    .replace(/(\*\*|~~|`)(?=\S)([^\n]*?\S)\1/gu, "$2").replace(/\s+/gu, " ").trim();
 }
 
 /**
@@ -117,7 +119,7 @@ export const glyphOfEvent = (event: { readonly state: LineEventState; readonly s
 export function renderLineEvent(event: LineEventView): string {
   const attention = ATTENTION.has(event.state);
   // A state that asks for attention is a word on the row, not only a colour (WLN-17): it leads what the owner says of it.
-  const title = plainLine(event.title);
+  const { title } = event;
   const stateLabel = event.stateLabel ? plainLine(event.stateLabel) : "";
   const note = event.note ? plainLine(event.note) : "";
   const said = attention && note ? `${stateLabel} · ${note}` : note || stateLabel;
@@ -371,7 +373,7 @@ export function renderTaskDecision(view: TaskDecisionView): string {
       ? view.answers.map((role, at) => button(role, role === "approve" && view.lead ? "primary" : "secondary", { "data-decision-answer": role, ...(digit(at) ? { "data-decision-key": digit(at)! } : {}) }, digit(at))).join("")
       : renderButton({ variant: view.lead ? "primary" : "secondary", size: "sm", label: uiText.text("workbench.work-line.go-handle"), attrs: { "data-decision-go": "" } })}</div>`;
   return `<section class="work-decision" data-task-decision="${escapeHtml(view.id)}" data-task="${escapeHtml(view.task)}"${view.reference ? ` data-review-reference="${escapeHtml(view.reference.id)}" data-review-version="${escapeHtml(view.reference.version)}"` : ""}${view.reviewHtml ? " data-task-held-review" : ""} aria-label="${escapeHtml(view.ask)}"${view.busy ? ' aria-busy="true"' : ""}>`
-    + (view.reviewHtml ? "" : `<p class="work-decision-ask" title="${escapeHtml(plainLine(view.ask))}">${escapeHtml(plainLine(view.ask))}</p>`)
+    + (view.reviewHtml ? "" : `<p class="work-decision-ask" title="${escapeHtml(view.ask)}">${escapeHtml(view.ask)}</p>`)
     + (changes ? `<ul class="work-decision-changes" aria-label="${escapeHtml(uiText.text("workbench.work-line.decision-changes"))}">${changes}</ul>` : "")
     + (pages.length ? renderFullChange(pages, "full-change", escapeHtml) : "")
     + (exact.length ? `<details class="work-decision-exact"><summary>${escapeHtml(uiText.text("workbench.assistant-review.exact-arguments-capability"))}</summary>${exact.map(line => `<p>${escapeHtml(line.label)}</p><pre translate="no">${escapeHtml(line.value)}</pre>`).join("")}</details>` : "")
@@ -537,19 +539,19 @@ export function renderCardOwn(own: { readonly words: string; readonly facts: rea
 
 /**
  * What the card of something done offers (WLN-11): the result in its owner's own words where the owner declared no display, the
- * way to open it as a tab, and 「放到…」 the places that receive it (M4: the platform's Shelf first, as its own button; each receive
- * station a plugin of the project declares is an item of one 「放到…」 menu that opens under the row, or its own button when there is
+ * way to open it as a tab, and 「放到…」 the places that receive it (M4: the platform's Shelf first, as its own button; each place a
+ * plugin of the project declares, the same as 「转成…」 lists, is an item of one 「放到…」 menu that opens under the row, or its own button when there is
  * only one), said as done where it went.
  */
 export function renderCardResult(result: { readonly id: string; readonly preview: string; readonly open: boolean; readonly shelf: "" | "busy" | "done";
-  readonly targets?: readonly { readonly station: string; readonly title: string; readonly title_text?: OwnedTextRef; readonly icon: string }[]; readonly placed?: string; readonly choosing?: boolean }): string {
+  readonly targets?: readonly { readonly place: string; readonly title: string; readonly title_text?: OwnedTextRef; readonly icon: string }[]; readonly placed?: string; readonly choosing?: boolean }): string {
   const id = escapeHtml(result.id);
-  const [first, ...rest] = result.targets?.length ? result.targets.map(target => target.title_text ? { ...target, title: sayOwned.text(target.title_text) } : target) : [{ station: PLATFORM_RECEIVE_STATION, title: uiText.text("workbench.work-line.shelf"), icon: "bookmark" }];
+  const [first, ...rest] = result.targets?.length ? result.targets.map(target => target.title_text ? { ...target, title: sayOwned.text(target.title_text) } : target) : [{ place: PLATFORM_RECEIVE_STATION, title: uiText.text("workbench.work-line.shelf"), icon: "bookmark" }];
   const busy = result.shelf ? { disabled: "" } : {};
-  const placedIn = result.shelf === "done" ? [first!, ...rest].find(target => target.station === result.placed) : undefined;
+  const placedIn = result.shelf === "done" ? [first!, ...rest].find(target => target.place === result.placed) : undefined;
   const elsewhere = placedIn && placedIn !== first ? placedIn : undefined;
-  const placeIn = (target: { readonly station: string; readonly title: string; readonly icon: string }) => renderButton({ variant: "secondary", size: "sm", icon: placedIn === target ? "check" : target.icon as never,
-    label: uiText.text(placedIn === target ? "workbench.work-line.placed-in-target" : "workbench.work-line.put-in-target", { target: target.title }), attrs: { "data-event-receive": target.station, ...busy } });
+  const placeIn = (target: { readonly place: string; readonly title: string; readonly icon: string }) => renderButton({ variant: "secondary", size: "sm", icon: placedIn === target ? "check" : target.icon as never,
+    label: uiText.text(placedIn === target ? "workbench.work-line.placed-in-target" : "workbench.work-line.put-in-target", { target: target.title }), attrs: { "data-event-receive": target.place, ...busy } });
   return `${result.preview ? `<div class="work-card-quote work-card-preview">${escapeHtml(result.preview)}</div>` : ""}<div class="work-card-actions">`
     + (result.open ? renderButton({ variant: "secondary", size: "sm", icon: "external", label: uiText.text("workbench.work-line.open-as-tab"), attrs: { "data-event-open": id } }) : "")
     + placeIn(first!)
@@ -558,7 +560,7 @@ export function renderCardResult(result: { readonly id: string; readonly preview
       attrs: { "data-event-receive-more": id, "aria-haspopup": "menu", "aria-expanded": String(Boolean(result.choosing) && !result.shelf), ...busy } }) : "")
     + "</div>"
     + (rest.length > 1 && result.choosing && !result.shelf ? renderMenu({ className: "work-place-menu work-receive-menu", attrs: { "data-event-receive-menu": id, "aria-label": uiText.text("workbench.work-line.put-elsewhere") },
-      items: rest.map(target => renderMenuItem({ label: target.title, iconName: target.icon as never, attrs: { "data-event-receive": target.station } })).join("") }) : "");
+      items: rest.map(target => renderMenuItem({ label: target.title, iconName: target.icon as never, attrs: { "data-event-receive": target.place } })).join("") }) : "");
 }
 
 /** How it was done, under what was done: the rows of the tasks behind a finished event, folded until asked for (WLN-11). */

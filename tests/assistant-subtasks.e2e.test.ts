@@ -1,7 +1,8 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { serveTestHost } from "./fixtures/test-home.js";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
@@ -16,6 +17,8 @@ import { pageText } from "./fixtures/page-text.js";
 import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { holdSubtaskDraft } from "./fixtures/subtask-draft-barrier.js";
 
+/** What a hand-written reader of Markdown breaks: a bar inside a cell, and a link whose address has brackets of its own. */
+const ADA = "https://en.wikipedia.org/wiki/Ada_(programming_language)", DRAWN = `\n\n| Command | Use |\n| --- | --- |\n| \`ls \\| wc\` | count |\n\n[Ada](${ADA})`;
 const userTexts = (body: ModelWire) => body.messages.filter(message => message.role === "user").map(message => typeof message.content === "string" ? message.content : JSON.stringify(message.content));
 
 // SAI-01/02/04/05/07/11/15: real local HTTP provider, installed SDK, resident Host, native page, original Work/child histories.
@@ -32,7 +35,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
         childCalls++;
         if (words.includes("WAIT_FOR_CHILD_STOP")) await last.promise;
         if (words.includes(`FOLLOW_UP_${source}_59`)) await followUp.promise;
-        return reply(undefined, `Child answer ${childCalls}`);
+        return reply(undefined, `Child answer ${childCalls}` + (childCalls === 1 ? DRAWN : ""));
       }
       if (words.includes(`PARENT_${source}_59`) && ++parentCalls === 1) {
         if (source === "work") return reply({ name: "delegate-work", input: { title: "真实子任务 59", brief: `CHILD_${source}_59: reply with one sentence.`, acceptance: "一句话" } });
@@ -53,16 +56,17 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   await browser.waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')", 20_000);
   const base = place === "project" ? `/projects/${browser.projectId}/api/assistant` : "/api/assistant";
   const scope = place === "project" ? browser.projectId! : PERSONAL_SPACE_PROJECT_ID;
-  assert.equal(await browser.evaluate("!!document.querySelector('script[data-assistant-subtasks]')"), false, "subtask program is not fetched before first opening");
+  assert.equal(await browser.evaluate("!!document.querySelector('script[data-page-part=assistant-subtasks]')"), false, "subtask program is not fetched before first opening");
   const sent = await browser.evaluate<AssistantSendResult>(`fetch(${JSON.stringify(base + "/send")}, {method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({text:${JSON.stringify(`PARENT_${source}_59`)},scope:${JSON.stringify(scope)},request_id:crypto.randomUUID()})}).then(r=>r.json())`);
   assert.ok(sent.work, JSON.stringify(sent));
   await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open',{detail:{work_id:${JSON.stringify(sent.work.work_id)}}}))`);
   const read = () => browser.evaluate<AssistantWorkView>(`fetch(${JSON.stringify(base + "/works/" + sent.work.work_id)}).then(r=>r.json())`);
   let current: AssistantWorkView | undefined;
+  // The parent takes up what its child first handed back before the person writes to the child: it waits for all its parts, one the person went on with included.
   for (const end = Date.now() + 35_000; Date.now() < end;) {
     current = await read();
     for (const review of current.reviews) await browser.evaluate(`fetch(${JSON.stringify(base + "/works/" + sent.work.work_id + "/reviews/" + review.review_id)}, {method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({decision:'approve',version:${JSON.stringify(review.version)}})}).then(r=>r.json())`);
-    if (childCalls && (source === "work" ? current.delegated?.some(child => child.state === "completed") : current.sdk_subtasks && "children" in current.sdk_subtasks && current.sdk_subtasks.children.some(child => child.state === "completed"))) break;
+    if (childCalls && (source === "work" ? current.delegated?.some(child => child.state === "completed") && current.rounds.length === 2 && current.work.state === "completed" : current.sdk_subtasks && "children" in current.sdk_subtasks && current.sdk_subtasks.children.some(child => child.state === "completed"))) break;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   assert.ok(childCalls, JSON.stringify(current));
@@ -110,7 +114,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     await browser.click("[data-assistant-panel-close]");
     await browser.command("Fetch.failRequest", { requestId: request.requestId, errorReason: "ConnectionFailed" }, request.session);
     await browser.command("Fetch.disable", {}, browser.sessionId); off();
-    await browser.waitFor("!document.querySelector('script[data-assistant-subtasks]')");
+    await browser.waitFor("!document.querySelector('script[data-page-part=assistant-subtasks]')");
     assert.equal(await browser.evaluate("!!document.querySelector('[data-child-record]')"), false);
     await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open',{detail:{work_id:${JSON.stringify(sent.work.work_id)}}}))`);
     await ready();
@@ -125,9 +129,12 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   await browser.click(entry);
   try { await browser.waitFor("document.querySelector('[data-child-record] .mw-subtask__composer .mw-composer__input')", 15_000); }
   catch (error) { t.diagnostic(JSON.stringify(await browser.evaluate("({errors:window.__subtaskErrors,bar:!!document.querySelector('[data-work-bar]'),float:document.querySelector('[data-child-record]')?.outerHTML.slice(0,1500)})"))); throw error; }
-  assert.equal(await browser.evaluate("document.querySelectorAll('script[data-assistant-subtasks]').length"), 1, "both native shells load the same shared program once");
+  assert.equal(await browser.evaluate("document.querySelectorAll('script[data-page-part=assistant-subtasks]').length"), 1, "both native shells load the same shared program once");
   const childInput = "document.querySelector('[data-child-record] .mw-subtask__composer .mw-composer__input')";
   await browser.waitFor(`${childInput} && !${childInput}.disabled`);
+  // Its reply is drawn as in the conversation it came from, not shown as it was typed.
+  assert.deepEqual(await browser.evaluate(`(() => { const words = document.querySelector('[data-child-record] .mw-subtask__message[data-role=assistant] .mw-subtask__words');
+    return [[...words.querySelectorAll('td')].map(cell => cell.textContent.trim()), words.querySelector('a')?.getAttribute('href')]; })()`), [["ls | wc", "count"], ADA]);
   // SAI-13: the tab keeps both drafts but exposes only the active recipient.
   assert.deepEqual(await browser.evaluate(`[!!document.querySelector('[data-work-task-float]'), document.querySelector('[data-assistant-composer]').offsetHeight,
     ${childInput}.offsetWidth > 0, ${childInput}.placeholder.length > 0, document.querySelectorAll('.assistant-records [aria-selected=true]').length]`), [false,0,true,true,1]);

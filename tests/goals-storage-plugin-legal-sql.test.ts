@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { GoalsModule } from "./fixtures/goals-modules.js";
 import { GovernanceCollaborationModule } from "./fixtures/goals-modules.js";
 import { pluginLegalSql } from "./fixtures/plugin-legal-sql.js";

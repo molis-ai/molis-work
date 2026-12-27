@@ -31,7 +31,7 @@ export {
 } from "./connector-permissions.js";
 export {
   CONNECTOR_SETUP_CHECKER, connectorDirectory, connectorLoginReady, connectorSetupChecker, type ConnectorSetupCheckScope, homeConnectorDirectory,
-  listConnectorSettingsCards, supportsConnectorRecords,
+  listConnectorSettingsCards,
 } from "./directory.js";
 export {
   acceptsAccounts, assertConnectorText, catalogLabel, connectorWords, hasIntegrationDeclarations, HOST_CORE_CONNECTION_SERVICES,
@@ -61,8 +61,8 @@ export {
 } from "./service-records.js";
 export { ConnectorConnectionStore, type ConnectorProtocolConfiguration, normalizeConnectorTokenInput } from "./store-connections.js";
 export {
-  closeConnectorResources, connectorBindingUseId, connectorChangeMark, CONNECTORS_HOME_TABLES, onConnectorResourcesClose,
-  forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnectorsStore, lastConnectorCheck, withConnectorConnections,
+  closeConnectorResources, connectorChangeMark, CONNECTORS_HOME_TABLES, onConnectorResourcesClose,
+  hasConnectorsStore, lastConnectorCheck, withConnectorConnections,
   withConnectorObservations, withConnectorProtocols, withConnectorRequest,
 } from "./store-lifecycle.js";
 export { connectionSwitchErrors, refreshRefused, refusalCode, rememberConnectorCheck, shownState, switchTarget } from "./store.js";

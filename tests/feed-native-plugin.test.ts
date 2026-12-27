@@ -22,7 +22,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { installHostUiText, LocalProjectDatabase, pluginPackageText, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, pluginPackageText, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { FEED_SAVE_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
@@ -450,7 +451,7 @@ test("Feed capture rule selector loads the shared directory instead of embedding
   });
   const panel = taskConfigPanel(overlays, "source-a");
   assert.match(panel, /data-feed-out-rule-function-key/);
-  assert.match(panel, /选一条判断规则/);
+  assert.match(panel, /选择判断规则/);
   assert.doesNotMatch(panel, /value="system_admit_inbox"/);
   assert.doesNotMatch(panel, /placeholder="system_admit_inbox"/);
   assert.match(panel, /data-feed-rule-instructions/);
@@ -495,9 +496,9 @@ test("Feed judgment capture rule row renders in-place re-selection controls and 
     },
   ];
   for (const [locale, words] of [
-    ["zh", { bound: "使用判断规则", rechoose: "重新选规则", use: "改用这条", empty: "还没有能用的判断规则" }],
-    ["en", { bound: "Uses a judgment rule", rechoose: "Choose another rule", use: "Use this rule", empty: "No judgment rule is available yet" }],
-    ["ja", { bound: "判定ルールを使用", rechoose: "ルールを選び直す", use: "このルールを使う", empty: "使える判定ルールがまだありません" }],
+    ["zh", { bound: "使用判断规则", rechoose: "更换判断规则", use: "应用此规则" }],
+    ["en", { bound: "Uses a judgment rule", rechoose: "Change judgment rule", use: "Use this rule" }],
+    ["ja", { bound: "判断ルールを使用", rechoose: "判断ルールを変更", use: "このルールを適用" }],
   ] as const) {
     const html = taskConfigPanel(drawFeed({
         surface: "workbench",
@@ -517,7 +518,11 @@ test("Feed judgment capture rule row renders in-place re-selection controls and 
     assert.match(judgmentRow, /data-feed-out-rule-rechoose-select/);
     assert.match(judgmentRow, /data-feed-out-rule-rechoose-save="rule-judgment"/);
     assert.ok(judgmentRow.includes(words.use), `${locale}: save replacement button`);
-    assert.ok(judgmentRow.includes(words.empty), `${locale}: empty replacement note`);
+    const text = pageText(locale, "feed");
+    assert.ok(judgmentRow.includes(text("feed.ui.no-rule-to-rechoose")), `${locale}: empty replacement note`);
+    const scope = text("feed.ui.apply-source-rules-scope");
+    assert.ok(html.includes(scope) && html.indexOf(scope) < html.indexOf("data-feed-out-rules-evaluate"), `${locale}: scope, fees and Inbox writes are disclosed before running rules`);
+    assert.ok(html.includes(text("feed.ui.run-source-rules")));
     assert.doesNotMatch(keywordRow, /data-feed-out-rule-rechoose|data-feed-rule-judgment-part/);
   }
 });
@@ -532,7 +537,7 @@ test("the reader has no promotion button where promotion cannot run, and the oth
   // A rule suggesting promotion does not bring the button back.
   const suggested = render({ ...persistedDetail({ suggested_behavior_ids: ["feed.promote"] }), promote_available: false });
   assert.doesNotMatch(suggested, /data-feed-action="promote"/);
-  assert.match(suggested, /data-feed-action="inbox"[^>]*>手动加入 Inbox/);
+  assert.match(suggested, /data-feed-action="inbox"[^>]*>手动加入收件箱/);
 });
 
 test("Feed suggestions retain an explicit manual Inbox override", () => {
@@ -550,7 +555,7 @@ test("Feed suggestions retain an explicit manual Inbox override", () => {
     surface: "persisted-detail",
     model: persistedDetail({ suggested_behavior_ids: ["feed.open"] }),
   });
-  assert.match(stay, /data-feed-action="inbox"[^>]*>手动加入 Inbox/);
+  assert.match(stay, /data-feed-action="inbox"[^>]*>手动加入收件箱/);
   assert.match(stay, /data-feed-action="save"/);
   assert.match(stay, /data-feed-action="promote"/);
   assert.match(stay, /data-feed-action="archive"/);
@@ -567,7 +572,7 @@ test("Feed suggestions retain an explicit manual Inbox override", () => {
     model: persistedDetail({ suggested_behavior_ids: ["feed.promote"] }),
   });
   assert.match(promote, /data-feed-action="promote"/);
-  assert.match(promote, /data-feed-action="inbox"[^>]*>手动加入 Inbox/);
+  assert.match(promote, /data-feed-action="inbox"[^>]*>手动加入收件箱/);
   assert.doesNotMatch(promote, /data-feed-action="save"/);
   assert.doesNotMatch(promote, /data-feed-action="archive"/);
   assert.match(promote, /打开原文/);
@@ -599,15 +604,17 @@ test("RING-05 Feed pull history separates running, interrupted, failed and compl
     { ...receipt, phase: "running" },
     { ...receipt, phase: "interrupted" },
     { ...receipt, phase: "terminal", error_code: "connector_rate_limited" },
-    { ...receipt, phase: "terminal", completed_at: "2026-10-13T00:00:01Z" },
+    { ...receipt, phase: "terminal", outcome: "completed", completed_at: "2026-10-13T00:00:01Z" },
+    { ...receipt, phase: "terminal", outcome: "partial", completed_at: "2026-10-13T00:00:02Z" },
   ] })] }) });
   const rows = [...html.matchAll(/<li data-run-state="([^"]+)">([\s\S]*?)<\/li>/g)];
-  assert.equal(rows.length, 4);
+  assert.equal(rows.length, 5);
   const expected = [
-    ["running", "syncing", "正在拉取", "已开始，等待来源返回"],
+    ["running", "syncing", "正在拉取", "正在等待来源响应…"],
     ["error", "interrupted", "拉取已中断", "已有内容仍在，请稍后重试。"],
     ["error", "failed", "拉取失败", "已有内容仍在，请稍后重试。"],
-    ["complete", "done", "拉取完成", "新增 2 条 · 跳过重复 1 条"],
+    ["complete", "done", "拉取完成", "新增 2 条 · 已有 1 条"],
+    ["complete", "done", "仅拉取部分内容", "新增 2 条 · 已有 1 条"],
   ];
   for (const [index, row] of rows.entries()) {
     const [phase, ring, title, summary] = expected[index]!;
@@ -685,7 +692,7 @@ test("Feed draws only what its model holds: an inbox-bound entry keeps the stage
   assert.match(detail, /mw-status mw-status--quiet mw-status--plain mw-entry-status/);
   assert.doesNotMatch(detail, /mw-status--attention/);
   assert.match(detail, /data-dimmed[^>]*data-feed-entry-id="entry-inbox"/);
-  assert.match(detail, /已加入 Inbox/);
+  assert.match(detail, /已加入收件箱/);
   assert.doesNotMatch(detail, /feed-entry-chevron|feed-entry-origin|feed-stage-entry-copy/);
   assert.doesNotMatch(detail, /class="feed-list-item/);
   assert.match(detail, /data-feed-task="source-a"/);
@@ -835,8 +842,8 @@ test("91B-2 a source's settings read the same in the Feed page's panel and on th
   const panel = taskConfigPanel(drawFeed({ surface: "workbench", model: model({ sources: [scheduled] }) }), "source-a");
   const page = drawFeed({ surface: "source-workbench", model: model({ sources: [scheduled] }) });
   const titles = (html: string) => [...html.matchAll(/<header class="mw-settings-section__head"><h2[^>]*>([^<]+)<\/h2>/g)].map(match => match[1]);
-  assert.deepEqual(titles(panel), ["来源资料", "拉取计划", "运行", "移除来源"]);
-  assert.deepEqual(titles(page), ["来源资料", "拉取计划", "运行", "移除来源", "最近来自这个来源"], "the page adds what the source brought in lately");
+  assert.deepEqual(titles(panel), ["来源信息", "拉取计划", "拉取管理", "移除来源"]);
+  assert.deepEqual(titles(page), [...titles(panel), "此来源的最新消息"], "the page adds what the source brought in lately");
   // The settings, without the rule page and the add flow that share the panel and are hidden while the settings show.
   const settingsOf = (html: string) => html.slice(html.indexOf('<div class="feed-source-settings"'), html.includes('data-feed-config-section="rules"') ? html.indexOf('data-feed-config-section="rules"') : html.length);
   for (const html of [panel, page]) {

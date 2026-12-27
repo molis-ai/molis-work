@@ -7,6 +7,7 @@ import { isModelIdleMinutes, MILLISECONDS_PER_MINUTE, type ModelThinking } from 
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SelectPrompt } from "../model-dispatch.js";
+import type { ReadFrom } from "./prologue-openings.js";
 import { TOOL_PROMPTS, toolReply } from "../gateway-prompts.js";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ROUND_TEXT_READER, type TextRange } from "@molis-ai/molis-work-contracts/text-range";
@@ -245,7 +246,7 @@ export function repeatableRead(concurrentRead: DynamicTool["registration"]["conc
 
 /** The owner supplies only material frozen for this invocation and checks live authority at each read. */
 export function roundTextReader(read: (id: string, offset: number, length: number | undefined, runId?: string) => Promise<TextRange | undefined>,
-  sessionId: string, selectPrompt?: SelectPrompt): DynamicTool {
+  sessionId: string, selectPrompt?: SelectPrompt, from?: (id: string) => ReadFrom): DynamicTool {
   return {
     registration: { name: ROUND_TEXT_READER, description: TOOL_PROMPTS.readText.body,
       parameters: { type: "object", additionalProperties: false, required: ["id", "offset"], properties: {
@@ -266,7 +267,8 @@ export function roundTextReader(read: (id: string, offset: number, length: numbe
       }
       signal?.throwIfAborted();
       if (!result) throw new Error(toolReply(TOOL_PROMPTS.textMissing, selectPrompt));
-      return JSON.stringify(result);
+      const text = JSON.stringify(result), readFrom = from?.(id) ?? [];
+      return readFrom.length ? { text, readFrom } : text;
     },
   };
 }
@@ -276,11 +278,6 @@ export function modelIdleMsOf(idleMinutes: number | undefined): number | undefin
   if (idleMinutes === undefined) return undefined;
   if (!isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
   return idleMinutes * MILLISECONDS_PER_MINUTE;
-}
-
-/** Reads an error object's `code` field when present. */
-export function errorCodeOf(error: unknown): unknown {
-  return (error as { code?: unknown } | null | undefined)?.code;
 }
 
 /** Extracts the provider/capability identity tuple from an action view. */
@@ -297,14 +294,3 @@ export function pushUniqueReceipt<T extends { readonly receiptRef: { readonly ki
   if (!events.some(saved => same(saved.receiptRef, event.receiptRef))) events.push(event);
 }
 
-/** Coalesces concurrent async refreshes per key (e.g. per project). */
-export function createSingleFlightRefresh(run: (key: string) => Promise<void>): (key: string) => Promise<void> {
-  const refreshing = new Map<string, Promise<void>>();
-  return key => {
-    const previous = refreshing.get(key);
-    if (previous) return previous;
-    const pending = run(key).finally(() => { refreshing.delete(key); });
-    refreshing.set(key, pending);
-    return pending;
-  };
-}

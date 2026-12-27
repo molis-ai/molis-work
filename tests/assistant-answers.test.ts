@@ -20,7 +20,8 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { applyRunEvent, emptyPrologueStreamState } from "@molis-ai/molis-work-service-agent-host/testing";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { ActionError, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, type ActionDefinition, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { homePrompts, assistantRoundActions, AssistantStore, installHostUiText, LocalHost, stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, assistantRoundActions, AssistantStore, LocalHost, stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantService, presentActivity } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { reviewWordsText } from "../apps/local-host/dist/assistant/assistant-present.js";
 import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-store.js";

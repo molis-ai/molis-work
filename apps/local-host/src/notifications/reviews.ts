@@ -4,7 +4,7 @@ import { type AgentHost, type AgentReviewQueue, waitingPlace } from "@molis-ai/m
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_HOME_TABLES, assistantWorkForSession } from "../assistant/assistant-store.js";
-import { attentionChanged } from "../attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { type NewNotice, withPersonNotices } from "./person-notices.js";
 
 /**
@@ -37,6 +37,10 @@ type ConversationsOnRecord = Pick<AgentHost, "above" | "conversation">;
  */
 function reviewNotice(home: string, request: AgentReviewRequest, { above, conversation }: ConversationsOnRecord): NewNotice {
   const place = waitingPlace(request), { document, plugin_id, project_id } = request;
+  // It is answered on the session's own page, where the rest of what the tool did is; several at once are one notice, so it names the session.
+  if (request.operation?.kind === "external-session" && "action_text" in document && document.action_text && "key" in document.action_text) {
+    return { place, open: { surface: plugin_id, project_id, id: place }, text: { owner: "workbench", key: "workbench.notification.session-waits", ...(document.action_text.args ? { args: document.action_text.args } : {}) } };
+  }
   let work: ReturnType<typeof workOf>, own: { readonly id: string; readonly title?: string } | undefined;
   for (let session = request.run?.session_id; session !== undefined && !work; session = above(session)) {
     work = workOf(home, session);

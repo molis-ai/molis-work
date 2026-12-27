@@ -23,6 +23,7 @@ import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { isLocalOnlyHostname, LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { resolvePublicAddresses, SYSTEM_PROXY_ENV_NAMES, type SystemProxyChoice } from "@molis-ai/molis-work-host-base/pinned-http";
+import { onServiceEnvironmentUpdated } from "@molis-ai/molis-work-service-runtime-host";
 
 // ---------------------------------------------------------------------------
 // In-sandbox Linux loopback → Unix socket relay (`extension-host-main.ts`)
@@ -482,6 +483,7 @@ export function createNetworkForwarderCore(ports: ForwarderPorts): NetworkForwar
 export type ForwarderRequest =
   | { readonly t: "issue"; readonly id: number }
   | { readonly t: "revoke"; readonly id: number; readonly token: string }
+  | { readonly t: "env"; readonly id: number; readonly env: Readonly<Record<string, string>> }
   | { readonly t: "close"; readonly id: number };
 
 export type ForwarderReply =
@@ -489,6 +491,7 @@ export type ForwarderReply =
   | { readonly t: "failed"; readonly error: string }
   | { readonly t: "issued"; readonly id: number; readonly token: string }
   | { readonly t: "revoked"; readonly id: number }
+  | { readonly t: "env_updated"; readonly id: number }
   | { readonly t: "closed"; readonly id: number };
 
 export interface NetworkForwarder {
@@ -558,6 +561,19 @@ export function forwarderSocketRoot(): string {
 
 const forwarderUnavailable = (reason: string) => Object.assign(new Error(`The network forwarder could not start: ${reason}`), { code: "FORWARDER_UNAVAILABLE" });
 
+function proxyEnvironmentSnapshot(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const name of SYSTEM_PROXY_ENV_NAMES) {
+    const value = source[name];
+    if (value) env[name] = value;
+  }
+  return env;
+}
+
+function sameProxyEnvironment(a: Readonly<Record<string, string>>, b: Readonly<Record<string, string>>): boolean {
+  return SYSTEM_PROXY_ENV_NAMES.every(name => a[name] === b[name]);
+}
+
 export async function startNetworkForwarder(options: NetworkForwarderOptions = {}): Promise<NetworkForwarder> {
   // The Host's own code, started bare: none of the Host's flags (a child process takes none) and no secrets — only the
   // machine's system proxy and custom CA variables so plugin traffic honours the user's proxy while enforcing C-04.
@@ -565,17 +581,14 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
   const { testRoutes, unixSocket } = options;
   const start: ForwarderStart = { ...(testRoutes ? { testRoutes } : {}), ...(unixSocket ? { socketRoot: forwarderSocketRoot() } : {}) };
   const args = Object.keys(start).length ? [entry, JSON.stringify(start)] : [entry];
-  const env: Record<string, string> = {};
-  for (const name of SYSTEM_PROXY_ENV_NAMES) {
-    const value = process.env[name];
-    if (value) env[name] = value;
-  }
-  const child = spawn(process.execPath, args, { stdio: ["ignore", "ignore", "inherit", "ipc"], serialization: "advanced", env });
+  let sentEnv = proxyEnvironmentSnapshot();
+  const child = spawn(process.execPath, args, { stdio: ["ignore", "ignore", "inherit", "ipc"], serialization: "advanced", env: sentEnv });
   const waiting = new Map<number, (reply: ForwarderReply) => void>();
   let nextId = 0;
   let ended: Error | undefined;
   let accepting = true;
   let closing: Promise<void> | undefined;
+  let unwatchEnv: (() => void) | undefined;
 
   const { port, socketPath } = await new Promise<Extract<ForwarderReply, { t: "listening" }>>((resolve, reject) => {
     const early = (reply: ForwarderReply) => {
@@ -594,6 +607,8 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
   const fail = (error: Error) => {
     if (ended) return;
     ended = error;
+    unwatchEnv?.();
+    unwatchEnv = undefined;
     for (const answer of waiting.values()) answer({ t: "failed", error: error.message });
     waiting.clear();
     options.onExit?.();
@@ -622,6 +637,17 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
     child.send(request);
   });
 
+  const pushEnv = () => {
+    if (ended || closing || !child.connected) return;
+    const next = proxyEnvironmentSnapshot();
+    if (sameProxyEnvironment(sentEnv, next)) return;
+    sentEnv = next;
+    void ask({ t: "env", id: nextId++, env: next }, "env_updated").catch(() => undefined);
+  };
+  // Late login-shell proxy/CA completions (`completeServiceEnvironment`) reach already-running forwarders too.
+  unwatchEnv = onServiceEnvironmentUpdated(pushEnv);
+  pushEnv();
+
   // If IPC can no longer confirm revocation, only the child's exit confirms that every connection ended.
   const revoke = async (token: string): Promise<void> => {
     if (closing) return closing;
@@ -647,6 +673,8 @@ export async function startNetworkForwarder(options: NetworkForwarderOptions = {
     revoke,
     close: () => closing ??= (async () => {
       accepting = false;
+      unwatchEnv?.();
+      unwatchEnv = undefined;
       // An IPC error ends requests before the child itself has necessarily exited.
       if (child.exitCode !== null || child.signalCode !== null) return;
       if (!ended) await ask({ t: "close", id: nextId++ }, "closed").catch(() => undefined);

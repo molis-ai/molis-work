@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { LocalProjectDatabase, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from '@molis-ai/molis-work-app-local-host';
+import { LocalProjectDatabase, molisWorkHostProjectReference, recordProjectEnabledConsentAtHome } from '@molis-ai/molis-work-app-local-host/testing';
 import { ATTENTION_SYNC_COLLECTION } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { createContextLedger } from '@molis-ai/molis-work-module-context-ledger';
 import {

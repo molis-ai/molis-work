@@ -1,7 +1,7 @@
 ---
 name: ux-copy
-description: "Write and revise interface text: buttons, headings, empty states, errors, confirmations, notices, loading, permission requests and onboarding. Write to say what happened and what can be done next, keep the same words throughout, follow each language’s own conventions in Chinese and English, and never join half-sentences or force a count into a sentence. Use it when someone writes or revises interface copy, finds a phrase awkward or unclear, wants the words in one feature made consistent, or needs English for interface text."
-when_to_use: "There is specific interface text or a specific interface to write for, revise or check, including making a whole flow’s words consistent and pairing Chinese with English."
+description: "Write and revise interface text: buttons, headings, empty states, errors, confirmations, notices, loading, permission requests and onboarding. Write to say what happened and what can be done next, keep the same words throughout, follow the conventions of each supported language, and never join half-sentences or force a count into a sentence. Use it when someone writes or revises interface copy, finds a phrase awkward or unclear, wants the words in one feature made consistent, or needs interface text in another supported language."
+when_to_use: "There is specific interface text or a specific interface to write for, revise or check, including making a whole flow’s words consistent and comparing translations across supported languages."
 when_not_to_use: "Writing marketing articles, long help documents or announcements; judging the overall design (use design-critique); checking accessibility (use accessibility-review, which also points out problems with names and error messages)."
 argument_hint: "Interface text to write or revise, or the screen it appears on"
 applies_to: both
@@ -22,7 +22,7 @@ UI copy should tell people without effort: what this is, where things stand, wha
 
 1. **Be specific.** Name what, how many, and where. "Deleted 3 items" beats "Operation succeeded".
 2. **Lead with the outcome, then the reason.** "Couldn't save: connection lost" beats a paragraph of background.
-3. **Start buttons with a verb that names the effect.** "Delete project" or "Send invite", not "OK" or "Confirm". In a button pair, cancel and confirm must be unmistakable at a glance.
+3. **Name the effect in the natural word order of the language.** "Delete project" or "Send invite", not "OK" or "Confirm". In a button pair, cancel and confirm must be unmistakable at a glance.
 4. **Stay consistent.** One concept, one term throughout; match verbs across buttons, menu items, and confirmation toasts ("Archive" button → "Archived").
 5. **Never blame the user.** State what happened and how to proceed instead of "Invalid input" or "Illegal action".
 6. **Speak human.** Keep internal identifiers, error codes, field keys, and jargon out of copy; offer copyable diagnostic IDs separately when needed.
@@ -33,7 +33,7 @@ UI copy should tell people without effort: what this is, where things stand, wha
 
 | Element | Must answer | How to write |
 | --- | --- | --- |
-| Button | What clicking does | Verb + object, 1–3 words; never "Click here" |
+| Button | What clicking does | Use a concise action label in the target language. Include the object when it would otherwise be unclear |
 | Page / section heading | What this is | Noun using the product's established term |
 | Empty state | Why it is empty, where to start | One plain sentence + one real action; distinguish "none yet", "no filter match", and "cleared" |
 | Loading | What is happening, how long | Show only past ~1–2s; name the step for long work and offer Cancel if supported |
@@ -52,9 +52,9 @@ UI copy should tell people without effort: what this is, where things stand, wha
 - **Guard variable boundaries.** Ensure sentences still read cleanly when a name is very long, empty, or in another language.
 - **Dates and times.** Follow the interface locale; use relative time for recent events ("3 min ago") and formatted dates for older ones.
 
-## Chinese and English
+## Writing across languages
 
-Each language follows its own conventions rather than word-for-word translation. Read [references/zh-en-style.md](references/zh-en-style.md) for punctuation, spacing, casing, tone, and expansion guidelines when writing or reviewing bilingual copy.
+Each language follows its own conventions rather than word-for-word translation. Read [references/zh-en-style.md](references/zh-en-style.md) when checking Chinese, English or Japanese. Check the conventions and available space in every requested locale.
 
 ## Deliverable format
 
@@ -67,7 +67,7 @@ Use a comparison table when revising copy:
 - Merge repeated instances of the same issue into one row listing all locations.
 - For terminology alignment, end with a short glossary (preferred term, avoided terms, reason).
 - When drafting a full flow, list all copy in screen order including empty, error, and post-action states.
-- For bilingual copy, show Chinese and English side by side following `zh-en-style`.
+- For multilingual copy, put the requested languages side by side.
 
 ## Checklist
 

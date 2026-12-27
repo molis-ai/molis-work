@@ -10,7 +10,7 @@ import { currentPluginAction, inPluginInstance, type PluginInstance } from "@mol
 import { assertJson, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectApprovalRules, projectReviewDecisions, projectReviewPresentation, reviewRequirementCoverage } from "@molis-ai/molis-work-service-permissions";
-import { readDatabaseSpace, sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { servicePermission } from "./permission-host.js";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
@@ -30,20 +30,6 @@ export interface ProjectReviewCommit {
   /** Told when the decision joins the owner's transaction, and again if that is rolled back. */
   readonly onSaved?: (saved: boolean) => void;
 }
-
-/**
- * Own-library one-time decision consumption table (`S-17`, s-own-library-decisions-1206 #3 Option A):
- * lives inside a partition plugin's own WAL library (`molis_consumed_decisions`), hidden from plugin SQL by
- * `nativeSqliteOwnerBoundary`, and commits atomically with the plugin's business write so a decision can never be reused.
- */
-export const PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL = `
-  CREATE TABLE IF NOT EXISTS molis_consumed_decisions (
-    decision_id TEXT PRIMARY KEY,
-    request_id TEXT NOT NULL UNIQUE,
-    request_key TEXT NOT NULL UNIQUE,
-    consumed_at TEXT NOT NULL
-  );
-`;
 
 /** Only the consumed registered handler's actual execution context can retrieve the Host's reservation. */
 const reservations = new WeakMap<ActionExecutionContext, ProjectReviewCommit>();
@@ -127,8 +113,8 @@ export function projectReviewForSystemWrite(caller: ActionExecutionContext, proj
   requireSynchronous(caller.assert_authority_current?.());
   return {
     held,
-    submit: () => markTrustedDecisionSubmitted(caller),
-    rolledBack: () => markTrustedDecisionRolledBack(caller),
+    submit: () => { markTrustedDecisionSubmitted(caller); held.onSaved?.(true); },
+    rolledBack: () => { markTrustedDecisionRolledBack(caller); held.onSaved?.(false); },
   };
 }
 
@@ -160,17 +146,6 @@ export function prepareProjectReview(projectDb: SqliteDatabase, held: ProjectRev
   }, held.frozenChoice, held.review, new Date().toISOString(), check, held.decisionId);
 }
 
-/** Records one-time decision consumption inside the plugin's own WAL transaction; duplicate decision/request/request_key throws `actions.conflict`. */
-export function recordConsumedDecision(pluginDb: { prepare(sql: string): { run(...params: unknown[]): unknown } }, record: ProjectTrustedDecision): void {
-  try {
-    pluginDb.prepare(`INSERT INTO molis_consumed_decisions (decision_id, request_id, request_key, consumed_at) VALUES (?, ?, ?, ?)`)
-      .run(record.decision_id, record.reference.id, record.request_key, record.decided_at);
-  } catch (error) {
-    if (sqliteErrorName(error) === "SQLITE_CONSTRAINT") throw new ActionError("actions.conflict", "Decision already committed", { text_key: "workbench.project.error.decided" });
-    throw error;
-  }
-}
-
 /** Persists the immutable platform decision record (with frozen outcome digest, when declared) into `molis-work.db` once the plugin's WAL transaction has committed. */
 export function persistProjectReview(projectDb: SqliteDatabase, record: ProjectTrustedDecision): void {
   projectReviewDecisions(projectDb, record.reference.owner.project_id).persist(record);
@@ -192,12 +167,13 @@ export interface SendShown { readonly action: ExactActionReference; readonly inp
 /** What the platform's card for work with nobody there was read from: the frozen command, as it names the work and what it uses. */
 export interface GrantShown { readonly id: string; readonly title: string; readonly version: string; readonly uses: readonly UnattendedUse[] }
 
+/** The person's own act on a workbench page. A command line or a management MCP may have a model at its other end, so neither decides. */
 export interface ProtectedReviewEntry {
   /** What the platform's own card showed when the person pressed there; only a command decided on one (`trusted_send`, `trusted_grant`) needs it, and only that card gives it. */
   readonly shown?: SendShown | GrantShown;
   readonly onSaved?: ProjectReviewCommit["onSaved"];
   readonly caller: ActionCallContext;
-  readonly action: ActionUserAction & { readonly source: "web" | "management" };
+  readonly action: ActionUserAction & { readonly source: "web" };
   assertCurrent(): void;
 }
 
@@ -292,14 +268,17 @@ function presentReview(held: Awaited<ReturnType<typeof loadOffer>>, record: Proj
     ...(record ? { decision: { reference: record.reference, decision_id: record.decision_id } } : {}) };
 }
 
-/** The operation is the same for Web and management MCP. Only either authenticated transport supplies entry authority. */
+export const decideInWorkbench = () => new ActionError("actions.forbidden", "A person decides in the workbench only", { text_key: "workbench.project.error.decide-in-workbench" });
+
+/** Records the person's decision and applies it, for an act on a workbench page (the platform's own cards included) and nothing else. */
 export async function decideProjectReview(host: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostProjects, project: LocalHostProjectReference, input: unknown, entry: ProtectedReviewEntry) {
+  if (entry.action.source !== "web") throw decideInWorkbench();
   const command = structuredClone(assertActionInput(TRUSTED_REVIEW_COMMAND_SCHEMA, input)) as TrustedReviewCommand;
   if (command.reference.owner.project_id !== project.project_id) throw missing();
   const space = await host.withProject(project, ({ store }) => readDatabaseSpace(store.db));
   entry.assertCurrent();
   const vote = space?.kind === "team" ? workbenchVote(() => entry.assertCurrent(), entry.shown !== undefined) : undefined;
-  if (space?.kind === "team" && (!space.teamId || !vote || entry.action.source !== "web" || entry.caller.audience !== "user"
+  if (space?.kind === "team" && (!space.teamId || !vote || entry.caller.audience !== "user"
     || !isDirectHuman(entry.caller) || entry.caller.principal.kind !== "human" || entry.caller.principal.entry !== "workbench" || entry.caller.host_plugin))
     throw new ActionError("actions.forbidden", "Team approval requires a direct workbench vote", { text_key: "workbench.project.error.workbench-vote" });
   const locator = reviewLookup(command.reference);
@@ -315,9 +294,9 @@ export async function decideProjectReview(host: HostActionClients & HostActionDi
     || !Object.hasOwn(held.commands, command.choice_id)) throw stale();
   if (held.view.approver.actor_id && held.view.approver.actor_id !== entry.caller.actor_id) throw new ActionError("actions.forbidden", "Approval requires the designated person", { text_key: "workbench.project.error.approver-required" });
   const frozenChoice = structuredClone(held.commands[command.choice_id]);
-  // A command that sends, or lets work run by itself, is decided on the platform's own card alone, for exactly what that card showed: not on a page's word, a command line's or a model's.
+  // A command that sends, or lets work run by itself, is decided on the platform's own card alone, for exactly what that card showed: not on another page's word.
   const read = onItsCard(held.definition.action, frozenChoice);
-  if (read && (entry.action.source !== "web" || !entry.shown || !same(entry.shown, read))) {
+  if (read && (!entry.shown || !same(entry.shown, read))) {
     throw new ActionError("actions.forbidden", "This is approved on the platform's own card", { text_key: held.definition.action.trusted_send ? "workbench.project.error.send-card-only" : "workbench.project.error.grant-card-only" });
   }
   const minimum = held.view.approver.minimum_people ?? 1;
@@ -525,6 +504,8 @@ function assertReviewJson(value: unknown): void {
   assertJson(value, () => { throw missing(); });
 }
 
+/** L5: what is put before the person for one decision, kept whole with it. */
+export const REVIEW_OFFER_CHARS = 100_000;
 function reviewOffer(
   value: unknown,
   kinds: readonly string[],
@@ -536,7 +517,7 @@ function reviewOffer(
   const t = value.target;
   if (!isRecord(t.subject) || typeof t.subject.kind !== "string" || !kinds.includes(t.subject.kind)
     || typeof t.subject.id !== "string" || !t.subject.id.trim() || typeof t.version !== "string" || !t.version.trim()
-    || (canonicalJsonText(value)?.length ?? 100_001) > 100_000) throw missing();
+    || (canonicalJsonText(value)?.length ?? Infinity) > REVIEW_OFFER_CHARS) throw missing();
   const request = projectReviewPresentation(value.request, owner, fresh);
   const ids = new Set(request.choices.map(choice => choice.id));
   if (Object.keys(value.commands).some(id => !ids.has(id))) throw missing();

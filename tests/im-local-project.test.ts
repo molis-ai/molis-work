@@ -7,7 +7,8 @@ import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import { openTestSqlite } from '@molis-ai/molis-work-test-kit/sqlite';
 import {createLocalImServer,type DiscussionAccount} from '../apps/local-host/dist/im-server.js';
-import {authorizeLocalWebRequest, homeStores, installHostUiText} from '@molis-ai/molis-work-app-local-host';
+import {installHostUiText} from '@molis-ai/molis-work-app-local-host';
+import {authorizeLocalWebRequest, homeStores} from '@molis-ai/molis-work-app-local-host/testing';
 import {PERSONAL_SPACE_PROJECT_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {serveHomeRuntime} from './fixtures/home-runtime.js';
 

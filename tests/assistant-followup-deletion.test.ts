@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { EXECUTOR_MODES, roleDefinitions, roleOfCapability } from "./fixtures/work-executor-fake.js";
@@ -132,7 +133,7 @@ for (const stage of ["session.read", "run.start"] as const) {
         if (definition.operation === "command") await context.beforeEffect();
         if (name === "state") return { modes: EXECUTOR_MODES, default_mode: "execute" };
         if (name === "session.open") { executor.prepare("INSERT INTO sessions VALUES (?)").run("executor-session"); return { session_id: "executor-session", runtime_session_id: "runtime" }; }
-        if (name === "session.read") return { session_id: String(input.session_id), title: "会话", state: "idle", mode: null, runs: [], runtime_session_id: null, recovery: null, for_caller: null };
+        if (name === "session.read") return { session_id: String(input.session_id), title: "会话", state: "idle", mode: null, runs: [], runtime_session_id: null, recovery: null };
         if (name === "run.start") { executor.prepare("INSERT INTO runs VALUES (?)").run(String(input.task)); return { run_id: "run-1" }; }
         return { accepted: true };
       } })) });

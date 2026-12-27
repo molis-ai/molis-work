@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, open, readFile, realpath, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -11,18 +10,19 @@ import { isDirectHuman, type PermissionCaller, type PermissionDecision } from "@
 import { projectSettingsCapabilities, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseFilePath, workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { personalPromptCommandsCapability, projectPromptCommandsCapability } from "@molis-ai/molis-work-contracts/services/prompt-commands";
-import { OWN_PROCESS_GROUP, signalProgram } from "@molis-ai/molis-work-host-base";
+import { signalProgram, startProgram } from "@molis-ai/molis-work-host-base";
 import { codeIntelligenceReadiness, connectLanguageServer, documentSymbols, installedLanguageServer, serverFor, type LanguageServerSpec } from "@molis-ai/molis-work-service-code-intelligence";
 import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { seatbeltProfile } from "./extension-host/launch.js";
 import { codeIntelligenceConfig } from "./directory-picker.js";
 import type { LocalHost } from "./local-host.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
-import { ProjectRuntimeSettings } from "./project-database-schema.js";
+import { ProjectRuntimeSettings } from "@molis-ai/molis-work-module-projects";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { personalPromptCommands, projectPromptCommands } from "./configured-text-port.js";
 import { credentialPathForbidden, workspacePathForbidden } from "./workspace-path-permission.js";
 import { readWorkspaceFile, readWorkspaceWindow, type WorkspaceWindowPosition, type WorkspaceWindowResult } from "./workspace-files.js";
+import { readWorkspaceWords } from "./workspace-words.js";
 
 /**
  * The `typescript` package a service's own code would load, as Node looks it up from there: under the name it has beside the service, and
@@ -99,7 +99,7 @@ export async function confinedLanguageServer(
     signal?.throwIfAborted();
     control.assert_authority_current?.();
     // `tsserver` asks where the person's folder is and does not start without an answer: it is told this one, never theirs.
-    const child = spawn(launcher, launchArgs, { ...OWN_PROCESS_GROUP, cwd: "/", env: { TMPDIR: own, HOME: own }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = startProgram(launcher, launchArgs, { cwd: "/", env: { TMPDIR: own, HOME: own }, stdio: ["pipe", "pipe", "pipe"] });
     const stop = () => signalProgram(child, "SIGKILL");
     signal?.addEventListener("abort", stop, { once: true });
     child.once("close", () => { signal?.removeEventListener("abort", stop); void clear(); });
@@ -241,7 +241,8 @@ export function projectWorkspaceFiles(ports: ProjectCapabilityPorts): ProjectWor
         assertUnmadePathAllowed(folder, query.path, query.kind === "directory", effectiveCaller);
         return query.kind === "directory" && query.path.length === 0 ? { outcome: "directory", entries: [], truncated: false } : { outcome: "missing" };
       }
-      return readWorkspaceFile(query, folders, { authorizePath: workspacePathAuthorizer(ports.checkWorkspacePath, projectId, folders, effectiveCaller) });
+      const read = (one: WorkspaceFileQuery) => readWorkspaceFile(one, folders, { authorizePath: workspacePathAuthorizer(ports.checkWorkspacePath, projectId, folders, effectiveCaller) });
+      return query.kind === "words" ? readWorkspaceWords(query, read) : read(query);
     },
     async window(projectId, query, from, caller) {
       const effectiveCaller: PermissionCaller = caller ?? { principal: { kind: "system" }, project_id: projectId };
@@ -275,7 +276,8 @@ export function registerProjectCapabilities(
       return query.kind === "directory" && query.path.length === 0 ? { outcome: "directory", entries: [], truncated: false } : { outcome: "missing" };
     }
     caller.assert_authority_current?.();
-    return readWorkspaceFile(query, selected, { authorizePath: workspacePathAuthorizer(ports.checkWorkspacePath, projectId, selected, caller) });
+    const read = (one: WorkspaceFileQuery) => readWorkspaceFile(one, selected, { authorizePath: workspacePathAuthorizer(ports.checkWorkspacePath, projectId, selected, caller) });
+    return query.kind === "words" ? readWorkspaceWords(query, read, caller.signal) : read(query);
   });
   // The project's commands (Coding A2): one call for a folder of the current project, read with the same walk as the person's own.
   const readCommands = bindActionHandler(projectPromptCommandsCapability, async (query, caller) => {

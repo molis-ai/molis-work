@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
-import { hostInstaller, assertCurrentCatalog, initializeCatalog } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
+import { assertCurrentCatalog, initializeCatalog } from "@molis-ai/molis-work-app-local-host/testing";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 import { createDesktopUninstallService as createLocalUninstallService } from "@molis-ai/molis-work-app-desktop";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -27,11 +28,11 @@ for (const owned of [true, false]) {
           CREATE TABLE catalog_meta (key TEXT PRIMARY KEY, value TEXT);
           CREATE TABLE projects (
             project_id TEXT PRIMARY KEY, display_name TEXT,
-            source TEXT, data_class TEXT, created_at TEXT, updated_at TEXT
+            created_at TEXT, updated_at TEXT
           );
         `);
         db.prepare("INSERT INTO catalog_meta VALUES ('owner', ?)").run(owned ? "molis-work-project-catalog-v1" : "other-app");
-        const insert = db.prepare("INSERT INTO projects VALUES (?, ?, 'created', 'user', ?, ?)");
+        const insert = db.prepare("INSERT INTO projects VALUES (?, ?, ?, ?)");
         insert.run("user-project", "用户项目", "2026-01-01", "2026-01-01");
         insert.run("second-project", "第二个项目", "2026-01-02", "2026-01-02");
       } finally { db.close(); }
@@ -87,9 +88,9 @@ test("uninstall preview refuses a catalog.db that has no catalog_meta table: it 
     db.exec(`
       CREATE TABLE projects (
         project_id TEXT PRIMARY KEY, display_name TEXT,
-        source TEXT, data_class TEXT, created_at TEXT, updated_at TEXT
+        created_at TEXT, updated_at TEXT
       );
-      INSERT INTO projects VALUES ('stray', 'Stray', 'created', 'user', '2026-01-01', '2026-01-01');
+      INSERT INTO projects VALUES ('stray', 'Stray', '2026-01-01', '2026-01-01');
     `);
   });
   assert.equal(plan.status, "conflict");

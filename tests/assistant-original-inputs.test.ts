@@ -9,7 +9,8 @@ import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
 import { RUN_PROMPTS, type createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, type AssistantFolder, type AssistantHandoffPreview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { testProjectReference, openTestHome, serveTestHost } from "./fixtures/test-home.js";

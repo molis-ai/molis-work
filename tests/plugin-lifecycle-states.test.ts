@@ -1,4 +1,4 @@
-import { HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import test from "node:test";

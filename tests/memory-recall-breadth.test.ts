@@ -6,7 +6,7 @@ import test from "node:test";
 import { openAccess } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostTextGeneration } from "@molis-ai/molis-work-service-models";
-import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
+import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { bindableSpaces, defaultPrefs, MemoryService, openMemoryLedger, switchesOf } from "@molis-ai/molis-work-service-memory";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -25,7 +25,7 @@ const person = { ...caller, consumer: "ui", person: true, purpose: "management" 
 test("the project memory that fits the task is found behind a thousand personal ones, and the model reads at most a hundred", { timeout: 180_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-memory-breadth-")), ledger = openMemoryLedger({ homeDirectory: home }), sent: string[] = [];
   const endpoint = await loopbackModel(t, (_url, init) => { sent.push(String(init.body)); return cogniaModelResponse("Ready."); });
-  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, defaultPrefs("reviewed"));
+  for (const key of ["personal", "project-default"]) ledger.savePrefs(caller.actor_id, key, { ...defaultPrefs(), auto: false });
   let service!: MemoryService, offered: { position: number; text: string }[] = [];
   const owner: MemoryRuntimePolicyOwner = { alive: () => true, forgettingPhase: () => service.forgettingPhase(),
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(caller.actor_id, scope, project_id); },

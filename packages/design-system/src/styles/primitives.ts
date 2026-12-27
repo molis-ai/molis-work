@@ -1,5 +1,5 @@
 /** Shared mw-* control language. Loaded with the visual foundation. */
-import { CONTAINED_FOCUS, PRIMITIVE_PLUGIN_DIR } from "./controls.js";
+import { CONTAINED_FOCUS, FIELD_FOCUS, PRIMITIVE_PLUGIN_DIR } from "./controls.js";
 import {
   PRIMITIVE_PLUGIN_CALENDAR,
   PRIMITIVE_PLUGIN_CONTROLS,
@@ -17,8 +17,6 @@ import {
   PRIMITIVE_PLUGIN_SEVERITY,
   PRIMITIVE_PLUGIN_STYLES,
 } from "./primitives-plugin.js";
-
-const FIELD_FOCUS = "outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); background-color: var(--popover, var(--paper))";
 
 export { PRIMITIVE_PLUGIN_STYLES };
 
@@ -140,7 +138,7 @@ const PRIMITIVE_SHELL_EXTRAS = `
     background: var(--paper); color: var(--ink); font: inherit; font-weight: 400;
     font-variant-numeric: tabular-nums;
   }
-  .mw-otp__cell:focus-visible { ${FIELD_FOCUS}; }
+  .mw-otp__cell:focus-visible { ${FIELD_FOCUS}; background-color: var(--popover, var(--paper)); }
   .mw-slider-field {
     display: grid; gap: 4px; width: min(280px, 100%);
   }
@@ -225,11 +223,12 @@ const PRIMITIVE_SHELL_EXTRAS = `
   .mw-pagination { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
   .mw-pagination__page {
     min-height: 28px; min-width: 28px; padding: 0 8px; border: 1px solid transparent;
-    border-radius: 8px; background: transparent; color: var(--ink-soft); font: inherit;
+    border-radius: 8px; background: transparent; color: var(--ink-soft); font: inherit; cursor: pointer;
   }
-  .mw-pagination__page:hover { background: var(--nav-hover); color: var(--ink); }
+  .mw-pagination__page:hover:not(:disabled) { background: var(--nav-hover); color: var(--ink); }
   .mw-pagination__page:disabled { opacity: .42; cursor: not-allowed; }
   .mw-pagination__page.is-current { background: var(--action); color: var(--action-ink); font-weight: var(--weight-control, 500); }
+  .mw-pagination__gap { display: inline-flex; align-items: center; justify-content: center; min-width: 24px; height: 28px; color: var(--muted); user-select: none; }
   .mw-breadcrumb ol { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 12px; }
   .mw-breadcrumb li:not(:last-child)::after { content: "/"; margin-left: 8px; color: var(--faint); }
   .mw-breadcrumb a { color: var(--ink-soft); text-decoration: none; }

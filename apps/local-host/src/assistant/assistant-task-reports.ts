@@ -1,6 +1,6 @@
 import { ASSISTANT_REPORT_ROLE_ID } from "./assistant-agent.js";
-import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
-import { outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
+import { outsideCaller } from "../outside-caller.js";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { BACKGROUND_TASK_DONE_STATES, exactBoundActionView, type ActionReference, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -97,7 +97,7 @@ export class AssistantTaskReports {
       }
       // The notification inherits the writer's async context, even after its plugin call has ended.
       // The Host reads the table and reports in its own language and session, including retries.
-      if (this.#queue.size) outsidePluginAction(() => outsideWebSessionRequest(() => this.#look()));
+      if (this.#queue.size) outsideCaller(() => this.#look());
     });
   }
   close(): void {
@@ -166,8 +166,9 @@ export class AssistantTaskReports {
           await this.#lookAt(projectId, reconcile);
           this.#clearRetry(projectId);
           this.#failures.delete(projectId);
-        } catch {
+        } catch (error) {
           const failures = (this.#failures.get(projectId) ?? 0) + 1;
+          if (failures === 1) hostLog.warn("assistant", "task_reports_failed", error, { project_id: projectId });
           this.#failures.set(projectId, failures);
           if (!this.#closed) {
             this.#pending.add(projectId);

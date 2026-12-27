@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
+import { homeConsentLedger } from "@molis-ai/molis-work-app-local-host/testing";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
@@ -142,7 +142,7 @@ test("RAC-409 taking an agreement back through the settings door writes revoked_
   const publisher = packageAuthor();
   const preview = await env.send("/api/plugin-trust/install/preview", { body: { bundle: codeBundle(publisher) } });
   await env.send("/api/plugin-trust/install/confirm", { body: { preview_id: (preview.body as { preview_id: string }).preview_id, consent: true } });
-  const ledger = new HomeConsentLedger(env.home);
+  const ledger = homeConsentLedger(env.home);
   const [given] = ledger.record({ plugin_id: PACKAGE_PLUGIN_ID, manifest_digest: "digest", granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: "2026-10-25T00:00:00.000Z" });
   const listed = (await env.overview()).plugins.find(item => item.plugin_id === PACKAGE_PLUGIN_ID)!;
   assert.deepEqual(listed.consents.map(item => [item.consent_id, item.revoked_at]), [[given!.consent_id, null]]);
@@ -186,7 +186,7 @@ test("SKC-10 S-skill-import disconnecting plugin confirmation cancels the real a
       body: JSON.stringify({ preview_id: preview.body.preview_id, consent: true }) });
     const rejected = assert.rejects(sending, { name: "AbortError" });
     await reached; controller.abort(); await disconnected; resume(); await rejected; await completed;
-    assert.deepEqual(new HomeConsentLedger(env.home).consents(PACKAGE_PLUGIN_ID), [], "no consent after disconnection");
+    assert.deepEqual(homeConsentLedger(env.home).consents(PACKAGE_PLUGIN_ID), [], "no consent after disconnection");
     assert.equal((await env.overview()).plugins.some(row => row.plugin_id === PACKAGE_PLUGIN_ID), false);
   } finally { resume(); env.host.actionClient = actionClient; }
 });

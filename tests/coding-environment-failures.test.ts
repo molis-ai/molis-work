@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingProductHost } from "./fixtures/coding-product-host.js";

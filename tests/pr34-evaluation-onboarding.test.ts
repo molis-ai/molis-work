@@ -395,6 +395,7 @@ function sampleRound(overrides: Partial<EvaluationRoundView> = {}): EvaluationRo
       input_tokens: 0,
       output_tokens: 0,
       cache_read_tokens: 0,
+      matched_prompt_tokens: 0, matched_cache_read_tokens: 0, requests_without_cache_pair: 2,
     },
     ...overrides,
   } as EvaluationRoundView;
@@ -483,12 +484,13 @@ test("evaluation cold start disables empty model/against tokens, gates ?draft on
   await flush(12);
   const html = usageBody.innerHTML;
   assert.ok(html.includes(translate("workbench.settings-evaluation.cost-last-no-usage", { minutes: { kind: "number", number: 2, style: "decimal" } })));
-  assert.match(html, /Tokens per question<\/td><td class="ev-num">–<\/td>/);
-  assert.match(html, /Read from cache<\/td><td class="ev-num">–<\/td>/);
+  assert.match(html, /Average tokens per question<\/td><td class="ev-num">–<\/td>/);
+  assert.match(html, /Share of input read from cache<\/td><td class="ev-num">–<\/td>/);
 
   // 4) Partial usage marks the reported subtotal as partial.
   rounds = [sampleRound({
-    usage: { elapsed_ms: 120_000, timed_runs: 2, model_requests: 2, requests_without_usage: 1, input_tokens: 200, output_tokens: 100, cache_read_tokens: 40 },
+    usage: { elapsed_ms: 120_000, timed_runs: 2, model_requests: 2, requests_without_usage: 1, input_tokens: 200, output_tokens: 100, cache_read_tokens: 40,
+      matched_prompt_tokens: 200, matched_cache_read_tokens: 40, requests_without_cache_pair: 1 },
   } as Partial<EvaluationRoundView>)];
   const partialRoot = doc.createElement("section");
   partialRoot.setAttribute("data-ev-models", "[]");

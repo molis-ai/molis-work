@@ -4,13 +4,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { bindPresentationOverviewHandler, collectPages, definePresentationOverviewAction, definePresentationValuesAction, bindPresentationValuesHandler, inspectActionDeclarations, isPresentationValuesAction,
-  parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+  parsePluginManifest, readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import { assertSurfaceDescription, presentationCatalog, presentationFormFields, presentationOverviewProblems, presentationText, presentationValuesProblems,
   validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { installTextForTest, platformTextOwner, say, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, defineSearchEntriesAction, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
-import { PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_VALUES_INPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_SCHEMA, type OwnedPresentationObject, type PresentationObject,
+import { PRESENTATION_OVERVIEW_INPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_VALUES_INPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_SCHEMA, type OwnedPresentationObject, type PresentationObject, type PresentationOverviewPage,
   type PresentationValueItem, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { DECLARATION_PLUGIN_ID, DECLARATION_TEXT_OWNER, DECLARATION_TEXT_PREFIX, DECLARATION_UI, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -195,7 +195,7 @@ test("SCS-09 values declarations refuse metered, external and model-backed reads
   const manifest = (extra: Record<string, unknown>) => ({ actions: [search, { ...ownValues, action: { ...ownValues.action, ...extra } }],
     presentation: withObject({ actions: [] }) });
   for (const extra of [{ permissions: ["model:invoke"] }, { external: true }, { execution: undefined }, { execution: { cost: "unknown" } }, { execution: { cost: "metered" } }]) {
-    assert.match(validatePresentationDeclaration(manifest(extra)).join("\n"), /不调用模型、不外发或计费/u);
+    assert.match(validatePresentationDeclaration(manifest(extra)).join("\n"), /not call a model, send anything out or charge/u);
   }
 });
 
@@ -223,33 +223,33 @@ test("IUI-01 SSC-06: a wrong declaration is refused at install and the author is
   const at = "presentation.objects[0]";
   const fields = noteObject.fields;
   const refused: ReadonlyArray<readonly [unknown, string, unknown[]?]> = [
-    [{ ...declaration, mounts: [] }, "presentation 不认这些字段：mounts"],
-    [withObject({ owner: "notes" }), `${at} 不认这些字段：owner`],
-    [withObject({ kind: "task" }), `${at}.kind 要是本插件的搜索来源或动作已经声明的对象种类`],
+    [{ ...declaration, mounts: [] }, "presentation does not accept these fields: mounts"],
+    [withObject({ owner: "notes" }), `${at} does not accept these fields: owner`],
+    [withObject({ kind: "task" }), `${at}.kind must be an object kind already declared by this plugin's search sources or actions`],
     // A values action listing a kind does not declare it: the object kind is the plugin's own already, never one the declaration brings.
-    [withObject({ kind: "memo" }), `${at}.kind 要是本插件的搜索来源或动作已经声明的对象种类`, [...ownActions, definePresentationValuesAction("notes.memo.values", ["memo"], "备忘", [])]],
-    [declaration, `${at}.kind note 没有给值的动作：用 definePresentationValuesAction 声明一个列出这种对象的读取动作`, ownActions.filter(action => action !== ownValues)],
-    [{ objects: [noteObject, noteObject] }, "presentation.objects[1].kind note 重复声明"],
-    [withObject({ fields: [...fields, { key: "body", role: "body" }] }), `${at}.fields[3].role 不是平台的字段角色`],
-    [withObject({ fields: [...fields, { key: "2nd", role: "excerpt" }] }), `${at}.fields[3].key 要以小写字母开头，只用 a-z、0-9 和 _`],
-    [withObject({ fields: [...fields, { key: "title", role: "excerpt" }] }), `${at}.fields[3].key title 重复`],
-    [withObject({ forms: { row: { fields: ["title", "body"] } } }), `${at}.forms.row.fields 列了没有声明的字段：body`],
-    [withObject({ forms: { page: { fields: ["title"] } } }), `${at}.forms 不认这些字段：page`],
-    [withObject({ status: { ...noteObject.status, field: "title" } }), `${at}.status.field 要是本对象一个角色为 status 的字段`],
-    [withObject({ status: { field: "state", map: { draft: { ring: "pending" } } } }), `${at}.status.map.draft.ring 不是状态环的状态`],
-    [withObject({ status: { field: "state", map: { draft: { ring: "draft", attention: "urgent" } } } }), `${at}.status.map.draft.attention 不是平台的提醒标记`],
+    [withObject({ kind: "memo" }), `${at}.kind must be an object kind already declared by this plugin's search sources or actions`, [...ownActions, definePresentationValuesAction("notes.memo.values", ["memo"], "备忘", [])]],
+    [declaration, `${at}.kind note has no values action: declare a read action that lists this kind of object with definePresentationValuesAction`, ownActions.filter(action => action !== ownValues)],
+    [{ objects: [noteObject, noteObject] }, "presentation.objects[1].kind note is declared twice"],
+    [withObject({ fields: [...fields, { key: "body", role: "body" }] }), `${at}.fields[3].role is not a platform field role`],
+    [withObject({ fields: [...fields, { key: "2nd", role: "excerpt" }] }), `${at}.fields[3].key must start with a lowercase letter and use only a-z, 0-9 and _`],
+    [withObject({ fields: [...fields, { key: "title", role: "excerpt" }] }), `${at}.fields[3].key title is repeated`],
+    [withObject({ forms: { row: { fields: ["title", "body"] } } }), `${at}.forms.row.fields lists undeclared fields: body`],
+    [withObject({ forms: { page: { fields: ["title"] } } }), `${at}.forms does not accept these fields: page`],
+    [withObject({ status: { ...noteObject.status, field: "title" } }), `${at}.status.field must be a field of this object whose role is status`],
+    [withObject({ status: { field: "state", map: { draft: { ring: "pending" } } } }), `${at}.status.map.draft.ring is not a state ring state`],
+    [withObject({ status: { field: "state", map: { draft: { ring: "draft", attention: "urgent" } } } }), `${at}.status.map.draft.attention is not a platform attention mark`],
     // A state's own word is the owner's, written like a field's label: a text reference under the plugin's own prefix, never a literal.
-    [withObject({ status: { field: "state", map: { draft: { ring: "draft", label: "草稿" } } } }), `${at}.status.map.draft.label 必须是文字引用`],
+    [withObject({ status: { field: "state", map: { draft: { ring: "draft", label: "草稿" } } } }), `${at}.status.map.draft.label must be a text reference`],
     [withObject({ status: { field: "state", map: { draft: { ring: "draft", label: { key: "goals.note.draft" } } } } }),
-      `${at}.status.map.draft.label 的键要用本插件自己的文字前缀，或平台共有的 common.`],
-    [withObject({ actions: [{ ref: "notes.publish@2" }] }), `${at}.actions[0].ref 要写成有效的 capability_id`],
-    [withObject({ actions: [{ ref: "bad ref" }] }), `${at}.actions[0].ref 要写成有效的 capability_id`],
-    [withObject({ actions: [{ ref: "notes.publish" }, { ref: "notes.publish" }] }), `${at}.actions[1].ref 重复`],
-    [withObject({ actions: [{ ref: "notes.publish", when: { status: ["archived"] } }] }), `${at}.actions[0].when.status 只能列本对象 status.map 里的状态`],
-    [withObject({ actions: [{ ref: "notes.publish", when: { slots: ["page"] } }] }), `${at}.actions[0].when.slots 只能列平台的位置`],
-    [withObject({ actions: [{ ref: "notes.publish", input_from: { note_id: "body" } }] }), `${at}.actions[0].input_from.note_id 要指向本对象声明的字段`],
-    [withObject({ text: { lines: ["title", "body"] } }), `${at}.text.lines 列了没有声明的字段：body`],
-    [{ objects: [{ kind: "note", fields: [{ key: "title", role: "title", label: "标题" }], forms: {} }] }, `${at}.fields[0].label 必须是文字引用`],
+      `The key of ${at}.status.map.draft.label must use this plugin's own text prefix or the platform's shared common.`],
+    [withObject({ actions: [{ ref: "notes.publish@2" }] }), `${at}.actions[0].ref must be a valid capability_id`],
+    [withObject({ actions: [{ ref: "bad ref" }] }), `${at}.actions[0].ref must be a valid capability_id`],
+    [withObject({ actions: [{ ref: "notes.publish" }, { ref: "notes.publish" }] }), `${at}.actions[1].ref is repeated`],
+    [withObject({ actions: [{ ref: "notes.publish", when: { status: ["archived"] } }] }), `${at}.actions[0].when.status can only list states in this object's status.map`],
+    [withObject({ actions: [{ ref: "notes.publish", when: { slots: ["page"] } }] }), `${at}.actions[0].when.slots can only list platform slots`],
+    [withObject({ actions: [{ ref: "notes.publish", input_from: { note_id: "body" } }] }), `${at}.actions[0].input_from.note_id must point to a field declared by this object`],
+    [withObject({ text: { lines: ["title", "body"] } }), `${at}.text.lines lists undeclared fields: body`],
+    [{ objects: [{ kind: "note", fields: [{ key: "title", role: "title", label: "标题" }], forms: {} }] }, `${at}.fields[0].label must be a text reference`],
   ];
   for (const [presentation, problem, actions] of refused) assert.equal(presenting(presentation, actions), problem, problem);
   assert.throws(() => parsePluginManifest(declarationManifest({ ui: DECLARATION_UI, actions: ownActions, presentation: withObject({ kind: "task" }) })), code("plugin.declaration_invalid"));
@@ -259,15 +259,15 @@ test("SSC-18 an overview names an own reader with the fields the caller needs an
   const changed = { ...ownOverview, action: { ...ownOverview.action, output_schema: { ...ownOverview.action.output_schema, required: ["summary"] } } };
   assert.match(presenting(declaration, ownActions.map(action => action === ownOverview ? changed : action)), /presentation\.overview.*definePresentationOverviewAction/);
   assert.match(presenting(withOverview({ capability_id: "notes.publish" })), /presentation\.overview.*definePresentationOverviewAction/);
-  assert.equal(presenting(withOverview({ capability_id: "goals.overview" })), "presentation.overview 要指向本 Manifest 自己的一个动作（capability_id 要对上）");
-  const notOwn = "presentation.overview.start[0] 要是本 Manifest 自己的一个动作（capability_id 要对上）";
+  assert.equal(presenting(withOverview({ capability_id: "goals.overview" })), "presentation.overview must point to one of this Manifest's own actions (capability_id must match)");
+  const notOwn = "presentation.overview.start[0] must be one of this Manifest's own actions (capability_id must match)";
   assert.equal(presenting(withOverview({ start: [{ capability_id: "goals.create" }] })), notOwn);
   assert.equal(presenting(withOverview({ start: [{ ...ownStart, provider_id: "notes" }] })), notOwn);
-  assert.equal(presenting(withOverview({ start: [ownStart, ownStart] })), "presentation.overview.start[1] 重复");
-  assert.equal(presenting(withOverview({ start: [{ capability_id: "notes.publish" }] })), "presentation.overview.start[0] 指向的动作要有创建入口的起点（intake.start）",
+  assert.equal(presenting(withOverview({ start: [ownStart, ownStart] })), "presentation.overview.start[1] is repeated");
+  assert.equal(presenting(withOverview({ start: [{ capability_id: "notes.publish" }] })), "The action presentation.overview.start[0] points to must have a start for the create entry (intake.start)",
     "an own action with no starting point on its intake is not a start (contract-design §2.4)");
   assert.equal(presenting(withOverview({ start: Array.from({ length: 4 }, () => ownStart) })),
-    [1, 2, 3].map(index => `presentation.overview.start[${index}] 重复`).join("；"));
+    [1, 2, 3].map(index => `presentation.overview.start[${index}] is repeated`).join("；"));
   const changedValues = { ...ownValues, action: { ...ownValues.action, output_schema: { type: "object" } } };
   assert.match(presenting(declaration, ownActions.map(action => action === ownValues ? changedValues : action)), /notes\.presentation\.values.*definePresentationValuesAction/);
 });
@@ -278,7 +278,7 @@ test("the catalog answers present, absent or unknown: this Manifest's own action
   const directory = presentationCatalog(ownActions, true);
   assert.deepEqual([directory("notes.publish"), directory("goals.attach")], ["present", "absent"]);
   assert.deepEqual(validatePresentationDeclaration({ plugin_uuid: DECLARATION_PLUGIN_ID, ui: DECLARATION_UI, actions: ownActions, presentation: declaration }, directory),
-    ["presentation.objects[0].actions[1].ref goals.attach 不在动作目录里"]);
+    ["presentation.objects[0].actions[1].ref goals.attach is not in the action directory"]);
 });
 
 test("SSC-18 (runtime half): the starts an overview returns only pick among the declared ones, each once", () => {
@@ -286,16 +286,16 @@ test("SSC-18 (runtime half): the starts an overview returns only pick among the 
   assert.deepEqual(presentationOverviewProblems(declaration.overview, { summary, subjects: [note], start: [ownStart] }), []);
   assert.deepEqual(presentationOverviewProblems(declaration.overview, { summary, subjects: [], start: [] }), []);
   assert.deepEqual(presentationOverviewProblems(declaration.overview, { summary, subjects: [], start: [ownStart, { capability_id: "notes.publish" }, ownStart] }),
-    ["start[1] notes.publish 不在声明的 overview.start 里", "start[2] notes.create 重复"]);
+    ["start[1] notes.publish is not in the declared overview.start", "start[2] notes.create is repeated"]);
   assert.deepEqual(presentationOverviewProblems({ capability_id: "notes.presentation.overview" }, { summary, subjects: [], start: [ownStart] }),
-    ["start[0] notes.create 不在声明的 overview.start 里"]);
+    ["start[0] notes.create is not in the declared overview.start"]);
   // POLISH-78: an outline reads top to bottom, each object once, and never counts past its total.
   const title = { key: "notes.overview.outline" }, child = { subject: { kind: "note", id: "n2" }, depth: 1 } as const;
   const tree = (nodes: unknown[]) => presentationOverviewProblems(declaration.overview, { summary, subjects: [], start: [], outline: { title, nodes } } as never);
   assert.deepEqual(tree([{ subject: note, depth: 0, progress: { done: 1, total: 2 } }, child]), []);
-  assert.deepEqual(tree([child]), ["outline.nodes[0] 是子项，前面没有它的上一级"]);
-  assert.deepEqual(tree([{ subject: note, depth: 0 }, { subject: note, depth: 1 }]), ["outline.nodes[1] 重复"]);
-  assert.deepEqual(tree([{ subject: note, depth: 0, progress: { done: 3, total: 2 } }]), ["outline.nodes[0] 的完成数大于总数"]);
+  assert.deepEqual(tree([child]), ["outline.nodes[0] is a child item with no parent before it"]);
+  assert.deepEqual(tree([{ subject: note, depth: 0 }, { subject: note, depth: 1 }]), ["outline.nodes[1] is repeated"]);
+  assert.deepEqual(tree([{ subject: note, depth: 0, progress: { done: 3, total: 2 } }]), ["outline.nodes[0] has a done count larger than its total"]);
 });
 
 test("SSC-13 (code half): an answer whose stale item has no read_at, or that says more than was asked, has a problem the page shows as unreadable", () => {
@@ -307,7 +307,7 @@ test("SSC-13 (code half): an answer whose stale item has no read_at, or that say
     { subject: { kind: "note", id: "n2" }, revision: "r2", state: "deleted", values: { title: "删掉的" } },
     { subject: note, revision: "r1", state: "ok", values: { title: "周报", body: "正文" } },
     { subject: { kind: "note", id: "n9" }, revision: "r9", state: "ok" },
-  ] }), ["items[0] 是 stale，要写 read_at", "items[1] 是 deleted，只能给状态", "items[2] 重复回答了同一个对象", "items[2] 给了没有问到的字段", "items[3] 不是问到的对象"]);
+  ] }), ["items[0] is stale, so it needs read_at", "items[1] is deleted, so it can only give the state", "items[2] answers the same object twice", "items[2] gives fields that were not asked for", "items[3] is not an object that was asked about"]);
 });
 
 // What a person reads, checked with batch 14's text tools (a-section §2.3, §2.4). These need T4's `/ui` (`textRefProblems`,
@@ -316,11 +316,11 @@ const owned = (ref: unknown) => withObject({ fields: [{ key: "title", role: "tit
 
 test("SSC-06 (words): a label or note is a key of the plugin's own words or common., never a literal; a wrong one is refused saying where", () => {
   assert.equal(presenting(owned({ key: "common.title" })), "");
-  assert.match(presenting(owned({ literal: "标题" })), /^presentation\.objects\[0\]\.fields\[0\]\.label：/u);
-  assert.match(presenting(owned({ key: "declaration-rules.note.title", literal: "标题" })), /^presentation\.objects\[0\]\.fields\[0\]\.label：/u);
-  assert.equal(presenting(owned({ key: "goals.note.title" })), "presentation.objects[0].fields[0].label 的键要用本插件自己的文字前缀，或平台共有的 common.");
-  assert.match(presenting(withOverview({ note: { literal: "同步来的资料不算你接下的工作" } })), /^presentation\.overview\.note：/u);
-  assert.equal(presenting(withOverview({ note: { key: "feed.overview.note" } })), "presentation.overview.note 的键要用本插件自己的文字前缀，或平台共有的 common.");
+  assert.match(presenting(owned({ literal: "标题" })), /^presentation\.objects\[0\]\.fields\[0\]\.label: /u);
+  assert.match(presenting(owned({ key: "declaration-rules.note.title", literal: "标题" })), /^presentation\.objects\[0\]\.fields\[0\]\.label: /u);
+  assert.equal(presenting(owned({ key: "goals.note.title" })), "The key of presentation.objects[0].fields[0].label must use this plugin's own text prefix or the platform's shared common.");
+  assert.match(presenting(withOverview({ note: { literal: "同步来的资料不算你接下的工作" } })), /^presentation\.overview\.note: /u);
+  assert.equal(presenting(withOverview({ note: { key: "feed.overview.note" } })), "The key of presentation.overview.note must use this plugin's own text prefix or the platform's shared common.");
 });
 
 test("SSC-10 (words): every word on a composed surface is bound to its owner, or the choice is malformed and the candidates are shown", () => {
@@ -605,6 +605,25 @@ test("SLIM-20-L1s direct overview binding rejects invalid page sizes before invo
   }
   assert.equal(reads, 0);
   assert.deepEqual(await binding.handle(caller, { page_size: 1 }), { summary: { key: "notes.summary" }, start: [], items: [note], next_cursor: null });
+});
+
+test("an overview is read as far as its reader has a place for, and says how many there are in all", async () => {
+  const subjects = Array.from({ length: 7 }, (_, at) => ({ kind: "note", id: "n" + at })), asked: unknown[] = [];
+  const binding = bindPresentationOverviewHandler(overview, 3, () => ({ subjects, summary: { key: "notes.summary" }, start: [] }));
+  const caller = { ...context("user"), beforeEffect: async () => {} };
+  const read = async (request: object) => { asked.push(request); return await binding.handle(caller, request) as PresentationOverviewPage; };
+  const signal = new AbortController().signal;
+  const some = await readPresentationOverview(read, signal, 4);
+  assert.deepEqual([some.subjects.map(row => row.id), some.total, asked], [["n0", "n1", "n2", "n3"], 7, [{ page_size: 4 }]], "one page, and the count of all");
+  const all = await readPresentationOverview(read, signal);
+  assert.deepEqual([all.subjects.length, all.total], [7, undefined]);
+  assert.equal((await readPresentationOverview(read, signal, 7)).total, undefined, "nothing is left over");
+  // An owner that pages by itself: smaller pages are read on, and where it does not say how many there are, everything is read.
+  const own = (total?: number) => async ({ cursor }: { cursor?: string | null }) => {
+    const at = Number(cursor ?? 0);
+    return { summary: { key: "notes.summary" }, start: [], items: subjects.slice(at, at + 2), next_cursor: at + 2 < subjects.length ? String(at + 2) : null, ...(total === undefined ? {} : { total }) };
+  };
+  assert.deepEqual([(await readPresentationOverview(own(7), signal, 3)).subjects.length, (await readPresentationOverview(own(), signal, 3)).subjects.length], [4, 7]);
 });
 
 test("SLIM-20-L1s cancel stops a sequence of distinct page cursors and discards a page cancelled during its read", async () => {

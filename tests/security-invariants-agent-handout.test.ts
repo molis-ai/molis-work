@@ -571,7 +571,7 @@ test("S-agent-handout a part whose permission ended while it waited for its turn
   assert.deepEqual([(await shown()).state, (await w.rounds(id)).length], ["cancelled", 0]);
 });
 
-test("S-agent-handout S-executor-handed C-09 no round of a part starts by itself once the work it is for was taken back: not one in line, called back or going on, and the person's own does", { timeout: 60_000 }, async t => {
+test("S-agent-handout S-agent-works C-09 no round of a part starts by itself once the work it is for was taken back: not one in line, called back or going on, and the person's own does", { timeout: 60_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());
   let working = false;
@@ -597,7 +597,7 @@ test("S-agent-handout S-executor-handed C-09 no round of a part starts by itself
   assert.equal((await w.dispatches.parts(w.session.session_id))[0]!.works_for, undefined);
 });
 
-test("S-agent-handout S-executor-handed C-09 a part that waited for its turn while the work was taken back never runs", { timeout: 60_000 }, async t => {
+test("S-agent-handout S-agent-works C-09 a part that waited for its turn while the work was taken back never runs", { timeout: 60_000 }, async t => {
   const w = await world(t, { parent: [() => step, () => handOut(), () => "Handed out.", ...Array.from({ length: 4 }, () => (body: Body) => finishSteps(body.messages as never) ?? "I stop here.")], part: [] }, { limit: 0 });
   const { ref: from } = await w.start("WRITE_THE_REPORT");
   await w.ended(from);

@@ -52,8 +52,6 @@ type Words = (key: string, args?: Record<string, string | number>) => string;
 /** Only the scene document needs these presentations. */
 export function sceneSettingValues(words: (key: string) => string) {
   const locale = () => document.documentElement.lang;
-  const calendarDay = (day: JsonValue | undefined, maximum: number): day is number =>
-    typeof day === "number" && Number.isInteger(day) && day >= 1 && day <= maximum;
   function describe(key: string, value: JsonValue) {
     if (typeof value === "boolean") return words(value ? "workbench.scene.on" : "workbench.scene.off");
     if (typeof value === "string") return value;
@@ -61,23 +59,6 @@ export function sceneSettingValues(words: (key: string) => string) {
       if (key === "assistant.lookback" && typeof value.count === "number") {
         const unit = value.unit === "hours" ? "hour" : value.unit === "days" ? "day" : value.unit === "weeks" ? "week" : undefined;
         if (unit) return new Intl.NumberFormat(locale(), { style: "unit", unit, unitDisplay: "long" }).format(value.count);
-      }
-      if (key === "assistant.report_schedule" && typeof value.enabled === "boolean" && typeof value.time === "string" && typeof value.time_zone === "string") {
-        const { frequency, weekday, month_day } = value;
-        // Skipped proposals have not necessarily passed their owner's schema.
-        const parts: string[] = [];
-        if (frequency === "weekly" && calendarDay(weekday, 7)) {
-          const dayName = new Intl.DateTimeFormat(locale(), { weekday: "long", timeZone: "UTC" });
-          parts.push(words("workbench.settings-assistant.report-weekly"), dayName.format(Date.UTC(2024, 0, weekday)));
-        } else if (frequency === "monthly" && calendarDay(month_day, 31)) {
-          parts.push(words("workbench.settings-assistant.report-monthly"),
-            words("workbench.settings-assistant.report-month-day") + " " + new Intl.NumberFormat(locale()).format(month_day));
-        } else if (frequency === "daily") {
-          parts.push(words("workbench.settings-assistant.report-daily"));
-        } else return JSON.stringify(value, null, 2);
-        parts.push(value.time, value.time_zone);
-        if (!value.enabled) parts.unshift(words("workbench.scene.off"));
-        return parts.join(" · ");
       }
     }
     return JSON.stringify(value, null, 2);
@@ -296,10 +277,11 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
       // The owner may be offline or its new installation may no longer name the original setting.
       const title = part.title && "owner" in part.title && part.title.owner !== "workbench" && part.title.fallback === undefined
         ? name({ ...part.title, fallback: words("workbench.scene.position", { n: index + 1, total: parts.length }) }) : titleOf(part);
-      row.append(node("summary", title + " · " + words(SCENE_WORD[stepState])));
+      const kept = step?.state === "skipped" && (step.reason === "revision_changed" || step.reason === "shared");
+      row.append(node("summary", title + " · " + words(SCENE_WORD[kept ? step.reason : stepState])));
       if (step?.state === "needs_connection") row.append(link(words("workbench.scene.connect"), "/settings/connections"));
       if (step?.state === "failed") row.append(node("p", failureWords(step.error)));
-      if (step?.state === "skipped") row.append(node("p", words(SCENE_WORD[step.reason])));
+      if (step?.state === "skipped" && !kept) row.append(node("p", words(SCENE_WORD[step.reason])));
       if (step?.state === "pending_verification" && step.current)
         row.append(node("p", page.words(step.current === "owner_replaced" ? "workbench.scene.pending-owner-replaced" : "workbench.scene.pending-owner-unavailable")));
       if (part.proposal.kind === "setting") row.append(node("p", words("workbench.scene.proposed") + " · " + page.values.describe(part.proposal.key, part.proposal.value)));
@@ -312,7 +294,8 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
     }
     if (retry && state.accepted) bar.append(button(words("workbench.scene.continue"), () => undo ? controls.reverse(undo) : controls.submit(), true));
     if (adopted && !hasUndo) {
-      aside.append(button(words("workbench.scene.revert"), () => controls.reverse("revert")), button(words("workbench.scene.remove"), () => controls.reverse("remove")));
+      aside.append(node("p", words("workbench.scene.undo-scope")),
+        button(words("workbench.scene.revert"), () => controls.reverse("revert")), button(words("workbench.scene.remove"), () => controls.reverse("remove")));
     }
   }
   page.redraw(() => {

@@ -1,15 +1,14 @@
-import { requireSynchronous, type ActionDefinition, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, setOffByItself, type ActionDefinition, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { type AgentConversationAskResult, agentConversationActions as actions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
-import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { type AgentMcpLibrary, type AgentRunRef, type AgentRunView, type AgentSessionListed, type AgentSessionRef, type AgentSessionView, type AgentStepUndo, type AgentSkillOwner, agentHostCapabilities, type AgentProjectConversation, type AgentRuntimeAdapter, isTerminalAgentPhase, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { conversationText, typedFor } from "./material-instructions.js";
 import { heldForPerson, openWaits, queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { standing } from "./dispatch/hand-over.js";
 import { withParts } from "./dispatch/part-view.js";
 import { agentErrors, notThePerson } from "./errors.js";
-import { withDefaults } from "./rounds/declaration.js";
-import { goOnNow } from "./rounds/going-on.js";
+import { goOnNow, withDefaults } from "./rounds/going-on.js";
 import { placeOf, sessionSubagentExecution } from "./run-start.js";
 import { waitForSubagentChange, waitForRunChange } from "./run-wait.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -44,6 +43,9 @@ export interface AsideMaterial {
  * What the Agent Host's registration resolves for every call (capability-registration.ts), shared by the families of
  * actions it registers: who calls, in which project, with which start authority, and whether a session or round is the caller's.
  */
+/** How many sessions' standings are read beside each other. */
+const STATUS_BATCH = 100;
+
 export interface AgentCallPorts<C extends Call> {
   /** The calling plugin, held to this project and still active; absent for a call made without one. */
   pluginFor(call: C): (HostPluginCaller & { readonly project_id: string }) | undefined;
@@ -63,6 +65,7 @@ export interface AgentCallPorts<C extends Call> {
   requireRun(call: C, session: AgentSessionRef, run: AgentRunRef): Promise<AgentSessionView>;
   /** The run with its capability steps' titles in the reader's language. */
   readableRun(call: C, run: AgentRunView): Promise<AgentRunView>;
+  takeBack(call: C, run: AgentRunView, undoId: string): Promise<AgentStepUndo>;
 }
 
 /** A conversation's goal, step pause and sessions, for the plugin that owns it (agent-conversations). */
@@ -98,6 +101,11 @@ function registerConversationActions<C extends Call>(register: Register<C>, port
       await call.invocation.beforeEffect(); call.invocation.assertAuthorityCurrent();
       await ports.agentHost(call).adapter(session.runtime_id).collaboration!.boards!.handouts.pick(session.session_id, picked);
       return conversation.read(session);
+    }),
+    register(actions.undo, async (call, { session, run, undo_id }) => {
+      await ports.requireRun(call, session, run);
+      if (!personAsks(call, await ports.authority(call))) throw notThePerson("Only the person may take a change back");
+      return { undo: await ports.takeBack(call, await ports.agentHost(call).adapter(session.runtime_id).read(run), undo_id) };
     }),
     register(actions.continue, async (call, { session }) => (await own(call, session)).continue(session)),
     register(actions.fork, async (call, { session, run_id }) => (await own(call, session)).fork(session, run_id)),
@@ -256,7 +264,7 @@ function registerSubagentActions<C extends Call>(register: Register<C>, ports: A
         throw agentErrors.capability_unavailable("Only the person starts a part again, and answers what another plugin's AI asks", { key: "common.error.invalid" });
       }
       // What the person has it do in their own words is theirs, and one done again is for what the call that asks for that is: theirs too where they press it.
-      const forWork = input.kind === "continue" ? [] : input.kind === "retry" ? authority.pieces_of_work ?? [] : undefined;
+      const forWork = input.kind === "continue" ? [] : input.kind === "retry" ? authority.nobody_there ? setOffByItself(authority.pieces_of_work) : authority.pieces_of_work ?? [] : undefined;
       const execution = sessionSubagentExecution(ports.agentHost(context), authority, view, parent, forWork);
       return port.command(run, id, input, { actor_id: caller.actor_id, by_person, original_text: original?.text,
         execution: { ...execution, beforeStart: async () => { await context.invocation.beforeEffect(); await execution.beforeStart?.(); },
@@ -303,7 +311,11 @@ function registerRunActions<C extends Call>(register: Register<C>, ports: AgentC
       if (input.session.runtime_id !== runtimeId) throw agentErrors.session_unknown("Queue request and session runtimes differ", { key: "common.error.invalid" });
       const view = await readScopedSession(context, input.session), adapter = ports.agentHost(context).adapter(runtimeId);
       if (!adapter.projectBoard) throw agentErrors.capability_unavailable("Runtime cannot schedule waits", { key: "common.error.invalid" });
-      const words = typedFor(input.task, view.owner.install_id, (await ports.authority(context)).original_input);
+      const { startedBy, original_input } = await ports.authority(context);
+      // The round that starts from it stands as the person's own (`queuedByPerson`): it may use the side panel, and no stop holds it. So only
+      // the person queues one, never a job of the plugin or an Agent (S-surface-round).
+      if (startedBy !== "person") throw new ActionError("actions.forbidden", "Only the person queues a round behind another conversation", { text_key: "common.error.forbidden" });
+      const words = typedFor(input.task, view.owner.install_id, original_input);
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
       return adapter.projectBoard.queue(ports.projectId(context), input, pluginFor(context)?.actor_id ?? view.owner.actor_id, words);
     }),
@@ -374,6 +386,8 @@ interface AgentCapabilityPorts<Context> {
   mcpChanged?(context: Context, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner, check: () => void): void | Promise<void>;
   /** A run as a page hands it to its reader: its capability steps with their titles in the reader's language. */
   readableRun?(context: Context, run: AgentRunView): Promise<AgentRunView>;
+  /** Takes back what a step of that round changed without asking (`AgentToolActivity.undos`), as the person, who asked for it: the owner's own undo, once. */
+  takeBack?(context: Context, run: AgentRunView, undoId: string, invocation: HostCapabilityInvocation): Promise<AgentStepUndo>;
   /** Answers a question beside a conversation with one call of the configured model; the call's own checks run before it is sent. */
   answerAside?(context: Context, aside: AsideMaterial, invocation: HostCapabilityInvocation): Promise<AgentConversationAskResult>;
   /** The project's workspaces as the catalog reads them now, and where the runtime keeps their after-write checkers. */
@@ -387,7 +401,7 @@ export function registerAgentHostCapabilities<Context>(
   type Call = { source: Context; invocation: HostCapabilityInvocation };
   const denied = () => agentErrors.session_unknown("Caller does not own the plugin or session", { key: "common.error.invalid" });
   // The Host-issued caller itself, never a copy: the Host knows its own issued callers by identity, so a round's reads as the plugin
-  // (`skills:read`, specs/capability-pack §3.1) carry the very one this call was admitted with.
+  // (`skills:read`, specs/archive/capability-pack §3.1) carry the very one this call was admitted with.
   const pluginFor = (call: Call): (HostPluginCaller & { readonly project_id: string }) | undefined => {
     const caller = call.invocation.plugin;
     if (call.invocation.consumer === "plugin" && !caller) throw denied();
@@ -399,6 +413,11 @@ export function registerAgentHostCapabilities<Context>(
   const ports = {
     agentHost: (call: Call) => owners.agentHost(call.source),
     readableRun: async (call: Call, run: AgentRunView) => await owners.readableRun?.(call.source, run) ?? run,
+    takeBack: async (call: Call, run: AgentRunView, undoId: string) => {
+      if (!owners.takeBack) throw agentErrors.capability_unavailable("This Host keeps no undo", { key: "common.error.invalid" });
+      await call.invocation.beforeEffect(); call.invocation.assertAuthorityCurrent();
+      return owners.takeBack(call.source, run, undoId, call.invocation);
+    },
     projectId: (call: Call) => owners.projectId(call.source),
     // After the call's last check, and checked again before anything is written: a cancelled, revoked or stopped call republishes nothing.
     mcpChanged: async (call: Call, runtimeId: string, library: AgentMcpLibrary, owner: AgentSkillOwner) => {
@@ -498,8 +517,10 @@ export function registerAgentHostCapabilities<Context>(
       }
       return rows;
     }),
-    register(agentHostCapabilities.readSession, async (context, [session]) =>
-      await readScopedSession(context, session)),
+    register(agentHostCapabilities.readSession, async (context, [session]) => {
+      const view = await readScopedSession(context, session);
+      return view.latest_run ? { ...view, latest_run: await ports.readableRun(context, view.latest_run) } : view;
+    }),
 
     register(agentHostCapabilities.listPendingReviewIds, (context, [sessions]) => {
       const { owner } = ownerOf(context);
@@ -521,9 +542,8 @@ export function registerAgentHostCapabilities<Context>(
     }),
 
     register(agentHostCapabilities.readSessionStatuses, async (context, [runtimeId, sessionIds]) => {
-      if (!Array.isArray(sessionIds) || sessionIds.length > 1000 || sessionIds.some(id => typeof id !== "string" || !id)) throw agentErrors.session_unknown("Invalid session list", { key: "common.error.invalid" });
       const adapter = ports.agentHost(context).adapter(runtimeId), board = ports.projectId(context), caller = pluginFor(context);
-      return Promise.all(sessionIds.map(async session_id => {
+      const one = async (session_id: string) => {
         const session = { runtime_id: runtimeId, session_id };
         try {
           if (adapter.readSessionStatus) {
@@ -542,7 +562,11 @@ export function registerAgentHostCapabilities<Context>(
           const args = error instanceof ActionError ? error.text_args : undefined;
           return { session_id, code, text_key, ...(args && { text_args: args }), error: tryUiText(text_key, args) ?? code };
         }
-      }));
+      };
+      // A directory may hold any number of sessions: they are read some at a time, never all at once.
+      const answered: Awaited<ReturnType<typeof one>>[] = [];
+      for (let at = 0; at < sessionIds.length; at += STATUS_BATCH) answered.push(...await Promise.all(sessionIds.slice(at, at + STATUS_BATCH).map(one)));
+      return answered;
     }),
 
     register(agentHostCapabilities.listSessions, async (context, [runtimeId]) => {
@@ -651,11 +675,13 @@ const inProject = (caller: HostPluginCaller): caller is HostPluginCaller & { rea
 const working = (authority: AgentStartAuthority): AgentStartAuthority => ({ ...authority,
   assertBeforeStart: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous"); authority.assertMayStart?.(); } });
 
-function invocationAuthority(authority: AgentStartAuthority, invocation: HostCapabilityInvocation, caller?: HostPluginCaller): AgentStartAuthority {
+function invocationAuthority({ nobody_there, ...authority }: AgentStartAuthority, invocation: HostCapabilityInvocation, caller?: HostPluginCaller): AgentStartAuthority {
   // A Host whose authority carries a revocation signal decides how the caller's stop reaches the round (it already follows the caller);
   // without one, the caller's own stop ends it.
   const revocationSignal = authority.revocationSignal ?? caller?.signal;
   return { ...authority,
+    // The person has the plugin's page open, and it asks.
+    ...(nobody_there && !invocation.from_page ? { nobody_there } : {}),
     ...(revocationSignal ? { revocationSignal } : {}),
     beforeStart: async () => { await authority.beforeStart?.(); await invocation.beforeEffect(); },
     assertBeforeStart: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous"); invocation.assertAuthorityCurrent(); },

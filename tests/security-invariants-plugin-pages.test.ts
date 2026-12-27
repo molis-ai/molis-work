@@ -10,7 +10,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { buildSync } from "esbuild";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { codeClientKey, codeStyleKey, createHostPermissions, hostEnabledPlugins, pluginPageRequest, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { codeClientKey, codeStyleKey, createHostPermissions, hostEnabledPlugins, pluginPageRequest, pluginPagesFor, projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { WebSessions, withWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import { createHash } from "node:crypto";
 import { deferred, homeProbe, pageIssuer, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -787,7 +787,7 @@ import {
   PLATFORM_SETTINGS_HASHES,
   PLATFORM_SETTINGS_QUERY,
   SETTINGS_ADDRESS_DEFAULTS,
-} from "@molis-ai/molis-work-app-workbench";
+} from "@molis-ai/molis-work-app-workbench/testing";
 import vm from "node:vm";
 
 /** The `table` a script injected: `const NAME = {…};` read back out of its source. */

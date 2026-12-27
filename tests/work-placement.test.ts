@@ -204,10 +204,10 @@ test("placement protocol: shipped plugins declare their carry parts (export, put
     for (const definition of placement) assert.deepEqual(definition.action.audiences, ["user"]);
   }
   // Letting an agent move things would change who can read them without the person deciding.
-  assert.match(inspectActionDeclarations([{ ...mover, action: { ...mover.action, audiences: ["user", "agent"] } }], undefined).join(), /放置协议/);
+  assert.match(inspectActionDeclarations([{ ...mover, action: { ...mover.action, audiences: ["user", "agent"] } }], undefined).join(), /placement protocol/);
   // Placed objects live in partitions only, so neither carry part may be Home-scoped.
-  assert.match(inspectActionDeclarations([{ ...copier, action: { ...copier.action, scope: "home" } }], undefined).join(), /放置协议/);
-  assert.match(inspectActionDeclarations([{ ...mover, action: { ...mover.action, scope: "home" } }], undefined).join(), /放置协议/);
+  assert.match(inspectActionDeclarations([{ ...copier, action: { ...copier.action, scope: "home" } }], undefined).join(), /placement protocol/);
+  assert.match(inspectActionDeclarations([{ ...mover, action: { ...mover.action, scope: "home" } }], undefined).join(), /placement protocol/);
 });
 
 test("IUI-08: preparing a surface's own object for placement does not record its title", async () => {
@@ -252,7 +252,7 @@ test("using a personal object in two projects is a relation, not a copy; removin
   await f.service.link(clip, "q4"); // repeating records nothing new
   assert.deepEqual((await f.service.related("q4")).map(item => [item.title, item.state, item.location?.title]), [["竞品定价表", "ok", "个人空间"]]);
   const described = await f.service.describe(clip);
-  assert.deepEqual(described.associations.filter(link => link.type === "used_in").map(link => link.label).sort(), ["用于 项目「Q4 新版发布」", "用于 项目「客户访谈计划」"]);
+  assert.deepEqual(described.associations.filter(link => link.type === "used_in").map(link => link.label).sort(), ["用于项目「Q4 新版发布」", "用于项目「客户访谈计划」"]);
   await assert.rejects(f.service.link(clip, "personal"), { code: "placement.project_missing", text_key: "workbench.index.project-not-found" });
   assert.deepEqual(await f.service.unlink(a.key), { removed: true });
   assert.equal((await f.service.related("q4")).length, 0);
@@ -277,7 +277,7 @@ test("moving keeps the identity: old references find the new place, relations st
   const after = await f.service.describe(old);
   assert.equal(after.state, "ok");
   assert.equal(after.moved_from?.title, "个人空间");
-  assert.deepEqual(after.associations.filter(link => link.type === "used_in").map(link => link.label), ["用于 项目「客户访谈计划」"]);
+  assert.deepEqual(after.associations.filter(link => link.type === "used_in").map(link => link.label), ["用于项目「客户访谈计划」"]);
   assert.deepEqual(f.service.locate(old), { object: { kind: "note", id: "n1", project_id: "q4" }, moved: true });
   assert.deepEqual((await f.service.related("interview")).map(item => item.location?.title), ["项目「Q4 新版发布」"]);
   await assert.rejects(f.service.move(old, "q4"), { code: "placement.same_location", text_key: "workbench.index.s-already-here" });
@@ -327,7 +327,7 @@ test("RAC-129-PLACEMENT: copying makes an independent object that remembers its 
   assert.ok(from.associations.some(link => link.type === "derived_from" && link.label === "来自《访谈提纲》 · 笔记 · 项目「Q4 新版发布」"));
   const into = await f.service.describe(source);
   // A conversion names what the other end is, so a document and a Goal made from one note read apart.
-  assert.ok(into.associations.some(link => link.type === "derived_into" && link.label === "已转成《访谈要点》 · 笔记 · 项目「Q4 新版发布」"));
+  assert.ok(into.associations.some(link => link.type === "derived_into" && link.label === "已转换为《访谈要点》 · 笔记 · 项目「Q4 新版发布」"));
   const made = await f.service.create({ station: "notes", project_id: "personal", title: "空白笔记", request_id: "r" });
   assert.deepEqual([made.object.project_id, made.location.title, made.attached_key], ["personal", "个人空间", null]);
 
@@ -513,9 +513,10 @@ test("plugin stores move with the same id, copy independently and receive handed
   ppt.close(); pptQ4.close();
 
   const datasets = openDatasetStore(home, "personal"), datasetsQ4 = openDatasetStore(home, "q4");
-  const table = datasets.receiveCsv("d-1", "答卷", "提交时间,整体满意度\n2026-09-28,4\n2026-09-28,5");
+  const csv = "提交时间,整体满意度\n2026-09-28,4\n2026-09-28,5", table = datasets.receiveCsv("d-1", "答卷", csv);
   assert.deepEqual([table.columns.length, table.rows.length], [2, 2]);
-  assert.equal(datasets.receiveCsv("d-1", "答卷", "x").id, table.id);
+  assert.equal(datasets.receiveCsv("d-1", "答卷", csv).id, table.id);
+  assert.throws(() => datasets.receiveCsv("d-1", "答卷", "x"), { code: "actions.request_reused" });
   const movedTable = carry(datasets, datasetsQ4, table.id);
   assert.deepEqual([movedTable.id, movedTable.version], [table.id, table.version]);
   datasets.close(); datasetsQ4.close();
@@ -630,7 +631,8 @@ test("a form collects on this computer and through answer files, honestly", asyn
 });
 
 test("F-hc2-17: closing MolisWorkLocalHost while placement carry settling is in flight drains cleanly with zero unhandled rejections", async t => {
-  const { LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost } = await import("@molis-ai/molis-work-app-local-host");
+  const { MolisWorkLocalHost } = await import("@molis-ai/molis-work-app-local-host");
+  const { LOCAL_OWNER_PERMISSIONS } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { placementActions } = await import("@molis-ai/molis-work-contracts/services/placement");
   const home = await mkdtemp(join(tmpdir(), "placement-close-"));
   t.after(() => rm(home, { recursive: true, force: true }));

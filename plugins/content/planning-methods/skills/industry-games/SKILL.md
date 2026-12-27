@@ -46,9 +46,9 @@ For: Commercial games, Online games, Live service games.
 
 ## Closeout checks
 
-- Use the game-design method as well; operations cannot prove play
+- Verify play separately from operating results, using the game-design method if available
 - Monetization preserves fun and fairness
-- Add minors or UGC overlays where relevant
+- Check protection of minors and user-generated content where relevant, using the corresponding overlays if available
 
 ## Common mistakes
 

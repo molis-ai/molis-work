@@ -1,7 +1,7 @@
-import type { PluginUiClient, PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginRequestWriter, PluginUiClient, PartitionPluginDatabaseDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, sameCarriedRecord, type ActionDefinition, type DeepReadonly, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
-import { defineErrorCodes, finishMappedPage, isIsoTimestamp, isRecord, mergeUnseenItems, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { madeOnce, defineErrorCodes, finishMappedPage, isIsoTimestamp, isRecord, mergeUnseenItems, pageWindow, sha256Json, stampItems } from "@molis-ai/molis-work-plugin-sdk";
 import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DEFAULT_PAGE_SIZE, isValidCalendarDate, QUESTION_TYPES, SUBMISSION_SOURCES, usesOptions, type ResultAnalysis } from "./pagination.js";
 import {
@@ -70,7 +70,6 @@ export const FORM_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { l
   CREATE UNIQUE INDEX submissions_request ON submissions (form_id, request_id) WHERE request_id IS NOT NULL;
   CREATE TABLE form_tables (form_id TEXT PRIMARY KEY, provider_id TEXT NOT NULL, item_id TEXT NOT NULL, title TEXT NOT NULL, automatic INTEGER NOT NULL);
   CREATE TABLE form_table_answers (form_id TEXT NOT NULL, submission_id TEXT NOT NULL, PRIMARY KEY (form_id, submission_id));
-  CREATE TABLE form_copies (request_id TEXT PRIMARY KEY, version_uuid TEXT, target_id TEXT NOT NULL, created_at TEXT NOT NULL, truncated INTEGER NOT NULL DEFAULT 0);
 ` };
 
 export const indexedTopics = ["self", "search"] as const;
@@ -147,6 +146,7 @@ export interface FormSql {
   get(sql: string, parameters?: readonly FormSqlValue[]): Readonly<Record<string, unknown>> | null | undefined;
   all(sql: string, parameters?: readonly FormSqlValue[]): readonly Readonly<Record<string, unknown>>[];
   run(sql: string, parameters?: readonly FormSqlValue[]): { changes: number | bigint };
+  readonly requests: PluginRequestWriter;
 }
 export type FormSqlValue = string | number | null;
 
@@ -208,17 +208,17 @@ export class FormStore {
   }
 
   received(requestId: string): (FormRecord & { truncated?: true }) | null {
-    return copyByPrefix(this, "receive:", requestId);
+    return delivered(this, "receive", requestId);
   }
 
   /** A paid answer still awaiting questions stays editable, separate from completed workflow deliveries. */
   handoffDraft(requestId: string): (FormRecord & { truncated?: true }) | null {
-    return copyByPrefix(this, "draft:", requestId);
+    return delivered(this, "draft", requestId);
   }
 
   /** One delivery makes one form, holding its source separately from the questions. */
   receive(requestId: string, title: string, questions: readonly FormQuestionInput[], description = "", sourceText?: string, truncated?: true): FormRecord & { truncated?: true } {
-    return saveHandoff(this, "receive:", requestId, title, sourceText, { questions, description }, truncated);
+    return saveHandoff(this, "receive", requestId, title, sourceText, { questions, description }, truncated);
   }
 
   /** Stop collecting: the fill page says so and takes no more answers; answers already in stay. */
@@ -250,8 +250,7 @@ export class FormStore {
   /** New question and option IDs, no submissions or collection state. Only a direct placement copy carries the author's handoff. */
   copyDraft(content: FixedForm, requestId: string | undefined, versionUuid: string | null, sourceText?: string): FormRecord {
     const h = handleOf(this);
-    const key = requestId && (versionUuid ? "continue:" : "copy:") + requestId;
-    return createOrReplay(this, key, versionUuid, () => insertDraft(h, content, sourceText));
+    return createOnce(this, versionUuid ? "continue" : "copy", requestId, versionUuid && { version_uuid: versionUuid }, () => insertDraft(h, content, sourceText));
   }
 
   /** Lets a form that went to another partition go from here (`placement.remove`), with its answers, only while it is still the version carried. */
@@ -336,11 +335,11 @@ function clearAnswers(db: FormSql, id: string): void {
 }
 
 export function createFormOnce(store: FormStore, title: string, requestId?: string): FormRecord {
-  return createOrReplay(store, requestId && "create:" + requestId, null, () => store.create({ title }));
+  return createOnce(store, "create", requestId, { title }, () => store.create({ title }));
 }
 
 export function keepFormHandoffDraft(store: FormStore, requestId: string, title: string, sourceText: string, reply: string, truncated?: true): FormRecord & { truncated?: true } {
-  return saveHandoff(store, "draft:", requestId, title, sourceText, { description: reply }, truncated);
+  return saveHandoff(store, "draft", requestId, title, sourceText, { description: reply }, truncated);
 }
 
 /** Once the person supplies questions, later edits must not turn a delivered request back into a failed one. */
@@ -351,7 +350,7 @@ export function confirmFormHandoff(store: FormStore, requestId: string): FormRec
     if (prior) return prior;
     const draft = store.handoffDraft(requestId);
     if (!draft?.questions.length) throw formErrors.conflict("Handoff draft is missing or has no questions", { key: "form.error.handoff-changed" });
-    h.db.run("UPDATE form_copies SET request_id = ? WHERE request_id = ?", ["receive:" + requestId, "draft:" + requestId]);
+    h.db.requests.once<Delivered>({ operation: "receive", key: requestId, input: null }, () => ({ id: draft.id, ...(draft.truncated ? { truncated: true } : {}) }));
     return draft;
   });
 }
@@ -444,36 +443,28 @@ function transitionStatus(h: StoreHandle, current: FormRecord, status: FormStatu
   return next;
 }
 
-function copyByPrefix(store: FormStore, prefix: "receive:" | "draft:", requestId: string): (FormRecord & { truncated?: true }) | null {
-  const row = handleOf(store).db.get("SELECT target_id, truncated FROM form_copies WHERE request_id = ?", [prefix + requestId]);
-  return row ? { ...store.get(String(row.target_id)), ...(row.truncated ? { truncated: true as const } : {}) } : null;
+/** What a delivery made: the form, and whether the answer it was made from was cut short. */
+interface Delivered { readonly id: string; readonly truncated?: true }
+
+function delivered(store: FormStore, operation: "receive" | "draft", requestId: string): (FormRecord & { truncated?: true }) | null {
+  const found = handleOf(store).db.requests.done<Delivered>(operation, requestId);
+  return found && { ...store.get(found.value.id), ...(found.value.truncated ? { truncated: true as const } : {}) };
 }
 
-function saveHandoff(store: FormStore, prefix: "receive:" | "draft:", requestId: string, title: string, sourceText: string | undefined, patch: { description: string; questions?: readonly FormQuestionInput[] }, truncated?: true): FormRecord & { truncated?: true } {
+function saveHandoff(store: FormStore, operation: "receive" | "draft", requestId: string, title: string, sourceText: string | undefined, patch: { description: string; questions?: readonly FormQuestionInput[] }, truncated?: true): FormRecord & { truncated?: true } {
   const h = handleOf(store);
   return h.atomically(() => {
-    const prior = copyByPrefix(store, prefix, requestId);
-    if (prior) return prior;
-    const created = store.create({ title, source_text: sourceText });
-    const saved = store.update(created.id, patch);
-    h.db.run("INSERT INTO form_copies (request_id, target_id, created_at, truncated) VALUES (?, ?, ?, ?)", [prefix + requestId, saved.id, saved.updated_at, truncated ? 1 : 0]);
-    return truncated ? { ...saved, truncated } : saved;
+    h.db.requests.once<Delivered>({ operation, key: requestId, input: null }, () => {
+      const created = store.create({ title, source_text: sourceText });
+      return { id: store.update(created.id, patch).id, ...(truncated ? { truncated } : {}) };
+    });
+    return delivered(store, operation, requestId)!;
   });
 }
 
-function createOrReplay(store: FormStore, key: string | undefined, versionUuid: string | null, create: () => FormRecord): FormRecord {
+function createOnce(store: FormStore, operation: string, key: string | undefined, input: unknown, create: () => FormRecord): FormRecord {
   const h = handleOf(store);
-  return h.atomically(() => {
-    if (!key) return create();
-    const prior = h.db.get("SELECT target_id, version_uuid FROM form_copies WHERE request_id = ?", [key]);
-    if (prior) {
-      if (prior.version_uuid !== versionUuid) throw formErrors.request_conflict("Copy request already used for another form version", { key: "form.error.copy-conflict" });
-      return store.get(String(prior.target_id));
-    }
-    const copy = create();
-    h.db.run("INSERT INTO form_copies (request_id, version_uuid, target_id, created_at) VALUES (?, ?, ?, ?)", [key, versionUuid, copy.id, copy.created_at]);
-    return copy;
-  });
+  return h.atomically(() => madeOnce(h.db.requests, { operation, key, input }, create, id => store.get(id)));
 }
 
 function importAnswerFiles(store: FormStore, id: string, files: readonly { readonly name: string; readonly content: string }[], source: Exclude<FormSubmissionSource, "file">) {

@@ -3,7 +3,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
 import test, { type TestContext } from "node:test";
-import { hostTextProblems, pluginPagesFor, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { hostTextProblems, pluginPagesFor, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createProject, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -187,33 +187,16 @@ test("S-ui-text-page FSS-37 C-10 Coding receives only its own text pack and neve
   // The frame gets its words before it loads Coding. Keep checking for foreign content at both stages.
   assert.equal(await child.evaluate("document.querySelector('[data-git-browser], [data-files-browser]') === null"), true);
   await child.clientReady(25000);
-  assert.deepEqual(await child.evaluate("[!!document.querySelector('[data-coding-workbench]'), !document.querySelector('[data-git-browser]'), !!document.querySelector('[data-coding-files-face]'), !document.querySelector('[data-files-browser]')]"), [true, true, true, true]);
-  const words = "[t.text('git.commit.label'),t.text('coding.files.reading'),t.text('files.reader.copy'),t.text('issues.when.minutes-ago',{count:1})]";
-  assert.deepEqual(await child.evaluate(words), ["这句话暂时显示不了", "正在读取…", "这句话暂时显示不了", "这句话暂时显示不了"]);
+  assert.deepEqual(await child.evaluate("[!!document.querySelector('[data-coding-workbench]'), !document.querySelector('[data-git-browser]'), !!document.querySelector('[data-coding-home]'), !document.querySelector('[data-files-browser]')]"), [true, true, true, true]);
+  const words = "[t.text('git.commit.label'),t.text('coding.home.search'),t.text('files.reader.copy'),t.text('issues.when.minutes-ago',{count:1})]";
+  assert.deepEqual(await child.evaluate(words), ["暂时无法显示此内容", "找一条对话", "暂时无法显示此内容", "暂时无法显示此内容"]);
   await chooseEnglishInSettings(t, b);
   // Rule 93: the frame loads again. Its new document is English as served, before its client has put the words (`t`) in place
   // and connected; on a slow machine that is a while, so the words are read once the client is there, as they were at first.
   await child.waitFor("document.documentElement.lang === 'en' && typeof t === 'function'", 25000);
   await child.clientReady(25000);
-  assert.deepEqual(await child.evaluate(words), ["This text cannot be shown right now", "Reading…", "This text cannot be shown right now", "This text cannot be shown right now"]);
-  await child.evaluate("document.querySelector('[data-coding-face=files]').click()");
-  await child.waitFor("!document.querySelector('[data-coding-files-face]').hidden");
-  await b.evaluate(`(() => {
-    const transport = window.molisWorkUiTransport;
-    window.finishCompanionReads = [];
-    window.molisWorkUiTransport = (url, init) => {
-      if (new URL(url).pathname.endsWith("/api/host/plugin-page-actions") && JSON.parse(init.body).reference?.capability_id === "projects.workspace.files.read") {
-        return new Promise(resolve => window.finishCompanionReads.push(() => resolve(transport(url, init))));
-      }
-      return transport(url, init);
-    };
-  })()`);
-  try {
-    await child.evaluate("document.querySelector('[data-coding-files-refresh]').click()");
-    await b.waitFor("finishCompanionReads.length >= 1");
-    assert.equal(await child.evaluate("document.querySelector('[data-coding-files-status]').textContent"),
-      "Reading…", "Coding's own files face consumes Coding's own words");
-  } finally { await b.evaluate("finishCompanionReads.splice(0).forEach(finish => finish())"); }
+  assert.deepEqual(await child.evaluate(words), ["This text cannot be shown right now", "Find a conversation", "This text cannot be shown right now", "This text cannot be shown right now"]);
+  assert.equal(await child.evaluate("document.querySelector('[data-coding-search]').placeholder"), "Find a conversation", "Coding's own page consumes Coding's own words");
 });
 
 test("language save holds editors until reload, recovers on failure and stays blocked during account changes", { timeout: 90_000 }, async t => {
@@ -269,14 +252,14 @@ test("FSS-20 FSS-37 the Workbench and its Goals frame load again together in the
   const stationKeys = await b.evaluate("JSON.parse(document.querySelector('script[data-ui-page-text]').textContent).find(row => row.slot === 'mainline:receive').packs.flatMap(pack => Object.keys(pack.messages))");
   assert.deepEqual(stationKeys, ["shelf.directory.name"], "the placement menu receives only the station title");
   assert.equal(await b.goals.evaluate("t.text('goals.tree-ui.new-goal')"), "新建目标");
-  assert.equal(await b.evaluate("t.text('goals.tree-ui.new-goal')"), "这句话暂时显示不了", "Goals' opaque client words do not enter the shell");
-  assert.equal(await b.evaluate("t.text('git.commit.label')"), "这句话暂时显示不了", "an opaque client's words do not enter the shell");
+  assert.equal(await b.evaluate("t.text('goals.tree-ui.new-goal')"), "暂时无法显示此内容", "Goals' opaque client words do not enter the shell");
+  assert.equal(await b.evaluate("t.text('git.commit.label')"), "暂时无法显示此内容", "an opaque client's words do not enter the shell");
   await chooseEnglishInSettings(t, b);
   await b.waitFor("document.documentElement?.lang === 'en' && typeof t === 'function'", 25000);
   await b.goals.waitFor("document.documentElement?.lang === 'en' && typeof t === 'function' && document.querySelector('[data-open-create] span')", 25000);
   await b.goals.clientReady(25000);
   assert.equal(await b.evaluate<string>("document.body.dataset.desktopSurface"), builtinPluginUuid("goals"), "the Workbench loads again where it was");
-  assert.deepEqual(await b.goals.evaluate("[t.text('goals.tree-ui.new-goal'), document.querySelector('[data-open-create] span').textContent.trim()]"), ["New Goal", "New Goal"]);
+  assert.deepEqual(await b.goals.evaluate("[t.text('goals.tree-ui.new-goal'), document.querySelector('[data-open-create] span').textContent.trim()]"), ["New goal", "New goal"]);
   assert.deepEqual([...new Set(hostTextProblems().filter(problem => !problemsBefore.has(problem)).map(problem => problem.key ?? problem.code))], [], "the real Host rendered every visible owner without missing text");
 });
 
@@ -292,7 +275,7 @@ test("FSS-20 FSS-34 FSS-37 the catalog loads again in the chosen language withou
   await waitFor("document.readyState === 'complete' && document.querySelector('[data-board-lang=en]') && document.querySelector('[data-look-fade-to]')");
   assert.equal(await evaluate("document.documentElement.lang"), "zh-CN");
   await evaluate("document.querySelector('[data-look-fade-to]').click(); document.querySelector('[data-catalog-media-zoom]').click()");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === '正在用 暖色草稿' && document.querySelector('[data-catalog-media-zoom]').textContent === '适应窗口'");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === '当前使用：暖色草稿' && document.querySelector('[data-catalog-media-zoom]').textContent === '适应窗口'");
   const switchTo = async (tag: "zh" | "en" | "ja") => {
     await b.navigate(() => evaluate(`window.catalogBefore = true; document.querySelector('[data-board-lang=${tag}]').click()`));
     await waitFor(`document.readyState === 'complete' && !window.catalogBefore && document.documentElement.lang === ${JSON.stringify(tag === "zh" ? "zh-CN" : tag)}
@@ -308,12 +291,12 @@ test("FSS-20 FSS-34 FSS-37 the catalog loads again in the chosen language withou
   await evaluate("document.querySelector('[data-look-fade-back]').click(); document.querySelector('[data-catalog-media-zoom]').click()");
   await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Using Pure Studio' && document.querySelector('[data-catalog-media-zoom]').textContent === 'Actual size'");
   await switchTo("ja");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Pure Studioを使用中'");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Pure Studio を使用中'");
   await evaluate("document.querySelector('[data-look-fade-to]').click()");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === '温かみのある下書きを使用中'");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'ウォームドラフト を使用中'");
   await switchTo("zh");
   await evaluate("document.querySelector('[data-look-fade-to]').click()");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === '正在用 暖色草稿'");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === '当前使用：暖色草稿'");
   assert.match(await evaluate<string>("document.cookie"), /molis_work_locale=zh/u);
   assert.equal(writes, 0, "the catalog keeps its language in the address, not in the Home preference");
 
@@ -432,7 +415,7 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   assert.equal(await child.evaluate("document.querySelector('[data-detail-open] h2').textContent"), "保存摘记");
   assert.deepEqual(await b.evaluate(`[document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3').textContent, document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3').nextElementSibling.textContent,
     JSON.parse(document.querySelector('#workbench-plugin-titles').textContent)[${JSON.stringify(surface)}]]`),
-  ["Todo", "Write down what needs doing, what’s for today, and who you’re waiting on.", "Reading notes"]);
+  ["Todo", "Track your to-dos, plan what’s due today, and follow up on items waiting on others.", "Reading notes"]);
   const deletionLabel = () => b.evaluate<string>(`molisWorkRequest(${JSON.stringify("/api/settings/projects/" + b.projectId + "/delete-scope")}, {control:true})
     .then(scope => scope.owners.find(owner => owner.owner_id === ${JSON.stringify(plugin)})?.label)`);
   assert.ok((await deletionLabel()).includes("Reading notes"), "the project's deletion list uses the installed release's words");
@@ -499,9 +482,9 @@ test("FSS-07 the first visible discussion uses the already selected appearance",
   await b.navigate(() => b.evaluate("[...document.querySelectorAll('a[data-ui-language=en]')].find(link => link.checkVisibility()).click()"));
   await b.waitFor("document.documentElement.dataset.uiLanguageTag === 'en'");
   await pressSideTool(b, "discussion");
-  await b.waitFor("document.querySelector('[data-discussion-dock]')?.checkVisibility()");
+  await b.waitFor("document.querySelector('[data-discussion-pane]')?.checkVisibility()");
   assert.deepEqual(await b.evaluate("[document.documentElement.lang, document.documentElement.dataset.uiSkin, document.documentElement.dataset.uiFont]"), ["en", "folio@1", "folio-rounded@1"]);
-  assert.match(await b.evaluate<string>("getComputedStyle(document.querySelector('[data-discussion-dock]')).fontFamily"), /Nunito Variable/u);
+  assert.match(await b.evaluate<string>("getComputedStyle(document.querySelector('[data-discussion-pane]')).fontFamily"), /Nunito Variable/u);
 });
 
 test("FSS-35 approved library titles and Assistant settings words preserve exact actions across languages", { timeout: 120_000 }, async t => {
@@ -558,7 +541,7 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
     ["account.tenant.leave", "system.account", "退出租户", "Leave tenant"],
     ["dataset.create", "2c190cf4-acdf-4090-b805-ddfbc6327da3", "新建数据表", "Create data table"],
     ["goals.list", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "目标目录", "List goals"],
-    ["todo.reminders.due", "e09bb1cc-e709-492a-a1f8-b27ed89514c8", "到点提醒", "List due reminders"],
+    ["todo.reminders.due", "e09bb1cc-e709-492a-a1f8-b27ed89514c8", "列出到期提醒", "List due reminders"],
   ];
   const ids = cases.map(([id, provider]) => `library-index-${provider}:${id}`);
   const detail = `library-detail-${cases[1][1]}:dataset.create`;

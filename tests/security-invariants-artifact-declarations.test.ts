@@ -14,7 +14,7 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { readRestoredAssets, restoreWorkAssets } from "@molis-ai/molis-work-app-local-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhereExcluding, projectArtifactDeclaration, readHolders, watchPluginManifests, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedUseRules, withFunctionsService, type RestoredArtifactVersion } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhereExcluding, projectArtifactDeclaration, readHolders, watchPluginManifests, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedUseRules, withFunctionsService, type RestoredArtifactVersion } from "@molis-ai/molis-work-app-local-host/testing";
 import { DECLARED_RULE_OPTIONS, declaredRule, declaredUse } from "./fixtures/declared-rules.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -28,7 +28,7 @@ import { ArtifactsModule, artifactsActions, createArtifactActionHandlers, create
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { createHash } from "node:crypto";
 import { createContextLedger as m_artifact_link_writers_createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
-import { artifactLinkKinds as m_artifact_link_writers_artifactLinkKinds } from "@molis-ai/molis-work-app-local-host";
+import { artifactLinkKinds as m_artifact_link_writers_artifactLinkKinds } from "@molis-ai/molis-work-app-local-host/testing";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 import { keepLibraryVersion, libraryHome } from "./fixtures/library-versions.js";
@@ -76,20 +76,20 @@ function project(t: TestContext, home: string, existing?: { file: string; projec
 /** An ordinary write of a 成果: a reference to the body the 成果库 keeps in the project's Home (batch 111-3b). */
 const write = (home: string, versions: ReturnType<typeof openProjectVersionStores>, projectId: string, producerId: string, type: string, artifactId: string) => keepLibraryVersion(home, versions.artifacts, {
   project_id: projectId, actor_id: "web-user", artifact_id: artifactId, version: 1, artifact_type_id: type, schema_version: 1,
-  producer: { plugin_id: producerId, binding_signature: "sig" }, payload: { title: "笔记" },
+  producer: { plugin_id: producerId }, payload: { title: "笔记" },
   origin: { kind: "pinned", subject: { kind: "item", id: artifactId }, revision: "1" }, title: "笔记", media_type: "application/json" });
 /** A version as the restore entry takes it: its body the 成果库's own in `projectId` (a reference to it; registration does not need it kept yet). */
 const restored = (projectId: string, producerId: string, type: string, artifactId: string) => {
   const version_uuid = crypto.randomUUID();
   return { version_uuid, artifact_id: artifactId, version: 1, artifact_type_id: type, schema_version: 1,
-    producer: { plugin_id: producerId, binding_signature: "sig" }, content: libraryBodyOf({ project_id: projectId, version_uuid, artifact_id: artifactId }, { title: "笔记", for: projectId }).content,
+    producer: { plugin_id: producerId }, content: libraryBodyOf({ project_id: projectId, version_uuid, artifact_id: artifactId }, { title: "笔记", for: projectId }).content,
     origin: { kind: "pinned" as const, subject: { kind: "item", id: artifactId }, revision: "1" }, title: "笔记", media_type: "application/json" };
 };
 /** A version as a work-assets bundle records it (format 2): its JSON body, with the digest and size it was fixed with. */
 const bundled = (producerId: string, type: string, artifactId: string, payload: unknown = { title: "笔记" }) => {
   const canonical = canonicalArtifactJson(normalizeArtifactPayload(payload));
   return { version_uuid: crypto.randomUUID(), artifact_id: artifactId, version: 1, artifact_type_id: type, schema_version: 1, owner_actor_id: "web-user",
-    producer: { plugin_id: producerId, binding_signature: "sig" }, content: { kind: "json" as const, payload } as Record<string, unknown>,
+    producer: { plugin_id: producerId }, content: { kind: "json" as const, payload } as Record<string, unknown>,
     content_digest: artifactContentDigest(canonical), size_bytes: Buffer.byteLength(canonical), metadata: {} as Record<string, unknown>, scope: "personal" as string,
     origin: { kind: "pinned" as const, subject: { kind: "item", id: artifactId }, revision: "1" }, title: "笔记", media_type: "application/json", trace: [],
     availability: "available" as const, lifecycle_state: "active" as string, supersedes_version: null };
@@ -156,7 +156,7 @@ async function restoreTarget(t: TestContext) {
 test("D0002-01 S-81 a work-assets bundle cannot authorize team sharing, before a Home or recovery record is created", async t => {
   const parent = bareHome(t), home = join(parent, "refused-team-restore");
   const asset = { ...bundled(OTHER, "example.note", "team-forgery"), owner_actor_id: "forged-owner", scope: "team_project",
-    team_share_authorized: true, actor_id: "forged-actor" };
+    actor_id: "forged-actor" };
   const bundle = { format: "molis-work-assets", version: 2, source_project_id: "source", title: "恢复", sections: [], artifacts: [asset], dependencies: [] };
   await assert.rejects(() => restoreWorkAssets(bundle, home), { code: "actions.forbidden" });
   assert.ok(!readdirSync(parent).includes("refused-team-restore"), "a forged team scope creates neither catalog nor recovery identity");
@@ -179,7 +179,7 @@ test("D0002-03 S-81 the internal restore also rejects a team scope without chang
   const r = await restoreTarget(t), asset = r.row(OTHER, "example.note", "kept");
   restoreArtifactVersions(r.p.store, r.p.projectId, [asset]);
   const before = r.state();
-  assert.throws(() => restoreArtifactVersions(r.p.store, r.p.projectId, [asset, { ...asset, version_uuid: crypto.randomUUID(), artifact_id: "team-forgery", scope: "team_project" }]), { code: "actions.forbidden" });
+  assert.throws(() => restoreArtifactVersions(r.p.store, r.p.projectId, [asset, { ...asset, version_uuid: crypto.randomUUID(), artifact_id: "team-forgery", scope: "team_project" as never }]), { code: "actions.forbidden" });
   assert.deepEqual(r.state(), before, "a rejected bundle changes neither versions nor the event cursor");
   assert.equal(restoreArtifactVersions(r.p.store, r.p.projectId, [asset])[0]!.replayed, true);
 });
@@ -218,7 +218,7 @@ test("D0002-07 S-81 a restored version keeps its producer and its body never lan
   const store = openAssetBlobStore(r.home);
   for (const entry of [json, picture]) {
     const row = r.state().artifacts.find(version => version.version_uuid === entry.version_uuid)!;
-    assert.deepEqual([row.producer_plugin_id, row.producer_binding_signature, row.artifact_type_id, row.content_digest], [OTHER, "sig", entry.artifact_type_id, entry.content_digest]);
+    assert.deepEqual([row.producer_plugin_id, row.artifact_type_id, row.content_digest], [OTHER, entry.artifact_type_id, entry.content_digest]);
     assert.equal(row.content_ref, libraryBodyUuid(r.p.projectId, entry.version_uuid), "a reference to the 成果库's body, never to the producer's own version");
     const kept = store.record(row.content_ref!);
     assert.deepEqual([kept?.owner, kept?.partition_id, kept?.object_id, `sha256:${kept?.sha256}`], [ARTIFACTS_PLUGIN_ID, r.p.projectId, entry.artifact_id, entry.content_digest]);
@@ -489,8 +489,8 @@ test("RAC-416 S-81 a restored version stays its producer's when another plugin d
 });
 
 test("RAC-416 S-81 only the restore from a work-assets bundle calls the restore entry", () => {
-  // The entry that takes a version from an uninstalled producer: defined with the stores, exported by the Host, called by the restore.
-  const allowed = new Set(["apps/local-host/src/project-version-stores.ts", "apps/local-host/src/index.ts", "apps/local-host/src/work-assets.ts"]);
+  // The entry that takes a version from an uninstalled producer: defined with the stores, handed to tests alone, called by the restore.
+  const allowed = new Set(["apps/local-host/src/project-version-stores.ts", "apps/local-host/src/testing.ts", "apps/local-host/src/work-assets.ts"]);
   const root = join(import.meta.dirname, "..");
   const users = ["apps", "packages", "modules", "plugins", "server", "horizontal"].flatMap(top => productSources(join(root, top)))
     .map(file => relative(root, file)).filter(path => !allowed.has(path) && /restoreArtifactVersions/u.test(readFileSync(join(root, path), "utf8")));
@@ -659,7 +659,7 @@ async function rig(t: m_artifact_link_writers_test.TestContext, linkKinds: Retur
   const at = { actor_id: "web-user", scope: { kind: "personal" as const, id: projectId } };
   // The body the 成果库 keeps (batch 111-3b) needs a Home; nothing here reads it.
   const { artifact: { version_uuid } } = await keepLibraryVersion(libraryHome(t), artifacts, { project_id: projectId, actor_id: "web-user", artifact_id: "a", version: 1, artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-    producer: { plugin_id: "io.example", binding_signature: "s" }, payload: { title: "a" }, ...pinnedArtifact("a") });
+    producer: { plugin_id: "io.example" }, payload: { title: "a" }, ...pinnedArtifact("a") });
   // Batch 44 C6: an object's end names the plugin it is in; the kind's owner is the plugin that declared it, whatever the object kind says.
   const edge = (pluginId: string, id: string) => ledger.commands.put(at, { key: `goal.input:${pluginId}:${id}:a@1`, type: "goal.input", cause: "reason",
     source: { module: "plugins", plugin_id: pluginId, object_type: "goal", id, version: null, scope: at.scope }, target: { module: "artifacts", id: version_uuid, version: null, scope: at.scope } });

@@ -10,9 +10,7 @@ import { checkRoundNotices, roundImages, chosenEffort, chosenModel, nextConfigur
 import { projectRuntime, requireProjectRuntime, runtimeDirectory, supports } from "./runtime-choice.js";
 import { chosenWorktree, roleForIntent, roundAfterParkedAnswer, startRound } from "./start-round.js";
 import { codingSkillChoices } from "./skills.js";
-import { sessionNotices } from "./notices.js";
 import { codingHeldChange, codingInputPatch } from "./inputs.js";
-import { codingWriterAssignments } from "./writers.js";
 import { codingStoreErrors, nextUpdatedAt, tellSessionChanged, type CodingSessionRecord } from "./store.js";
 import { queuedByPerson } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { CodingWaitView } from "./waits.js";
@@ -254,7 +252,7 @@ const ROUTES: RouteMaker[] = [
   (a) => {
     const { projectId, route } = a;
     return route("coding.search-entries", async (request, _api, execution, beforeWrite, control) => {
-      const records = execution.sessions.list(projectId).filter(record => !record.archived);
+      const records = execution.sessions.begun(projectId);
       await execution.goalTitles.read(records.flatMap(record => record.goal_id ? [record.goal_id] : []), beforeWrite);
       return searchEntriesPage(records.map(record => codingSessionEntry(record, record.goal_id ? execution.goalTitles.known(record.goal_id) : undefined)), { cursor: typeof request.query.cursor === "string" && request.query.cursor ? request.query.cursor : null,
         limit: Number(request.query.limit ?? 500) }, control.reader);
@@ -372,10 +370,8 @@ const ROUTES: RouteMaker[] = [
           const workspaces = await projectFolders(api!);
           const workspace = workspaces.find(entry => entry.workspace_id === body.workspace_id);
           if (!workspace?.realpath_verified) throw codingSessionErrors.choose_workspace("No authorized project directory selected", { key: "coding.server.authorize-workspace" });
-          const tree = await chosenWorktree(a, body, workspace.workspace_id, role === "writers", beforeWrite);
+          const tree = await chosenWorktree(a, body, workspace.workspace_id, beforeWrite);
           const directory = tree?.canonical_path ?? workspace.canonical_path;
-          if (role === "writers") codingWriterAssignments(body.writer_assignments, true);
-          else if (codingWriterAssignments(body.writer_assignments ?? []).length) throw codingErrors.invalid("Writer assignments require parallel mode", { key: "coding.server.parallel-only" });
           chosenEffort(body, chosenModel(execution.models, body));
           const roles = await codingActions(context, beforeWrite).invoke(agent.availableRoles, [record.runtime_id]);
           const availability = roles.find(entry => entry.role_id === role);
@@ -448,8 +444,6 @@ const ROUTES: RouteMaker[] = [
           && await a.waits.openWaitOf(record).catch(() => undefined)) nextState = "queued";
         const latest = execution.sessions.get(projectId, record.session_id);
         await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, nextUpdatedAt(latest.updated_at));
-        // They decided: it waits for them no more.
-        if (nextState !== "queued" && nextState !== "waiting-answer") await sessionNotices(a.context, record.session_id, () => execution.sessions.get(projectId, record.session_id)).over();
       };
       if (action === "cancel") {
         // Its round is being started this moment, whoever asked for it: nothing is left to give up, only a round to stop. One the person
@@ -592,7 +586,6 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
     current();
     // A later request finishing the other half finds the business record already there; the store refuses a repeat write.
     if (expected.archived !== archived) expected = await execution.sessions.archive(beforeWrite, projectId, record.session_id, nextUpdatedAt(expected.updated_at), current, archived);
-    if (archived) await sessionNotices(a.context, record.session_id, current).over();
     return current();
   } catch (error) {
     // Keep both durable facts. A later explicit request may finish either action; there is no inverse write here.

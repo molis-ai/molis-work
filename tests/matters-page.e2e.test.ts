@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { seedBoard } from "./fixtures/goal-application.js";
@@ -32,8 +32,8 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   const guide = await item({ name: "Update the guide" });
   await web.post(api("holds/bind"), { subject: { kind: "homebg_task", id: "gate" }, target: { kind: "work_item", id: guide.item_id } });
   const reminder = await item({ create_as: { kind: "todo_item", name: "Finish the reminder", date: day(0) }, request_id: "t1" });
-  await item({ create_as: { kind: "todo_item", name: "Chase the venue", date: day(3) }, request_id: "t2" });
-  await item({ name: "Book the dinner" });
+  await item({ create_as: { kind: "todo_item", name: "Follow up with the venue", date: day(3) }, request_id: "t2" });
+  await item({ name: "Book the celebration dinner venue" });
   await browser.setViewport(1280, 860);
   const shot = async (name: string) => {
     if (!process.env.MATTERS_SHOTS) return;
@@ -55,8 +55,8 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await waitFor(`${title("now")} === 'Open at the east gate?'`);
     assert.match(await evaluate("document.querySelector('.mt-face [data-stop=now] .mt-lead').textContent"), /Update the guide.*Editor/s, "why it is first: whose it is and who stands still");
     assert.deepEqual(await said('.mt-face [data-stop="next"] [data-mt-text], .mt-face [data-stop="far"] [data-mt-text]'), ["Download two packages?", "Finish the reminder"]);
-    assert.deepEqual(await said('.mt-face [data-stop="ahead"] [data-mt-text]'), ["Chase the venue"]);
-    assert.deepEqual(await said('.mt-face [data-stop="idle"] [data-mt-text]'), ["Book the dinner"]);
+    assert.deepEqual(await said('.mt-face [data-stop="ahead"] [data-mt-text]'), ["Follow up with the venue"]);
+    assert.deepEqual(await said('.mt-face [data-stop="idle"] [data-mt-text]'), ["Book the celebration dinner venue"]);
     await shot("1-line");
   });
 
@@ -83,7 +83,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await atRest();
     await key("Enter");
     await waitFor(`${title("now")} === 'Finish the reminder'`);
-    assert.deepEqual(await said('.mt-face [data-stop="idle"] [data-mt-text]'), ["Update the guide", "Book the dinner"], "nobody is on the guide any more, and it is not done either");
+    assert.deepEqual(await said('.mt-face [data-stop="idle"] [data-mt-text]'), ["Update the guide", "Book the celebration dinner venue"], "nobody is on the guide any more, and it is not done either");
   });
 
   await t.test("going to the to-do takes the line along to the directory's place; it is marked done from there, by the to-do itself, and taken back", async () => {
@@ -203,25 +203,25 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await type('[data-mt-name="group"] input', "Outreach");
     await waitFor("[...document.querySelectorAll('.mt-group > h2 > span')].some(one => one.textContent === 'Outreach')");
     await choose("[data-mt-arrange]", "Select several");
-    for (const name of ["Update the guide", "Book the dinner"]) await evaluate(`[...document.querySelectorAll('.mt-item')].find(one => one.textContent.includes(${JSON.stringify(name)})).querySelector('input[type=checkbox]').click()`);
+    for (const name of ["Update the guide", "Book the celebration dinner venue"]) await evaluate(`[...document.querySelectorAll('.mt-item')].find(one => one.textContent.includes(${JSON.stringify(name)})).querySelector('input[type=checkbox]').click()`);
     await evaluate("[...document.querySelectorAll('[data-mt-send]')].find(one => one.textContent.trim() === 'Outreach').click()");
-    await has("Outreach", ["Update the guide", "Book the dinner"]);
+    await has("Outreach", ["Update the guide", "Book the celebration dinner venue"]);
     const outreach = await evaluate<string>("[...document.querySelectorAll('.mt-group')].find(one => one.querySelector('h2 > span')?.textContent === 'Outreach').dataset.mtGroup");
     await choose(`[data-mt-group-menu="${outreach}"]`, "Rename");
     await type(`[data-mt-name="group:${outreach}"] input`, "People");
-    await has("People", ["Update the guide", "Book the dinner"]);
+    await has("People", ["Update the guide", "Book the celebration dinner venue"]);
     await choose(`[data-mt-group-menu="${outreach}"]`, "Delete");
     await waitFor("![...document.querySelectorAll('.mt-group > h2 > span')].some(one => one.textContent === 'People')");
-    assert.deepEqual(await rows("Waiting"), ["Update the guide", "Book the dinner"], "its matters went to the group beside it");
+    assert.deepEqual(await rows("Waiting"), ["Update the guide", "Book the celebration dinner venue"], "its matters went to the group beside it");
     // A pinned one stays ahead; the first of the rest leaves by the group's top edge.
     await choose(`[data-mt-menu="${guide.item_id}"]`, "Pin");
     await waitFor(`!!document.querySelector('[data-mt-item="${guide.item_id}"] .mt-item-name > svg')`);
-    await evaluate("[...document.querySelectorAll('.mt-item')].find(one => one.textContent.includes('Book the dinner')).querySelector('.mt-item-name').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }))");
-    await has("Next", ["Book the dinner"]); await has("Waiting", ["Update the guide"]);
+    await evaluate("[...document.querySelectorAll('.mt-item')].find(one => one.textContent.includes('Book the celebration dinner venue')).querySelector('.mt-item-name').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }))");
+    await has("Next", ["Book the celebration dinner venue"]); await has("Waiting", ["Update the guide"]);
     // Back to a lightweight one: the to-do stays, in it.
-    await choose(`[data-mt-menu="${reminder.item_id}"]`, "Back to a light matter");
+    await choose(`[data-mt-menu="${reminder.item_id}"]`, "Make a standalone work item");
     await waitFor(`!!document.querySelector('[data-mt-item="${reminder.item_id}"]')`);
-    await choose(`[data-mt-menu="${reminder.item_id}"]`, "Show what is inside");
+    await choose(`[data-mt-menu="${reminder.item_id}"]`, "Show contents");
     await waitFor(`document.querySelector('[data-mt-item="${reminder.item_id}"] .mt-thing')?.textContent.includes('Finish the reminder')`);
     assert.equal((await web.post<{ mainline: { items: { item_id: string; source?: unknown }[] } }>(api("items/view"), {})).mainline.items.find(one => one.item_id === reminder.item_id)!.source, undefined);
     await shot("7-light");
@@ -257,14 +257,17 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   await t.test("a message of the discussion goes into a matter, leads there, and is found again from it; taking it out leaves the message", async () => {
     await openSideTool(browser, "discussion");
     // Nobody spoke here yet, so it asks for a name once it has been read; before that the box is only drawn, and what is sent from it waits for the name.
-    await waitFor("document.querySelector('[data-discussion-dock-name-form]')?.checkVisibility()");
-    await evaluate("{ const form = document.querySelector('[data-discussion-dock-name-form]'), input = form.querySelector('input'); input.value = 'Ada'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); }");
-    await waitFor("document.querySelector('[data-discussion-dock-name-gate]').hidden && document.querySelector('[data-discussion-dock-input]')?.checkVisibility()");
-    await evaluate("{ const input = document.querySelector('[data-discussion-dock-input]'); input.focus(); input.value = 'The venue costs at most 3000.'; input.dispatchEvent(new Event('input', { bubbles: true })); }");
-    await click("[data-discussion-dock-send]");
-    const message = "[...document.querySelectorAll('[data-discussion-dock-messages] [data-message]')].find(one => one.textContent.includes('at most 3000'))";
+    await waitFor("document.querySelector('[data-discussion-name-form]')?.checkVisibility()");
+    await evaluate("{ const form = document.querySelector('[data-discussion-name-form]'), input = form.querySelector('input'); input.value = 'Ada'; input.dispatchEvent(new Event('input', { bubbles: true })); form.requestSubmit(); }");
+    await waitFor("document.querySelector('[data-discussion-name-gate]').hidden && document.querySelector('[data-discussion-input]')?.checkVisibility()");
+    await evaluate("{ const input = document.querySelector('[data-discussion-input]'); input.focus(); input.value = 'The venue costs at most 3000.'; input.dispatchEvent(new Event('input', { bubbles: true })); }");
+    await click("[data-discussion-send]");
+    const message = "[...document.querySelectorAll('[data-discussion-messages] [data-message]')].find(one => one.textContent.includes('at most 3000'))";
     await waitFor(`!!${message}`);
-    await evaluate(`${message}.querySelector('[data-discussion-act="matter"]').click()`);
+    await evaluate(`${message}.querySelector('[data-discussion-act="more"]').click()`);
+    const putIn = "[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith(t.text('workbench.discussion.put-in-matter')))";
+    await waitFor(`!!${putIn}`);
+    await evaluate(`${putIn}.click()`);
     await waitFor("[...document.querySelectorAll('[data-choice]')].some(one => one.textContent.startsWith('Update the guide'))");
     await shot("8-choose");
     await evaluate("[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith('Update the guide')).click()");

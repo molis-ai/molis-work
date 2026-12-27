@@ -4,7 +4,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { AgentMemoryCaller } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import { bindableSpaces, defaultPrefs, switchesOf } from "@molis-ai/molis-work-service-memory";
-import { memoryRuntimePolicy } from "@molis-ai/molis-work-app-local-host";
+import { memoryRuntimePolicy } from "@molis-ai/molis-work-app-local-host/testing";
 import { memoryServiceHome, STORE } from "./fixtures/memory-service-home.js";
 
 // The App is asked once per memory operation: whether this caller may still read every space it was bound to, or write where it works.

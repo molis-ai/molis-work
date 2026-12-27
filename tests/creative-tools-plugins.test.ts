@@ -14,7 +14,7 @@ import test from "node:test";
 
 import {
   pluginMarketCards, railEntries,
-} from "@molis-ai/molis-work-app-workbench";
+} from "@molis-ai/molis-work-app-workbench/testing";
 import { datasetActions, parseCsv, toCsv } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
 import { FORM_STYLES, formActions } from "@molis-ai/molis-work-plugin-form";
@@ -27,7 +27,8 @@ import {
   renderMolisWorkWorkbenchStylesheet,
   type MolisWorkWebView,
 } from "./workbench-renderer-fixture.js";
-import { BUILTIN_PLUGIN_IDS, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 
 const PROJECT = "project-creative-tools";
@@ -92,7 +93,7 @@ test("Forms / Dataset / PPT 由项目按分区启用，不再是常开的个人�
   assert.deepEqual(rail.filter((id) => creative.includes(id)), creative);
   const market = pluginMarketCards(pagePluginDirectory());
   for (const id of ["form", "dataset", "ppt"]) assert.ok(market.some(card => card.id === builtinPluginUuid(id)), `${id} 可从市场添加到本分区`);
-  assert.equal(market.find((card) => card.id === builtinPluginUuid("form"))?.copy, "建问卷，收答卷，看逐题汇总。");
+  assert.equal(market.find((card) => card.id === builtinPluginUuid("form"))?.copy, "创建问卷、收集答卷，并查看逐题汇总与导出数据表。");
 });
 
 test("工作台提供三个创作插件入口与共用样式", () => {
@@ -256,7 +257,7 @@ test("PPT 挂载界面用色块单选组而非原生 type=color，且幻灯片�
   const script = buildSync({
     stdin: {
       resolveDir: join(process.cwd(), "plugins/native/ppt/src/browser"),
-      contents: 'export { mountPptWorkbench } from "./workbench.ts"; export { installSlides } from "./slides.ts";',
+      contents: 'export { mountPptWorkbench } from "./workbench.ts"; export { installSlides } from "./slides.ts"; export { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";',
     },
     bundle: true, platform: "browser", format: "iife", globalName: "pptBrowser", write: false,
   }).outputFiles[0]!.text;
@@ -269,7 +270,9 @@ test("PPT 挂载界面用色块单选组而非原生 type=color，且幻灯片�
   }) as {
     mountPptWorkbench: (root: { innerHTML: string; dataset: Record<string, string>; setAttribute: (k: string, v: string) => void; classList: { add: () => void } }) => void;
     installSlides: (page: Record<string, unknown>) => void;
+    installTextForTest: (context: { locale: string; packs: unknown[] }) => void;
   };
+  pptBrowser.installTextForTest({ locale: "zh", packs: [pagePack("workbench", "zh"), pagePack("ppt", "zh")] });
 
   // 1. Behavioral DOM check: mounting PPT renders swatch radiogroups and never renders native <input type="color">.
   const stageRoot = { innerHTML: "", dataset: {} as Record<string, string>, setAttribute() {}, classList: { add() {} } };

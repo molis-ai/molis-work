@@ -105,6 +105,25 @@ test("RAC-1689: the synthesis offered for several documents hands over every doc
   });
 });
 
+test("a synthesis review lists only the actual source documents while comparison keeps the full selection", async () => {
+  await fixture(async ({ bound }) => {
+    const titles = Array.from({ length: 21 }, (_, index) => `Page ${index + 1}`);
+    const prepared = await bound.invoke(actions.fragmentOffers, { request_id: "many-pages", fragment: {
+      object: { kind: "pages_document", id: "d0", version: 1, title: titles[0]! },
+      granularity: "objects",
+      targets: titles.map((title, index) => ({ kind: "object" as const, role: "object" as const, text: title,
+        ref: { kind: "pages_document", id: `d${index}`, version: 1, title } })),
+    } });
+    const synthesis = prepared.offers.find(offer => offer.offer_id === "synthesize")!;
+    const sent = (synthesis.input as { inputs: { title: string }[] }).inputs.map(item => item.title);
+    assert.deepEqual(sent, titles.slice(0, 20));
+    const text = pageText("zh", "pages");
+    const names = listArg(sent.map(title => text("pages.offer.item-name", { title })));
+    assert.equal(synthesis.summary, text("pages.offer.synthesize-subset", { count: 20, total: 21, names }));
+    assert.ok(prepared.offers.find(offer => offer.offer_id === "compare")!.summary!.includes("Page 21"));
+  });
+});
+
 test("RAC-1859: the writing assistant's input from a whole document is the whole text, far past the old 180000", async () => {
   await fixture(async ({ bound }) => {
     const text = "a" + wide(200_000) + "\n尾";

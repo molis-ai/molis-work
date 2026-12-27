@@ -24,7 +24,8 @@ import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/se
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, homeAgentDefinitions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host/testing";
 import { checkMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 import { roundSkillPicks } from "../apps/local-host/dist/assistant/assistant-work-reads.js";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
@@ -71,8 +72,8 @@ test("a method a Plugin offers for business work is declared with business tools
   const when = { description: "用户要整理时使用。", applies_to: "assistant" };
   assert.equal(declared([{ skill_id: "notes", name: "纪要", summary: "整理纪要", tools: ["read-capability"], ...when }]), "");
   // RAC-1757: the same refusal after the T-111 renames (SKILL_TOOLS, inspectSkillDeclarations).
-  assert.match(declared([{ skill_id: "edit", name: "改代码", summary: "改文件", tools: ["edit-file"], ...when }]), /只能使用业务工具/);
-  assert.match(declared([{ skill_id: "x", name: "无说明", summary: "", tools: ["read-capability"], ...when }]), /适用说明/);
+  assert.match(declared([{ skill_id: "edit", name: "改代码", summary: "改文件", tools: ["edit-file"], ...when }]), /can only use business tools/);
+  assert.match(declared([{ skill_id: "x", name: "无说明", summary: "", tools: ["read-capability"], ...when }]), /description of when it applies/);
   const home = await mkdtemp(join(tmpdir(), "assistant-methods-registry-"));
   try {
     const registry = homeAgentDefinitions(home);
@@ -274,23 +275,20 @@ test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill throug
   } finally { await h.close(); }
 });
 
-test("assistant intake keeps distinct material and capability identities and full chosen names", () => {
+test("assistant intake keeps distinct material identities and full chosen names, and takes no action as a material", () => {
   const prefix = "界".repeat(260);
   const source = { surface: "s".repeat(120), title: prefix + "source" };
   const object = { kind: "k".repeat(100), id: "id".repeat(1001), title: prefix + "object" };
-  const capability = { capability_id: prefix + "cap", provider_id: prefix + "provider", title: prefix + "capability" };
   const method = { kind: "skill", ref: { source: { kind: "plugin", plugin_id: "provider" }, install_id: prefix + "install", skill_id: "review" } };
   const chosen = [
     { kind: "object", material_id: prefix + "a", title: object.title, source, object, explicit: true, reference: { subject: { kind: object.kind, id: object.id } }, text: prefix.repeat(3) },
     { kind: "method", material_id: prefix + "b", title: prefix + "skill", method, explicit: true },
-    { kind: "capability", material_id: prefix + "c", title: capability.title, capability, explicit: true },
   ];
-  const accepted = checkMaterials(chosen, 3);
-  assert.deepEqual(accepted.slice(0, 2), chosen.slice(0, 2));
-  assert.deepEqual(accepted[2]!.capability, capability);
-  assert.equal(accepted[2]!.title, capability.title);
+  const accepted = checkMaterials(chosen, 2);
+  assert.deepEqual(accepted, chosen);
   assert.deepEqual(accepted.map(item => item.material_id), chosen.map(item => item.material_id));
-  assert.throws(() => checkMaterials(chosen, 2), { code: "assistant.invalid" }, "the person's explicit budget still applies");
+  assert.throws(() => checkMaterials([{ kind: "capability", material_id: "c", title: "x", explicit: true, capability: { capability_id: "a", provider_id: "b", title: "x" } }], 3), { code: "assistant.invalid" });
+  assert.throws(() => checkMaterials(chosen, 1), { code: "assistant.invalid" }, "the person's explicit budget still applies");
 });
 
 test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot ordering, minute timestamp, and pinned situation", async t => {
@@ -731,8 +729,8 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
   try {
     // Case A: even this large catalog reaches the runtime as one on-demand material.
     const workA = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "超额半静态测试", origin: null });
-    store.saveUndo("web-user", {
-      undo_id: "undo-a", action: actionFor("single"), work_id: workA.work_id, title: "已撤销的改动", state: "undone",
+    store.saveUndo(workA, {
+      undo_id: "undo-a", action: actionFor("single"), title: "已撤销的改动", state: "undone",
       created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
       reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
     });
@@ -750,15 +748,15 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     assert.ok(situationIdx >= 0 && idsA.indexOf("undone") > situationIdx && idsA.indexOf("material-m1") > idsA.indexOf("undone"));
     assert.deepEqual(deliveredActions(), [actionFor("single")]);
     assert.ok(joinedParts("material-m1").endsWith("\n\n必须看到的本轮材料"));
-    assert.equal(store.undos("web-user", workA.work_id).find(u => u.undo_id === "undo-a")?.told, true, "undo is marked told when actually included");
+    assert.equal(store.undos("web-user", workA.work_id).find(u => u.undo_id === "undo-a")?.told?.length, 1, "undo is marked told when actually included");
 
     // Case B: every undo is delivered in order, including those in the last chunk.
     currentMethods = [];
     const workB = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "超额动态测试", origin: null });
     const longUndoTitle = "undo-detail-".repeat(45);
     for (let idx = 0; idx < 1100; idx++) {
-      store.saveUndo("web-user", {
-        undo_id: `undo-b-${idx}`, work_id: workB.work_id, title: `${longUndoTitle}-${idx}`, action: actionFor(idx), state: "undone",
+      store.saveUndo(workB, {
+        undo_id: `undo-b-${idx}`, title: `${longUndoTitle}-${idx}`, action: actionFor(idx), state: "undone",
         created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
         reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });
@@ -778,8 +776,8 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     // Case C: split attachments and undo notices arrive together.
     const workC = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "满额材料测试", origin: null });
     for (let idx = 0; idx < 300; idx++) {
-      store.saveUndo("web-user", {
-        undo_id: `undo-c-${idx}`, work_id: workC.work_id, title: `${longUndoTitle}-${idx}`, action: actionFor(idx), state: "undone",
+      store.saveUndo(workC, {
+        undo_id: `undo-c-${idx}`, title: `${longUndoTitle}-${idx}`, action: actionFor(idx), state: "undone",
         created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
         reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });

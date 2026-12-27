@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { syncDocumentFiles } from "@molis-ai/molis-work-app-local-host";
+import { syncDocumentFiles } from "@molis-ai/molis-work-app-local-host/testing";
 import { createShelfSyncContent, hashBytes, openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES } from "@molis-ai/molis-work-module-shelf/surface";
 import { createAtomicFileDocument } from "@molis-ai/molis-work-storage";

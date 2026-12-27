@@ -4,7 +4,7 @@ import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import type { openTestHome } from "./test-home.js";
 import { recordingTextModel } from "./recording-text-model.js";
 import { toolField } from "./connector-assistant-model.js";

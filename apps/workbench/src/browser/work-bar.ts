@@ -79,7 +79,7 @@ const wingOf = (events: Map<string, WorkLineEvent>, id: WorkListId) =>
   [...events.values()].filter(event => groupOf(event) === id).sort((a, b) => Number(a.wing !== id) - Number(b.wing !== id) || a.rank - b.rank);
 function waitingEventsOf(events: Map<string, WorkLineEvent>): WorkLineEvent[] {
   const bySubject = new Map<string, WorkLineEvent>();
-  for (const event of [...events.values()].filter(asksYou).sort((a, b) => Number(a.wing !== "now") - Number(b.wing !== "now") || a.rank - b.rank)) {
+  for (const event of [...events.values()].filter(event => event.waiting).sort((a, b) => Number(a.wing !== "now") - Number(b.wing !== "now") || a.rank - b.rank)) {
     const k = keyOf(event.subject); if (!bySubject.has(k)) bySubject.set(k, event);
   }
   return [...bySubject.values()];
@@ -98,7 +98,7 @@ function readCachedLine(key: string): { at: string; line: WorkLineDisplay } | nu
   catch { return null; }
 }
 const lineDisplaySignature = (result: WorkLineDisplay) => JSON.stringify([
-  result.events.map(ev => [ev.id, ev.title, ev.summary, ev.wing, ev.rank, stateOf(ev), ev.tasks.running, ev.tasks.waiting, Boolean(ev.suggestion)]),
+  result.events.map(ev => [ev.id, ev.title, ev.summary, ev.wing, ev.rank, stateOf(ev), ev.waiting, ev.tasks.running, ev.tasks.waiting, Boolean(ev.suggestion)]),
   result.issues.map(i => i.title),
 ]);
 function workCardParts(event: WorkLineEvent, focused: string) {
@@ -130,19 +130,14 @@ function bindScopeToggle(scopeGroup: HTMLElement | null, onSwitch: () => void): 
 
 function stateOf(event: WorkLineEvent): LineEventState {
   const ring = event.line_state;
-  if (event.waiting || (ring && ASKS.has(ring))) return "wait";
+  if (ring && ASKS.has(ring)) return "wait";
   if (!ring) return event.tasks.running > 0 ? "running" : "";
   return FAILED.has(ring) ? "failed" : CHECK.has(ring) ? "verify" : STOPPED.has(ring) ? "stopped" : RUNNING.has(ring) ? "running" : QUEUED.has(ring) ? "queued" : DONE.has(ring) ? "done" : "";
 }
 
-function asksYou(event: WorkLineEvent): boolean {
-  const state = stateOf(event);
-  return state === "wait" || state === "failed" || state === "verify" || event.line_state === "interrupted";
-}
-
 function groupOf(event: WorkLineEvent): WorkListId | "you" {
   const state = stateOf(event);
-  return asksYou(event) ? "you" : state === "done" || event.wing === "done" ? "done" : (state === "running" || state === "queued") && !event.suggestion ? "now" : "next";
+  return event.waiting ? "you" : state === "done" || event.wing === "done" ? "done" : (state === "running" || state === "queued") && !event.suggestion ? "now" : "next";
 }
 
 function viewOf(event: WorkLineEvent, fresh: boolean, focused: string): LineEventView {
@@ -193,17 +188,21 @@ function bindDialogDismissal(dialog: HTMLElement, host: WorkBarHost, onDialogTog
   const settled = afterPress(() => true);
   // What was pressed may be what opens it: then it stays.
   let asked = false;
-  const leave = () => { if (!asked) putAway(); };
+  // A page beside the conversation is meant to be worked on. Exclusive views still dismiss both layouts below.
+  const dismissFloat = () => { if (!dialog.hasAttribute("data-paired")) putAway(); };
+  const leave = () => { if (!asked) dismissFloat(); };
   document.addEventListener("molis:assistant-open", event => { asked ||= (event as CustomEvent<{ open?: boolean } | null>).detail?.open !== false; });
   document.addEventListener("pointerdown", event => {
     asked = false;
+    // Opening the directory can suspend pairing before the click settles. That press was still beside the answer.
+    if (dialog.hasAttribute("data-paired")) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (target?.closest("[data-discussion-return-bottom], [data-side-files-preview][data-returnable]")) return;
+    if (target?.closest("[data-side-files-preview][data-returnable]")) return;
     if (dialog.hasAttribute("data-max") && target?.closest("[data-directory-toggle], [data-workspace-history], [data-assistant-chrome], [data-side-reading] [data-side-block=files]")) return;
     if (dialog.hidden || !target?.closest("[data-tab-workspace], .immersive-titlebar, [data-side-panel]") || target.closest("[data-work-line], [data-work-task-float], [popover], dialog, .mw-menu, .mw-ctx, .mw-ctx-menu")) return;
     settled(leave);
   });
-  window.addEventListener("molis:surface-interaction", putAway);
+  window.addEventListener("molis:surface-interaction", dismissFloat);
   const sheet = document.querySelector<HTMLElement>("[data-tab-workspace]");
   if (sheet) new MutationObserver(() => { if (sheet.dataset.exclusive) putAway(); }).observe(sheet, { attributes: true, attributeFilter: ["data-exclusive"] });
   new MutationObserver(onDialogToggle).observe(dialog, { attributes: true, attributeFilter: ["hidden"] });
@@ -355,7 +354,6 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const projectCache = `molis.work-line.last:${document.body.dataset.projectId ?? ""}`;
   let events = new Map<string, WorkLineEvent>(), issues: readonly MainlineIssue[] = [], shown = "", focused = "", pressing = "", paged = "", followed = false;
   let activeItemId: string | null = null, otherItemsWaiting = 0, knownAt: string | null = null, unread = false, tasksReady = false;
-  let discussion: boolean | null = null;
   let taskItems: Readonly<Record<string, { readonly item_id: string; readonly name: string }>> = {};
   const itemScope = () => Boolean(activeItemId && !lineIsWhole());
   const cacheKey = () => itemScope() ? projectCache + ":item:" + activeItemId : projectCache;
@@ -371,7 +369,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const toLook = () => (host.attention?.() ?? []).filter(subject =>
     (!itemScope() || taskItems[keyOf(subject)]?.item_id === activeItemId)
     && !askingEvents().some(e => keyOf(e.subject) === keyOf(subject)) && !tasks.loose().some(t => keyOf(t.subject) === keyOf(subject)));
-  const waitingCount = () => waitingEvents().length + looseTasks().length + (toLook().length ? 1 : 0);
+  const waitingCount = () => waitingEvents().length + looseTasks().length;
   const renderIssues = () => [...new Set(issues.map(issue => issue.title))].map(renderLineUnreadable).join("");
   const openPressed = (ev: WorkLineEvent, showInfo = true) => {
     if (showInfo) list.show("info");
@@ -414,8 +412,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     records: () => host.records?.(),
   });
 
-  // Its dot is about what it opens: the assistant's conversation, or the one of the discussion while the bar is set to that.
-  const paintKey = () => { if (!dialog.hidden && discussion === null) unread = false; paintExpand(discussion ?? unread); };
+  const paintKey = () => { if (!dialog.hidden) unread = false; paintExpand(unread); };
   const paintExpand = bindWorkBarDialog(keys, dialog, host, () => {
     paintKey();
     cardStack.paint(dialog.hidden ? [...events.values()].find(one => keyOf(one.subject) === focused)?.id : undefined);
@@ -455,7 +452,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     if (drawn === shown) return false;
     const first = shown === ""; shown = drawn;
     list.draw(event => !first && !before.has(event.id));
-    const unread = new Set(result.issues.map(issue => issue.source.provider_id)), waiting = result.events.filter(asksYou);
+    const unread = new Set(result.issues.map(issue => issue.source.provider_id)), waiting = result.events.filter(event => event.waiting);
     // What was put off is known: it neither comes while it is off nor again when it is back.
     const fresh = askingSeen.take(waiting.map(event => ({ id: event.id, provider: event.source.provider_id })), unread);
     const arrived = first ? [] : waiting.filter(event => fresh.has(event.id) && !putOffs.has(eventWaiting(event, tasks)));
@@ -546,6 +543,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const waitingStep = (step: Parameters<MattersLine["passOver"]>[0]) => waitingOf(step.subject, step.title, tasks.asking(step.subject), step.event && eventSaid(step.event));
   const matters: MattersLine = {
     read: () => ({ events: [...events.values(), ...passed], tasks: tasks.all(), putOffs: putOffs.all(), ready: tasksReady }),
+    stopped: () => waitingEvents().filter(event => !event.tasks.waiting).map(event => event.subject),
     quiet: () => [...askingEvents().filter(event => putOffs.has(eventWaiting(event, tasks))).flatMap(event => tasks.asking(event.subject)), ...tasks.loose().filter(task => putOffs.has(taskWaiting(task, tasks)))],
     // Matters are looked at as a whole: the line goes back to what it was read for when their page is out of view.
     whole(on) {
@@ -567,9 +565,6 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     placed: task => renderPlacedReply(events, task), place: subject => tasks.place(subject), waiting, goWaiting,
     focus(subject) { focused = subject ? keyOf(subject) : ""; try { sessionStorage.setItem(focusKey(), focused); } catch { /* window only */ } pressing = ""; list.draw(); cardStack.paint(); },
     conversation(now) {
-      // Told of every change in the discussion, most of which are nothing to the bar.
-      if (now.discussion !== null && now.discussion !== undefined && now.discussion === discussion && now.unread === undefined) return;
-      if (now.discussion !== undefined) discussion = now.discussion;
       if (now.unread && dialog.hidden) unread = true;
       paintKey(); cardStack.paint();
     },

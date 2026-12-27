@@ -12,8 +12,10 @@ import test from "node:test";
 import vm from "node:vm";
 
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
-import { BrowserHost, browserAddress, loadFailureProblem, safeFilename } from "@molis-ai/molis-work-service-browser";
+import { MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
+import { BrowserHost } from "@molis-ai/molis-work-service-browser";
+import { browserAddress, loadFailureProblem, safeFilename } from "@molis-ai/molis-work-service-browser/testing";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { UiViewRegistry } from "@molis-ai/molis-work-ui-host";
 import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -53,11 +55,11 @@ test("file source declarations pass the manifest check only in the protocol's ex
   assert.equal(entries.action.file_source?.role, "entries");
   assert.deepEqual(entries.action.audiences, ["user"], "a side panel source is for the person unless its owner widens it");
   const closedToUser = { ...entries, action: { ...entries.action, audiences: ["agent" as const] } };
-  assert.match(inspectActionDeclarations([closedToUser], undefined).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([closedToUser], undefined).join(""), /file source protocol/u);
   const wrongRole = { ...content, action: { ...content.action, file_source: { kinds, role: "entries" as const } } };
-  assert.match(inspectActionDeclarations([wrongRole], undefined).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([wrongRole], undefined).join(""), /file source protocol/u);
   const loose = { ...entries, action: { ...entries.action, output_schema: { type: "object" } } };
-  assert.match(inspectActionDeclarations([loose], undefined).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([loose], undefined).join(""), /file source protocol/u);
   void canonical;
 });
 
@@ -380,7 +382,7 @@ test("SLIM-20-L1k a workspace file is read whole for a preview inside the linked
     // The Host refuses it to the person, the Agent, workflows, MCP clients and generated plugins (tests/workspace-read-one-id.test.ts
     // runs those refusals).
     const kind = (workspaceReadActions.file.action.input_schema as { properties: { kind: { enum: string[] } } }).properties.kind.enum;
-    assert.deepEqual(kind, ["directory", "text", "bytes"]);
+    assert.deepEqual(kind, ["directory", "text", "words", "bytes"]);
     assert.match(workspaceReadActions.file.action.description, /bytes.*require a host-run plugin with workspace:read.*People.*agents.*workflows.*MCP clients.*generated sandbox plugins.*actions\.forbidden.*bytes/u);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
@@ -1023,7 +1025,7 @@ test("M10: side browser problems store structured code/details without hardcoded
     dialog: null, file_chooser: null, downloads: [], control: { mode: "person", work_id: null, activity: null }, engine: "Chrome",
   };
   const enLoad = await renderProblemInLocale("en", { ...baseState, status: "ready", problem: { code: "browser.load_failed", detail: "name_not_resolved" } });
-  assert.match(enLoad.stripHtml, /This site could not be found/u);
+  assert.match(enLoad.stripHtml, /Couldn’t find this site/u);
   assert.doesNotMatch(enLoad.stripHtml, /[\u4e00-\u9fff]/u);
 
   const jaBlocked = await renderProblemInLocale("ja", { ...baseState, status: "ready", problem: { code: "browser.blocked_scheme", scheme: "file" } });

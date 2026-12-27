@@ -8,7 +8,7 @@ import { ActionError, type ActionCallContext, type ActionDefinition } from "@mol
 import type {
   PluginDatabaseDeclaration, PluginDatabaseTransaction, PluginDefinition, PluginHostServices, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openPartitionPluginDatabase, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openPartitionPluginDatabase, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { ensureStorageSpace, LocalSqliteJournal, openHomeSqliteFile } from "@molis-ai/molis-work-storage";

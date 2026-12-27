@@ -2,8 +2,9 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { DEMO_PROJECT_ID, molisWorkHostProjectReference, openProjectVersionStores, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, molisWorkHostProjectReference, openProjectVersionStores, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -178,7 +179,7 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   const keep = async (version: number) => (await keepLibraryVersion(browser.homeDirectory, app.artifacts, { ...pinnedArtifact(version === 1 ? "Original result" : "Revised result", { kind: "item", id: "review-note" }, String(version)),
     project_id: projectId!, actor_id: "fixture", artifact_id: "review-note", version,
     artifact_type_id: "example.note", schema_version: 1,
-    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "fixture" },
+    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f" },
     payload: { text: version === 1 ? "Original result" : "Revised result" }, metadata: {},
   })).artifact;
   const original = await keep(1);
@@ -237,7 +238,7 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]`);
   await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("inbox")}' && document.querySelector('[data-directory-toggle]').ariaExpanded === 'false'`);
   await inbox.waitFor("document.querySelector('[data-inbox-stage-shell]')");
-  assert.match(await inbox.evaluate<string>("document.querySelector('[data-inbox-empty]:not([hidden]) [data-inbox-empty-title]')?.textContent || ''"), /现在没有需要你介入的事项/);
+  assert.match(await inbox.evaluate<string>("document.querySelector('[data-inbox-empty]:not([hidden]) [data-inbox-empty-title]')?.textContent || ''"), /目前没有需要你处理的事项/);
   assert.equal(await evaluate("document.querySelector('[data-feed-views]')"), null);
   await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("feed")}"]`);
   await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("feed")}'`);
@@ -300,6 +301,10 @@ test("RAC-1313 RAC-1314 a market change to another project says what came or wen
   await navigate(() => command("Page.navigate", { url: origin + "/projects/" + projectId + "/" }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home'");
   const status = () => evaluate<string>("document.querySelector('[data-market-status]').textContent || ''");
+  const membership = async (id = projectId) => {
+    const { projects } = await browser.web.get<{ projects: { project_id: string; plugins: string[] }[] }>("/api/settings/project-plugins");
+    return projects.find(row => row.project_id === id)!.plugins;
+  };
   const selectProject = (id: string) => evaluate(`(()=>{const s=document.querySelector('[data-market-project]');s.value=${JSON.stringify(id)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   const other = await evaluate<string>(`(async()=>{const r=await fetch('/api/settings/projects',{method:'POST',headers:globalThis.molisWorkControlHeaders(),body:JSON.stringify({display_name:'另一个项目',user_confirmed:true})});if(!r.ok)throw new Error(await r.text());return (await r.json()).project.project_id;})()`);
   await click('[data-work-surface-open="market"]');
@@ -309,25 +314,37 @@ test("RAC-1313 RAC-1314 a market change to another project says what came or wen
   // RAC-1313: adding Feed to another project says Inbox came with it.
   await click(`[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]').dataset.marketMembership === 'added'`, 10_000);
-  assert.match(await status(), /^已添加到项目「另一个项目」；同时添加了：Inbox$/);
+  assert.match(await status(), /^已添加到项目「另一个项目」；同时添加了：收件箱$/);
   // RAC-1313: removing Inbox from it takes Feed with it.
   await click(`[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').dataset.marketMembership === 'available'`, 10_000);
-  assert.match(await status(), /^已从项目「另一个项目」移除；同时移除了：Feed$/);
+  assert.match(await status(), /^已从项目「另一个项目」移除；同时移除了：订阅$/);
   // RAC-1314: adding Inbox to that project (no Feed now) says Feed does not come with it.
   await click(`[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').dataset.marketMembership === 'added'`, 10_000);
-  assert.match(await status(), /^已添加到项目「另一个项目」；依赖它的插件不会一并添加：Feed$/);
+  assert.match(await status(), /^已添加到项目「另一个项目」。以下插件依赖它，但不会一并添加：订阅$/);
   // RAC-1314: once Feed is in it too, the Inbox card is a removal and says nothing about a plugin not coming with it.
   await click(`[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]').dataset.marketMembership === 'added'`, 10_000);
-  assert.doesNotMatch(await evaluate<string>(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').getAttribute('title') || ''`), /依赖它的插件不会一并添加/);
+  assert.doesNotMatch(await evaluate<string>(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').getAttribute('title') || ''`), /依赖它的插件不会一并添加|以下插件依赖它，但不会一并添加/);
+  // The destination can be personal even when the market was opened in a project.
+  await selectProject(PERSONAL_SPACE_PROJECT_ID);
+  const pages = `[data-market-plugin="${builtinPluginUuid("pages")}"] [data-market-add]`;
+  const personalHasPages = async () => (await membership(PERSONAL_SPACE_PROJECT_ID)).includes(builtinPluginUuid("pages"));
+  await waitFor(`document.querySelector('${pages}[data-market-membership=available]:enabled')`, 10_000);
+  await click(pages);
+  await waitFor(`document.querySelector('${pages}[data-market-membership=added]:enabled')`, 10_000);
+  assert.equal(await status(), "已添加到个人空间");
+  assert.equal(await personalHasPages(), true);
+  await click(pages);
+  await waitFor(`document.querySelector('${pages}[data-market-membership=available]:enabled')`, 10_000);
+  assert.equal(await status(), "已从个人空间移除");
+  assert.equal(await personalHasPages(), false);
   // RAC-1313: in this project the same two things are done in place, and the line stays the one sentence: the toast says
   // what came along, once. The current project starts with Feed and Inbox; taking Inbox out takes Feed with it.
   await selectProject(projectId!);
   await waitFor(`Boolean(document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]'))`, 10_000);
   const here = await evaluate<string>("document.querySelector('[data-market-project-label]').textContent");
-  const membership = () => evaluate<string[]>(`fetch('/api/settings/project-plugins').then(r=>r.json()).then(r=>r.projects.find(p=>p.project_id===${JSON.stringify(projectId)})?.plugins || [])`);
   if ((await evaluate(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').dataset.marketMembership`)) === "added") {
     await click(`[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]`);
     await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').dataset.marketMembership === 'available'`, 10_000);
@@ -351,11 +368,11 @@ test("RAC-1313 RAC-1314 a market change to another project says what came or wen
   // Adding Feed in this project brings Inbox with it: the membership shows both, the toast says so once, the line does not.
   await click(`[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]').dataset.marketMembership === 'added'`, 10_000);
-  await waitFor("(() => { const t = document.querySelector('[data-toast]'); return t && /同时添加了：Inbox/.test(t.textContent || ''); })()", 10_000);
+  await waitFor("(() => { const t = document.querySelector('[data-toast]'); return t && /同时添加了：收件箱/.test(t.textContent || ''); })()", 10_000);
   assert.deepEqual((await membership()).filter(id => ["feed", "inbox"].map(builtinPluginUuid).includes(id)).sort(), ["feed", "inbox"].map(builtinPluginUuid).sort(), "Inbox came along");
   const addedWrites: string[] = await evaluate("window.__marketStatusWrites");
   assert.ok(addedWrites.includes(`已添加到项目「${here}」`), "the one existing sentence was written: " + JSON.stringify(addedWrites));
-  assert.deepEqual(addedWrites.filter(line => /同时添加了|同时移除了|依赖它的插件不会一并添加/.test(line)), [],
+  assert.deepEqual(addedWrites.filter(line => /同时添加了|同时移除了|依赖它的插件不会一并添加|以下插件依赖它，但不会一并添加/.test(line)), [],
     "the line never repeats what the toast says: " + JSON.stringify(addedWrites));
   // The list read again in the background does not wipe that receipt, which would move the cards twice.
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-open]') && !document.querySelector('[data-market-project]').disabled`, 10_000);
@@ -364,10 +381,10 @@ test("RAC-1313 RAC-1314 a market change to another project says what came or wen
   // Removing Inbox takes Feed with it: same rule, the other way.
   await click(`[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').dataset.marketMembership === 'available'`, 10_000);
-  await waitFor("(() => { const t = document.querySelector('[data-toast]'); return t && /同时移除了：Feed/.test(t.textContent || ''); })()", 10_000);
+  await waitFor("(() => { const t = document.querySelector('[data-toast]'); return t && /同时移除了：订阅/.test(t.textContent || ''); })()", 10_000);
   assert.deepEqual((await membership()).filter(id => ["feed", "inbox"].map(builtinPluginUuid).includes(id)), [], "Feed went with Inbox");
   const removedWrites: string[] = await evaluate("window.__marketStatusWrites");
   assert.ok(removedWrites.includes(`已从项目「${here}」移除`), "the one existing sentence was written: " + JSON.stringify(removedWrites));
-  assert.deepEqual(removedWrites.filter(line => /同时添加了|同时移除了|依赖它的插件不会一并添加/.test(line)), [],
+  assert.deepEqual(removedWrites.filter(line => /同时添加了|同时移除了|依赖它的插件不会一并添加|以下插件依赖它，但不会一并添加/.test(line)), [],
     "the line never repeats what the toast says: " + JSON.stringify(removedWrites));
 });

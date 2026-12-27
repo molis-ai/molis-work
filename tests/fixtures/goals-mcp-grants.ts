@@ -1,4 +1,4 @@
-import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host/testing";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import {
   grantMcpActions, readMcpActionAccess, type LocalHostHttpClient, type McpActionGrantRow,

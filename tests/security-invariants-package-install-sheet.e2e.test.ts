@@ -12,7 +12,7 @@ import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import path from "node:path";
 import { unlinkSync } from "node:fs";
-import { molisWorkHostProjectReference, PluginPackageStore, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, PluginPackageStore, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host/testing";
 import { sandboxTimeout, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 import { SHEET_PLUGIN_ID, sheetPackage } from "./fixtures/install-sheet.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
@@ -121,10 +121,22 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
 
   // The sheet shows what the Host verified, at the height its rows add up to, with nothing scrolling.
   await browser.evaluate("window.isDown = []");
-  await p.ask("sheet", "left:24px;top:24px;width:720px", bundle);
+  // Like the studio below its draft list: this page scrolls, but the whole permission sheet belongs to the frame.
+  await child.evaluate(`(() => {
+    const list = document.createElement("div");
+    list.style.cssText = "position:fixed;left:24px;top:24px;width:720px;height:96px;overflow:auto";
+    list.append(Object.assign(document.createElement("div"), { id: "sheet" }));
+    document.body.append(list);
+  })()`);
+  await p.ask("sheet", "position:relative;width:100%", bundle);
   await p.staged("review");
   // The review markup arrives before the outer frame applies its new height.
   await p.ready();
+  assert.equal(await browser.evaluate(`(() => {
+    const sheet = document.querySelector(${JSON.stringify(SHEET)}), rect = sheet.getBoundingClientRect();
+    const holder = sheet.closest('[data-framed-area]').getBoundingClientRect();
+    return rect.height > 96 && holder.top <= rect.top + 1 && holder.bottom >= rect.bottom - 1;
+  })()`), true, "the page's short scroller never cuts off the install sheet");
   const bodyReads = await browser.evaluate<string>(`document.querySelector(${JSON.stringify(SHEET)}).textContent`);
   assert.ok(["example.report @2", "example.step @1"].every(type => bodyReads.includes(type)), "the real verified Manifest reaches the install confirmation");
   const drawn = await browser.evaluate<{ height: number; scrolls: number; tiles: string[]; switches: number; publisher: string; name: string }>(`(() => { const sheet = document.querySelector(${JSON.stringify(SHEET)}), main = sheet.querySelector(".install-sheet__main");
@@ -193,7 +205,7 @@ test("S-package-install-sheet PBU-47-7 the person's press installs once, with ev
   await browser.setViewport(1440, Math.floor(top + whole - 60));
   await browser.waitFor(`${cramped}?.hidden === false`);
   assert.equal(await browser.evaluate<boolean>(`${sheet}.inert`), true, "the sheet takes no press");
-  assert.match(await browser.evaluate<string>(`${cramped}.textContent`), /窗口太小/u);
+  assert.match(await browser.evaluate<string>(`${cramped}.textContent`), /窗口过小/u);
   const under = await p.centre(p.control("confirm"));
   // Past the steady time, so the press is refused for the window and not for the sheet having just changed.
   await p.settle(STEADY_MS + 200);
@@ -233,8 +245,8 @@ test("B47-F6 PBU-47-5 the sheet localizes an invalid package path and an actual 
   const invalidPath = structuredClone(broken);
   invalidPath.payload.files[0]!.path = "../outside";
   for (const [language, bad, start] of [
-    ["zh", "这个包读不出来", "插件没能启动"],
-    ["en", "This package could not be read", "The plugin could not start"],
+    ["zh", "无法读取此安装包", "插件未能启动"],
+    ["en", "Couldn’t read this package", "The plugin couldn’t start"],
   ] as const) {
     await browser.command("Network.setCookie", { name: "molis_work_locale", value: language, url: browser.origin }, browser.sessionId);
     await browser.reloadPage();

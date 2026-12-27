@@ -10,8 +10,9 @@ import {
   type MaterialExtraction, type MaterialSource,
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { activeLocale, defaultPlatformLocale, isHostEndpointPort, pageLocale, platformLanguage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { blobFromBytes, createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, createExecutionLifetime, isAbortError } from "@molis-ai/molis-work-plugin-sdk";
 import { extractHomeMaterial, extractMaterial, materialErrors, type HomeMaterialOptions } from "./material-extraction.js";
+import { decodePageText } from "./material-text-core.js";
 import { DEFAULT_SOURCE_BYTES, fetchMaterialPublicBytes, materialHTMLArticle, readMaterialPublicBody, validateMaterialPublicURL, type MaterialPublicFetchOptions, type MaterialPublicResponse } from "./material-source-reader.js";
 
 const MAX_PAGE_BYTES = 4 * 1024 * 1024, MAX_PAGE_REDIRECTS = 5;
@@ -186,7 +187,7 @@ function checkAborted(options: MaterialSourceOptions): void {
 
 function isSourceControlFailure(error: unknown): boolean {
   if (isProxyConfigurationError(error)) return true;
-  if (error instanceof Error && error.name === "AbortError") return true;
+  if (isAbortError(error)) return true;
   if (error instanceof ActionError && (error.kind === "forbidden" || error.kind === "cancelled")) return true;
   const code = (error as { code?: unknown } | null)?.code;
   if (typeof code !== "string") return false;
@@ -253,7 +254,7 @@ export async function readMaterialSource(source: string, options: MaterialSource
         extract: async material => effect(() => {
           extracting = true;
           current();
-          return (options.extractMaterial ?? extractHomeMaterial)(material, { signal, beforeEffect, pdfMode: "ocr" });
+          return (options.extractMaterial ?? extractHomeMaterial)(material, { signal, beforeEffect });
         }),
         text: (key, args) => readWorkbenchText(key, locale, args),
       }));
@@ -271,15 +272,15 @@ export async function readMaterialSource(source: string, options: MaterialSource
   const pasted = options.pastedLink === source;
   if (pasted && [204, 205].includes(response.status)) return { ...material, text: "", extractor: "public-text", coverage: coverage([], false) };
   if (pasted && (mime === "application/pdf" || file.endsWith(".pdf"))) {
-    const pdf = await extractHomeMaterial({ file_name: "source.pdf", blob: blobFromBytes(response.data) }, { ...options, pdfMode: "text" });
+    const pdf = await extractHomeMaterial({ file_name: "source.pdf", blob: blobFromBytes(response.data) }, options);
     return { ...pdf, ...material };
   }
   if (mime === "text/html" || mime === "application/xhtml+xml") {
-    const article = materialHTMLArticle(response.data.toString("utf8"));
+    const article = materialHTMLArticle(decodePageText(response.data, response.type));
     return { ...material, ...article, extractor: "public-html", coverage: coverage([readWorkbenchText("workbench.material.article-text", locale)], Boolean(article.text)) };
   }
   if (["text/plain", "text/markdown"].includes(mime) || (pasted && (["text/x-markdown", "application/json"].includes(mime) || mime.endsWith("+json") || /\.(?:md|markdown|json)$/u.test(file)))) {
-    const text = response.data.toString("utf8");
+    const text = decodePageText(response.data, response.type);
     return { ...material, text, extractor: "public-text", coverage: coverage([], !!text.trim()) };
   }
   throw materialSourceErrors.unsupported("Unsupported source content type", { key: "workbench.material.error.page-format" });

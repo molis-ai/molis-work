@@ -340,12 +340,12 @@ function mountComputer() {
   const say = (text: string) => {
     if (live) live.textContent = text || "";
   };
-  const sayError = (error: unknown) => {
+  const sayError = (error: unknown, fallback?: string) => {
     if (live)
       molisWorkRequest.show(
         live,
         error,
-        readText("workbench.side-panel-computer.computer-helper-unavailable-right-now"),
+        fallback ?? readText("workbench.side-panel-computer.computer-helper-unavailable-right-now"),
       );
   };
   const visible = () => shown && document.visibilityState === "visible";

@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {SourcesModule,sourceDeletedAt,fromProjectConnection} from '@molis-ai/molis-work-plugin-feed/store';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {LocalProjectDatabase,recordProjectEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host';
+import {LocalProjectDatabase,recordProjectEnabledConsentAtHome} from '@molis-ai/molis-work-app-local-host/testing';
 import {feedDatabaseOf} from '../../tests/fixtures/feed-assembly.ts';
 import {cloudFixture} from './testing.mjs';
 

@@ -61,7 +61,7 @@ export default definePlugin({
     const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
-    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid, services.materials);
+    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid, services.materials, services.due);
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
     return {
       views: [{
@@ -99,7 +99,7 @@ export default definePlugin({
           media_type: "text/markdown", text: "# " + result.title + "\n\nResult " + result.sequence + "\n",
         }), version_uuid => fixedVersions().readJson(version_uuid, RESULT_TYPE)),
         // The Manifest was checked whole when the plugin was parsed: the 「挂到…」 parts name each other, so each is bound as declared.
-        ...Object.entries(notes).map(([name, handle]) => bindActionHandler(definition(name), (input, context) => handle(context, input))),
+        ...Object.entries(notes.actions).map(([name, handle]) => bindActionHandler(definition(name), (input, context) => handle(context, input))),
         // Has the helper do a piece of work, and answers once it is under way. It has a goal, so it goes on until `helper.check` says it is
         // reached: a reply that only claims the note is sent back. The same `request_id` finds the same work, also after a restart.
         bindActionHandler(definition("helper.run"), ({ request_id, request }) =>
@@ -118,9 +118,11 @@ export default definePlugin({
           ({ questions: await Promise.all(questions.map(async question => ({ ...question, view: await services.interaction.question(question) }))) })),
       ],
       routes: [bindPluginActionRoute(context, definition("helper.say"), request => request.body)],
-      async onDue(delivery, dueContext) {
-        dueContext.beforeEffect();
-        return { reminder: { channel_id: "time-came", title: delivery.entry_key } };
+      // A time set with `notes.remind` has come. The answer names a kind the Manifest declares: without one nothing is told, and the platform
+      // tries the same time again.
+      async onDue({ entry_key }) {
+        const note = notes.byId(entry_key);
+        return { reminder: note ? { channel_id: "time-came", title: note.title, open: { surface: manifest.plugin_uuid, id: note.id } } : null };
       },
     };
   },
@@ -129,7 +131,7 @@ export default definePlugin({
 const NOTE = "sample_note";
 
 /** The sample's notes, kept in its project database (or private KV fallback): `{ id, title, bindings }`, with a revision that moves on every write. */
-function sampleNotes(storage, projectDatabase, pluginId, materials) {
+function sampleNotes(storage, projectDatabase, pluginId, materials, due) {
   const read = () => {
     if (projectDatabase) {
       const row = projectDatabase.get("SELECT revision, notes_json FROM sample_notes_state WHERE id = 1");
@@ -181,7 +183,7 @@ function sampleNotes(storage, projectDatabase, pluginId, materials) {
     const value = personal ?? project ?? "Hello", source = personal !== null ? "personal" : project !== null ? "project" : "provider_default";
     return { values: [{ key: "greeting", revision, state: "ok", value, source, layers: { provider_default: "Hello", ...(project !== null ? { project } : {}), ...(personal !== null ? { personal } : {}) } }] };
   };
-  return {
+  const actions = {
     "notes.list": (caller, input) => pageByKey(read().notes.map(({ id, title }) => ({ id, title })),
       input, 50, note => note.id, pageCaller(caller), ["sample-notes"]),
     // What the workbench's one directory lists while this plugin's page is in front: names only, in the plugin's own order.
@@ -202,6 +204,11 @@ function sampleNotes(storage, projectDatabase, pluginId, materials) {
       if (!text.trim()) throw noteErrors.file_empty("The file has no text to read", { key: "notes.error.file-empty", args: { name: file_name } });
       // Say so when only part of it was read (`coverage`); never pass a part off as the whole.
       return { ...await add(context, () => file_name, text), partial: coverage.truncated || coverage.processed_pages < coverage.total_pages };
+    },
+    // The platform keeps the time and wakes the plugin then (`onDue`), whether or not the project is open. The key is the note, so one note has one time.
+    "notes.remind": (_context, input) => {
+      const note = find(read(), input.subject_id);
+      return { due_at: due.register({ entry_key: note.id, due_at: input.at }).due_at };
     },
     "notes.write": (context, input) => add(context, () => input.title, input.text),
     // The plugin's own say on the helper's goal (`agent.conversation.done`): a note was written since the helper was asked. It goes by what the
@@ -258,6 +265,8 @@ function sampleNotes(storage, projectDatabase, pluginId, materials) {
     },
     "notes.clear": async context => {
       const cleared = await write(context, state => state.notes.splice(0).map(note => note.id));
+      // Nothing is left to open, so the times set for these notes are over too.
+      for (const id of cleared) due.cancel(id);
       return { cleared: cleared.length };
     },
     "settings.read": (_caller, input) => {
@@ -281,4 +290,5 @@ function sampleNotes(storage, projectDatabase, pluginId, materials) {
       return { ...values(), previous };
     },
   };
+  return { actions, byId: id => read().notes.find(note => note.id === id) };
 }

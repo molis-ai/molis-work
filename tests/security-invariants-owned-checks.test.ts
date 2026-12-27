@@ -12,7 +12,7 @@ import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/moli
 import { ActionService, currentCallId, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import {
   ASSISTANT_STORE_NAME, assistantConnectionCheckers, AssistantStore, ensureSystemAgentService, homeIntegrationRegistry, LocalHost,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";

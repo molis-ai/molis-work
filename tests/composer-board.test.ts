@@ -33,7 +33,7 @@ test("UIC-04: the board has a composer section with every state on one attribute
     assert.match(composer.slice(composer.indexOf(mark) + mark.length), /^<div class="mw-composer" data-slot="composer" data-rest[ >]/, mark);
   }
   // The plain kind (the editor layer only, review desk): no receiver row, no ＋ when the page gives nothing behind it, no delivery.
-  const plain = composer.slice(composer.indexOf("普通 · 只有编辑器层"));
+  const plain = composer.slice(composer.indexOf("纯文本 · 仅编辑器层"));
   const plainShell = plain.slice(plain.indexOf('<div class="mw-composer"'), plain.indexOf("</figure>"));
   assert.match(plainShell, /aria-label="评论"/);
   assert.doesNotMatch(plainShell, /mw-composer__to|data-composer-add|data-compose-menu-toggle|data-composer-stop/);

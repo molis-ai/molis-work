@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { markTeamRevoked, resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host";
+import { markTeamRevoked, resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { ensureStorageSpace, homeSqlitePath, personalStorageSpace, readSqliteStore, teamStorageSpace } from "@molis-ai/molis-work-storage";

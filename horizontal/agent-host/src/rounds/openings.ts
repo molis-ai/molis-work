@@ -23,7 +23,7 @@ export const OPENING = {
 } as const;
 
 /** Ids of the materials the Host itself adds to a round, each at most once in it; `plugin` starts the id of each one a plugin's action gives. */
-export const HOST_MATERIALS = { bindings: "method-bindings", questions: "subtask-questions", plugin: "plugin-" } as const;
+export const HOST_MATERIALS = { bindings: "method-bindings", questions: "subtask-questions", undone: "undone", plugin: "plugin-" } as const;
 
 const NAME = /^[\w.:-]{1,64}$/;
 
@@ -51,7 +51,7 @@ export function goesUnder(under: string, name: string): boolean {
 export const recordOpening = (text: string): string => `record:${digest(text).slice(0, 40)}`;
 
 /** One text as a round opened with it: where the runtime keeps it, and whose content it repeats. Without a name it was lent to that round alone. */
-export interface ToldOpening { name?: string; /** True for good (`AgentTextMaterial.told_once`). */ once?: true; /** Given by whoever started that round (`AgentTextMaterial.stands`). */ stands?: true; digest: string; ref: ExactRef<"resource">; /** The text it only points to, by the id a round reads that by: kept for one that goes on from this round. */ whole?: { readonly id: string; readonly header: number; readonly ref: ExactRef<"resource"> }; quotes?: readonly MaterialRef[] }
+export interface ToldOpening { name?: string; /** True for good (`AgentTextMaterial.told_once`). */ once?: true; /** Given by whoever started that round (`AgentTextMaterial.stands`). */ stands?: true; /** `AgentTextMaterial.during_round`. */ during_round?: "archived" | "never"; digest: string; ref: ExactRef<"resource">; /** The text it only points to, by the id a round reads that by: kept for one that goes on from this round. */ whole?: { readonly id: string; readonly header: number; readonly ref: ExactRef<"resource"> }; quotes?: readonly MaterialRef[] }
 
 /**
  * Data in a fence named by its own digest: the same data is the same bytes, so a text given again is known for the one already said, and

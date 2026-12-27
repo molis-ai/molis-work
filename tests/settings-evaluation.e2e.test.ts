@@ -12,6 +12,51 @@ const PROGRAM = "performance.getEntriesByType('resource').filter(entry => entry.
 const own = async (web: Awaited<ReturnType<typeof serveHomeRuntime>>["web"]) =>
   (await web.post<EvaluationSampleListOutput>("/api/evaluation/samples/list", { purpose: "own" })).samples;
 
+test("a completed round supplies the retry count but cannot predict the current question bank", { timeout: 120_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  await page.viewport(820, 860);
+  const tally = { total: 1, passed: 0, failed: 1, unknown: 0 };
+  const round = { round_id: "previous", scope: { kind: "all" }, state: "completed", times: 1,
+    model: { provider_id: "p1", model_id: "m1" }, platform_version: "1.0.0", started_at: "2026-12-18T10:00:00Z", tally,
+    usage: { elapsed_ms: 1000, timed_runs: 1, model_requests: 1, requests_without_usage: 0, input_tokens: 100, output_tokens: 50, cache_read_tokens: 0 } };
+  const question = { sample_id: "bank.documents.seats", title: "按人数预留座位", set_id: "documents", verdict: "failed" };
+  const detail = { round, questions: [question], sets: [{ set_id: "documents", tally }] };
+  await page.command("Page.enable");
+  await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const original = window.fetch.bind(window);
+    window.fetch = (input, init) => {
+      const path = new URL(String(input), location.href).pathname;
+      if (path === "/api/observation/settings") return Promise.resolve(Response.json({ uses: { evaluation: true } }));
+      if (path === "/api/evaluation/rounds/list") return Promise.resolve(Response.json({ rounds: [${JSON.stringify(round)}] }));
+      if (path === "/api/evaluation/rounds/get") return Promise.resolve(Response.json(${JSON.stringify(detail)}));
+      return original(input, init);
+    };
+  }` });
+  await page.command("Page.navigate", { url: home.origin + "/settings/evaluation" });
+  await page.wait("document.querySelector('[data-ev-start]') && document.querySelector('[data-ev-set]')");
+  const scope = '[data-ev-pick="scope"]';
+  assert.equal(await page.evaluate(`document.querySelector('${scope}').textContent === globalThis.t.text("workbench.settings-evaluation.scope-all")`), true);
+  await page.click(scope);
+  const pick = await page.evaluate<string>(`[...document.querySelectorAll('[data-ev-menu] [data-at]')]
+    .find(item => item.textContent.includes(globalThis.t.text("workbench.settings-evaluation.set-documents")))?.dataset.at`);
+  assert.ok(pick);
+  await page.click(`[data-ev-menu] [data-at="${pick}"]`);
+  await page.wait("!document.querySelector('[data-ev-menu]')");
+  assert.equal(await page.evaluate(`document.querySelector('${scope}').textContent === globalThis.t.text("workbench.settings-evaluation.scope-set",
+    { set: globalThis.t.text("workbench.settings-evaluation.set-documents") })`), true);
+  await page.click(scope);
+  const retry = await page.evaluate<string>(`[...document.querySelectorAll('[data-ev-menu] [data-at]')]
+    .find(item => item.textContent.includes(globalThis.t.text("workbench.settings-evaluation.scope-failed-note")))?.dataset.at`);
+  assert.ok(retry);
+  await page.click(`[data-ev-menu] [data-at="${retry}"]`);
+  await page.wait("!document.querySelector('[data-ev-menu]')");
+  assert.equal(await page.evaluate(`document.querySelector('${scope}').textContent === globalThis.t.text("workbench.settings-evaluation.scope-failed",
+    { count: { kind: "number", number: 1, style: "decimal" } })`), true);
+});
+
 test("设置 › 评测 loads only when shown and writes, changes and deletes a question of the person's own as they typed it", { timeout: 120_000 }, async t => {
   const home = await serveHomeRuntime(t);
   const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
@@ -49,7 +94,7 @@ test("设置 › 评测 loads only when shown and writes, changes and deletes a 
   // A change is a new version; what was typed before comes back as it was.
   await page.click(`[data-ev-question="${written.sample_id}"]`);
   await page.wait("document.querySelector('[data-ev-side-body]')?.textContent.trim() && !document.querySelector('[data-ev-side-body] .mw-loading')");
-  assert.match(await page.evaluate<string>("document.querySelector('[data-ev-side-body]').textContent"), /还没做过/u);
+  assert.match(await page.evaluate<string>("document.querySelector('[data-ev-side-body]').textContent"), /未运行/u);
   await page.click("[data-ev-edit]");
   await page.wait(`document.querySelector('[data-ev-request]')?.value === ${JSON.stringify(typed)}`);
   await page.fill('[data-ev-point="0"]', "一共 206 人");
@@ -102,15 +147,20 @@ test("a round starts with what its sentence says, and with work records kept fro
   // No model is set up in this Home: the round asks for the Assistant's own, as the sentence says.
   assert.deepEqual(await page.evaluate("globalThis.started[0]"), { scope: { kind: "all" }, times: 3 });
 
-  await page.click('[data-ev-pick="scope"]');
-  const documents = await page.evaluate<string>(`[...document.querySelectorAll('[data-ev-menu] [data-at]')]
-    .find(item => item.textContent.includes(globalThis.t.text("workbench.settings-evaluation.set-documents")))?.dataset.at`);
-  assert.ok(documents);
-  await page.click(`[data-ev-menu] [data-at="${documents}"]`);
-  await page.wait("!document.querySelector('[data-ev-menu]')");
-  await page.click("[data-ev-start]");
-  await page.wait("globalThis.started.length === 2");
-  assert.deepEqual(await page.evaluate("globalThis.started[1]"), { scope: { kind: "set", set_id: "documents" }, times: 3 });
+  for (const [index, [set_id, key]] of [
+    ["documents", "workbench.settings-evaluation.set-documents"],
+    ["sources", "workbench.settings-evaluation.set-sources"],
+  ].entries()) {
+    await page.click('[data-ev-pick="scope"]');
+    const at = await page.evaluate<string>(`[...document.querySelectorAll('[data-ev-menu] [data-at]')]
+      .find(item => item.textContent.includes(globalThis.t.text(${JSON.stringify(key)})))?.dataset.at`);
+    assert.ok(at, set_id);
+    await page.click(`[data-ev-menu] [data-at="${at}"]`);
+    await page.wait("!document.querySelector('[data-ev-menu]')");
+    await page.click("[data-ev-start]");
+    await page.wait(`globalThis.started.length === ${index + 2}`);
+    assert.deepEqual(await page.evaluate(`globalThis.started[${index + 1}]`), { scope: { kind: "set", set_id }, times: 3 });
+  }
 });
 
 test("a person who has only run one set can open the experiment without doing every question", { timeout: 120_000 }, async t => {
@@ -123,7 +173,10 @@ test("a person who has only run one set can open the experiment without doing ev
     started_at: "2026-12-23T05:00:00Z", tally: { passed: 1, failed: 0, unknown: 0, total: 1 } };
   const question = { sample_id: "bank.documents.seats", title: "按人数预留座位", verdict: "passed" };
   const experiment = { experiment_id: "same-data", title: "核算座位", hypothesis: "同一份报名表的合计应相同", decision: "undecided",
-    layers: [{ purpose: "tuning", compared: 1, baseline: { passed: 0 }, candidate: { passed: 1 } }] };
+    layers: [
+      { purpose: "tuning", compared: 1, baseline: { passed: 0, failed: 1, unknown: 0 }, candidate: { passed: 1, failed: 0, unknown: 0 } },
+      { purpose: "validation", compared: 1, baseline: { passed: 1, failed: 0, unknown: 0 }, candidate: { passed: 0, failed: 0, unknown: 1 } },
+    ] };
   await page.command("Page.enable");
   await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
     const original = window.fetch.bind(window);
@@ -138,8 +191,17 @@ test("a person who has only run one set can open the experiment without doing ev
   await page.command("Page.navigate", { url: home.origin + "/settings/evaluation" });
   await page.wait(`document.querySelector('[data-ev-question="${question.sample_id}"]')`);
   const entry = `[data-ev-try="${experiment.experiment_id}"]`;
+  for (const width of [1280, 820, 560]) {
+    await page.viewport(width, 860);
+    assert.equal(await page.evaluate(`(() => {
+      const row = document.querySelector('${entry}').closest('tr');
+      const label = globalThis.t.text("workbench.settings-evaluation.mark-cannot-tell");
+      return row.innerText.includes(label) && !row.querySelector('.ev-bad') && row.getBoundingClientRect().right <= innerWidth;
+    })()`), true);
+  }
   await page.click(entry);
   await page.wait(`document.querySelector('[data-ev-body]').innerText.includes(${JSON.stringify(experiment.hypothesis)})`);
+  assert.equal(await page.evaluate(`document.querySelector('${entry}').closest('tr').getBoundingClientRect().right <= innerWidth`), true);
   await page.click(entry);
   await page.wait(`!document.querySelector('[data-ev-body]').innerText.includes(${JSON.stringify(experiment.hypothesis)})`);
 });

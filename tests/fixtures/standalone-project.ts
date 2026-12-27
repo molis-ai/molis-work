@@ -1,4 +1,4 @@
-import { initializeProjectDatabase, prepareLocalProjectStorage } from "@molis-ai/molis-work-app-local-host";
+import { initializeProjectDatabase, prepareLocalProjectStorage } from "@molis-ai/molis-work-app-local-host/testing";
 
 /**
  * A project library no catalog made, at `databasePath`: the directory, the library and its one root row. The CLI's `init` used to make

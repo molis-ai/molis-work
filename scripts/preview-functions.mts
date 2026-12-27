@@ -11,7 +11,7 @@ import { FUNCTIONS_STYLES } from '../apps/workbench/src/judgment-rules/styles.ts
 import { FUNCTIONS_CLIENT_FACTORY_SCRIPT } from '../apps/workbench/src/judgment-rules/client.ts';
 import { FUNCTIONS_EN } from '../apps/workbench/src/judgment-rules/en.ts';
 import { createFunctionsService } from '@molis-ai/molis-work-module-judgment-rules';
-import { createFunctionsRouteHandlers, FunctionsHttpRouteTable } from '../apps/local-host/src/judgment-rules-http/routes.ts';
+import { dispatchFunctionsHttpRoute } from '../apps/local-host/src/judgment-rules-http.ts';
 import { actionErrorResponse } from '@molis-ai/molis-work-plugin-sdk';
 import { liveHostJudgmentRuleAuthoringCatalog } from '../apps/local-host/src/recommendation-catalog.ts';
 import { renderMolisWorkWorkbenchStylesheet } from '../tests/workbench-renderer-fixture.ts';
@@ -37,7 +37,6 @@ registry.registerProvider({ provider: { provider_id: "4343d67b-0fcc-4a8b-96fe-3b
     { ...functionContextActions.places, handle: () => ({ places: [] }) },
   ],
 });
-const routes = new FunctionsHttpRouteTable(createFunctionsRouteHandlers({ actions }));
 const escape = (value: unknown) => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -45,7 +44,7 @@ const server = createServer(async (req, res) => {
     const chunks: Buffer[] = []; for await (const part of req) chunks.push(Buffer.from(part));
     const raw = Buffer.concat(chunks).toString('utf8');
     try {
-      const result = await routes.handle({ method: req.method as 'GET' | 'POST', pathname: url.pathname, query: url.searchParams, body: raw ? JSON.parse(raw) : {} });
+      const result = await dispatchFunctionsHttpRoute(actions, { method: req.method as 'GET' | 'POST', pathname: url.pathname, query: url.searchParams, body: raw ? JSON.parse(raw) : {} });
       res.writeHead(result?.status ?? 404, { 'content-type':'application/json' }); res.end(JSON.stringify(result?.body ?? {}));
     } catch (error) { const result = actionErrorResponse(error); res.writeHead(result.status, { 'content-type':'application/json' }); res.end(JSON.stringify(result.body)); }
     return;

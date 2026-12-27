@@ -29,6 +29,7 @@ import {
 import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview } from "./context-onboarding-session-review.js";
 import { assertOnboardingWritable, completeMolisWorkOnboarding, type OnboardingMaterialKind, type OnboardingTaker } from "./onboarding.js";
 import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
+import { readCatalogAccess } from "./team-spaces.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -582,9 +583,13 @@ export async function adoptContextJourney(home: string, id: string, input: Recor
         await openCodeFolder(home, journey, targetProjectId, adoption.take.code_root, ports, writeGuard, persistAdoption);
       }
       await beforeWrite();
+      const access = await readCatalogAccess(home);
       await ports.withCatalog({ homeDirectory: home }, async catalog => {
         await beforeWrite();
         persistAdoption();
+        // Asked before the project is made, as wherever else plugins are switched on: who may make a project may not be who chooses its plugins.
+        const known = catalog.listPartitions().some(row => row.project_id === journey.project_id) ? catalog.projectPluginMembership(journey.project_id).plugins : [];
+        if ([...plugins, ...(made && adoption.take ? [adoption.take.plugin_id] : [])].some(id => !known.includes(id))) access.require("manageProjectPlugins");
         // A scene made its own project; only an empty start makes one here.
         if (made && !adoption.scene) await catalog.createProject({ display_name: adoption.title, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: journey.project_id });
         assertCaller();

@@ -12,7 +12,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import { deferredSurfaceClients, pluginMarketCards, pluginWorkbenchClientAsset, railEntries } from "@molis-ai/molis-work-app-workbench";
+import { pluginWorkbenchClientAsset } from "@molis-ai/molis-work-app-workbench";
+import { deferredSurfaceClients, pluginMarketCards, railEntries } from "@molis-ai/molis-work-app-workbench/testing";
 import {
   TODO_ACTION_PERMISSIONS,
   addDays,
@@ -23,7 +24,7 @@ import {
   todoOrganizeActions,
 } from "@molis-ai/molis-work-plugin-todo";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
-import { homeAgentDefinitions, homeStores, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, homeStores, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -34,7 +35,7 @@ import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 
 test("UPP-04 Todo is a plugin of each partition like any other: on the rail after Goals, listed in the market, its library in the partition and none in the Home", () => runWithLocale("zh", () => {
   assert.deepEqual(railEntries(["goals", "todo", "inbox"].map(builtinPluginUuid), pagePluginDirectory()).map(entry => [entry.surface, entry.label, entry.glyph]),
-    [[builtinPluginUuid("goals"), "Goals", "target"], [builtinPluginUuid("todo"), "待办", "list"], [builtinPluginUuid("inbox"), "Inbox", "inbox"], ["artifacts", "成果", "package"], ["sessions", "外部会话", "history"], ["memory", "记忆", "note"]]);
+    [[builtinPluginUuid("goals"), "目标", "target"], [builtinPluginUuid("todo"), "待办", "list"], [builtinPluginUuid("inbox"), "收件箱", "inbox"], ["artifacts", "成果", "package"], ["sessions", "外部 AI 会话", "history"], ["memory", "记忆", "note"]]);
   assert.ok(pluginMarketCards(pagePluginDirectory()).some(entry => entry.id === todoManifest.plugin_uuid));
   assert.equal(typeof todoManifest.databases?.partition?.schema, "string");
   assert.equal(homeStores().get("todo"), undefined, "Todo keeps nothing in the Home");
@@ -193,9 +194,9 @@ test("RAC-130 the actual English Skill catalog translates Todo names and usage g
   const here = await f.project("Skills", [builtinPluginUuid("todo")]);
   const answer = await f.host.actionClient(here.reference).invoke({ ...person(SKILLS_PERMISSIONS, here.project_id), locale: "en" }, skillCatalogActions.list, {}) as { skills: SkillCatalogEntry[] };
   const rows = answer.skills.filter(skill => skill.pack.plugin_id === todoManifest.plugin_uuid);
-  assert.deepEqual(rows.map(skill => [skill.ref.skill_id, skill.name]), [["todo-organize", "Organize todos"], ["todo-advance", "Advance a todo"], ["todo-find-work", "Find the work in materials"]]);
-  assert.equal(rows[0]!.description, "Use when the user wants tasks extracted from mail, files, meeting notes, web pages, or current content, checks for missed tasks, or asks how an email affects plans. Present candidates for confirmation first.");
-  assert.equal(rows[1]!.description, "Use when the user asks to move a specific todo forward. Clarify the next step and blockers, draft useful outputs, and propose status changes without applying them unasked.");
+  assert.deepEqual(rows.map(skill => [skill.ref.skill_id, skill.name]), [["todo-organize", "Organize to-dos"], ["todo-advance", "Advance a to-do"], ["todo-find-work", "Find to-dos in materials"]]);
+  assert.equal(rows[0]!.description, "Use when extracting to-dos from emails, files, meeting notes, web pages, or current content, checking for missed items, or reviewing how a message affects existing plans. Candidates are staged for your confirmation before anything is added.");
+  assert.equal(rows[1]!.description, "Use when moving a specific to-do forward. Clarifies the next step and blockers, drafts helpful messages or briefs, and proposes status changes for your confirmation before applying them.");
   for (const row of rows) {
     assert.equal(row.pack.title, "Todo");
     assert.ok(row.when_to_use && row.when_not_to_use, "the directory includes both usage boundaries");

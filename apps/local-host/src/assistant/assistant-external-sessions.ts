@@ -85,10 +85,9 @@ export function isMaterialExcerpt(material: ReadMaterial): boolean {
   return Boolean(material.truncated || material.reading?.excerpt || material.reading?.source === "search-snippet");
 }
 
-/** The same provenance goes to new turns, live supplements and plugin executors. A page's translated capability title stays in the UI. */
+/** The same provenance goes to new turns, live supplements and plugin executors. */
 export function sentMaterial(material: ReadMaterial) {
-  const { kind, explicit, draft, object, source, title, text, reading, capability } = material;
-  if (capability) return { source: "person", kind: "capability", provider_id: capability.provider_id, capability_id: capability.capability_id };
+  const { kind, explicit, draft, object, source, title, text, reading } = material;
   return { source: isExternalSessionMaterial(material) ? "external-session" : material.terminal ? "terminal" : explicit ? "person" : "page",
     kind: material.method?.kind ?? kind, file: chosenFile(material), draft, object, surface: source?.surface, plugin_id: source?.plugin_id, source_title: source?.title,
     ...(material.method?.kind === "skill" ? { ref: material.method.ref } : {}),
@@ -117,7 +116,7 @@ export function sourceMaterials(materials: ReadMaterial[]): ReadMaterial[] {
   // One prefix per send; position names each source (SDK `citationSource`).
   const prefix = citationPrefix();
   return materials.map(({ citation: _untrusted, ...item }, index) => {
-    if (!item.text || item.method || item.capability || item.kind === "image" || item.reading?.source === "search-snippet"
+    if (!item.text || item.method || item.kind === "image" || item.reading?.source === "search-snippet"
       || isExternalSessionMaterial(item) || item.kind === "object" && !item.reading) return item;
     return { ...item, citation: citationSource(prefix, index + 1, item.text) };
   });
@@ -152,7 +151,7 @@ export function materialParts(text: string, size = MATERIAL_PART_UNITS): string[
 }
 
 /** Split host-generated material into numbered parts at whole-character boundaries. */
-export function chunked(base: Pick<AgentTextMaterial, "title" | "quotes" | "told_once" | "this_round_only">, id: string, text: string): AgentTextMaterial[] {
+export function chunked(base: Pick<AgentTextMaterial, "title" | "quotes" | "during_round" | "told_once" | "this_round_only">, id: string, text: string): AgentTextMaterial[] {
   const parts = materialParts(text);
   return parts.map((part, index) => ({ ...base, material_id: parts.length === 1 ? id : `${id}.${index + 1}`,
     title: parts.length === 1 ? base.title : `${base.title} (${index + 1}/${parts.length})`, text: part }));
@@ -164,12 +163,12 @@ export function chunked(base: Pick<AgentTextMaterial, "title" | "quotes" | "told
  * Skill or capability picked for this message is picked for no other: the next round is told it no longer holds. The rest is lent to its round alone: an outside session's content (S-sessions-untrusted-text),
  * the person's terminal, words nobody saved or sent, and a page's copy of something that names no owner to ask again.
  */
-export function afterItsRound(material: ReadMaterial): Pick<AgentTextMaterial, "quotes" | "told_once" | "this_round_only"> {
+export function afterItsRound(material: ReadMaterial, stood: Stood): Pick<AgentTextMaterial, "quotes" | "during_round" | "told_once" | "this_round_only"> {
   const { source, object, file_attachment } = material;
   if (isExternalSessionMaterial(material) || material.terminal || material.draft) return { this_round_only: true };
-  if (object) return { ...quoting([object]), told_once: true };
+  if (object) return { ...quoting([object]), ...stood(object), told_once: true };
   if (file_attachment) return { quotes: [file_attachment], told_once: true };
-  if (material.method || material.capability) return {};
+  if (material.method) return {};
   return source && source.surface !== "assistant" && (source.plugin_id || !material.url) ? { this_round_only: true } : { told_once: true };
 }
 
@@ -177,10 +176,16 @@ export function afterItsRound(material: ReadMaterial): Pick<AgentTextMaterial, "
  * What the page says of itself is its word for it: which object is open, what is selected and the text around that. It stays while the object
  * can be read. An outside session's page, a selection of no object, and one with edits not saved yet are lent to the round alone.
  */
-export function afterItsPage(context: AssistantContextSnapshot): Pick<AgentTextMaterial, "quotes" | "this_round_only"> {
+export function afterItsPage(context: AssistantContextSnapshot, stood: Stood): Pick<AgentTextMaterial, "quotes" | "during_round" | "this_round_only"> {
   if (hasExternalSessionContext(context) || context.selection && !context.object || context.unsaved) return { this_round_only: true };
-  return context.object ? quoting([context.object]) : {};
+  return context.object ? { ...quoting([context.object]), ...stood(context.object) } : {};
 }
+
+/**
+ * How an object stood as the round began, before any of it was read for it: a page can show, and a message bring, what could not be read again
+ * even then, archived already or of a kind nobody reads. That is not taken back by staying so.
+ */
+export type Stood = (object: { kind: string; id: string }) => Pick<AgentTextMaterial, "during_round">;
 
 /** What a text says of these things goes once the person can no longer read them: each is named as it is read again. One with no revision goes by the size no file is asked for by, which every reader takes. */
 export const quoting = (subjects: readonly { kind: string; id: string; version?: string | number }[]): Pick<AgentTextMaterial, "quotes"> =>
@@ -256,7 +261,7 @@ export function checkLanding(context: AssistantContextSnapshot): { landing?: Ass
 }
 
 /** The round's material for the landing, when its object is still the person's to use in the work's partition. */
-export async function landingMaterials(ports: AssistantLandingPorts, projectId: PartitionId, context: AssistantContextSnapshot | null): Promise<AgentTextMaterial[]> {
+export async function landingMaterials(ports: AssistantLandingPorts, projectId: PartitionId, context: AssistantContextSnapshot | null, stood: Stood): Promise<AgentTextMaterial[]> {
   const landing = context?.landing;
   if (!landing || !ports.readReferences) return [];
   const [owned] = await ports.readReferences(projectId, [{ kind: landing.object.kind, id: landing.object.id }]).catch(() => [null]);
@@ -264,5 +269,5 @@ export async function landingMaterials(ports: AssistantLandingPorts, projectId: 
   const { position, heading_path, before, after, selected } = landing;
   const header = JSON.stringify({ source: "page", object: { label: owned.label, kind: landing.object.kind, id: landing.object.id },
     position, heading_path, before, after });
-  return chunked({ title: "Page insertion point and selection", ...afterItsPage(context) }, "landing", selected ? header + "\n\n" + selected : header);
+  return chunked({ title: "Page insertion point and selection", ...afterItsPage(context, stood) }, "landing", selected ? header + "\n\n" + selected : header);
 }

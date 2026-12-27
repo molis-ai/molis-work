@@ -126,7 +126,6 @@ export const MATERIALS_PORTS = /* @__PURE__ */ Object.freeze({ files: "files", b
 export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = /* @__PURE__ */ (() => Object.freeze({
   plugin_id: MATERIALS_PROVIDER_ID,
   name: "Materials",
-  signature: "molis-work:system.materials",
   process_items: Object.freeze([
     Object.freeze({ artifact_type_id: FILES_COLLECTION_TYPE, schema_version: FILES_COLLECTION_SCHEMA_VERSION }),
     Object.freeze({ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }),
@@ -194,10 +193,12 @@ export interface MaterialsReadResult {
   /** Only for a file read in windows. */
   window?: MaterialsReadWindow;
   /**
-   * Only for a folder (`WORKSPACE_FOLDER_SUBJECT_KIND`), which reads as its one-level listing (one name a line, folders first, each with a
-   * trailing "/"): the workspace read stopped listing it before the folder ended (its own `truncated`), so the text is not all of it.
+   * The text is not all of it. A folder (`WORKSPACE_FOLDER_SUBJECT_KIND`) reads as its one-level listing (one name a line, folders first, each
+   * with a trailing "/"), and the workspace read stopped before the folder ended; a document says more than its reader took in.
    */
   truncated?: true;
+  /** Only for a document (a PDF, an Office file): how its words were read, and which of them are missing. */
+  issues?: readonly string[];
 }
 
 /**
@@ -254,7 +255,7 @@ export const materialsActions = /* @__PURE__ */ (() => ({
       input_schema: inputSchemaFor<MaterialsReadInput>()(closed({ ref: MATERIAL_REF_SCHEMA, mode: { enum: ["head", "text"] }, cursor: cursorShape }, ["ref", "mode"])),
       output_schema: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string" }, read_revision: { type: "string", minLength: 1 }, comparable: { type: "boolean" },
         state: { enum: ["ok", "changed"] }, text: { type: "string" }, selection: closed({ start: offset, end: offset }),
-        window: closed({ start: offset, cursor: cursorShape, next_cursor: nullable(cursorShape) }), truncated: { const: true } }, ["ref", "title", "read_revision", "comparable", "state"]),
+        window: closed({ start: offset, cursor: cursorShape, next_cursor: nullable(cursorShape) }), truncated: { const: true }, issues: { type: "array", items: { type: "string" } } }, ["ref", "title", "read_revision", "comparable", "state"]),
       output_type: "materials.read" },
   } as ActionDefinition<MaterialsReadInput, MaterialsReadResult>,
   position: {

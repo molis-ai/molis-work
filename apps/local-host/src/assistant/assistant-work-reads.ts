@@ -1,7 +1,8 @@
+import { undoView } from "../change-undos.js";
 import { isMaterialExcerpt, roundMaterialId, type ReadMaterial, methodKey, type MethodHandoff, type ReadRoleMaterial } from "./assistant-external-sessions.js";
 import { assistantWords, reportedTask, scheduledMessage, assistantErrors, whenThere, assistantFailureWords } from "./assistant-errors.js";
 import { readWorkbenchRef, readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import { type AssistantServicePorts, characterSelectionView, conversationOf, ownerOf, pendingAssistantControl, keptFromAi, readWorkSubject, type RelatedInput, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition } from "./assistant-service-shared.js";
+import { pageEventText, type AssistantServicePorts, characterSelectionView, conversationOf, ownerOf, pendingAssistantControl, keptFromAi, readWorkSubject, type RelatedInput, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition } from "./assistant-service-shared.js";
 import { textArgs, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type AssistantMemoryChange, type AssistantMethodSelection, type AssistantMethod, type AssistantPendingReview, type AssistantRound, type AssistantWork, type AssistantWorkState, type AssistantWorkView, type AssistantRelatedWork, type AssistantWorkObject, type AssistantDiagnostics, type AssistantRoundDiagnostics, type AssistantActivity, type AssistantChanges, type AssistantRoundResult, type AssistantUnsettledChange, assistantChildActivity } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -29,7 +30,7 @@ import type { AssistantMaterialAccess } from "./assistant-attachments.js";
 import { assistantWorkEnding, assistantSessionLifecycleProblem } from "./assistant-work-permissions.js";
 import { handoffChecks } from "./assistant-handoff.js";
 import { cardView } from "./assistant-view-html.js";
-import type { AssistantSdkSubtasks } from "./assistant-work-subtasks.js";
+import type { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 import { TO_CONTROL } from "../work-executor.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
@@ -277,8 +278,10 @@ export class AssistantWorkReads {
     return (await host.adapter(RUNTIME).readSession(sessionRef(work))).latest_run;
   }
 
-  /** What there is to tell the person of the latest round of a plugin-carried work and is the Assistant's to tell, as the plugin last answered with its state. */
+  /** What there is to tell the person of the latest round of a plugin-carried work and is the Assistant's to tell, as it was when its state was last read. */
   readonly news = new Map<string, WorkExecutorNews | null>();
+  /** Works whose files are being put back as they were just now: they read as something to check until that is over. */
+  readonly rewinding = new Set<string>();
   /** How the latest round of a conversation of the Assistant's own stood when its state was last read, which can be for what a round before it left. */
   readonly phases = new Map<string, AgentRunPhase | null>();
 
@@ -292,7 +295,7 @@ export class AssistantWorkReads {
         if (own) { this.news.delete(work.work_id); return own; }
         const read = await (await this.link.executorOf(work, undefined, undefined, TO_CONTROL)).read(work.executor.session_id, 1);
         this.stateReads.worked(work.work_id);
-        this.news.set(work.work_id, read.for_caller);
+        this.news.set(work.work_id, read.runtime_session_id === null ? null : await host.newsForCaller({ runtime_id: RUNTIME, session_id: read.runtime_session_id }));
         const starting = this.link.startingAt(work.work_id, work.executor.session_id, read.runs) < read.runs.length;
         const state = starting ? "running" : takenState(read);
         // The person stopped it while it only waited there: its last round is over, and it is not done.
@@ -310,6 +313,7 @@ export class AssistantWorkReads {
       if (adapter.readSessionStatus) {
         const { status } = await adapter.readSessionStatus(sessionRef(work));
         this.stateReads.worked(work.work_id);
+        this.rewinding[status.checkpoint_busy && !status.recovery ? "add" : "delete"](work.work_id);
         this.phases.set(work.work_id, status.latest_phase);
         return await project(stateOf(status.latest_phase, status.recovery || status.checkpoint_busy || waitsForWord(status, status.latest_phase)));
       }
@@ -540,11 +544,9 @@ async function readPendingReviews(store: WorkReadsStore, actorId: string, host: 
   const rows = await host.reviews.readMany(pending.map(review => review.review_id));
   return rows.flatMap(row => {
     if (row.receipt?.status !== "pending") return [];
-    const review = projectAssistantReview(row.request, titleOf, row.decisions);
-    if (!work.reply_target && !work.archived && row.decisions.approve.available) {
-      if (row.request.remember_tool) review.remember_tool = true;
-      else if (host.reviews.canProposeDelegation(row.request.review_id)) review.permission_available = true;
-    }
+    const { keep, ...once } = row.decisions, lasts = !work.reply_target && !work.archived;
+    const review = projectAssistantReview(row.request, titleOf, lasts ? row.decisions : once);
+    if (lasts && !keep && once.approve.available && host.reviews.canProposeDelegation(row.request.review_id)) review.permission_available = true;
     return [review];
   });
 }
@@ -593,7 +595,7 @@ function materialUses(round: StoredRound, view: AgentRunView | undefined): (mate
   const opened = new Set(view.activity.flatMap(item => item.state === "completed" && item.read_material_id ? [item.read_material_id] : []));
   const cited = assistantCitedMaterials(view.turns.flatMap(turn => turn.kind === "assistant" ? [turn.text] : []), round.materials.map(item => item.citation));
   return (material, index) => {
-    if (material.method || material.capability) return undefined;
+    if (material.method) return undefined;
     if (images.has(material.material_id)) return "given";
     const id = roundMaterialId("material", material.material_id), given = texts.get(id), { object } = material;
     // A thing named with nothing of it read for the round gave the AI its name alone.
@@ -674,6 +676,7 @@ export function roundSkillPicks(round: Pick<StoredRound, "materials">, view: Pic
 function openingText(round: StoredRound): string {
   const event = round.opening;
   switch (event?.kind) {
+    case "page": return pageEventText(event.event);
     case "scheduled": return readWorkbenchRef(scheduledMessage({ label: event.label, text: round.text }));
     case "report": return event.tasks.map(task => [readWorkbenchRef(reportedTask(task)), task.detail].filter(Boolean).join("\n")).join("\n");
     case "handback": return event.results.map(from => readWorkbenchRef(assistantWords("workbench.assistant-notice.result", { from, title: event.title }))).join("\n");
@@ -706,8 +709,13 @@ type OptionalOf<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? K : never }[key
  * Both halves name every field the contract has, so a field the contract gains and this leaves out does not compile.
  */
 export function workView(work: StoredWork, state: AssistantWorkState, delegated_by: AssistantWork["delegated_by"]): AssistantWork {
-  const origin = work.report && work.origin
-    ? { ...work.origin, title: readWorkbenchText("workbench.assistant-notice.report-origin") } : work.origin;
+  let origin = work.origin;
+  if (origin && work.report) origin = { ...origin, title: readWorkbenchText("workbench.assistant-notice.report-origin") };
+  else if (origin && work.delegated_by) {
+    const { origin_character, title } = work.delegated_by;
+    const source = readWorkbenchText("workbench.assistant.delegation-origin", undefined, textArgs({ title }));
+    origin = { ...origin, title: origin_character ? `${origin_character.title} · ${source}` : source };
+  }
   const view: AssistantWork = {
     work_id: work.work_id, executor: work.executor, revision: work.revision, title: work.title, scope: work.scope, origin, state,
     session_id: work.session_id, draft: work.draft, draft_revision: work.draft_revision, created_at: work.created_at, updated_at: work.updated_at, archived: work.archived,
@@ -736,7 +744,7 @@ type WorkViewLinks = {
   continuations: Pick<AssistantContinuations, "state">;
   delegations: Pick<AssistantDelegations, "parts" | "dispatches">;
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
-  followUps: Pick<AssistantFollowUps<StoredWork>, "list">;
+  followUps: Pick<AssistantFollowUps<StoredWork>, "shown">;
   jobs: Pick<AssistantJobs, "views">;
   memory: Pick<AssistantMemoryBridge, "memoryCandidates" | "memoryTrail" | "remembering">;
   usage: Pick<AssistantUsageStats, "forWork">;
@@ -792,12 +800,11 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     if (sdk_subtasks && "children" in sdk_subtasks) {
       for (const round of rounds) round.activity = assistantChildActivity(round, sdk_subtasks.children);
     }
-    const scheduled = link.followUps.list(work.work_id);
+    const scheduled = link.followUps.shown(work.work_id);
     const unsettled = store.unsettled(actorId, work.work_id, true).map(({ action: _action, failure, ...view }) =>
       failure ? { ...view, detail: readWorkbenchRef(failure) } : view);
     const jobs = await link.jobs.views(work);
-    const undoable = store.undos(actorId, work.work_id).map(({ work_id: _work, action: _action, reference, input: _input, told: _told, failure, ...view }) =>
-      ({ ...view, capability_id: reference.capability_id, ...(failure ? { detail: readWorkbenchRef(failure) } : {}) }));
+    const undoable = store.undos(actorId, work.work_id).map(undo => undoView(undo, readWorkbenchRef));
     const memory_candidates = await link.memory.memoryCandidates(work.work_id).catch(() => null);
     const { changes: memory_changes } = await link.memory.memoryTrail(work, rounds, assistant?.memory ?? new Map()).catch(() => ({ changes: [] as AssistantMemoryChange[] }));
     const usage = work.executor.kind === "plugin" ? null : await link.usage.forWork(work).catch(() => null);

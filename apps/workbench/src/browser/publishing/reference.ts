@@ -9,7 +9,7 @@ import {
   type PushTargetView,
   type PushWithdrawResult,
 } from "@molis-ai/molis-work-contracts/platform/push-publication";
-import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
 import { compareTexts } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { dateArg, escapeHtml, icon, listArg, renderButton, renderMenuItem, renderSkeleton, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -296,7 +296,7 @@ function mountReferencePage(root: HTMLElement, id: string, host: ReferencePagesH
       const { open, title } = await host.ask<{ open: PlacementOpen; title: string }>("save-copy", { ...here, version_uuid: uuid, request_id: asked.request_id });
       copies.delete(uuid); host.showToast(t.text("workbench.publishing.copy-saved")); host.openCopy(open, title);
     } catch (error) {
-      if ((error as { code?: string }).code === UI_HOST_CLIENT_CODES.outcomeUnknown) asked.lost = true;
+      if (stepOf(error) === "check_result") asked.lost = true;
       else { copies.delete(uuid); host.showToast(error, true); }
     }
     draw();

@@ -161,6 +161,18 @@ test("RAC-632 a relation whose provider lacks a part, or has it refused, answers
   assert.deepEqual((await none.describe(NOTE)).associations.filter(item => item.type === "attached"), []);
 });
 
+test("R-28 an owner that cannot say now what the object is attached to is told apart from one with nothing to say", async t => {
+  const views = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"), reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题")];
+  const whole = await serviceOver(t, directory(views, [], {})).describe(NOTE);
+  assert.deepEqual([whole.associations.length, whole.associations_partial], [1, undefined]);
+  const broken = directory(views, [], {}), invoke = broken.invoke.bind(broken);
+  const partly = await serviceOver(t, { ...broken, invoke: async (...call: Parameters<typeof invoke>) => {
+    if (call[1].capability_id.endsWith(".attached")) throw new Error("the owner is not answering");
+    return invoke(...call);
+  } } as ActionClient).describe(NOTE);
+  assert.deepEqual([partly.associations, partly.associations_partial], [[], true]);
+});
+
 test("RAC-633 a reader that leaves attached_to out is described as usual; one that gives them still shows the link it keeps itself", async t => {
   const views = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"), reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题")];
   const without = await serviceOver(t, directory(views, [])).describe(NOTE);
@@ -301,8 +313,8 @@ test("B-05 discoverConvertTargets deduplicates stations, skips ambiguous relatio
     ...owner("p-kind-b", "bucket", ["list", "create"], [], "rel-b"),
   ];
   const expected = [
-    { kind: "station", id: "docs", title: "Docs", icon: "file-text" },
-    { kind: "attach", id: "topic", title: "话题" },
+    { kind: "station", id: "docs", to: { station: "docs" }, title: "Docs", icon: "file-text" },
+    { kind: "attach", id: "topic", to: { attach_kind: "topic" }, title: "话题" },
   ];
   assert.deepEqual(discoverConvertTargets(views), expected);
   // A background task's `serves` relation is kept in another shape, which the mainline service calls itself: nothing is made into its target here.
@@ -310,6 +322,14 @@ test("B-05 discoverConvertTargets deduplicates stations, skips ambiguous relatio
   const tasks = serves.map(definition => view("p-task", "Tasks", definition.capability_id, definition.operation, definition.action));
   assert.deepEqual(discoverConvertTargets([...views, ...tasks]), expected);
   assert.deepEqual(discoverConvertTargets(views, { station: () => "文档", noun: list => list.action.placement_relation!.target!.kind === "topic" ? "主题" : undefined }).map(target => target.title), ["文档", "主题"]);
+
+  // An entry that takes a passage is a place too, unless the plugin's station already makes that kind of object, it only proposes, or it cannot fill itself in.
+  const entry = (provider: string, intake_id: string, item_kind: string, over: object = {}) => view(provider, provider, `${provider}.${intake_id}`, "command", { title: intake_id, description: intake_id, scope: "project", audiences: ["user"],
+    permissions: [], kind: "operation", effect: "local_write", subject_kinds: [item_kind], input_schema: {}, output_schema: {}, intake: { intake_id, item_kind, title: intake_id, verb: intake_id, describe: "", examples: ["x"], ...over } });
+  const entries = [entry("p-tasks", "task", "task"), entry("p-docs", "doc", "docs"), entry("p-goals", "plan", "plan", { effect: "proposes" }), entry("p-draft", "issue", "issue"), entry("p-files", "file", "file", { accepts: [{ kind: "file", hint: "", prepare: { capability_id: "x" } }] })];
+  const ready = { ready: (view: ActionView) => view.provider.provider_id !== "p-draft", input: async () => undefined };
+  assert.deepEqual(discoverConvertTargets([...views, ...entries], { intake: () => "任务" }, ready),
+    [expected[0], { kind: "intake", id: "p-tasks/task", to: { intake: { provider_id: "p-tasks", intake_id: "task" } }, title: "任务" }, expected[1]]);
 });
 
 test("B-05 prepareCarriedKeptVersions and carryObjectKeptVersions filter published personal versions, clear local refs, and enforce order", () => {

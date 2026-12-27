@@ -1,7 +1,7 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { resolveHomeDirectory, applySqliteBaseline, onHeldHomeSqliteReleased, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { WORK_POLICIES } from "@molis-ai/molis-work-service-agent-host";
+import { changesFiles, WORK_POLICIES } from "@molis-ai/molis-work-service-agent-host";
 import { PROMPT_BASELINE, PromptRegister } from "@molis-ai/molis-work-service-prompts";
 import { AgentDeclarations, notRunning, SkillCaseStore, SkillSettingsStore } from "./skill-settings.js";
 import type { AgentManifest, AgentSkillDeclaration, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -59,11 +59,14 @@ export interface RoleMaterial {
 const keyOf = (ownerId: string, id: string) => `${ownerId}/${id}`;
 
 /**
- * The prompt a role's material is: the first of its prompts that no later role of the same owner also composes. A role whose prompts all
- * belong to later roles has none and is not offered.
+ * The prompt a role's material is: the first that it alone composes, so what every role opens with is no role's own. Where each is shared,
+ * the first that no later role of the same owner also composes; a role whose prompts all belong to later roles has none and is not offered.
  */
-const ownPrompt = (owner: AgentDefinitionRegistration, role: AgentRoleRegistration): PromptDefinition | undefined =>
-  owner.prompts.find(prompt => role.prompt_ids.includes(prompt.prompt_id) && [...owner.roles].reverse().find(item => item.prompt_ids.includes(prompt.prompt_id)) === role);
+const ownPrompt = (owner: AgentDefinitionRegistration, role: AgentRoleRegistration): PromptDefinition | undefined => {
+  const composing = (prompt: PromptDefinition) => owner.roles.filter(item => item.prompt_ids.includes(prompt.prompt_id));
+  const last = owner.prompts.filter(prompt => composing(prompt).at(-1) === role);
+  return last.find(prompt => composing(prompt).length === 1) ?? last[0];
+};
 
 /**
  * The Host's register of Agent definitions: the roles and methods the system and each Plugin ship, held in memory and renewed every time
@@ -201,7 +204,7 @@ export class AgentDefinitions {
       if (owner.work_policies) for (const { owner_id, prompt_id } of WORK_POLICIES) prompt_keys.push(keyOf(owner_id, prompt_id));
       const edited = prompt_keys.some(key => this.prompts.edit(key) !== null);
       return { key: keyOf(owner.owner_id, `role:${role.role_id}`), owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
-        name: role.name, purpose: role.purpose, execution: role.execution, subagent: Boolean(role.subagent),
+        name: role.name, purpose: role.purpose, execution: role.execution, changes_files: (role.brings?.host_tools ?? []).some(changesFiles), subagent: Boolean(role.subagent),
         prompt_keys, edited };
     }));
   }
@@ -346,7 +349,7 @@ export function withPlatformPrompts(registrations: readonly AgentDefinitionRegis
 }
 
 /**
- * An instruction's `role_id` must be a role the same owner declares (specs/capability-pack/contract-design.md §4.2): otherwise the owner's
+ * An instruction's `role_id` must be a role the same owner declares (specs/archive/capability-pack/contract-design.md §4.2): otherwise the owner's
  * whole registration is refused, wherever it registers — a plugin's (`pluginAgentRegistration`) or the Host's own (`builtinRegistrations`).
  */
 export function assertInstructionRoles(registration: AgentDefinitionRegistration): void {

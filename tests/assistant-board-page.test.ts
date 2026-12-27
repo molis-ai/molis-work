@@ -39,7 +39,7 @@ test("once the person has said what became of a write, 「接着做」 is offere
   })) assert.equal(answeredSince(at), undefined, what);
   const text = (tasks: AgentBoardTask[]) => goOnAfterAnswer({ curId: "w1", ...view(), board: { kind: "board", view: { session_id: "s", version: 1, tasks }, at: 0 } });
   const { request_id: _id, ...bare } = text([]);
-  assert.deepEqual(bare, { work_id: "w1", written_by: "page", board_go_on: true, goes_on_run: "run-1", text: "结果已经核对过了，接着做吧。" });
+  assert.deepEqual(bare, { work_id: "w1", written_by: "page", board_go_on: true, goes_on_run: "run-1", text: "已反馈执行结果，请继续。" });
   assert.equal(text([{ id: "1", generation: 1, title: "回信", title_from: "ai", state: "queued" }]).text, pageText("zh")("common.board.go-on-words"), "the board's own words while it has a step for the AI");
 });
 
@@ -62,7 +62,7 @@ test("a part that failed says why on its own record", async () => {
     const storage = { load: async () => null, read: async () => null, get: async () => null, save: async () => {}, flush: async () => {} };
     return (await assistantWorkSubtaskSource(async () => ({ view, binding: { work_id: "current", run: { run_id: round!.run_id } } }), storage).read(JSON.stringify(["work", "current"]), new AbortController().signal)).view.status.label;
   };
-  assert.equal(await said({ stop_reason: "模型服务没有回应" }), "这一轮没有完成：模型服务没有回应");
+  assert.equal(await said({ stop_reason: "模型服务没有回应" }), "本轮未完成：模型服务没有回应");
   assert.equal(await said({}), "失败", "no reason on record: only that it failed");
 });
 
@@ -78,6 +78,6 @@ test("the way to where a part is done stands however it stands, and what was ask
   const unknown = await read("reconcile-required");
   assert.deepEqual(Array.from(unknown.actions, one => one.id), ["open-session"], "nothing that changes it before it is known");
   assert.deepEqual(Array.from((await read("completed")).actions, one => one.id), ["open-session", "take-back"]);
-  assert.equal(unknown.summary, "做到这样算完成：通知发出去了");
+  assert.equal(unknown.summary, "完成标准：通知发出去了");
   assert.equal(unknown.messages[0]!.role, "notice", "the brief is the AI's, never the person's own words");
 });

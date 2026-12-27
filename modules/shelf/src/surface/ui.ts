@@ -55,7 +55,7 @@ export const shelfUiContribution: UiContribution<ShelfUiModel> = {
 
 export function renderShelfWorkbench(model: ShelfListModel): string {
   const { primitives: p } = model;
-  return `<section data-work-surface="${SHELF_PLUGIN_ID}" data-work-surface-label="Shelf" hidden data-shelf="workbench" data-shelf-stage-shell data-expanded="false">
+  return `<section data-work-surface="${SHELF_PLUGIN_ID}" data-work-surface-label="${uiText("shelf.directory.name")}" hidden data-shelf="workbench" data-shelf-stage-shell data-expanded="false">
     <div class="shelf-admissions" data-shelf-admissions aria-live="polite"></div>
     <div class="plugin-stage-list" data-shelf="directory">
       <header class="shelf-side-head shelf-stage-chrome">
@@ -98,8 +98,8 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
         <button class="plugin-stage-back" type="button" data-shelf-collapse aria-label="${uiText("shelf.ui.back-to-material-list")}" title="${uiText("shelf.ui.back-to-material-list")}">${icon("chevron-right")}</button>
         <span class="shelf-chrome-title" data-shelf-chrome-title></span>
         <span class="shelf-chrome-tag" data-shelf-chrome-tag></span>
-        ${renderButton({ label: uiText.text("shelf.put.where"), variant: "ghost", attrs: { "data-shelf-put": "", hidden: true } })}
-        ${renderButton({ label: uiText.text("shelf.ui.save-to-project-knowledge"), variant: "ghost", attrs: { "data-shelf-project-material": "", hidden: true, title: uiText.text("shelf.ui.save-an-unchanging-copy-to") } })}
+        ${renderButton({ label: uiText.text("shelf.put.where"), variant: "ghost", size: "sm", attrs: { "data-shelf-put": "", hidden: true } })}
+        ${renderButton({ label: uiText.text("shelf.ui.save-to-project-knowledge"), variant: "ghost", size: "sm", attrs: { "data-shelf-project-material": "", hidden: true, title: uiText.text("shelf.ui.save-an-unchanging-copy-to") } })}
         <a class="mw-btn mw-btn--ghost" data-shelf-original-artifact hidden>${uiText("shelf.ui.view-original-saved-result")}</a>
         <span class="shelf-chrome-tag" data-shelf-origin-gone hidden>${uiText("shelf.preview.origin-project-deleted")}</span>
         <button type="button" class="shelf-paper" data-shelf-edit hidden>${uiText("shelf.preview.edit-copy")}</button>
@@ -108,6 +108,7 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
       <div class="shelf-tools">
         <button type="button" class="shelf-paper" data-shelf-compare aria-pressed="false">${SHELF_GLYPH.compare}${uiText("shelf.ui.compare-original")}</button>
         <span style="flex:1"></span>
+        <button type="button" class="shelf-paper" data-shelf-open-file hidden>${uiText("shelf.preview.open-copy")}</button>
         <button type="button" class="shelf-paper" data-shelf-copy-file>${SHELF_GLYPH.copy}${uiText("shelf.preview.copy-file")}</button>
         <button type="button" class="shelf-paper" data-shelf-use-material>${SHELF_GLYPH.download}${uiText("shelf.bar.use-as-material")}</button>
       </div>
@@ -122,7 +123,7 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
           <span class="shelf-choice-label" data-shelf-choice-label></span>
           <select class="mw-select" data-shelf-ocr-language aria-label="${uiText("shelf.recipe.extract-text.choice-label")}" hidden></select>
           <span class="shelf-seg" role="radiogroup" data-shelf-seg><span class="shelf-seg-plate" data-shelf-seg-plate aria-hidden="true"></span></span>
-          <span class="shelf-choice-hint" data-shelf-choice-hint></span>
+          <span class="shelf-choice-hint" data-shelf-choice-hint aria-live="polite"></span>
         </div>
         <dl class="shelf-facts">
           <div class="shelf-fact"><dt>${uiText("shelf.ui.read")}</dt><dd data-shelf-fact="read">${uiText("shelf.ui.copies-of-1-material")}</dd></div>

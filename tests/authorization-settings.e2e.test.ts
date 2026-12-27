@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentDelegationActions, type AuthorizationDetail } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { capability as permissionCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -286,7 +286,7 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
   assert.equal(await evaluate(`document.querySelector('${narrow}').disabled`), true);
   await click(detail + " .authorization-operation:nth-of-type(2) > label > input");
   assert.equal(await evaluate(`document.querySelector('${narrow}').disabled`), false);
-  assert.equal(await evaluate(`document.querySelector('${narrow}').textContent`), "保存收窄");
+  assert.equal(await evaluate(`document.querySelector('${narrow}').textContent`), "保存缩小后的范围");
   await click(narrow);
   await waitFor(`document.querySelector('${detail} [data-authorization-status]').textContent.includes('权限已更新')`);
   await openManager();

@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MemoryService, MEMORY_GATE_RULE, SIGNAL_THRESHOLD, type MemoryCaller, type MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
 import type { MemoryItem, MemoryWriteRequest, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
-import { memoryCaller, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { memoryCaller, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
 import { openAccess, memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources, purgeCandidate, STORE } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";
 import { memoryUses, noteUse } from "./fixtures/memory-uses.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 async function memoryHome(t: Parameters<typeof memoryServiceHome>[0], clock?: () => Date) {
   const extraction = scriptedMemoryExtraction();
@@ -114,7 +115,7 @@ test("the write gate keeps explicit requests, a password included, holds instruc
   const mine = assistant(null);
   const kept = await keep(memory, mine, { text: "以后回答都用要点列表，每条一句", said: "以后回答都用要点列表，每条一句" });
   assert.equal(kept.outcome, "written");
-  assert.equal(kept.applies_text, "Only in the personal space");
+  assert.equal(kept.applies_text, "Only in the Personal Space");
   assert.equal(kept.memory!.source, "said");
   assert.match(kept.memory!.origin, /You said: "以后回答都用要点列表，每条一句"$/);
   assert.deepEqual(kept.memory!.evidence.map(item => item.text), ["以后回答都用要点列表，每条一句"]);
@@ -379,7 +380,7 @@ test("automatic writes follow the gate table, show in recent changes with their 
   // Offered with nothing the runtime formed from the person's own words, or with automatic writing switched off: candidates, never written.
   assert.equal((await memory.offer(assistant(null), { text: "喜欢深色", kind: "preference", basis: "inferred", why: "看起来", from: "extraction" })).outcome, "candidate");
   assert.equal((await memory.offer(assistant(), { text: "项目甲预算 50 万", kind: "fact", basis: "repeated", why: "说过两次", from: "extraction" })).outcome, "candidate");
-  memory.savePrefs(person(), "personal", { auto: false });
+  savePrefs(memory, person(), "personal", { auto: false });
   const held = await memory.offer(assistant(null), { text: "邮件用正式语气", kind: "preference", basis: "repeated", why: "两次", from: "extraction" });
   assert.equal(held.outcome, "candidate");
   assert.match(held.reason, /Auto-remember is turned off/);
@@ -427,7 +428,7 @@ test("what an AI would change without the person's words behind it waits across 
   const final = await env.open();
   assert.equal((await final.list(person(), { spaces: ["project-a"] })).items[0]!.source, "accepted");
   assert.equal((await final.history(person(), accepted.memory!.memory_id)).revisions.length, 2);
-  final.savePrefs(person(), "project", { form: false });
+  savePrefs(final, person(), "project", { form: false });
   const manual = await final.write(person(), { text: "重启后先确认服务的缓存状态", kind: "experience" });
   assert.equal(manual.outcome, "written", "turning off formation still permits the person's explicit save");
   assert.equal(manual.memory!.source, "manual");
@@ -616,7 +617,7 @@ test("using a project's memory everywhere keeps the text and drops project prove
   now.value = new Date("2026-10-20T08:00:00.000Z");
   assert.equal((await memory.candidates(person(), { spaces: ["project-a"] })).length, 0, "expired after 14 days");
   // Learning from work switched off: no suggestions from work.
-  memory.savePrefs(person(), "project", { learn_from_work: false });
+  savePrefs(memory, person(), "project", { learn_from_work: false });
   await assert.rejects(memory.propose(assistant(), { text: "约定五", kind: "convention", basis: "inferred", why: "两次", from: "work" }), { code: "memory.forbidden", text_key: "workbench.memory.error.project-learning-off" });
 });
 
@@ -639,7 +640,7 @@ test("interface signals are counted once per event; single events never form a m
   assert.equal(candidate!.from, "signal");
   assert.equal((await memory.list(person())).items.length, 0, "nothing is written from signals");
   // Learning from the interface off: nothing counted.
-  memory.savePrefs(person(), "personal", { learn_from_ui: false });
+  savePrefs(memory, person(), "personal", { learn_from_ui: false });
   assert.equal((await report("event-0005", "ctx-3")).state, "off");
 });
 
@@ -891,9 +892,10 @@ test("an exact repeat is a duplicate and a formatting-only restatement is a new 
   assert.deepEqual(await sources(), ["不，要发给他 · said", "不要发给他 · auto", "回复用英文 · auto", "回复用英文？ · said", "金额<1000要先问我 · said", "金额>1000要先问我 · auto"].sort());
   assert.deepEqual(await Promise.all(gates.map(async gate => (await undoable(gate.change_id)))), [true, true, true], "the gate's own writes can still be taken back");
 
-  const automaticText = "NSM是北极星指标", typedText = "NSM 是北极星指标。";
+  // Use words outside the generated ID alphabet so the entire ledger, including IDs, can be checked.
+  const automaticText = "复购率是北极星指标", typedText = "复购率 是北极星指标。";
   const spaced = await auto(automaticText);
-  const said = await memory.write(work(10), { text: "NSM 是北极星指标", said: typedText }, { originals: [typedText] });
+  const said = await memory.write(work(10), { text: "复购率 是北极星指标", said: typedText }, { originals: [typedText] });
   assert.deepEqual([said.outcome, said.memory!.memory_id, said.memory!.text, said.memory!.source], ["replaced", spaced.memory!.memory_id, typedText, "said"]);
   assert.equal(await undoable(spaced.change_id), false, "the automatic write was adopted");
   assert.deepEqual((await memory.history(person(), spaced.memory!.memory_id)).revisions.map(item => item.text), [automaticText, typedText]);
@@ -903,7 +905,9 @@ test("an exact repeat is a duplicate and a formatting-only restatement is a new 
   assert.deepEqual(exact.memory!.evidence.slice(0, 2), spaced.originals.map(source => ({ kind: "said", text: automaticText,
     ref: { kind: "memory-source", id: source.event_id, revision: source.version }, at: new Date(source.occurred_at_ms).toISOString() })),
   "both canonical original identities remain exact, with the words quoted");
-  assert.doesNotMatch(JSON.stringify(env.ledger().changes(LOCAL_PERSON_ACTOR_ID, 200)), /NSM/, "the ledger holds none of them");
+  const changes = env.ledger().changes(LOCAL_PERSON_ACTOR_ID, 200);
+  assert.ok(changes.some(change => change.memory_id === spaced.memory!.memory_id), "the ledger records the affected memory");
+  assert.doesNotMatch(JSON.stringify(changes), /复购率|北极星/u, "the ledger holds neither part of the original words");
   assert.deepEqual(exact.memory!.evidence.slice(2).map(one => [one.kind, one.text]), [["work", undefined], ["said", typedText]], "the work they were said in, and what the person typed since");
 
   const variants = ["Use short headings", "use short headings", "Use  short headings", "Use\r\nshort headings", "Use short headings."];
@@ -1073,7 +1077,7 @@ test("what the person just asked to remember can be taken back from its receipt:
 test("允许记住 off on the personal page stops forming everywhere: no keep, offer or suggestion in a project whose own switch is still on", { timeout: 60_000 }, async t => {
   const env = await memoryHome(t);
   const memory = await env.open();
-  memory.savePrefs(person(), "personal", { form: false });
+  savePrefs(memory, person(), "personal", { form: false });
   assert.equal(memory.prefsFor(LOCAL_PERSON_ACTOR_ID, "project", "project-a").form, true, "the project's own switch is untouched");
   const said = await keep(memory, assistant(), { text: "发布前先跑全量回归", said: "发布前先跑全量回归" });
   assert.deepEqual([said.outcome, said.memory, said.candidate], ["refused", null, null]);

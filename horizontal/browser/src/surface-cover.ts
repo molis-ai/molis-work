@@ -67,22 +67,65 @@ export async function placesToCover(session: BrowserSurfaceSession): Promise<Rea
     if (!world) worlds.set(frameId, world = ask("Page.createIsolatedWorld", { frameId, worldName: "molis-surface-cover" }).then(answer => answer.executionContextId));
     return world;
   };
-  const hidden = async ({ node: { backendNodeId }, frameId }: { node: DomNode; frameId: string }): Promise<boolean> => {
+  /** Collect element children inside any shadow root (open or closed) nested beneath `node`, without crossing into nested documents. */
+  const shadowElements = (rootNode: DomNode): DomNode[] => {
+    const found: DomNode[] = [], waiting = [rootNode];
+    for (let next = waiting.pop(); next; next = waiting.pop()) {
+      for (const shadow of next.shadowRoots ?? []) {
+        for (const child of shadow.children ?? []) {
+          if (child.localName) found.push(child);
+          waiting.push(child);
+        }
+      }
+      for (const child of next.children ?? []) waiting.push(child);
+    }
+    return found;
+  };
+  const subtreeHidden = async (backendNodeId: number, frameId: string): Promise<boolean> => {
     try {
       const { object } = await ask("DOM.resolveNode", { backendNodeId, executionContextId: await worldOf(frameId) }) as { object?: { objectId?: string } };
       try {
-        const { result } = await ask("Runtime.callFunctionOn", { objectId: object?.objectId, functionDeclaration: "function(){return getComputedStyle(this).visibility}", returnByValue: true }) as { result?: { value?: unknown } };
-        return result?.value === "hidden" || result?.value === "collapse";
+        const { result } = await ask("Runtime.callFunctionOn", {
+          objectId: object?.objectId,
+          // CSS `visibility: hidden|collapse` can be overridden by a descendant declaring `visibility: visible`.
+          functionDeclaration: "function(){const v=getComputedStyle(this).visibility;if(v!=='hidden'&&v!=='collapse')return false;for(const el of this.querySelectorAll('*')){const cv=getComputedStyle(el).visibility;if(cv!=='hidden'&&cv!=='collapse')return false;}return true;}",
+          returnByValue: true,
+        }) as { result?: { value?: unknown } };
+        return result?.value === true;
       } finally { if (object?.objectId) void session.cleanup("Runtime.releaseObject", { objectId: object.objectId }).catch(() => undefined); }
     } catch { session.assertCurrent(); return false; }
+  };
+  const hidden = async ({ node, frameId }: { node: DomNode; frameId: string }): Promise<boolean> => {
+    if (!await subtreeHidden(node.backendNodeId, frameId)) return false;
+    for (const shadowChild of shadowElements(node)) {
+      if (!await subtreeHidden(shadowChild.backendNodeId, frameId)) return false;
+    }
+    return true;
   };
   const places = new Map<number, CoverRect>();
   await Promise.all(toCover(root, mainFrame).map(async target => {
     const { backendNodeId } = target.node;
     const { quads } = await ask("DOM.getContentQuads", { backendNodeId }) as { quads?: number[][] };
-    // None: not laid out, so not on the screen.
-    if (!Array.isArray(quads) || !quads.length || await hidden(target)) return;
-    places.set(backendNodeId, bounds(quads.flat()));
+    const isHidden = await hidden(target);
+    if (isHidden) return;
+    if (Array.isArray(quads) && quads.length) {
+      places.set(backendNodeId, bounds(quads.flat()));
+    }
+    // If a `visibility: hidden` sensitive container holds `visibility: visible` descendants (which may overflow or be positioned outside the container),
+    // also cover every visible element descendant's quads.
+    const descendants: DomNode[] = [];
+    const stack = [...(target.node.children ?? []), ...(target.node.shadowRoots ?? []).flatMap(shadow => shadow.children ?? [])];
+    for (let next = stack.pop(); next; next = stack.pop()) {
+      if (next.localName) descendants.push(next);
+      for (const child of next.children ?? []) stack.push(child);
+      for (const shadow of next.shadowRoots ?? []) for (const child of shadow.children ?? []) stack.push(child);
+    }
+    if (!descendants.length) return;
+    for (const desc of descendants) {
+      const { quads: descQuads } = await ask("DOM.getContentQuads", { backendNodeId: desc.backendNodeId }) as { quads?: number[][] };
+      if (!Array.isArray(descQuads) || !descQuads.length || await subtreeHidden(desc.backendNodeId, target.frameId)) continue;
+      places.set(desc.backendNodeId, bounds(descQuads.flat()));
+    }
   }));
   return places;
 }

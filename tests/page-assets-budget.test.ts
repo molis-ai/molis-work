@@ -10,8 +10,8 @@ import { fileURLToPath } from "node:url";
 import { PLUGIN_FRAME_STYLE_FEATURES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
 import { HOST_FRAMED_SURFACES, pluginFrameServedStylesheet, pluginWorkbenchPacks } from "@molis-ai/molis-work-app-workbench";
-import { assetBudgetProblems, parsePageAssetBudgets } from "../scripts/gates/page-assets-policy.mjs";
-import { buildBaseline, command, cachedMeasurement, reportMatches, trustedRun } from "../scripts/gates/page-assets-baseline.mjs";
+import { assetBudgetProblems, parsePageAssetBudgets, routeTotals } from "../scripts/gates/page-assets-policy.mjs";
+import { buildBaseline, command, cachedMeasurement, readBudgets, reportMatches, trustedRun } from "../scripts/gates/page-assets-baseline.mjs";
 const script = fileURLToPath(new URL("../scripts/gates/page-assets.mjs", import.meta.url));
 const measurer = fileURLToPath(new URL("../scripts/gates/page-assets-measure.mjs", import.meta.url));
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));
@@ -131,6 +131,31 @@ test("Batch 100-2 route budgets permit normal growth inside ceilings and reject 
   assert.match(assetBudgetProblems({ ...BASE, "/assets/unlisted.js": 50 }, budgets).join("\n"), /\/assets\/unlisted\.js: unbudgeted asset route/);
 });
 
+test("Batch 100-2 a deferred character page and packaged clients share one cap even with space left in the frame", () => {
+  const budgets = sampleBudgets();
+  const character = PLATFORM_SURFACE_CLIENT_PATHS.characters;
+  const routes = { ...budgets.routes, pluginPacks: { ...budgets.routes.pluginPacks, assets: [character] } };
+  const atLimit = { ...BASE, [character]: 400 };
+  // 800 B of packaged script and 400 B of deferred script fit together. Moving a single byte
+  // from the frame keeps the overall payload unchanged but crosses the plugin route's cap.
+  assert.deepEqual(assetBudgetProblems(atLimit, { ...budgets, routes }), []);
+  const shifted = { ...atLimit, [character]: 401, "/desktop/pty-client.js": 499 };
+  const errors = assetBudgetProblems(shifted, { ...budgets, routes });
+  assert.equal(errors.length, 1);
+  assert.match(errors[0]!, /route "pluginPacks" total 1201 B exceeds budget 1200 B/);
+});
+
+test("Batch 100-2 fonts share a route ceiling even when the plugin payload shrinks", () => {
+  const budgets = sampleBudgets();
+  // The first font alone is larger than the script cap. Both fonts count towards the font route.
+  const atLimit = { ...BASE, "/assets/italic.woff2": 1000 };
+  assert.deepEqual(assetBudgetProblems(atLimit, budgets), []);
+  const shifted = { ...atLimit, "/assets/italic.woff2": 1001, "/assets/molis-work-plugins/alpha.js": 799 };
+  const errors = assetBudgetProblems(shifted, budgets);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0]!, /route "fonts" total 4001 B exceeds budget 4000 B/);
+});
+
 test("Batch 100-2 budget schema validation rejects malformed page-asset-budgets.json and checks budgets on the working tree without ratchet locking", () => {
   for (const invalid of ["{", "[]", JSON.stringify({ ...sampleBudgets(), extra: 1 }), JSON.stringify(sampleBudgets({ maxSingleAssetBytes: 0 })), JSON.stringify(sampleBudgets({ routes: { bad: { maxBytes: 100 } } }))]) {
     assert.throws(() => parsePageAssetBudgets(invalid), /invalid|unknown|positive|must declare|expected/);
@@ -232,6 +257,16 @@ test("CCR-06 actual repository build measures all served workbench, plugin and /
   // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB). 84 KB since 134-5: so are the styles of the tooltip whose client every frame runs (about 0.9 KB).
   assert.ok(report.measured["/assets/molis-work-plugin-base.css"] < 84_000, `102-1: plugin base stylesheet must stay <84 KB minified (got ${report.measured["/assets/molis-work-plugin-base.css"]} B)`);
   assert.ok(report.measured["/assets/molis-work-plugin-frame.js"] > 0);
+  // These are loaded after the page opens. Account for them on the same surfaces as their peers.
+  const budgets = readBudgets(repoRoot);
+  for (const [route, paths] of [["workbench", ["/assets/molis-work-setup-save.js"]], ["pluginPacks", Object.values(PLATFORM_SURFACE_CLIENT_PATHS)]] as const) {
+    for (const asset of paths) {
+      const bytes = report.measured[asset];
+      assert.ok(bytes > 0, asset);
+      const { totals } = routeTotals({ [asset]: bytes }, budgets);
+      assert.deepEqual(Object.entries(totals).filter(([, size]) => size !== 0), [[route, bytes]], asset);
+    }
+  }
   const probe = path.join(work, "installed.json");
   // An installation's page script and sheet are its package's, at their keyed addresses (`/plugins/<id>/client.mjs`, `client.css`): neither is a shared asset.
   writeFileSync(probe, JSON.stringify([`/assets/molis-work-plugins/${installed}.js`, `/assets/molis-work-plugins/${installed}.css`]));

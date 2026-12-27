@@ -7,13 +7,13 @@ import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/age
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
-import { PLUGIN_INSTALL_PERMISSIONS, homeAgentDefinitions, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_INSTALL_PERMISSIONS, homeAgentDefinitions, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 
-// S-skill-delegation (docs/system/security-invariants/S-skill-delegation.md; specs/capability-pack/contract-design.md §2.6). A round may
+// S-skill-delegation (docs/system/security-invariants/S-skill-delegation.md; specs/archive/capability-pack/contract-design.md §2.6). A round may
 // read a `manual` Skill only when the Host's frozen named list holds it, and that list comes only from the Host: the route's naming envelope
 // (the page's own installation's Skills) or the Host's own call to an executor's `run.start`. Every refusal here is the refusal itself:
 // the reason, no round, no use recorded. Real HTTP, catalog, Agent Host and Coding; only the model's reply is fixed.
@@ -85,7 +85,7 @@ test("S-skill-delegation 1, 2, 11: a delegated manual Skill starts only when the
   const named = await h.open("点了名");
   await h.invoke("run.start", { session_id: named, task: "整理纪要", skills: [h.skill] }, { ...h.person, named_skills: h.hostNamed([h.skill]), locale: "en" });
   const [run] = await h.runs(named);
-  assert.deepEqual(run!.frozen.skills.map(skill => [skill.ref, skill.origin, skill.named]), [[h.skill, "catalog", true]]);
+  assert.deepEqual(run!.frozen.skills.map(skill => [skill.ref, skill.named]), [[h.skill, true]]);
   assert.equal(run!.frozen.reply_locale, "en");
 });
 
@@ -150,5 +150,5 @@ test("S-skill-delegation 2, CPK-05: a Skill the person chose in the Assistant re
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
   const session = (sent.body.work.executor as { session_id: string }).session_id;
   const [run] = await h.runs(session);
-  assert.deepEqual(run!.frozen.skills.map(skill => [skill.ref, skill.origin, skill.named]), [[h.skill, "catalog", true]], "frozen as the Assistant's round named it");
+  assert.deepEqual(run!.frozen.skills.map(skill => [skill.ref, skill.named]), [[h.skill, true]], "frozen as the Assistant's round named it");
 });

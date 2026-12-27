@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
-import { installHostUiText, ownerLabel } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { ownerLabel } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { renderMcpAccessRows, type McpAccessEntry } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, platformTextOwner, say, t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -79,7 +80,7 @@ test("RAC-777 the plugin that drafts names its draft kinds in both languages, an
   const kinds = [
     ["todo.onboarding.kind-request", "要你处理", "Needs your action"],
     ["todo.onboarding.kind-commitment", "你的承诺", "Your commitment"],
-    ["todo.onboarding.kind-waiting", "在等别人", "Waiting for someone"],
+    ["todo.onboarding.kind-waiting", "等待他人", "Waiting on others"],
   ] as const;
   const todo = { zh: pack("plugins/native/todo/locales/zh.json"), en: pack("plugins/native/todo/locales/en.json") };
   for (const [key, zh, en] of kinds) { assert.equal(todo.zh[key], zh); assert.equal(todo.en[key], en); }

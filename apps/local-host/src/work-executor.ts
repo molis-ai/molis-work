@@ -3,11 +3,11 @@ import { assistantFailureWords, assistantErrors } from "./assistant/assistant-er
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { homeKey, onHeldHomeSqliteReleased } from "@molis-ai/molis-work-storage";
-import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionView, type BoundActionClient, type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorSessionOpen, type WorkExecutorSessionOpened, type WorkExecutorState, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
+import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionView, type BoundActionClient, type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorSessionOpen, type WorkExecutorSessionOpened, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
-import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { consentRevision } from "./entry-user-action.js";
 import { onModelProvidersChanged } from "@molis-ai/molis-work-service-models";
 import { onPlatformChange } from "./platform-sync-catalog.js";
@@ -64,7 +64,7 @@ const executorHelp = () => ({ action: readWorkbenchText("workbench.assistant-exe
 async function missingExecutor(actions: BoundActionClient, views: readonly ActionView[], pluginId: string) {
   if (views.some(view => view.provider.plugin_id === pluginId))
     return assistantErrors.executor_unavailable("Incomplete executor protocol", { key: "workbench.assistant-executor.executor-incomplete" }, executorHelp());
-  const membership = await actions.invoke({ ...projectPluginActions.get, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, {}).catch(() => null);
+  const membership = await actions.invoke({ ...partitionPluginActions.get, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, {}).catch(() => null);
   return membership && !membership.plugins.includes(pluginId)
     ? assistantErrors.executor_unavailable("Executor not installed in project", { key: "workbench.assistant-executor.executor-not-in-project" }, executorHelp())
     : assistantErrors.executor_unavailable("Executor not running", { key: "workbench.assistant-executor.executor-not-running" }, executorHelp());
@@ -124,11 +124,10 @@ export class WorkExecutor {
   /**
    * A new round with the session's own settings, or the executor's defaults: it refuses in its own words when it cannot. The Skills go
    * by their exact references; whether a `manual` one was named is what the Host bound to this call, not this input (§2.3).
-   * `callerTells`: what the person hears of it from whoever starts it, and not from the executor.
    */
-  async start(sessionId: string, { text: task, material_notice_offsets }: MaterialText, skills: readonly SkillSelection[] = [], resumeAnswer?: WorkExecutorCalls["run.start"]["input"]["resume_answer"], material?: WorkExecutorCalls["run.start"]["input"]["material"], callerTells: readonly WorkExecutorTelling[] = []): Promise<string> {
+  async start(sessionId: string, { text: task, material_notice_offsets }: MaterialText, skills: readonly SkillSelection[] = [], resumeAnswer?: WorkExecutorCalls["run.start"]["input"]["resume_answer"], material?: WorkExecutorCalls["run.start"]["input"]["material"]): Promise<string> {
     return (await this.call("run.start", { session_id: sessionId, task, ...(material_notice_offsets ? { material_notice_offsets } : {}),
-      ...(material ? { material } : {}), ...(skills.length ? { skills: [...skills] } : {}), ...(resumeAnswer ? { resume_answer: resumeAnswer } : {}), ...(callerTells.length ? { caller_tells: [...callerTells] } : {}) })).run_id;
+      ...(material ? { material } : {}), ...(skills.length ? { skills: [...skills] } : {}), ...(resumeAnswer ? { resume_answer: resumeAnswer } : {}) })).run_id;
   }
 
   async control(sessionId: string, runId: string, control: ExecutorRunControl): Promise<WorkExecutorCalls["run.control"]["output"]> {
@@ -316,8 +315,8 @@ export async function artifactHandoffExecutors(
     .map(provider => ({ plugin_id: provider.plugin_id, title: provider.title }));
 }
 
-/** Every provider with its state: as recorded while nothing it says could have changed, and read anew when any is not. One that could not be read says nothing: it is asked again. `null`: it cannot be used now. */
-export async function knownExecutors(actions: BoundActionClient, scope: ExecutorOfferScope): Promise<Array<{ provider: ExecutorProvider; state?: WorkExecutorState | null }>> {
+/** Every provider with its state: as recorded while nothing it says could have changed, and read anew when any is not. One that could not be read says nothing: it is asked again. `null`: it cannot be used now; with `why`, for what reason is asked anew. */
+export async function knownExecutors(actions: BoundActionClient, scope: ExecutorOfferScope, why = false): Promise<Array<{ provider: ExecutorProvider; state?: WorkExecutorState | null; problem?: unknown }>> {
   const observed = observedExecutorOffers(scope), known = executorProviders(await actions.discover()).map(provider => ({ provider, state: blockedRole(provider) ? null : recordedState(observed, provider) ?? undefined }));
-  return known.some(row => row.state === undefined) ? readExecutors(actions, scope) : known;
+  return known.some(row => row.state === undefined || why && row.state === null) ? readExecutors(actions, scope) : known;
 }

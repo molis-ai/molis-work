@@ -34,7 +34,8 @@ await mkdir(directory, { recursive: true, mode: 0o700 });
 process.env.MOLIS_WORK_HOME = directory;
 process.env.MOLIS_WORK_SECRET_BACKEND = "file";
 delete process.env.MOLIS_WORK_ENCRYPTION_KEY;
-const { MolisWorkLocalHost, molisWorkHostProjectReference, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host");
+const { MolisWorkLocalHost } = await import("@molis-ai/molis-work-app-local-host");
+const { molisWorkHostProjectReference, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host/testing");
 const { libraryBodyOf } = await import("@molis-ai/molis-work-module-artifacts");
 const { openAssetBlobStore } = await import("@molis-ai/molis-work-storage");
 const { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop");
@@ -86,9 +87,9 @@ const guide = await host.withProject(ref, async ({ artifacts }) => {
     artifact_type_id: declaration.artifact_type_id, schema_version: declaration.schema_version,
     origin: { kind: "pinned", subject: { kind: subjectKind, id: line }, revision: "2" },
     title, media_type: "text/markdown",
-    producer: { plugin_id: producer.plugin_uuid, binding_signature: producer.plugin_uuid },
+    producer: { plugin_id: producer.plugin_uuid },
     version_uuid, content: body.content,
-    metadata: { title }, scope: "team_project", team_share_authorized: true,
+    metadata: { title },
   });
   return { version_uuid: artifact.version_uuid };
 });

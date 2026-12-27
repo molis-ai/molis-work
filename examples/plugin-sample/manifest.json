@@ -677,6 +677,33 @@
             "limit": {
               "type": "integer",
               "minimum": 1
+            },
+            "search": {
+              "type": "string"
+            },
+            "opened": {
+              "type": "string",
+              "minLength": 1
+            },
+            "filters": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "value": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "id",
+                  "value"
+                ]
+              }
             }
           },
           "required": [
@@ -790,6 +817,9 @@
                         "title": {
                           "type": "string"
                         },
+                        "retained": {
+                          "type": "boolean"
+                        },
                         "kind": {
                           "type": "string",
                           "minLength": 1
@@ -821,6 +851,402 @@
             "more": {
               "type": "integer",
               "minimum": 0
+            },
+            "tools": {
+              "type": "object",
+              "properties": {
+                "search": {
+                  "type": "object",
+                  "required": [],
+                  "additionalProperties": false,
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "minLength": 3
+                    },
+                    "args": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "name",
+                          "kind"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "name": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "text",
+                              "number",
+                              "date",
+                              "list"
+                            ]
+                          },
+                          "text": {
+                            "type": "string"
+                          },
+                          "items": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "number": {
+                            "type": "number"
+                          },
+                          "at": {
+                            "type": "string"
+                          },
+                          "time_zone": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "style": {
+                            "type": "string",
+                            "enum": [
+                              "decimal",
+                              "percent",
+                              "compact",
+                              "date",
+                              "time",
+                              "datetime",
+                              "datetime-numeric",
+                              "time-with-seconds",
+                              "datetime-with-seconds",
+                              "relative",
+                              "weekday",
+                              "weekday-narrow",
+                              "month-day",
+                              "month-day-time",
+                              "weekday-month-day",
+                              "year-month"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "fallback": {
+                      "type": "string"
+                    },
+                    "literal": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "filters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "label": {
+                        "type": "object",
+                        "required": [],
+                        "additionalProperties": false,
+                        "properties": {
+                          "key": {
+                            "type": "string",
+                            "minLength": 3
+                          },
+                          "args": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "name",
+                                "kind"
+                              ],
+                              "additionalProperties": false,
+                              "properties": {
+                                "name": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "kind": {
+                                  "type": "string",
+                                  "enum": [
+                                    "text",
+                                    "number",
+                                    "date",
+                                    "list"
+                                  ]
+                                },
+                                "text": {
+                                  "type": "string"
+                                },
+                                "items": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "number": {
+                                  "type": "number"
+                                },
+                                "at": {
+                                  "type": "string"
+                                },
+                                "time_zone": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "style": {
+                                  "type": "string",
+                                  "enum": [
+                                    "decimal",
+                                    "percent",
+                                    "compact",
+                                    "date",
+                                    "time",
+                                    "datetime",
+                                    "datetime-numeric",
+                                    "time-with-seconds",
+                                    "datetime-with-seconds",
+                                    "relative",
+                                    "weekday",
+                                    "weekday-narrow",
+                                    "month-day",
+                                    "month-day-time",
+                                    "weekday-month-day",
+                                    "year-month"
+                                  ]
+                                }
+                              }
+                            }
+                          },
+                          "fallback": {
+                            "type": "string"
+                          },
+                          "literal": {
+                            "type": "string"
+                          }
+                        }
+                      },
+                      "choices": {
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "value": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "label": {
+                              "type": "object",
+                              "required": [],
+                              "additionalProperties": false,
+                              "properties": {
+                                "key": {
+                                  "type": "string",
+                                  "minLength": 3
+                                },
+                                "args": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "required": [
+                                      "name",
+                                      "kind"
+                                    ],
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "name": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "kind": {
+                                        "type": "string",
+                                        "enum": [
+                                          "text",
+                                          "number",
+                                          "date",
+                                          "list"
+                                        ]
+                                      },
+                                      "text": {
+                                        "type": "string"
+                                      },
+                                      "items": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "number": {
+                                        "type": "number"
+                                      },
+                                      "at": {
+                                        "type": "string"
+                                      },
+                                      "time_zone": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      },
+                                      "style": {
+                                        "type": "string",
+                                        "enum": [
+                                          "decimal",
+                                          "percent",
+                                          "compact",
+                                          "date",
+                                          "time",
+                                          "datetime",
+                                          "datetime-numeric",
+                                          "time-with-seconds",
+                                          "datetime-with-seconds",
+                                          "relative",
+                                          "weekday",
+                                          "weekday-narrow",
+                                          "month-day",
+                                          "month-day-time",
+                                          "weekday-month-day",
+                                          "year-month"
+                                        ]
+                                      }
+                                    }
+                                  }
+                                },
+                                "fallback": {
+                                  "type": "string"
+                                },
+                                "literal": {
+                                  "type": "string"
+                                }
+                              }
+                            }
+                          },
+                          "required": [
+                            "value",
+                            "label"
+                          ]
+                        }
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "label",
+                      "choices"
+                    ]
+                  }
+                },
+                "add": {
+                  "type": "object",
+                  "properties": {
+                    "label": {
+                      "type": "object",
+                      "required": [],
+                      "additionalProperties": false,
+                      "properties": {
+                        "key": {
+                          "type": "string",
+                          "minLength": 3
+                        },
+                        "args": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "required": [
+                              "name",
+                              "kind"
+                            ],
+                            "additionalProperties": false,
+                            "properties": {
+                              "name": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "kind": {
+                                "type": "string",
+                                "enum": [
+                                  "text",
+                                  "number",
+                                  "date",
+                                  "list"
+                                ]
+                              },
+                              "text": {
+                                "type": "string"
+                              },
+                              "items": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string"
+                                }
+                              },
+                              "number": {
+                                "type": "number"
+                              },
+                              "at": {
+                                "type": "string"
+                              },
+                              "time_zone": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "style": {
+                                "type": "string",
+                                "enum": [
+                                  "decimal",
+                                  "percent",
+                                  "compact",
+                                  "date",
+                                  "time",
+                                  "datetime",
+                                  "datetime-numeric",
+                                  "time-with-seconds",
+                                  "datetime-with-seconds",
+                                  "relative",
+                                  "weekday",
+                                  "weekday-narrow",
+                                  "month-day",
+                                  "month-day-time",
+                                  "weekday-month-day",
+                                  "year-month"
+                                ]
+                              }
+                            }
+                          }
+                        },
+                        "fallback": {
+                          "type": "string"
+                        },
+                        "literal": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "target": {
+                      "enum": [
+                        "view",
+                        "intake"
+                      ]
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "panel": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "label",
+                    "target",
+                    "id"
+                  ]
+                }
+              },
+              "required": []
             }
           },
           "required": [
@@ -1137,6 +1563,62 @@
         },
         "description_text": {
           "key": "notes.action.notes-from-file.description"
+        }
+      }
+    },
+    {
+      "capability_id": "com.example.notes.notes.remind",
+      "operation": "command",
+      "action": {
+        "title": "Remind me about a note",
+        "description": "Set the time at which the person is told about one sample note. Setting it again moves the time.",
+        "audiences": [
+          "user",
+          "agent"
+        ],
+        "permissions": [
+          "storage:private"
+        ],
+        "subject_kinds": [
+          "sample_note"
+        ],
+        "input_schema": {
+          "type": "object",
+          "properties": {
+            "subject_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "at": {
+              "type": "string",
+              "format": "date-time",
+              "description": "When, as an ISO 8601 time with its offset."
+            }
+          },
+          "required": [
+            "subject_id",
+            "at"
+          ]
+        },
+        "output_schema": {
+          "type": "object",
+          "properties": {
+            "due_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "due_at"
+          ]
+        },
+        "scope": "project",
+        "kind": "operation",
+        "effect": "local_write",
+        "title_text": {
+          "key": "notes.action.notes-remind.title"
+        },
+        "description_text": {
+          "key": "notes.action.notes-remind.description"
         }
       }
     },

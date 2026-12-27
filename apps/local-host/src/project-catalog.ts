@@ -8,8 +8,7 @@ import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/p
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { exists, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { createRuntimeContextModule, createRuntimeProjectBindingValidation } from "@molis-ai/molis-work-module-private-work-context";
-import { assertPartitionEnablementReady, normalizeProjectWorkspace, ProjectsModule } from "@molis-ai/molis-work-module-projects";
+import { assertPartitionEnablementReady, createRuntimeContextModule, createRuntimeProjectBindingValidation, normalizeProjectWorkspace, ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { advanceReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalSqliteStorage, assertStorageOwner, bindDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, retainStorageOwner, type SqliteDatabase, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { withoutReplicaEcho } from "@molis-ai/molis-work-sync-journal";
@@ -230,7 +229,6 @@ export class MolisWorkProjectCatalog {
   private readonly projectFiles: ManagedProjectFiles;
   readonly projectDeletion: ManagedProjectDeletion;
   readonly recycle: ProjectsModule["recycle"];
-  readonly setProjectPlugin: ProjectsModule["commands"]["setProjectPlugin"];
   readonly setPartitionPlugins: ProjectsModule["commands"]["setPartitionPlugins"];
   private readonly projects: ProjectsModule;
   private readonly runtimeContexts: ReturnType<typeof createRuntimeContextModule>;
@@ -308,7 +306,6 @@ export class MolisWorkProjectCatalog {
     this.personalProjects = new PersonalProjectProvisioner(homeDirectory, this.projectFiles, this.projects);
     this.recycle = this.projects.recycle;
     this.projectPluginRemovals = this.projects.query.projectPluginRemovals;
-    this.setProjectPlugin = (projectId, actorId, input) => bumpAnd(this, () => this.projects.commands.setProjectPlugin(projectId, actorId, input));
     this.setPartitionPlugins = (partitionId, actorId, input) => bumpAnd(this, () => this.projects.commands.setPartitionPlugins(partitionId, actorId, input));
     this.ensureSyncedProject = this.personalProjects.ensureSyncedProject.bind(this.personalProjects);
     this.stageHiddenProject = this.personalProjects.stageHiddenProject.bind(this.personalProjects);
@@ -481,7 +478,6 @@ const notifyAfterAsync = async <T>(home: string, pending: Promise<T>): Promise<T
 const contextBindingValidation = createRuntimeProjectBindingValidation({
   normalizeProjectWorkspace,
 });
-export const { normalizeRuntimeWorkContext } = contextBindingValidation;
 const { normalizeRuntimeWorkspaceContext } = contextBindingValidation;
 
 /** A terminal's runtime work context belongs to its project for this session; called inside the catalog's transaction. */

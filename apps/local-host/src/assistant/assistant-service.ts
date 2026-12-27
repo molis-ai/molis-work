@@ -1,9 +1,10 @@
 import { AssistantHandoff, type SessionTransfer } from "./assistant-handoff.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { outsideCaller } from "../outside-caller.js";
 import { readWorkbenchText, runBackgroundWork, hostLog } from "@molis-ai/molis-work-host-base";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
-import { isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { describeManagedBillingTask, withManagedBillingTask, isDispatchRefusal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkView, listWorkViews, readRoundChanges, type WorkSnapshotOptions, AssistantWorkReads } from "./assistant-work-reads.js";
 import { AssistantSdkSubtasks, AssistantWorkSubtasks, AssistantSubtaskReports, subtaskInputSessions } from "./assistant-work-subtasks.js";
 import { assertSubtaskWork, controlAssistantWork } from "./assistant-work-control.js";
@@ -88,7 +89,7 @@ async function stoppedByPerson(ports: Pick<AssistantServicePorts, "host">, exist
 }
 
 const noDue = (): never => { throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.unavailable" }); };
-const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, cancel: () => undefined, attach: () => () => undefined };
+const NO_DUE: NonNullable<AssistantServicePorts["due"]> = { register: noDue, repeat: noDue, next: () => null, missedAt: () => true, cancel: () => undefined, attach: () => () => undefined };
 
 export class AssistantService {
   /** The maps a round being started keeps until it is recorded, shared by the collaborators that prepare it. */
@@ -180,10 +181,10 @@ export class AssistantService {
    * A repeated press returns the first outcome and does nothing more. A round whose words the person did not write is marked (`writtenBy` for Host code, `input.written_by` from a page).
    */
   async send(input: AssistantSendInput, caller: AssistantSendCaller, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean): Promise<AssistantSendResult> {
-    return executeAssistantSend({
+    return withManagedBillingTask(() => executeAssistantSend({
       service: this, store: this.store, ports: this.ports, actorId: this.actorId, background: this.background,
       materials: this.materials, createWork: (...args) => this.createWork(...args),
-    }, input, caller, writtenBy, stillCurrent);
+    }, input, caller, writtenBy, stillCurrent));
   }
 
   readSubtask(workId: string) { return this.workSubtasks.conversation(workId); }
@@ -236,22 +237,36 @@ export class AssistantService {
       (member, host, control) => this.followUps.stopForArchive(member.work_id, { adapter: host.adapter(RUNTIME), control }));
   }
 
-  saveDraft(workId: string, draft: string, expectedDraftRevision?: number): AssistantWork {
-    if (typeof draft !== "string") throw assistantErrors.invalid("Draft must be text", { key: "common.error.invalid" });
+  saveDraft(workId: string, draft: string, expectedDraftRevision?: number, base?: string, onSaved?: () => void): AssistantWork {
+    if (typeof draft !== "string" || base !== undefined && typeof base !== "string") throw assistantErrors.invalid("Draft must be text", { key: "common.error.invalid" });
     const current = this.store.get(this.actorId, workId);
     if (expectedDraftRevision !== undefined && current.draft_revision !== expectedDraftRevision) {
       return this.reads.publicWork(current, "idle");
     }
-    const work = this.store.update(this.actorId, workId, current.revision, { draft }, false);
+    // A remounted team composer starts with the saved draft and keeps its original shared baseline.
+    const viewBase = !draft ? undefined : base !== undefined ? base : current.draft === draft ? current.draft_view_base : undefined;
+    const draft_base = !draft ? undefined
+      : typeof current.draft_base === "string" && (current.draft === draft || viewBase !== undefined && (current.draft === viewBase || current.draft_view_base === viewBase))
+        ? current.draft_base : viewBase;
+    const work = this.store.update(this.actorId, workId, current.revision, { draft, draft_base, draft_view_base: viewBase }, false);
+    onSaved?.();
     return this.reads.publicWork(work, "idle");
   }
 
   /** Keeps one displaced message beside the draft, or takes one out. */
-  changeHeldDrafts(workId: string, change: { keep?: Partial<AssistantHeldDraft>; drop?: string }): AssistantWork {
+  changeHeldDrafts(workId: string, change: { keep?: Partial<AssistantHeldDraft> & { base?: string }; drop?: string }): AssistantWork {
     const { keep, drop } = change, id = keep ? keep.id : drop;
-    if (typeof id !== "string" || !id || keep && typeof keep.text !== "string") throw assistantErrors.invalid("Invalid held draft", { key: "common.error.invalid" });
-    const held = (this.store.get(this.actorId, workId).held_drafts ?? []).filter(one => one.id !== id);
-    if (keep) held.push({ id, text: keep.text! });
+    if (typeof id !== "string" || !id || keep && (typeof keep.text !== "string" || keep.base !== undefined && typeof keep.base !== "string"))
+      throw assistantErrors.invalid("Invalid held draft", { key: "common.error.invalid" });
+    const current = this.store.get(this.actorId, workId);
+    const held = (current.held_drafts ?? []).filter(one => one.id !== id);
+    if (keep) {
+      const base = typeof current.draft_base === "string"
+        && (current.draft === keep.text && (keep.base === undefined || keep.base === current.draft_view_base || keep.base === current.draft_base)
+          || keep.base !== undefined && (current.draft === keep.base || current.draft_view_base === keep.base))
+        ? current.draft_base : keep.base;
+      held.push({ id, text: keep.text!, ...(base !== undefined ? { base } : {}) });
+    }
     return this.reads.publicWork(this.store.update(this.actorId, workId, null, { held_drafts: held.length ? held : undefined }, false), "idle");
   }
 
@@ -333,12 +348,17 @@ export class AssistantService {
     return readRoundChanges(actions, made);
   }
 
-  /** The person has checked the outcome: close the interrupted round so the work can go on. Never re-runs it. */
+  /**
+   * The person ends an interrupted round, with the sub-tasks that were cut off with it, so the work can go on. Never re-runs any of it. A write
+   * nobody can vouch for stays unknown, with its card.
+   */
   async closeInterrupted(workId: string, input: { run_id: string; version: number }): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     if (!adapter.recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
+    // The page shows the round alone. Left open, one of its sub-tasks would keep the conversation from going on; one that only waits for an answer from here does not.
+    for (const run of (await adapter.recovery.inspect(sessionRef(work))).runs) if (run.subagent && !run.subagent.asks_parent && run.can_close && !run.live) await adapter.recovery.close(sessionRef(work), run.run_id, run.version);
     await adapter.recovery.close(sessionRef(work), String(input.run_id), Number(input.version));
     // Closing a recovered question has no live Run left to notify the original tab.
     this.store.workChanged(workId);
@@ -405,10 +425,10 @@ function wireAssistantCollaborators(
   const { background } = w;
   // Work the Host starts by itself runs in a language scope of its own, the one last used as of now, so it does not keep the language of the
   // page whose request its async chain happened to begin in (FSS-69).
-  const hostStarted = <T>(fn: () => T): T => {
+  const hostStarted = <T>(fn: () => T): T => outsideCaller(() => {
     const locale = ports.lastLocale?.();
     return locale ? runBackgroundWork(locale, fn) : fn();
-  };
+  });
   const sdkReturn: AssistantSdkSubtasks["returnGuard"] = (...args) => service.sdkSubtasks.returnGuard(...args);
   const continuations: AssistantContinuations = new AssistantContinuations({ store, actorId, sdkReturn,
     delegation: (work, round) => delegations.phase(work, round),
@@ -416,7 +436,7 @@ function wireAssistantCollaborators(
     unconfirmed: id => !delegations.slots.waiting(id) && !delegations.slots.reserved(id),
     host: () => ports.host(),
     ...(ports.onProgress ? { onProgress: ports.onProgress } : {}),
-    notify: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
+    held: (work, text) => service.notices.held(work, text),
     handedBack: (...args) => delegations.handedBack(...args), nothingBack: (...args) => delegations.nothingBack(...args),
     start: (work, from, current) => hostStarted(() => service.dispatcher.dispatch(work, "event" in from ? from.event.results.join("\n") : from.wait.reason, [], null, undefined, "host", current, undefined, undefined,
       { byHost: true, ...(from.rounds.length ? { goes_on_from: from.rounds } : {}), ...("event" in from ? { event: from.event } : { resume_wait: from.wait.background_subtasks ? "subtask-update" : "explicit", continued_from: from.continued_from }) })),
@@ -427,7 +447,7 @@ function wireAssistantCollaborators(
     readSubject: (work, subject) => materials.readSubject(work, subject), authority: (work, round) => ports.authority(work, { source: "card" }, undefined, undefined, undefined, undefined, round), jobs, personRan: (work, view, input, output) => service.outcomes.recordResult(work, view, input, output, false),
     createWork: async (title, scope, context, caller) => w.createWork(title, context, caller, await service.partitionOf(caller.project_ref, scope), undefined) });
   const followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now, ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
-    work: workId => store.get(actorId, workId), tellMissed: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
+    work: workId => store.get(actorId, workId), tell: (work, text, key) => void store.notices.raise("stuck", workPartition(work), { work_id: work.work_id, text }, key),
     holdWork: async work => {
       const local = store.permissionTransitions.holdWorkInput(work.work_id);
       try {
@@ -486,12 +506,12 @@ function wireAssistantCollaborators(
   const workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes, dispatch: (...args) => dispatcher.dispatch(...args), executorOf: (...args) => dispatcher.executorOf(...args), parentOf: work => delegations.parentOf(work), read: workId => service.read(workId), summary: work => reads.summary(work),
     publicWork: (work, state) => reads.publicWork(work, state),
     applyControl: (work, control, caller) => controlAssistantWork(work, control, w.controlPorts(), caller) });
-  const materials = new AssistantRoundMaterials(store, ports, actorId, now, w.starting, { workObjects: (...a) => reads.workObjects(...a), related: (...a) => reads.related(...a), methods: (...a) => reads.methods(...a), readRole: (...a) => reads.readRole(...a), readSkills: (...a) => reads.readSkills(...a), memoryTools: (...a) => memory.memoryTools(...a), remembering: work => memory.remembering(work), jobs, delegations });
+  const materials = new AssistantRoundMaterials(store, ports, actorId, now, w.starting, { workObjects: (...a) => reads.workObjects(...a), related: (...a) => reads.related(...a), methods: (...a) => reads.methods(...a), readRole: (...a) => reads.readRole(...a), readSkills: (...a) => reads.readSkills(...a), memoryTools: (...a) => memory.memoryTools(...a), memoryUnread: work => memory.memoryUnread(work), remembering: work => memory.remembering(work), jobs, delegations });
   const memory = new AssistantMemoryBridge(store, ports, actorId, w.chosenMemory, w.memorySourceWithdrawals, { assistantPart: (...a) => reads.assistantPart(...a), continuations, delegations });
   const usage = new AssistantUsageStats(store, ports, actorId, now, delegations);
   continuations.signal.addEventListener("abort", () => delegations.close(), { once: true });
-  const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations }, background.signal);
-  const sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, delegations, (...args) => notices.subtaskResult(...args), (run, workId) => continuations.watchSubagent(run, workId));
+  const notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => reads.assistantPart(...a), news: reads.news, phases: reads.phases, rewinding: reads.rewinding, stateSafely: (...a) => reads.stateSafely(...a), workObjects: (...a) => reads.workObjects(...a), continuations, followUps, jobs, delegations }, background.signal);
+  const sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, delegations, background.signal, (...args) => notices.subtaskResult(...args), (run, workId) => continuations.watchSubagent(run, workId));
   const subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
     settled: (work, phase) => reads.publicWork(work, stateOf(phase, false)),
     parent: work => delegations.parentOf(work), inputSessions: work => subtaskInputSessions(work, { store, actorId, adapter: ports.host().then(host => host.adapter(RUNTIME)), personActions: ports.personActions, executor: (current, pluginId) => dispatcher.executorOf(current, pluginId) }), watch: (work, run) => continuations.watch(work, run), result: (...args) => notices.subtaskResult(...args) });
@@ -653,10 +673,16 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     work = existing ? store.get(actorId, existing.work_id) : await deps.createWork(text, context, caller, partition, choice, serves, workItemId);
     // Before anything is started: its first message is already said in 无痕.
     if (!existing && input.remembering?.incognito) { service.memory.setRemembering(work.work_id, input.remembering); work = store.get(actorId, work.work_id); }
+    const billingType = work.executor.kind === "plugin" || work.work_item_id || input.subtask || caller.schedule_label || work.delegated_by || serves
+      ? "TASK" : materials.length ? "DOCUMENT" : "CHAT";
+    const privateSend = input.remembering?.incognito || service.memory.rememberingState(work)?.incognito;
+    const describe = (title?: string) => describeManagedBillingTask(billingType,
+      !privateSend && title?.trim() !== text.trim() ? title : undefined);
+    describe(!work.title_is_words && !work.title_kept ? work.title : undefined);
     // A new work can be archived and restored while the first executor is still replying.
     originalInput ??= store.permissionTransitions.holdWorkInput(work.work_id);
     if (!existing && ports.workTitle) titleWork(store, actorId, work, text, ports.workTitle, { locale: caller.reply_locale ?? ports.lastLocale?.(), signal: deps.background.signal },
-      error => hostLog.warn("assistant", "work_title_failed", error));
+      error => hostLog.warn("assistant", "work_title_failed", error), describe);
     store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
     if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
     const workId = work.work_id, original = work;
@@ -708,7 +734,7 @@ async function executeAssistantSend(deps: SendDeps, input: AssistantSendInput, c
     }
     const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await service.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
     const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(store, actorId, input.subtask.binding); };
-    const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, folder, ...(own && !folder ? { default_folder: true as const } : {}), ...(caller.holdFolder && (input.reask || input.goes_on_run) ? { goes_on_run: input.reask?.run_id ?? input.goes_on_run } : {}), submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
+    const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, event: caller.page_event, folder, ...(own && !folder ? { default_folder: true as const } : {}), ...(caller.holdFolder && (input.reask || input.goes_on_run) ? { goes_on_run: input.reask?.run_id ?? input.goes_on_run } : {}), submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
       delivered: (run_id, outcome) => {
         delivered = { run_id, outcome };
         // A round already running keeps what it started with; what its next message brings of the terminal is kept with it here.
@@ -821,7 +847,7 @@ export function hostWorkTitler(homeDirectory: string, generation: () => HostText
  * still has the title it started with, the person has not renamed it and it is not put away; a cancel (`signal`) or a failure writes nothing.
  */
 export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId: string, work: StoredWork, request: string, titler: AssistantWorkTitler,
-  control: { locale?: WebLocale; signal: AbortSignal }, failed: (error: unknown) => void): void {
+  control: { locale?: WebLocale; signal: AbortSignal }, failed: (error: unknown) => void, onTitle?: (title: string) => void): void {
   const untouched = () => {
     let now: StoredWork;
     try { now = store.get(actorId, work.work_id); } catch (error) { if (error instanceof ActionError && error.code === "assistant.not_found") return null; throw error; }
@@ -830,6 +856,8 @@ export function titleWork(store: Pick<AssistantStore, "get" | "update">, actorId
   void titler(request, { ...control, actorId, projectId: workPartition(work) }).then(drafted => {
     control.signal.throwIfAborted();
     const now = drafted ? untouched() : null;
-    if (drafted && now) store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined }, false);
+    if (!drafted || !now) return;
+    store.update(actorId, work.work_id, now.revision, { title: drafted.title, title_kept: drafted.kept, title_is_words: undefined }, false);
+    if (!drafted.kept) onTitle?.(drafted.title);
   }).catch(error => { if (!control.signal.aborted) failed(error); });
 }

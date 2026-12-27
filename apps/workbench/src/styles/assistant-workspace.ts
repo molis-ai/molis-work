@@ -63,7 +63,7 @@ html body.immersive-workbench[data-assistant-max] {
   & .conversation-tools>:first-child { flex:1 }
   & .conversation-tools>button:last-child { margin-left:auto; color:var(--muted) }
   & .conversation-tools input { flex:1; min-width:0; height:32px; font:inherit; font-weight:400 }
-  & .conversation-list { overflow:auto; overscroll-behavior:contain; flex:1; padding-inline:2px; scrollbar-width:thin }
+  & .conversation-list { overflow:auto; overscroll-behavior:contain; flex:1; padding-inline:2px }
   & .conversation-list h3 { font-size:12px; color:var(--ink); margin:20px 10px 5px; line-height:22px; font-weight:600 }
   & .conversation-list h3:first-child { margin-top:10px }
   & .conversation-row { position:relative; display:flex; align-items:center; border-radius:8px; color:var(--muted) }
@@ -95,12 +95,12 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-head-title { font-size:17px; line-height:24px }
     & .assistant-head-actions { margin-right:-7px }
     & .assistant-thread {
-      margin-inline:calc(-1 * var(--talk-l)) calc(-1 * var(--talk-r)); padding:22px var(--talk-r) 26px var(--talk-l); gap:27px; font-size:15px; line-height:1.82;
+      margin-inline:calc(-1 * var(--talk-l)) calc(-1 * var(--talk-r)); padding:22px var(--talk-r) 26px max(var(--talk-l),var(--index-inset,0px)); gap:27px; font-size:15px; line-height:1.82;
       &[data-overflow-fade][data-more] { --mw-fd:to bottom }
     }
     & .assistant-thread::before { margin:0 0 -27px }
     & .assistant-round { gap:10px 8px }
-    & .assistant-msg--user { max-width:86%; margin-bottom:12px; padding:10px 17px; border-radius:19px; line-height:1.68 }
+    & .assistant-msg--user { max-width:86%; margin-bottom:4px; padding:11px 16px; line-height:1.68 }
     & .assistant-msg--assistant { position:relative; max-width:100% }
     & .assistant-rich p { margin-bottom:12px }
     & .assistant-main > :is(.assistant-strip,.assistant-placed,.assistant-board) { margin-inline:0; border-radius:10px }
@@ -110,14 +110,14 @@ html body.immersive-workbench[data-assistant-max] {
     & .assistant-side [data-assistant-block=attention] .assistant-block-head { min-height:38px; padding:0 }
     & .assistant-side [data-assistant-block=attention] .assistant-block-title { font-size:13px }
     & .assistant-side { gap:22px; margin-bottom:calc(var(--dock-h) - var(--talk-foot)); padding:4px 24px 20px 18px; background:none; box-shadow:none; border-radius:0; animation:talk-side var(--dur-move) var(--ease-quint) }
-    & .assistant-side[data-info=info]:not([data-details]) { overflow:auto; scrollbar-width:thin; overscroll-behavior:contain }
+    & .assistant-side[data-info=info]:not([data-details]) { overflow:auto; overscroll-behavior:contain }
     & .assistant-side[data-info=info]:not([data-details]) .info-pane { flex:none; padding:0; margin:0; gap:22px; overflow:visible }
     /* Keep decisions first. Completed work and place summaries follow the conversation's sources and context. */
     & .info-pane > :is(.work-place-card,.assistant-event-card:has([data-card-ask][data-tone=done])) { order:1 }
     & .assistant-side:is([data-details],:not([data-info=info])) { overflow:hidden }
     & .info-tabs:not(:has([data-info-tab]:not([data-info-tab=info]):not([hidden]))), &[data-personal-thread] .info-tabs { display:none }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) { flex:none; padding:0; background:none; box-shadow:none; border-radius:0 }
-    & .assistant-side .assistant-board { max-height:min(52dvh,520px); margin-inline:-8px; padding-inline:8px; overflow:hidden auto; scrollbar-width:thin }
+    & .assistant-side .assistant-board { max-height:min(52dvh,520px); margin-inline:-8px; padding-inline:8px; overflow:hidden auto }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-head { box-shadow:none; padding:0; min-height:38px; gap:8px; align-items:center; cursor:pointer }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-title { font-size:13px; font-weight:600 }
     & .assistant-side :is(.assistant-board,[data-assistant-block=references],.info-context) .assistant-block-chevron { margin-left:auto; order:1 }
@@ -157,11 +157,7 @@ html body.immersive-workbench[data-assistant-max] {
   &[data-assistant-start] [data-assistant-island] .assistant-panel[data-max]:not([data-posting]) .assistant-main > * { visibility:hidden }
   & .talk-hello { position:absolute; inset:auto 0 calc(100% + var(--talk-rise,0px) + 32px); display:grid; justify-items:center; gap:11px; text-align:center; pointer-events:none }
   & .talk-hello[data-tight] { visibility:hidden }
-  & .talk-hello > svg { width:190px; height:auto; overflow:visible; fill:var(--accent) }
-  & .talk-hello path { stroke:none }
-  & .talk-hello [data-fold=light] { fill:color-mix(in oklab,var(--accent) 46%,#fff) }
-  & .talk-hello [data-fold=deep] { fill:color-mix(in oklab,var(--accent) 76%,#000) }
-  & .talk-hello path.talk-trail { fill:none; stroke:color-mix(in srgb,var(--accent) 55%,transparent); stroke-width:1.6; stroke-linecap:round; stroke-dasharray:3.4 5.3 }
+  & .talk-hello > svg { width:72px; height:auto }
   & .talk-greeting { margin:0; color:var(--ink); font-size:30px; font-weight:570; line-height:1.35; overflow-wrap:anywhere }
   & .talk-offers { position:absolute; inset:calc(100% + 18px) 0 auto; display:flex; justify-content:center; gap:clamp(4px,1.3vw,20px) }
   & .talk-offers > .mw-btn { flex:0 1 auto; min-width:0; min-height:34px; gap:7px; border:0; background:none; box-shadow:none; color:var(--muted); font-size:13px; font-weight:400 }
@@ -173,7 +169,7 @@ html body.immersive-workbench[data-assistant-max] {
   & .talk-unsent { position:absolute; inset:calc(100% + 8px) 0 auto; display:flex; justify-content:center; gap:0 4px; color:var(--ink-soft); font-size:13px; line-height:1.55 }
   &[data-assistant-start] .talk-unsent { top:calc(100% + 14px) }
   /* Sent again: the old reason goes with the words. */
-  & .assistant-panel[data-posting] ~ .talk-unsent, & [data-assistant-island]:is([data-receiver=page],[data-receiver=discussion]) > .talk-unsent { display:none }
+  & .assistant-panel[data-posting] ~ .talk-unsent, & [data-assistant-island][data-receiver=page] > .talk-unsent { display:none }
   & .talk-unsent p { flex:0 1 auto; min-width:0; margin:0; padding-top:4px; text-align:center; overflow-wrap:anywhere }
   & .talk-unsent .mw-failure-actions { display:contents }
   & .talk-unsent .mw-btn { display:inline-flex; min-height:20px; padding:0 5px; border:0; color:var(--accent); background:none; box-shadow:none; font-size:13px; font-weight:500 }
@@ -228,7 +224,7 @@ html body.immersive-workbench[data-assistant-max] {
     & [data-assistant-island] .assistant-panel[data-max] .assistant-msg--user { max-width:92% }
     & [data-assistant-island] .assistant-panel[data-max] .assistant-head-title { font-size:15px }
     & .talk-hello { bottom:calc(100% + var(--talk-rise,0px) + 26px); gap:8px }
-    & .talk-hello > svg { width:168px }
+    & .talk-hello > svg { width:60px }
     & .talk-greeting { font-size:24px }
     & .talk-offers { flex-wrap:wrap; gap:0 6px; top:calc(100% + 10px) }
     & .talk-offers > .mw-btn { max-width:100%; padding-inline:7px; gap:5px; font-size:12px }
@@ -240,7 +236,7 @@ html body.immersive-workbench[data-assistant-max] {
   }
   @media (max-height:565px) {
     & .talk-hello { bottom:calc(100% + var(--talk-rise,0px) + 16px); gap:6px }
-    & .talk-hello > svg { width:115px }
+    & .talk-hello > svg { width:44px }
     & .talk-greeting { font-size:20px }
     & .talk-offers { top:calc(100% + 7px) }
   }
@@ -333,6 +329,13 @@ export const ASSISTANT_BOARD_STYLES = /* @__PURE__ */ (() => {
   ${PANEL}:is([data-record=board],[data-record=child],[data-record=missing]) .assistant-thread,
   ${PANEL}[data-record]:not([data-record=""]) :is(.assistant-strip,.assistant-jump),
   ${PANEL} .assistant-thread[data-record-filter] > :not([data-record-item],.assistant-problem) { display:none }
+  ${PANEL} .assistant-thread[data-record-filter] ~ .mw-turn-index { display:none }
+  ${PANEL}:not([data-max],[data-paired]) .mw-turn-index { --index-width:18px }
+  ${PANEL}[data-max] .mw-turn-index { --index-left:clamp(0px, var(--talk-l) - 48px, 18px); --index-width:min(30px, var(--talk-l) - 4px) }
+  @media (max-width:760px),(pointer:coarse) {
+    ${PANEL} .assistant-thread:has(~ .mw-turn-index:not([hidden])) { --index-inset:48px; padding-left:max(var(--index-inset),var(--talk-l,0px)) }
+    ${PANEL}[data-max] .mw-turn-index { --index-left:0px }
+  }
   ${PANEL}[data-with-board] .assistant-strip .assistant-state,
   ${PANEL} .assistant-placed[hidden] { display:none }
   ${PANEL}[data-with-board] .assistant-strip { justify-content:flex-end }

@@ -1,4 +1,4 @@
-import { t as uiText, renderButton, renderSkeleton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { runStateText, t as uiText, renderButton, renderSkeleton } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The project brief: what the project list says about one project, as the line under the names (docs/design/whole-product, 项目入口):
@@ -13,7 +13,6 @@ export interface BriefProgressItem {
   title: string;
   work_status: "open" | "completed" | "cancelled";
   next_hint: string;
-  pending_decision_count: number;
   updated_at: string;
 }
 
@@ -27,11 +26,15 @@ export interface BriefEvent {
   occurred_at: string;
   scheduled_at?: string;
   placement: "occurred" | "active" | "today";
-  needs_attention: boolean;
+  /** It has stopped for the person: it is in `waiting`, and not said twice. */
+  waiting: boolean;
   /** Where opening it goes: a plugin's page, or one item on it. */
   open: { surface: string; id: string | null; title: string } | null;
   source_title: string;
 }
+
+/** One thing that has stopped for the person. */
+export interface BriefWaiting { title: string; caption: string; since: string; open: BriefEvent["open"] }
 
 export interface ProjectBriefInput {
   project_id: string;
@@ -43,6 +46,8 @@ export interface ProjectBriefInput {
   progress: readonly BriefProgressItem[] | null;
   /** Null when Home's events could not be read. */
   events: readonly BriefEvent[] | null;
+  /** What has stopped for the person there, as the head of the line counts it (`mainlineActions.waiting`); null when it could not be read. */
+  waiting: readonly BriefWaiting[] | null;
   /** One line on where the item in play stands (its recorded progress, or why it exists), read for that item alone. */
   current_id?: string;
   current_detail?: string | null;
@@ -95,7 +100,7 @@ function briefLine(input: ProjectBriefInput): BriefLine | null {
   const focused = live.find(item => item.item_id === input.current_id && item.work_status === "open");
   const current = focused ?? currentBriefItem(live);
   if (current) return { kind: "current", title: current.title, detail: (focused && input.current_detail) || current.next_hint || null };
-  const quiet = (input.events ?? []).filter(event => !event.needs_attention).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
+  const quiet = (input.events ?? []).filter(event => !event.waiting).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
   // Of what has a day, the nearest; then what is under way, the latest first.
   const day = (event: BriefEvent) => event.scheduled_at === undefined ? Infinity : Date.parse(event.scheduled_at);
   const ahead = quiet.filter(event => event.placement !== "occurred").sort((a, b) => day(a) === day(b) ? 0 : day(a) - day(b))[0];
@@ -111,14 +116,14 @@ function briefLine(input: ProjectBriefInput): BriefLine | null {
 export function composeProjectBrief(input: ProjectBriefInput): ProjectBriefModel | null {
   const line = briefLine(input);
   if (!line) return null;
-  const partial = !input.events || !input.progress;
-  const waiting = (input.events ?? []).filter(event => event.needs_attention).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
+  const partial = !input.events || !input.progress || !input.waiting;
+  const waiting = [...input.waiting ?? []].sort((a, b) => b.since.localeCompare(a.since));
   return {
     project_id: input.project_id, personal: input.personal, now: input.now, line, partial,
-    waits: waiting.slice(0, WAIT_LIMIT).map(event => ({ title: event.title, caption: event.summary || event.source_title, open: event.open })),
+    waits: waiting.slice(0, WAIT_LIMIT).map(({ title, caption, open }) => ({ title, caption, open })),
     summary: {
       project_id: input.project_id, opened_at: input.opened_at, partial,
-      waiting: input.events ? waiting.length : (input.progress ?? []).filter(item => item.work_status === "open").reduce((sum, item) => sum + item.pending_decision_count, 0),
+      waiting: waiting.length,
     },
   };
 }
@@ -186,7 +191,7 @@ export function createWorkbenchProjectBriefRenderer(primitives: ProjectBriefPrim
   }
 
   function renderProjectBrief(model: ProjectBriefModel): string {
-    const waits = model.waits.map(wait => `<a class="credits-wait" href="${escapeHtml(hrefFor(model.project_id, wait.open))}" data-act="enter-item"><i aria-hidden="true"></i><span class="mw-sr-only">${uiText("workbench.project-brief.needs-approval")}</span><strong>${escapeHtml(wait.title)}</strong><small>${escapeHtml(wait.caption)}</small></a>`).join("");
+    const waits = model.waits.map(wait => `<a class="credits-wait" href="${escapeHtml(hrefFor(model.project_id, wait.open))}" data-act="enter-item"><i aria-hidden="true"></i><span class="mw-sr-only">${escapeHtml(runStateText("awaiting-review"))}</span><strong>${escapeHtml(wait.title)}</strong><small>${escapeHtml(wait.caption)}</small></a>`).join("");
     return say(sentence(model)) + (waits ? `<div class="credits-waits">${waits}</div>` : "") + (model.partial ? say(uiText.text("workbench.project-brief.part-not-read"), again(), true) : "");
   }
 

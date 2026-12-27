@@ -10,7 +10,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
-import { ACTION_GATEWAY_PATH, attachHostPresence, createHomeSnapshot, createMolisWorkLocalHost, readHostEndpoint, requestResidentHomeSnapshot, sendWebHealth, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host";
+import { ACTION_GATEWAY_PATH, attachHostPresence, createHomeSnapshot, createMolisWorkLocalHost, readHostEndpoint, requestResidentHomeSnapshot, sendWebHealth, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host/testing";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { smallSnapshotHome, snapshotBusinessFingerprint } from "./fixtures/home-snapshot-small.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
@@ -34,7 +34,7 @@ test("RAC-105-S-02: a second real process cannot start a Host while snapshot own
   await initialized.close();
   await f.file("plugin-files/install/kept.bin");
   const original = fs.copyFileSync; let attempts = 0;
-  const peer = `import{createMolisWorkLocalHost}from'@molis-ai/molis-work-app-local-host';let host;try{host=createMolisWorkLocalHost({homeDirectory:process.argv[1]});process.stdout.write(JSON.stringify({state:'entered'}));}catch(error){process.stdout.write(JSON.stringify({state:'refused',code:error.code}));}finally{await host?.close();}`;
+  const peer = `import{createMolisWorkLocalHost}from'@molis-ai/molis-work-app-local-host/testing';let host;try{host=createMolisWorkLocalHost({homeDirectory:process.argv[1]});process.stdout.write(JSON.stringify({state:'entered'}));}catch(error){process.stdout.write(JSON.stringify({state:'refused',code:error.code}));}finally{await host?.close();}`;
   const mocked = t.mock.method(fs, "copyFileSync", (...args: unknown[]): void => {
     if (attempts++ === 0) {
       const result = spawnSync(process.execPath, ["--input-type=module", "--eval", peer, f.home], { env: process.env, encoding: "utf8", timeout: 15_000 });

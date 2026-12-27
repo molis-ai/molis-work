@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { IncomingMessage } from "node:http";
 import { Socket } from "node:net";
 import test from "node:test";
-import { readLocalWebBody } from "@molis-ai/molis-work-app-local-host";
+import { readLocalWebBody } from "@molis-ai/molis-work-app-local-host/testing";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 // Feed's capture rules declare no `max_body_bytes`, so they read every plugin route's default: 12 MiB of UTF-8 bytes (batch 109, user 2026-11-28).

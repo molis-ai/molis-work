@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { installWorkLineLayout } from "../../browser/work-line-layout.js";
 import type { PageSample } from "../work-line-page.js";
 
@@ -12,15 +13,13 @@ function mountPageInput(board: HTMLElement, open: () => void) {
     kind: "ai", entry: "work-line-sample", labels: sample.labels, sources: false,
     receiver: () => ({ label: sample.destination, icon: "code", open }),
     get controls() {
-      return [{ ...sample.mode, value: looking ? "look" : "change", icon: looking ? "message" : "edit",
-        change(value: string) {
-          looking = value === "look";
+      return [{ ...sample.mode, on: looking,
+        change(on: boolean) {
+          looking = on;
           field.placeholder = looking ? sample.placeholder : "";
           handle.refresh();
-          handle.focus();
         } }] as const;
     },
-    notice: () => looking ? { tone: "readonly", text: sample.notice } : null,
     required: () => needsModel ? { ...sample.requirement, run() {
       needsModel = false;
       handle.refresh("lines");
@@ -80,7 +79,7 @@ function wireDecisions(board: HTMLElement): void {
       confirm(note);
     });
     field.addEventListener("keydown", key => {
-      if (key.isComposing) return;
+      if (composing(key)) return;
       if (key.key === "Escape") reset();
       if (key.key === "Enter" && !key.shiftKey) { key.preventDefault(); submit.click(); }
     });

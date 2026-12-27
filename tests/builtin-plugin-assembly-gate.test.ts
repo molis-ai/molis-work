@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readdir, readFile, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { MolisWorkLocalHost, PREINSTALLED_LIST, molisWorkHostProjectReference, openHomePluginStore } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST, molisWorkHostProjectReference, openHomePluginStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import test from "node:test";
@@ -238,7 +239,7 @@ test("W5-01-GIT-01..03: the Host keeps no Git wiring of its own and no workspace
     const registered = host.status().capabilities;
     assert.deepEqual(registered.filter(row => /^(git\.|projects\.workspace\.(git|writers)\.)/.test(row.capability_id)).map(row => row.capability_id), [],
       "the Host registers a Git action of its own");
-    for (const definition of [gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare, gitActions.integrationResults])
+    for (const definition of [gitActions.writersList, gitActions.writersPrepare, gitActions.integrationRead, gitActions.integrationPrepare])
       assert.deepEqual(definition.action.audiences, ["plugin"], `${definition.capability_id} is an action only plugins call`);
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });

@@ -209,7 +209,11 @@ export const PROJECT_GUIDANCE_REVISION_SCHEMA = record({ ...common, revision_id:
   change_kind: { enum: ["created", "edited", "deactivated", "restored"] } });
 const write = { reason: text, confirmation_summary: text, idempotency_key: identifier } as const;
 const writeRequired = ["idempotency_key"] as const;
-const link = { label: "查看项目说明", href_template: "/projects/{project_id}/settings/guidance" };
+const link = {
+  label: "View project guidance",
+  label_text: { owner: "workbench" as const, key: "workbench.action-result.view-guidance" as const },
+  href_template: "/projects/{project_id}/settings/guidance",
+};
 
 /**
  * Read, add and change a project's guidance. The project and who acts come from the call context, never from the input. Only the person
@@ -231,7 +235,7 @@ export const projectGuidanceActions = {
       subject_kinds: ["project"],
       input_schema: inputSchemaFor<AddProjectGuidanceInput>()(object({ ...write, kind, content: identifier, source_refs: strings }, [...writeRequired, "kind", "content"])),
       output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, created: boolean, changed: boolean, observed_event_cursor: count, replayed: boolean }),
-      result_view: { summary: "项目长期说明已保存", text_pointer: "/entry/content", link } },
+      result_view: { summary: "Project guidance saved", summary_text: { owner: "workbench", key: "workbench.action-result.guidance-saved" }, text_pointer: "/entry/content", link } },
   } as ActionDefinition<AddProjectGuidanceInput, AddProjectGuidanceResult>,
   update: {
     capability_id: "projects.guidance.update", operation: "command",
@@ -241,7 +245,7 @@ export const projectGuidanceActions = {
       input_schema: inputSchemaFor<UpdateProjectGuidanceInput>()(object({ ...write, guidance_id: identifier, action: { enum: ["edit", "deactivate", "restore"] }, kind, content: text, source_refs: strings },
         [...writeRequired, "guidance_id", "action"])),
       output_schema: object({ entry: PROJECT_GUIDANCE_ENTRY_SCHEMA, revision: PROJECT_GUIDANCE_REVISION_SCHEMA, changed: boolean, observed_event_cursor: count, replayed: boolean }),
-      result_view: { summary: "项目长期说明变更已保存", text_pointer: "/entry/content", link } },
+      result_view: { summary: "Project guidance changes saved", summary_text: { owner: "workbench", key: "workbench.action-result.guidance-updated" }, text_pointer: "/entry/content", link } },
   } as ActionDefinition<UpdateProjectGuidanceInput, UpdateProjectGuidanceResult>,
   propose: {
     capability_id: "projects.guidance.propose", operation: "command",
@@ -251,7 +255,7 @@ export const projectGuidanceActions = {
       input_schema: inputSchemaFor<ProposeProjectGuidanceInput>()(object({ action: proposalAction, guidance_id: identifier, kind, content: identifier, source_refs: strings, reason: text, idempotency_key: identifier },
         ["action", "idempotency_key"])),
       output_schema: object({ proposal: PROJECT_GUIDANCE_PROPOSAL_SCHEMA, replayed: boolean }),
-      result_view: { summary: "已提议，等本人在项目说明页确认", text_pointer: "/proposal/content", link },
+      result_view: { summary: "Changes proposed. Review and confirm them on the Project guidance page.", summary_text: { owner: "workbench", key: "workbench.action-result.guidance-proposed" }, text_pointer: "/proposal/content", link },
       // Proposing changes nothing in force and is taken back by withdrawing it, so it runs without a review in the conversation: the
       // person's one decision is accepting it on the guidance page.
       undo: { capability_id: "projects.guidance.withdraw", input: { proposal_id: "proposal.proposal_id" } } },

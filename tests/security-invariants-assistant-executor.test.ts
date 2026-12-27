@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionDefinition, ActionView, BoundActionClient, WorkExecutorCalls } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { EXECUTOR_MODES, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -36,7 +36,7 @@ function directory(rows: Array<{ plugin: string; views: ActionView[]; prefix?: s
       reached.set(row.plugin, [...reached.get(row.plugin) ?? [], role]);
       if (role === "state") return { modes: EXECUTOR_MODES, default_mode: "execute" } as Output;
       if (role === "session.open") return { session_id: "session-1" } as Output;
-      if (role === "session.read") return { session_id: "session-1", title: "会话", mode: null, runs: [], runtime_session_id: null, recovery: null, for_caller: null } as Output;
+      if (role === "session.read") return { session_id: "session-1", title: "会话", mode: null, runs: [], runtime_session_id: null, recovery: null } as Output;
       if (role === "run.start") { tasks.push(structuredClone(input as WorkExecutorRunStart)); return { run_id: "run-1" } as Output; }
       return { accepted: true } as Output;
     } });

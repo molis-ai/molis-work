@@ -67,14 +67,14 @@ const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION
 
 /** Results of the caller's project offered to Shelf (those their producers mark `copy_out`): read for the project each call is for (44B). */
 export const shelfRuntimeActions = {
-  results: withResultItems(define<{ results: { reference: ArtifactReference; version: number; title: string }[] }>()("results.list", "可接收的项目成果",
+  results: withResultItems(define<{ results: { reference: ArtifactReference; version: number; title: string }[] }>()("results.list", "Available project artifacts",
     "List project artifacts and intermediate results that can be added to the Shelf.", "query", object({}),
     object({ results: { type: "array", items: object({ reference, version: { type: "integer", minimum: 1 }, title: text }) } }), ["artifact:read"]), { list: "results", id: "reference.version_uuid", title: "title" }),
-  preview: define<ShelfArtifactPreview>()("results.preview", "预览项目成果", "Preview the text and fingerprint of a pinned artifact version before copying it to the Shelf.",
+  preview: define<ShelfArtifactPreview>()("results.preview", "Preview project artifact", "Preview the text and fingerprint of a fixed artifact version before copying it to the Shelf.",
     "query", object({ reference }), preview, ["artifact:read"]),
   // The answer repaints the personal panel, clipboard history included, so only that panel receives.
-  receive: define<{ item: ShelfItemRecord; snapshot: ShelfSnapshot }>()("results.receive", "把项目成果放进 Shelf",
-    "按已预览的指纹把固定版本成果复制进置物架；成果变化时拒绝", "local_write", object({ reference, expected_fingerprint: { type: "string", minLength: 1 } }),
+  receive: define<{ item: ShelfItemRecord; snapshot: ShelfSnapshot }>()("results.receive", "Add project artifact to Shelf",
+    "Copy a fixed artifact version into the Shelf using the previewed fingerprint; rejected if the artifact changed.", "local_write", object({ reference, expected_fingerprint: { type: "string", minLength: 1 } }),
     { type: "object", required: ["item", "snapshot"] }, ["artifact:read", "storage:private", "shelf:read", "shelf:write", "actions:invoke"], ["user"]),
 };
 export const SHELF_RUNTIME_ACTIONS: readonly ActionDefinition[] = Object.values(shelfRuntimeActions);

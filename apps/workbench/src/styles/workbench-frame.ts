@@ -30,7 +30,7 @@ const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PHONE = "(max-width:760px)";
 
 const SHEET_0 = /* @__PURE__ */ (() => `
-${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:var(--frame-gap);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
+${PAGE}{--frame-gap:8px;--desktop-titlebar-height:52px;--strip-tab-h:33px;--bar-h:88px;--foot:var(--bar-h);--dock-h:var(--bar-h);--side-top:calc((var(--desktop-titlebar-height) - var(--strip-tab-h))/2);--strip-safe:14px;--strip-keys:105px;--stage-start:0px;--stage-end:0px;--side-bottom:var(--bar-h);--tab-strip-h:0px;--out:40px;--page:var(--paper);background:var(--page)}
 @media ${PHONE}{${PAGE}{--out:12px;--desktop-titlebar-height:48px;--bar-h:124px;--foot:var(--dock-h);--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
 
 ${NATIVE_PAGE}{--strip-safe:var(--desktop-window-safe-inline-start,88px)}
@@ -58,7 +58,7 @@ ${PAGE} .tab-strip{
   box-sizing:border-box;min-width:0;height:auto;min-height:0;padding:0;gap:2px;overflow:visible;background:none;border:0;
   &>.tab-scroll{flex:0 1 auto;align-self:stretch;align-items:center;box-sizing:border-box;width:auto;height:auto;min-width:0;gap:3px;padding:0 2px}
   & :is(.tab-group,.tab-group>.tab-group-pages){align-self:stretch;align-items:center;height:auto;min-height:0;padding:0;gap:3px;border-radius:0;background:none;box-shadow:none}
-  & .tab-item{height:33px;padding:0 11px;border-radius:9px;background:none;box-shadow:none;color:var(--muted);font-size:13px}
+  & .tab-item{height:var(--strip-tab-h);padding:0 11px;border-radius:9px;background:none;box-shadow:none;color:var(--muted);font-size:13px}
   & .tab-item:hover{background:none;color:var(--ink)}
   & .tab-item .tab-item-icon{width:15px;height:15px;color:currentColor}
   & .tab-item .tab-item-trigger{gap:7px}
@@ -116,6 +116,7 @@ ${STAGE} .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{backg
 /* The directory: words on the same ground as the page beside it, with nothing between the two; it goes out at the bar as the page does. */
 ${PAGE} .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:var(--foot);background:none}
 ${PAGE} .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;mask-image:${FADE}}
+${PAGE} .workbench-directory>.assistant-directory{padding-bottom:var(--out)}
 @media not (forced-colors:active){${PAGE} .workbench-directory>*{scrollbar-width:none}}
 ${PAGE} .workbench-directory>[hidden]{display:none}
 ${PAGE} [data-directory="open"]>.workbench-directory{display:flex}
@@ -163,9 +164,18 @@ ${PAGE} [data-directory="over"]>.workbench-directory{display:flex}
   @keyframes directory-line{from{opacity:0;filter:blur(4px);transform:translateY(4px)}}
 }
 
-/* The right column is the one thing that floats: whole cards from the top of the window to the bar, a tone up in the dark. What scrolls
+/* The right column is the one thing that floats: whole cards from the top of the tabs to the bar, a tone up in the dark. What scrolls
    in a card goes out over the padding at its foot; a writing field or a plugin's own view keeps its foot whole. */
 @media (min-width:761px){
+  /* Keep the skin's first shadow (the hairline) inside the edge shared with the tabs. */
+  ${PAGE}:not([data-assistant-max]) .mw-side-column>.mw-side-block{
+    box-shadow:inset var(--sheet-shadow);
+    /* Full-bleed views can paint their own background over the inset edge. */
+    &[data-flush]>.mw-side-block__body{margin:0 1px 1px;border-end-start-radius:inherit;border-end-end-radius:inherit}
+    @media (pointer:fine){
+      &:not([data-folded])>header{height:auto;min-height:var(--strip-tab-h);margin-bottom:var(--frame-gap)}
+    }
+  }
   /* The maximized assistant keeps its own keys at the end of the strip, so a card opened over it starts under them. */
   html body.immersive-workbench[data-assistant-max]:not(.arrival-page){--side-top:var(--desktop-titlebar-height)}
   html body[data-side-open=true].immersive-workbench:not(.arrival-page,[data-assistant-max]) .workbench-header.immersive-titlebar{margin-right:calc(var(--stage-end) - var(--frame-gap))}
@@ -375,9 +385,36 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   .bar-panel--plugins .plugin-rail-ops>.mw-btn{width:44px;min-width:44px;height:44px;min-height:44px}
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
   ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close){width:44px;height:44px;flex:none;margin-right:0}
-  ${PAGE}{--strip-keys:144px}
+  ${PAGE}{--strip-keys:144px;--strip-tab-h:44px}
 }
 @media ${PHONE} and (pointer:coarse){${PAGE} .tab-workspace[data-split]{--strip-keys:44px}}
+/* The open page keeps its own editors, popovers and scroll position. Only the space it gets changes. */
+html body.immersive-workbench[data-assistant-paired] {
+  --pair-span:min(round(51vw,1px),764px);
+  --pair-space:clamp(18px,2.3vw,38px);
+  & .immersive-workspace[data-workspace] > .immersive-plugin-stage {
+    --foot:12px; --out:12px; margin:6px 18px 20px var(--pair-span); border-radius:16px;
+    box-shadow:0 0 0 1px var(--line),var(--lift-1);
+  }
+  & .immersive-plugin-stage .tab-pane-body { border-radius:16px; overflow:clip }
+  & .workbench-bar[data-work-bar] .work-line-row { grid-template-columns:var(--pair-space) calc(var(--pair-span) - 2 * var(--pair-space)) minmax(0,1fr) }
+  & .workbench-bar[data-work-bar] .work-line-row .mw-bar-circles { min-width:0 }
+  & .workbench-bar [data-assistant-island] { --capsule-corner:20px }
+  & [data-assistant-island] .assistant-panel[data-paired] {
+    height:var(--assistant-room-y); max-height:var(--assistant-room-y); min-height:0; width:100%;
+    & .assistant-main { border-radius:0; background:none; box-shadow:none; overflow:visible }
+    & .assistant-head { height:48px; padding:0 }
+    & .assistant-head-title { font-size:17px }
+    & .assistant-head button[data-assistant-expand]:not([hidden]) { display:inline-grid }
+    & .assistant-thread { font-size:15px; line-height:1.75; gap:16px; margin-inline:-6px; padding:10px 6px 16px }
+    & .mw-turn-index { --index-left:calc(-1 * var(--pair-space) + 2px); --index-width:min(28px, var(--pair-space) - 4px) }
+    & .assistant-thread::before { margin:0 0 -16px }
+    & .assistant-round { gap:8px }
+    & .assistant-round-time { margin-block:0 2px }
+    & .assistant-msg--assistant { max-width:100% }
+    & .assistant-main > :is(.assistant-strip,.assistant-board,.assistant-placed) { margin-inline:0 }
+  }
+}
 @media (prefers-reduced-motion:reduce){
   :is(.bar-panel,.work-pop),${PAGE} .workbench-directory *{animation:none!important}
   :is(${TOP},${PAGE} .workbench-directory,${PAGE} .mw-side-column .mw-side-block){transition:none}

@@ -6,7 +6,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createPluginBackgroundClient, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
-import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host/testing";
 import { resolveMcpActionContext, assertMcpActionAuthority, openByDefault, clientSubjectKey, settingsPerson } from "../apps/local-host/dist/mcp-action-client.js";
 import { mcpBackgroundAuthority } from "../apps/local-host/dist/mcp-action-client.js";
 import { mcpSessionsRevokedBy } from "@molis-ai/molis-work-service-connectors/testing";

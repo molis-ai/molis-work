@@ -6,7 +6,7 @@ import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { conversationRoot } from "@molis-ai/molis-work-service-agent-host/testing";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { at, board, conversation, finish, goesOn, holds, list, look, read, type Step } from "./fixtures/ai-conversation.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";

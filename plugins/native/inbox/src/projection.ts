@@ -27,13 +27,14 @@ export interface InboxSubjectRef {
   readonly available: boolean;
   readonly title: string;
   readonly source_label: string;
+  readonly summary?: string;
   readonly open: InboxOpenTarget | null;
 }
 
 /** A judgment as Inbox gives it: one of content that has changed since the model read it is kept and says so. */
 export type InboxJudgment = JudgmentRecord & { readonly based_on_earlier_version?: true };
 
-export interface InboxUiEntry {
+export interface InboxUiEntry extends InboxSubjectRef {
   readonly next_judgment?: InboxJudgment | null;
   /** Inbox's key for the entry (`attentionEntryKey`): what the page, its routes and links name it by. */
   readonly entry_key: string;
@@ -45,20 +46,28 @@ export interface InboxUiEntry {
   readonly reason: AttentionReason;
   readonly status: AttentionStatus;
   readonly kind_label: string;
-  readonly source_label: string;
-  readonly title: string;
   readonly reason_label: string;
   readonly relation_label: string;
   readonly next_action: string;
   readonly status_label: string;
   readonly updated_at: string;
-  readonly available: boolean;
-  readonly open: InboxOpenTarget | null;
   readonly attention_rank: number;
   readonly suggested_behavior_ids: readonly string[];
 }
 
-export function isActiveInboxStatus(status: string): boolean {
+/** The views over the list (product-experience-polish §3.2): what is still to handle, what was handled, what was ignored, and all of it. */
+export const INBOX_VIEWS = ["open", "done", "dismissed", "all"] as const;
+export type InboxView = typeof INBOX_VIEWS[number];
+/** A view's name is the status it shows, in the words the rows use for it. */
+export const INBOX_VIEW_KEYS: Readonly<Record<InboxView, string>> = {
+  open: "inbox.projection.open", done: "inbox.projection.completed", dismissed: "inbox.projection.ignored", all: "inbox.ui.view-all",
+};
+
+export function inInboxView(status: string | undefined, view: InboxView) {
+  return view === "all" || (view === "open" ? isActiveInboxStatus(status) : status === view);
+}
+
+export function isActiveInboxStatus(status: string | undefined): boolean {
   return status === "open" || status === "in_progress";
 }
 
@@ -150,8 +159,11 @@ export function buildInboxUiEntries(
         reason: entry.reason,
         status: entry.status,
         kind_label: fromWorkflow(entry) ? text("inbox.projection.inbox-workflow") : inboxKindLabel(entry.subject_type, entry.reason, text),
-        source_label: subject.source_label,
         title: subject.title,
+        source_label: subject.source_label,
+        summary: subject.summary,
+        available: subject.available,
+        open: subject.open,
         reason_label: entry.reason === "source_rule" && typeof entry.detail.rule_name === "string"
           ? text(entry.detail.needs_review ? "inbox.projection.rule-rule-needs-human-review" : "inbox.projection.added-rule-rule", { rule: entry.detail.rule_name })
           : fromWorkflow(entry)
@@ -161,8 +173,6 @@ export function buildInboxUiEntries(
         next_action: nextAction(entry, text),
         status_label: inboxStatusLabel(entry.status, text),
         updated_at: entry.updated_at,
-        available: subject.available,
-        open: subject.open,
         attention_rank: active
           ? entry.subject_type === "source_fault"
             || entry.subject_type === "goal_decision"
@@ -210,7 +220,7 @@ export function inboxStageEntries(data: InboxStageData, routePrefix: string, tex
     }), entry => {
       const subject = names.get(attentionEntryKey(entry)), available = subject?.title != null;
       const title = inboxEntryTitle(entry, subject?.title, text);
-      if (isInboxFeedItem(entry)) return { available, title,
+      if (isInboxFeedItem(entry)) return { available, title, summary: subject?.summary,
         source_label: subject?.source_label || text("inbox.ui.other-source"), open: available ? { kind: "feed", item_id: entry.subject_id } : null };
       if (isInboxSourceFault(entry)) return { available, title,
         source_label: subject?.source_label || text("inbox.ui.other-source"), open: available ? { kind: "source", source_id: entry.subject_id } : null };

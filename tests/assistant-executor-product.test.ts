@@ -1,7 +1,7 @@
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
-import { assistantServiceFor, ensureSystemAgentService, homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService, homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import { testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -13,6 +13,7 @@ import type { PersonNotifications } from "@molis-ai/molis-work-contracts/service
 import { toldOnce } from "@molis-ai/molis-work-contracts/services/work-line";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { roundPointers } from "./fixtures/round-parts.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 import { hostBackgroundTasks } from "../apps/local-host/dist/home-overview.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -33,13 +34,13 @@ test("RAC-445 RAC-446 on a real Home the Assistant offers Coding by its protocol
   const coding = offers.body.executors.find(offer => offer.plugin_id === CODING);
   assert.ok(coding, JSON.stringify(offers.body));
   assert.equal(coding.problem, undefined);
-  assert.deepEqual(coding.modes.map(mode => mode.id), ["discuss", "plan", "edit", "execute", "review"]);
+  assert.deepEqual(coding.modes.map(mode => mode.id), ["execute", "discuss", "plan", "review"]);
   assert.equal(coding.default_mode, "execute");
-  assert.deepEqual(coding.modes.map(mode => mode.title), ["讨论", "规划", "修改", "执行", "评审"]);
+  assert.deepEqual(coding.modes.map(mode => mode.title), ["直接改", "只看不改", "规划", "评审"]);
   const english = await f.call<{ executors: AssistantExecutorOffer[] }>(project, "/api/assistant/executors", undefined, "en");
   assert.equal(english.status, 200, JSON.stringify(english.body));
   assert.deepEqual(english.body.executors.find(offer => offer.plugin_id === CODING)?.modes.map(mode => mode.title),
-    ["Discuss", "Plan", "Edit", "Execute", "Review"]);
+    ["Make changes", "Read-only", "Plan", "Review"]);
   assert.deepEqual(Object.keys(coding.capability_ids).sort(), ["run.start", "session.update"]);
 
   // RAC-446: a new work naming Coding by its plugin id opens a Coding session in the chosen way; Coding's page reads the same session and round.
@@ -69,7 +70,7 @@ test("125-3a a round of a work Coding carries is told once: by the Assistant wha
   let asked = false;
   const f = await codingProductHost(t, async request => !asked && JSON.stringify(request).includes("再改一处") && (asked = true)
     ? cogniaScriptedResponse({ name: "ask-user", input: { why: "way", questions: [{ id: "way", type: "text", prompt: "哪一处？" }] } }) : cogniaModelResponse("好的。"), { memoryExtractAside: true }), project = f.project.project_id;
-  const told = () => (withPersonNotices(f.home, false, ({ all }) => [...all.current(), ...all.earlier(null, 20).items]) ?? []).map(row => row.channel_id).filter(kind => ["confirm", "stuck", "done", "asks", "round-done"].includes(kind)).sort();
+  const told = () => (withPersonNotices(f.home, false, ({ all }) => [...all.current(), ...all.earlier(null, 20).items]) ?? []).map(row => row.channel_id).filter(kind => ["confirm", "stuck", "done"].includes(kind)).sort();
   const sent = await f.call<AssistantSendResult>(project, "/api/assistant/send", { text: "把登录改到新接口", request_id: randomUUID(), scope: project, executor: { kind: "plugin", plugin_id: CODING }, mode: "execute" });
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
   const { work_id, executor } = sent.body.work, page = `/api/plugins/${CODING}/sessions/${(executor as { session_id: string }).session_id}`;
@@ -86,12 +87,12 @@ test("125-3a a round of a work Coding carries is told once: by the Assistant wha
 
   const begun = await f.call<{ run: { ref: { session_id: string; run_id: string } } }>(project, page + "/runs", { task: "再改一处", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(begun.status, 200, JSON.stringify(begun.body));
-  await reaches("waiting-input", ["asks"]);
-  // Looked at again, the Assistant still says nothing of a question that is Coding's to tell.
-  await reaches("waiting-input", ["asks"]);
+  await reaches("waiting-input", ["confirm"]);
+  // Looked at again, the Assistant still says nothing of a question that is the platform's to tell in Coding's name.
+  await reaches("waiting-input", ["confirm"]);
   const { ref } = begun.body.run, [pending] = (await f.call<{ runs: AgentRunView[] }>(project, page)).body.runs.at(-1)!.awaiting_input;
   assert.equal((await f.call(project, page + "/control", { run_id: ref.run_id, kind: "answer", pending_id: pending!.pending_id, pending_revision: pending!.pending_revision, answers: [{ question: 0, value: "标题" }] })).status, 200);
-  await reaches("completed", ["round-done"]);
+  await reaches("completed", ["done"]);
 });
 
 test("125-3a a question of work Coding was handed still stands on the page after a restart, and its end is told once it is answered", { timeout: 150_000 }, async t => {
@@ -318,5 +319,6 @@ test("MLN-33 work Coding does for the Assistant is on the line once: what it ask
   const { ref, awaiting_input: [pending] } = (await f.call<{ runs: AgentRunView[] }>(project, page)).body.runs.at(-1)!;
   assert.equal((await f.call(project, page + "/control", { run_id: ref.run_id, kind: "answer", pending_id: pending!.pending_id, pending_revision: pending!.pending_revision, answers: [{ question: 0, value: "标题" }] })).status, 200);
   await reaches("waiting-review");
-  assert.deepEqual(await line(), once, "an approval");
+  // Coding says so of its own accord, a moment before the Assistant or after it.
+  await untilPasses(async () => assert.deepEqual(await line(), once, "an approval"), { timeout: 20_000 });
 });

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, type ActionAudience, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { FEED_PLUGIN_ID, feedItemActions, feedQueryActions, promoteFeedItemToGoal, promoteOffered } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { goalApplicationOf, seedBoard } from "./fixtures/goal-application.js";

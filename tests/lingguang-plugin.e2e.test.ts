@@ -16,14 +16,14 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   const open = (locale: string) => navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(url) }, sessionId));
   await open("zh");
   await stage.waitFor("document.querySelector('[data-lingguang-empty] strong')?.checkVisibility()");
-  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-empty] strong').textContent"), "还没有灵光");
+  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-empty] strong').textContent"), "还没有想法记录");
   assert.ok(await stage.evaluate("!!document.querySelector('.mw-empty__mark use[href*=idea]')"));
   assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-dispatch]').textContent"), "复制内容");
   assert.ok(await stage.evaluate("!!document.querySelector('dialog[data-lingguang-confirm]') && !!document.querySelector('[data-lingguang-brainstorm]')"));
-  const create = ".mw-stage-tree .tree-create[data-lingguang-capture]";
+  const create = ".mw-stage-tree .mw-page-head [data-lingguang-capture]";
   await stage.click(create);
   await stage.waitFor("document.querySelector('[data-lingguang-body]').checkVisibility()");
-  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-todo][data-context-intake=todo]').textContent"), pageText("zh", "lingguang")("lingguang.convert.todo"));
+  assert.equal(await stage.evaluate("document.querySelector('[data-lingguang-to-other]').textContent"), pageText("zh", "lingguang")("lingguang.convert.other"));
   const text = "Light on the sill <b>today</b>";
   await stage.click("[data-lingguang-body]");
   await stage.frameCommand("Input.insertText", { text });
@@ -40,8 +40,8 @@ test("PRR-12 RAC-135 Lingguang captures a spark in the stage and opens the saved
   const press = async (key: string, code: number, text?: string) => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, ...(type === "keyDown" && text ? { text } : {}) }, sessionId); };
   await press("Enter", 13, "\r");
   await side.waitFor("document.querySelector('[data-lingguang-keep-group]').open");
-  for (let count = 0; count < 10 && !await side.evaluate("document.activeElement.matches('[data-lingguang-todo]')"); count++) await press("Tab", 9);
-  assert.equal(await side.evaluate("(el => { const r = el.getBoundingClientRect(); return el.matches('[data-lingguang-todo]') && r.left >= 0 && r.right <= innerWidth; })(document.activeElement)"), true);
+  for (let count = 0; count < 10 && !await side.evaluate("document.activeElement.matches('[data-lingguang-to-other]')"); count++) await press("Tab", 9);
+  assert.equal(await side.evaluate("(el => { const r = el.getBoundingClientRect(); return el.matches('[data-lingguang-to-other]') && r.left >= 0 && r.right <= innerWidth; })(document.activeElement)"), true);
   await side.click("[data-lingguang-back]");
   await side.waitFor("document.querySelector('[data-lingguang-id]').checkVisibility()");
 });

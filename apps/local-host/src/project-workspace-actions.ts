@@ -3,16 +3,16 @@ import { realpathSync } from "node:fs";
 import { pageCaller, pageSize } from "@molis-ai/molis-work-plugin-sdk";
 import { assertMaterialRef } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { platformActionUnavailable, actionErrorFromAvailability, ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionProviderRegistration, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, projectPluginActions, type ChangeDirectoriesInput, type DirectoryAccess, type DirectoryChange, type DirectoryTarget, type ProjectDirectories, type ProjectDirectoryPage, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
+import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, type ChangeDirectoriesInput, type DirectoryAccess, type DirectoryChange, type DirectoryTarget, type ProjectDirectories, type ProjectDirectoryPage, type SetPartitionPluginsInput, type VersionedPartitionPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { MaterialOriginQuery, MaterialPin, RecentMaterial } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { attentionChanged } from "./attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { writeDirectoryAccess } from "./directory-access.js";
 import { pickedDirectory, type pickLocalDirectory } from "./directory-picker.js";
-import { MaterialRecentUses, readMaterialOrigins, type MaterialRecentCaller } from "@molis-ai/molis-work-service-materials";
+import { createMaterialRecentUses, readMaterialOrigins, type MaterialRecentCaller } from "@molis-ai/molis-work-service-materials";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
 import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
 import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
@@ -201,28 +201,23 @@ export function projectPluginMembershipActionProvider(
    */
   recordConsent: (caller: ActionExecutionContext, enabled: readonly string[]) => void,
 ): ActionProviderRegistration {
-  /** One membership write, one change (`projects.plugins.set@1`) or several in any partition (`partitions.plugins.set@1`), and what follows it. */
-  const writeMembership = async <Saved extends VersionedProjectPluginMembership>(
-    caller: ActionExecutionContext,
-    wanted: readonly { readonly plugin_id: string; readonly enabled: boolean }[],
-    write: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved,
-    read: (catalog: MolisWorkProjectCatalog, projectId: string) => Saved,
-  ): Promise<Saved> => {
+  /** One membership write (`partitions.plugins.set@1`, one change or several), and what follows it. */
+  const writeMembership = async (caller: ActionExecutionContext, input: SetPartitionPluginsInput): Promise<VersionedPartitionPluginMembership> => {
     const projectId = caller.project_id!;
     // Adding what the person switched off here switches it on, by their own press. A scene, whose call is made inside another action, or a
     // plugin leaves the switch as the person set it.
-    const switchesOn = isDirectHuman(caller) && !caller.parent_action ? wanted.filter(change => change.enabled) : [];
+    const switchesOn = isDirectHuman(caller) && !caller.parent_action ? input.changes.filter(change => change.enabled) : [];
     await caller.beforeEffect();
     let access: CatalogAccess;
     const { before, removed, saved } = await withProjectCatalog(catalogOwner, catalog => catalog.commit(() => {
       access.require("manageProjectPlugins");
-      const before = catalog.enabledPartitionPlugins(projectId), members = catalog.projectPluginMembership(projectId).plugins;
+      const before = catalog.enabledPartitionPlugins(projectId), members = catalog.partitionPluginMembership(projectId).plugins;
       requireSynchronous(caller.assert_authority_current?.());
       caller.signal?.throwIfAborted();
-      write(catalog, projectId);
+      const saved = catalog.setPartitionPlugins(projectId, caller.actor_id, input);
       for (const { plugin_id } of switchesOn) catalog.setPartitionPluginDisabled(projectId, plugin_id, caller.actor_id, false);
-      const saved = read(catalog, projectId);
-      return { before, saved, removed: members.filter(id => !saved.plugins.includes(id)) };
+      const now = switchesOn.length ? catalog.partitionPluginMembership(projectId) : saved;
+      return { before, saved: now, removed: members.filter(id => !now.plugins.includes(id)) };
     }, async () => {
       await caller.beforeEffect();
       access = await readCatalogAccess(catalog.homeDirectory);
@@ -251,23 +246,18 @@ export function projectPluginMembershipActionProvider(
     } catch (error) {
       hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId });
     }
-    const observation = await withProjectCatalog(catalogOwner, catalog => read(catalog, projectId))
+    const observation = await withProjectCatalog(catalogOwner, catalog => catalog.partitionPluginMembership(projectId))
       .then(membership => ({ membership }), () => ({ committed_membership: saved }));
     throw hostErrors.project_plugins_refresh_failed("Plugin selection committed but refresh is incomplete", { key: "workbench.project.error.refresh-pending" }, { committed: true, ...observation });
   };
-  const ofProject = (catalog: MolisWorkProjectCatalog, id: string) => catalog.projectPluginMembershipWithRevision(id);
-  const ofPartition = (catalog: MolisWorkProjectCatalog, id: string) => catalog.partitionPluginMembership(id);
   const handlers = [
-    bindActionHandler(projectPluginActions.get, (_input, caller) => withProjectCatalog(catalogOwner, catalog => ofProject(catalog, caller.project_id!))),
-    bindActionHandler(projectPluginActions.set, (input, caller) =>
-      writeMembership(caller, [input], (catalog, projectId) => catalog.setProjectPlugin(projectId, caller.actor_id, input), ofProject)),
-    bindActionHandler(partitionPluginActions.get, (_input, caller) => withProjectCatalog(catalogOwner, catalog => ofPartition(catalog, caller.project_id!))),
-    bindActionHandler(partitionPluginActions.set, (input, caller) =>
-      writeMembership(caller, input.changes, (catalog, partitionId) => catalog.setPartitionPlugins(partitionId, caller.actor_id, input), ofPartition)),
+    bindActionHandler(partitionPluginActions.get, (_input, caller) =>
+      withProjectCatalog(catalogOwner, catalog => catalog.partitionPluginMembership(caller.project_id!))),
+    bindActionHandler(partitionPluginActions.set, (input, caller) => writeMembership(caller, input)),
   ];
   return {
     provider: workspaceProvider,
-    definitions: [...Object.values(projectPluginActions), ...Object.values(partitionPluginActions)],
+    definitions: Object.values(partitionPluginActions),
     handlers,
     availability: () => catalogOwner() ? { available: true } : catalogUnavailable,
   };
@@ -294,7 +284,7 @@ function materialHandlers(
   withCatalog: WithCatalog,
   checkWorkspacePath?: WorkspacePathCheck,
 ): ActionHandlerBinding[] {
-  const recent = new MaterialRecentUses(materials.db, projectId);
+  const recent = createMaterialRecentUses(materials.db, projectId);
   const origins = (caller: ActionCallContext, definition: { capability_id: string }, queries: readonly MaterialOriginQuery[], compare: boolean) =>
     readMaterialOrigins(caller, queries, { compare }, {
       client: materials.client, origin: { capability_id: definition.capability_id, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, projectId,

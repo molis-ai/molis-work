@@ -2,7 +2,7 @@ import { sceneIdOf } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { AssistantStore, assistantRoundActions, withContextJourneys } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, assistantRoundActions, withContextJourneys } from "@molis-ai/molis-work-app-local-host/testing";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";

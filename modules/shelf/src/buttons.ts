@@ -164,9 +164,9 @@ export const SHELF_BUTTONS: readonly ShelfButton[] = [
     minimum_count: 1,
     choice_label: { key: "shelf.recipe.redact.choice-label" },
     choices: [
-      { id: "contact", title: { key: "shelf.recipe.redact.choice.contact" } },
-      { id: "ids", title: { key: "shelf.recipe.redact.choice.ids" } },
-      { id: "all", title: { key: "shelf.recipe.redact.choice.all" } },
+      { id: "contact", title: { key: "shelf.recipe.redact.choice.contact" }, hint: { key: "shelf.recipe.redact.scope.contact" } },
+      { id: "ids", title: { key: "shelf.recipe.redact.choice.ids" }, hint: { key: "shelf.recipe.redact.scope.ids" } },
+      { id: "all", title: { key: "shelf.recipe.redact.choice.all" }, hint: { key: "shelf.recipe.redact.scope.all" } },
     ],
     default_choice: "all",
   },

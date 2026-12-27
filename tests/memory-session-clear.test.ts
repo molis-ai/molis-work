@@ -150,7 +150,8 @@ for (const ownerFault of ["original", "missing", "corrupt", "wrong-owner"] as co
 test(`accepted fixed Session clear after public SDK purge validates the real ${ownerFault} original owner`, { timeout: 60_000 }, async t => {
   const { createRequire } = await import("node:module"), { join } = await import("node:path");
   const { codingProductHost } = await import("./fixtures/coding-product-host.js"), { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
-  const { ensureSystemAgentService, MolisWorkLocalHost, workspaceRefFor } = await import("@molis-ai/molis-work-app-local-host");
+  const { MolisWorkLocalHost } = await import("@molis-ai/molis-work-app-local-host");
+  const { ensureSystemAgentService, workspaceRefFor } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { withMolisWorkProjectCatalog } = await import("@molis-ai/molis-work-app-desktop"), { LocalHostHttpClient } = await import("@molis-ai/molis-work-test-kit/local-host-http");
   const { createSingleHomeTestWebServer } = await import("./fixtures/local-web-core.js");
   const f = await codingProductHost(t, () => cogniaModelResponse("已完成。")), project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";

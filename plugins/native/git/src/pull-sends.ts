@@ -4,9 +4,8 @@ import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/p
 import { type TrustedReviewOffer, withKeptEdits } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { createPartitionStores, type PartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { gitErrors, gitRefusal, vcsUnavailable } from "./errors.js";
-import type { PullSend, SendAsk } from "./pull-send-schemas.js";
 import { readGitSummary } from "./operations.js";
-import type { PullMessage } from "./pull-schemas.js";
+import type { PullMessage, PullSend, SendAsk } from "./schemas.js";
 import { remotePlace, type gitPulls, type Where } from "./pulls.js";
 import type { GitPlatform } from "./vcs.js";
 
@@ -71,7 +70,7 @@ const settling = (row: Row): boolean => Date.now() - Date.parse(row.lost_at ?? r
 /** The refusals in which GitHub, or the platform before it, says for sure that nothing happened. */
 const surelyNotSent = (error: unknown): boolean => {
   const { code, recovery } = error as { code?: unknown; recovery?: unknown };
-  return typeof code === "string" && /^(?:service|actions)\./u.test(code) && !["actions.outcome_unknown", "actions.cancelled", "actions.timeout", "actions.execution_failed"].includes(code) && recovery !== "check_result";
+  return typeof code === "string" && /^(?:service|actions)\./u.test(code) && !["actions.cancelled", "actions.execution_failed"].includes(code) && recovery !== "check_result";
 };
 const PROBLEMS: Readonly<Record<string, NonNullable<PullSend["problem"]>>> = { "service.invalid": "refused", "service.not_found": "refused", "service.forbidden": "signed-out", "service.reauth_required": "signed-out", "service.scope_required": "signed-out", "service.account_unavailable": "signed-out", "service.rate_limited": "busy" };
 const problemOf = (error: unknown) => PROBLEMS[String((error as { code?: unknown }).code)] ?? "not-sent";

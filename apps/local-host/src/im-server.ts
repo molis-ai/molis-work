@@ -275,7 +275,10 @@ export function createLocalImServer(
         try { tellDiscussions(homeDirectory, collab.im.unreadByOwners()); }
         catch (error) { hostLog.warn("notifications", "discussion_not_told", error); }
       };
-      const unlisten = collab.events.onNotify(() => { platformChanged(homeDirectory, "discussion"); tell(); });
+      const unlisten = collab.events.onNotify(() => {
+        for (const project of collab.im.changedProjects()) platformChanged(homeDirectory, "discussion", project);
+        tell();
+      });
       tell();
       return { collab, unlisten, options: collab.serverOptions() };
     } catch (error) { collab.close(); throw error; }

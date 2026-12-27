@@ -1,4 +1,4 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import {
@@ -351,12 +351,15 @@ function uniqueIds(values: string[] | undefined): string[] {
   return [...new Set((values ?? []).map((value) => value.trim()).filter(Boolean))];
 }
 
-function intentHash(input: CreateGoalIntentInput, definition?: IntentDefinition): string {
+// Only the internal handoff from attach.create can carry this. A public goals.create request is always checked against its own words.
+export const OBJECT_INTENT = Symbol("goal made from an object");
+export type GoalObjectIntent = { subject: ActionSubject; name: string | null; title: string; excerpt: string };
+
+function intentHash(input: CreateGoalIntentInput & { [OBJECT_INTENT]?: GoalObjectIntent }, definition?: IntentDefinition): string {
+  const source = input[OBJECT_INTENT];
   return sha256Json({
     project_id: input.project_id,
-    title: input.title,
-    outcome: input.outcome ?? "",
-    why: input.why ?? "",
+    ...(source ? { source } : { title: input.title, outcome: input.outcome ?? "", why: input.why ?? "" }),
     business_logic: input.business_logic ?? "",
     priority: input.priority ?? null,
     goal_id: input.goal_id ?? "",
@@ -374,13 +377,13 @@ function canRecord(goal: GoalRecord, owned: boolean): boolean {
 
 
 export function nextHint(state: GoalEventStateView): string {
-  if (state.work_status === "completed") return tryUiText("goals.hint.completed-reopen") ?? "Completed; explicitly continue to start a new round";
-  if (state.work_status === "cancelled") return tryUiText("goals.hint.cancelled-no-reopen") ?? "Cancelled; ordinary records do not reopen it";
-  if (state.pending_decisions.length) return tryUiText("goals.hint.pending-decision") ?? "Can record; awaiting user decision";
+  if (state.work_status === "completed") return tryUiText("goals.hint.completed-reopen") ?? "Completed. Choose “Continue this goal” to resume.";
+  if (state.work_status === "cancelled") return tryUiText("goals.hint.cancelled-no-reopen") ?? "Canceled. Regular records won’t reopen it.";
+  if (state.pending_decisions.length) return tryUiText("goals.hint.pending-decision") ?? "Ready to record; awaiting your decision";
   if (state.concerns.some((item) => item.status === "open" && item.blocks_closure)) {
-    return tryUiText("goals.hint.blocked-closure") ?? "Can record; cannot be completed yet";
+    return tryUiText("goals.hint.blocked-closure") ?? "Ready to record; open issues remain";
   }
-  return tryUiText("goals.hint.recordable") ?? "Can record";
+  return tryUiText("goals.hint.recordable") ?? "Ready to record";
 }
 
 function directoryItem(goal: Pick<GoalRecord, "goal_id" | "title" | "updated_at">, state: GoalEventStateView): GoalEventDirectoryItem {

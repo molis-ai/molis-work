@@ -3,15 +3,17 @@ import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { existsSync, mkdirSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentContinuationStartAnswer, type AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginManifest, type UnattendedCoverage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { mayGoOnAlone } from "@molis-ai/molis-work-service-agent-host";
+import type { PermissionChange } from "@molis-ai/molis-work-service-permissions";
 import { servesSyncCollection } from "./declared-plugin-sync.js";
 import { pluginReachDirectory } from "./effective-plugin-manifests.js";
-import { HomeConsentLedger } from "./home-plugin-store.js";
+import { homeConsentLedger } from "./home-plugin-store.js";
 import { everyShippedPluginWithoutCatalog } from "./home-side.js";
 import { installedLocalePacks } from "./installed-code-definition.js";
 import {
@@ -117,6 +119,19 @@ export function partitionPluginMembershipChanged(home: string, pluginId: string,
 }
 
 /**
+ * The person took back in Settings what they had let work of a plugin do with nobody there. Its plugin is woken as after a long time off, and looks at what
+ * that work had going, what it is to start and what it said to them. What a plugin gives back itself it knows.
+ */
+export function workTakenBack(home: string, changes: readonly PermissionChange[]): void {
+  for (const { change, by, record: { capability: what, scope, coverage } } of changes) {
+    if (change !== "revoked" || by !== "person" || what !== capability.runsByItself || scope.kind !== "partition") continue;
+    const plugin_id = (coverage as UnattendedCoverage | undefined)?.plugin_uuid, entry = plugin_id && pluginReachDirectory(home).get(plugin_id) || undefined;
+    const install_id = entry?.record?.install_id ?? (entry?.manifest && installIdentity(entry.manifest));
+    if (plugin_id && install_id) registerPartitionDue(home, { partition_id: scope.partitionId, plugin_id, install_id }, { entry_key: OVERVIEW_REFRESH_ENTRY_KEY, due_at: new Date().toISOString() });
+  }
+}
+
+/**
  * The plugins whose installation is this Home's and whose lifecycle each partition keeps: not Home plugins, though in the same install
  * table. Read from the install table's rows alone, building no entry, when no host runs the Home's partitions.
  */
@@ -195,7 +210,7 @@ export class PartitionPluginHost {
   preinstall(registry?: SurfaceInstallRegistry): void {
     if (this.closed) return;
     ensurePreinstalled(
-      { key: this.home, db: installDatabaseOf(this.state), home: this.home, consents: new HomeConsentLedger(this.home), ...(registry ? { registry } : {}) },
+      { key: this.home, db: installDatabaseOf(this.state), home: this.home, consents: homeConsentLedger(this.home), ...(registry ? { registry } : {}) },
       { marked: installId => installationMarked(this.home, installId), changed: installId => installationChanged(this.home, installId) },
     );
   }

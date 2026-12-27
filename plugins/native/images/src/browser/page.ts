@@ -1,13 +1,13 @@
-import type { ImageModelTemplate } from "@molis-ai/molis-work-contracts/services/models";
 import type { UiClientScope, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { isAbort, pluginRequest, readStoredJson, requiredQuery, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork, type PageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { GeneratedImage, ImageApiFormat, ImageConnection, ImageJob } from "../contract.js";
+import type { PluginImageModelSelection } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { GeneratedImage, ImageJob, ImageModel } from "../contract.js";
 
-export type { GeneratedImage, ImageApiFormat, ImageConnection, ImageJob };
+export type { GeneratedImage, ImageJob, ImageModel };
 
 const uiText = globalThis.t;
 
@@ -18,7 +18,7 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the Images page's client. */
 export interface ImagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement, Element>,
-  "root" | "drafts" | "route" | "pluginRoute" | "pluginId" | "projectId" | "loadMedia" | "confirm" | "connectionNeed" | "onRefresh" | "invalidate"> {
+  "root" | "drafts" | "route" | "pluginRoute" | "pluginId" | "projectId" | "loadMedia" | "confirm" | "onRefresh"> {
   mountPluginClient(root: HTMLElement): Scope | null;
 }
 
@@ -33,7 +33,7 @@ export interface Draft {
   prompt?: unknown;
   size?: unknown;
   aspect_ratio?: unknown;
-  connection_id?: unknown;
+  model?: { provider_id?: unknown; model_id?: unknown } | null;
   selected_id?: unknown;
   pending?: { request_id?: unknown; fingerprint?: unknown } | null;
 }
@@ -46,43 +46,33 @@ export interface Elements {
   readonly ratio: HTMLInputElement;
   readonly generate: HTMLButtonElement;
   readonly result: HTMLElement;
-  readonly dialog: HTMLDialogElement;
-  readonly connectionForm: HTMLFormElement;
-  readonly connectionName: HTMLInputElement;
-  readonly connectionUrl: HTMLInputElement;
-  readonly connectionModel: HTMLInputElement;
-  readonly serviceMenu: HTMLDetailsElement;
+  readonly model: HTMLSelectElement;
 }
 
 export interface ImagesState {
-  templates?: readonly ImageModelTemplate[];
   context: string;
-  conns: ImageConnection[];
-  /** Whether the services were read: until they are, nothing says there are none. */
-  services: "" | "read" | "failed";
+  /** The person's image models, as the platform's model settings hold them. */
+  models: readonly ImageModel[];
+  /** Whether they were read: until they are, nothing says there are none. */
+  modelsRead: "" | "read" | "failed";
+  /** The model the person picked here; null follows their default. */
+  model: PluginImageModelSelection | null;
   /** The person writes the size or ratio in their own words instead of picking one of the model's. */
   ownSize: boolean;
   jobs: ImageJob[];
   olderPage?: { cursor: string; after: Pick<ImageJob, "created_at" | "id"> } | null;
   historyRead: Promise<void>;
   selectedJob: ImageJob | null;
-  cid: string;
   jobId: string;
   /** The history row that opened the workspace, even if a draft or a new result replaces the selection. */
   openerJobId?: string;
-  editingId: string;
-  creatingId?: string;
-  editingFormat: ImageApiFormat;
   pending: Pending | null;
-  resumeConnection: string | null;
   submitting: boolean;
-  saving: boolean;
   cancelling: boolean;
   listSeq: number;
   loadSeq: number;
   resultSignature: string;
   copyDraft?: { key: string; field: HTMLTextAreaElement; form: FormDraft; restored: Promise<boolean> };
-  connectionCardSignal?: AbortSignal;
 }
 
 export interface ImagesPage {
@@ -98,7 +88,8 @@ export interface ImagesPage {
   projectId(): string;
   showFailure(error: unknown, fallback?: string, selector?: string, steps?: UiFailureSteps): void;
   say(message: string, isError?: boolean, selector?: string): void;
-  pickedConn(): ImageConnection | undefined;
+  /** The model a picture is made with now: the person's pick here, else their default, else the first listed (which then says why it cannot be used). */
+  pickedModel(): ImageModel | undefined;
   saveDraft(): void;
   restoreDraft(): void;
   expand(): void;
@@ -128,6 +119,9 @@ export function dateLabel(value: string): string {
   return Number.isNaN(date.valueOf()) ? "" : uiText.text("common.generated.formatted", { value: dateArg(date.toISOString(), "datetime") });
 }
 
+export const sameModel = (one: PluginImageModelSelection, other: PluginImageModelSelection | undefined): boolean =>
+  one.provider_id === other?.provider_id && one.model_id === other.model_id;
+
 /** Parses `1024x1024` or `3:2` into positive width/height pairs; values like `auto` return null. */
 export function parseDimensions(value: string): [number, number] | null {
   const [width, height] = value.split(/[x:]/u).map(Number);
@@ -153,16 +147,13 @@ const elementsOf = (root: HTMLElement): Elements => {
   const field = <T extends HTMLElement>(name: string) => required<T>(root, `[data-images-${name}]`);
   return {
     compose: field("compose"), prompt: field("prompt"), size: field("size"), ratio: field("ratio"), generate: field("generate"),
-    result: field("result"), dialog: field("dialog"), connectionForm: field("connection-form"), connectionName: field("connection-name"),
-    connectionUrl: field("connection-url"), connectionModel: field("connection-model"),
-    serviceMenu: field("service-menu"),
+    result: field("result"), model: field("model"),
   };
 };
 
 const freshState = (context: string): ImagesState => ({
-  context, conns: [], services: "", ownSize: false, jobs: [], historyRead: Promise.resolve(), selectedJob: null,
-  cid: "", jobId: "", editingId: "", editingFormat: "openai-images",
-  pending: null, resumeConnection: null, submitting: false, saving: false, cancelling: false, listSeq: 0, loadSeq: 0,
+  context, models: [], modelsRead: "", model: null, ownSize: false, jobs: [], historyRead: Promise.resolve(), selectedJob: null,
+  jobId: "", pending: null, submitting: false, cancelling: false, listSeq: 0, loadSeq: 0,
   resultSignature: "",
 });
 
@@ -193,10 +184,10 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
       node.classList.add("is-error");
       molisWorkRequest.show(node, error, fallback, steps);
     },
-    pickedConn: () => s.conns.find((item) => item.id === s.cid),
+    pickedModel: () => s.model ? s.models.find((item) => sameModel(item, s.model!)) : s.models.find((item) => item.is_default) ?? s.models[0],
     saveDraft() {
       writeStoredJson(`molis-work-images-draft:${s.context}`, {
-        prompt: el.prompt.value, size: el.size.value, aspect_ratio: el.ratio.value, connection_id: s.cid, selected_id: s.jobId, pending: s.pending,
+        prompt: el.prompt.value, size: el.size.value, aspect_ratio: el.ratio.value, model: s.model, selected_id: s.jobId, pending: s.pending,
       }, "session");
     },
     restoreDraft() {
@@ -206,7 +197,8 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
       el.prompt.value = word(draft.prompt);
       el.size.value = word(draft.size);
       el.ratio.value = word(draft.aspect_ratio);
-      s.cid = word(draft.connection_id);
+      const provider_id = word(draft.model?.provider_id), model_id = word(draft.model?.model_id);
+      s.model = provider_id && model_id ? { provider_id, model_id } : null;
       s.jobId = word(draft.selected_id);
       const pending = draft.pending;
       s.pending = pending && typeof pending.request_id === "string" && typeof pending.fingerprint === "string"
@@ -224,9 +216,7 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
     },
     syncGenerate() {
       if (!life.alive) return;
-      const connection = page.pickedConn();
-      // A service without a usable key can still be pressed: the key is asked for in place, on the platform's card (ASC-70).
-      el.generate.disabled = s.submitting || !s.context || !connection || !el.prompt.value.trim();
+      el.generate.disabled = s.submitting || !s.context || !page.pickedModel()?.available || !el.prompt.value.trim();
       el.generate.textContent = s.submitting ? uiText.text("images.compose.submitting") : uiText.text("images.compose.generate");
       field("project-note").hidden = Boolean(s.context);
     },

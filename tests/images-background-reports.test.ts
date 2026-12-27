@@ -34,8 +34,8 @@ test("PWA-155 Images' tasks report to the Assistant: a running generation, and o
   ], NOW);
   assert.deepEqual(tasks.map(task => [task.subject.id, task.state, task.reports_to, task.step?.text, task.details.map(line => line.text), task.commands.map(command => command.role)]), [
     ["running", "generating", "assistant", "正在用 m1 生成", [], ["stop"]],
-    ["done", "done", "assistant", "生成好了 2 张", [], []],
-    ["failed", "failed", "assistant", "没有生成出来", [uiText.text("images.failure.no_image")], []],
+    ["done", "done", "assistant", "已生成 2 张图片", [], []],
+    ["failed", "failed", "assistant", "生成失败", [uiText.text("images.failure.no_image")], []],
   ]);
   assert.equal(tasks[1]!.updated_at, ago(60_000), "an ended row is dated by when it ended: its report key is that end");
   // Decision 91: the row's title is the person's whole prompt; the panel shortens it in display.
@@ -73,8 +73,8 @@ function localGenerations(t: TestContext) {
   t.after(() => database.close());
   const notices: InvalidateTarget[] = [];
   const service = new ImagesService({
-    projectId: "p", installationGeneration: "images-test-generation", database,
-    connections: {} as never, imageGeneration: {} as never, background: {} as never,
+    projectId: "p", database,
+    imageGeneration: {} as never, background: {} as never,
     files: { rootPath: () => "", stat: () => null, read: () => null, open: () => null, list: () => [], async write() { throw new Error("image file cleanup failed"); } },
     ui: { invalidate(target) { if (target) notices.push(target); } },
   });
@@ -148,7 +148,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
   const pinned: PluginFixVersionInput[] = [];
   let pause = false, fileWrites = 0;
   const context = { project_id: "p", requireGrant() {}, services: {
-    database, personSettings: { onChange() {}, snapshot: () => ({ records: [], current: () => true }) },
+    database,
     imageGeneration: {}, background: {}, ui: { invalidate: (target: InvalidateTarget) => notices.push(target) },
     ownerFiles: { list: () => [], read: (name: string) => files.get(name),
       write: async (run: (writer: Partial<PluginOwnerFilesWriter>) => unknown) => run({

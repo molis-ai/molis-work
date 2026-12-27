@@ -2,7 +2,7 @@ import { pageText } from "./fixtures/page-text.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { startFixture, startService } from "./fixtures/integration-plugins.js";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import test from "node:test";
@@ -702,6 +702,31 @@ test("a proxy that refuses the CONNECT keeps its own remedy and its connection i
   t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
   await assert.rejects(fetchMaterialPublicBytes("https://docs.example/guide"), { code: "material.source.unavailable", text_key: "workbench.material.error.proxy" });
   await dropped.promise;
+});
+
+test("P2-8 fetchMaterialPublicBytes passes all resolved addresses to pinnedHttpOptions so proxies receive IPv4 when DNS returns IPv6 first", { timeout: 15_000 }, async t => {
+  const dropped = Promise.withResolvers<void>(), open = new Set<Socket>(), requested: string[] = [];
+  const proxy = createServer(socket => {
+    open.add(socket);
+    socket.on("error", () => {});
+    socket.once("close", () => { open.delete(socket); dropped.resolve(); });
+    socket.once("data", head => {
+      requested.push(head.toString("latin1").split("\r\n")[0]!);
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+    });
+  });
+  await new Promise<void>(resolve => proxy.listen(0, "127.0.0.1", resolve));
+  t.after(() => { for (const socket of open) socket.destroy(); proxy.close(); });
+  isolateProxyEnvironment(t, `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`);
+  t.mock.method(dnsPromises, "lookup", async () => [
+    { address: "2606:2800:220:1::1", family: 6 },
+    { address: "93.184.216.34", family: 4 },
+  ]);
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  await assert.rejects(fetchMaterialPublicBytes("https://docs.example/guide"), { code: "material.source.unavailable", text_key: "workbench.material.error.proxy" });
+  await dropped.promise;
+  assert.deepEqual(requested, ["CONNECT 93.184.216.34:443 HTTP/1.1"], "all resolved addresses reach pinnedHttpOptions so IPv4 is selected for the proxy tunnel");
 });
 
 test("C-04 D-19 a SOCKS-only material read returns the proxy remedy before sending a request", async t => {

@@ -52,7 +52,7 @@ export const vcsErrors = defineErrorCodes("vcs", {
   source_foreign: "forbidden",
   /** A `source_run` with nothing to take: the run is not in the session (`"run"`), or did not run in a worktree of its own (`"worktree"`). */
   source_missing: "not_found",
-  /** A `source_run` that has not settled: the run, a later run of the session or a child still runs or awaits reconciling. */
+  /** A `source_run` that has not settled: the run or a later run of the session still runs or awaits reconciling. */
   source_unsettled: "conflict",
 }, { uncertain: "check_result" });
 
@@ -482,6 +482,12 @@ function planGitWrite(sub: string | undefined, rest: readonly string[], args: re
       const p = parse(rest, 1, { "-F": { arity: 1, form: "space", dashValue: "-" }, "--cleanup": eq(value => value === "verbatim") }, {});
       if (!p.values.has("-F")) throw vcsErrors.value_invalid("commit requires -F - to read the message from stdin", { key: "common.error.invalid" });
       return gitPlan("commit", "write", args, { stdin: "text", scratchIndex: "optional" });
+    }
+    case "reset": {
+      requireGitWrite(mode, "reset");
+      // Takes the last commit back and nothing else: `--soft` leaves the files and the staging area as they are, and `HEAD^` is the one before.
+      if (rest.length !== 2 || rest[0] !== "--soft" || rest[1] !== "HEAD^") throw vcsErrors.value_invalid("reset takes only --soft HEAD^", { key: "common.error.invalid" });
+      return gitPlan("reset --soft", "write", args);
     }
     case "switch": {
       requireGitWrite(mode, "switch");

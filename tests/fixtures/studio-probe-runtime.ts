@@ -1,5 +1,5 @@
 import { frozenCompactionOf } from "./compaction.js";
-import { homePrompts, PluginStudioRounds, type PluginStudioAgentPorts } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, PluginStudioRounds, type PluginStudioAgentPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionService } from "@molis-ai/molis-work-kernel";
 import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
 import { createActionDefinition, defineAction } from "@molis-ai/molis-work-plugin-sdk";
@@ -39,7 +39,7 @@ export function studioProbeRuntime(home: string) {
         host_tools: [...request.role!.host_tools], text_materials: request.text_materials ?? [], budget: request.budget ?? null,
         ...(request.directory ? { directory: request.directory } : {}),
         // What the runtime froze is what it was given: the Agent Host cancels a round whose record says otherwise.
-        action_tools: request.action_tools ?? [], ...(request.role!.action_gateway ? { action_gateway: true } : {}), reply_locale: request.role!.reply_locale, subagent_workspaces: request.role!.subagent_workspaces,
+        action_tools: request.action_tools ?? [], ...(request.role!.action_gateway ? { action_gateway: true } : {}), reply_locale: request.role!.reply_locale,
         ...frozenCompactionOf(request.role),
       } };
     },

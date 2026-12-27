@@ -13,9 +13,9 @@ import { partitionDatabasePath, partitionRoot } from "@molis-ai/molis-work-modul
 import { assertPluginSyncDeclarations, bindSyncCollectionProject, collectionContextProjectSql, collectionJournalSchemaSql, compileAggregateTrackingSql, compileSyncTrackingSql, createAggregateCopy, createAggregateReplica, createCollectionCopy, createPluginSyncService, createProjectReplicaJournal, createProjectReplicaSection, emptyProjectReplicaRows, firstColumn, mapReplicaSequences, PROJECT_SECTIONS_INLINE_ENCODING, type ProjectSectionsExtras, receiveProjectSections, withProjectSectionsExtras } from "@molis-ai/molis-work-module-sync-replication";
 import type { PluginProjectDatabaseRecord } from "@molis-ai/molis-work-plugin-runtime";
 import { createSyncConflictIndex, syncSectionsTracking } from "@molis-ai/molis-work-plugin-sdk";
-import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, rollbackPreservingError, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
+import { assertSqliteBaselineTriggers, describeSqliteBaseline, FIXED_VERSIONS_SCHEMA_SQL, FIXED_VERSIONS_TABLE, LOCAL_JOURNAL_SCHEMA_SQL, openHomeSqliteFile, PLUGIN_JOURNAL_SCHEMA_SQL, readDatabaseSpace, readStorageSpace, runImmediateTransaction, sqliteBaselineTriggers } from "@molis-ai/molis-work-storage";
 import { clearSupersededMarks, createSqliteReplica, crowdedChangeJournals, dueLocalDeletions, hasUnsentReplicaChange, readReplicaExtras, type ReplicaDatabase, replicaMarkSql, sweepLocalDeletions, syncError, writeReplicaExtras } from "@molis-ai/molis-work-sync-journal";
-import { withAttentionExtras } from "./attention-reader.js";
+import { withAttentionExtras } from "@molis-ai/molis-work-service-attention";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
 import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
@@ -25,7 +25,7 @@ import { hasApprovalOutcomes, verifyPluginApprovalLinks } from "./project-replic
 import { createProjectChunkedContent } from "./project-replication-content.js";
 import { createProjectEvidenceContent } from "./project-replication-content.js";
 import { replicaError } from "./project-replication-content.js";
-import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from "./project-review-commands.js";
+import { PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL } from "@molis-ai/molis-work-service-permissions";
 import { databaseStamp, passiveSyncRevisions } from "./sync-owner-connections.js";
 
 export interface PluginSyncCollectionIdentity extends PluginSyncIdentity { readonly collection_id: string }
@@ -412,13 +412,11 @@ function sweepLibrary(home: string, partitionId: string, pluginId: string, space
   if (!due.length && !crowded.length) return;
   const db = openHomeSqliteFile(file, { waitForLock: true });
   try {
-    db.exec("BEGIN IMMEDIATE");
-    try {
+    runImmediateTransaction(db, () => {
       for (const namespace of due) sweepLocalDeletions(db as unknown as ReplicaDatabase, namespace, now);
       for (const namespace of crowded) clearSupersededMarks(db as unknown as ReplicaDatabase, namespace);
       check();
-      db.exec("COMMIT");
-    } catch (error) { rollbackPreservingError(error, () => db.exec("ROLLBACK")); throw error; }
+    });
   } finally { db.close(); }
 }
 

@@ -8,9 +8,6 @@ export const APPEARANCE_PARTS_STYLES = `
      card is one button (aria-pressed); the state is said in words by a badge, and the more-actions button is the card's other, separate control. */
   .mw-look-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 196px), 1fr)); gap: 12px; width: 100%; min-width: 0; }
   .mw-look-grid--narrow { max-width: 196px; }
-  /* Room under the card for its open menu, so it never lies over what comes next. At desktop size the menu ends about where the card does; the touch
-     size below makes its three items 44px tall, and only there does it need the room. */
-  .mw-look-grid--room { padding-bottom: 0; }
   .mw-look-card { position: relative; display: grid; min-width: 0; }
   .mw-look-card__pick {
     --pick-r: var(--r-card);
@@ -67,17 +64,6 @@ export const APPEARANCE_PARTS_STYLES = `
   .mw-look-proof__code { margin: 0; padding: 8px 10px; border-radius: var(--r-control); background: var(--rail); color: var(--ink); font: 12px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
   .mw-look-proof .mw-card__footer { display: grid; justify-items: stretch; gap: 12px; }
   .mw-look-proof__status { margin: 0; min-width: 0; color: var(--muted); font-size: 12px; line-height: 18px; text-wrap: pretty; overflow-wrap: anywhere; }
-  .mw-look-sides { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
-  .mw-look-sides > figure { display: grid; gap: 6px; flex: 1 1 260px; min-width: 0; max-width: 340px; margin: 0; }
-  .mw-look-sides figcaption { color: var(--muted); font-size: 12px; }
-  .mw-look-narrow { width: min(280px, 100%); }
-  .mw-look-narrow .mw-look-proof.mw-card { width: 100%; }
-
-  /* 3 · The fade specimen. */
-  .mw-look-fade { display: grid; gap: 12px; justify-items: start; min-width: 0; max-width: 520px; }
-  .mw-look-fade__now { margin: 0; color: var(--ink); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
-  .mw-look-fade__clock { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; }
-  .mw-look-fade__clock code { padding: 1px 6px; border-radius: var(--r-tag); background: var(--control-fill); color: var(--ink-soft); font: 11px/18px var(--font-mono); }
 
   @media (prefers-reduced-motion: reduce) {
     .mw-look-card__pick, .mw-look-proof__canvas { transition: none; }
@@ -86,7 +72,6 @@ export const APPEARANCE_PARTS_STYLES = `
   @media (max-width: 760px), (pointer: coarse) {
     .mw-look-card__more > .mw-btn { top: 8px; right: 8px; width: 44px; min-width: 44px; min-height: 44px; }
     .mw-look-card__more .mw-compose__menu { top: 56px; }
-    .mw-look-grid--room { padding-bottom: calc(3 * 44px); }
   }
 `;
 
@@ -177,19 +162,38 @@ export const PRESENTATION_FORM_STYLES = `
 `;
 
 /**
- * How parts are put together into a page (DESIGN「Composition」): one sheet with no boxes in it, one lead, rows on shared
- * rails, few words. Flat throughout: no gradient, no glow, no coloured shadow; structure comes from type, room and tone.
- * `.mw-rails` restyles the item row (`.mw-item`) it holds, so a row is the same part everywhere.
+ * A page's head (`renderPageHead`): its name and count, its tools on the same line, how its list is cut under them. Every plugin's front
+ * page has it, so it is part of the sheet each of their frames gets.
  */
-export const COMPOSITION_STYLES = `
+export const PAGE_HEAD_STYLES = `
   .mw-page-head {
-    display: flex; align-items: center; gap: 12px; min-inline-size: 0;
-    h1 { flex: 1 1 auto; min-inline-size: 0; margin: 0; overflow: hidden; color: var(--ink); font-size: 30px; line-height: 40px; font-weight: var(--weight-title, 600); letter-spacing: -.03em; text-overflow: ellipsis; white-space: nowrap; }
+    container: mw-page-head / inline-size; position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-inline-size: 0;
+    h1 { flex: 1 1 auto; min-inline-size: 0; margin: 0; overflow: hidden; color: var(--ink); font-size: 24px; line-height: 32px; font-weight: var(--weight-title, 600); letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }
     h1 small { margin-inline-start: 10px; color: var(--muted); font-size: 13px; font-weight: var(--weight-body, 400); letter-spacing: 0; }
   }
   .mw-page-head__actions { display: flex; flex: none; align-items: center; gap: 4px; }
   .mw-page-head__actions > .mw-btn--primary { margin-inline-start: 4px; }
+  .mw-page-head__search { inline-size: 170px; }
+  .mw-page-head__views { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-inline-size: 0; }
+  @container mw-page-head (max-width: 520px) {
+    .mw-page-head__actions:has(> .mw-page-head__search) { flex: 1 0 100%; flex-wrap: wrap; min-inline-size: 0; }
+    .mw-page-head__search { flex: 1 1 120px; inline-size: auto; }
+  }
+  .mw-page-head a.mw-menu__item { text-decoration: none; }
+  @media (pointer: coarse) { .mw-page-head__actions > .mw-btn--icon-only { min-inline-size: 44px; } }
+  .mw-anchored-menu[popover] { position: fixed; inset: auto; margin: 0; overflow-y: auto; max-inline-size: calc(100vw - 32px); }
+  /* The head has the page's one filled button; an empty list under it that repeats it steps down. Asked of the head alone: a rule that begins
+     with a bare :has() makes the browser look the whole page over at every change. */
+  .mw-page-head:has(.mw-btn--primary) ~ * .mw-btn--primary:is(.mw-empty *) { border-color: transparent; background: var(--control-fill); color: var(--ink); }
+  .mw-page-head:has(.mw-btn--primary) ~ * .mw-btn--primary:is(.mw-empty *):hover:not(:disabled) { background: var(--nav-hover); }
+`;
 
+/**
+ * How parts are put together into a page (DESIGN「Composition」): one sheet with no boxes in it, one lead, rows on shared
+ * rails, few words. Flat throughout: no gradient, no glow, no coloured shadow; structure comes from type, room and tone.
+ * `.mw-rails` restyles the item row (`.mw-item`) it holds, so a row is the same part everywhere (`ITEM_ROW_STYLES`, served with this sheet).
+ */
+export const COMPOSITION_STYLES = `
   .mw-agent-dot { display: inline-block; flex: none; inline-size: 6px; block-size: 6px; border-radius: 50%; background: var(--accent); }
   .mw-agent-dot[data-working="true"] { animation: mw-agent-working 1.6s ease-in-out infinite; }
   @keyframes mw-agent-working { 50% { opacity: .3; } }
@@ -210,6 +214,16 @@ export const COMPOSITION_STYLES = `
   .mw-rails .mw-item__end { gap: 16px; margin-inline-start: 16px; }
   .mw-rails__fact { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); white-space: nowrap; }
   .mw-rails__fact[data-agent="working"] { color: var(--accent); }
+  .mw-rails__fact[data-tone="waiting"] { color: var(--amber); }
+  .mw-rails__fact[data-tone="failed"] { color: var(--red); }
+  /* A row that opens something is one target; what else it offers stands over it. */
+  .mw-rails__open { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+  .mw-rails__open::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+  .mw-rails__open:focus-visible { outline: none; }
+  .mw-rails__open:focus-visible::after { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
+  .mw-rails .mw-item__end .mw-btn { position: relative; }
+  .mw-rails__mark { display: inline-flex; flex: none; inline-size: 15px; margin-inline-end: calc(var(--mw-rails-lead) - 15px); color: var(--muted); }
+  .mw-rails__mark svg { inline-size: 15px; block-size: 15px; }
   .mw-rails__meter { inline-size: 72px; block-size: 2px; margin-inline-start: 2px; border-radius: 1px; background: var(--hairline, var(--line)); }
   .mw-rails__meter i { display: block; inline-size: var(--at, 0%); block-size: 100%; border-radius: 1px; background: var(--accent); }
   .mw-rails__end { min-inline-size: 56px; color: var(--muted); text-align: end; white-space: nowrap; }
@@ -228,6 +242,9 @@ export const COMPOSITION_STYLES = `
   /* Narrow: a row keeps its one line by letting the fact fall back to its dot; the lead's button drops under its words. */
   @container mw-rails (max-width: 520px) { .mw-rails__meter { display: none; } }
   @container mw-rails (max-width: 420px) {
+    /* No room beside the page's text for the state: the names make it. */
+    .mw-rails__group { padding-inline-start: calc(var(--mw-rails-lead) - 8px); }
+    .mw-rails__label { margin-inline-start: calc(8px - var(--mw-rails-lead)); }
     .mw-rails__words { display: none; }
     .mw-rails__fact:not([data-agent]) { display: none; }
     .mw-rails .mw-item__end { gap: 8px; margin-inline-start: 8px; }

@@ -1,7 +1,7 @@
 import { type AttrValue, cx, escapeHtml, renderAttrs } from "./html.js";
 import { renderButton, icon, type PluginIconName, renderStateRing } from "./state-ring.js";
 import { renderInput, renderChoice } from "./field.js";
-import { activeUiIntlLocale, format, trySharedUiText, t, uiTextOrFallback as uiDefault } from "./text.js";
+import { activeUiIntlLocale, format, trySharedUiText, t, uiTextOrFallback as uiDefault } from "#ui-text";
 import { firstDayOfWeek } from "../local-date.js";
 import type { InteractionNextStep, StateRingState, InteractionBadge, InteractionAction, InteractionOption, InteractionReference, InteractionReferenceLabels, InteractionCalendar, InteractionControl, InteractionField, InteractionEvidence, InteractionQuestionView, InteractionOperationView } from "@molis-ai/molis-work-contracts/platform/ui";
 
@@ -260,7 +260,8 @@ export function renderColumnChart(options: {
   const high = Math.max(1, ...options.columns.flatMap(column => [column.value, column.compare ?? 0]));
   const peak = options.columns.reduce((best, column, at) => column.value > options.columns[best]!.value ? at : best, 0);
   const columns = options.columns.map((column, at) => {
-    const said = [column.label, column.valueLabel, column.compareLabel].filter(Boolean).join(", ");
+    const parts = [column.label, column.valueLabel, column.compareLabel].filter((part): part is string => Boolean(part));
+    const said = uiDefault(parts.join(", "), () => format.list.text(parts));
     const compare = column.compare === undefined ? "" : `<i class="mw-columns__compare" style="inset-block-end:${round((column.compare / high) * 100)}%"></i>`;
     return `<li tabindex="0" aria-label="${escapeHtml(said)}"${column.current ? ' data-current="true"' : ""}${at === peak ? ' data-peak="true"' : ""}>
       <span class="mw-columns__track"><i class="mw-columns__bar" style="block-size:${round((column.value / high) * 100)}%"><span class="mw-columns__value mw-num">${escapeHtml(column.valueLabel)}${column.compareLabel ? `<small>${escapeHtml(column.compareLabel)}</small>` : ""}</span></i>${compare}</span>

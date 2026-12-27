@@ -56,26 +56,26 @@ export function compareEvaluationRuns(baseline: EvaluationRunView, candidate: Ev
     }
   };
   const pair = (label: string, before: string, after: string, diffLabel: string) =>
-    check(before === after, `${label}=${before}`, `${diffLabel}：${before} -> ${after}`);
+    check(before === after, `${label}=${before}`, `${diffLabel}: ${before} -> ${after}`);
 
   check(baseline.sample_id === candidate.sample_id, `sample_id=${baseline.sample_id}`,
-    `样本不同：${baseline.sample_id} vs ${candidate.sample_id}`, true);
+    `Different samples: ${baseline.sample_id} vs ${candidate.sample_id}`, true);
   check(baseline.sample_version === candidate.sample_version, `sample_version=${baseline.sample_version}`,
-    `样本预期版本不同：v${baseline.sample_version} vs v${candidate.sample_version}`, true);
+    `Different versions of the sample: v${baseline.sample_version} vs v${candidate.sample_version}`, true);
   if (baseline.funnel.execution_basis !== candidate.funnel.execution_basis) {
     comparable = false;
-    differences.push("执行与完成的统计单位发生变化，历史记录条数与业务工作数无法直接比较");
+    differences.push("Runs and completions are counted in different units, so history rows and pieces of work cannot be compared");
   }
   check(baseline.sample_purpose === candidate.sample_purpose, `purpose=${baseline.sample_purpose}`,
-    `样本用途不同（调优与独立验证不可混比）：${baseline.sample_purpose} vs ${candidate.sample_purpose}`, true);
-  pair("execution_kind", baseline.execution_kind, candidate.execution_kind, "运行方式变化");
+    `Different sample purposes (tuning and independent validation are not comparable): ${baseline.sample_purpose} vs ${candidate.sample_purpose}`, true);
+  pair("execution_kind", baseline.execution_kind, candidate.execution_kind, "Execution kind changed");
   pair("platform", baseline.observed_conditions.platform_versions.join(",") || "none",
-    candidate.observed_conditions.platform_versions.join(",") || "none", "平台版本变化");
-  pair("model", formatModels(baseline), formatModels(candidate), "模型条件变化");
-  pair("skills", formatIds(baseline.observed_conditions.skills), formatIds(candidate.observed_conditions.skills), "Skill 变化");
-  pair("plugins", formatIds(baseline.observed_conditions.plugins), formatIds(candidate.observed_conditions.plugins), "插件版本变化");
+    candidate.observed_conditions.platform_versions.join(",") || "none", "Platform version changed");
+  pair("model", formatModels(baseline), formatModels(candidate), "Model changed");
+  pair("skills", formatIds(baseline.observed_conditions.skills), formatIds(candidate.observed_conditions.skills), "Skills changed");
+  pair("plugins", formatIds(baseline.observed_conditions.plugins), formatIds(candidate.observed_conditions.plugins), "Plugin versions changed");
   if (baseline.coverage_limitations.length > 0 || candidate.coverage_limitations.length > 0) {
-    differences.push(`覆盖限制：baseline(${baseline.coverage_limitations.length}) / candidate(${candidate.coverage_limitations.length})`);
+    differences.push(`Coverage limits: baseline(${baseline.coverage_limitations.length}) / candidate(${candidate.coverage_limitations.length})`);
   }
 
   const stage_diffs = EVALUATION_STAGES.map(stage => {
@@ -85,8 +85,8 @@ export function compareEvaluationRuns(baseline: EvaluationRunView, candidate: Ev
     const candMap = new Map(candidate.expectation_results.filter(r => r.stage === stage).map(r => [r.expectation_id, r.effective_verdict]));
     const changed = Array.from(new Set([...baseMap.keys(), ...candMap.keys()])).sort().filter(id => baseMap.get(id) !== candMap.get(id));
     const summary = baseVerdict === candVerdict && changed.length === 0
-      ? `阶段 ${stage} 保持 ${candVerdict}`
-      : `阶段 ${stage} 由 ${baseVerdict} 变为 ${candVerdict}（变更预期：${changed.join(", ") || "无"}）`;
+      ? `Stage ${stage} stays ${candVerdict}`
+      : `Stage ${stage} went from ${baseVerdict} to ${candVerdict} (expectations changed: ${changed.join(", ") || "none"})`;
     return { stage, baseline_verdict: baseVerdict, candidate_verdict: candVerdict, changed_expectation_ids: changed, summary };
   });
 
@@ -209,7 +209,19 @@ function whyNotCompared(baseline: Runs, candidate: Runs): EvaluationExperimentVi
   return before.length && after.length && before.join() !== after.join() ? "different_judge" : undefined;
 }
 
-function gateOf(layers: readonly EvaluationLayerScore[], regressed: ReadonlySet<EvaluationGatePurpose>): EvaluationExperimentView["gate"] {
+type ComparedQuestion = { readonly baseline: Runs; readonly candidate: Runs };
+
+/** Missing usage or time leaves that measure undecided. */
+function comparableCosts(questions: readonly ComparedQuestion[]): [number, number][] {
+  const usage = (side: "baseline" | "candidate") => addUsage(questions.flatMap(question => question[side].map(run => run.usage)));
+  const before = usage("baseline"), after = usage("candidate"), trials = questions.reduce((sum, question) => sum + question.baseline.length, 0);
+  const costs: [number, number][] = [];
+  if (!before.requests_without_usage && !after.requests_without_usage) costs.push([before.input_tokens + before.output_tokens, after.input_tokens + after.output_tokens]);
+  if (before.timed_runs === trials && after.timed_runs === trials && before.elapsed_ms !== null && after.elapsed_ms !== null) costs.push([before.elapsed_ms, after.elapsed_ms]);
+  return costs;
+}
+
+function gateOf(layers: readonly EvaluationLayerScore[], regressed: ReadonlySet<EvaluationGatePurpose>, questions: readonly ComparedQuestion[]): EvaluationExperimentView["gate"] {
   const compared = new Map(layers.map(layer => [layer.purpose, layer])), reasons: EvaluationGateReason[] = [];
   if (!layers.length) reasons.push("nothing_comparable");
   else {
@@ -219,14 +231,12 @@ function gateOf(layers: readonly EvaluationLayerScore[], regressed: ReadonlySet<
   if (regressed.has("validation")) reasons.push("validation_worse");
   if (regressed.has("holdout_ood")) reasons.push("holdout_worse");
   if (layers.some(layer => layer.candidate.unknown > layer.baseline.unknown)) reasons.push("less_evidence");
-  const better = layers.some(layer => layer.candidate.passed > layer.baseline.passed);
-  const before = addUsage(layers.map(layer => layer.baseline.usage)), after = addUsage(layers.map(layer => layer.candidate.usage));
-  // A cost is compared only where both sides have the whole of it: a request nobody reported usage for is not a free one.
-  const costs = [
-    ...(before.requests_without_usage || after.requests_without_usage ? [] : [[before.input_tokens + before.output_tokens, after.input_tokens + after.output_tokens]]),
-    ...(before.elapsed_ms === null || after.elapsed_ms === null || before.timed_runs !== after.timed_runs ? [] : [[before.elapsed_ms, after.elapsed_ms]]),
-  ] as const;
-  const cheaper = costs.some(([was, is]) => is! < was!), dearer = costs.some(([was, is]) => is! > was!);
+  // Passing requires every trial to pass. Dropping a failed trial can change the displayed score
+  // without a single new answer. Only like-for-like workloads can earn admission, even on quality.
+  const sameTrials = questions.every(({ baseline, candidate }) => baseline.length === candidate.length);
+  const better = sameTrials && layers.some(layer => layer.candidate.passed > layer.baseline.passed);
+  const costs = sameTrials ? comparableCosts(questions) : [];
+  const cheaper = costs.some(([was, is]) => is < was), dearer = costs.some(([was, is]) => is > was);
   if (layers.length && !better && (!cheaper || dearer)) reasons.push("nothing_better");
   if (dearer) reasons.push("cost_worse");
   return { admitted: reasons.every(reason => reason === "cost_worse"), reasons };
@@ -240,7 +250,7 @@ function gateOf(layers: readonly EvaluationLayerScore[], regressed: ReadonlySet<
 export function scoreExperiment(baselineRuns: Runs, candidateRuns: Runs): ExperimentScore {
   const before = groupBySample(baselineRuns), after = groupBySample(candidateRuns);
   const not_compared: ExperimentScore["not_compared"][number][] = [], counterexamples: ExperimentScore["counterexamples"][number][] = [];
-  const compared = new Map<EvaluationGatePurpose, { readonly baseline: Runs; readonly candidate: Runs }[]>(), regressed = new Set<EvaluationGatePurpose>();
+  const compared = new Map<EvaluationGatePurpose, ComparedQuestion[]>(), regressed = new Set<EvaluationGatePurpose>();
   for (const sample_id of [...new Set([...before.keys(), ...after.keys()])].sort(compareCodeUnits)) {
     const baseline = before.get(sample_id) ?? [], candidate = after.get(sample_id) ?? [], reason = whyNotCompared(baseline, candidate);
     if (reason) { not_compared.push({ sample_id, reason }); continue; }
@@ -262,5 +272,5 @@ export function scoreExperiment(baselineRuns: Runs, candidateRuns: Runs): Experi
     return questions ? [{ purpose, compared: questions.length, baseline: side(questions.map(item => item.baseline)), candidate: side(questions.map(item => item.candidate)) }] : [];
   });
   const judge_prompt_hashes = [...new Set([...baselineRuns, ...candidateRuns].flatMap(run => run.expectation_results.flatMap(result => result.judge ? [result.judge.prompt_hash] : [])))].sort(compareCodeUnits);
-  return { layers, gate: gateOf(layers, regressed), counterexamples, not_compared, judge_prompt_hashes };
+  return { layers, gate: gateOf(layers, regressed, [...compared.values()].flat()), counterexamples, not_compared, judge_prompt_hashes };
 }

@@ -4,6 +4,7 @@ import { type PluginDatabase, type PluginDatabaseDeclaration, type PluginDatabas
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { assertPluginActionCurrent, assertPluginReadCurrent, awaitPluginEffect, currentPluginInvocation, inertAfterStop, inPluginInstance, type PluginInstance, type StoppedServiceCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { type AfterCommit, type JournalSqliteDatabase, type LibraryTransactionHooks, type LocalSqliteJournal, readSqlStatementShape, runLibraryTransaction } from "@molis-ai/molis-work-storage";
+import type { PluginRequests } from "./plugin-requests.js";
 import { type ProjectReviewCommit, projectReviewCommitControl, projectReviewForWrite } from "./project-review-commands.js";
 
 /**
@@ -144,7 +145,7 @@ export function assertReadStatement(sql: string): void {
   readSqlStatementShape(sql);
 }
 export function assertWriteStatement(sql: string): void {
-  if (!/^\s*(INSERT|UPDATE|DELETE)\b/iu.test(sql)) throw new ActionError("actions.forbidden", "Plugin writes require INSERT, UPDATE or DELETE", {
+  if (!/^\s*(INSERT|UPDATE|DELETE)\b/iu.test(sql)) throw new ActionError("actions.forbidden", "Plugin writes require an INSERT, a DELETE or an UPDATE", {
     text_key: "common.error.forbidden", details: { reason: "write_statement_required" },
   });
   readSqlStatementShape(sql);
@@ -226,7 +227,7 @@ const KEPT_STATEMENTS = 64;
  */
 export function pluginDatabaseClient<Connection extends PluginDatabaseConnection>(connections: PluginDatabaseConnections<Connection>,
   declaration: PluginDatabaseDeclaration, authorize: (permission: string) => void, instance: PluginInstance, closed: () => boolean,
-  journal?: ProjectJournalBinding): PluginDatabase {
+  requests: PluginRequests, journal?: ProjectJournalBinding): PluginDatabase {
   const { reader, writer } = connections;
   const perform = <T>(db: Connection, sql: string, parameters: readonly PluginSqlValue[], mode: "read" | "write", run: () => T): T => connections.perform ? connections.perform(db, sql, parameters, mode, run) : run();
   const permit = (permission: string) => {
@@ -261,6 +262,7 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
   });
   const client: PluginDatabase = Object.freeze({
     ...reads(reader, permitRead),
+    requests: requests.reader(permitRead),
     ...(journal ? { journal: journal.reader(permitRead) } : {}),
     ...(connections.approvalRules ? { approvalRules: connections.approvalRules } : {}),
     ...(connections.approvalHistory ? { approvalHistory: connections.approvalHistory } : {}),
@@ -293,6 +295,7 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
     let binding: ReturnType<typeof bindPluginTransaction> | undefined;
     return runLibraryTransaction({ exec: sql => writer.exec(sql), inTransaction: () => connections.inTransaction() }, hooks => {
       const handle: PluginDatabaseTransaction = Object.freeze({ ...reads(writer, check),
+        requests: requests.writer(check, body => hooks.savepoint(body)),
         ...(journal ? { journal: journal.writer(() => check(false)) } : {}),
         get decision() { check(); return record === undefined ? undefined : structuredClone(record); },
         run(sql: string, parameters: readonly PluginSqlValue[] = []) {

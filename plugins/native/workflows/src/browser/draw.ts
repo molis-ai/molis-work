@@ -112,10 +112,17 @@ function doneResult(page: WorkflowsPage, run: WorkflowRun, index: number): strin
   const step = run.steps[index]!, definition = definitionAt(run, index), { ui } = page;
   if (definition.type === "ai") return textResult(page, run, index);
   if (definition.type === "review") return note(t("workflows.result.read"));
-  if (definition.type === "judge" && definition.paths && step.verdict?.choice && !step.verdict.needs_review) return note(step.verdict.path ? t("workflows.result.path", { choice: answerWords(definition, step.verdict.choice) })
-    : t("workflows.result.path-ended", { choice: answerWords(definition, step.verdict.choice) }));
-  if (definition.type === "judge") return note(step.verdict?.passed ? (step.verdict.choice ? t("workflows.result.passed-with", { choice: step.verdict.choice }) : t("workflows.result.passed"))
-    : step.verdict?.needs_review ? t("workflows.result.unsure") : t("workflows.result.ended"));
+  if (definition.type === "judge") {
+    const verdict = step.verdict;
+    if (definition.paths && verdict?.choice && !verdict.needs_review) {
+      const choice = answerWords(definition, verdict.choice);
+      if (verdict.path) return note(t("workflows.result.path", { choice }));
+      return note(t(run.outer ? "workflows.result.item-path-ended" : "workflows.result.path-ended", { choice }));
+    }
+    if (verdict?.passed) return note(verdict.choice ? t("workflows.result.passed-with", { choice: verdict.choice }) : t("workflows.result.passed"));
+    if (verdict?.needs_review) return note(t(run.outer ? "workflows.result.item-unsure" : "workflows.result.unsure"));
+    return note(t(run.outer ? "workflows.result.item-ended" : "workflows.result.ended"));
+  }
   const ability = abilityFor(ui, definition), sends = ability?.effect === "external_send", rows = rowsOf(step.output), { presentation } = step;
   const link = presentation?.link
     ? isInternalHref(presentation.link.href)
@@ -147,7 +154,7 @@ function result(page: WorkflowsPage, run: WorkflowRun, index: number): string {
   // Nothing went wrong: it is the person's to begin, and is done as them. In a run of the workflow's own that is this step alone.
   const { by } = run.outer?.run ?? run, itself = !!by && !by.taken;
   if ((step.state === "held" || step.state === "failed") && step.press) return problem(`${words(step.problem)} <span class="wf-low">${itself ? t("workflows.work.as-you") : t("workflows.work.as-you-on")}</span>`, again(t("workflows.work.begin")) + stop);
-  if (step.state === "held" || step.state === "failed") return (step.problem && "key" in step.problem && step.problem.key === "workflows.ready.no-model" && !page.ui.ai ? noModel() : "") + problem(words(step.problem) || t("workflows.run.step-failed"), again(isHalf(step) ? t("workflows.each.go-on") : t("workflows.page.try-again")) + stop);
+  if (step.state === "held" || step.state === "failed") return (step.problem && "key" in step.problem && step.problem.key === "workflows.ready.no-model" && !page.ui.ai ? noModel() : "") + problem((words(step.problem) || t("workflows.run.step-failed")) + (step.because ? ` <span class="wf-low">${words(step.because)}</span>` : ""), again(isHalf(step) ? t("workflows.each.go-on") : t("workflows.page.try-again")) + stop);
   // A send the person left.
   return step.state === "skipped" && step.send ? note(t("workflows.result.not-sent")) + letterHtml(page.ui, run, index) : "";
 }

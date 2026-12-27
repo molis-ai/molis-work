@@ -6,7 +6,7 @@ import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesActio
   type ActionExecutionContext, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowItemRef, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { attentionEntryKey, type PluginAttentionEntryRecord } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { format, t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { FEED_PLUGIN_ID, GOALS_PLUGIN_ID, INBOX_PLUGIN_ID } from "./identity.js";
 import { inboxOrigin, inboxStatusLabel, isActiveInboxStatus, isInboxFeedItem, isInboxSourceFault, sortWaitingEntries } from "./projection.js";
@@ -18,21 +18,21 @@ const workflowActions = defineWorkflowContentActions({ id: "inbox", title: "Inbo
 export const inboxContentActions = { ...workflowActions, receive: invalidateAfterCommit(workflowActions.receive) };
 
 /**
- * 「放进 Inbox」 for what the person has in hand (119-2): the same delivery a workflow makes through `receive`, as an entry of its own, since
+ * 「放进收件箱」 for what the person has in hand (119-2): the same delivery a workflow makes through `receive`, as an entry of its own, since
  * what the platform delivers carries no words for a person. Leaving it in the list is not undone by dismissing it (Feed keeps the
  * item), so no undo is declared and none is offered.
  */
 const INBOX_CAPTURE_INTAKE = "inbox";
 const { workflow_content: _station, intake: _delivered, input_type: _input, output_type: _output, ...delivery } = workflowActions.receive.action;
 export const inboxCaptureActions = {
-  capture: invalidateAfterCommit({ ...workflowActions.receive, capability_id: "inbox.capture", action: { ...delivery, title: "放进 Inbox",
+  capture: invalidateAfterCommit({ ...workflowActions.receive, capability_id: "inbox.capture", action: { ...delivery, title: "添加到收件箱",
     description: "Keep a passage or a matter in Inbox to look at later, before deciding what to do with it. Use a to-do for something already known to need doing. Reuse request_id when retrying.",
-    audiences: ["user", "agent", "mcp"], result_subject: { id: "subject.id" }, result_view: { summary: "已放进 Inbox", title_pointer: "/title" },
-    intake: { intake_id: INBOX_CAPTURE_INTAKE, item_kind: "inbox_entry", title: "Inbox", verb: "放进 Inbox", verb_text: { key: "inbox.intake.capture.verb" }, material_field: "body",
+    audiences: ["user", "agent", "mcp"], result_subject: { id: "subject.id" }, result_view: { summary: "已添加到收件箱", summary_text: { owner: "workbench", key: "common.presentation.done" }, title_pointer: "/title" },
+    intake: { intake_id: INBOX_CAPTURE_INTAKE, item_kind: "inbox_entry", title: "Inbox", verb: "添加到收件箱", verb_text: { key: "inbox.intake.capture.verb" }, material_field: "body",
       describe: "Material or a matter to look at later, before deciding what to do with it. Use other destinations for something already known to need doing, or for a passing idea.",
       examples: ["Keep this for next week's review", "Deal with this customer's feedback later"], prepare: { capability_id: "inbox.intake.offers" } } } }),
-  /** The input of 「放进 Inbox」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `capture`. */
-  offers: defineFragmentOffersAction("inbox.intake.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以放进 Inbox", ["inbox:read"], []),
+  /** The input of 「放进收件箱」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `capture`. */
+  offers: defineFragmentOffersAction("inbox.intake.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以放进收件箱", ["inbox:read"], []),
 };
 
 export function prepareInboxIntakeOffers(input: FragmentOffersInput): FragmentActionOffer[] {
@@ -49,8 +49,8 @@ const searchEntries = defineSearchEntriesAction("inbox.search.entries", [{ kind:
 export const inboxSearchEntriesAction = { ...searchEntries, action: { ...searchEntries.action, search_source: { ...searchEntries.action.search_source!, refresh: { revalidate_on_visible: true } } } };
 export const inboxWorkEventsAction = defineWorkEventsAction("inbox.events", ["inbox_entry"], "Inbox events", ["inbox:read", "feed:read"], ["attention-created"]);
 
-const presentationValues = definePresentationValuesAction("inbox.presentation.values", ["inbox_entry"], "Inbox 事项显示字段", ["inbox:read"]);
-const presentationOverview = definePresentationOverviewAction(inboxPresentation.overview.capability_id, "Inbox 首页概况", ["inbox:read"]);
+const presentationValues = definePresentationValuesAction("inbox.presentation.values", ["inbox_entry"], "收件箱事项显示字段", ["inbox:read"]);
+const presentationOverview = definePresentationOverviewAction(inboxPresentation.overview.capability_id, "收件箱首页概况", ["inbox:read"]);
 export const inboxPresentationActions = [presentationValues, presentationOverview];
 
 const REASON_KEYS = {
@@ -61,7 +61,7 @@ const REASON_KEYS = {
   source_rule: "inbox.presentation.source_rule",
 } as const;
 
-type ContentEntry = Omit<AttentionEntryRecord, "project_id">;
+type ContentEntry = Omit<AttentionEntryRecord, "project_id"> & Pick<PluginAttentionEntryRecord, "asks">;
 
 /** What Feed shows an item an entry points at (`feed.briefs.read`): its name and where it came from, never its text. */
 export interface InboxItemBrief { item_id: string; title: string; source_label: string | null; source_kind: string | null; category: ConnectionServiceCategory; summary: string; disposition: string }
@@ -84,7 +84,7 @@ export interface InboxContentPorts {
   readSubject?(subject: ActionSubject, caller: ActionCallContext, owner?: string): Promise<ActionSubjectContext>;
   readFeed(id: string, caller: ActionCallContext): Promise<WorkflowPayload>;
   receiveFeed(input: WorkflowReceiveInput, caller: ActionCallContext): Promise<WorkflowItemRef>;
-  /** Whether Feed is there to hold what is put in: without it 「放进 Inbox」 is not offered, instead of failing once it is chosen. */
+  /** Whether Feed is there to hold what is put in: without it 「放进收件箱」 is not offered, instead of failing once it is chosen. */
   receiveAvailability(): ActionAvailability;
   /** The item's entry, open and judged: Feed adds it, or reopens the one that was done or dismissed (`feed.items.admit`); who added it is Feed's reading of the caller. */
   admit(itemId: string, caller: ActionExecutionContext): Promise<{ owner_plugin_uuid: string; entry_id: string }>;
@@ -129,12 +129,13 @@ function createInboxHomeEventsHandler(ports: InboxContentPorts) {
         : { kind: "item" as const, surface: INBOX_PLUGIN_ID, id: key, title, label: uiText.text("inbox.work-event.view-item") };
       return { event_kind: "attention-created", event_id: "inbox:" + key, subject: { kind: "inbox_entry", id: key }, occurred_at: entry.created_at, placement: "active",
         category: (sourceFault ? source?.category : item?.category) ?? DEFAULT_CONNECTION_SERVICE_CATEGORY,
-        title, summary: sourceFault ? uiText.text("inbox.work-event.source-needs-attention") : goal ? uiText.text("inbox.work-event.waiting-decision") : item?.summary || sourceLabel,
+        title, summary: sourceFault ? uiText.text("inbox.work-event.source-needs-attention") : entry.asks === "needs_decision" ? uiText.text("inbox.work-event.waiting-decision") : item?.summary || sourceLabel,
         content: sourceFault && typeof entry.detail?.user_action === "string" ? entry.detail.user_action
           : related?.content || uiText.text("inbox.work-event.original-unavailable"),
         facts: [[uiText.text("inbox.work-event.fact-from"), sourceLabel], [uiText.text("inbox.work-event.fact-state"), inboxStatusLabel(entry.status, uiText.text)],
           [uiText.text("inbox.work-event.fact-attached"), goalLabel]],
-        needs_attention: true, open: target };
+        // What its owner says it asks: a decision or an acceptance has stopped for the person, and so has what failed; a message put here to look at has not.
+        ...(entry.asks ? { state: entry.asks === "failed" ? "failed" as const : "answer" as const } : {}), needs_attention: true, open: target };
     }));
     return { source: { surface: INBOX_PLUGIN_ID, title: "Inbox", icon: "inbox" }, events: events.filter((event): event is WorkEvent => event !== null) };
   });
@@ -189,7 +190,7 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
     });
   }), bindActionHandler(inboxSubjectAction, async (input, caller) => {
     const entry = ports.entry(input.subject_id);
-    if (!isActiveInboxStatus(entry.status)) throw new ActionError("actions.subject_unavailable", "Inbox entry was already handled", { text_key: "inbox.error.entry-handled" });
+    if (!isActiveInboxStatus(entry.status)) throw new ActionError("actions.subject_unavailable", "Inbox entry was already handled", { kind: "conflict", text_key: "inbox.error.entry-handled" });
     if (!ports.readSubject) throw new ActionError("actions.service_unavailable", "Inbox subject reader is unavailable", { text_key: "common.error.unavailable" });
     const related = await ports.readSubject(inboxOrigin(entry), caller, entry.owner_plugin_uuid);
     const key = attentionEntryKey(entry), current = ports.entry(key);
@@ -267,7 +268,7 @@ export function createInboxPresentationHandlers(ports: InboxContentPorts, recomm
     }),
     bindPresentationOverviewHandler(presentationOverview, 50, async (_input, caller) => {
       const entries = sortWaitingEntries(openEntries(ports));
-      const readable = (await visibleEntries(ports, caller, entries)).slice(0, 5);
+      const readable = await visibleEntries(ports, caller, entries);
       return { summary: { key: readable.length ? "inbox.presentation.summary" : "inbox.presentation.empty" },
         subjects: readable.map(({ entry }) => ({ kind: "inbox_entry", id: attentionEntryKey(entry) })), start: [] };
     }),

@@ -85,7 +85,7 @@ const LINGGUANG_INTAKE = { intake_id: "capture", item_kind: "lingguang_spark", t
   describe: "Capture a passing thought or tentative idea for later reflection. Use other destinations for a task to complete or a reference to keep.",
   examples: ["Maybe new teammates could start by reading earlier discussions.", "Could weekly reports be generated automatically?", "What if we moved reviews to Thursday?"], prepare: { capability_id: "lingguang.fragment.offers" },
   // The project home's starting point (contract-design §2.4), on the same entry.
-  start: { title: "记下一点灵感", hint: "还没想清楚，也可以先留下。", title_text: { key: "lingguang.directory.start-title" }, hint_text: { key: "lingguang.directory.start-hint" } } } as const;
+  start: { title: "记下想法", hint: "还未成形的想法也可以先记下，稍后再整理。", title_text: { key: "lingguang.directory.start-title" }, hint_text: { key: "lingguang.directory.start-hint" } } } as const;
 
 export const lingguangActions = {
   list: withResultItems(define<Page<LingguangSparkSummary>>()("list", "灵光列表", "List active sparks in this space by cursor. Each summary previews the first line. Use lingguang.get for the full text.", "query", listInput, object({ items: { type: "array", items: sparkSummary }, next_cursor: { type: ["string", "null"] } }), read), { list: "items", id: "id", title: "title" }),
@@ -133,8 +133,8 @@ export function prepareLingguangFragmentOffers(input: FragmentOffersInput): Frag
   const source = input.fragment.object.kind && input.fragment.object.kind !== "project" && input.fragment.object.id
     ? { kind: input.fragment.object.kind, id: input.fragment.object.id, ...(sourceTitle ? { title: sourceTitle } : {}) }
     : undefined;
-  const offerTitle = tryUiText("lingguang.intake.capture.verb") ?? "记下灵光";
-  const summary = tryUiText("lingguang.offer.capture-summary", { title }) ?? `在灵光里记下一条：「${title}」`;
+  const offerTitle = tryUiText("lingguang.intake.capture.verb") ?? "Save as idea";
+  const summary = tryUiText("lingguang.offer.capture-summary", { title }) ?? `Save to Lingguang: ${title}`;
   return [{ offer_id: "capture", title: offerTitle, action: { capability_id: "lingguang.create" },
     input: { title, body, ...(source ? { source } : {}), request_id: input.request_id }, summary, editable: ["title", "body"] }];
 }

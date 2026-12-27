@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import test, { after } from "node:test";
-import { agentQuestionHtml } from "@molis-ai/molis-work-app-local-host";
+import { agentQuestionHtml } from "@molis-ai/molis-work-app-local-host/testing";
 import { INTERACTION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";

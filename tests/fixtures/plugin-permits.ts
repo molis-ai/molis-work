@@ -1,4 +1,4 @@
-import { actionPermission, createHostPermissions, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
+import { actionPermission, createHostPermissions, recordInstallConsent } from "@molis-ai/molis-work-app-local-host/testing";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 /**

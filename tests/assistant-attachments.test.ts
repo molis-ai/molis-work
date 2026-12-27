@@ -18,10 +18,11 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { existsSync } from "node:fs";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
-import { homePrompts, installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantAttachmentImage, assistantAttachments, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantService } from "@molis-ai/molis-work-app-local-host/testing";
+import { assistantAttachmentImage, assistantAttachments, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { createHash } from "node:crypto";
 import { deflateSync, crc32 } from "node:zlib";
 import { answeringTitles } from "./fixtures/background-calls.js";
@@ -31,7 +32,7 @@ import { testPermissionService, withTestPermissions } from "./fixtures/test-perm
 import { AssistantMaterialAccess } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 import { readComposerMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 import { earlierAttachments } from "../apps/local-host/dist/assistant/assistant-earlier-attachments.js";
-import { AssistantInputs } from "../apps/local-host/dist/assistant/assistant-inputs.js";
+import { composeAssistantInput } from "../apps/local-host/dist/assistant/assistant-inputs.js";
 import { formatSentMaterialBlock, sourceMaterials } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { pageText } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
@@ -47,7 +48,7 @@ test("the same file reads in the page language while what the model reads stays 
   // Reuse the same input identity so the evidence fence is deterministic across these requests.
   const sent = (["zh", "en", "ja"] as const).map(locale => runWithLocale(locale, () => ({
     block: formatSentMaterialBlock(file),
-    supplement: new AssistantInputs().compose("", [file], null, { key: "same-input" }).text,
+    supplement: composeAssistantInput("", [file], null, { key: "same-input" }).text,
   })));
   assert.deepEqual(sent[0], sent[1]);
   assert.deepEqual(sent[0], sent[2]);
@@ -540,7 +541,7 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
     }
   }
   const createAttachments = assistantModule("attachments", {
-    File, FileReader: StubFileReader, crypto: { randomUUID: () => `uuid-${++seq}` }, listArg,
+    File, TextDecoder, FileReader: StubFileReader, crypto: { randomUUID: () => `uuid-${++seq}` }, listArg,
   }).createAttachments as (deps: {
     readText: (key: string) => string;
     api: (path: string, method: string, body: { name: string; data: string }) => Promise<unknown>;
@@ -756,7 +757,7 @@ test("only the person's own copies count as earlier attachments, and a failed re
     assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { id: string; title: string }) => [item.id, item.title]), [["earlier-1", "pasted"], ["earlier-2", "page"], ["earlier-3", "file"]]);
     assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { clipped?: boolean }) => item.clipped ?? false), [true, false, false], "one kept only in part is not read back as whole");
     const { signal } = new AbortController();
-    assert.equal(await list.read("earlier-2", signal), "page text");
+    assert.deepEqual(await list.read("earlier-2", signal), { text: "page text" });
     failure = Object.assign(new Error("gone"), { code: "material.attachment.not_found" });
     assert.equal(await list.read("earlier-3", signal), undefined);
     failure = Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR" });

@@ -231,7 +231,7 @@ test("catalog renders every Coss primitive id", () => {
   assert.match(html, /mw-dir-row__stem">试用示例/);
   assert.match(html, /mw-dir-row__ext">\.pdf/);
   assert.match(html, /quarterly-planning-notes-and-a-very-long-working-copy-filename/);
-  assert.match(html, /figcaption>行让位<\/figcaption>/);
+  assert.match(html, /figcaption>文件名为操作按钮让位<\/figcaption>/);
   assert.match(html, /\.mw-catalog \[data-slot=toggle-group\]/);
 });
 
@@ -288,9 +288,9 @@ test("primitive controls keep authored states instead of a class dump", () => {
   assert.match(PRIMITIVE_STYLES, /\.mw-btn:is\(\.mw-btn--primary, \.mw-btn--secondary, \.mw-btn--danger\):disabled:not\(\[data-loading\]\) \{[^}]*background: color-mix\(in srgb, var\(--ink\) 5%, transparent\)/);
   assert.match(PRIMITIVE_STYLES, /\.mw-spinner \{[\s\S]*currentColor/);
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-catalog \.mw-btn \{ min-height: 44px/);
-  // Soft Workbench (DESIGN.md → Focus): controls take the copper stroke, fields the copper border and halo.
+  // DESIGN.md → Shared control defaults: controls take the accent stroke, a field one thin grey line on its edge.
   assert.match(PRIMITIVE_STYLES, /\.mw-btn:focus-visible \{[^}]*outline: var\(--focus-stroke, 2px solid var\(--accent\)\); outline-offset: var\(--focus-stroke-inset, 1px\)/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-input:focus, \.mw-textarea:focus \{ outline: none; border-color: var\(--accent\); box-shadow: 0 0 0 3px color-mix\(in srgb, var\(--accent\) 16%, transparent\)/);
+  assert.match(PRIMITIVE_STYLES, /\.mw-input:focus, \.mw-textarea:focus \{ outline: none; border-color: var\(--control-ring\); box-shadow: none;/);
   assert.doesNotMatch(PRIMITIVE_STYLES, /outline: 2px solid var\(--focus\)/);
   assert.doesNotMatch(PRIMITIVE_STYLES, /0 0 0 3\.5px/);
   assert.match(PRIMITIVE_STYLES, /\.mw-check, \.mw-radio \{[\s\S]*appearance: none/);
@@ -460,9 +460,9 @@ test("P0-3 catalog say returns plain text without double HTML escaping and resol
     messages: { ...pack.messages, "workbench.env.title": `Custom Renamed Heading (${pack.locale})` },
   }));
   const expectedPrefixes = {
-    zh: "选了推荐动作：",
-    en: "Chose suggested action: ",
-    ja: "推奨操作を選択しました：",
+    zh: "已选择推荐动作：",
+    en: "Selected suggested action: ",
+    ja: "推奨アクションを選択しました：",
   } as const;
 
   for (const [label, packs] of [["standard packs", basePacks], ["renamed workbench.env.title packs", renamedEnvPacks]] as const) {

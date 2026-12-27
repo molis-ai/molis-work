@@ -49,7 +49,6 @@ export const agentErrors = defineErrorCodes("agent", {
   memory_missing: "not_found",
   memory_read_changed: "conflict",
   message_closed: "conflict",
-  message_refused: "invalid",
   message_unknown: "not_found",
   offer_mismatch: "forbidden",
   offer_unknown: "not_found",

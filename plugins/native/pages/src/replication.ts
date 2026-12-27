@@ -293,7 +293,7 @@ function hasActiveRunningGeneration(db:PluginSyncBusinessDatabase):boolean{
 }
 
 /** The picture rows of the library sync reads and writes, through its own connection. A record carries its pictures whole. */
-const pictureSql=(db:PluginSyncBusinessDatabase):PagesSql=>({
+const pictureSql=(db:PluginSyncBusinessDatabase):Pick<PagesSql,"get"|"all"|"run">=>({
  get:(sql,parameters=[])=>db.prepare(sql).get(...parameters),
  all:(sql,parameters=[])=>db.prepare(sql).all(...parameters),
  run:(sql,parameters=[])=>db.prepare(sql).run(...parameters) as {changes:number|bigint},

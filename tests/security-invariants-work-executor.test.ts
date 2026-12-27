@@ -5,7 +5,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { definePlugin } from "@molis-ai/molis-work-plugin-sdk";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -54,7 +55,7 @@ function executorPlugin() {
     if (name !== "state" && name !== "session.read") await context.beforeEffect();
     if (name === "state") return { modes: EXECUTOR_MODES, default_mode: "execute" };
     if (name === "session.open") { const id = `session-${sessions.size + 1}`; sessions.add(id); return { session_id: id, runtime_session_id: id }; }
-    if (name === "session.read") return { session_id: String(input.session_id), title: "会话", state: "idle", mode: null, runs: [], runtime_session_id: null, recovery: null, for_caller: null };
+    if (name === "session.read") return { session_id: String(input.session_id), title: "会话", state: "idle", mode: null, runs: [], runtime_session_id: null, recovery: null };
     if (name === "session.update") return { session_id: String(input.session_id), mode: String(input.mode) };
     if (name === "run.start") { runs.push(String(input.task)); return { run_id: `run-${runs.length}` }; }
     return { accepted: true };
@@ -120,7 +121,7 @@ test("S-51 a follow-up scheduled before its executor plugin is revoked, or the p
     const last = service.followUps.list(sent.work.work_id).find(row => row.followup_id === pending.standing.followup_id)!.last!;
     assert.equal(last.outcome, "failed", "the round is refused when it comes due");
     // CHO-04 (batch 12): the reason is told from what the person can see; withdrawn or stopped, the plugin is in the project and not offered.
-    assert.match(savedText(last.detail ?? undefined) ?? "", /执行方插件在项目里，但现在没有运行/u, "refused because the person's directory no longer offers the executor's actions, not by something else failing");
+    assert.match(savedText(last.detail ?? undefined) ?? "", /处理此工作的插件未运行/u, "refused because the person's directory no longer offers the executor's actions, not by something else failing");
     assert.deepEqual(executor.handled.slice(handledBefore), [], "none of the executor's actions ran after it was revoked, reads included");
     assert.equal(executor.runs.length, 1, "no round started in the executor");
     assert.equal(store.rounds(sent.work.work_id).length, roundsBefore, "the work records no round for the refused follow-up");
@@ -135,7 +136,7 @@ test("S-51 a follow-up scheduled before its executor plugin is revoked, or the p
     await stopping.ran();
     const stopped = service.followUps.list(sent.work.work_id).find(row => row.followup_id === stopping.standing.followup_id)!.last!;
     assert.equal(stopped.outcome, "failed", "the round is refused when it comes due");
-    assert.match(savedText(stopped.detail ?? undefined) ?? "", /执行方插件在项目里，但现在没有运行/u, "refused because the stopped executor's actions are gone, not by something else failing");
+    assert.match(savedText(stopped.detail ?? undefined) ?? "", /处理此工作的插件未运行/u, "refused because the stopped executor's actions are gone, not by something else failing");
     assert.deepEqual(executor.handled.slice(handledBeforeStop), [], "none of the stopped executor's actions ran");
     assert.equal(executor.runs.length, 1, "no round started in the stopped executor");
     assert.equal(store.rounds(sent.work.work_id).length, roundsBefore, "the work records no round for either refused follow-up");

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
+import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
 
 // S-102: a project's storage directory is <projects directory>/<project_id>; a project id is one plain directory name, so a catalog row
 // (an edited or restored catalog) can never point a file operation (delete, rename, source-state scan) outside that directory.
@@ -13,7 +13,7 @@ import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 const insertRow = (home: string, projectId: string) => {
   const db = openTestSqlite(join(home, "projects", "catalog.db"));
   try {
-    db.prepare("INSERT INTO projects (project_id, display_name, source, data_class, created_at, updated_at) VALUES (?, 'x', 'created', 'user', 't', 't')").run(projectId);
+    db.prepare("INSERT INTO projects (project_id, display_name, created_at, updated_at) VALUES (?, 'x', 't', 't')").run(projectId);
   } finally { db.close(); }
 };
 const guarded = { code: "catalog.project_storage_invalid" };

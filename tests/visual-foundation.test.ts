@@ -23,8 +23,9 @@ import {
   notoSansScFontFilePath,
   renderSkinScope,
 } from "@molis-ai/molis-work-design-system";
-import { pluginWorkbenchClientAsset, pluginWorkbenchPacks, STYLES } from "@molis-ai/molis-work-app-workbench";
-import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host";
+import { pluginWorkbenchClientAsset, pluginWorkbenchPacks } from "@molis-ai/molis-work-app-workbench";
+import { STYLES } from "@molis-ai/molis-work-app-workbench/testing";
+import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   renderMolisWorkArrivalStylesheet,
   renderMolisWorkSettingsStylesheet,

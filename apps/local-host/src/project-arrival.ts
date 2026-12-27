@@ -4,7 +4,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { composeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "@molis-ai/molis-work-app-workbench";
 import { projectGuidanceActions as guidanceActions, type AddProjectGuidanceInput, type DecideProjectGuidanceProposalInput, type UpdateProjectGuidanceInput } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import { ActionError, isResumeSummaryAction, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isResumeSummaryAction, type ActionSubject, type BoundActionClient, type OpenTarget, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { mainlineActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { workLineWindow } from "@molis-ai/molis-work-contracts/services/work-line";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { localizeWebErrorMessage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { collectPages } from "@molis-ai/molis-work-plugin-sdk";
@@ -182,12 +184,14 @@ async function settleBriefRead<T>(read: Promise<T>): Promise<{ ok: true; value: 
   finally { if (timer) clearTimeout(timer); }
 }
 
-function briefEvent(event: HomeEventView): BriefEvent {
-  const open = event.open;
+const subjectKey = ({ kind, id }: ActionSubject) => JSON.stringify([kind, id]);
+const briefOpen = (open: OpenTarget | null): BriefEvent["open"] => open && { surface: open.surface, id: open.kind === "surface" ? null : open.id, title: open.title };
+
+function briefEvent(event: HomeEventView, waiting: ReadonlySet<string>): BriefEvent {
   return {
-    event_id: event.event_id, recent: event.recent, title: event.title, summary: event.summary, occurred_at: event.occurred_at, placement: event.placement, needs_attention: event.needs_attention,
+    event_id: event.event_id, recent: event.recent, title: event.title, summary: event.summary, occurred_at: event.occurred_at, placement: event.placement, waiting: waiting.has(subjectKey(event.subject)),
     ...(event.scheduled_at === undefined ? {} : { scheduled_at: event.scheduled_at }),
-    open: open ? { surface: open.surface, id: open.kind === "surface" ? null : open.id, title: open.title } : null,
+    open: briefOpen(event.open),
     source_title: event.origin.title,
   };
 }
@@ -214,7 +218,7 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
     if (!project) {
       // The personal space is made the first time it is opened; until then it has nothing to read.
       if (projectId !== PERSONAL_SPACE_PROJECT_ID) return null;
-      return briefResponse({ project_id: projectId, personal: true, opened_at: null, description: null, progress: [], events: [], now: new Date().toISOString() });
+      return briefResponse({ project_id: projectId, personal: true, opened_at: null, description: null, progress: [], events: [], waiting: [], now: new Date().toISOString() });
     }
     const personal = isPersonalSpace(project), now = new Date();
     const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
@@ -246,27 +250,29 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
       return {
         items: progress.map(item => ({
           item_id: item.id, title: item.title, work_status: item.status,
-          next_hint: item.next_hint, pending_decision_count: item.pending_decision_count, updated_at: item.updated_at,
+          next_hint: item.next_hint, updated_at: item.updated_at,
         })),
         detail: source.summary.focus?.detail ?? null,
         focusId: source.summary.focus?.subject.id,
       };
     };
-    const [resume, events, guidance] = await Promise.all([
+    const [resume, events, waits, guidance] = await Promise.all([
       personal ? Promise.resolve({ ok: true as const, value: { items: [] as BriefProgressItem[], detail: null, focusId: undefined } }) : settleBriefRead(readResume()),
       settleBriefRead(actions.invoke(homeActions.events, homeEventWindow(now))),
+      settleBriefRead(actions.invoke(mainlineActions.waiting, workLineWindow(now.getTime()))),
       // The introduction the person accepted at creation is kept here; a project made another way may carry long-term notes instead.
       remembered?.description || personal ? Promise.resolve({ ok: false as const }) : settleBriefRead(actions.invoke(pinnedProjectGuidanceRead, {})),
     ]);
     const progressList: BriefProgressItem[] | null = resume.ok ? resume.value?.items ?? [] : null;
-    const eventList: BriefEvent[] | null = events.ok ? events.value.events.map(briefEvent) : null;
+    const waiting = waits.ok ? waits.value.items : null, waitingKeys = new Set((waiting ?? []).map(item => subjectKey(item.subject)));
+    const eventList: BriefEvent[] | null = events.ok ? events.value.events.map(event => briefEvent(event, waitingKeys)) : null;
     const detail = resume.ok && resume.value !== null ? resume.value.detail : null;
     const context = guidance.ok ? guidance.value.entries.find(entry => entry.active && entry.kind === "context") : undefined;
     return briefResponse({
       project_id: project.project_id, personal,
       opened_at: remembered?.last_opened_at ?? null,
       description: remembered?.description ?? (context ? descriptionFromSummary(context.content) : null),
-      progress: progressList, events: eventList,
+      progress: progressList, events: eventList, waiting: waiting && waiting.map(({ title, summary, since, open }) => ({ title, caption: summary, since, open: briefOpen(open) })),
       current_id: resume.ok ? resume.value?.focusId : undefined,
       current_detail: detail ? oneLine(detail) : null,
       now: now.toISOString(),

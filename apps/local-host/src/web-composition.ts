@@ -3,13 +3,14 @@ import timers from "node:timers/promises";
 import type { WorkbenchRenderer, WorkbenchRendererPorts } from "@molis-ai/molis-work-app-workbench";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { outsideCaller } from "./outside-caller.js";
 import { hostLog, runBackgroundWork } from "@molis-ai/molis-work-host-base";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
-import { createBrowserSurfaceDriver, lazyBrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
+import { createBrowserSurfaceDriver, homeBrowser, lazyBrowserHost, locateBrowser } from "@molis-ai/molis-work-service-browser";
 import { readStorageSpace, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createLocalArtifactHttp } from "./artifact-library-http.js";
 import type { AssistantService } from "./assistant/assistant-service.js";
-import { onAttentionChangeOf } from "./attention-reader.js";
+import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { BrowserSiteDecisions, registerBrowserSurfaces } from "./browser/browser-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { CloudImClient, cloudServiceEndpoint } from "./cloud-im-client.js";
@@ -31,7 +32,6 @@ import type { PersonalAccountLease } from "./personal-auth.js";
 import type { MolisWorkProjectCatalog, MolisWorkProjectCatalogOptions } from "./project-catalog.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HostPersonEntry, HostProjects } from "./project-host-ports.js";
-import { homeBrowser } from "./fixed-browser.js";
 import { createLocalWebAssets } from "./web-assets.js";
 import { LOCAL_PAGE_CSP } from "./web-http.js";
 import type { WebLocale } from "./web-locale.js";
@@ -211,7 +211,6 @@ export function createWebStorageResources(options: {
   const projectExists = async (id: string) => Boolean(fixture && id === fixture.projectId)
     || await withCatalog({ homeDirectory: home }, catalog => projectOrNull(catalog, id) !== null);
   const unregister = registerBrowserSurfaces(localHost, {
-    siteDecisions: () => sites.list(),
     driverFor: async projectId => {
       if (!sites.enabled || !locateBrowser() || !await projectExists(projectId)) return null;
       let driver = drivers.get(projectId);
@@ -237,7 +236,8 @@ export function attachWebAssistant(closed: AbortSignal, home: string, assistant:
       await timers.setTimeout(15_000, undefined, { signal: closed, ref: false });
     }
   }).catch(error => { if (!closed.aborted) hostLog.warn("assistant", "background_failed", error); });
-  const look = <T>(fn: () => Promise<T>) => runWithMolisWorkHome(home, () => withCallId(newCallId(), () => runBackgroundWork(lastLocale(), fn)));
+  const look = <T>(fn: () => Promise<T>) => outsideCaller(() =>
+    runWithMolisWorkHome(home, () => withCallId(newCallId(), () => runBackgroundWork(lastLocale(), fn))));
   let pending = new Set<string>(), catchUp = false, scanning = false;
   const changed = async (project?: string) => {
     if (project === undefined) catchUp = true;

@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
-import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, type ActionErrorText, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { OAuthGrant, OAuthTokenRequestDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { actionErrorKind, controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { isDeclaredOAuth } from "@molis-ai/molis-work-plugin-sdk/oauth";
-import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
+import { assertSecretStoreWritable, homeKey } from "@molis-ai/molis-work-storage";
 import { untilAborted } from "@molis-ai/molis-work-host-base";
 import { connectorHost, type OAuthReturn, type OAuthServiceOwner } from "./connector-host.js";
 import { assertConnectorAuthorizationPending, connectionAuthorization, type OAuthCallback, submitConnectorActivation } from "./oauth-authorization.js";
@@ -43,7 +43,8 @@ export interface SharedRefresh<T> {
 function cancelledBy(signal: AbortSignal): boolean {
   if (!signal.aborted) return false;
   const reason: unknown = signal.reason;
-  if (reason instanceof DOMException) return reason.name === "AbortError" || reason.name === "TimeoutError";
+  if (isAbortError(reason)) return true;
+  if (reason instanceof DOMException && reason.name === "TimeoutError") return true;
   const kind = actionErrorKind(reason);
   return kind === "cancelled" || kind === "timeout";
 }
@@ -52,7 +53,7 @@ function cancelledBy(signal: AbortSignal): boolean {
 export function startSharedRefresh<T>(first: ConnectorCallControl, run: (refresh: SharedRefreshRun) => Promise<T>): SharedRefresh<T> {
   type Participant = { control: ConnectorCallControl; leave: (withdrawn: boolean) => void };
   const participants = new Set<Participant>();
-  let withdrawn = false, discarded = false;
+  let withdrawn = false, discarded = false, closed = false;
   const ended = (participant: Participant): false => { participant.leave(!cancelledBy(participant.control.signal)); return false; };
   const live = (participant: Participant): boolean => {
     if (participant.control.signal.aborted) return ended(participant);
@@ -67,10 +68,12 @@ export function startSharedRefresh<T>(first: ConnectorCallControl, run: (refresh
     async beforeEffect() {
       // Whoever joins while one is being asked is asked too: the set itself is walked, not a copy of it.
       for (const participant of participants) if (await checked(participant)) return;
+      closed = true;
       throw new ActionError("actions.cancelled", "No caller is waiting for this refresh", { text_key: "common.error.cancelled" });
     },
     current() {
       for (const participant of [...participants]) if (live(participant)) return;
+      closed = true;
       throw new ActionError("actions.cancelled", "No caller is waiting for this refresh", { text_key: "common.error.cancelled" });
     },
   };
@@ -107,10 +110,13 @@ export function startSharedRefresh<T>(first: ConnectorCallControl, run: (refresh
     } finally { participant.leave(false); }
   };
   const opening = enter(first);
-  const result = run({ control, settle, outcome });
+  let result: Promise<T>;
+  try { result = run({ control, settle, outcome }); }
+  catch (error) { closed = true; result = Promise.reject(error); }
+  const done = result.then(() => undefined, () => { closed = true; });
   const answer = answered(opening, result);
   answer.catch(() => {});
-  return { first: answer, get open() { return !discarded; }, join: async call => answered(enter(call), result), done: result.then(() => undefined, () => undefined) };
+  return { first: answer, get open() { return !discarded && !closed; }, join: async call => answered(enter(call), result), done };
 }
 
 // ---------------------------------------------------------------------------
@@ -390,7 +396,7 @@ const pendingRefreshes = new Map<string, Promise<SharedRefresh<string> | null>>(
 /** Resolves an OAuth access token, sharing one in-flight refresh per connection across callers (RAC-1085, S-95). */
 export async function resolveApiOAuthToken(home: string, id: string, control: ConnectorCallControl, forceRefresh = false, fetchImpl?: typeof fetch,
   owners: OAuthOwners = registryOwners(home), network?: OAuthNetwork): Promise<string> {
-  const key = `${resolve(home)}:${id}`;
+  const key = JSON.stringify([homeKey(home), id]);
   while (true) {
     await control.beforeEffect(); control.current();
     const inFlight = refreshes.get(key);

@@ -5,12 +5,13 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshInput } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isInvalidateTopic, mergeInvalidateTargets, type PlatformShellTopic, type ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { UiTransferHint } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
 import type { PageActionRequest } from "./plugin-actions-client.js";
 
 type Invalidation = Extract<ShellEventFrame, { kind: "invalidate" }>;
 type Change = Omit<Invalidation, "seq">;
-type Word = Change | Omit<Extract<ShellEventFrame, { kind: "home_recent" }>, "seq"> | { kind: "attention" | "directory"; partition_id: string | null } | { kind: "platform"; partition_id: null; topic: PlatformShellTopic };
+type Word = Change | Omit<Extract<ShellEventFrame, { kind: "home_recent" }>, "seq"> | { kind: "attention" | "directory"; partition_id: string | null } | { kind: "platform"; partition_id: string | null; topic: PlatformShellTopic };
 type PendingChange = { target: InvalidateTarget; origin?: string; onlyIfChanged: boolean };
 /** A change as its owner raised it, before batching and the subject proof: for in-process caches, which disclose nothing. */
 export type RaisedChange = { readonly owner: RefreshOwner; readonly topics: readonly InvalidateTopic[]; readonly revision?: string };
@@ -117,8 +118,8 @@ export class AggregateSlices {
         // An earlier HTTP request on the same page session may have been cancelled or superseded while THIS request is still live.
         // Re-verify THIS caller's authority/signal/owner first, then fall through to run a fresh load.
         check();
-        const cancelled = error instanceof Error
-          && (error.name === "AbortError" || (error as { code?: unknown }).code === "actions.cancelled");
+        const cancelled = isAbortError(error)
+          || (error instanceof Error && (error as { code?: unknown }).code === "actions.cancelled");
         if (!cancelled) throw error;
       }
       if (collection.get(previousKey) === previous) collection.delete(previousKey);
@@ -144,7 +145,13 @@ export class AggregateSlices {
     };
     collection.set(key, entry);
     try { return await entry.pending as T; }
-    catch (error) { if (collection.get(key) === entry) collection.delete(key); throw error; }
+    catch (error) {
+      const own = collection.get(key) === entry;
+      if (own) collection.delete(key);
+      // The page still says this is being read. It reads again once, without a display budget, and hears why it failed.
+      if (own && !reader.aborted && owner.current() && late()) notify();
+      throw error;
+    }
   }
 }
 
@@ -300,8 +307,8 @@ export class ShellEvents {
 
   directory(partition_id: string | null): void { this.publish({ kind: "directory", partition_id }); }
   attention(partition_id: string | null): void { this.publish({ kind: "attention", partition_id }); }
-  /** Home-wide platform state changed (appearance, sync status, a connection authorization): every page of this Home rereads its own. */
-  platform(topic: PlatformShellTopic): void { this.publish({ kind: "platform", partition_id: null, topic }); }
+  /** Platform state changed (appearance, sync status, a connection authorization): every page of this Home rereads its own; one project's, only that project's. */
+  platform(topic: PlatformShellTopic, partition_id: string | null = null): void { this.publish({ kind: "platform", partition_id, topic }); }
 
   /** Something moved between two plugins of this partition, for the pages open now (display only; see `UiTransferHint`). */
   transferHint(partition_id: string, hint: UiTransferHint): void {

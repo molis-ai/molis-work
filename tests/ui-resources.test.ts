@@ -11,7 +11,7 @@ import { BASELINE_REGISTRY, INTER_VARIABLE_ASSET_PATH, interVariableFontFilePath
 import { inspectLocaleSet, parseUiLanguageCatalog } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantBoardSamples, parseAssistantFrame } from "@molis-ai/molis-work-app-workbench/board";
 import { withPageText } from "./fixtures/page-text.js";
-import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host";
+import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host/testing";
 import { parseShippedLanguageFile } from "./fixtures/shipped-language-file.js";
 
 // The one table of what ships with the product (specs/font-and-skin-system/a-section-contract.md §1.3, §3.6). What a row says of a file, and that nothing ships without a row.

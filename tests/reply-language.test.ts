@@ -10,12 +10,14 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { homePrompts, installHostUiText, AssistantService, AssistantStore, assistantRoundActions, lastUsedLocale, LOCALE_COOKIE, LocalHost, MolisWorkLocalHost, readUiLocale, rememberUiLocale, replyLanguage, UI_LOCALE_RELATIVE_PATH, type WebLocale } from "@molis-ai/molis-work-app-local-host";
-import { activeLocale, captureHostLog, pageLocale, runBackgroundWork, runWithLocale, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { installHostUiText, lastUsedLocale, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, AssistantService, AssistantStore, assistantRoundActions, LOCALE_COOKIE, LocalHost, readUiLocale, rememberUiLocale, replyLanguage, UI_LOCALE_RELATIVE_PATH, type WebLocale } from "@molis-ai/molis-work-app-local-host/testing";
+import { activeLocale, pageLocale, runBackgroundWork, runWithLocale } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -205,6 +207,9 @@ test("FSS-71 a card prepared again follows the page that asked, not the record a
     card: { title: "Save note", summary: "Save one note", reference: { capability_id: definition.capability_id, provider_id: "d344892e-ddd3-4008-b68d-963a42f06d94" }, input: {} } });
   assert.equal(placed.status, 200, "the card is placed");
   const { card } = await placed.json() as { card: { card_id: string } };
+  // Redo is only offered for stale cards (9336430a41); mark the placed card stale before asking the page to prepare it again.
+  const cardsDb = new DatabaseSync(homeSqlitePath(served.home, "home"));
+  try { cardsDb.prepare("UPDATE assistant_cards SET status = 'stale', body = json_set(body, '$.status', 'stale') WHERE card_id = ?").run(card.card_id); } finally { cardsDb.close(); }
   const prepareAgain = async () => {
     const rounds = (await served.work(workId, "zh")).rounds.length;
     const redo = await served.request(`/api/assistant/works/${workId}/cards/${card.card_id}/redo`, "zh", {});

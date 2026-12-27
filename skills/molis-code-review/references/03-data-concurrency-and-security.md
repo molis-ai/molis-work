@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | **1. 权限链** | `UnifiedPermissionService`（`horizontal/permissions`：`check` / `holdsService` / `recordGrant` / `onRevoked` / `revocationSignal`） | 见下节「全量权限 100% 过 UPS 专项深审」七大破窗点 |
 | **2. 插件链** | `PartitionPluginHost` + 按 `local_access` 分档 `ExtensionHost`（至多 4 进程，`A9`）+ 分区独立 WAL 库 + 懒加载 `srcdoc` iframe | 内置插件同进程特权、共用 `molis-work.db` 遗留表、未打开就预挂全部页面、按固定数量强制回收隐藏框（`D17`）、插件越界访问外层文档 |
-| **3. 模型链** | Local Host -> `horizontal/agent-host`（全仓唯一 `@prologue/sdk` 依赖方）-> `@prologue/sdk` | 业务模块或插件直连厂商 HTTP API、绕过 `agent-host` 私调 SDK、多进程争抢同一 Home 模型运行时 |
+| **3. 模型链** | `horizontal/models`（选型、连接与发送前后核对）-> `horizontal/agent-host`（全仓唯一 `@prologue/sdk` 依赖方）-> `@prologue/sdk`（Local Host 仅接线与路由） | 业务模块或插件直连厂商 HTTP API、绕过 `agent-host` 私调 SDK、多进程争抢同一 Home 模型运行时 |
 | **4. 动作链** | `ActionService`（`[provider_id, capability_id, project_id]`）+ 唯一回环网关 `/api/internal/action-service` | 调用方从 JSON 请求体自报 `actor`/`user` 身份（必须由宿主注入 `ActionCallContext` 并经 `isDirectLocalPerson(caller)` / `isDirectPerson(caller)` 校验，且网关入口拒绝自称 `agent:` 的外部客户端）、漏标 `EffectClass`、绕过动作服务直接调处理器（输入检查与权限核对随之一起跳过，处理器里“schema 已保证”的前提也不再成立） |
 | **5. 刷新链** | 插件写后发精准作用域 `invalidate(target)` -> 外壳唯一 leader-elected 复用 `/api/events` SSE -> `host.onRefresh` + `(plugin_uuid, partition_id, revision)` 切片缓存 | 外壳散落 `setInterval` 轮询、盲目全局广播刷新、非语言切换调 `location.reload()` / `refreshShell`（`D10` 已删）、臆测 TTL 缓存过期 |
 
@@ -52,7 +52,7 @@
 9. **GUI 界面操控总开关与站点/应用「记住」授权**：
    - 侧栏浏览器总开关（`operate:browser`）、桌面操控总开关（`operate:computer`）、通用界面操控（`operate:surface`），以及对具体网站（`browser:<origin>`）和桌面应用（`desktop_app:<bundleId>`）的不可逆操作「记住」批准（及文件上传点名批准），是否统一归入 UPS 体系？**重点排查任何本地配置文件或连接器配置是否形成了绕过 UPS 撤权链与「设置 › 权限与放行」总表的法外孤岛（已退役磁盘残件不得再被读取生效）！**
 10. **跨时间工作委托与后台/工作流执行许可**：
-    - `createPrologueDelegations` 工作委托、`assistant.scheduled.run` 只读约束与 `workflow:<plugin_uuid>:<id>` 无人值守许可，是否全部落入 UPS、按各自独立主体/工作流隔离（严禁共用全局键），并在撤回时经 `onRevoked` 拦下排队中尚未执行的读取。插件自主工作流须由本人在宿主原处授权卡（`host.grantCard` + `trusted_grant`）开启，仅放行卡上动作及 `reads_project` 同项目只读，永不放行删除与外发，撤权即停（`S-unattended-work`）；跨插件派活「始终允许」落于派活方保留权限 `hand:<plugin>`（`S-agent-handover`）。
+    - `createPrologueDelegations` 工作委托、`assistant.scheduled.run` 只读约束与 `workflow:<plugin_uuid>:<id>` 无人值守许可，是否全部落入 UPS、按各自独立主体/工作流隔离（严禁共用全局键），并在撤回时经 `onRevoked` 拦下排队中尚未执行的读取。插件自主工作流须由本人在宿主原处授权卡（`host.grantCard` + `trusted_grant`）开启，仅放行卡上动作及 `reads_project` 同项目只读，永不放行删除与外发，撤权即停（`S-unattended-work`）；跨插件派活「始终允许」落于派活方保留权限 `hand:<plugin>`（`S-agent-handover`）。本人停下的助理工作仅可由本人在原工作内亲手动作（`isDirectLocalPerson`）沿停前权限开新 epoch 续开，定时/插件/子任务/旧队列与已归档或撤权工作一律拒绝（`S-stopped-work-reopen`）。
 
 ### 2.2 七大高频破窗点（逐处代码排查清单）
 
@@ -73,7 +73,7 @@
 5. **严查非动作入口与旁路数据流漏过 UPS**：
    - 权限绝不只在 `ActionService` 入口核一次！逐一追踪以下 7 条旁路是否同样过 UPS：
      - `/api/events` SSE 及其他页面长连接推流：建连、每帧发出与断线重连 `Last-Event-ID` 回放前都当场复核授权与归属，撤权或切账号即断；慢读者不在服务端无界排队（合并进下一帧，或丢弃后补一帧 `reset` 让页面重读）；正常结束与被切断对页面可区分；
-     - `system.search` 全文检索与 `horizontal/knowledge` 召回过滤；
+     - `system.search` 全文检索、`horizontal/knowledge` 召回过滤，以及「不让 AI 读」标记在搜索、对象读取、列表/嵌套引用与插件自读送模型（`caller.kept_from_ai`）全链的一致排除（不误拦本人直读）；
      - 分页列表拿着不透明 `cursor` 请求下一页时的调用方绑定与实时撤权复核；
      - 在途请求去重（in-flight dedupe）第二个调用方复用 Promise 前的同步 `UPS.check`；
      - `horizontal/connectors/src/` 外部连接读写与 `outbound-mcp` / `external-mcp` 工具发现及调用；
@@ -106,9 +106,10 @@
 - **真删除、一次性撤销令牌与卸载留数据**：
   - `*.discard` 撤销新建动作必须只认一次性创建凭据（`C-08` `D1`），防误删既有正式对象。
 - **替本人往外发、代本人办事的命令（`C-08` / `C-11`）**：
-  - 自己往下走的过程（后台接续、定时）里不得直接对外发送：必须停在那一步，把将要发出的内容原样给本人看；命令声明 `trusted_send` 时，只能在平台自己的发送卡（`host.sendCard`）上点头：插件页面不得自己画确认再代提交，核对卡上读的是冻结的动作与输入、发出的就是那一份，且只放行一次。断在半路、结果不明的发送须标「待核对」，不得自动重发。
-  - 插件让 AI 办一件活（`services.agents`，[S-agent-works](../../../docs/system/security-invariants/S-agent-works.md)）时，核对要出这个插件的活只有本人按下的才开得了，外部工具、定时与后台任务发起的调用进不来；交给别的插件的，第一次要在平台的卡上问过本人；插件只能看和停自己开的那些；停用、卸载、收回 `agent:run` 后它不再继续，等着接着做的也算。跨插件文件执行器（`executors.handed.*`）仅本人或持含 `.run`/`.read` 无人值守授权卡可调，只回状态与改动文件、不露正文（`S-executor-handed`）；外部留话去修只认本人原话且提交推送仍须批准（`S-git-pull-notes`）。
+  - 自己往下走的过程（后台接续、定时）里不得直接对外发送：必须停在那一步，把将要发出的内容原样给本人看；命令声明 `trusted_send` 时，只能在平台自己的发送卡（`host.sendCard`）上点头：插件页面不得自己画确认再代提交，核对卡上读的是冻结的动作与输入、发出的就是那一份，且只放行一次。断在半路、结果不明的发送须标「待核对」，不得自动重发。团队空间里本人决定即其一票，仅认本人工作台页（`shellPageRead`）及经路由核验的宿主发送/授权卡（`shellCardRequest`），专用卡须先核验再投票并按原请求法定人数执行，CLI、管理入口、外部 MCP 与插件页自发请求一律拒投（`S-acceptance-person-decides`）。
+  - 插件让 AI 办一件活（`services.agents`，[S-agent-works](../../../docs/system/security-invariants/S-agent-works.md)）时，核对要出这个插件的活只有本人按下的、或本人在卡上打开的无人值守工作交给卡上写明的那个插件，才开得了，外部工具、定时与后台任务发起的调用进不来；交给别的插件的，第一次要在平台的卡上问过本人；插件只能看和停自己开的那些；停用、卸载、收回 `agent:run` 后它不再继续，等着接着做的也算，收回那张卡的授权后也一样。交活只有这一条路，不许另建；外部留话去修只认本人原话且提交推送仍须批准（`S-git-pull-notes`）。
   - 真删除对象或项目必须连带清理全部版本、后台作业输入、关联授权记录与孤立 Blob GC；而**普通卸载/停用插件（或普通卸载应用）必须完整保留用户原分区库文件、账号绑定与 UPS `permanent` 长期授权**，重新启用/重装后即刻恢复（不写 `:memory:` schema diff 或整块重建）。
+  - 本人删掉自己写的内容后，同一份原文还可能留在幂等回执、检索索引、通知列表和草稿里：顺着写入路径找一遍，撤回期过了就一起清掉，只留「这里删过一条」。不拦：系统承诺保留的审计记录、别人自己另存的副本。
 - **预 1.0 零迁移铁律（决定 69）与 Postel 宽容度**：
   - 对照 `docs/system/CONTRACT-CHANGES.md`，严查是否残留 `1.0.0` 前的历史格式兼容读取、`legacy`/`compat`/`backfill` 命名（`pnpm lint:ci` `no-compat-name`）、非空 `upgrades` 数组、`ALTER TABLE` / `ensureSqliteColumn(`，或退役的 Manifest 字段（`version` / `capabilities.consumes` / `signature`，`A1` 要求直接硬拒；`artifacts.consumes` 与 `process_items.consumes` 仍为现行类型消费声明）。
   - 同时检查演进块是否避免了锁死 `additionalProperties: false`，能宽容忽略未知扩展字段。
@@ -133,9 +134,10 @@
   - 按 `D8` 移除硬超时后，核查同连接/同槽位的新请求能否主动 `abort` 顶掉卡住的旧在途请求或有序排队（防去墙钟后变永久死锁）；跨模块通知与唤醒必须在 SQLite 事务 `COMMIT` 之后派发（防事务内读库自锁）；撤销本机文件/网络等高权限时，不只拦后续调用，还须当场卸载正持有该沙箱权限的驻留扩展进程（联网档等转发口确认吊销后返回）。
   - 受外部撤权或成员资格影响的写入须在提交事务内复核状态（守 `C-09`）；异步提交、切换与迁移须保证幂等且不损用户内容（不串写旧对象、不重发已确认提交、先留新副本再清旧副本）。
 - **在途监控与热路径零重复开库/读盘**：等待外部响应或监听取消/撤权的周期监控循环，只应检查内存态并交由 `onRevoked` / `AbortSignal` 事件即时打断在途 I/O，严禁在短周期轮询里反复打开 SQLite 连接、重读密封凭据文件或拍全量快照；单次请求与单对象路由同样排查不必要的重复开库、提前预读未用凭据或全目录巡检。
-- **页面跟随的实时视图要接得上、分得清**：首读与监听之间不能有漏掉变更的空档（先挂监听再读，或首读结果带版本与监听衔接）；按版本丢弃重复和更旧的帧，迟到的旧响应不覆盖当前对象；一次读失败后同一版本要能再送达，不让页面停在「读不出」。加载中、读不出、断线与确实为空分开呈现，断线保留上次快照并标出时间，恢复前不让旧快照上的操作生效；离开或换对象时释放监听。不拦：只读一次的页面不必订阅；每次整份重发而非增量补丁是合理做法；服务端不必为每个读者保留历史帧。
+- **页面跟随的实时视图要接得上、分得清**：首读与监听之间不能有漏掉变更的空档（先挂监听再读，或首读结果带版本与监听衔接）；按版本丢弃重复和更旧的帧，迟到的旧响应不覆盖当前对象；一次读失败后同一版本要能再送达，不让页面停在「读不出」。加载中、读不出、断线与确实为空分开呈现，断线保留上次快照并标出时间，恢复前不让旧快照上的操作生效；离开或换对象时释放监听。还没读完也不算读不出：限时先画页面时，没回话的那块写「正在读」，答复到了（包括失败）再换掉。交给模型的材料同样要分清：读失败要告诉它没读到，不能当成没有。不拦：只读一次的页面不必订阅；每次整份重发而非增量补丁是合理做法；服务端不必为每个读者保留历史帧。
 - **共享快照与写时复制**：把「每个读者一份拷贝」改成共享的冻结对象后，逐一查从发布物可达的对象还有没有原地写，包括经引用放进快照的字段和终态后才到的晚事件；严格模式下写冻结对象直接抛错，一处静默串改会变成运行期崩溃。对象离开主人（经动作返回、跨进程）时才复制。按引用相等算增量的，未变字段每次发布要保持同一对象，否则增量退化成整份重发。不报：读者共享同一冻结对象、不再各自深拷贝。
 - **按 Home 存的内存表**：进程里按 Home 记的状态放进 `packages/host-base/src/home-tables.ts` 的容器，用容器给的同一个路径名（磁盘上的大小写），不另写以 `resolve`、`realpath` 或原样字符串作键的模块级表。新表写明寿命：默认随宿主，宿主放开 Home 时释放；随进程的要说明为何比宿主活得久。订阅与在途操作随订阅者、随操作离开，不随宿主整批丢。核查：关闭再打开同一 Home 拿到的是新服务，另一个 Home 不受波及。不报：有上限的缓存，以宿主、库等对象作键的 WeakMap。
+- **整份替换先留底**：导入、回退、AI 整体改写这类一次换掉全部内容的写入，先把原样留成一版并给撤销，留底失败就不替换。不拦：逐处编辑、已有版本历史能找回原样的替换。
 - **派生索引替代真相源查询**：把扫描真相源换成键值、计数器或缓存（O(N)→O(1)）时，核对副作用与写索引之间的崩溃、撤权和抛错窗口。原扫描能防住的重复执行或漏读，新索引要么与副作用同一提交，要么未命中时仍能对照真相源。不报：索引只加速展示，未命中只是慢一点。
 - **休眠、到期唤醒与资源释放**：
   - 核查后台 `search`、`knowledge` 或单插件 `onDue` 定时唤醒（`S-partition-wake-scope`）在项目关闭或休眠时，是否误唤醒同分区内处于休眠态的兄弟插件；定时任务到期执行时须经 UPS 复核执行者当前权限，已入队通知按 `A6` 照常投递。已授权无人值守工作流在项目关闭时仅可唤醒步骤及其来源/默认搜索依赖的同项目已启用插件，用毕即释放（`S-partition-wake-scope`、`S-unattended-work`）。

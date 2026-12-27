@@ -2,6 +2,7 @@ import type { PluginConnectionMethod } from "@molis-ai/molis-work-contracts/plat
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isRecord } from "./json-value.js";
 import { ACTION_ERROR_CODE, PLATFORM_REFUSAL_REF, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery, platformErrorKind, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+export { errorCode, hasErrorCodePrefix } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import { trySharedUiText } from "./ui/text.js";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { readTextArgs, type TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -75,10 +76,10 @@ const KIND_STATUS: Readonly<Record<ActionErrorKind, number>> = {
   cancelled: 499, internal: 500, upstream: 502, unavailable: 503, timeout: 504,
 };
 
-const STATUS_KIND = new Map<number, ActionErrorKind>([
+const STATUS_KIND = /* @__PURE__ */ (() => new Map<number, ActionErrorKind>([
   ...ACTION_ERROR_KIND_NAMES.map(kind => [KIND_STATUS[kind], kind] as const),
   [401, "forbidden"],
-]);
+]))();
 
 /** The code of a failure that has none of ours: it is a bug or an outage, not a mistake of the caller. */
 const FALLBACK_CODE = "actions.execution_failed";
@@ -141,6 +142,13 @@ function codedFailure(error: unknown): CodedFailure | undefined {
   return isModelCode(code) && typeof message === "string" ? error as CodedFailure : undefined;
 }
 
+/** Cross-realm abort error detection: matches DOMException, Error, or plain objects with `name === "AbortError"` or `code === "ABORT_ERR"`. */
+export function isAbortError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const candidate = error as { name?: unknown; code?: unknown };
+  return candidate.name === "AbortError" || candidate.code === "ABORT_ERR";
+}
+
 /**
  * Whether a failure carries a code of ours, read by shape: what an exit answers by its kind (`actionErrorResponse`) rather than with
  * its generic sentence. The SDK's route binder and the Plugin Runtime's route dispatch (BL-404) ask it.
@@ -171,7 +179,8 @@ export function actionErrorKind(error: unknown): ActionErrorKind {
   if (!failure) return "internal";
   if (isActionErrorKind(failure.kind)) return failure.kind;
   if (failure.code === TEAM_POLICY_DENIED) return "forbidden";
-  return platformErrorKind(failure.code) ?? "invalid";
+  // An owner's own `<owner>.not_found` says the same without its kind, as a code that crossed a boundary may come.
+  return platformErrorKind(failure.code) ?? (failure.code.endsWith(".not_found") ? "not_found" : "invalid");
 }
 
 export function actionHttpStatus(error: unknown): number {
@@ -210,7 +219,7 @@ function textOf(source: { text_key?: unknown; text_args?: unknown } | undefined)
   return { text_key: source.text_key, ...(args ? { text_args: args } : {}) };
 }
 
-const ANSWERED_FAILURE = Symbol.for("molis.work.answeredFailure");
+const ANSWERED_FAILURE = /* @__PURE__ */ Symbol.for("molis.work.answeredFailure");
 
 export function actionErrorResponse(error: unknown, options: ActionErrorBodyOptions = {}): { status: number; body: ActionErrorBody } {
   return Object.defineProperty({ status: actionHttpStatus(error), body: actionErrorBody(error, options) }, ANSWERED_FAILURE, { value: error });
@@ -224,7 +233,7 @@ export function answeredFailure(answer: unknown): unknown {
   return answer && typeof answer === "object" ? (answer as Record<symbol, unknown>)[ANSWERED_FAILURE] : undefined;
 }
 
-const RESPONSE_WORDS = Symbol.for("molis.work.responseWords");
+const RESPONSE_WORDS = /* @__PURE__ */ Symbol.for("molis.work.responseWords");
 
 /** The words the answering exit already chose for a failure rebuilt from its response (`actionErrorFromResponse`), for an exit that passes it on. */
 export function responseWords(error: unknown): string | undefined {

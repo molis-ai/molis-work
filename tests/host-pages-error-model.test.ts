@@ -15,7 +15,9 @@ import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import * as hostModule from "@molis-ai/molis-work-app-local-host";
-import { captureHostLog, runWithLocale, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import * as hostParts from "@molis-ai/molis-work-app-local-host/testing";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import * as artifactsModule from "@molis-ai/molis-work-module-artifacts";
@@ -102,7 +104,7 @@ async function failingFunctionsEdge(t: TestContext) {
   const actions: BoundActionClient = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw failure.current; } };
   const home = await mkdtemp(join(tmpdir(), "host-pages-error-model-functions-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const server = await serveNativeHttp((request, response, url) => hostModule.handleFunctionsHttp(request, response, url, { actions }));
+  const server = await serveNativeHttp((request, response, url) => hostParts.handleFunctionsHttp(request, response, url, { actions }));
   t.after(() => server.close());
   return {
     async fail(error: unknown, body = "{}") { failure.current = error; return server.post("/api/functions", body); },
@@ -134,7 +136,7 @@ test("a platform code answers the status of its table row at the Functions edge,
     assert.deepEqual([answer.status, answer.body.code], [status, code], code);
   }
   const uncoded = await edge.fail(new Error("磁盘写满了"));
-  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "这次没能完成，请稍后再试。", code: "actions.execution_failed", text_key: "common.error.internal" }], "Ruling A6 / C-02: uncoded internal error hides raw message");
+  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "操作未能完成，请稍后重试。", code: "actions.execution_failed", text_key: "common.error.internal" }], "Ruling A6 / C-02: uncoded internal error hides raw message");
   const driver = await edge.fail(Object.assign(new Error("no such file"), { code: "ENOENT" }));
   assert.deepEqual([driver.status, driver.body.code], [500, "actions.execution_failed"], "a system code is not ours");
 });
@@ -172,7 +174,7 @@ test("the catalog's failures are ActionErrors with a code and the kind each answ
   // A live terminal is a conflict the person can resolve.
   const panel = await catalog.commit(() => catalog.terminalPanels.insert({ panel_id: "plugin-error-model-terminal", install_id: "fixture-install", project_id: project.project_id,
     actor_id: "user", key: "terminal", subject: "goal-1", runtime: "command", launch_command: "/bin/cat", launch_args: [], title: "cat" }, directory));
-  const service = new hostModule.ProjectDeletionService(async (_options, operation) => operation(catalog), { isPanelAlive: id => id === panel.panel_id, releaseProject: async () => undefined });
+  const service = new hostParts.ProjectDeletionService(async (_options, operation) => operation(catalog), { isPanelAlive: id => id === panel.panel_id, releaseProject: async () => undefined });
   await assert.rejects(service.deleteProject(home, { project_id: project.project_id, actor_id: "user", delete_confirmed: true, idempotency_key: "delete-with-terminal" }),
     (error: unknown) => { expect(error, "catalog.project_terminal_live", 409); return (error as ActionError).code === "catalog.project_terminal_live"; });
 });
@@ -277,7 +279,7 @@ test("the plugin routes of the settings tell a missing project from every other 
   const removed = await call("DELETE", "/api/settings/projects/no-such-project/plugins", { plugin_id: builtinPluginUuid("goals"), expected_revision: await projectPluginRevisionAt(origin, project.project_id) });
   assert.deepEqual([removed.status, removed.body.code], [404, "catalog.project_not_found"]);
   // IUI-02: pre-runWithLocale 404 (inner platform-part route) responds in the request's resolved locale (en/ja), never leaking Chinese.
-  for (const [acceptLanguage, match] of [["en-US", /not found|endpoint|doesn.?t exist/iu], ["ja-JP", /[\p{Script=Hiragana}\p{Script=Katakana}]/u]] as const) {
+  for (const [acceptLanguage, match] of [["en-US", /couldn.?t find|not found|endpoint|doesn.?t exist/iu], ["ja-JP", /[\p{Script=Hiragana}\p{Script=Katakana}]/u]] as const) {
     const res = await fetch(`${origin}/api/plugins/system.shelf/ping`, { headers: { "accept-language": acceptLanguage } });
     assert.equal(res.status, 404);
     const body = await res.json() as { error?: string };
@@ -292,11 +294,11 @@ const artifactPath = "/artifacts/versions/37cbb289-2c17-431c-969c-52ea29ef0354";
 
 async function artifactEdge(t: TestContext, failure: { current: unknown }, invoke: BoundActionClient["invoke"] = async () => { throw failure.current; }) {
   const actions = { discoverOne: async () => undefined, discover: async () => [], declaredMatching: async () => [], invoke };
-  const handle = hostModule.createLocalArtifactHttp();
+  const handle = hostParts.createLocalArtifactHttp();
   // As the server runs it: what the edge does not answer as a refusal goes to the Host's unhandled-error exit.
   return serve((request, response, url) => runWithLocale(request.headers["accept-language"] === "en" ? "en" : "zh", () => handle(request, response, url.pathname, {
     projectId: "p1", routePrefix: "/projects/p1", projectTitle: "项目", actions, homeDirectory: "", offeredActions: () => actions, openOriginal: async () => { throw new Error("unused"); }, typeFor: () => undefined, readArtifactDisplay: async () => { throw new Error("unused"); }, controlToken: "token", pageCsp: "default-src 'none'",
-  }).catch(error => { hostModule.sendUnhandledWebError(response, error, request); return true; })), t);
+  }).catch(error => { hostParts.sendUnhandledWebError(response, error, request); return true; })), t);
 }
 
 test("the artifact edge answers by kind: a plugin that is off is 403, and the code and the details of the failure are in the body", async t => {
@@ -404,10 +406,10 @@ test("a document service's failures are declared by the integration: the owner's
 
 test("every refusal of the Host, Origin and control-token checks answers the one opaque body, and the answers before an action runs keep their status", async t => {
   const token = "host-pages-edge-token-0123456789-0123456789";
-  const mutations = new Map<string, hostModule.LocalMutationState>();
+  const mutations = new Map<string, hostParts.LocalMutationState>();
   const server = await serve(async (request, response, url) => {
-    if (!hostModule.authorizeLocalWebRequest(request, response, url, token, mutations)) return;
-    hostModule.sendLocalWebJson(response, 200, { reached: true });
+    if (!hostParts.authorizeLocalWebRequest(request, response, url, token, mutations)) return;
+    hostParts.sendLocalWebJson(response, 200, { reached: true });
   }, t);
   const port = Number(new URL(server.origin).port);
   const send = (headers: Record<string, string | undefined>, path = "/api/anything", method = "POST") => new Promise<{ status: number; body: string }>((resolve, reject) => {
@@ -471,7 +473,7 @@ test("a project reference that cannot be opened is a coded failure of the Host's
   await writeFile(join(outside, "secret.txt"), "outside the project");
   await symlink(join(outside, "secret.txt"), join(root, "docs", "link.txt"));
   const refused = (locator: string, code: string, status: number) => {
-    const error = capture(() => hostModule.readProjectReference(root, locator));
+    const error = capture(() => hostParts.readProjectReference(root, locator));
     assert.ok(error instanceof ActionError, locator);
     assert.deepEqual([error.code, actionHttpStatus(error)], [code, status], locator);
   };
@@ -480,9 +482,9 @@ test("a project reference that cannot be opened is a coded failure of the Host's
   refused("project://docs", "host.project_reference_invalid", 400);
   refused("project://docs/binary.bin", "host.project_reference_invalid", 400);
   refused("project://docs/invalid.txt", "host.project_reference_invalid", 400);
-  assert.equal(hostModule.readProjectReference(root, "project://docs/literal.txt").content.toString("utf8"), "a\uFFFDb");
+  assert.equal(hostParts.readProjectReference(root, "project://docs/literal.txt").content.toString("utf8"), "a\uFFFDb");
   refused("project://docs/missing.md", "host.project_reference_not_found", 404);
-  const noRoot = capture(() => hostModule.readProjectReference(join(base, "no-such-root"), "project://docs/plan.md"));
+  const noRoot = capture(() => hostParts.readProjectReference(join(base, "no-such-root"), "project://docs/plan.md"));
   assert.ok(noRoot instanceof ActionError && noRoot.code === "host.project_reference_not_found");
   const noWorkspace = capture(() => artifactsModule.openArtifactProjectReference({ readProjectReference: () => assert.fail("nothing is read without a workspace") }, { reference: "project://result.txt" }));
   assert.ok(noWorkspace instanceof ActionError);
@@ -494,8 +496,8 @@ test("the project-reference route answers by kind, and an escape that does not d
   const actions: BoundActionClient = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw failure.current; } };
   // Include the server's outer error handler. The route delegates unexpected exceptions to it.
   const edge = await serve((request, response, url) => withCallId(newCallId(), async () => {
-    try { return await hostModule.handleLocalProjectReferenceHttp(request, response, url, actions); }
-    catch (error) { hostModule.sendUnhandledWebError(response, error, request); }
+    try { return await hostParts.handleLocalProjectReferenceHttp(request, response, url, actions); }
+    catch (error) { hostParts.sendUnhandledWebError(response, error, request); }
   }), t);
   const get = (reference: string) => edge.send("GET", `/api/project-references/${reference}`);
   failure.current = new ActionError("actions.forbidden", "没有权限", { text_key: "" });
@@ -528,10 +530,10 @@ test("the Host edge tells the generic failure and a contract mismatch by the key
   const mismatch = (() => { try { kernel.assertActionInput({ type: "object" }, "not an object"); } catch (error) { return error; } assert.fail("refused"); })();
   const cases: Record<string, (response: ServerResponse, request: IncomingMessage) => void> = {
     // A plugin's body for a failure with nothing of its own to say, as it arrives from its process.
-    "/generic": (response) => { const { status, body } = actionErrorResponse("a thrown string"); hostModule.sendLocalWebJson(response, status, body); },
-    "/whole-input": (response, request) => hostModule.sendUnhandledWebError(response, mismatch, request),
-    "/owner-generic-words": (response) => hostModule.sendLocalWebJson(response, 500, { error: "能力执行失败", code: "actions.execution_failed" }),
-    "/owner-contract-words": (response) => hostModule.sendLocalWebJson(response, 400, { error: "输入不符合能力合同：标题还没写", code: "notes.invalid" }),
+    "/generic": (response) => { const { status, body } = actionErrorResponse("a thrown string"); hostParts.sendLocalWebJson(response, status, body); },
+    "/whole-input": (response, request) => hostParts.sendUnhandledWebError(response, mismatch, request),
+    "/owner-generic-words": (response) => hostParts.sendLocalWebJson(response, 500, { error: "能力执行失败", code: "actions.execution_failed" }),
+    "/owner-contract-words": (response) => hostParts.sendLocalWebJson(response, 400, { error: "输入不符合能力合同：标题还没写", code: "notes.invalid" }),
   };
   const server = await serveNativeHttp(async (request, response, url) => {
     const handler = cases[url.pathname];

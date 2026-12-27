@@ -1,3 +1,5 @@
+import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -5,9 +7,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { agentQuestionHtml, QUESTION_CARD_TYPES, hostReferenceKinds, questionErrors } from "@molis-ai/molis-work-app-local-host";
+import { agentQuestionHtml, QUESTION_CARD_TYPES, hostReferenceKinds, questionErrors } from "@molis-ai/molis-work-app-local-host/testing";
 import { AgentHost, AgentReviewQueue, boundReferenceKinds, createPrologueNodeAdapter, type ReferenceKindCandidate, type ReferenceKindsFor } from "@molis-ai/molis-work-service-agent-host";
-import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import type { AgentPendingQuestion, AgentQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
@@ -71,7 +72,7 @@ test("AC-28-2: a reference question is drawn as a search of its own kinds, listi
 test("AC-28-3: a drafted pick is drawn again as a chip; the label is the person's draft only", () => {
   const html = agentQuestionHtml(card([reference({ multiple: true })]), say, { r0: [{ value: "goal g1", label: "内部试用 <上线>" }] });
   assert.match(html, /<li class="mw-ix-chip" data-ix-reference="goal g1"><span>内部试用 &lt;上线&gt;<\/span>/);
-  assert.match(html, /aria-label="去掉 内部试用 &lt;上线&gt;"/);
+  assert.match(html, /aria-label="取消选择 内部试用 &lt;上线&gt;"/);
 });
 
 test("AC-28-3: the card's picks read back as objects; an empty optional pick is nothing picked", () => {
@@ -85,9 +86,9 @@ test("AC-28-3: the card's picks read back as objects; an empty optional pick is 
 test("AC-28-3: a refused pick is worded on its own field, with the cap when there is one", () => {
   const questions = [reference({ multiple: true, max_count: 2 }), reference({ index: 1 })];
   assert.deepEqual(questionErrors([{ question: 0, reason: "too-many" }, { question: 1, reason: "kind-not-allowed" }], say, questions),
-    { r0: "最多选 2 个", r1: "选的对象不是这一题要的那一类" });
+    { r0: "最多选择 2 项", r1: "不支持所选内容的类型，请改选其他类型。" });
   assert.deepEqual(questionErrors([{ question: 1, reason: "reference-unavailable" }, { question: 0, reason: "required" }], say, questions),
-    { r1: "选的对象已不存在或现在不能用，请重新选择", r0: "这一题需要回答" });
+    { r1: "所选内容已不存在或暂不可用，请重新选择。", r0: "请回答此题" });
 });
 
 // BL-152 (S-32): each round asks its own project which kinds it offers, external plugins included, in a fixed order; without
@@ -158,7 +159,7 @@ test("BL-152: without the Host's port, or with nothing from it, the round keeps 
   }
 });
 
-async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgentManifest) {
+async function dispatchQuestionChild(t: TestContext, manifest: AgentManifest) {
   const root = await mkdtemp(join(tmpdir(), "reference-kinds-child-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bodies: Body[] = [];
@@ -199,15 +200,15 @@ async function dispatchQuestionChild(t: TestContext, manifest: typeof codingAgen
 }
 
 test("BL-152 / SAI-06: a declared child question offers only the same project kinds", { timeout: 60_000 }, async t => {
-  await t.test("the declared Coding child gets the project's exact reference schema", async t => {
-    const { parentKinds, child } = await dispatchQuestionChild(t, codingAgentManifest);
+  await t.test("the declared child gets the project's exact reference schema", async t => {
+    const { parentKinds, child } = await dispatchQuestionChild(t, codingWithChild());
     assert.deepEqual(parentKinds, ["x_note"], "the parent asks with its project's kinds");
     assert.deepEqual(enumOf(child), ["x_note"], "the child inherits exactly the same project kinds");
   });
   await t.test("a dispatch request cannot add ask-user to an undeclared child role", async t => {
-    const subagents = codingAgentManifest.subagents!;
-    const roles = subagents.roles.map(role => ({ ...role, host_tools: role.host_tools?.filter(tool => tool !== "ask-user") }));
-    const { parentKinds, child } = await dispatchQuestionChild(t, { ...codingAgentManifest, subagents: { ...subagents, roles } });
+    const manifest = codingWithChild(), [role] = manifest.subagents!.roles;
+    role!.host_tools = role!.host_tools!.filter(tool => tool !== "ask-user");
+    const { parentKinds, child } = await dispatchQuestionChild(t, manifest);
     assert.deepEqual(parentKinds, ["x_note"], "removing the child tool leaves the parent schema in place");
     assert.ok(!child.tools?.some(tool => tool.name === "ask-user"), "the dispatch asks for the tool but the child does not get it");
   });

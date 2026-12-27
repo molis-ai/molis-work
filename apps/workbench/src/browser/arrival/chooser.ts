@@ -270,6 +270,10 @@ export function startChooser(ui: Pick<ShellUi, "interaction" | "receipts">) {
 export function chooserAssistantHost(ui: Pick<ShellUi, "interaction" | "receipts">, route: Host["route"]): Host {
   return {
     translate: globalThis.t.text, route, headers: () => molisWorkControlHeaders(), project: null,
+    showToast: (message, failed = false) => {
+      const text = typeof message === "string" ? message : molisWorkRequest.text(message);
+      if (text) window.molisToast?.(text, { tone: failed || typeof message !== "string" ? "error" : "default" });
+    },
     interaction: (root, host) => ui.interaction(root, {
       references: (source, query) => molisWorkRequest<import("@molis-ai/molis-work-contracts/services/search").SearchReferencesResponse>(
         route("/api/search/references"), { body: { kinds: source.split(","), query },
@@ -405,8 +409,21 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
     try {
       const html = await molisWorkRequest<string>(location.pathname + location.search, { as: "text", headers: { Accept: "text/html" } });
       const fresh = new DOMParser().parseFromString(html, "text/html"), names = fresh.getElementById("chooser-dir"), found = fresh.getElementById("arrival-data");
-      if (!names || !found || JSON.parse(found.textContent || "{}").loadError) { button.disabled = false; return; }
-      location.reload();
+      const freshStage = fresh.querySelector<HTMLElement>(".chooser"), freshLine = fresh.getElementById("chooser-line");
+      if (!names || !found || !freshStage || !freshLine || JSON.parse(found.textContent || "{}").loadError) { button.disabled = false; return; }
+      data.loadError = false;
+      dataNode.textContent = found.textContent;
+      stage.dataset.selected = freshStage.dataset.selected ?? PERSONAL;
+      stage.dataset.projects = freshStage.dataset.projects ?? "0";
+      list.replaceChildren(...[...names.children].map((node) => document.importNode(node, true)));
+      line.replaceChildren(...[...freshLine.children].map((node) => document.importNode(node, true)));
+      const freshTools = fresh.querySelector(".arrival-tools"), currentTools = root.querySelector(".arrival-tools");
+      if (freshTools && currentTools) currentTools.replaceChildren(...[...freshTools.children].map((node) => document.importNode(node, true)));
+      shown = rows()[0]!.dataset.id!;
+      settle();
+      assistant?.setProject(target());
+      fade();
+      void credits.load(shown, { immediate: true });
     } catch {
       button.disabled = false;
     }

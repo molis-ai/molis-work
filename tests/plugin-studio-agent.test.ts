@@ -11,7 +11,7 @@ import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skil
 import { promptHash } from "@molis-ai/molis-work-service-prompts";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
-import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_PROVIDER_ID, PLUGIN_STUDIO_ROLE_ID, PLUGIN_STUDIO_STANDARDS_PROMPT_ID,
   pluginStudioActionProvider, STUDIO_LEAD, STUDIO_MEMBERS, StudioDrafts, type StudioSettingsView,
@@ -217,5 +217,98 @@ test("SLIM-17 without the Home's Agent service the Studio says so instead of fai
       { build_uuid: draft.build_uuid, text: "hi" }), (error: { code?: string }) => error.code === "plugin_builder.agent_unavailable");
     const read = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.session.get" }, { build_uuid: draft.build_uuid });
     assert.deepEqual(read, { session: null });
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("114-1 session.continue closes cleanly interrupted runs via adapter.recovery without auto-closing unknown outcomes or parked questions; session.control stop/cancel closes safe interrupted runs", async () => {
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-recovery-"));
+  try {
+    const { host, call, starts } = studio(home);
+    const { draft } = await call("plugin_builder.drafts.create", { title: "Recoverable" }) as { draft: { build_uuid: string } };
+    const { session_id, run_id } = await call("plugin_builder.session.send", { build_uuid: draft.build_uuid, text: "Start work" }) as { session_id: string; run_id: string };
+    const adapter = host.adapter("prologue") as unknown as {
+      readSession: (s: { runtime_id: string; session_id: string }) => Promise<Record<string, unknown>>;
+      read?: (run: { session_id: string; run_id: string }) => Promise<Record<string, unknown>>;
+      control: (run: { session_id: string; run_id: string }, control: unknown) => Promise<void>;
+      recovery?: {
+        inspect: (s: { runtime_id: string; session_id: string }) => Promise<{ session_id: string; blockers: string[]; runs: Array<Record<string, unknown>> }>;
+        checkSteps: () => Promise<unknown[]>;
+        close: (s: { runtime_id: string; session_id: string }, id: string, version: number) => Promise<{ session_id: string; blockers: string[]; runs: Array<Record<string, unknown>> }>;
+      };
+    };
+    const origReadSession = adapter.readSession.bind(adapter);
+    const origControl = adapter.control.bind(adapter);
+    let mode: "clean" | "unknown" | "parked" = "unknown";
+    let closedRuns: Array<{ id: string; version: number }> = [];
+    let isRecovered = false;
+    const latestRun = () => ({
+      ref: { session_id, run_id },
+      phase: isRecovered ? "failed" : "reconcile-required",
+      frozen: {},
+      activity: [],
+      turns: [],
+      awaiting_input: [],
+      original_input: { input_id: "i1", text: "Start work", written_by: "person", occurred_at: new Date().toISOString() },
+    });
+
+    adapter.read = async () => latestRun();
+    adapter.readSession = async s => {
+      const base = await origReadSession(s);
+      return {
+        ...base,
+        runs: [{ session_id, run_id }],
+        ...(isRecovered ? {} : { recovery: { required: true, reason: "interrupted" } }),
+        latest_run: latestRun(),
+      };
+    };
+    adapter.control = async (run, control) => {
+      if (!isRecovered) throw new Error("not live");
+      return origControl(run, control);
+    };
+    adapter.recovery = {
+      checkSteps: async () => [],
+      inspect: async () => ({
+        session_id,
+        blockers: [],
+        runs: isRecovered ? [] : [{
+          run_id,
+          version: 3,
+          live: false,
+          waiting: mode === "parked" ? 1 : 0,
+          can_close: mode !== "unknown",
+          ...(mode === "parked" ? { can_answer: true } : {}),
+          blockers: [],
+          operations: mode === "unknown" ? [{ effect_id: "e1", kind: "write", summary: "op", outcome: "unknown" }] : [],
+        }],
+      }),
+      close: async (_s, id, version) => {
+        closedRuns.push({ id, version });
+        isRecovered = true;
+        return { session_id, blockers: [], runs: [] };
+      },
+    };
+
+    // 1. Unknown operation outcome: neither session.continue nor session.control may auto-close.
+    assert.deepEqual(await call("plugin_builder.session.continue", { build_uuid: draft.build_uuid }), { session_id, run_id: null });
+    assert.deepEqual(closedRuns, []);
+    await assert.rejects(call("plugin_builder.session.control", { build_uuid: draft.build_uuid, run_id, control: { kind: "cancel" } }), /not live/);
+    assert.deepEqual(closedRuns, []);
+
+    // 2. Parked question: session.continue leaves it for the person; explicit control cancel closes it.
+    mode = "parked";
+    assert.deepEqual(await call("plugin_builder.session.continue", { build_uuid: draft.build_uuid }), { session_id, run_id: null });
+    assert.deepEqual(closedRuns, []);
+    await call("plugin_builder.session.control", { build_uuid: draft.build_uuid, run_id, control: { kind: "cancel" } });
+    assert.deepEqual(closedRuns, [{ id: run_id, version: 3 }]);
+
+    // 3. Cleanly interrupted sandbox run: session.continue closes it and starts a resumed run.
+    mode = "clean";
+    isRecovered = false;
+    closedRuns = [];
+    const beforeStarts = starts.length;
+    const resumed = await call("plugin_builder.session.continue", { build_uuid: draft.build_uuid }) as { session_id: string; run_id: string | null };
+    assert.deepEqual(closedRuns, [{ id: run_id, version: 3 }]);
+    assert.ok(resumed.run_id);
+    assert.equal(starts.length, beforeStarts + 1);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

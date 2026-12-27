@@ -115,7 +115,7 @@ export type AgentToolReviewField = {
 export interface AgentToolOperationReviewDocument {
   kind: "tool-operation";
   /** Signed declaration of the original tool. Workbench renders these labels and literal values as text. */
-  plugin_review?: { kind: string; title: string; fields: { label: string; value: string }[] };
+  plugin_review?: { kind: string; title_text: AgentReviewWords; fields: { label_text: AgentReviewWords; value: string }[] };
   tool: string;
   summary_text: AgentReviewWords;
   /** The action and whose it is, as people know them, with nothing of this one call: all that whoever is not asked is told of it. */
@@ -200,6 +200,8 @@ export type AgentReviewDecisionAvailability = ReviewDecisionAvailability;
 export interface AgentReviewDecisions {
   readonly approve: AgentReviewDecisionAvailability;
   readonly reject: AgentReviewDecisionAvailability;
+  /** How a yes to this card may be kept for good (`AgentReviewDecisionInput.remember`), while it can be approved: every card offers these and no others. */
+  readonly keep?: readonly AgentReviewRemember[];
 }
 
 export interface AgentReviewRequest {
@@ -210,13 +212,13 @@ export interface AgentReviewRequest {
   operation?: { operation_id: string; session_id: string; kind: "checkpoint-rewind"; workspace_id?: never }
     /** A plugin hands a piece of its work to another one, outside any round: `operation_id` is what it knows that work by (S-agent-works). */
     | { operation_id: string; kind: "hand-work"; session_id?: never; workspace_id?: never }
+    /** Another tool, run from here on a session of the person's (`session_id`, its key), stands still for their word on one thing (S-sessions-control-person). */
+    | { operation_id: string; kind: "external-session"; session_id: string; workspace_id?: never }
     | AgentPluginOperation;
   project_id: string;
   plugin_id: string;
   kind: AgentReviewKind;
   document: AgentReviewDocument;
-  /** Only the Host can offer lasting tool permission. Respond with remember: permanent on the original card. */
-  remember_tool?: true;
   requested_at: string;
 }
 

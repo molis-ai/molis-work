@@ -125,7 +125,7 @@ for (const fault of ["Request", "Response", "truncated JSON", "missing receipt",
   } finally { off(); await barrier.close(); }
 });
 
-for (const place of ["a new conversation", "a saved conversation"] as const) test(`a refused send displaced by newer words comes back exactly after a reload in ${place}`, { timeout: 90_000 }, async t => {
+async function displacedDraft(t: TestContext, place: "a new conversation" | "a saved conversation") {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const id = place === "a saved conversation" ? await seedWork(browser, "本周") : null;
   const open = async () => { if (id) await openWork(browser, id); await browser.waitFor(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`); };
@@ -142,6 +142,12 @@ for (const place of ["a new conversation", "a saved conversation"] as const) tes
   const reload = async () => { await browser.evaluate(flush); await browser.reloadPage(); await open(); await browser.waitFor(`document.querySelector('${restore}')?.checkVisibility()`); };
   await reload();
   assert.equal(await browser.evaluate(`${field}.value`), b);
+  return { browser, id, reload };
+}
+
+for (const place of ["a new conversation", "a saved conversation"] as const) test(`a refused send displaced by newer words comes back exactly after a reload in ${place}`, { timeout: 90_000 }, async t => {
+  const displaced = await displacedDraft(t, place); if (!displaced) return;
+  const { browser, reload } = displaced;
   await browser.click(restore);
   assert.equal(await browser.evaluate(`${field}.value`), a, "the original words, exactly");
   await reload();
@@ -152,6 +158,194 @@ for (const place of ["a new conversation", "a saved conversation"] as const) tes
   assert.deepEqual(view.work.held_drafts?.map(one => one.text), [b], "what was sent has left the store");
   await browser.click(restore);
   assert.equal(await browser.evaluate(`${field}.value`), b);
+});
+
+test("CUI-29: taking back a held message keeps its copy if that save and the next edit both fail", { timeout: 120_000 }, async t => {
+  const displaced = await displacedDraft(t, "a saved conversation"); if (!displaced) return;
+  const { browser, id } = displaced;
+  assert.ok(id);
+  const barrier = await sendBarrier(browser, [{ urlPattern: `*/api/assistant/works/${id}/draft`, requestStage: "Request" }]);
+  const edited = a + "，别漏掉退货";
+  try {
+    await browser.click(restore);
+    const first = await barrier.next();
+    assert.equal(JSON.parse(first.request.postData!).draft, a);
+    await putInput(browser, edited);
+    await browser.evaluate(`void ${flush}`);
+    await barrier.drop(first);
+    const second = await barrier.next();
+    assert.equal(JSON.parse(second.request.postData!).draft, edited);
+    await barrier.drop(second);
+    await browser.evaluate(flush);
+    await browser.waitFor(`!${field}.hasAttribute("data-draft-kept")`);
+    assert.equal(await browser.evaluate(`${field}.value`), edited);
+  } finally { await barrier.close(); }
+  await browser.reloadPage();
+  await openWork(browser, id);
+  const view = await readWork(browser, id);
+  assert.equal(view.work.draft, b);
+  assert.ok(view.work.held_drafts?.some(item => item.text === a), "the failed restore cannot delete the only durable copy");
+  assert.equal(view.rounds.length, 1);
+});
+
+test("CUI-29: a draft that did not reach storage cannot look saved on return to the conversation", { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome);
+  if (!browser) return;
+  const id = await seedWork(browser, "展位交接"), other = await seedWork(browser, "另一轮");
+  await openWork(browser, id);
+  const barrier = await sendBarrier(browser, [{ urlPattern: `*/api/assistant/works/${id}/draft`, requestStage: "Request" }]);
+  const text = "还有一卷胶带";
+  try {
+    await putInput(browser, text);
+    await barrier.drop(await barrier.next());
+    await browser.waitFor(`!${field}.hasAttribute("data-draft-kept")`);
+  } finally { await barrier.close(); }
+  await openWork(browser, other);
+  await browser.waitFor(`${field}.value === "" && ${field}.hasAttribute("data-draft-kept")`);
+  await openWork(browser, id);
+  await browser.waitFor(`${field}.value === ${JSON.stringify(text)}`);
+  assert.equal((await readWork(browser, id)).work.draft, "");
+  assert.equal(await browser.evaluate(`${field}.hasAttribute("data-draft-kept")`), false);
+  await putInput(browser, text + "，别遗漏"); await browser.evaluate(flush);
+  await browser.waitFor(`${field}.hasAttribute("data-draft-kept")`);
+  assert.equal((await readWork(browser, id)).work.draft, text + "，别遗漏");
+  assert.equal((await readWork(browser, other)).work.draft, "");
+});
+
+for (const start of ["open", "first send"] as const) test(`CUI-29: a work stream reconnect saves an interrupted draft while the browser stays online (${start})`, { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome);
+  if (!browser) return;
+  let id: string;
+  if (start === "first send") {
+    await browser.waitFor(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`);
+    await putInput(browser, "核对展位"); await browser.click(send);
+    await browser.waitFor(`${CURRENT_WORK} && ${idle} && ${field}.value === ""`);
+    id = await browser.evaluate<string>(CURRENT_WORK);
+    await waitWork(browser, id, one => one.work.state === "completed" && one.rounds.length === 1);
+  } else {
+    id = await seedWork(browser, "核对展位");
+    await openWork(browser, id);
+  }
+  await putInput(browser, a); await browser.evaluate(flush);
+  const before = await waitWork(browser, id, view => view.work.draft === a);
+  const extra = a + "，再带一卷胶带";
+  const interrupt = (socket: import("node:net").Socket) => { socket.destroy(); };
+  browser.server.prependListener("connection", interrupt);
+  try {
+    browser.server.closeAllConnections();
+    await putInput(browser, extra); await browser.evaluate(flush);
+    await browser.waitFor(`!${field}.hasAttribute("data-draft-kept")`);
+    assert.equal(await browser.evaluate("navigator.onLine"), true);
+    assert.equal(await browser.evaluate(`${field}.value`), extra);
+  } finally {
+    browser.server.off("connection", interrupt);
+  }
+  await browser.waitFor(`${field}.hasAttribute("data-draft-kept")`, 25_000);
+  const saved = await readWork(browser, id);
+  assert.equal(saved.work.draft, extra);
+  assert.equal(saved.work.draft_revision, before.work.draft_revision + 1);
+  await browser.reloadPage(); await openWork(browser, id);
+  await browser.waitFor(`${field}.value === ${JSON.stringify(extra)}`);
+  const restored = await readWork(browser, id);
+  assert.equal(restored.work.draft_revision, saved.work.draft_revision);
+  assert.deepEqual(restored.rounds.map(row => row.run_id), before.rounds.map(row => row.run_id));
+});
+
+for (const retyped of [false, true]) test(`CUI-29: reconnect keeps the newer draft of another window (same words retyped: ${retyped})`, { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const id = await seedWork(browser, "核对明天的交接单");
+  await openWork(browser, id);
+  const network = (offline: boolean) => browser.command("Network.emulateNetworkConditions",
+    { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, browser.sessionId);
+  const interrupted = async (text: string) => {
+    await network(true);
+    await browser.waitFor("!navigator.onLine");
+    await putInput(browser, text); await browser.evaluate(flush);
+    await browser.waitFor(`!${field}.hasAttribute("data-draft-kept")`);
+    assert.equal(await browser.evaluate(`${field}.value`), text);
+  };
+  await browser.command("Network.enable", {}, browser.sessionId);
+  try {
+    await putInput(browser, a); await browser.evaluate(flush);
+    const before = await waitWork(browser, id, view => view.work.draft === a);
+    await interrupted(b); await network(false);
+    await browser.waitFor(`navigator.onLine && ${field}.hasAttribute("data-draft-kept")`);
+    const restored = await readWork(browser, id);
+    assert.equal(restored.work.draft, b);
+    assert.equal(restored.work.draft_revision, before.work.draft_revision + 1);
+    await browser.reloadPage(); await openWork(browser, id);
+    await browser.waitFor(`${field}.value === ${JSON.stringify(b)}`);
+
+    const second = await otherWindow(t, browser);
+    await second.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: "${id}" } }))`);
+    await second.wait(`${CURRENT_WORK} === "${id}" && ${field}.value === ${JSON.stringify(b)}`);
+    await interrupted(a);
+    const newer = retyped ? a : "以另一窗口刚保存的清单为准";
+    const barrier = await sendBarrier(browser, [{ urlPattern: `*/api/assistant/works/${id}/draft`, requestStage: "Request" }]);
+    try {
+      await network(false);
+      const retry = await barrier.next();
+      if (retyped) {
+        await second.evaluate(`(() => {
+          const input = ${field}; input.value = ""; input.dispatchEvent(new Event("input", { bubbles: true }));
+        })()`);
+        await second.evaluate(flush);
+        await waitWork(browser, id, view => view.work.draft === "");
+      }
+      await second.evaluate(`(() => {
+        const input = ${field}; input.value = ${JSON.stringify(newer)}; input.dispatchEvent(new Event("input", { bubbles: true }));
+      })()`);
+      await second.evaluate(flush);
+      const saved = await waitWork(browser, id, view => view.work.draft === newer);
+      await barrier.release(retry); await browser.evaluate(flush);
+      const final = await readWork(browser, id);
+      assert.equal(final.work.draft, newer);
+      assert.equal(final.work.draft_revision, saved.work.draft_revision);
+      assert.equal(await browser.evaluate(`${field}.value`), a);
+      assert.equal(await browser.evaluate(`${field}.hasAttribute("data-draft-kept")`), retyped);
+      assert.equal(final.rounds.length, 1);
+      assert.equal(browser.model!.requests.length, 1);
+    } finally { await barrier.close(); }
+    await browser.evaluate(`document.querySelector('${send}').click()`);
+    const posted = await waitWork(browser, id, view => view.rounds.length === 2 && view.work.state === "completed");
+    assert.equal(posted.rounds.at(-1)?.text, a);
+    assert.equal(posted.work.draft, newer);
+    assert.equal(posted.work.draft_revision, restored.work.draft_revision + (retyped ? 2 : 1));
+    assert.equal(browser.model!.requests.length, 2);
+  } finally { await network(false); }
+});
+
+for (const lost of [false, true]) test(`CUI-29: the following offline edit survives reconnection and reload (lost receipt: ${lost})`, { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const id = await seedWork(browser, "核对当天要发的单据");
+  await openWork(browser, id);
+  await browser.command("Network.enable", {}, browser.sessionId);
+  const network = (offline: boolean) => browser.command("Network.emulateNetworkConditions",
+    { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }, browser.sessionId);
+  try {
+    const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
+    try {
+      await putInput(browser, a); await browser.evaluate(flush); await browser.click(send);
+      const response = await barrier.next();
+      await network(true); await browser.waitFor("!navigator.onLine");
+      await putInput(browser, b); await browser.evaluate(flush);
+      await browser.waitFor(`!${field}.hasAttribute("data-draft-kept")`);
+      await network(false); await browser.waitFor("navigator.onLine");
+      if (lost) {
+        await barrier.drop(response);
+        await browser.waitFor(`document.querySelector('${check}')`);
+        await browser.evaluate(flush);
+        await browser.click(check);
+      } else await barrier.release(response);
+      await browser.waitFor(`${idle} && ${field}.hasAttribute("data-draft-kept")`);
+      const posted = await waitWork(browser, id, view => view.work.draft === b && view.work.state === "completed");
+      assert.equal(posted.rounds.length, 2);
+      assert.equal(posted.rounds.at(-1)?.text, a);
+      assert.equal(browser.model!.requests.length, 2);
+    } finally { await barrier.close(); }
+    await browser.reloadPage(); await openWork(browser, id);
+    await browser.waitFor(`${field}.value === ${JSON.stringify(b)}`);
+  } finally { await network(false); }
 });
 
 test("CUI-18: a missing draft acknowledgement keeps the edit without claiming that Send is pending", { timeout: 90_000 }, async t => {
@@ -217,19 +411,10 @@ const newWords = async (browser: SendBrowser, text: string) => {
   await browser.evaluate(`${field}.focus()`);
   await browser.command("Input.insertText", { text }, browser.sessionId);
 };
-const receiver = "document.querySelector('[data-assistant-island]').dataset.receiver";
-const toDiscussion = async (browser: SendBrowser) => {
-  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:discussion-return-bottom'))");
-  await browser.waitFor(`${receiver} === 'discussion'`);
-};
-const toAssistant = async (browser: SendBrowser) => {
-  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { ask: true } }))");
-  await browser.waitFor(`${receiver} !== 'discussion'`);
-};
 async function projectPage(t: TestContext, model = true) {
   const browser = await sendBrowser(t, model, ["pages"], {}, chrome); if (!browser) return null;
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
-  await browser.waitFor(`window.molisComposerProgram && window.molisWorkDiscussion && ${field}?.hasAttribute("data-draft-kept")`);
+  await browser.waitFor(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`);
   return browser;
 }
 const reopened = async (browser: SendBrowser, text: string) => {
@@ -237,17 +422,13 @@ const reopened = async (browser: SendBrowser, text: string) => {
   await browser.waitFor(`window.molisComposerProgram && ${field}?.value === ${JSON.stringify(text)}`);
 };
 
-for (const switches of [false, true]) test(`CUI-18: a first message that was delivered is never offered again${switches ? " after a look at the discussion" : ""}, and later words stay`, { timeout: 90_000 }, async t => {
+test("CUI-18: a first message that was delivered is never offered again, and later words stay", { timeout: 90_000 }, async t => {
   const browser = await projectPage(t); if (!browser) return;
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
   try {
     await newWords(browser, "first words"); await browser.click(send);
     const post = await barrier.next();
     await newWords(browser, "later words");
-    if (switches) {
-      await toDiscussion(browser); await newWords(browser, "for the others"); await toAssistant(browser);
-      await browser.waitFor(`${field}.value === "later words"`);
-    }
     await barrier.release(post);
   } finally { await barrier.close(); }
   await browser.waitFor(`${CURRENT_WORK} && ${idle} && !document.querySelector('.assistant-round[data-pending]')`);
@@ -259,34 +440,6 @@ for (const switches of [false, true]) test(`CUI-18: a first message that was del
   await browser.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === '${id}' && document.querySelector('.assistant-round')`);
   assert.equal(await browser.evaluate(`!!document.querySelector('${restore}')`), false, "what arrived is not waiting to be sent");
   assert.deepEqual((await readWork(browser, id)).work.held_drafts ?? [], []);
-  if (switches) { await toDiscussion(browser); await browser.waitFor(`${field}.value === "for the others"`); }
-});
-
-for (const later of ["", "later words"]) test(`CUI-18: a first message delivered while the discussion has the box leaves ${later ? "the later words" : "an empty box"} in its conversation`, { timeout: 90_000 }, async t => {
-  const browser = await projectPage(t); if (!browser) return;
-  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }, { urlPattern: "*/api/assistant/works/work-*", requestStage: "Request" }]);
-  try {
-    await newWords(browser, "first words"); await browser.click(send);
-    const post = await barrier.next();
-    if (later) await newWords(browser, later);
-    await toDiscussion(browser); await newWords(browser, "for the others");
-    await barrier.release(post);
-    // Nothing about the new conversation has been answered yet when the person comes back: the box is the assistant's at once, not the discussion's.
-    await barrier.next();
-    await toAssistant(browser);
-    await browser.waitFor(`${field}.value === ${JSON.stringify(later)}`, 3_000);
-  } finally { await barrier.close(); }
-  await browser.waitFor(`${CURRENT_WORK} && ${idle}`);
-  const id = await browser.evaluate<string>(CURRENT_WORK);
-  const view = await waitWork(browser, id, one => one.work.state === "completed" && one.work.draft === later);
-  assert.deepEqual(view.rounds.map(one => one.text), ["first words"]);
-  await reopened(browser, later);
-  assert.equal(await browser.evaluate(`!!document.querySelector('${restore}')`), false);
-  await toDiscussion(browser); await browser.waitFor(`${field}.value === "for the others"`);
-  await toAssistant(browser);
-  await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
-  await browser.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === 'new'`);
-  assert.equal(await browser.evaluate(`${field}.value`), "", "nothing of it is left for the next new conversation");
 });
 
 const askFromSearch = async (browser: SendBrowser, words: string) => {
@@ -302,7 +455,7 @@ const newConversation = async (browser: SendBrowser, text: string) => {
   await browser.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === 'new' && ${field}.value === ${JSON.stringify(text)}`);
 };
 
-test("CUI-18: right after a question from the search founds a conversation the box is that conversation's, and the discussion's on request", { timeout: 90_000 }, async t => {
+test("CUI-18: right after a question from the search founds a conversation the box is that conversation's", { timeout: 90_000 }, async t => {
   const browser = await projectPage(t); if (!browser) return;
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }, { urlPattern: "*/api/assistant/works/work-*", requestStage: "Request" }]);
   const words = "xyzzy plugh";
@@ -314,15 +467,10 @@ test("CUI-18: right after a question from the search founds a conversation the b
     await barrier.next();
     await browser.waitFor(`${field}.value === ""`, 3_000);
     await newWords(browser, "and one more thing");
-    await toDiscussion(browser);
-    await browser.waitFor(`${field}.value === ""`, 3_000);
-    await newWords(browser, "for the others");
   } finally { await barrier.close(); }
   await browser.waitFor(`${CURRENT_WORK} && ${idle}`);
-  assert.equal(await browser.evaluate(`${field}.value`), "for the others");
   const id = await browser.evaluate<string>(CURRENT_WORK);
   await waitWork(browser, id, one => one.work.state === "completed" && one.rounds[0]?.text === words && one.work.draft === "and one more thing");
-  await toAssistant(browser);
   await browser.waitFor(`${field}.value === "and one more thing"`);
   await newConversation(browser, "not sent yet");
 });
@@ -359,7 +507,6 @@ for (const later of ["", "later words"]) test(`CUI-18: another window's new draf
     if (later) { await newWords(browser, later); await browser.evaluate(flush); }
     await second.evaluate(`(() => { const input = ${field}; input.value = "B words"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await second.evaluate(flush);
-    await toDiscussion(browser); await toAssistant(browser);
     await browser.waitFor(`${field}.value === ${JSON.stringify(later)}`, 3_000);
     await barrier.release(post);
   } finally { await barrier.close(); }
@@ -404,7 +551,6 @@ test("CUI-18: two windows that write a new conversation at the same time each co
   await newWords(browser, "A words"); await browser.evaluate(flush);
   await second.evaluate(`(() => { const input = ${field}; input.value = "B words"; input.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await second.evaluate(flush);
-  await toDiscussion(browser); await toAssistant(browser);
   await browser.waitFor(`${field}.value === "A words"`, 3_000);
   await reopened(browser, "A words");
   assert.equal(await browser.evaluate(`!!document.querySelector('${restore}')`), false, "what another window is writing is not offered here");
@@ -413,7 +559,7 @@ test("CUI-18: two windows that write a new conversation at the same time each co
   await second.wait(`!window.beforeReload && ${ready} && ${field}.value === "B words"`);
 });
 
-test("CUI-18: a first message refused while the discussion has the box comes back beside later words, both after a reload too", { timeout: 90_000 }, async t => {
+test("CUI-18: a refused first message comes back beside later words, both after a reload too", { timeout: 90_000 }, async t => {
   const browser = await projectPage(t, false); if (!browser) return;
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
   try {
@@ -421,11 +567,9 @@ test("CUI-18: a first message refused while the discussion has the box comes bac
     const post = await barrier.next();
     assert.equal(post.responseStatusCode, 503, "the Host keeps the conversation but did not take the message");
     await newWords(browser, "later words");
-    await toDiscussion(browser);
     await barrier.release(post);
   } finally { await barrier.close(); }
   await browser.waitFor(CURRENT_WORK);
-  await toAssistant(browser);
   await browser.waitFor(`${field}.value === "later words" && document.querySelector('${restore}')?.checkVisibility()`);
   await browser.click(restore);
   assert.equal(await browser.evaluate(`${field}.value`), "first words");

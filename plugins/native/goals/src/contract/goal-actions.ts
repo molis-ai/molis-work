@@ -81,7 +81,7 @@ const initialize = goalAction<InitializeBoardOutput>()("goals.board.initialize",
   "Initialize a missing goals store for the current project through trusted management. Do not bind a project directory or overwrite an existing store. Reuse the request key for retries.", "local_write",
   initializeInput, object({ project_id: text, replayed: boolean, observed_event_cursor: count }));
 const submit = goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }>()("goals.tree.submit", "提交结构提案",
-  "Propose new goals and directed parent or dependency links for human approval in the web or management review flow. No goals are created on submission. For five or more changes supply narrative and an explanation per item.", "local_write", treeSubmitInputSchema, treeSubmitResultSchema);
+  "Propose new goals and directed parent or dependency links for human approval in the Molis Work workbench. No goals are created on submission. For five or more changes supply narrative and an explanation per item.", "local_write", treeSubmitInputSchema, treeSubmitResultSchema);
 const treeSubmit: typeof submit = {
   ...submit, action: { ...submit.action, result_view: GOALS_TREE_SUBMIT_RESULT } };
 export type GoalSplitInvalidReply = { json_invalid: true; text: string; truncated?: true };
@@ -133,7 +133,7 @@ function protectedDecision<I, O>(definition: ActionDefinition<I, O>, reader: Pic
 }
 
 /**
- * The Goals actions the platform's own entries call (command line, management MCP, onboarding, Feed promotion, project arrival); the plugin
+ * The Goals actions the platform's own entries call (onboarding, Feed promotion, project arrival); the plugin
  * declares and handles these same objects. Calls still go through the action gateway, which checks the caller and picks the provider.
  */
 export const goalEntryActions = {
@@ -143,10 +143,11 @@ export const goalEntryActions = {
   // R8 product preset (A4 #27): page cards run through the Assistant. Its gateway must ask the person even under automatic approval.
   fragmentSplit: { ...split, action: { ...split.action, audiences: ["user", "agent"] as const, scheduling: "concurrent" as const,
     plugin: false as const, delegation: "confirmation-only" as const,
-    agent_scenario: { id: "goal-steps", title: "Propose goal steps", instructions: "Ask the person before using the model to split the selection.",
-      review: { kind: "goal-steps", title: "Split into steps", fields: [{ field: "summary", label: "Proposal" }] } },
+    agent_scenario: { id: "goal-steps", title: "Propose goal steps", instructions: "Submit the selection through the Host review flow before using the metered model. The proposal requires separate approval in Goals.",
+      review: { kind: "goal-steps", title: "Propose steps with AI? Goals are created only after you approve the proposal.",
+        title_text: { key: "goals.split.review-title" }, fields: [{ field: "summary", label: "Request", label_text: { key: "goals.split.review-request" } }] } },
     permissions: [...split.action.permissions, "model:invoke", "attention:write"], execution: { cost: "metered" as const },
-    intake: GOALS_TREE_INTAKE, result_view: { summary: "Split result", text_pointer: "/text", truncated_pointer: "/truncated", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
+    intake: GOALS_TREE_INTAKE, result_view: { summary: "Goal step breakdown", text_pointer: "/text", truncated_pointer: "/truncated", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
   treeRead: goalAction<GoalTreeProposalListResult>()("goals.tree.read", "读取结构提案",
     "Reads goal structure proposals in this project, optionally filtered by proposal or root goal.", "query", treeReadInputSchema, treeReadResultSchema),
   treeCheck: goalAction<GoalTreeProposalCheckResult>()("goals.tree.check", "检查结构提案",

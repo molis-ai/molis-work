@@ -1,5 +1,6 @@
+import { requestsOver } from "./plugin-requests.js";
 import { mkdirSync } from "node:fs";
-import { partitionPluginScope, PREINSTALLED_LIST, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope, PREINSTALLED_LIST, pluginSyncDatabaseDeclaration } from "@molis-ai/molis-work-app-local-host/testing";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { applySqliteBaseline, openPartitionLibrary, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { COGNIA_PLUGIN_ID, CogniaStore } from "@molis-ai/molis-work-plugin-cognia";
@@ -19,7 +20,8 @@ import { WORKFLOWS_PLUGIN_ID, WorkflowsStore } from "@molis-ai/molis-work-plugin
 // a running plugin is given its library by the Runtime (`services.database`); only this fixture, outside every plugin package, goes
 // through the storage package, with the plugin's own declared baseline.
 
-const sqlOf = (db: DatabaseSync) => ({
+const sqlOf = (db: DatabaseSync, partition: string, pluginUuid: string) => ({
+  requests: requestsOver(db, partition, pluginUuid),
   get: (text: string, parameters: readonly SQLInputValue[] = []) => db.prepare(text).get(...parameters),
   all: (text: string, parameters: readonly SQLInputValue[] = []) => db.prepare(text).all(...parameters),
   run: (text: string, parameters: readonly SQLInputValue[] = []) => db.prepare(text).run(...parameters),
@@ -57,23 +59,23 @@ function openPartition(home: string, partition: string, pluginUuid: string): { d
 /** Todo's library in one partition (batch 108): the personal space unless a test names a project. */
 export function openTodoStore(home: string, now?: () => Date, partition = "personal"): TodoStore {
   const { db } = openPartition(home, partition, TODO_PLUGIN_ID);
-  return new TodoStore(sqlOf(db), atomically(db), () => db.close(), now);
+  return new TodoStore(sqlOf(db, partition, TODO_PLUGIN_ID), atomically(db), () => db.close(), now);
 }
 export function openFormStore(home: string, partition: string): FormStore {
   const { db } = openPartition(home, partition, FORM_PLUGIN_ID);
-  return new FormStore(sqlOf(db), partition, atomically(db), () => db.close());
+  return new FormStore(sqlOf(db, partition, FORM_PLUGIN_ID), partition, atomically(db), () => db.close());
 }
 export function openLingguangStore(home: string, partition: string): LingguangStore {
   const { db } = openPartition(home, partition, LINGGUANG_PLUGIN_ID);
-  return new LingguangStore(sqlOf(db), partition, atomically(db), () => db.close());
+  return new LingguangStore(sqlOf(db, partition, LINGGUANG_PLUGIN_ID), partition, atomically(db), () => db.close());
 }
 export function openDatasetStore(home: string, partition: string): DatasetStore {
   const { db } = openPartition(home, partition, DATASET_PLUGIN_ID);
-  return new DatasetStore(sqlOf(db), partition, atomically(db), () => db.close());
+  return new DatasetStore(sqlOf(db, partition, DATASET_PLUGIN_ID), partition, atomically(db), () => db.close());
 }
 export function openPptStore(home: string, partition: string): PptStore {
   const { db } = openPartition(home, partition, PPT_PLUGIN_ID);
-  return new PptStore(sqlOf(db), partition, atomically(db), () => db.close());
+  return new PptStore(sqlOf(db, partition, PPT_PLUGIN_ID), partition, atomically(db), () => db.close());
 }
 /** Images' library in one partition (batch 108), opened by the Host's own path; the test writes its rows directly. */
 export function openImagesDatabase(home: string, partition: string): DatabaseSync {
@@ -100,17 +102,18 @@ export function openJellyStore(home: string, partition = "personal"): JellyTestS
     all: (query: string, parameters: readonly SQLInputValue[] = []) => db.prepare(query).all(...parameters),
     run: (query: string, parameters: readonly SQLInputValue[] = []) => db.prepare(query).run(...parameters),
     savepoint: () => { throw new Error("Jelly 不用保存点"); },
+    requests: requestsOver(db, partition, JELLY_PLUGIN_ID),
   };
   return { read: work => work(new JellyStore(transaction)), write: work => run(() => work(new JellyStore(transaction))), close: () => db.close() };
 }
 /** Cognia's library in one partition (batch 108); the personal space's unless a test names another. */
 export function openCogniaStore(home: string, partition = "personal"): CogniaStore {
   const { db } = openPartition(home, partition, COGNIA_PLUGIN_ID);
-  return new CogniaStore(sqlOf(db), atomically(db), () => db.close());
+  return new CogniaStore(sqlOf(db, partition, COGNIA_PLUGIN_ID), atomically(db), () => db.close());
 }
 export function openWorkflowsStore(home: string, partition: string): WorkflowsStore {
   const { db } = openPartition(home, partition, WORKFLOWS_PLUGIN_ID);
-  return new WorkflowsStore(sqlOf(db), () => db.close());
+  return new WorkflowsStore(sqlOf(db, partition, WORKFLOWS_PLUGIN_ID), () => db.close());
 }
 
 /**
@@ -123,6 +126,7 @@ export function openPagesStore(home: string, partition: string): PagesStore {
   let attempts = pagesAttempts.get(file);
   if (!attempts) pagesAttempts.set(file, attempts = new Map());
   const sql: PagesSql = {
+    requests: requestsOver(db, partition, PAGES_PLUGIN_ID),
     get: (text, parameters = []) => db.prepare(text).get(...parameters),
     all: (text, parameters = []) => db.prepare(text).all(...parameters),
     run: (text, parameters = []) => db.prepare(text).run(...parameters),

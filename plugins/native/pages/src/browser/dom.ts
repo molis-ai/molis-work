@@ -1,4 +1,4 @@
-import { createElement, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { collectPages, createElement, requiredQuery, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PagesBody, PagesFolder, PagesRecord } from "../contract.js";
@@ -24,22 +24,7 @@ export function firstCharacters(value: string, limit: number): string {
 
 export const required = requiredQuery(selector => `Pages page is missing ${selector}`);
 
-/**
- * The workbench acts for a press (a download, a move) within five seconds of it and drops what comes later without an answer. A page whose
- * own work took longer than this asks for another press, so it never says something was done that was not.
- */
-export const PRESS_HOLDS_MS = 3_500;
-
 export const stop = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
-
-/** The failure's HTTP status, when it has one. */
-
-/** The text of a document node, paragraphs apart; a body that is not a document gives nothing. */
-export function docText(node: unknown): string {
-  if (!node || typeof node !== "object") return "";
-  const { type, text, content } = node as { type?: string; text?: unknown; content?: unknown };
-  return typeof text === "string" ? text : Array.isArray(content) ? content.map(docText).join(type === "doc" ? "\n" : "") : "";
-}
 
 export function withCursor(path: string, cursor: string | null, size?: number): string {
   const query = new URLSearchParams();
@@ -50,16 +35,7 @@ export function withCursor(path: string, cursor: string | null, size?: number): 
 
 /** Folder counts, local search and opening a comment by its mark all need the complete collection. */
 export async function readAllPages<T>(path: string, read: (path: string) => Promise<Page<T>>, signal?: AbortSignal): Promise<T[]> {
-  const items: T[] = [];
-  let cursor: string | null = null;
-  do {
-    signal?.throwIfAborted();
-    const page: Page<T> = await read(withCursor(path, cursor));
-    signal?.throwIfAborted();
-    for (const item of page.items) items.push(item);
-    cursor = page.next_cursor;
-  } while (cursor !== null);
-  return items;
+  return collectPages(cursor => read(withCursor(path, cursor)), { signal });
 }
 
 export type { Translate, PagesBody, PagesFolder, PagesRecord };

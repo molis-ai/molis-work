@@ -6,7 +6,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { pageText } from "./fixtures/page-text.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
@@ -146,7 +146,7 @@ test("Pages: a meeting template opens in the editor, pins a version and shares i
   await page.waitFor("document.querySelector('[data-pages-template-dialog][open] [data-pages-template=meeting-notes] strong')?.textContent === '会议纪要'");
   await page.click("[data-pages-template=meeting-notes]");
   await page.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')?.textContent.trim().length > 0");
-  assert.equal(await page.evaluate("document.querySelector('[data-pages-artifact-bar]').textContent"), "存为固定版本");
+  assert.equal(await page.evaluate("document.querySelector('[data-pages-artifact-bar]').textContent"), "保存为固定版本");
   await page.click("[data-pages-artifact-bar]");
   await page.waitFor("document.querySelector('[data-pages-rows] [data-mw-state=saved]')?.textContent === '固定版本 v1'");
   const { items: [doc] } = await browser.web.get<{ items: { title: string; fixed_ordinal: number }[] }>(
@@ -704,7 +704,7 @@ test("91B-3 Pages: several documents are picked and handled together, a failed s
         ? new Response(JSON.stringify({ error: 'fixture refusal' }), { status: 503, headers: { 'Content-Type': 'application/json' } }) : original(input, init); }` : "window.allowPages()");
   await browser.setViewport(1440, 900);
   await open();
-  assert.deepEqual(await evaluate(`['.pages-stage-chrome', '[data-pages-rows]'].map(part => (r => [r.left, r.right].map(Math.round))(document.querySelector(part).getBoundingClientRect())).filter((edges, at, all) => edges.join() !== all[0].join())`), [], "the list takes the page's own measure");
+  assert.deepEqual(await evaluate(`['.pages-head', '[data-pages-rows]'].map(part => (r => [r.left, r.right].map(Math.round))(document.querySelector(part).getBoundingClientRect())).filter((edges, at, all) => edges.join() !== all[0].join())`), [], "the list takes the page's own measure");
 
   // Shift with the arrows picks a range and gives it back; Escape lets go of all of it.
   const order = await evaluate<string[]>(`[...document.querySelectorAll('[data-folder-id=""] [data-page-id] strong')].map(title => title.textContent)`);
@@ -968,7 +968,7 @@ for (const width of [1440, 390]) {
       assert.match(JSON.stringify(page.body), /今天讨论/);
       assert.doesNotMatch(JSON.stringify(page.body), /整理后的文稿/, "candidate requires user confirmation");
     } finally { store.close(); }
-    await evaluate(`[...document.querySelectorAll('.pages-pop button')].find(button => button.textContent.trim() === "插到后面").click()`);
+    await evaluate(`[...document.querySelectorAll('.pages-pop button')].find(button => button.textContent.trim() === "插入到后方").click()`);
     await waitFor("document.querySelector('[data-pages-editor] .ProseMirror').textContent.includes('整理后的文稿') && " + stored);
     const saved = openPagesStore(homeDirectory, projectId!);
     const savedPage = (() => {

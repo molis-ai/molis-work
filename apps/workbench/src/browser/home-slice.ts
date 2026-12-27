@@ -56,3 +56,17 @@ export function replaceHomeSlice(all: SurfaceHomeDisplay, slice: SurfaceHomeDisp
       shell_keys: dual ? all.display.shell_keys : { ...all.display.shell_keys, ...slice.display.shell_keys },
       rows: [...all.display.rows.filter(row => !ownsRow(row)), ...slice.display.rows.filter(ownsRow)] } };
 }
+
+/**
+ * A page read again before every owner has answered: what an owner said last time stays until its new answer comes, instead of making way
+ * for "being read". An owner in two installations is left as it came: its halves arrive one by one.
+ */
+export function keepWhileReading(before: SurfaceHomeDisplay | null, next: SurfaceHomeDisplay): SurfaceHomeDisplay {
+  if (!before) return next;
+  const said = new Set(before.groups.flatMap(group => group.kind === "plugin" && group.owner_plugin_id && (group.state === "ok" || group.state === "stale") ? [group.owner_plugin_id] : []));
+  return next.groups.reduce((all, { kind, state, owner_plugin_id: owner }) => {
+    const partitions = owner ? next.slice_partitions?.[owner] : undefined;
+    if (kind !== "plugin" || state !== "reading" || !owner || !said.has(owner) || partitions?.length !== 1) return all;
+    return { ...replaceHomeSlice(all, { ...before, recent: undefined }, owner, partitions[0]!), corrections_revision: next.corrections_revision };
+  }, next);
+}

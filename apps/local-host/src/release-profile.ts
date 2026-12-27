@@ -13,8 +13,6 @@ export function defaultProjectPluginUuids(profile: { readonly defaultProjectPlug
 }
 
 export const releaseApplication = configuration.application;
-export const releaseMacOS = configuration.macOS;
-export const releaseRuntime = configuration.runtime;
 export const connectorApplications = configuration.connectorApplications;
 
 export function connectorApplicationReferences(profile: string, service: string) {

@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { createProjectApprovalSyncRegistration, LocalProjectDatabase, partitionPluginScope, projectApprovalSyncSelection } from '@molis-ai/molis-work-app-local-host';
+import { createProjectApprovalSyncRegistration, LocalProjectDatabase, partitionPluginScope, projectApprovalSyncSelection } from '@molis-ai/molis-work-app-local-host/testing';
 import { GoalProjectApplication } from './goal-application.js';
 import { runtimeGoalSync, goalSyncSelection as selection } from './runtime-goal-sync.js';
 import { PersonalSync, syncNamespace } from '@molis-ai/molis-work-module-sync-replication';

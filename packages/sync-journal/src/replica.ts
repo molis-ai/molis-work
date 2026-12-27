@@ -681,10 +681,13 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
         const event=serial.read(row.event,String(row.key),'conflict') as SyncEvent;
         if(!replicaKeyVisible(owner,event.key,event.value))continue;
         const sending=!!db.prepare('SELECT 1 FROM replica_outbox WHERE key=?').get(event.key);
-        if(sending||(!owner.mergesConcurrent&&db.prepare('SELECT 1 FROM replica_changes WHERE key=?').get(event.key))){
+        if(!owner.mergesConcurrent&&(sending||db.prepare('SELECT 1 FROM replica_changes WHERE key=?').get(event.key))){
           conflict(event,'sync.concurrent_edits');continue;
         }
-        try{replicaTransaction(db,()=>{apply(event);setHead(event);db.prepare('DELETE FROM replica_conflicts WHERE key=?').run(event.key);owner.authorize();});}
+        try{replicaTransaction(db,()=>{
+          if(owner.mergesConcurrent)db.prepare('DELETE FROM replica_outbox WHERE key=?').run(event.key);
+          apply(event);setHead(event);db.prepare('DELETE FROM replica_conflicts WHERE key=?').run(event.key);owner.authorize();
+        });}
         catch(error){owner.authorize();conflict(event,syncFailureCode(error,'sync.apply_failed'),missingDependency(error));}
       }
       owner.authorize();

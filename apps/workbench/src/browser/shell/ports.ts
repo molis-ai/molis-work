@@ -1,4 +1,5 @@
 import type { UiRequestInit, UiShowToastOptions, UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ClientDirectoryEntry } from "../../plugin-directory.js";
 import { RELOAD_IN_PLACE_KEY } from "../../language-asset.js";
 import type { SplitDropTarget, SplitNode } from "../../tab-split-drop.js";
@@ -133,6 +134,7 @@ export interface DirectoryListHost {
   /** The page and the object in the focused pane. */
   front(): { plugin: string | null; item: string | null };
   openPlace(surface: string, beside: boolean): void;
+  openGroupView(plugin: string, view: string, panel?: string): void;
   openRow(
     plugin: string,
     row: { id: string; title: string; collection: boolean },
@@ -329,6 +331,7 @@ export interface TabOps extends SideOps {
   reopenPluginGroup(state: WorkspaceState, record: ClosedTab): void;
   locate(state: WorkspaceState, plugin: string, itemId?: string): { paneId: string; side?: string } | null;
   movable(state: WorkspaceState, paneId: string, tabId?: string): Tab | null;
+  selectSideRecord(state: WorkspaceState, block: Tab, itemId: string, title?: string): boolean;
   moveToSide(state: WorkspaceState, paneId: string, tabId?: string): Tab | null;
   moveToMain(state: WorkspaceState, tabId: string): Tab | null;
   toggleSolo(state: WorkspaceState): void;
@@ -727,7 +730,7 @@ export async function loadArtifactCloneView(
     return selected;
   } catch (error) {
     if (requests.get(surface) !== controller || !surface.isConnected) return false;
-    if (controller.signal.aborted || (error as { name?: string } | null)?.name === "AbortError") return false;
+    if (controller.signal.aborted || isAbortError(error)) return false;
     const box = document.createElement("div");
     box.className = "mw-empty mw-empty--error";
     box.setAttribute("role", "alert");

@@ -190,7 +190,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-module-characters",
       "@molis-ai/molis-work-module-context-ledger",
       "@molis-ai/molis-work-module-judgment-rules",
-      "@molis-ai/molis-work-module-private-work-context",
       "@molis-ai/molis-work-module-projects",
       "@molis-ai/molis-work-module-shelf",
       "@molis-ai/molis-work-plugin-runtime",
@@ -198,6 +197,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-account",
       "@molis-ai/molis-work-service-agent-host",
       "@molis-ai/molis-work-service-appearance",
+      "@molis-ai/molis-work-service-attention",
       "@molis-ai/molis-work-service-blueprints",
       "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-service-scheduler",
@@ -315,7 +315,7 @@ export const WORKSPACE_PACKAGES = [
   }),
   entry("packages/test-kit", "@molis-ai/molis-work-contracts/platform/testing", {
     maturity: "slice",
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-storage"],
+    extraWorkspaceDependencies: ["@molis-ai/molis-work-kernel", "@molis-ai/molis-work-storage"],
     capabilities: [
       "workspace-boundary-policy",
       "headless-chrome-driver",
@@ -335,7 +335,8 @@ export const WORKSPACE_PACKAGES = [
       "project-deletion-receipts",
       "projects.actions.v1",
       "projects.guidance.v1",
-      "projects.recycle.v1"
+      "projects.recycle.v1",
+      "runtime-context-bindings"
     ]
   }),
   entry("modules/context-ledger", "@molis-ai/molis-work-contracts/modules/context-ledger", {
@@ -357,13 +358,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-storage",
       "@molis-ai/molis-work-sync-journal"
-    ]
-  }),
-  entry("modules/private-work-context", "@molis-ai/molis-work-contracts/modules/private-work-context", {
-    maturity: "slice",
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-storage"],
-    capabilities: [
-      "runtime-context-bindings"
     ]
   }),
   entry("modules/artifacts", "@molis-ai/molis-work-contracts/modules/artifacts", {
@@ -616,6 +610,21 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-storage"
     ]
   }),
+  // What waits on the person, read from each owner; which plugins are owners now, the services plugins call and the pages stay with the Host.
+  entry("horizontal/attention", "@molis-ai/molis-work-contracts/modules/attention-resumption", {
+    maturity: "production",
+    capabilities: [
+      "attention.reader.v1",
+      "attention.handling.v1",
+      "attention.sync.v1"
+    ],
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-storage",
+      "@molis-ai/molis-work-sync-journal"
+    ]
+  }),
   // 125-3a: what the person is told, whoever says it; who says what and when, and the pages, stay with the Host and the workbench.
   entry("horizontal/notifications", "@molis-ai/molis-work-contracts/services/notifications", {
     maturity: "slice",
@@ -743,7 +752,8 @@ export const WORKSPACE_PACKAGES = [
       "placement.operations.v1"
     ],
     extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-plugin-sdk"
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-sync-journal"
     ]
   }),
   entry("horizontal/surfaces", "@molis-ai/molis-work-contracts/services/surface-composition", {

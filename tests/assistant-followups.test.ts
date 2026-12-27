@@ -16,10 +16,11 @@ import type { AssistantFollowUp } from "@molis-ai/molis-work-contracts/services/
 // Host's text context installed, as a running Host has it.
 installHostUiText();
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantService } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_FOLLOW_UP_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -96,7 +97,7 @@ test("a standing request waits in the platform's registry: it runs once per due 
     const missed = await until(() => service.followUps.list(sent.work.work_id)[0]!.last?.outcome === "missed" ? service.followUps.list(sent.work.work_id)[0] : undefined, "missed");
     assert.equal(requests.length, before, "a missed time starts nothing late");
     assert.equal((await service.read(sent.work.work_id)).rounds.length, 2);
-    assert.match(noticeText(toldNow(store.notices).find(notice => notice.work_id === sent.work.work_id && /错过/.test(noticeText(notice)))!), /错过了「每天六点汇总」/);
+    assert.match(noticeText(toldNow(store.notices).find(notice => notice.work_id === sent.work.work_id && /错过/.test(noticeText(notice)))!), /原定 .* 的「每天六点汇总」已错过/);
     assert.ok(Date.parse(missed!.next_at!) > now().getTime(), "the next time is in the future");
     await assert.rejects(service.followUps.save({ work_id: sent.work.work_id, text: "x", at: "2026-09-01T00:00:00.000Z", label: "过去" }), { code: "assistant.invalid", text_key: "workbench.assistant.error.schedule-time" });
     // Decision 91: what the person asks a timed round to do, and what they call it, are kept as written, including when the request exceeds one inline context item.
@@ -114,7 +115,7 @@ test("a standing request waits in the platform's registry: it runs once per due 
     assert.equal(Date.parse(added.next_at!) - Date.parse(added.created_at), 120_000);
     await service.followUps.remove(added.followup_id);
 
-    // The person is still in a round of this work when a time comes: this time is skipped, not queued behind it.
+    // The person is still in a round of this work when a time comes: nothing starts over it, and the registry keeps the time to try again.
     t.signal.throwIfAborted();
     let release!: () => void;
     hold = new Promise(resolve => { release = resolve; });
@@ -133,16 +134,17 @@ test("a standing request waits in the platform's registry: it runs once per due 
       await service.send({ work_id: sent.work.work_id, text: "再补一句", request_id: "req-followups-2" }, {});
       await until(async () => (await service.read(sent.work.work_id)).work.state === "running", "the person's round");
       next.resolve();
-      const late = await until(() => service.followUps.list(sent.work.work_id).find(item => item.followup_id === racing.followup_id && item.last), "skipped after the work became busy");
-      assert.deepEqual([late.last!.outcome, late.last!.detail], ["skipped", { owner: "workbench", key: "workbench.assistant-followup.busy" }]);
+      const heldUp = () => clock.failures.filter(error => (error as ActionError).text_key === "workbench.assistant-followup.busy").length;
+      const kept = (id: string) => { const item = service.followUps.list(sent.work.work_id).find(one => one.followup_id === id)!; return [item.enabled, item.last, waiting().some(([key]) => key === id)]; };
+      await until(() => heldUp() === 1, "held up after the work became busy");
+      assert.deepEqual(kept(racing.followup_id), [true, undefined, true]);
+      await service.followUps.remove(racing.followup_id);
       const active = await service.read(sent.work.work_id);
       assert.ok(!active.rounds.at(-1)!.turns.some(turn => turn.kind === "user" && turn.text.includes("SCHEDULED_ONLY_17")));
       const soon = await service.followUps.save({ work_id: sent.work.work_id, text: "看一眼", at: new Date(now().getTime() + 400).toISOString(), label: "一会儿看一眼" });
-      const skipped = await until(() => service.followUps.list(sent.work.work_id).find(item => item.followup_id === soon.followup_id && item.last), "skipped");
-      const last = skipped.last!;
-      assert.deepEqual([last.outcome, last.detail, skipped.enabled], ["skipped", { owner: "workbench", key: "workbench.assistant-followup.busy" }, false]);
-      assert.equal(savedText(last.detail, "zh"), "上一轮还没结束，这一轮未启动");
-      assert.equal(savedText(last.detail, "en"), "The previous turn was still running, so this turn did not start.");
+      await until(() => heldUp() === 2, "held up by a round under way");
+      assert.deepEqual(kept(soon.followup_id), [true, undefined, true]);
+      await service.followUps.remove(soon.followup_id);
     } finally {
       next.resolve(); pause.mock.restore();
       t.signal.removeEventListener("abort", releaseRound);
@@ -197,7 +199,7 @@ test("archiving a work puts its timed rounds away: their times are let go, a tim
     const archived = await service.archive(workId, true);
     assert.equal(archived.archived, true);
     const away = service.followUps.list(workId)[0]!;
-    assert.deepEqual([away.enabled, away.next_at ?? null, away.last?.outcome, savedText(away.last?.detail)], [false, null, "skipped", "这项工作已归档，定时已停用"]);
+    assert.deepEqual([away.enabled, away.next_at ?? null, away.last?.outcome, savedText(away.last?.detail)], [false, null, "skipped", "这项工作已归档，定时跟进已停用。"]);
     assert.deepEqual(clock.entries(), []);
     await assert.rejects(service.followUps.save({ work_id: workId, text: "x", at: new Date(Date.now() + 60_000).toISOString(), label: "归档后" }), (error: unknown) => error instanceof ActionError && error.code === "assistant.state" && error.kind === "conflict");
 

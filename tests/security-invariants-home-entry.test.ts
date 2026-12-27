@@ -11,7 +11,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
 import { createDesktopUninstallService, openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { hostInstaller, openHomePluginStore } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
+import { openHomePluginStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { resolveHomeDirectory, resolveMolisWorkHome, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -143,7 +144,7 @@ function testHomeEntryErrors(kind: "cli" | "web") {
         assert.equal(result.code, 1, result.stderr);
         assert.equal(result.stdout, "", "neither a snapshot nor a listening Web server is announced");
         for (const text of [JSON.stringify(home), diagnostic, native!.message, code, "--home", "MOLIS_WORK_HOME"]) assert.ok(result.stderr.includes(text), result.stderr);
-        if (kind === "cli") assert.ok(result.stderr.startsWith("错误: "), "native errors retain the existing CLI text exit, including --json");
+        if (kind === "cli") assert.ok(result.stderr.startsWith("错误："), "native errors retain the existing CLI text exit, including --json");
         await assert.rejects(lstat(snapshot), { code: "ENOENT" }, "no snapshot is published");
         assert.deepEqual((await readdir(area)).sort(), originalEntries, "no Home, lock, business record or staging is created");
         assert.equal((await lstat(parent)).ino, parentInode, "the original directory or link is not replaced");

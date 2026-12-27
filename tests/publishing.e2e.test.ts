@@ -43,11 +43,11 @@ test("what is put aside is published from its circle, and the project looks befo
   await click(CIRCLE);
   await waitFor(`document.querySelector('${PANEL} ${project(river)}')`);
   assert.equal(await evaluate(`document.querySelectorAll('${PANEL} input:checked').length`), 0, "the first time no project is chosen for the person");
-  assert.match(await text(PANEL), /会一起打开「Pages」/u, "what else it turns on is said before it is sent");
+  assert.match(await text(PANEL), /还将启用 文档/u, "what else it turns on is said before it is sent");
   await click(project(river)); await click(project(boat));
   await click("[data-publish=send]");
   await waitFor("document.querySelector('[data-publish=done]')", 30_000);
-  assert.match(await text(PANEL), /^发出去了 Checklist 第 1 版 /u);
+  assert.match(await text(PANEL), /^已发布 Checklist 第 1 版 /u);
   await click("[data-publish=done]");
   await waitFor(`!document.querySelector('${CIRCLE}').checkVisibility()`);
   await waitFor("document.querySelector('[data-directory-list]').innerText.includes('在 2 个项目里')");
@@ -89,7 +89,7 @@ test("what is put aside is published from its circle, and the project looks befo
   await click("[data-home-published] [data-placement-part=sent]");
   await waitFor("document.querySelectorAll('.publish-sent [data-sent=ask]').length === 2", 20_000);
   await click(".publish-sent [data-sent=ask]");
-  assert.match(await text(".publish-sent"), /撤回后，.*马上打不开这一版/u);
+  assert.match(await text(".publish-sent"), /撤回成功后，.*将无法打开这一版/u);
   await click(".publish-sent [data-sent=withdraw]");
   await waitFor("document.querySelector('.publish-sent')?.innerText.includes('已撤回')", 20_000);
   await open(`/projects/${river}/`);
@@ -121,10 +121,10 @@ test("an answer that never came is looked up, never sent again; two plugins' obj
     return reply; }; })()`);
   await click(project(river)); await click("[data-publish=send]");
   await waitFor("document.querySelector('[data-publish=check]')", 30_000);
-  assert.match(await text(PANEL), /断线了，不知道到了没有/u);
+  assert.match(await text(PANEL), /连接中断，发布结果还未确认/u);
   await click("[data-publish=check]");
   await waitFor("document.querySelector('[data-publish=done]')", 30_000);
-  assert.match(await text(PANEL), /^发出去了 Checklist 第 1 版 .*能看了 Shifts 第 1 版 .*能看了/u);
+  assert.match(await text(PANEL), /^已发布 Checklist 第 1 版 .*项目已可查看 Shifts 第 1 版 .*项目已可查看/u);
   assert.equal(await evaluate("window.sent"), 2, "one request for each object, and none again");
   await click("[data-publish=done]");
   const { published } = await b.web.post<{ published: { projects: string[]; unfinished: boolean }[] }>(`${b.personal}/api/publishing/published`, {});
@@ -150,7 +150,7 @@ test("what did not arrive is finished from the same window, and what is put asid
     return new Response(JSON.stringify(body), { status: reply.status, headers: { "content-type": "application/json" } }); }; })()`);
   await click(project(river)); await click(project(boat)); await click("[data-publish=send]");
   await waitFor("document.querySelector('[data-publish=deliver]')", 30_000);
-  assert.match(await text(PANEL), /^还有 1 个没到/u);
+  assert.match(await text(PANEL), /^有 1 项发布未成功/u);
   await click(put(notes.id));
   await click("[data-publish=deliver]");
   await waitFor("!document.querySelector('[data-publish=deliver]') && document.querySelector('[data-publish=done]')", 30_000);

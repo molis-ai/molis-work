@@ -65,6 +65,9 @@ export function installList(page: IssuesPage): void {
       el.list.children[index]?.append(detail);
     });
     page.$("more").hidden = !state.next;
+    const count = el.list.closest("[data-issue-root]")?.querySelector<HTMLElement>("[data-issue-count]");
+    // How many there are is known once the last of them is read.
+    if (count) count.textContent = state.next || !state.rows.length ? "" : String(state.rows.length);
     if (focused) (el.list.querySelector<HTMLElement>(`[data-issue-id="${CSS.escape(focused)}"]`) ?? el.desc).focus({ preventScroll: true });
     // What was just written, or just became a record, lands once where it now is.
     if (state.fresh) window.molisCraft?.land(el.list.querySelector(`[data-issue-id="${CSS.escape(state.fresh)}"]`));

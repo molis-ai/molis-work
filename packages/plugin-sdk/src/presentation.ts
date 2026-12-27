@@ -7,7 +7,7 @@ import { PRESENTATION_FORM_KINDS, type FieldRole, type FormKind, type OwnedPrese
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-lookup.js";
-import { say } from "./ui/text.js";
+import { say } from "#ui-text";
 import { tryOwnedTextRef } from "./ui/text-lookup.js";
 import { sentTextOwner } from "./ui/text-lookup.js";
 
@@ -83,7 +83,7 @@ function range(value: unknown): void {
  * (`WORKSPACE_FOLDER_SUBJECT_KIND`) is named as a file is, only ever `current`, pinned to the sha256 of its listing, and never by a range.
  */
 export function assertMaterialRef(value: unknown): asserts value is MaterialRef {
-  const ref = closed(value, "引用", ["subject", "pin", "range"]);
+  const ref = closed(value, "reference", ["subject", "pin", "range"]);
   const named = subject(ref.subject);
   pin(ref.pin, named);
   // A folder is read whole, as its listing: there is no part of it to name.
@@ -121,11 +121,11 @@ export function presentationValuesProblems(input: PresentationValuesInput, value
   return values.items.flatMap((item, index) => {
     const at = `items[${index}]`;
     const key = subjectKey(item.subject);
-    const problems: string[] = !asked.has(key) ? [`${at} 不是问到的对象`] : answered.has(key) ? [`${at} 重复回答了同一个对象`] : [];
+    const problems: string[] = !asked.has(key) ? [`${at} is not an object that was asked about`] : answered.has(key) ? [`${at} answers the same object twice`] : [];
     answered.add(key);
-    if ((item.state === "forbidden" || item.state === "deleted") && (item.values !== undefined || item.read_at !== undefined)) problems.push(`${at} 是 ${item.state}，只能给状态`);
-    if (Object.keys(item.values ?? {}).some(field => !fields.has(field))) problems.push(`${at} 给了没有问到的字段`);
-    if (item.state === "stale" && item.read_at === undefined) problems.push(`${at} 是 stale，要写 read_at`);
+    if ((item.state === "forbidden" || item.state === "deleted") && (item.values !== undefined || item.read_at !== undefined)) problems.push(`${at} is ${item.state}, so it can only give the state`);
+    if (Object.keys(item.values ?? {}).some(field => !fields.has(field))) problems.push(`${at} gives fields that were not asked for`);
+    if (item.state === "stale" && item.read_at === undefined) problems.push(`${at} is stale, so it needs read_at`);
     return problems;
   });
 }
@@ -139,7 +139,7 @@ export function presentationOverviewProblems(declaration: PresentationOverviewDe
   const seen = new Set<string>();
   const starts = overview.start.flatMap((entry, index) => {
     const key = `${entry.capability_id}`;
-    const problem = !offered.has(key) ? `start[${index}] ${key} 不在声明的 overview.start 里` : seen.has(key) ? `start[${index}] ${key} 重复` : null;
+    const problem = !offered.has(key) ? `start[${index}] ${key} is not in the declared overview.start` : seen.has(key) ? `start[${index}] ${key} is repeated` : null;
     seen.add(key);
     return problem ? [problem] : [];
   });
@@ -151,8 +151,8 @@ function presentationOutlineProblems(outline: PresentationOverview["outline"]): 
   const seen = new Set<string>();
   return (outline?.nodes ?? []).flatMap((node, index) => {
     const key = JSON.stringify([node.subject.kind, node.subject.id]);
-    const problem = index === 0 && node.depth === 1 ? `outline.nodes[0] 是子项，前面没有它的上一级` : seen.has(key) ? `outline.nodes[${index}] 重复`
-      : node.progress && node.progress.done > node.progress.total ? `outline.nodes[${index}] 的完成数大于总数` : null;
+    const problem = index === 0 && node.depth === 1 ? `outline.nodes[0] is a child item with no parent before it` : seen.has(key) ? `outline.nodes[${index}] is repeated`
+      : node.progress && node.progress.done > node.progress.total ? `outline.nodes[${index}] has a done count larger than its total` : null;
     seen.add(key);
     return problem ? [problem] : [];
   });
@@ -162,7 +162,7 @@ function presentationOutlineProblems(outline: PresentationOverview["outline"]): 
 const UNAVAILABLE: OwnedTextRef = { owner: PLATFORM_TEXT_OWNER, key: "common.text.unavailable" };
 /** The mark on values the owner could not read now, so they are never read as current (IUI-10). The key is the workbench's. */
 const staleMark = (at: string): OwnedTextRef =>
-  ({ owner: PLATFORM_TEXT_OWNER, key: "common.presentation.stale", args: [{ name: "at", kind: "date", at, style: "relative" }], fallback: "以下是之前读到的值" });
+  ({ owner: PLATFORM_TEXT_OWNER, key: "common.presentation.stale", args: [{ name: "at", kind: "date", at, style: "relative" }], fallback: "Values below were read earlier" });
 
 function valueText(role: FieldRole, value: unknown, words: (ref: unknown) => string, locale: string | null): string | null {
   if (role === "activity") return value === undefined || value === null ? null : words(value);

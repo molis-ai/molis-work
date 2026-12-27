@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { createHomeSnapshot, createMolisWorkLocalHost, runV1Cli } from "@molis-ai/molis-work-app-local-host";
+import { createHomeSnapshot, createMolisWorkLocalHost, runV1Cli } from "@molis-ai/molis-work-app-local-host/testing";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";

@@ -97,7 +97,7 @@ function readPositions(db: ImDatabase, roomId: string, memberId: string): ImRead
   const rows = db.prepare("SELECT target,sequence FROM im_read_positions WHERE member_id=? AND room_id=?").all(memberId, roomId) as { target: string; sequence: number }[];
   const positions = Object.fromEntries(rows.map(row => [row.target, row.sequence]));
   // A member's own words are never news to them, whatever they had scrolled to when they wrote them.
-  const latest = db.prepare("SELECT COALESCE(thread_id,'') AS target,MAX(CASE WHEN author_id<>? THEN sequence ELSE 0 END) AS sequence FROM im_messages WHERE room_id=? GROUP BY thread_id").all(memberId, roomId) as { target: string; sequence: number }[];
+  const latest = db.prepare("SELECT COALESCE(thread_id,'') AS target,MAX(CASE WHEN author_id<>? THEN sequence ELSE 0 END) AS sequence FROM im_messages WHERE room_id=? AND deleted_at IS NULL GROUP BY thread_id").all(memberId, roomId) as { target: string; sequence: number }[];
   return { positions, unread: Object.fromEntries(latest.map(row => [row.target, row.sequence > (positions[row.target] ?? 0)])) };
 }
 
@@ -107,8 +107,8 @@ const saidIn = (message: string) => `COALESCE(NULLIF(${message}.body,''),(SELECT
 function readRoom(db: ImDatabase, roomId: string): ImRoom {
   const row = db.prepare(`SELECT r.*, CASE WHEN r.project_id IS NULL THEN (SELECT COUNT(*) FROM im_members WHERE room_id = r.id) ELSE (SELECT COUNT(*) FROM mw_access WHERE project_id = r.project_id) END AS member_count,
     (SELECT COALESCE(${saidIn("m")},${saidIn("shared")}) FROM im_messages m
-      LEFT JOIN im_messages shared ON shared.id = m.shared_message_id
-      WHERE m.room_id = r.id AND m.thread_id IS NULL ORDER BY m.sequence DESC LIMIT 1) AS latest_message
+      LEFT JOIN im_messages shared ON shared.id = m.shared_message_id AND shared.deleted_at IS NULL
+      WHERE m.room_id = r.id AND m.thread_id IS NULL AND m.deleted_at IS NULL ORDER BY m.sequence DESC LIMIT 1) AS latest_message
     FROM im_rooms r WHERE r.id = ?`).get(roomId) as unknown as Row | undefined;
   if (!row) throw new ImError("im.room_not_found", "IM room not found", 404, { text_key: "workbench.local-collab.error.room-missing" });
   return {
@@ -143,10 +143,23 @@ function readThread(db: ImDatabase, roomId: string, threadId: string): ImThread 
 const conclusionVersion = (id: Row[string], version: Row[string], open: Row[string]): ImConclusionVersion | null =>
   id === null ? null : { conclusion_id: String(id), version: Number(version), open: Boolean(open) };
 
+const messageMissing = () => new ImError("im.message_not_found", "Message not found in this room", 404, { text_key: "workbench.discussion.message-unavailable" });
+/** One that can still be answered, shared or rested on: what its author took back cannot. */
+function liveMessage(db: ImDatabase, roomId: string, messageId: string): ImMessage {
+  const message = readMessage(db, roomId, messageId);
+  if (message.deleted) throw messageMissing();
+  return message;
+}
+
+/** Its words, or only that its author took it back. */
+function said(db: ImDatabase, id: Row[string], body: Row[string], deletedAt: Row[string]): Pick<ImMessage, "body" | "deleted" | "excerpts"> {
+  return deletedAt === null ? { body: String(body), ...readExcerpts(db, String(id)) } : { body: "", deleted: true };
+}
+
 function readMessage(db: ImDatabase, roomId: string, messageId: string): ImMessage {
   const row = db.prepare(`SELECT m.*, p.display_name,
-    s.id AS s_id, s.body AS s_body, s.author_id AS s_author_id, s.thread_id AS s_thread_id, sp.display_name AS s_author_name, st.title AS s_thread_title,
-    q.id AS q_id, q.body AS q_body, q.thread_id AS q_thread_id, q.author_id AS q_author_id, qp.display_name AS q_author_name,
+    s.id AS s_id, s.body AS s_body, s.deleted_at AS s_deleted_at, s.author_id AS s_author_id, s.thread_id AS s_thread_id, sp.display_name AS s_author_name, st.title AS s_thread_title,
+    q.id AS q_id, q.body AS q_body, q.deleted_at AS q_deleted_at, q.thread_id AS q_thread_id, q.author_id AS q_author_id, qp.display_name AS q_author_name,
     c.conclusion_id AS c_id, c.version AS c_version, c.open AS c_open, c.revises_id AS c_revises_id, cr.version AS c_revises_version,
     sc.conclusion_id AS sc_id, sc.version AS sc_version, sc.open AS sc_open
     FROM im_messages m JOIN mw_members p ON p.id = m.author_id
@@ -159,20 +172,25 @@ function readMessage(db: ImDatabase, roomId: string, messageId: string): ImMessa
     LEFT JOIN im_conclusions cr ON cr.message_id = c.revises_id
     LEFT JOIN im_conclusions sc ON sc.message_id = s.id
     WHERE m.id = ? AND m.room_id = ?`).get(messageId, roomId) as unknown as Row | undefined;
-  if (!row) throw new ImError("im.message_not_found", "Message not found in this room", 404, { text_key: "workbench.discussion.message-unavailable" });
+  if (!row) throw messageMissing();
+  if (row.deleted_at !== null) {
+    return { id: String(row.id), sequence: Number(row.sequence), room_id: roomId, thread_id: row.thread_id === null ? null : String(row.thread_id),
+      author: { id: String(row.author_id), display_name: String(row.display_name) }, body: "", created_at: String(row.created_at), deleted: true, shared_reply: null, quoted_message: null };
+  }
   const conclusion = conclusionVersion(row.c_id!, row.c_version!, row.c_open!), sharedConclusion = conclusionVersion(row.sc_id!, row.sc_version!, row.sc_open!);
   return {
     id: String(row.id), sequence: Number(row.sequence), room_id: roomId,
     thread_id: row.thread_id === null ? null : String(row.thread_id),
-    author: { id: String(row.author_id), display_name: String(row.display_name) }, body: String(row.body), created_at: String(row.created_at), ...readExcerpts(db, messageId),
+    author: { id: String(row.author_id), display_name: String(row.display_name) }, body: String(row.body), created_at: String(row.created_at),
+    ...(row.edited_at === null ? {} : { edited_at: String(row.edited_at) }), ...readExcerpts(db, messageId),
     shared_reply: row.s_id ? {
       message_id: String(row.s_id), thread_id: String(row.s_thread_id), thread_title: String(row.s_thread_title),
-      author: { id: String(row.s_author_id), display_name: String(row.s_author_name) }, body: String(row.s_body), ...readExcerpts(db, String(row.s_id)),
-      ...(sharedConclusion ? { conclusion: sharedConclusion } : {}),
+      author: { id: String(row.s_author_id), display_name: String(row.s_author_name) }, ...said(db, row.s_id!, row.s_body!, row.s_deleted_at!),
+      ...(sharedConclusion && row.s_deleted_at === null ? { conclusion: sharedConclusion } : {}),
     } : null,
     quoted_message: row.q_id ? {
-      id: String(row.q_id), body: String(row.q_body), thread_id: row.q_thread_id === null ? null : String(row.q_thread_id),
-      author: { id: String(row.q_author_id), display_name: String(row.q_author_name) }, ...readExcerpts(db, String(row.q_id)),
+      id: String(row.q_id), thread_id: row.q_thread_id === null ? null : String(row.q_thread_id),
+      author: { id: String(row.q_author_id), display_name: String(row.q_author_name) }, ...said(db, row.q_id!, row.q_body!, row.q_deleted_at!),
     } : null,
     ...(conclusion ? { conclusion: {
       ...conclusion,
@@ -204,7 +222,7 @@ function readThreadState(db: ImDatabase, roomId: string, threadId: string): ImTh
 function searchMessages(db: ImDatabase, roomId: string, query: string, before: number | null, size: number): ImSearchPage {
   if (!query.trim()) return { items: [], next_cursor: null };
   const rows = db.prepare(`SELECT m.id,m.sequence FROM im_messages m LEFT JOIN im_threads t ON t.id=m.thread_id
-    WHERE m.room_id=? AND (? IS NULL OR m.sequence<?) AND (instr(lower(m.body),lower(?))>0 OR instr(lower(t.title),lower(?))>0
+    WHERE m.room_id=? AND m.deleted_at IS NULL AND (? IS NULL OR m.sequence<?) AND (instr(lower(m.body),lower(?))>0 OR instr(lower(t.title),lower(?))>0
       OR EXISTS(SELECT 1 FROM im_message_excerpts e WHERE e.message_id=m.id AND instr(lower(e.text),lower(?))>0))
     ORDER BY m.sequence DESC LIMIT ?`).all(roomId, before, before, query, query, query, size + 1) as { id: string; sequence: number }[];
   const page = finishCursorPage(rows, size, last => String(last.sequence));
@@ -213,7 +231,7 @@ function searchMessages(db: ImDatabase, roomId: string, query: string, before: n
 
 function listMessages(db: ImDatabase, roomId: string, threadId: string | null, before: number | null, limit: number): ImMessagePage {
   if (threadId) readThread(db, roomId, threadId);
-  const rows = db.prepare<unknown[], { id: string }>(`SELECT id FROM im_messages WHERE room_id = ? AND thread_id IS ?
+  const rows = db.prepare<unknown[], { id: string }>(`SELECT id FROM im_messages WHERE room_id = ? AND thread_id IS ? AND deleted_at IS NULL
     AND (? IS NULL OR sequence < ?) ORDER BY sequence DESC LIMIT ?`).all(roomId, threadId, before, before, limit + 1);
   const has_more = rows.length > limit;
   const messages = rows.slice(0, limit).reverse().map(row => readMessage(db, roomId, String(row.id)));
@@ -229,7 +247,7 @@ function objectReferences(db: ImDatabase, roomId: string, views: readonly Discus
         WHEN e.source='object' THEN json_array(json_object('kind',e.subject_kind,'id',e.subject_id)) END AS subjects_json
     FROM json_each(?) requested
     LEFT JOIN im_messages m ON m.room_id=? AND m.id=json_extract(requested.value,'$.message_id')
-    LEFT JOIN im_messages original ON original.room_id=m.room_id
+    LEFT JOIN im_messages original ON original.room_id=m.room_id AND original.deleted_at IS NULL
       AND original.id=CASE json_extract(requested.value,'$.part') WHEN 'quote' THEN m.quote_id WHEN 'share' THEN m.shared_message_id ELSE m.id END
     LEFT JOIN im_message_excerpts e ON e.message_id=original.id AND e.position=json_extract(requested.value,'$.excerpt')
     ORDER BY requested.key`);
@@ -313,15 +331,44 @@ function insertMessage(
 /** Called inside the mutation's transaction: the message, its version and its sources are kept together or not at all. */
 function recordConclusion(db: ImDatabase, events: ImEvents, roomId: string, threadId: string | null, memberId: string, input: ConclusionInput): { message: ImMessage } {
   if (threadId) readThread(db, roomId, threadId);
-  const revised = input.revisesId === null ? null : readMessage(db, roomId, input.revisesId);
+  const revised = input.revisesId === null ? null : liveMessage(db, roomId, input.revisesId);
   const threadContextIds = threadId === null ? undefined : new Set(
     db.prepare<unknown[], { message_id: string }>("SELECT message_id FROM im_thread_context WHERE thread_id = ?")
       .all(threadId).map(row => String(row.message_id)),
   );
-  assertConclusion(memberId, threadId, input.sourceIds.map(id => readMessage(db, roomId, id)), revised, threadContextIds);
+  assertConclusion(memberId, threadId, input.sourceIds.map(id => liveMessage(db, roomId, id)), revised, threadContextIds);
   const { message } = insertMessage(db, events, roomId, threadId, memberId, input.body, null, []);
   keepConclusion(db, message.id, input, revised);
   return { message: readMessage(db, roomId, message.id) };
+}
+
+type Change = "edit" | "delete" | "restore";
+/**
+ * Its author changes or takes back one message, inside the mutation's transaction. What is taken back can come again until the service
+ * starts next (`forgetDeleted`).
+ */
+function changeMessage(db: ImDatabase, events: ImEvents, roomId: string, messageId: string, memberId: string, change: Change, body: unknown): { message: ImMessage } {
+  const row = db.prepare("SELECT author_id,thread_id,body,subjects_json,deleted_at,shared_message_id FROM im_messages WHERE id=? AND room_id=?").get(messageId, roomId) as
+    { author_id: string; thread_id: string | null; body: string; subjects_json: string; deleted_at: string | null; shared_message_id: string | null } | undefined;
+  if (!row || change === "edit" && row.deleted_at !== null) throw messageMissing();
+  if (row.author_id !== memberId) throw new ImError("im.author_required", "Only its author may change a message", 403, { text_key: "workbench.local-collab.error.author-required" });
+  const holds = row.subjects_json !== "[]" || row.shared_message_id !== null || Boolean(db.prepare("SELECT 1 FROM im_message_excerpts WHERE message_id=?").get(messageId));
+  const now = new Date().toISOString();
+  if (change === "edit") {
+    if (db.prepare("SELECT 1 FROM im_conclusions WHERE message_id=?").get(messageId)) {
+      throw new ImError("im.conclusion_not_editable", "A conclusion is revised, not edited", 400, { text_key: "workbench.local-collab.error.conclusion-not-editable" });
+    }
+    const words = messageBody(body, holds, "message");
+    if (words !== row.body) db.prepare("UPDATE im_messages SET body=?,edited_at=? WHERE id=?").run(words, now, messageId);
+  } else {
+    if (change === "restore" && row.deleted_at !== null && !row.body && !holds) {
+      throw new ImError("im.message_forgotten", "Deleted message no longer kept", 409, { text_key: "workbench.local-collab.error.message-forgotten" });
+    }
+    db.prepare("UPDATE im_messages SET deleted_at=? WHERE id=?").run(change === "delete" ? row.deleted_at ?? now : null, messageId);
+  }
+  touchRoom(db, roomId, now);
+  roomEvent(events, roomId, "message", messageId, row.thread_id);
+  return { message: readMessage(db, roomId, messageId) };
 }
 
 function mutate<T>(
@@ -389,7 +436,7 @@ function joinRoom(db: ImDatabase, events: ImEvents, memberId: string, value: unk
 
 function createThread(db: ImDatabase, events: ImEvents, roomId: string, memberId: string, body: Record<string, unknown>, subjects: readonly ActionSubject[], excerpts: readonly ImExcerptInput[]): ImThreadState {
   const title = textInput(body.title, "thread");
-  const source = body.source_message_id ? readMessage(db, roomId, textInput(body.source_message_id, "id", 100)) : null;
+  const source = body.source_message_id ? liveMessage(db, roomId, textInput(body.source_message_id, "id", 100)) : null;
   const carries = subjects.length + excerpts.length > 0;
   const firstBody = body.body === undefined && !carries ? null : messageBody(body.body === undefined ? "" : body.body, carries, "first");
   if (!source && firstBody === null) throw new ImError("im.empty_thread", "Thread lacks a source or initial message", 400, { text_key: "workbench.local-collab.error.first-message-required" });
@@ -398,7 +445,7 @@ function createThread(db: ImDatabase, events: ImEvents, roomId: string, memberId
   const now = new Date().toISOString();
   db.prepare(`INSERT INTO im_threads(id, room_id, title, source_message_id, created_by, created_at, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)`).run(id, roomId, title, source?.id ?? null, memberId, now, now);
-  const context = source ? db.prepare<unknown[], { id: string }>(`SELECT id FROM im_messages WHERE room_id = ? AND thread_id IS NULL
+  const context = source ? db.prepare<unknown[], { id: string }>(`SELECT id FROM im_messages WHERE room_id = ? AND thread_id IS NULL AND deleted_at IS NULL
     AND sequence <= ? ORDER BY sequence DESC LIMIT 4`).all(roomId, source.sequence).reverse() : [];
   const addContext = db.prepare("INSERT INTO im_thread_context(thread_id, message_id, position) VALUES (?, ?, ?)");
   context.forEach((message, position) => addContext.run(id, String(message.id), position));
@@ -516,9 +563,12 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
             result = get ? listMessages(db, roomId, threadId, integerQuery(url.searchParams, "before", null), integerQuery(url.searchParams, "limit", 50, 100)!)
               : runMutation(() => {
                 if (threadId) readThread(db, roomId, threadId);
-                const quote = body.quote_id ? readMessage(db, roomId, textInput(body.quote_id, "id", 100)) : null;
+                const quote = body.quote_id ? liveMessage(db, roomId, textInput(body.quote_id, "id", 100)) : null;
                 return insertMessage(db, events, roomId, threadId, member.id, messageBody(body.body, subjects.length + excerpts.length > 0, "message"), null, subjects, excerpts, quote?.id ?? null);
               }, assertObjects ?? stillMember);
+          } else if (parts.length === 5 && parts[2] === "messages" && (parts[4] === "edit" || parts[4] === "delete" || parts[4] === "restore") && !get) {
+            const change = parts[4];
+            result = runMutation(() => changeMessage(db, events, roomId, textInput(parts[3], "id", 100), member.id, change, body.body), stillMember);
           } else if (parts.length === 3 && parts[2] === "conclusions" && get) {
             result = listConclusions(db, roomId, integerQuery(url.searchParams, "cursor", null),
               integerQuery(url.searchParams, "page_size", LIST_PAGE_SIZE, LIST_PAGE_MAX)!, id => readMessage(db, roomId, id));
@@ -527,7 +577,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
           } else if (parts.length === 5 && threadId && parts[4] === "share" && !get) {
             result = runMutation(() => {
               readThread(db, roomId, threadId);
-              const reply = readMessage(db, roomId, textInput(body.message_id, "id", 100));
+              const reply = liveMessage(db, roomId, textInput(body.message_id, "id", 100));
               if (reply.thread_id !== threadId) throw new ImError("im.invalid_reply", "Reply belongs to another thread", 400, { text_key: "workbench.local-collab.error.invalid-reply" });
               const note = body.body === undefined || body.body === "" ? "" : textInput(body.body, "note");
               return insertMessage(db, events, roomId, null, member.id, note, reply.id, []);
@@ -551,16 +601,39 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
       throw error;
     }
   };
+  let told = (db.prepare("SELECT COALESCE(MAX(cursor),0) AS cursor FROM mw_events").get() as { cursor: number }).cursor;
   return {
     handleImRequest,
+    /** What was deleted before the service started: only the place of each message is kept from now on. */
+    forgetDeleted(): void {
+      db.transaction(() => {
+        const gone = db.prepare("SELECT id FROM im_messages WHERE deleted_at IS NOT NULL AND (body<>'' OR subjects_json<>'[]' OR EXISTS (SELECT 1 FROM im_message_excerpts e WHERE e.message_id=im_messages.id))").all() as { id: string }[];
+        // An answer kept for a repeated request says it again word for word.
+        for (const { id } of gone) for (const row of db.prepare("SELECT rowid,result_json FROM im_receipts WHERE instr(result_json,?)").all(id) as { rowid: number; result_json: string }[]) {
+          db.prepare("UPDATE im_receipts SET result_json=? WHERE rowid=?").run(JSON.stringify(JSON.parse(row.result_json, (_, value) => (value?.id === id || value?.message_id === id) && typeof value.body === "string"
+            ? { ...value, body: "", deleted: true, excerpts: undefined, ...(value.subjects ? { subjects: [] } : {}) } : value)), row.rowid);
+        }
+        db.prepare("DELETE FROM im_message_excerpts WHERE message_id IN (SELECT id FROM im_messages WHERE deleted_at IS NOT NULL)").run();
+        db.prepare("UPDATE im_messages SET body='',subjects_json='[]',shared_message_id=NULL WHERE deleted_at IS NOT NULL").run();
+      }).immediate();
+    },
     /** For the owner of each project here: in its main discussion and in each topic, the newest message of someone else they have not read. */
-    unreadByOwners: (): ImUnread[] => (db.prepare(`SELECT p.id AS project_id, COALESCE(t.title, p.title) AS title, ${namesake} AS topic_number, m.thread_id, m.id AS message_id, a.display_name AS author,
+    unreadByOwners: (): ImUnread[] => (db.prepare(`WITH said AS (
+        SELECT MAX(n.sequence) AS sequence FROM im_messages n JOIN im_rooms r ON r.id = n.room_id JOIN mw_projects p ON p.id = r.project_id
+        WHERE n.author_id <> p.owner_id AND n.deleted_at IS NULL GROUP BY n.room_id, n.thread_id)
+      SELECT p.id AS project_id, COALESCE(t.title, p.title) AS title, ${namesake} AS topic_number, m.thread_id, m.id AS message_id, a.display_name AS author,
         CASE WHEN m.body <> '' THEN m.body ELSE COALESCE(shared.body, '') END AS body
-      FROM im_messages m JOIN im_rooms r ON r.id = m.room_id JOIN mw_projects p ON p.id = r.project_id JOIN mw_members a ON a.id = m.author_id
-      LEFT JOIN im_threads t ON t.id = m.thread_id LEFT JOIN im_messages shared ON shared.id = m.shared_message_id
-      WHERE m.sequence = (SELECT MAX(n.sequence) FROM im_messages n WHERE n.room_id = m.room_id AND n.thread_id IS m.thread_id AND n.author_id <> p.owner_id)
-        AND m.sequence > COALESCE((SELECT q.sequence FROM im_read_positions q WHERE q.member_id = p.owner_id AND q.room_id = m.room_id AND q.target = COALESCE(m.thread_id, '')), 0)
+      FROM said JOIN im_messages m ON m.sequence = said.sequence JOIN im_rooms r ON r.id = m.room_id JOIN mw_projects p ON p.id = r.project_id JOIN mw_members a ON a.id = m.author_id
+      LEFT JOIN im_threads t ON t.id = m.thread_id LEFT JOIN im_messages shared ON shared.id = m.shared_message_id AND shared.deleted_at IS NULL
+      WHERE m.sequence > COALESCE((SELECT q.sequence FROM im_read_positions q WHERE q.member_id = p.owner_id AND q.room_id = m.room_id AND q.target = COALESCE(m.thread_id, '')), 0)
       ORDER BY m.sequence`).all() as unknown as ImUnread[]).map(row => ({ ...row })),
+    /** The projects whose discussion changed since this was last asked; null for a change of no one project (a member's name). */
+    changedProjects(): (string | null)[] {
+      const rows = db.prepare(`SELECT e.cursor, CASE e.scope_kind WHEN 'project' THEN e.scope_id ELSE r.project_id END AS project
+        FROM mw_events e LEFT JOIN im_rooms r ON e.scope_kind = 'room' AND r.id = e.scope_id WHERE e.cursor > ? ORDER BY e.cursor`).all(told) as { cursor: number; project: string | null }[];
+      told = rows.at(-1)?.cursor ?? told;
+      return rows.length ? [...new Set(rows.map(row => row.project))] : [null];
+    },
     assertRoomMember: (roomId: string, memberId: string): void => { assertRoomMember(db, roomId, memberId); },
     discussionProject,
     /** One message of a project's room, for the person this Home belongs to. */
@@ -570,11 +643,11 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
         topic: string | null; topic_number: number | null; sources: number;
       }>(`SELECT m.id AS message_id, m.thread_id, t.title AS topic, ${namesake} AS topic_number,
         (SELECT COUNT(*) FROM im_conclusion_sources WHERE message_id = COALESCE(shared.id, m.id)) AS sources,
-        a.display_name AS author, CASE WHEN m.body <> '' THEN m.body ELSE COALESCE(shared.body, '') END AS body
+        a.display_name AS author, COALESCE(${saidIn("m")}, ${saidIn("shared")}, '') AS body
         FROM im_messages m JOIN im_rooms r ON r.id = m.room_id JOIN mw_members a ON a.id = m.author_id
-        LEFT JOIN im_messages shared ON shared.id = m.shared_message_id AND shared.room_id = m.room_id
+        LEFT JOIN im_messages shared ON shared.id = m.shared_message_id AND shared.room_id = m.room_id AND shared.deleted_at IS NULL
         LEFT JOIN im_threads t ON t.id = COALESCE(shared.thread_id, m.thread_id) AND t.room_id = m.room_id
-        WHERE r.project_id = ? AND m.id = ?`).get(projectId, messageId);
+        WHERE r.project_id = ? AND m.id = ? AND m.deleted_at IS NULL`).get(projectId, messageId);
       return row && { ...row };
     },
     discussionReferences(projectId: string, roomId: string, session: ImSession, views: readonly DiscussionMessagePart[]) {

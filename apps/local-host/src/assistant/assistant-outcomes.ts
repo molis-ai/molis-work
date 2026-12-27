@@ -1,16 +1,17 @@
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { afterParkedAnswer, type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts, conversationOf, ownerOf, type ReviewDecision, roundAfterParkedAnswer, RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.js";
-import { assistantWords, savedFailure, assistantErrors } from "./assistant-errors.js";
-import { isDeepStrictEqual } from "node:util";
+import { assistantWords, assistantErrors } from "./assistant-errors.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { AGENT_QUESTION_UNAVAILABLE_KEYS, answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, declaredUndo, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isTerminalOrReconcilingAgentPhase, type AgentActionStep, type AgentReviewRemember, type AgentRunRef, type AgentRuntimeAdapter, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionInputSubject, actionResultSubject, declaredChangeView, type ActionSubject, requireSynchronous, type ActionView, presentActionResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { folderQuestion, type AssistantUndoable, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
-import { changeIdentity, type AssistantStore, type StoredPathNote, type StoredRoundResult, type StoredWork } from "./assistant-store.js";
+import { spentUndos, TakingBack, undoOf } from "../change-undos.js";
+import { type AssistantStore, type StoredPathNote, type StoredRoundResult, type StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { exactRevision } from "./assistant-inputs.js";
@@ -203,7 +204,7 @@ export class AssistantOutcomes {
     return afterParkedAnswer(queuedAnswerFor(view.queued_inputs, runId, pendingId) ? refused : undefined, view);
   }
 
-  async decide(workId: string, input: ReviewDecision & { remember?: "permanent"; folder?: string }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef): Promise<AssistantWorkView> {
+  async decide(workId: string, input: ReviewDecision & { remember?: AgentReviewRemember; folder?: string }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     await boundary?.beforeEffect?.();
     const host = await this.ports.host();
@@ -214,7 +215,7 @@ export class AssistantOutcomes {
     if (!review || review.run?.session_id !== session || review.project_id !== ownerOf(work)
       || subtaskRun && (review.run.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("Approval belongs to another work", { key: "common.error.forbidden" });
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
-    if (input.remember && (!review.remember_tool || work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
+    if (input.remember && (work.reply_target || work.archived)) throw assistantErrors.invalid("Requested standing approval is outside the original review scope", { key: "workbench.agent-review.error.remember-unsupported" });
     const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
       ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.folder ? { folder: input.folder } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
@@ -295,65 +296,40 @@ export class AssistantOutcomes {
       ...(title ? { title } : {}), ...came, ...(seen ? { views: [{ ...seen, call_id: step.call_id }] } : {}) });
   }
 
-  /**
-   * A change a round just made that is exactly one of this work's offered undos (seen: asked to drop a document it made,
-   * the round discarded it itself) spends that undo: the panel no longer offers a take-back that can only fail.
-   */
+  /** A change the round made itself that is one of this work's offered undos spends it. */
   private spendUndos(work: StoredWork, view: ActionView, input: unknown): void {
-    const given = input && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};
-    for (const undo of this.store.undos(this.actorId, work.work_id)) {
-      if (undo.state !== "available" || undo.reference.capability_id !== view.capability_id
-        || undo.reference.provider_id !== view.provider.provider_id) continue;
-      if (!Object.entries(undo.input).every(([field, value]) => isDeepStrictEqual(given[field], value))) continue;
-      this.store.saveUndo(this.actorId, { ...undo, state: "undone", failure: undefined, undone_at: this.now().toISOString() });
-    }
+    for (const undo of spentUndos(this.store.undos(this.actorId, work.work_id), view, input, this.now())) this.store.saveUndo(work, undo);
   }
 
   /** A change that declares how it is undone leaves that undo on its work, with the exact input its output gives. */
   recordUndo(work: StoredWork, view: ActionView, output: unknown, made?: AssistantUndoable["made"]): void {
-    const undo = declaredUndo(view, output);
+    const undo = undoOf(view, output, this.now(), made ? { made } : {});
     if (!undo) return;
     const adoptionId = view.provider.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID ? undo.input.adoption_id : undefined;
-    const undoId = typeof adoptionId === "string" ? adoptionId : randomUUID();
-    if (adoptionId && this.store.undos(this.actorId, work.work_id).some(record => record.undo_id === undoId)) return;
-    this.store.saveUndo(this.actorId, { undo_id: undoId, work_id: work.work_id, ...changeIdentity(view), state: "available",
-      created_at: this.now().toISOString(), ...(made ? { made } : {}), ...undo });
+    if (typeof adoptionId === "string" && this.store.undos(this.actorId, work.work_id).some(record => record.undo_id === adoptionId)) return;
+    this.store.saveUndo(work, typeof adoptionId === "string" ? { ...undo, undo_id: adoptionId } : undo);
   }
 
-  #undoing = new Map<string, Promise<AssistantWorkView>>();
+  readonly #takingBack = new TakingBack(() => this.now());
 
-  /** The person takes a change back: the owner's own undo, run once as the person's choice; the next round is told. */
+  /** The person takes a change back; the next round is told. */
   async undo(workId: string, undoId: string, decision?: AssistantPersonDecision): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
-    const record = this.store.undos(this.actorId, workId).find(item => item.undo_id === undoId);
-    if (!record) throw assistantErrors.invalid("No undo record for this change", { key: "workbench.assistant.error.no-undo" });
-    if (record.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID) assertPersonDecisionProject(workPartition(work), decision);
-    if (record.state === "undone") throw assistantErrors.state("Change already undone", { key: "workbench.assistant.error.undone" });
-    // Claimed before anything is sent: a second request while the owner's undo runs (another tab, a retry) gets this one's outcome and sends nothing.
-    const claimed = this.#undoing.get(undoId);
-    if (claimed) return claimed;
-    const running = (async () => {
+    const read = () => this.store.undos(this.actorId, workId).find(item => item.undo_id === undoId);
+    const adoption = read()?.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID;
+    if (adoption) assertPersonDecisionProject(workPartition(work), decision);
+    await this.#takingBack.take(undoId, { read, save: undo => this.store.saveUndo(work, undo) }, async () => {
       decision?.assertCurrent();
       let actions: PersonActions | null = null;
       try { actions = await this.ports.scopeActions?.(work, decision) ?? null; } catch { actions = null; }
       decision?.assertCurrent();
       if (!actions) throw assistantErrors.unsupported("Undo action unavailable", { key: "workbench.assistant.error.undo-unavailable" });
-      try {
-        const outcome = await actions.invoke(record.reference, record.input);
-        const summary = record.reference.provider_id === AUTOMATION_ADOPTION_PROVIDER_ID && outcome && typeof outcome === "object"
-          && "summary" in outcome && typeof outcome.summary === "string" ? cutHead(outcome.summary, 600) : undefined;
-        this.store.saveUndo(this.actorId, { ...record, state: "undone", failure: undefined, undone_at: this.now().toISOString(), detail: summary });
-      } catch (error) {
-        decision?.assertCurrent();
-        // Spent meanwhile (the round made that very change itself): it is undone, whatever the owner said to this call.
-        if (this.store.undos(this.actorId, workId).find(item => item.undo_id === undoId)?.state === "undone") return this.link.read(workId);
-        this.store.saveUndo(this.actorId, { ...record, state: "failed", failure: savedFailure(error) });
-        throw assistantErrors.failed("Undo action failed", { key: "workbench.assistant.error.undo-failed", args: { title: record.title } });
-      }
-      return this.link.read(workId);
-    })();
-    this.#undoing.set(undoId, running);
-    try { return await running; } finally { this.#undoing.delete(undoId); }
+      return async ({ reference, input }) => {
+        const outcome = await actions.invoke(reference, input);
+        return adoption && outcome && typeof outcome === "object" && "summary" in outcome && typeof outcome.summary === "string" ? cutHead(outcome.summary, 600) : undefined;
+      };
+    }, () => decision?.assertCurrent());
+    return this.link.read(workId);
   }
 }
 

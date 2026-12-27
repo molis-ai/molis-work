@@ -145,7 +145,7 @@ export function answerSources(thread: HTMLElement, session: Session, host: Host,
   };
   function reader(item: SourceMaterial, title: string, run?: string, line?: number) {
     const work = session.view?.work;
-    if (!work || !item.material_id || item.expired || item.kind === "method" || item.kind === "capability") return;
+    if (!work || !item.material_id || item.expired || item.kind === "method") return;
     // A later snapshot can withdraw one edition while keeping the conversation open.
     const available = () => work.work_id === session.curId && (!run || !!session.view?.rounds.find(round => round.run_id === run)
       ?.materials.some(other => other.material_id === item.material_id && !other.expired && other.citation?.anchor === item.citation?.anchor
@@ -234,7 +234,7 @@ export function answerSources(thread: HTMLElement, session: Session, host: Host,
     const links = !live && Array.from(bubble.querySelectorAll<HTMLElement>(".mw-citation[data-mw-source]"));
     if (!links || !links.length) { old?.remove(); return; }
     const box = old ?? keyed(parent, "data-entry", key, () => el("details", "assistant-sources"));
-    sourceList(box, links, round.materials.map((item, index) => item.kind === "method" || item.kind === "capability" ? null
+    sourceList(box, links, round.materials.map((item, index) => item.kind === "method" ? null
       : { name: t("workbench.assistant-source.marker", { name: titleOf(item), where: location(round, index) }), preview: button => bind(button, round, index) }),
     { cited: t("workbench.assistant-source.cited"), attached: t("workbench.assistant-source.attached"), jump: (name, count) => t("workbench.assistant-source.jump", { name, count }) });
     return box;

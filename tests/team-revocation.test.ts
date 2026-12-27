@@ -8,7 +8,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/mo
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { AssistantStore, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, LocalProjectDatabase,
-  markTeamRevoked, molisWorkHostProjectReference, projectGuidanceActionProvider, resumeTeamEvictions, syncDocumentFiles } from "@molis-ai/molis-work-app-local-host";
+  markTeamRevoked, molisWorkHostProjectReference, projectGuidanceActionProvider, resumeTeamEvictions, syncDocumentFiles } from "@molis-ai/molis-work-app-local-host/testing";
 import { partitionDatabasePath, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
 import { openShelfService, SHELF_DOCUMENT_PATH } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES } from "@molis-ai/molis-work-module-shelf/surface";
@@ -60,7 +60,7 @@ test("T2 revocation preserves only this member's pending words, resumes after in
     for (const [actor, draft] of [[LOCAL_PERSON_ACTOR_ID, "  my offline draft\n"], ["other", "foreign draft"]] as const) {
       const project_ref = molisWorkHostProjectReference({projectId, databasePath: partitionDatabasePath(teamHome, projectId)});
       const work = assistant.create({actor_id: actor, title: "shared title", scope: projectId, origin: null, project_ref});
-      assistant.update(actor, work.work_id, work.revision, {draft, held_drafts: [{id: "refused", text: draft + " held"}]});
+      assistant.update(actor, work.work_id, work.revision, {draft, draft_base: "", held_drafts: [{id: "refused", text: draft + " held", base: ""}]});
     }
   } finally { db.close(); }
   const project = new LocalProjectDatabase(partitionDatabasePath(teamHome, projectId));
@@ -180,7 +180,7 @@ test("T7 ordinary and form drafts keep only whole edited words on Shelf across t
   close();
 
   const restart = `
-    import { resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host";
+    import { resumeTeamEvictions } from "@molis-ai/molis-work-app-local-host/testing";
     await resumeTeamEvictions({personalHome: process.argv[1], userId: process.argv[2], assertCurrent() {}});
   `;
   let previous: string[] | undefined;

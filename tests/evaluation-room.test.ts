@@ -13,7 +13,9 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { EvaluationSampleView } from "@molis-ai/molis-work-contracts/services/evaluation";
 import type { ObservationFailureClass } from "@molis-ai/molis-work-contracts/services/observation";
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { MolisWorkLocalHost, answerInRoom, evaluationBench, webSearchActions, type RoomModel } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { answerInRoom, evaluationBench, webSearchActions, type RoomModel } from "@molis-ai/molis-work-app-local-host/testing";
+import { benchEnvironment } from "../apps/local-host/dist/evaluation/host.js";
 import { EvaluationBenchFailure } from "@molis-ai/molis-work-service-evaluation";
 import { isolatedEvalHome } from "@molis-ai/molis-work-service-evaluation/harness";
 import { scriptedModelServer, type ScriptedCall } from "./fixtures/connector-assistant-model.js";
@@ -331,4 +333,26 @@ test("63-2a: RoomHost matches platform recorded answers strictly by provider_id 
     (error: unknown) => error instanceof ActionError && error.code === "kernel.capability_duplicate",
     "sibling provider sharing a platform capability_id must not be silently dropped by inPlace filtering",
   );
+});
+
+test("C-02 C-06 P1-11: evaluation bench child environment omits proxy URLs with embedded credentials while preserving credential-free network settings", () => {
+  const env = benchEnvironment("/tmp/eval-own", {
+    PATH: "/usr/bin:/bin",
+    HTTPS_PROXY: "http://alice:hunter2@proxy.corp:8080",
+    https_proxy: "http://alice:hunter2@proxy.corp:8080",
+    HTTP_PROXY: "http://proxy.corp:8080",
+    ALL_PROXY: "http://bob:pw@proxy.corp:1080",
+    NO_PROXY: "localhost,internal.corp",
+    NODE_EXTRA_CA_CERTS: "/etc/corp-ca.pem",
+    OPENAI_API_KEY: "sk-must-not-leak",
+  });
+  assert.equal(env.HTTPS_PROXY, undefined);
+  assert.equal(env.https_proxy, undefined);
+  assert.equal(env.ALL_PROXY, undefined);
+  assert.equal(env.HTTP_PROXY, "http://proxy.corp:8080");
+  assert.equal(env.NO_PROXY, "localhost,internal.corp");
+  assert.equal(env.NODE_EXTRA_CA_CERTS, "/etc/corp-ca.pem");
+  assert.equal(env.OPENAI_API_KEY, undefined);
+  assert.equal(env.HOME, "/tmp/eval-own");
+  assert.equal(env.USERPROFILE, "/tmp/eval-own");
 });

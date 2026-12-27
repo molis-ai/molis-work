@@ -4,12 +4,12 @@
   "locale": "en",
   "messages": {
     "zoom.meeting.list": "List Zoom meetings",
-    "zoom.meeting.list.description": "List meetings scheduled by the selected Zoom account.",
+    "zoom.meeting.list.description": "List scheduled, live, upcoming, or past meetings for the selected Zoom account.",
     "zoom.recording.list": "List Zoom recordings and captions",
-    "zoom.recording.list.description": "Check recording, transcript and caption files for a Zoom meeting without downloading them. Zoom gives no status for caption and timeline files.",
+    "zoom.recording.list.description": "View details of Zoom recording, transcript, and caption files without downloading them. Status is unavailable for captions and timeline files.",
     "zoom.meeting.create": "Schedule a Zoom meeting",
-    "zoom.meeting.create.description": "Schedule a Zoom meeting with a UTC start time and duration in minutes.",
-    "zoom.connection.auth-help": "Use a Zoom OAuth user access token. The identity check calls /v2/users/me. Server-to-Server account tokens can’t access /users/me and fail the live check, so use a token with user context.",
+    "zoom.meeting.create.description": "Schedule a Zoom meeting with a UTC start time ending in Z and a duration of at least one minute, in whole minutes.",
+    "zoom.connection.auth-help": "Enter a Zoom OAuth user access token. This connection verifies the signed-in user, so a Server-to-Server account token won’t work.",
     "zoom.connection.inbound": "Feed reads scheduled meetings",
     "zoom.connection.summary": "Meetings and recordings.",
     "zoom.connection.token-label": "Zoom access token",
@@ -18,11 +18,11 @@
     "zoom.guide.token-note": "Use a Zoom OAuth user access token and replace it when it expires.",
     "zoom.oauth.note": "Enable user, meeting and recording read access in the Zoom app. To schedule meetings, enable meeting creation and reconnect.",
     "zoom.setup.open-zoom-app-marketplace": "Open Zoom App Marketplace",
-    "zoom.permission.network.reason": "Read Zoom meetings and recordings and, with permission, schedule meetings",
+    "zoom.permission.network.reason": "Read Zoom meeting and recording details and, with permission, schedule meetings",
     "zoom.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "zoom.permission.secret.reason": "Use your securely stored Zoom connection credentials",
-    "zoom.does.things": "meetings and recordings",
-    "zoom.does.writes": "creating meetings",
+    "zoom.does.things": "meeting and recording details",
+    "zoom.does.writes": "scheduling meetings",
     "zoom.does.watches": "scheduled meetings"
   }
 }

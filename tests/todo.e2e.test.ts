@@ -1,7 +1,8 @@
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { TODO_ACTION_PERMISSIONS, todoActions, todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
@@ -62,7 +63,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await waitFor("document.querySelector('[data-todo-loading]').hidden && !document.querySelector('[data-todo-empty]').hidden");
   assert.equal(await evaluate("document.querySelector('[data-todo-view=\"all\"]').getAttribute('aria-pressed')"), "true");
   await click('[data-todo-view="today"]');
-  await waitFor("document.querySelector('[data-todo-empty-title]').textContent === '今天没有要处理的事'");
+  await waitFor("document.querySelector('[data-todo-empty-title]').textContent === '今天没有需要处理的待办'");
   assert.equal(await evaluate("document.querySelectorAll('[data-todo=workbench]').length"), 1);
   assert.equal(await evaluate("document.querySelectorAll('[data-todo-calendar] th').length"), 7);
   await noOverflow();
@@ -83,7 +84,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
     box.value = '下一件事';
     box.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
-  await waitFor("document.querySelector('[data-todo-note-text]').textContent.startsWith('已记下「明天前给王总回电话」')");
+  await waitFor("document.querySelector('[data-todo-note-text]').textContent.startsWith('已添加「明天前给王总回电话」')");
   assert.equal(await evaluate("document.querySelector('[data-todo-quick-input]').value"), "下一件事");
   await type("[data-todo-quick-input]", "");
   assert.match(String(await evaluate("document.querySelector('[data-todo-note-text]').textContent")), /即将到期/);
@@ -134,10 +135,11 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   const expectedShiftDate = new Date(`${beforeShift}T00:00:00Z`);
   expectedShiftDate.setUTCDate(expectedShiftDate.getUTCDate() + 1);
   const expectedShift = expectedShiftDate.toISOString().slice(0, 10);
-  await waitFor("!document.querySelector('[data-todo-batch]').hidden && document.querySelector('[data-todo-batch-count]').textContent === '已选 2 件'");
+  await waitFor("!document.querySelector('[data-todo-batch]').hidden && document.querySelector('[data-todo-batch-count]').textContent === '已选 2 项'");
   await screenshot("batch");
   await click("[data-todo-batch-action=shift]");
-  await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已把 2 件推后一天'");
+  const zh = pageText("zh", "todo");
+  await waitFor(`document.querySelector('[data-todo-note-text]').textContent === ${JSON.stringify(zh("todo.note.batch-shift", { count: 2 }))}`);
   const shifted = byTitle("今天交周报")!.planned_date;
   assert.equal(shifted, expectedShift, "batch shift moves planned_date forward by exactly one calendar day");
   assert.equal(await evaluate("document.querySelector('[data-todo-batch]').hidden"), true);
@@ -169,17 +171,17 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await type("[data-todo-field='waiting.what']", "回电时间");
   // Dates are picked in the page's own popover (no system date control): the row opens it, a choice takes effect at once.
   assert.equal(await evaluate("document.querySelectorAll('[data-todo-stage-workspace] :is(input[type=date], input[type=time], input[type=datetime-local], select)').length"), 0);
-  assert.equal(await evaluate("document.querySelector('[data-todo-prop-value=planned]').textContent"), "未定");
+  assert.equal(await evaluate("document.querySelector('[data-todo-prop-value=planned]').textContent"), "未设置");
   await click('[data-todo-pop-open="planned"]');
   await waitFor("!document.querySelector('[data-todo-pop=date]').hidden");
   await click(`[data-todo-date-quick="${byTitle("明天前给王总回电话")!.due_date!}"]`);
   await waitFor("document.querySelector('[data-todo-pop=date]').hidden && document.querySelector('[data-todo-prop-value=planned]').textContent.startsWith('明天')");
-  assert.match(String(await evaluate("document.querySelector('[data-todo-facts]').textContent")), /明天 截止.*还有 1 天.*计划明天做/u);
+  assert.match(String(await evaluate("document.querySelector('[data-todo-facts]').textContent")), /明天 截止.*剩余 1 天.*计划于 明天 处理/u);
   await type("[data-todo-field=notes]", "先确认方案版本");
   const waiting = await until(() => byTitle("明天前给王总回电话"), item => item?.notes === "先确认方案版本", "The edited Todo note was not saved");
   assert.ok(waiting);
   await waitFor("document.querySelector('[data-todo-save-status]').textContent === '已保存' && document.querySelector('[data-todo-state-name]').textContent === '等待他人'");
-  await waitFor("document.querySelector('[data-todo-history]').textContent.includes('你改了') && document.querySelector('[data-todo-history-summary]').textContent.includes('最近：你改了')");
+  await waitFor("document.querySelector('[data-todo-history]').textContent.includes('你修改了') && document.querySelector('[data-todo-history-summary]').textContent.includes('最近：你修改了')");
   assert.equal(await evaluate("document.querySelector('[data-todo-history-fold]').open"), false, "the history is one line until opened");
   assert.equal(waiting.status, "waiting");
   assert.deepEqual([waiting.waiting?.who, waiting.waiting?.what], ["王总", "回电时间"]);
@@ -196,7 +198,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await click('[data-todo-pop-open="link"]');
   await waitFor("!document.querySelector('[data-todo-pop=link]').hidden && document.activeElement?.matches('[data-todo-link-search]')");
   await click(`[data-todo-link-pick="${byTitle("今天交周报")!.id}"]`);
-  await waitFor("document.querySelector('[data-todo-links]').textContent.includes('要等它先完成今天交周报') && document.querySelector('[data-todo-pop=link]').hidden");
+  await waitFor(`document.querySelector('[data-todo-links]').textContent.includes(${JSON.stringify(zh("todo.relation.blocked-by") + "今天交周报")}) && document.querySelector('[data-todo-pop=link]').hidden`);
 
   // Delete asks first and cannot be undone.
   await click("[data-todo-delete]");
@@ -252,29 +254,29 @@ test("91B-2 Todo list by keyboard: Space, Shift+↓, Ctrl+A and Esc pick rows; t
   await click("[data-todo-summary]");
   await evaluate("document.querySelector('[data-todo-row]').focus()");
   await press(" ", "Space", 32);
-  await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 1 件'");
+  await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 1 项'");
   await press("ArrowDown", "ArrowDown", 40, 8);
   await press("ArrowDown", "ArrowDown", 40, 8);
-  await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 3 件'");
+  await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 3 项'");
   assert.deepEqual(await picked(), order.slice(0, 3));
   assert.equal(await focusedTitle(), order[2]);
   await press("Escape", "Escape", 27);
   await waitFor("document.querySelector('[data-todo-batch]').hidden");
   assert.deepEqual(await picked(), []);
   await press("a", "KeyA", 65, 2);
-  await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 4 件'");
+  await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 4 项'");
   await press("Escape", "Escape", 27);
   await waitFor("document.querySelector('[data-todo-batch]').hidden");
   // ⌘/Ctrl+click adds a row to the picked ones and opens no tab; the open todo stays closed.
   await evaluate(`document.querySelectorAll('[data-todo-row]')[1].querySelector('.todo-title').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }))`);
-  await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 1 件'");
+  await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 1 项'");
   assert.equal(await evaluate("document.querySelector('[data-todo-stage-workspace]').hidden"), true);
   await press("Escape", "Escape", 27);
   // Shift+click on a box picks the run from the last row picked, and every box shows what is picked.
   await evaluate("document.querySelector('[data-todo-row]').focus()");
   await press(" ", "Space", 32);
   await evaluate(`document.querySelectorAll('[data-todo-row]')[2].querySelector('[data-todo-pick]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, shiftKey: true }))`);
-  await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 3 件'");
+  await waitFor("document.querySelector('[data-todo-batch-count]').textContent === '已选 3 项'");
   await waitFor("[...document.querySelectorAll('[data-todo-row]')].every(row => row.querySelector('[data-todo-pick]').checked === (row.getAttribute('aria-selected') === 'true'))");
   await press("Escape", "Escape", 27);
   await waitFor("document.querySelector('[data-todo-batch]').hidden");
@@ -427,7 +429,7 @@ test("Todo reminders and the project home: a due reminder shows once, later and 
   await browser.waitFor(`document.querySelector('[data-work-surface-open="${builtinPluginUuid("todo")}"]')`);
   if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("todo")) await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("todo")}"]`);
   await waitFor("!document.querySelector('[data-todo-reminders]').hidden && document.querySelectorAll('[data-todo-reminder]').length === 2");
-  assert.match(String(await evaluate("document.querySelector('[data-todo-reminders]').textContent")), /错过：/);
+  assert.match(String(await evaluate("document.querySelector('[data-todo-reminders]').textContent")), /未确认 ·/);
   await screenshot("reminders");
 
   // Keep the original menu intact while the wall clock advances twenty minutes.
@@ -438,7 +440,7 @@ test("Todo reminders and the project home: a due reminder shows once, later and 
   };`);
   await click(`[data-todo-reminder="${dueId}"] .todo-reminder-later > summary`);
   await click(`[data-todo-reminder="${dueId}"] [data-todo-reminder-later]`);
-  await waitFor("document.querySelector('[data-todo-note-text]').textContent.startsWith('会在')");
+  await waitFor("document.querySelector('[data-todo-note-text]').textContent.startsWith('将于')");
   await evaluate("globalThis.Date = globalThis.originalDate");
   assert.equal(Date.parse(read(dueId).remind_at!), clickedAt + 15 * 60_000);
   await waitFor("document.querySelectorAll('[data-todo-reminder]').length === 1");
@@ -486,9 +488,9 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
   await waitFor("!document.querySelector('[data-todo-view=review]').hidden && document.querySelector('[data-todo-view=review]').textContent.includes('3')");
   await click("[data-todo-view=review]");
   await waitFor("document.querySelectorAll('[data-todo-candidate]').length === 3");
-  assert.equal(await evaluate("document.querySelector('[data-todo-apply]').textContent"), "加入 2 项待办");
+  assert.equal(await evaluate("document.querySelector('[data-todo-apply]').textContent"), "添加 2 项待办");
   assert.match(String(await evaluate("document.querySelector('[data-todo-review]').textContent")), /另有 1 条仅供参考，未列入/);
-  assert.match(String(await evaluate("document.querySelector('[data-todo-review]').textContent")), /“请周五前发新版方案”/);
+  assert.match(String(await evaluate("document.querySelector('[data-todo-review]').textContent")), /「请周五前发新版方案」/);
   await screenshot("review");
 
   // Edit before adding, then add the two ticked ones.
@@ -496,11 +498,11 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
   await waitFor("document.querySelector('[data-todo-candidate-field=title]')");
   await evaluate(`(() => { const node = document.querySelector('[data-todo-candidate-field=title]'); node.value = '发送新版方案给张总'; node.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await click("[data-todo-apply]");
-  await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已处理：加入 2 项待办'");
+  await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已应用：添加 2 项待办'");
   assert.deepEqual(items().map(item => item.title).sort(), ["发送新版方案给张总", "等待小李确认预算"]);
   await waitFor("document.querySelector('[data-todo-ignore-rest]') && !document.querySelector('[data-todo-ignore-rest]').hidden");
   await click("[data-todo-ignore-rest]");
-  await waitFor("document.querySelector('[data-todo-review]').textContent.includes('没有等你确认的整理结果')");
+  await waitFor("document.querySelector('[data-todo-review]').textContent.includes('没有待确认的整理结果')");
   assert.equal(items().length, 2);
 });
 

@@ -4,6 +4,15 @@
  * Shared shell, form and theme tokens stay authoritative.
  */
 const F = "body.immersive-workbench .feed-workbench.plugin-stage-shell[data-feed-stage-shell]";
+// The shared directory can be the left column. A narrow pane uses the same single-page layout.
+const singlePage = (root: string) => `
+${root} > :is(.feed-column, .feed-stage-workspace, .feed-setup-panel) { grid-column: 1 / -1; }
+${root} > .feed-reader-idle,
+${root}[data-expanded="true"] > .feed-column,
+${root}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="add"]) > .feed-column { display: none; }
+${root} .feed-reader-bar .plugin-stage-back > .feed-back-narrow { display: grid; }
+${root} .feed-reader-bar .plugin-stage-back > .feed-back-wide { display: none; }
+`;
 export const FEED_STYLES = `
 ${F} {
   display: grid; grid-template-columns: clamp(300px, 30%, 360px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
@@ -28,10 +37,9 @@ ${F} .feed-column-actions [data-mw-help-auto] { height: 32px; min-height: 32px; 
 ${F} .feed-column-actions svg { width: 16px; height: 16px; }
 
 /* The source menu: one row that names what the list is showing. */
-${F} .feed-scope { display: grid; grid-template-columns: 18px minmax(0, 1fr) 16px; align-items: center; gap: 8px; min-height: 44px; padding: 8px 12px; border-radius: var(--r-control); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line); list-style: none; cursor: pointer; transition: box-shadow var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint); }
+${F} .feed-scope { display: grid; grid-template-columns: 18px minmax(0, 1fr) 16px; align-items: center; gap: 8px; min-height: 32px; padding: 4px 6px; border-radius: var(--r-control); background: none; list-style: none; cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }
 ${F} .feed-scope::-webkit-details-marker { display: none; }
-${F} .feed-scope:hover { box-shadow: inset 0 0 0 1px var(--line-strong); }
-${F} .feed-source-menu[open] > .feed-scope { box-shadow: inset 0 0 0 1px var(--line-strong); }
+${F} .feed-scope:hover, ${F} .feed-source-menu[open] > .feed-scope { background: var(--nav-hover); }
 ${F} .feed-scope-icon { display: grid; place-items: center; color: var(--accent); }
 ${F} .feed-scope-icon svg, ${F} .feed-scope-caret svg { width: 16px; height: 16px; }
 ${F} .feed-scope-caret { color: var(--muted); transition: transform var(--dur-move) var(--ease-quint); }
@@ -68,10 +76,10 @@ ${F} .feed-source-tabs button { border: 0; border-bottom: 2px solid transparent;
 ${F} .feed-source-tabs button[aria-current] { color: var(--ink); border-bottom-color: var(--ink); }
 
 /* Search with its filter menu, then the three-way switch. */
-${F} > .feed-column > .feed-stage-toolbar { position: relative; inset: auto; z-index: 5; display: grid; gap: 12px; width: auto; max-width: none; height: auto; min-height: 0; flex: none; margin: 0; padding: 16px 16px 12px; border: 0; background: transparent; box-shadow: none; }
+${F} > .feed-column > .feed-stage-toolbar { position: relative; inset: auto; z-index: 5; display: grid; gap: 6px; width: auto; max-width: none; height: auto; min-height: 0; flex: none; margin: 0; padding: 8px 16px; border: 0; background: transparent; box-shadow: none; }
 ${F} .feed-search-row { display: flex; align-items: center; gap: 4px; min-width: 0; height: 36px; padding: 0 4px 0 12px; border-radius: 8px; background: var(--control-fill); transition: background-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint); }
 ${F} .feed-search-row:hover { background: var(--control-fill-hover); }
-${F} .feed-search-row:focus-within { background: var(--paper); box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent); }
+${F} .feed-search-row:focus-within { background: var(--paper); box-shadow: inset 0 0 0 1px var(--control-ring); }
 ${F} .feed-search-row .feed-stage-search { display: flex; order: 0; align-items: center; gap: 8px; flex: 1; min-width: 0; width: auto; height: 34px; max-width: none; padding: 0; border: 0; background: transparent; box-shadow: none; color: var(--muted); }
 ${F} .feed-search-row .feed-stage-search svg { flex: none; width: 16px; height: 16px; }
 ${F} .feed-search-row .feed-stage-search input { flex: 1; min-width: 0; height: 32px; padding: 0; border: 0; appearance: none; -webkit-appearance: none; background: transparent; box-shadow: none; outline: 0; font: inherit; font-size: 13px; color: var(--ink); }
@@ -79,8 +87,10 @@ ${F} .feed-search-row .feed-stage-search input::placeholder { color: var(--muted
 ${F} .feed-search-row .feed-directory-tools { order: 1; flex: none; }
 ${F} .feed-search-row .feed-filter-trigger { width: 30px; height: 30px; min-height: 30px; border-radius: 6px; }
 ${F} .feed-search-row .feed-filter-panel { left: auto; right: -3px; top: calc(100% + 8px); width: min(300px, calc(100cqi - 36px)); }
-${F} .feed-quick-filter { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
-${F} .feed-quick-filter .mw-toggle { justify-content: center; min-height: 30px; font-size: 12px; }
+${F} .feed-quick-filter { display: flex; gap: 4px; padding: 0; border: 0; background: none; box-shadow: none; }
+${F} .feed-quick-filter .mw-toggle { min-height: 30px; padding: 0 8px; font-size: 12px; color: var(--muted); background: none; box-shadow: none; }
+${F} .feed-quick-filter .mw-toggle[aria-pressed="true"] { color: var(--accent); }
+${F} .feed-quick-filter .mw-toggle:hover { background: var(--nav-hover); }
 
 /* One timeline of messages, newest first. */
 ${F} > .feed-column > .mw-stage-list { position: relative; inset: auto; flex: 1; min-height: 0; width: auto; height: auto; max-width: none; margin: 0; padding: 0 12px 12px; overflow: auto; overscroll-behavior: contain; }
@@ -249,20 +259,13 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
   .feed-source-tabs button, .feed-rule-modes button { min-height:44px; }
 }
 
-/* A narrow Feed shows one side at a time: the column, or the page it opened. */
+${singlePage(`html[data-directory-beside] ${F}`)}
 @container feed-workbench (max-width: 820px) {
-  ${F} > :is(.feed-column, .feed-stage-workspace, .feed-setup-panel) { grid-column: 1 / -1; }
-  /* Alone in the pane, the column is the page itself. */
-  ${F} > .feed-column { background: none; }
-  ${F} > .feed-reader-idle { display: none; }
-  ${F}[data-expanded="true"] > .feed-column,
-  ${F}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="add"]) > .feed-column { display: none; }
+  ${singlePage(F)}
   ${F} .feed-column-head { padding: 16px 16px 0; }
   ${F} > .feed-column > .feed-stage-toolbar { padding: 12px 16px 12px; }
   ${F} > .feed-column > .mw-stage-list { padding: 0 8px 12px; }
   ${F} .feed-column-foot { margin: 0 16px; }
-  ${F} .feed-reader-bar .plugin-stage-back > .feed-back-narrow { display: grid; }
-  ${F} .feed-reader-bar .plugin-stage-back > .feed-back-wide { display: none; }
   ${F} .feed-stage-detail > .feed-reader-bar[data-stage-back-only] { padding: 0 16px; }
   ${F} .plugin-stage-workspace .feed-stage-item-detail { padding: 8px 24px 48px; }
   ${F} .feed-stage-item-detail .feed-reader-head h1 { font-size: 20px; }

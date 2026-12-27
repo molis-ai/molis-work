@@ -178,7 +178,7 @@ test("DRT-05 with platform credits on and nobody signed in, saving a service of 
   await go(source, { kind: "model" }, CARRY);
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
   await saveFirstModel(browser, standIn.baseUrl);
-  await browser.waitFor("[...document.querySelectorAll('[data-model-settings]')].some(node => node.textContent.includes('已保存。平台积分开着'))", 20_000);
+  await browser.waitFor("[...document.querySelectorAll('[data-model-settings]')].some(node => node.textContent.includes('已保存。未单独选择模型时仍使用平台模型'))", 20_000);
   assert.equal(await browser.evaluate("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState"), "waiting", "the page that asked is not told a model is there");
   assert.equal(await source.evaluate("window.went === undefined"), true);
   // The switch is the person's: once they turn it off their own is the default, and the settings close onto the page.
@@ -276,7 +276,7 @@ test("DRT-10 the Assistant's 继续接入 opens the connections page for the wor
     box.requestSubmit(); })()`);
   await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 20_000);
   assert.equal(await browser.evaluate(CURRENT_WORK), offered.work_id, "the Assistant shows the work again");
-  assert.match(await browser.evaluate<string>("document.querySelector('[data-toast]')?.textContent || ''"), /已经连上，回到「助理」/u);
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-toast]')?.textContent || ''"), /已连接，正在返回「助理」/u);
   assert.equal(await browser.evaluate("sessionStorage.getItem('molis-work:return-trips')"), null, "the trip is settled and gone");
   assert.equal((await readWork(browser, offered.work_id)).work.work_id, offered.work_id);
 });
@@ -414,8 +414,8 @@ test("DRT-20 the return and dismissal share the input width, with no banner in t
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
   await browser.waitFor("document.querySelector('[data-model-settings] [data-model-template]')", 15_000);
   assert.equal(await browser.evaluate("!!document.querySelector('[data-settings-stage-body] [data-return-bar]')"), false);
-  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back]').getAttribute('aria-label')"), "返回 Schedule");
-  assert.match(await browser.evaluate<string>("document.querySelector('[data-return-bar-back]').getAttribute('aria-description')"), /配好模型后自动回去。你写的都还在/u);
+  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back]').getAttribute('aria-label')"), "返回 自动");
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-return-bar-back]').getAttribute('aria-description')"), /配置好模型后将自动返回。你输入的内容已保留。/u);
   for (const [width, left] of before) {
     const expanded = await sendPosition(width);
     assert.ok(Math.abs(left - expanded) < 1, `Send at ${width}px moved from ${left} to ${expanded}`);
@@ -495,8 +495,8 @@ test("DRT-23 and DRT-03 the person closes the settings themselves: read once, th
   // DRT-03: already set up when it opened, the bar says to go back when done, and saving does not close the settings.
   await go(source, { kind: "model" }, CARRY);
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'look'", 15_000);
-  assert.match(await browser.evaluate<string>("document.querySelector('[data-settings-return-bar]').textContent"), /看完后可返回原来的页面/u);
-  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back] [data-slot=button-label]').textContent"), "返回 Schedule");
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-settings-return-bar]').textContent"), /完成后可返回原页面/u);
+  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back] [data-slot=button-label]').textContent"), "返回 自动");
   // Wait for model settings to finish hydrating and flush animation frames/microtasks — settings must stay open in look state.
   await browser.waitFor("Boolean(document.querySelector('[data-model-settings]'))", 15_000);
   await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
@@ -637,7 +637,7 @@ test("DRT-10 going back from the connections page before connecting: back on the
   await browser.evaluate(`document.querySelector(${JSON.stringify(card + " a[data-return-setup]")}).click()`);
   await browser.waitFor("document.body.dataset.desktopSurface === 'settings' && document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
   // Not 你写的都还在: the Assistant's trip carries no draft.
-  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-body]').textContent"), "连好后自动回去。");
+  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-body]').textContent"), "连接完成后将自动返回。");
   await browser.click("[data-settings-return-bar] [data-return-bar-back]");
   await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 15_000);
   assert.equal(await browser.evaluate(CURRENT_WORK), offered.work_id, "back on the work");
@@ -806,7 +806,7 @@ test("Schedule’s model hint opens settings and returns to the same draft", { t
   const { browser, source } = at;
   const draft = "Daily status · unsaved 4051";
   const field = "[data-schedule-form] input[name=title]";
-  const link = '.sch-nomodel [data-schedule-act="model"]';
+  const link = '.sch-notice [data-schedule-act="model"]';
   const add = '[data-schedule-act="new"]';
   await source.waitFor(`document.querySelector('${add}')?.getClientRects().length > 0`, 20_000);
   // The hint is there once something waits for a model: one task is set first.

@@ -12,7 +12,7 @@ import { ActionError, type ActionAvailability, type ActionCallContext, type Acti
 import { createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-actions.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { boardSnapshot } from "./fixtures/goal-application.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 // The Home events' issue lines are built with the platform's words (label separator, in-parens, source-unavailable): the
@@ -98,7 +98,8 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
 
 test("native event providers project original Feed, Inbox and source state", async () => {
   const { mkdtemp, rm } = await import("node:fs/promises"); const { tmpdir } = await import("node:os"); const { join } = await import("node:path");
-  const { MolisWorkLocalHost, molisWorkHostProjectReference } = await import("@molis-ai/molis-work-app-local-host");
+  const { MolisWorkLocalHost } = await import("@molis-ai/molis-work-app-local-host");
+  const { molisWorkHostProjectReference } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { seedDemoGoals } = await import("./fixtures/demo-seed.js");
   const { createEvidenceContentStore, runWithMolisWorkHome } = await import("@molis-ai/molis-work-storage");
   const { partitionDatabasePath } = await import("@molis-ai/molis-work-module-projects");
@@ -232,7 +233,8 @@ test("RAC-2783/RAC-2784 real Host event reads use the project's actual plugin ca
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { MolisWorkLocalHost, molisWorkHostProjectReference } = await import("@molis-ai/molis-work-app-local-host");
+  const { MolisWorkLocalHost } = await import("@molis-ai/molis-work-app-local-host");
+  const { molisWorkHostProjectReference } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { withMolisWorkProjectCatalog: withCatalog } = await import("@molis-ai/molis-work-app-desktop");
   const home = await mkdtemp(join(tmpdir(), "t374-home-events-"));
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });

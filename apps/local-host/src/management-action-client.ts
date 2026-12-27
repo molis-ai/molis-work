@@ -7,7 +7,7 @@ import { cliText } from "./cli-protocol.js";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA, trustedReviewActions } from "@molis-ai/molis-work-contracts/services/project-approvals";
+import { TRUSTED_REVIEW_READ_SCHEMA, trustedReviewActions } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { assertActionInput, currentCallId, markCallRecorded, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
@@ -18,12 +18,13 @@ import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { probeMcpResident } from "./mcp-resident-start.js";
 import { recordedCallIdField } from "./native-plugin-http.js";
 import { readPersonalNativeSession } from "./personal-auth.js";
-import { invokeProjectReviewManagement } from "./project-review-entry.js";
+import { decideInWorkbench } from "./project-review-commands.js";
+import { readProjectReviewManagement } from "./project-review-entry.js";
 import { modelUncertainDelivery, postToResidentHost, residentHostOrigin, type UncertainDelivery } from "./resident-host-request.js";
 import { requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
 import { WEB_CONTROL_TOKEN_RELATIVE_PATH } from "./web-control-token.js";
 
-/** An action as a management entry names it: by id and version. Only the platform's protected review operations are served (44B). */
+/** An action as a management entry names it. Only the platform's read of a review request is served (44B, 12-24). */
 export type ManagementActionReference = Pick<ActionDefinition, "capability_id">;
 
 /** The host decides who writes (the person on this machine, or a plugin's own call context); the arguments carry no identity. */
@@ -62,46 +63,28 @@ export function catalogManagementProject(home: string, databasePath: string): { 
   return project && { project_id: project.project_id, database_path: project.database_path };
 }
 
-function reviewOperation(reference: ManagementActionReference): keyof typeof trustedReviewActions | undefined {
-  return (Object.keys(trustedReviewActions) as Array<keyof typeof trustedReviewActions>).find(name =>
-    trustedReviewActions[name].capability_id === reference.capability_id);
-}
-
 /**
- * What the command line and the management MCP are handed (PEQ-15, H6, 44B): the platform's two protected review operations on the one
- * project they are bound to, as the person on this machine. No plugin's action: any other reference is refused here, before it reaches a
- * resident or a local Host.
+ * What the command line and the management MCP are handed (PEQ-15, H6, 44B): the platform's read of a review request on the one project they
+ * are bound to, as the person on this machine. Any other reference is refused here, before it reaches a resident or a local Host: a plugin's
+ * action, and the decision itself, which the person makes in the workbench because a model may be at the other end of either entry.
  */
 export interface ReviewManagementActions {
   readonly project_id: string;
-  invoke<Output = unknown>(reference: ManagementActionReference, input: object, evidence?: unknown): Promise<Output>;
+  invoke<Output = unknown>(reference: ManagementActionReference, input: object): Promise<Output>;
 }
 
-function requireReview(reference: ManagementActionReference, evidence: unknown): keyof typeof trustedReviewActions {
-  const name = reviewOperation(reference);
-  if (!name) throw new ActionError("actions.forbidden", "Management exposes only system review actions", { text_key: "common.error.forbidden" });
-  if (evidence !== undefined) throw new ActionError("actions.input_invalid", "Management supplies decision evidence", { text_key: "common.error.invalid" });
-  return name;
+function requireReviewRead({ capability_id }: ManagementActionReference): void {
+  if (capability_id === trustedReviewActions.decide.capability_id) throw decideInWorkbench();
+  if (capability_id !== trustedReviewActions.read.capability_id) throw new ActionError("actions.forbidden", "Management only reads review requests", { text_key: "common.error.forbidden" });
 }
 
-/** The resident's port, narrowed to the review operations before anything is sent. */
-export function reviewOnly(port: ReviewManagementActions): ReviewManagementActions {
-  return {
-    project_id: port.project_id,
-    async invoke<Output>(reference: ManagementActionReference, input: object, evidence?: unknown) {
-      requireReview(reference, evidence);
-      return await port.invoke<Output>(reference, input);
-    },
-  };
-}
-
-/** The standalone local entry of the command line and the management MCP: the protected review entry on the bound project, and nothing else. */
+/** The standalone local entry of the command line and the management MCP: the protected read on the bound project, and nothing else. */
 export function bindStandaloneReviewActions(host: HostPersonEntry, project: LocalHostProjectReference, signal?: AbortSignal): ReviewManagementActions {
   return {
     project_id: project.project_id,
-    async invoke<Output>(reference: ManagementActionReference, input: object, evidence?: unknown) {
-      const name = requireReview(reference, evidence);
-      return await invokeProjectReviewManagement(host, project, name, input, currentCallId() ?? newCallId(), signal) as Output;
+    async invoke<Output>(reference: ManagementActionReference, input: object) {
+      requireReviewRead(reference);
+      return await readProjectReviewManagement(host, project, input, currentCallId() ?? newCallId(), signal) as Output;
     },
   };
 }
@@ -123,11 +106,11 @@ export function residentManagementActions(options: {
   let delivered = false;
   return {
     project_id: options.projectId,
-    async invoke<Output = unknown>(reference: ManagementActionReference, input: object, evidence?: unknown): Promise<Output> {
+    async invoke<Output = unknown>(reference: ManagementActionReference, input: object): Promise<Output> {
       options.signal?.throwIfAborted();
-      const review = requireReview(reference, evidence);
+      requireReviewRead(reference);
       if (options.ensureResident) {
-        assertActionInput(review === "read" ? TRUSTED_REVIEW_READ_SCHEMA : TRUSTED_REVIEW_COMMAND_SCHEMA, input);
+        assertActionInput(TRUSTED_REVIEW_READ_SCHEMA, input);
         await options.ensureResident();
         options.signal?.throwIfAborted();
       }
@@ -148,14 +131,13 @@ export function residentManagementActions(options: {
           call_id: callId,
           capability: { capability_id: reference.capability_id },
           input,
-          ...(evidence !== undefined ? { evidence } : {}),
         },
       });
       if (!answer) {
         options.signal?.throwIfAborted();
         if (delivered) throw new ActionError("actions.delivery_unknown", "Management request already handed to the resident service", { text_key: "common.error.outcome-unknown" });
         if (options.ensureResident) throw new ActionError("actions.service_unavailable", "Resident management endpoint unavailable", { text_key: "workbench.management.error.recheck" });
-        return options.fallback().invoke<Output>(reference, input, evidence);
+        return options.fallback().invoke<Output>(reference, input);
       }
       delivered = true;
       if (answer.body.call_id === callId && currentCallId() === callId) markCallRecorded();
@@ -177,7 +159,7 @@ export async function serveManagementAction(
 ): Promise<void> {
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Management connection closed", { text_key: "common.error.cancelled" }));
   try {
-    const fields = ["operation", "home_id", "database_path", "project_id", "call_id", "capability", "input", "evidence"];
+    const fields = ["operation", "home_id", "database_path", "project_id", "call_id", "capability", "input"];
     if (Object.keys(body).some(key => !fields.includes(key))
       || typeof body.database_path !== "string" || typeof body.project_id !== "string" || !body.project_id.trim()
       || !isUuid(body.call_id)) {
@@ -191,9 +173,9 @@ export async function serveManagementAction(
       || !("capability_id" in capability) || typeof capability.capability_id !== "string") {
       throw new ActionError("actions.input_invalid", "Invalid management capability reference", { text_key: "common.error.invalid" });
     }
-    // Only the platform's protected review operations (44B: no plugin declares management actions).
-    const review = reviewOperation({ capability_id: capability.capability_id });
-    if (!review) throw new ActionError("actions.missing", "Management action or version unavailable", { text_key: "common.error.not-found" });
+    // Only the platform's read of a review request (44B: no plugin declares management actions), whoever wrote this request by hand.
+    if (capability.capability_id === trustedReviewActions.decide.capability_id) throw decideInWorkbench();
+    if (capability.capability_id !== trustedReviewActions.read.capability_id) throw new ActionError("actions.missing", "Management action or version unavailable", { text_key: "common.error.not-found" });
     const project = catalogManagementProject(home, body.database_path);
     if (!project || project.project_id !== body.project_id) {
       throw new ActionError("actions.scope_mismatch", "Project database does not belong to this Home", { text_key: "common.error.forbidden" });
@@ -201,8 +183,7 @@ export async function serveManagementAction(
     const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
     await withCallId(body.call_id, async () => {
       try {
-        if (body.evidence !== undefined) throw new ActionError("actions.input_invalid", "Management supplies decision evidence", { text_key: "common.error.invalid" });
-        const result = await invokeProjectReviewManagement(host, reference, review, body.input, String(body.call_id), disconnected.signal, accountCurrent);
+        const result = await readProjectReviewManagement(host, reference, body.input, String(body.call_id), disconnected.signal, accountCurrent);
         if (!response.destroyed) sendJson(response, 200, { result, ...recordedCallIdField() });
         else if (!response.writableEnded) {
           response.statusCode = 200;

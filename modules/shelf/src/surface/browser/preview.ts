@@ -140,7 +140,7 @@ const docHtml = (kicker: string, title: string, body: string): string =>
 /** Shows why something could not be read, in the preview. */
 export const showProblem = (page: ShelfPage, title: string, error: unknown): void => {
   if (isAbort(error)) return;
-  page.preview.innerHTML = docHtml("Shelf", title, "");
+  page.preview.innerHTML = docHtml(uiText.text("shelf.directory.name"), title, "");
   showFailure(page.preview.querySelector<HTMLElement>(".shelf-doc > p:last-child")!, error);
 };
 
@@ -208,18 +208,21 @@ export function focusEditor(page: ShelfPage): void {
   editor.setSelectionRange(end, end);
 }
 
-/** Opens the item's copy as a download in a browser, where the desktop would hand the file over. */
-export const download = (page: ShelfPage, item: Item): void => {
-  Object.assign(document.createElement("a"), { href: fileUrl(page, item.item_id), download: item.name || "" }).click();
-};
+/** Saves the items' copies to the computer in a browser, where the desktop would hand the files over. False when the person let them go. */
+export async function saveCopies(page: ShelfPage, items: readonly Item[]): Promise<boolean> {
+  const fallback = uiText.text("shelf.preview.could-not-read-this-copy");
+  return page.host.downloadAll(await Promise.all(items.map(async item => {
+    const response = await molisWorkRequest<Response>(fileUrl(page, item.item_id), { as: "response", scope: page.lifetime, fallback });
+    if (!response.ok) throw new Error(fallback);
+    return { blob: await response.blob(), filename: item.name || "" };
+  })));
+}
 
 /** The whole copy as text. A copy that cannot be read is said in Shelf's own words, whatever the Host answered. */
 async function readFullText(page: ShelfPage, item: Item, beginEdit = false): Promise<string> {
   const version = page.textVersion;
   const fallback = uiText.text("shelf.preview.could-not-read-this-copy");
-  const response = await molisWorkRequest<Response>(fileUrl(page, item.item_id), { as: "response", scope: page.lifetime, fallback });
-  if (!response.ok) throw new Error(fallback);
-  const text = await response.text();
+  const { text, response } = await readText(page, fileUrl(page, item.item_id), fallback);
   page.lifetime.assertCurrent();
   if (version !== page.textVersion) throw new DOMException("Content changed", "AbortError");
   if (beginEdit) {
@@ -280,7 +283,7 @@ function fillChildDoc(page: ShelfPage): void {
   if (!doc || !selectedChild) return;
   const fallback = uiText.text("shelf.preview.could-not-read-this-copy");
   readText(page, childUrl(page, selectedChild.item_id, selectedChild.relative), fallback)
-    .then((text) => {
+    .then(({ text }) => {
       if (!doc.isConnected) return;
       doc.querySelectorAll("p.muted").forEach((node) => node.remove());
       if (!text) {
@@ -330,6 +333,10 @@ function syncButtons(page: ShelfPage): void {
   const { bench, host, selected, selClip, projectPrefix, editing } = page;
   const busy = stageBusy(page);
   const on = (selector: string) => bench.querySelector<HTMLElement>(selector);
+  // In the side panel a single click replaces the list with the preview, so the row may never receive a double click.
+  const open = on("[data-shelf-open-file]");
+  if (open) open.hidden = !host.nativeFiles || !hasFile(selected) || selected.group === "result" ||
+    selected.kind === "folder" || Boolean(selClip || editing || page.selectedChild);
   const copyBtn = on("[data-shelf-copy-file]");
   if (copyBtn) {
     copyBtn.hidden = !hasFile(selected) || Boolean(selClip);
@@ -375,7 +382,7 @@ function syncStage(page: ShelfPage): void {
   }
   syncChrome(page);
   syncButtons(page);
-  const context: Record<string, unknown> = { plugin_id: host.pluginId, surface_title: "Shelf" };
+  const context: Record<string, unknown> = { plugin_id: host.pluginId, surface_title: uiText.text("shelf.directory.name") };
   if (selected && !selClip) context.object = { kind: "shelf_item", id: selected.item_id, version: selected.status + ":" + (selected.preview_text || "").length, title: selected.name };
   bench.setAttribute("data-assistant-context", JSON.stringify(context));
 }

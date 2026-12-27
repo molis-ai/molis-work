@@ -4,8 +4,8 @@ import { ONBOARDING_DRAFT_GET_INPUT_SCHEMA, ONBOARDING_DRAFT_GET_RESULT_SCHEMA, 
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { TextArg, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorKind, arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
-import { activeUiLocale, format, listArg, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { choices, cursorKey, date, decision, finishPage, id, isTodoDate, localDate, materialInput, open, pageFields, pageOutput, pageSize, subject, text, time, todoErrors, todoModelRequired, type TodoCandidateDecision } from "./action-schema.js";
+import { activeUiIntlLocale, activeUiLocale, format, listArg, tryUiText, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { choices, cursorKey, date, decision, finishPage, id, isTodoDate, localDate, materialInput, open, pageFields, pageOutput, pageSize, subject, text, time, todoErrors, todoModelRequired, type TodoCandidateDecision, type TodoRevertInput } from "./action-schema.js";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoBatch, type TodoBatchMaterial, type TodoBatchNoteEntry, type TodoCandidate, type TodoItem, type TodoMaterialFailure, type TodoRawReply, type TodoSourceInput } from "./contract.js";
 import { TODO_ORGANIZE_REPLY_SCHEMA, replyFlags, type TodoModelCall, type TodoOrganizeReply } from "./date-reading.js";
 import { organizeCandidates, organizeParts, organizePrompt, type TodoCandidateDraft, type TodoOrganizeMaterial } from "./organize-model.js";
@@ -318,7 +318,7 @@ export class TodoOrganizer {
           [key, fingerprint(candidate.title), outcome === "ignored" ? "ignored" : "handled", itemId, reason, at]);
         }
         if (itemId) adopted.add(candidate.candidate_id);
-        body.candidates[index] = { ...candidate, existing: record, decision: { action: outcome, item_id: itemId, reason, at } };
+        body.candidates[index] = { ...candidate, existing: record, decision: { action: outcome, item_id: itemId, reason, at, change_id: changeBatch } };
         results.push({ candidate_id: candidate.candidate_id, action: outcome, item_id: itemId });
       }
       const decisionsById = new Map(body.candidates.map(candidate => [candidate.candidate_id, candidate.decision]));
@@ -338,6 +338,32 @@ export class TodoOrganizer {
     });
     this.store.batchChanged(batchId);
     return { batch: this.get(batchId, access), change_batch_id: changeBatch, results };
+  }
+
+  /** Undoes a change to the to-dos and, when it came from choices about a batch, the candidates it ignored with it. */
+  revert(target: TodoRevertInput, access: TodoAccess): { items: TodoItem[]; removed_ids: string[] } {
+    return this.store.inTransaction(() => {
+      const chosenAgain = target.batch_id ? this.takeBackIgnored(target.batch_id) : false;
+      return chosenAgain && !this.db.get("SELECT 1 FROM todo_changes WHERE batch_id = ?", [target.batch_id!]) ? { items: [], removed_ids: [] } : this.store.revert(target, access);
+    });
+  }
+
+  /** The candidates that change ignored wait for a choice again, and the same materials offer them again. */
+  private takeBackIgnored(changeId: string): boolean {
+    const row = this.db.get(`SELECT * FROM todo_batches WHERE EXISTS (SELECT 1 FROM json_each(todo_batches.body_json, '$.candidates') AS candidate
+      WHERE candidate.value ->> '$.decision.change_id' = ? AND candidate.value ->> '$.decision.action' = 'ignored')`, [changeId]) as BatchRow | undefined;
+    if (!row) return false;
+    const body = decodeBody(row);
+    body.candidates = body.candidates.map(candidate => {
+      if (candidate.decision?.change_id !== changeId || candidate.decision.action !== "ignored") return candidate;
+      for (const { material } of candidate.evidence) {
+        this.db.run("DELETE FROM todo_source_memory WHERE source_key = ? AND fingerprint = ? AND decision = 'ignored'", [body.materials[material - 1]!.source_key, fingerprint(candidate.title)]);
+      }
+      return { ...candidate, decision: null };
+    });
+    this.db.run("UPDATE todo_batches SET body_json = ?, status = 'open', updated_at = ?, revision = revision + 1 WHERE batch_id = ?", [JSON.stringify(body), this.store.clock().toISOString(), row.batch_id]);
+    this.store.batchChanged(row.batch_id);
+    return true;
   }
 
   close(batchId: string, access: TodoAccess): TodoBatch {
@@ -361,14 +387,14 @@ const defineBatch = <O>() => <const S extends ActionSchema>(name: string, title:
 const READ = ["todo:read"], WRITE = ["todo:read", "todo:write"], ALL_AUD = ["user", "agent", "workflow", "mcp"] as const;
 
 export const todoOnboardingActions = {
-  draft: defineBatch<{ batch: OnboardingDraftBatch }>()("onboarding.draft", "从上手材料起草待办",
+  draft: defineBatch<{ batch: OnboardingDraftBatch }>()("onboarding.draft", "从初始材料生成待办草稿",
     "Drafts reviewable starter to-dos from your onboarding materials without creating them yet. Retrying returns the same draft.", "local_write",
     ONBOARDING_DRAFT_INPUT_SCHEMA, ONBOARDING_DRAFT_RESULT_SCHEMA, [...WRITE, "model:invoke"], ["user"],
     { invalidates: [], execution: { cost: "metered" }, scheduling: "concurrent",
       intake: { intake_id: "onboarding.drafts", item_kind: TODO_BATCH_SUBJECT_KIND, accepts: [{ kind: "drafts", get: { capability_id: "todo.onboarding.get" }, keep: { capability_id: "todo.onboarding.keep" } }] } }),
-  get: defineBatch<{ batches: OnboardingDraftBatch[] }>()("onboarding.get", "读取上手起草的待办", "Reads starter to-do drafts and their current review status.", "query",
+  get: defineBatch<{ batches: OnboardingDraftBatch[] }>()("onboarding.get", "读取初始待办草稿", "Reads starter to-do drafts and their current review status.", "query",
     ONBOARDING_DRAFT_GET_INPUT_SCHEMA, ONBOARDING_DRAFT_GET_RESULT_SCHEMA, READ, ["user"]),
-  keep: defineBatch<{ batch: OnboardingDraftBatch }>()("onboarding.keep", "采用上手起草的待办", "Adopt the selected starter drafts according to their relationship to existing to-dos, including matching, updating, completing or reopening items. Skip drafts already handled.", "local_write",
+  keep: defineBatch<{ batch: OnboardingDraftBatch }>()("onboarding.keep", "采用初始待办草稿", "Adopt the selected starter drafts according to their relationship to existing to-dos, including matching, updating, completing or reopening items. Skip drafts already handled.", "local_write",
     ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA, WRITE, ["user"], { invalidates: [] }),
 };
 
@@ -379,7 +405,7 @@ const textArg = (name: string, value: string): TextArg => ({ name, kind: "text",
 function onboardingDraftBatch(batch: TodoBatch): OnboardingDraftBatch {
   const notes: TextRef[] = batch.note_entries ? batch.note_entries.map(entry => batchNoteRef(entry)) : batch.notes.map(note => ({ literal: note }));
   for (const reply of batch.raw_replies ?? []) {
-    const { key, titles } = todoReplyLabel(batch, reply);
+    const { key, titles } = todoReplyLabel(batch, reply, n => tryUiText("todo.batch.material-fallback", { n }) ?? `Material ${n}`);
     notes.push({ key, args: [{ name: "materials", kind: "list", items: titles }] }, { literal: reply.text });
   }
   return { batch_id: batch.batch_id, revision: batch.revision, notes, reference_only: batch.reference_only.length, ...(batch.truncated ? { truncated: true as const } : {}),
@@ -407,7 +433,7 @@ const candidateFields = {
   existing: nullable(object({ item_id: id, title: text, relation: { enum: ["same", "update", "conflict", "maybe_done", "reopen"] }, changes: changeValues,
     protected: array(object({ field: { enum: ["title", "due_date", "due_time", "planned_date", "notes"] }, value: nullable(text) })), reason: text })),
   selected: { type: "boolean" },
-  decision: nullable(object({ action: { enum: ["added", "merged", "updated", "ignored"] }, item_id: nullable(id), reason: text, at: text })),
+  decision: nullable(object({ action: { enum: ["added", "merged", "updated", "ignored"] }, item_id: nullable(id), reason: text, at: text, change_id: id })),
 };
 const batchSchema = object({
   batch_id: id, title: text, origin: { enum: ["assistant", "onboarding", "manual"] }, method: text,
@@ -423,24 +449,24 @@ const batchSchema = object({
 const batchReader = defineSubjectContextAction("todo.batch.subject.read", TODO_BATCH_SUBJECT_KIND, "task organization result", READ);
 
 export const todoOrganizeActions = {
-  extract: defineBatch<{ batch: TodoBatch; replayed: boolean }>()("organize.extract", "整理材料里的待办",
+  extract: defineBatch<{ batch: TodoBatch; replayed: boolean }>()("organize.extract", "从材料整理待办",
     "Read the authorized materials first and pass their full text. Extract requests, commitments, waiting items and suggestions, compare them with existing to-dos and save a draft for review without changing any to-do. Use basic by default and organizer for the Todo organizer. Put the person’s current instructions in request and their names or nicknames in me.", "local_write",
-    object({ materials: { ...array(materialInput), minItems: 1, maxItems: 50, title: "Materials", title_text: { key: "todo.field.materials" } }, title: text, request: { ...text, title: "User request for this run", title_text: { key: "todo.field.request" } }, request_id: { ...id, title: "Request ID", title_text: { key: "todo.field.request-id" } },
+    object({ materials: { ...array(materialInput), minItems: 1, maxItems: 50, title: "Materials", title_text: { key: "todo.field.materials" } }, title: text, request: { ...text, title: "User instructions", title_text: { key: "todo.field.request" } }, request_id: { ...id, title: "Request ID", title_text: { key: "todo.field.request-id" } },
       origin: { enum: ["onboarding"], title: "Triggered during onboarding", title_text: { key: "todo.field.origin" } }, me: { ...array({ ...text, minLength: 1, maxLength: 40 }), maxItems: 8, title: "Names or nicknames for the user in the materials", title_text: { key: "todo.field.me" } },
-      method: { ...choices([["basic", "Basic organize", { key: "todo.field.method-basic" }], ["organizer", "To-do organizer method", { key: "todo.agent-prompt.todo-organize-organizer.title" }]], "Organize method"), title_text: { key: "todo.field.method" } } }, ["materials"]),
+      method: { ...choices([["basic", "Basic organization", { key: "todo.field.method-basic" }], ["organizer", "Todo organizer method", { key: "todo.agent-prompt.todo-organize-organizer.title" }]], "Organization method"), title_text: { key: "todo.field.method" } } }, ["materials"]),
     object({ batch: batchSchema, replayed: { type: "boolean" } }), [...WRITE, "model:invoke"], ALL_AUD,
     { invalidates: [], execution: { cost: "metered" }, scheduling: "concurrent", result_subject: { id: "batch.batch_id", revision: "batch.revision" },
-      result_view: { summary: "Organize result saved for your review", title_pointer: "/batch/title", truncated_pointer: "/batch/truncated" },
+      result_view: { summary: "Organize result saved for review", summary_text: { owner: "workbench", key: "common.presentation.done" }, title_pointer: "/batch/title", truncated_pointer: "/batch/truncated" },
       undo: { capability_id: "todo.organize.close", input: { id: "batch.batch_id" } } }),
   list: withResultItems(defineBatch<Page<TodoBatch>>()("organize.list", "列出整理结果", "Page through pending review batches or request all batches, including closed ones.", "query",
     object({ ...pageFields, status: choices([["open", "Awaiting review"], ["all", "All"]], "Filter") }, []), pageOutput(batchSchema), READ, ALL_AUD), { list: "items", id: "batch_id", title: "title" }),
   get: defineBatch<{ batch: TodoBatch }>()("organize.get", "读取整理结果", "Reads an organize result’s candidates, source excerpts, matches with existing to-dos, and extra notes.", "query",
     object({ id }), object({ batch: batchSchema }), READ, ALL_AUD),
-  apply: defineBatch<TodoApplyResult>()("organize.apply", "采用整理结果", "Apply the person’s choices atomically to add, merge, update, complete, reopen or skip candidates. Use change_batch_id to undo the whole batch.", "local_write",
-    object({ id, decisions: { ...array(decision), minItems: 1, title: "Your choices", title_text: { key: "todo.field.decisions" } } }, ["id", "decisions"]),
+  apply: defineBatch<TodoApplyResult>()("organize.apply", "应用整理结果", "Apply the person’s choices atomically to add, merge, update, complete, reopen or skip candidates. Use change_batch_id to undo the whole batch.", "local_write",
+    object({ id, decisions: { ...array(decision), minItems: 1, title: "Your decisions", title_text: { key: "todo.field.decisions" } } }, ["id", "decisions"]),
     object({ batch: batchSchema, change_batch_id: id, results: array(object({ candidate_id: id, action: text, item_id: nullable(id) })) }), WRITE, ALL_AUD,
     { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" }, undo: { capability_id: "todo.changes.revert", input: { batch_id: "change_batch_id" } } }),
-  close: defineBatch<{ batch: TodoBatch }>()("organize.close", "收起整理结果", "Closes this organize result while keeping unhandled candidates intact so you can reopen it later.", "local_write",
+  close: defineBatch<{ batch: TodoBatch }>()("organize.close", "关闭整理结果", "Closes this organize result while keeping unhandled candidates intact so you can reopen it later.", "local_write",
     object({ id }), object({ batch: batchSchema }), WRITE, ALL_AUD, { invalidates: [], result_subject: { id: "batch.batch_id", revision: "batch.revision" } }),
   subject: { ...batchReader, action: { ...batchReader.action, description: "Reads an organize result’s current content, version, and links for accurate reference.", execution: { cost: "none" as const } } },
 };
@@ -471,7 +497,7 @@ export function batchText(batch: TodoBatch): string {
       ...(candidate.due_date ? [tryUiText("todo.batch.due-inline", { date: candidate.due_date }) ?? `due ${candidate.due_date}`] : []),
       ...(candidate.existing ? [tryUiText("todo.batch.existing-relation-line", { title: candidate.existing.title, relation: candidate.existing.relation }) ?? `existing "${candidate.existing.title}": ${candidate.existing.relation}`] : []),
     ];
-    lines.push(`- ${parts.length > 1 ? (activeUiLocale() ? format.list.text(parts) : parts.join(", ")) : parts[0]}`);
+    lines.push(`- ${parts.length > 1 ? (activeUiLocale() ? format.list.text(parts) : new Intl.ListFormat(activeUiIntlLocale()).format(parts)) : parts[0]}`);
     for (const entry of candidate.evidence) {
       const source = batch.materials[entry.material - 1]?.title || (tryUiText("todo.batch.material-fallback", { n: entry.material }) ?? (tryUiText("todo.source.material") ?? "Material"));
       lines.push("  " + (candidate.unverified
@@ -480,7 +506,7 @@ export function batchText(batch: TodoBatch): string {
     }
   }
   for (const reply of batch.raw_replies ?? []) {
-    const { key, titles } = todoReplyLabel(batch, reply);
+    const { key, titles } = todoReplyLabel(batch, reply, n => tryUiText("todo.batch.material-fallback", { n }) ?? `Material ${n}`);
     lines.push(uiText.text(key, { materials: listArg(titles) }));
     if (reply.truncated) lines.push(uiText.text("common.model.answer-truncated"));
     lines.push(reply.text);
@@ -518,13 +544,30 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
     for (const [part, pieces] of parts.entries()) {
       caller.signal?.throwIfAborted();
       caller.on_progress?.({ stage: "organizing", progress: part / Math.max(parts.length, 1) });
+      const kept = caller.kept_from_ai?.([
+        ...existing.map(item => ({ kind: TODO_SUBJECT_KIND, id: item.id })),
+        ...pieces.flatMap(piece => { const s = input.materials[piece.index]?.subject; return s ? [s] : []; }),
+      ]) ?? [];
+      const isKept = (kind: string, id: string) => kept.some(entry => entry.kind === kind && entry.id === id);
+      const visibleExisting = kept.length ? existing.filter(item => !isKept(TODO_SUBJECT_KIND, item.id)) : existing;
+      const visibleById = kept.length ? new Map(visibleExisting.map(item => [item.id, item])) : byId;
+      const visiblePieces = kept.length ? pieces.filter(piece => {
+        const s = input.materials[piece.index]?.subject;
+        if (s && isKept(s.kind, s.id)) {
+          unorganized.set(piece.index, "permission");
+          failure ??= new ActionError("knowledge.excluded", "Knowledge source excluded from AI access", { kind: "forbidden", text_key: "common.error.forbidden" });
+          return false;
+        }
+        return true;
+      }) : pieces;
+      if (!visiblePieces.length) continue;
       let parsed, reason: TodoMaterialFailure = "other", unread: Omit<TodoRawReply, "materials"> | undefined, replyValidate: (() => void) | undefined;
       try {
-        const { prompt, text_materials } = organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me });
+        const { prompt, text_materials } = organizePrompt(method, { materials: input.materials, pieces: visiblePieces, existing: visibleExisting, today, request: input.request, me: input.me });
         const reply = await ports.complete(prompt, { signal: caller.signal, ...(organizer ? { system: basic } : {}), output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(text_materials ? { text_materials } : {}) });
         replyValidate = reply.validateResult;
         if (reply.json_invalid || reply.truncated) unread = { text: reply.text, ...replyFlags(reply) };
-        else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, byId, today);
+        else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, visibleById, today);
       } catch (error) {
         caller.signal?.throwIfAborted();
         failure = error;
@@ -533,12 +576,12 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       }
       if (replyValidate) { replyValidate(); validators.push(replyValidate); }
       if (!parsed) {
-        const indexes = pieces.map(piece => piece.index);
+        const indexes = visiblePieces.map(piece => piece.index);
         for (const index of indexes) unorganized.set(index, reason);
         if (unread) rawReplies.push({ materials: indexes.map(index => index + 1), ...unread });
         continue;
       }
-      for (const piece of pieces) organized.add(piece.index);
+      for (const piece of visiblePieces) organized.add(piece.index);
       drafts.push(...parsed.candidates.map(draft => ({ ...draft, ref: `p${part}-${draft.ref}`, depends_on: draft.depends_on.map(ref => `p${part}-${ref}`) })));
       reference.push(...parsed.reference_only);
     }

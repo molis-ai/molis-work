@@ -1,3 +1,4 @@
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PagePorts } from "./dom.js";
 import type { CodingPickedMaterial } from "../materials.js";
@@ -98,13 +99,8 @@ export const shows = (input: string, runs: readonly (OpenedRun & BubbleRun)[], w
 
 interface Receipt { readonly delivered: string; readonly replayed?: boolean }
 
-/**
- * An answer that never came, or could not be read: the request may or may not have arrived. The page's request client
- * says so with its own codes (a dropped connection or a cut reply is `outcome_unknown`, an unreadable one `invalid_response`).
- */
-const UNSURE: ReadonlySet<string> = new Set(["ui_host.outcome_unknown", "ui_host.invalid_response"]);
-const unsure = (error: unknown) => error !== null && typeof error === "object"
-  && ("code" in error && UNSURE.has(String(error.code)) || "recovery" in error && error.recovery === "check_result");
+/** An answer that never came, could not be read, or says itself that nobody knows: the request may or may not have arrived. */
+const unsure = (error: unknown) => stepOf(error) === "check_result";
 
 const control = (id: string) => "/sessions/" + encodeURIComponent(id) + "/control";
 

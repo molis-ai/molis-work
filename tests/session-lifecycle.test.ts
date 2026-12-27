@@ -12,7 +12,8 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { AssistantService, AssistantStore, composeAgentHost, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, composeAgentHost, LocalProjectDatabase, molisWorkHostProjectReference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentDelegationActions, agentHostCapabilities as agent, type AgentSessionRef, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -27,6 +28,7 @@ import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { changeMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 type Request = import("./fixtures/coding-product-host.js").CodingProviderRequest & { tools?: Array<{ name: string; description?: string }> };
 const recalledTexts = (request: Request) => request.messages.flatMap(message => typeof message.content === "string" ? [message.content]
@@ -91,24 +93,43 @@ test("MEM-V0-A4-L public Node lifecycle persists the original Session and fences
 
 test("MEM-V0-A4-L Runtime close during the public caller preparation cannot admit a late Run", { timeout: 40_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "lifecycle-late-start-")), app = { appId: "io.molis.lifecycle-close", appVersion: "1.0.0" };
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
-  let preparing = true, network = 0, dispatchDisposed = 0;
+  const entered = Promise.withResolvers<void>(), both = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
+  let preparing = true, network = 0, dispatchDisposed = 0, otherDisposed = 0;
+  const pending = new Set<string>();
   const modelEndpoint = await loopbackModel(t, async () => { network++; throw new Error("a closed preparation must never dispatch"); }, "/v1/chat/completions");
   const options = { permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: home,
     memory: currentMemoryOptions({ appId: app.appId, scopesFor: caller => [{ scope: "user", owner: caller.actor_id }],
-      callerForSession: async () => { if (preparing) { entered.resolve(); await release.promise; } return undefined; } }),
+      callerForSession: async (_owner, id) => {
+        if (preparing) {
+          pending.add(id);
+          entered.resolve();
+          if (pending.size === 2) both.resolve();
+          await release.promise;
+        }
+        return undefined;
+      } }),
     modelConfiguration: async () => ({ protocol: "openai-compatible" as const, endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" };
   let adapter = await createPrologueNodeAdapter(options);
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { actor_id: "alice", project_id: "project", plugin_id: "fixture", install_id: "install" };
   const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Late preparation" });
+  const other = await adapter.createSession({ ...owner, role_id: "reader", title: "Concurrent preparation" });
   const started = adapter.start({ ...owner, session, role_id: "reader", task: "Read current state",
     role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } }, { disposeDispatch: () => { dispatchDisposed++; } });
-  await entered.promise; await adapter.close(); assert.equal(dispatchDisposed, 1, "close releases a transferred dispatch control during caller preparation"); preparing = false; release.resolve();
-  await assert.rejects(started, { code: "agent.capability_unavailable" });
+  await entered.promise;
+  const alsoStarted = adapter.start({ ...owner, session: other, role_id: "reader", task: "Read other state",
+    role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } }, { disposeDispatch: () => { otherDisposed++; } });
+  await both.promise;
+  await adapter.close();
+  assert.equal(dispatchDisposed, 1, "close releases a transferred dispatch control during caller preparation");
+  assert.equal(otherDisposed, 1, "closing one pending attempt does not skip another");
+  preparing = false; release.resolve();
+  await Promise.all([started, alsoStarted].map(run => assert.rejects(run, { code: "agent.capability_unavailable" })));
   adapter = await createPrologueNodeAdapter(options);
   const reopened = await adapter.readSession(session);
   assert.equal(reopened.latest_run, null); assert.deepEqual(reopened.runs, []); assert.equal(network, 0); assert.equal(dispatchDisposed, 1);
+  const otherReopened = await adapter.readSession(other);
+  assert.equal(otherReopened.latest_run, null); assert.deepEqual(otherReopened.runs, []); assert.equal(otherDisposed, 1);
 });
 
 test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and disabled state across restart", async t => {
@@ -376,7 +397,7 @@ test("MEM-V0-A4-L nonempty task memory stays current after start returns and the
   const row = f.project, reference = molisWorkHostProjectReference({ databasePath: row.database_path, projectId: row.project_id });
   const manager = bindActionClient(f.host.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: row.project_id,
     audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] }));
-  await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
+  await changeMemoryPrefs(manager, { scope: "project", preset: "reviewed" });
   const saved = await manager.invoke(memoryActions.write, { kind: "convention", text: "Release checklist A4_L_NONEMPTY_ORIGINAL: keep rollback instructions." });
   assert.ok(saved.memory);
   const classified = await manager.invoke(memoryActions.change, { action: "reclassify", memory_id: saved.memory.memory_id, expected_version: saved.memory.version,

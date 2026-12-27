@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { HOST_PLUGIN_IDS, artifactProducerSources, onboardingTakers, pluginInstallActions, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { HOST_PLUGIN_IDS, artifactProducerSources, onboardingTakers, pluginInstallActions, withFunctionsService, type LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -264,24 +264,23 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.ok(sampleSection, "MolisWorkServer context_resolve includes third-party sample resume.summary section");
   assert.equal(sampleSection.focus?.subject.id, made.note.id);
 
-  // P1-4: full trusted decision flow (review_request -> review_decide) redeems notes.clear atomically in SQLite.
+  // P1-4: full trusted decision flow (the management MCP reads the request, the person reads and decides it in the workbench) redeems notes.clear
+  // atomically in SQLite.
   const management = new MolisWorkServer("management", { databasePath: project.database_path, projectId: project.project_id, webBaseUrl: home.origin }, undefined, home.host);
   t.after(() => management.close());
   const clearView = view("notes.clear");
-  const reviewRequest = JSON.parse(await management.callTool("molis_work_v1_review_request", {
-    database_path: project.database_path,
-    project_id: project.project_id,
-    action: { capability_id: clearView.capability_id, provider_id: clearView.provider.provider_id },
-    request_id: "clear-all",
-  })) as ReviewRequest;
-  assert.equal(reviewRequest.choices[0]?.id, "clear");
-  const decided = JSON.parse(await management.callTool("molis_work_v1_review_decide", {
-    database_path: project.database_path,
-    project_id: project.project_id,
+  const lookup = { action: { capability_id: clearView.capability_id, provider_id: clearView.provider.provider_id }, request_id: "clear-all" };
+  const approvals = `/projects/${encodeURIComponent(project.project_id)}/api/project-approvals`;
+  const throughMcp = JSON.parse(await management.callTool("molis_work_v1_review_request", { database_path: project.database_path, project_id: project.project_id, ...lookup })) as ReviewRequest;
+  assert.equal(throughMcp.choices[0]?.id, "clear");
+  // The sample words its summary in the reader's language, and what was read is part of the version: the person decides the one their page read.
+  const reviewRequest = await home.web.post<ReviewRequest>(approvals + "/request", lookup);
+  assert.equal(reviewRequest.reference.id, throughMcp.reference.id, "one request, whoever reads it");
+  const decided = await home.web.post<{ record?: { decision?: string }; replayed?: boolean }>(approvals + "/decide", {
     reference: reviewRequest.reference,
     choice_id: "clear",
     request_key: "sample-clear-1",
-  })) as { record?: { decision?: string }; replayed?: boolean };
+  });
   assert.equal(decided.record?.decision, "clear");
   assert.equal(decided.replayed, false);
   const afterClear = await call<{ focus: unknown }>("resume.summary", {});
@@ -675,7 +674,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     assert.equal(found.locator.field, "summary");
     assert.equal(found.open?.id, `/artifacts/versions/${version.version_uuid}`);
     const receive = "/projects/" + project.project_id + "/api/mainline/receive";
-    const targets = await home.web.post<{ targets: Array<{ station: string; title: string }> }>(receive + "/targets", {});
+    const targets = await home.web.post<{ targets: Array<{ place: string; title: string }> }>(receive + "/targets", {});
     const station = targets.targets.find(target => target.title === "Card collection");
     assert.ok(station);
     await addProjectPlugin(home.web, project.project_id, builtinPluginUuid("feed"));
@@ -703,7 +702,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     await page.wait(`document.querySelector('${card} [data-card-body]')?.textContent.includes(${JSON.stringify(sendTitle)})`);
     const menuButton = card + " [data-event-receive-more]";
     await page.click(menuButton);
-    const receiver = card + ' [data-event-receive-menu] [data-event-receive="' + station.station + '"]';
+    const receiver = card + ' [data-event-receive-menu] [data-event-receive="' + station.place + '"]';
     await page.wait("document.querySelector(" + JSON.stringify(receiver) + ")?.textContent.includes('Card collection')");
     await page.command("Network.enable");
     const [receipt] = await Promise.all([
@@ -785,10 +784,10 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
 
   // Use the actual card menu route and read back the receiver's persisted content through its own subject reader.
   const menu = "/projects/" + project.project_id + "/api/mainline/receive";
-  const targets = await home.web.post<{ targets: Array<{ station: string; title: string }> }>(menu + "/targets", {});
+  const targets = await home.web.post<{ targets: Array<{ place: string; title: string }> }>(menu + "/targets", {});
   const destination = targets.targets.find(target => target.title === "Card collection");
   assert.ok(destination);
-  const receipt = await home.web.post<{ object: { id: string } }>(menu, { station: destination.station, source: { kind: "sandbox_card", id: "card-1" }, title: "Delivered", text: "Body from the Workbench" });
+  const receipt = await home.web.post<{ object: { id: string } }>(menu, { place: destination.place, source: { kind: "sandbox_card", id: "card-1" }, title: "Delivered", text: "Body from the Workbench" });
   const ownerRead = byId("cards.read");
   const delivered = await projectClient.invoke(person, { capability_id: ownerRead.capability_id, provider_id: ownerRead.provider.provider_id }, { subject_id: receipt.object.id }) as { content: string };
   assert.equal(delivered.content, "Body from the Workbench");

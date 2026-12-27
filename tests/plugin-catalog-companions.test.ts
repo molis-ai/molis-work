@@ -3,8 +3,9 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { railEntries } from "@molis-ai/molis-work-app-workbench";
-import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, installHostUiText, pagePluginDirectory, requiredCompanions } from "@molis-ai/molis-work-app-local-host";
+import { railEntries } from "@molis-ai/molis-work-app-workbench/testing";
+import { BUILTIN_PLUGIN_IDS, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, pagePluginDirectory, requiredCompanions } from "@molis-ai/molis-work-app-local-host/testing";
 import { snapshotReaderManifest } from "./fixtures/snapshot-reader-plugin.js";
 import { snapshotSourcePlugin } from "./fixtures/snapshot-source-plugin.js";
 

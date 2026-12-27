@@ -13,6 +13,7 @@ test("D25 a round's suggestion is in its Run view with the exact frozen referenc
       const { suggest, write } = suggestTools(body);
       assert.ok(suggest && write, JSON.stringify(body.tools?.map(tool => tool.name)));
       suggestName = suggest.name;
+      assert.equal(suggest.input_schema.properties?.missing, undefined, "this round validates the complete input before creating a button");
       assert.deepEqual(suggest.input_schema.properties?.action?.enum, [write.name], "only the round's own action tools can be named");
       return reply(suggest.name, { action: write.name, title: "保存这条笔记", summary: "把“会后发纪要”存进项目笔记", input: { text: "会后发纪要" }, editable: ["text"] });
     });

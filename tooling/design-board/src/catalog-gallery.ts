@@ -4,6 +4,11 @@ import type { CatalogSay } from "./catalog-parts.js";
 
 /** Reading mode and sample stages on the development board. Expanded mode retains the reference layout. */
 export const GALLERY_STYLES = `
+  /* Specimens on the component board. */
+  .mw-arrival-demo { display: flex; align-items: center; gap: 24px; }
+  .mw-arrival-demo .mw-wordmark { font-size: 30px; }
+  .mw-arrival-bar-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 32px; padding: 12px 16px; border-radius: var(--r-sheet, 14px); background: var(--desk); }
+  .mw-arrival-wide { width: min(100%, 720px); }
   .mw-catalog-page .mw-catalog {
     --gallery-quiet: color-mix(in srgb, var(--ink) 3.2%, var(--paper));
     --gallery-lift: 0 1px 3px rgb(0 0 0 / 6%), 0 14px 36px -14px rgb(0 0 0 / 17%);
@@ -375,7 +380,7 @@ const topics: Record<CatalogChapterId, string[]> = {
   lists: ["rows directory item-choice item-details", "list-stage list-detail selection-bar detail-bar dimmed-rows", "status-link now-block state-rows", "item-group cell-grid detail-trail sticky-detail category-bar", "data-table layout", "settings-rows plugin-rows"],
   motion: ["transfer", "reflow field-wash", "motion", "foundation"],
   display: ["charts stat usage-figure", "before-after text-count", "content-states overflow", "widths window-blur", "presentation-forms"],
-  platform: ["subtask-conversation assistant conversation-reading", "interaction context-toolbar input-receipts", "service-connections connection-need send-card grant-card generated-connection", "install-sheet return-trips", "collab session-sources"],
+  platform: ["subtask-conversation assistant conversation-reading", "reading-index", "interaction context-toolbar input-receipts", "service-connections connection-need send-card grant-card generated-connection", "install-sheet return-trips", "collab session-sources"],
   workspace: ["workspace-frame", "task-board record-tabs", "text-directory side-column", "resident-bar bar", "work-line", "matters"],
 };
 
@@ -423,6 +428,7 @@ const TOPIC_LABELS: Record<string, string> = {
   widths: "workbench.catalog-board.gallery.topic-widths",
   "presentation-forms": "workbench.catalog-board.gallery.topic-presentation-forms",
   "subtask-conversation": "workbench.catalog-board.gallery.topic-subtask-conversation",
+  "reading-index": "workbench.catalog-reading.index",
   interaction: "workbench.catalog-board.gallery.topic-interaction",
   "service-connections": "workbench.catalog-board.gallery.topic-service-connections",
   "install-sheet": "workbench.catalog-board.gallery.topic-install-sheet",

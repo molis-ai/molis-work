@@ -22,10 +22,10 @@ import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/c
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { PLUGIN_CONSENT_PERMISSIONS, PLUGIN_CONSENT_PROVIDER_ID } from "./installed-plugin-consent-actions.js";
 import { NOTIFICATIONS_PROVIDER, QUIET_ACTIONS } from "./notifications/quiet.js";
-import { ASSISTANT_RULES_PROVIDER, ASSISTANT_FOLLOW_UP_ACTIONS, ASSISTANT_RUNS_ACTIONS, assistantThreadActions } from "./assistant/assistant-line-actions.js";
+import { ASSISTANT_RULES_PROVIDER, ASSISTANT_FOLLOW_UP_ACTIONS, assistantThreadActions } from "./assistant/assistant-line-actions.js";
 import { FUNCTIONS_PROVIDER_ID, functionsActions, functionAuthoringActions, functionContextActions, functionNamesakeActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { projectRuntimeSettingOwner, runtimeSettingsActions } from "./project-guidance-actions.js";
-import { materialOriginActions, materialRecentActions, partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { materialOriginActions, materialRecentActions, partitionPluginActions, PROJECT_WORKSPACE_PROVIDER_ID, projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, PROJECT_GUIDANCE_WRITE_PERMISSION } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { SEARCH_PERMISSIONS, SEARCH_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/search";
@@ -79,7 +79,7 @@ function ownerProviders(): ReadonlyMap<string, readonly string[]> {
     [PLUGIN_INSTALL_PROVIDER_ID, [...PLUGIN_INSTALL_PERMISSIONS, ...asks([...Object.values(skillImportActions), skillAuthoringActions.save, skillAuthoringActions.remove, skillAuthoringActions.draft])]],
     // Known answers, trying and sources: trying and 「告诉助理怎么改」 call the text model as well.
     [SKILLS_PROVIDER_ID, [...new Set([...SKILLS_PERMISSIONS, ...asks(Object.values(skillWorkshopActions))])]],
-    // The AI kit and the Host's own reporters it gathers: the person's to read (specs/capability-pack/contract-design.md §4.7).
+    // The AI kit and the Host's own reporters it gathers: the person's to read (specs/archive/capability-pack/contract-design.md §4.7).
     [KIT_PROVIDER_ID, [KIT_READ_PERMISSION]],
     // What a surface can be composed from reads the person's own Skill catalog (62-3).
     [SURFACES_PROVIDER_ID, asks(Object.values(surfaceCompositionActions))],
@@ -94,11 +94,11 @@ function ownerProviders(): ReadonlyMap<string, readonly string[]> {
     [PROJECT_GUIDANCE_PROVIDER_ID, [PROJECT_GUIDANCE_READ_PERMISSION, PROJECT_GUIDANCE_WRITE_PERMISSION]],
     [FUNCTIONS_PROVIDER_ID, asks([...Object.values(functionsActions), ...Object.values(functionAuthoringActions), ...Object.values(functionContextActions), ...Object.values(functionNamesakeActions)])],
     [projectRuntimeSettingOwner.provider_id, asks(Object.values(runtimeSettingsActions))],
-    [PROJECT_WORKSPACE_PROVIDER_ID, asks([...Object.values(projectDirectoryActions), ...Object.values(projectPluginActions), ...Object.values(partitionPluginActions), ...Object.values(materialRecentActions), ...Object.values(materialOriginActions)])],
+    [PROJECT_WORKSPACE_PROVIDER_ID, asks([...Object.values(projectDirectoryActions), ...Object.values(partitionPluginActions), ...Object.values(materialRecentActions), ...Object.values(materialOriginActions)])],
     // The platform's materials service reads the person's own project folders, as Files did for them (Files retirement, BSH-08).
     [MATERIALS_PROVIDER_ID, [...MATERIALS_OWNER_PERMISSIONS, ...asks([materialsActions.open, materialsActions.capture])]],
     [CHARACTER_PLUGIN_ID, CHARACTER_ACTION_PERMISSIONS],
-    [ASSISTANT_RULES_PROVIDER, asks([...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(ASSISTANT_RUNS_ACTIONS), ...Object.values(assistantThreadActions)])],
+    [ASSISTANT_RULES_PROVIDER, asks([...Object.values(ASSISTANT_FOLLOW_UP_ACTIONS), ...Object.values(assistantThreadActions)])],
     [NOTIFICATIONS_PROVIDER, asks(Object.values(QUIET_ACTIONS))],
     [SEARCH_PROVIDER_ID, SEARCH_PERMISSIONS],
     // Platform directory: these two providers also expose model-backed actions to the person.
@@ -185,11 +185,35 @@ function localWebCaller(reference: LocalHostProjectReference | undefined, builti
   return { caller, sessionCurrent };
 }
 
+async function inspectLocalWebActionMetadata(
+  host: HostPersonEntry,
+  caller: ActionCallContext,
+  reference: LocalHostProjectReference | undefined,
+  lookupOne: ActionReference | undefined,
+  entry: LocalWebEntry,
+): Promise<readonly LocalActionMetadata[]> {
+  if (lookupOne && !entry.stage_read && host.inspectPreparedOneActionMetadata) {
+    let one: LocalActionMetadata | undefined;
+    try {
+      one = await host.inspectPreparedOneActionMetadata(caller, lookupOne, reference);
+    } catch (error) {
+      if (!lookupOne.provider_id && error instanceof ActionError && error.code === "actions.provider_ambiguous") {
+        return host.inspectPreparedActionMetadata(caller, reference);
+      }
+      throw error;
+    }
+    if (!one) return [];
+    if (!one.action.required_actions?.length && !one.action.required_roles?.length) return [one];
+  }
+  return host.inspectPreparedActionMetadata(caller, reference);
+}
+
 async function localWebActionContextWithCatalog(host: HostPersonEntry, reference: LocalHostProjectReference | undefined,
-  builtinPermissions: readonly string[], signal?: AbortSignal, entry: LocalWebEntry = {}): Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> {
+  builtinPermissions: readonly string[], signal?: AbortSignal, entry: LocalWebEntry = {},
+  lookupOne?: ActionReference): Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> {
   const { caller, sessionCurrent } = localWebCaller(reference, builtinPermissions, signal, entry);
   // Inspection activates the actual project providers. Metadata alone never supplies a grant.
-  const catalog = await host.inspectPreparedActionMetadata(caller, reference);
+  const catalog = await inspectLocalWebActionMetadata(host, caller, reference, lookupOne, entry);
   signal?.throwIfAborted();
   const repository = reference ? await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db)) : undefined;
   return { caller: localWebAuthority(host, reference, caller, sessionCurrent, catalog, repository, host.shelf?.records() ?? [], entry), catalog };
@@ -473,7 +497,8 @@ function boundLocalWebClient(host: HostPersonEntry, reference: LocalHostProjectR
   let context: Promise<{ caller: ActionCallContext; catalog: readonly LocalActionMetadata[] }> | undefined;
   // Provenance belongs to this authenticated entry; it grants no permissions and never comes from an action input.
   const asEntry = (caller: ActionCallContext): ActionCallContext => entry.user_action ? { ...caller, user_action: entry.user_action() } : caller;
-  const current = () => context ??= localWebActionContextWithCatalog(host, reference, builtinPermissions, entry.signal, entry)
+  const lookupOne = single && !entry.stage_read ? { capability_id: single.capability_id } : undefined;
+  const current = () => context ??= localWebActionContextWithCatalog(host, reference, builtinPermissions, entry.signal, entry, lookupOne)
     .then(snapshot => ({ caller: narrow(snapshot.caller), catalog: snapshot.catalog }))
     .catch(error => { context = undefined; throw error; });
   const entrance = (caller: ActionCallContext, action: ActionReference) => {

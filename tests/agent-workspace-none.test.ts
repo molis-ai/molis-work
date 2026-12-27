@@ -140,8 +140,6 @@ test("pure inference checks the declared role and session owner and refuses a fo
     { code: "agent.capability_unavailable", text_key: "common.error.invalid" });
   await assert.rejects(f.host.start("prologue", { ...request, skills: [{ source: { kind: "plugin", plugin_id: owner.plugin_id }, install_id: owner.install_id, skill_id: "read" }] }, authority),
     { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-unsupported" });
-  await assert.rejects(f.host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "child", directory }] }, authority),
-    { code: "agent.directory_unauthorized", text_key: "common.error.invalid" });
   for (const field of ["project_id", "plugin_id", "install_id", "actor_id"] as const) {
     await assert.rejects(f.host.start("prologue", { ...request, [field]: "foreign" }, authority), { code: "agent.session_unknown", text_key: "common.error.invalid" });
   }

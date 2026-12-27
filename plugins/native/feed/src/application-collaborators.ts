@@ -8,7 +8,7 @@ import type { FeedOutRuleWrite } from "./page-schema.js";
 import { pageOf, pageSize } from "./page-schema.js";
 import { feedOutRuleMatches, throwIfCallRefused, type FeedOutRulePatch } from "./out-rules.js";
 import type { FeedItemRecord, FeedOutRuleRecord, FeedSourceRecord, FeedSourceRunRecord, InboxEntryRecord, InboxEntryStatus, SourceHistoryDecision } from "./projection.js";
-import { assertSourceHistoryDecision, callAttention, feedItemRecord, sourceRunRecord, type FeedApplicationPorts } from "./application-support.js";
+import { assertSourceHistoryDecision, callAttention, feedItemRecord, handInName, sourceRunRecord, type FeedApplicationPorts } from "./application-support.js";
 import { retireFeedSource } from "./source-history.js";
 import { feedSortColumn } from "./store/items-model.js";
 
@@ -47,6 +47,7 @@ export function createFeedReads(ports: FeedApplicationPorts) {
   }
   return {
     page,
+    directory: ports.feed.query.directory,
     messagePage: (projectId: string, request: FeedItemPage) => {
       const column = feedSortColumn[request.sort ?? "newest"];
       return pageOf(page(projectId, { ...request, limit: request.limit + 1 }), request.limit,
@@ -81,7 +82,7 @@ export function createFeedSources(ports: FeedApplicationPorts) {
       kind: source.kind,
       definition_id: source.definition_id,
       sync_kind: source.sync_kind,
-      name: source.name,
+      name: handInName(source.source_id) ?? source.name,
       description: source.description,
       status: source.status,
       enabled: source.enabled,

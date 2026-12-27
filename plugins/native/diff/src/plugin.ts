@@ -3,6 +3,7 @@ import { bindActionHandler, type ActionCallContext, type ActionHandlerBinding } 
 import type { PluginContribution, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, parseCodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { bindPluginActionRoute, compareTexts, defineErrorCodes, isActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { chooseSnapshots, compareChangeSet, compareRunChangeSet, compareSnapshots, emptyDiff, type DiffInputGroup, type DiffSource, type DiffView } from "./comparison.js";
 import { diffActions, diffManifest, diffUiContribution, type DiffStateInput } from "./manifest.js";
 
@@ -104,7 +105,7 @@ async function compareRecord(context: PluginStartContext, record: FixedVersionRe
 }
 async function readGuarded(onError: () => unknown, task: () => Promise<DiffView>): Promise<DiffView> {
   try { return await task(); } catch (error) {
-    if ((error as { name?: string } | null)?.name === "AbortError") throw error;
+    if (isAbortError(error)) throw error;
     if (isActionError(error) && error.kind && error.kind !== "invalid") throw error;
     throw onError();
   }

@@ -7,7 +7,7 @@ import type { AssistantHandoffPreview, AssistantSendResult, AssistantWorkView } 
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryBoard, type MemoryConversation, type MemoryRound, type MemorySignalResult, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { isMemoryExtract } from "./fixtures/memory-extract.js";
@@ -210,7 +210,7 @@ test("a work Coding carries is in it too: what Coding's AI asks to keep is refus
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
   const { work_id, executor } = sent.body.work, view = await finished(f, work_id), session = (executor as { session_id: string }).session_id;
   assert.deepEqual(view.remembering, { incognito: true, no_earlier: false });
-  assert.ok(tried, "Coding's AI had the tool"); assert.match(told, /made this conversation incognito/);
+  assert.ok(tried, "Coding's AI had the tool"); assert.match(told, /Incognito mode preserves the conversation/);
   assert.deepEqual([(await f.web.get<MemoryBoard>("/api/memory/board")).rows, await memoryHostFor(f.host)!.service.candidates({ ...person, project_id: project })], [[], []]);
 
   const base = `/api/memory/sessions/coding/${CODING}/${session}`, round = async () => (await f.call<MemoryRound>(project, base + "/round")).body.conversation;
@@ -310,8 +310,8 @@ test("a part handed out once it is off keeps nothing its brief repeats from befo
   await say(`HAND_IT_OUT ${SINCE}`);
   for (const end = Date.now() + 60_000; told.length < attempts.length && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(told.length, attempts.length);
-  for (let i = 0; i < 3; i++) assert.match(told[i]!, /made this conversation incognito/);
-  assert.doesNotMatch(told[3]!, /made this conversation incognito/);
+  for (let i = 0; i < 3; i++) assert.match(told[i]!, /Incognito mode preserves the conversation/);
+  assert.doesNotMatch(told[3]!, /Incognito mode preserves the conversation/);
   assert.deepEqual((await memoryHostFor(f.host)!.service.candidates({ ...person, project_id: project })).map(one => one.text), [SINCE]);
 });
 
@@ -381,7 +381,7 @@ test("a part Coding hands to a role is in it with the conversation: nothing kept
   const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `/api/plugins/${CODING}/sessions/${session.session_id}/runs`, { task: "PREPARE_THE_EVENT", intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(started.status, 200, JSON.stringify(started.body)); assert.equal((await f.ended(started.body.run.ref)).phase, "completed");
   for (const end = Date.now() + 60_000; !told.length && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
-  assert.ok(turns[0]?.includes("remember"), JSON.stringify(turns)); assert.match(told[0]!, /made this conversation incognito/); assert.ok(!told[0]!.includes("回答先给结论"));
+  assert.ok(turns[0]?.includes("remember"), JSON.stringify(turns)); assert.match(told[0]!, /Incognito mode preserves the conversation/); assert.ok(!told[0]!.includes("回答先给结论"));
   assert.deepEqual([(await f.web.get<MemoryBoard>("/api/memory/board")).rows.map(row => row.text), await memoryHostFor(f.host)!.service.candidates({ ...person, project_id: project })], [["回答先给结论"], []]);
 });
 
@@ -409,7 +409,7 @@ for (const carrier of ["assistant", "coding", "the assistant, then Coding took o
   ];
   await send({ work_id, text: AFTER });
   assert.equal(told.length, 3);
-  for (const reply of told) assert.match(reply, /made this conversation incognito/);
+  for (const reply of told) assert.match(reply, /Incognito mode preserves the conversation/);
   assert.ok(!offered.includes("suggest-memory"), "nor is it asked to suggest anything: nobody could say from when");
   assert.deepEqual([await kept(), await waiting()], [[], []]);
   asks = [{ text: "周报先写风险", said: AGAIN }];

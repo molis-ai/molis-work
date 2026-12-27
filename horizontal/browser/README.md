@@ -14,7 +14,7 @@ What stays with the Host: the browser's HTTP routes, its WebSocket (`attachMolis
 
 - Owns: the Home's Chrome process and its DevTools connection (`BrowserHost`, `lazyBrowserHost`, `locateBrowser`, `fetchFixedBrowser`), browser pages, addresses and downloads, search engines, the surface programs injected into a page, and the surface driver (`createBrowserSurfaceDriver`) with its rounds, observations and input; browser error codes (`browserErrors`).
 - Does not own: the browser's HTTP routes, WebSocket and site decisions (`apps/local-host/src/browser/`); the permission service (`apps/local-host`).
-- Public entry: `@molis-ai/molis-work-service-browser` (`src/index.ts`, exported through `dist`); contract `@molis-ai/molis-work-contracts/services/browser`.
+- Public entry: `@molis-ai/molis-work-service-browser` (`src/index.ts`) and, for tests that check address, filename or load-error helpers, `@molis-ai/molis-work-service-browser/testing` (`src/testing.ts`), both exported through `dist`; contract `@molis-ai/molis-work-contracts/services/browser`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-host-base`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-service-runtime-host`, `@molis-ai/molis-work-storage`. Direction: a Horizontal Service; `apps/local-host` depends on it, and it depends on no app, module or plugin ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md), section 1).
 - Invariants:
   - The browser listens on no port of this computer, and one message from it is at most 256 MiB: past that the connection and the browser end, never the Host (S-command-sandbox). A Host that is gone closes the pipes, and the browser quits by itself.

@@ -180,7 +180,7 @@ test('BL-mr21-personal-purge-finalize: real Rust Worker exposes server_purged_at
   const { DatabaseSync } = await import('node:sqlite');
   const { ensureStorageSpace, personalStorageSpace } = await import('@molis-ai/molis-work-storage');
   const { openMolisWorkProjectCatalog } = await import('@molis-ai/molis-work-app-desktop');
-  const { ProjectDeletionService, createPersonalSync, createWebCatalogAccess, projectCatalogSyncSelection } = await import('@molis-ai/molis-work-app-local-host');
+  const { ProjectDeletionService, createPersonalSync, createWebCatalogAccess, projectCatalogSyncSelection } = await import('@molis-ai/molis-work-app-local-host/testing');
   const { syncNamespace } = await import('@molis-ai/molis-work-module-sync-replication');
 
   const cloud = await openWorker(async (input, init) => {

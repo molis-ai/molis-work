@@ -11,24 +11,24 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import {
   PLACEMENT_PROVIDER_ID, placementActions, placementAttachActions, publishingActions,
-  type PlacedObject, type PlacementConvertRequest, type PlacementCreateRequest, type PlacementSpaceView,
+  type PlacedObject, type PlacementConvertRequest, type PlacementConvertTargetView, type PlacementCreateRequest, type PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
-import { CONTEXT_LEDGER_HOME_TABLES, CONTEXT_LEDGER_SCHEMA, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  CarrySettling, PLACEMENT_HOME_TABLES, PLACEMENT_LEDGER_ACCESS, PLACEMENT_TITLES_SCHEMA_SQL, PlacementService,
-  carryObjectKeptVersions, discoverConvertTargets, placementRelationsFor, placementTitles,
+  CarrySettling, PLACEMENT_HOME_TABLES, PLACEMENT_LEDGER_ACCESS, PlacementService,
+  carryObjectKeptVersions, discoverConvertTargets, placementRelationsFor, placementTitles, publisherOf,
   publishedVersionUuids as readPublishedVersionUuids,
-  type KeptVersionLibraryPort, type PlacementPorts, type PublishingService,
+  type KeptVersionLibraryPort, type PlacementEntries, type PlacementPorts, type PublishingService,
 } from "@molis-ai/molis-work-service-placement";
 import {
   fixedVersionRows, hasFixedVersionsTable, openAssetBlobStore, openHomeBlockDatabase, openHomeSqliteFile, registerHomeTables,
-  homeTransaction, scopedMolisWorkHome, type FixedVersionsDatabase, type SqliteBaseline,
+  homeTransaction, scopedMolisWorkHome, type FixedVersionsDatabase,
 } from "@molis-ai/molis-work-storage";
 import { raisePublishedNotices } from "./notifications/platform-notices.js";
-import { sameReference } from "./contextual/contextual-service.js";
+import { offerFor, prepareQuery, sameReference } from "./contextual/contextual-service.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { ledgerDatabase } from "./home-stores.js";
 import { homeSlot, homeTable, hostLog, localizeActionErrorResponse } from "@molis-ai/molis-work-host-base";
@@ -41,12 +41,26 @@ import { receiverTitle, resolveActionLibraryWords, type ActionLocaleReaders } fr
 import type { HostHomeParts } from "./project-host-ports.js";
 import { keptVersionsChanged } from "./plugin-route-operations.js";
 import { createPublishing, publishingHandlers, type PublishingHostPorts } from "./publishing-host.js";
-import { hasPersonalLibrary, onPublishingArrived, publisherOf, withPartitionLibrary } from "./publishing-record.js";
+import { hasPersonalLibrary, onPublishingArrived, withPartitionLibrary } from "./publishing-record.js";
 import { homeChanged, homeReference as ref, observeSurfaceCommand, type SurfaceReceiver } from "./surface-home-display.js";
 import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 
-export const PLACEMENT_BASELINE: SqliteBaseline = { version: 1, schema: `${CONTEXT_LEDGER_SCHEMA}${PLACEMENT_TITLES_SCHEMA_SQL}` };
 export { PLACEMENT_HOME_TABLES };
+
+// ---- Where content can go ----
+
+/** An entry a plugin declared for text is filled in by its own `prepare`, the way the bar over a selection has it filled in. */
+const placementEntries: PlacementEntries = {
+  ready: (entry, views) => prepareQuery(entry, views, "text") !== undefined,
+  async input(entry, views, { client, caller }, from) {
+    const offer = await offerFor(entry, views, { discover: () => views, invoke: (reference, input) => client.invoke(caller, reference, input) }, from);
+    return offer && !offer.missing?.length ? offer.input : undefined;
+  },
+};
+
+/** Everywhere content can go in one space, in the reader's words: what every 「转成…」 and 「放到…」 list offers. */
+export const convertTargets = (views: readonly ActionView[], words: ReturnType<typeof resolveActionLibraryWords<ActionView>>): PlacementConvertTargetView[] =>
+  discoverConvertTargets(views, { station: view => receiverTitle(words, view), intake: view => words.verbs.get(view)?.title, noun: view => words.nouns.get(view) }, placementEntries);
 
 // ---- Placement call lifetime & authority ports ----
 
@@ -292,6 +306,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
         titles.set(kind, id, title);
       },
     },
+    entries: placementEntries,
     text: (zh, vars) => uiText.text(zh, vars),
     noun: list => resolveActionLibraryWords([list], { homeDirectory: ports.homeDirectory }).nouns.get(list),
     publishes: kind => publisherOf(effectivePluginManifests(undefined, ports.homeDirectory), kind) !== null,
@@ -441,7 +456,7 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
         ...(projectReaders ? { projectReaders } : {}),
         ...(scope?.homeDirectory ? { homeDirectory: scope.homeDirectory } : {}),
       });
-      sendJson(response, 200, { targets: discoverConvertTargets(views, { station: view => receiverTitle(words, view), noun: view => words.nouns.get(view) }) });
+      sendJson(response, 200, { targets: convertTargets(views, words) });
     }
     else if (route === "convert-stop") {
       const body = await readBody(request) as Record<string, unknown>;

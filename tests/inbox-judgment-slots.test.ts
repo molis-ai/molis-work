@@ -1,16 +1,23 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { INBOX_DATABASE, InboxJudgmentSlots, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
+import { INBOX_DATABASE, inboxManifest, readInboxJudgmentSlot, saveInboxJudgmentSlot } from "@molis-ai/molis-work-plugin-inbox";
 
 /** FI-6 P3, 124-3a: which rule Inbox judges with is Inbox's own row in the project's library. Used end to end in `inbox-judgments.test.ts`. */
 function slots() {
   const db = new DatabaseSync(":memory:");
   db.exec(INBOX_DATABASE.schema);
-  return { db, slot: new InboxJudgmentSlots({
-    get: (statement, ...parameters) => db.prepare(statement).get(...parameters as never[]),
-    run: (statement, ...parameters) => db.prepare(statement).run(...parameters as never[]),
-  }) };
+  const sql = {
+    get: (statement: string, ...parameters: unknown[]) => db.prepare(statement).get(...parameters as never[]),
+    run: (statement: string, ...parameters: unknown[]) => db.prepare(statement).run(...parameters as never[]),
+  };
+  return {
+    db,
+    slot: {
+      get: () => readInboxJudgmentSlot(sql),
+      save: (value: Parameters<typeof saveInboxJudgmentSlot>[1]) => saveInboxJudgmentSlot(sql, value),
+    },
+  };
 }
 const rule = { capability_id: "functions.rule.one", provider_id: "system.functions" };
 

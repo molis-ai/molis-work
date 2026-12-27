@@ -1,3 +1,4 @@
+import { codingWithChild } from "./fixtures/coding-child.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { declaredPrompts, agentPrompt, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
@@ -8,7 +9,6 @@ import { join } from "node:path";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { PrologueAgentAdapter, type PrologueEvent, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host/testing";
-import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunHandle, AgentRunView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
@@ -62,7 +62,7 @@ async function round(t: test.TestContext, observeRun: (start: { owner: typeof ow
     text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_version_uuid: "e560a65c-956d-4321-b7e7-3b31fb123a47" }],
     role: { role_id: "reader", execution: "read-only", host_tools: ["context-remaining"],
       prompts: [resolvedPrompt("reader.base", "Read carefully; answer in one line.")],
-      skills: [{ ref: skill, origin: "own", name: "Release notes", tools: [], named: true, body: "Group the notes by area." }] } }, { call_id: "call-start-1" });
+      skills: [{ ref: skill, name: "Release notes", tools: [], named: true, body: "Group the notes by area." }] } }, { call_id: "call-start-1" });
   return { home, handle, received, view: await finished(adapter, handle) };
 }
 
@@ -178,7 +178,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
   const directory = { canonical_path: root, realpath_verified: true };
   const session = await adapter.createSession({ ...owner, title: "Parent" });
   const handle = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Delegate one read." },
-    { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
+    { manifest: codingWithChild(), prompts: codingPrompts, authorizedDirectories: [root] });
   const decided = new Set<string>();
   for (const deadline = Date.now() + 40_000; ;) {
     const view = await adapter.read(handle.ref);

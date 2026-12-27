@@ -188,11 +188,11 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await input('[data-form-ai-prompt]','本地问题');await click('[data-form-generate]');await idle();assert.equal(modelCalls,0);
   await input('[data-form-ai-prompt]','常用工具');await click('[data-form-generate-ai]');await idle();assert.equal(modelCalls,1);
   await waitFor("document.querySelector('[data-form-draft-ask] [data-ix-question]') && !document.querySelector('[data-form-draft-ask]').hidden");
-  assert.match(await evaluate<string>("document.querySelector('[data-form-draft-ask]').textContent"),/给谁填？[\s\S]*回答后接着生成题目/);
+  assert.match(await evaluate<string>("document.querySelector('[data-form-draft-ask]').textContent"),/给谁填？[\s\S]*提交回答后将继续生成题目/);
   await waitFor("document.activeElement?.closest('[data-form-draft-ask]')");
   await screenshot('draft-ask');
   await click('[data-form-draft-ask] [data-ix-action=answer]');
-  await waitFor("/这一题需要回答/.test(document.querySelector('[data-form-draft-ask]').textContent)");assert.equal(modelCalls,1,'an unanswered card does not reach the model');
+  await waitFor("/请回答此题/.test(document.querySelector('[data-form-draft-ask]').textContent)");assert.equal(modelCalls,1,'an unanswered card does not reach the model');
   await click('[data-form-draft-ask] [data-ix-option="0"]');await click('[data-form-draft-ask] [data-ix-action=answer]');
   await waitFor("document.querySelector('[data-form-draft-ask]').hidden");await idle();assert.equal(modelCalls,2);
   assert.equal(read().forms[0]!.questions.at(-1)!.title,'你最常用的工具是什么？');
@@ -240,7 +240,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   const kept=read().forms[0]!.questions.filter(q=>q.type!=='rating');
   const removing=openFormStore(homeDirectory,projectId!);try{removing.update(id,{questions:kept});}finally{removing.close();}
   await click('[data-form-submit]');await idle();assert.equal(read().submissions.length,2);
-  assert.match(await evaluate<string>("document.querySelector('[data-form-note]').textContent"),/题目刚在别处改过，这份答案没有提交/);
+  assert.match(await evaluate<string>("document.querySelector('[data-form-note]').textContent"),/题目已在别处修改，本次答卷未提交/);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(answer('text'))}).value`),'尚未提交的答案');
   await screenshot('conflict');
   // Reloading with unsent answers asks first: cancelling keeps them, confirming shows the other client's form.
@@ -260,7 +260,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
     db.prepare('INSERT INTO submissions (id,form_id,answers_json,submitted_at,form_version,questions_json,source) VALUES (?,?,?,?,?,?,?)').run('old-answer',id,
       JSON.stringify({'removed-question':'历史回答'}),'2025-01-01T00:00:00Z',1,JSON.stringify([{id:'removed-question',type:'text',title:'已删掉的题',required:false,order:0}]),'preview');
   }finally{db.close();}
-  assert.equal(await evaluate("document.querySelector('[data-form-artifact-bar]').textContent"),'存为固定版本');
+  assert.equal(await evaluate("document.querySelector('[data-form-artifact-bar]').textContent"),'保存为固定版本');
   const failedPinNote = "document.querySelector('[data-form-note].is-error:not([hidden])')?.textContent";
   const error = await evaluate<string>(failedPinNote);
   assert.ok(error, 'the editor shows the fixed-version failure');
@@ -385,7 +385,7 @@ test("Form keeps the answer on a refused card in the current language until the 
     await browser.setViewport(width, 920);
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${page}` }, sessionId));
     await browser.surfaceReady(FORM_PLUGIN_ID);
-    const create = '[data-form="directory"] .tree-create[data-form-new]';
+    const create = '[data-form="directory"] .mw-page-head [data-form-new]';
     assert.equal(await evaluate('document.querySelector(' + JSON.stringify(create) + ').textContent.trim()'), pageText(locale, "form")("form.action.new"));
     await click(create);
     await idle();
@@ -637,7 +637,7 @@ test("123-2 Form: answers go into a table that is there or a new one, by themsel
   const words = pageText("zh", "form");
   const line = "document.querySelector('[data-form-table-state]').textContent", choice = "document.querySelector('[data-form-table-target]')";
   const pick = (label: string) => evaluate(`(() => { const list = ${choice}; list.value = [...list.options].find(option => option.textContent === ${JSON.stringify(label)}).value; list.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-  assert.deepEqual(await evaluate(`[...${choice}.options].map(option => option.textContent)`), ["报名表", words("form.table.new", { plugin: "Dataset" })]);
+  assert.deepEqual(await evaluate(`[...${choice}.options].map(option => option.textContent)`), ["报名表", words("form.table.new", { plugin: "数据表" })]);
   assert.equal(await evaluate("document.querySelector('[data-form-table-new]').checkVisibility()"), true);
 
   // The table that is there: one answer is missing from it, and goes in when asked.
@@ -655,7 +655,7 @@ test("123-2 Form: answers go into a table that is there or a new one, by themsel
   assert.deepEqual(await rows(), ["青禾小组", "周宁", "何川"]);
 
   // A new table takes every answer so far and leaves the other one alone.
-  await pick(words("form.table.new", { plugin: "Dataset" }));
+  await pick(words("form.table.new", { plugin: "数据表" }));
   await click("[data-form-table-new]");
   await waitFor(`${choice}.selectedOptions[0].textContent === "报名表" && ${choice}.options.length === 3`, 20_000);
   const { items } = await web.get<{ items: { id: string; row_count: number }[] }>(tables);

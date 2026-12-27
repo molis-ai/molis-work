@@ -2,18 +2,19 @@ import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
-import type { ComposerCommand, ComposerControl, ComposerDelivery, ComposerNotice, ComposerOutcome, ComposerPause, ComposerRequirement, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ComposerCommand, ComposerControl, ComposerDelivery, ComposerOutcome, ComposerPause, ComposerRequirement, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { sessionTitle } from "../dom.js";
-import { codingComposerLabels } from "../../words.js";
+import { codingComposerLabels, codingWayName } from "../../words.js";
 import { mac } from "../dom.js";
 import { codingCommands } from "./mount-submit.js";
 import { chooseIntent, configurationChanged, refreshState, rememberConfiguration } from "./configuration.js";
 import { codingImages } from "./goals.js";
-import { changesNothing, roundActive, sessionSending, unread, wayNow } from "./helpers.js";
+import { roundActive, sessionSending, unread, wayNow } from "./helpers.js";
+import { showTalk, workPlace } from "./home.js";
 import { controls, counts } from "./helpers.js";
 import { currentSelection, failedMaterialWhy, failedMaterialsOf, selectionMaterialKey } from "./configuration.js";
 import type { Page } from "./page.js";
-import { readCurrent } from "./read.js";
+import { readCurrent, showWaitingReview } from "./read.js";
 import { goForModel } from "./configuration.js";
 import { api, openRoundSettings, sessionPath, status } from "./helpers.js";
 import { select, surfaceChanged } from "./select.js";
@@ -68,18 +69,15 @@ export async function stopRound(page: Page) {
   }
 }
 
-const wayIcon: Record<string, Extract<ComposerControl, { kind: "select" }>["icon"]> = {
-  discuss: "message", plan: "list", parallel: "git-branch", edit: "edit", execute: "play", review: "search",
-};
-
-/** The mode is fixed during a round. Keep its full name and current model in the picker and tooltip. */
+/** Whether the next round only looks: one switch, pressed off to have it do the work. A plan only looks too, and says so on it; a review runs commands, so it goes by its own name. Before a conversation has begun, where it will work stands beside it. */
 function sceneControls(page: Page): ComposerControl[] {
-  const { readText, s } = page, model = page.refs.composerModels.summary(), way = wayNow(page);
-  if (!s.intents.some(option => option.value === way)) return [];
-  return [
-    { kind: "select", id: "intent", icon: wayIcon[way!], label: model ? readText("coding.intent.label-model", { model }) : readText("coding.intent.label"), value: way!, options: s.intents,
-      disabled: roundActive(page) || sessionSending(page) || unread(page), change: value => chooseIntent(page, value) },
-  ];
+  const { q, readText, s } = page, way = wayNow(page), looks = way !== "execute", held = roundActive(page) || sessionSending(page) || unread(page);
+  if (s.writes === null) return [];
+  const folder = s.sessionOnShow ? [] : [{ kind: "button" as const, id: "folder", icon: "folder" as const, label: workPlace(page)?.name ?? readText("coding.context.choose-folder"),
+    title: readText("coding.workspace.title"), disabled: held, run: () => q<HTMLDialogElement>("[data-coding-workspace-dialog]").showModal() }];
+  return [...folder, { kind: "toggle", id: "look-only", icon: "eye", on: looks, disabled: held || !s.writes,
+    label: way === "review" ? codingWayName(way) : way === "plan" ? readText("coding.intent.look-only-as", { way: codingWayName(way) }) : readText("coding.intent.discuss"),
+    change: on => chooseIntent(page, on ? "discuss" : "execute") }];
 }
 
 /**
@@ -90,7 +88,7 @@ function sceneControls(page: Page): ComposerControl[] {
 function drawNextRound(page: Page): void {
   const { q, s } = page, row = q("[data-coding-next-round]"), held = counts(page);
   const chosen: Record<string, number> = { materials: held.materials, character: held.character ? 1 : 0, methods: held.methods, mcp: held.mcp };
-  const tags = s.current && s.sessionOnShow ? codingCommands(page).filter(command => (chosen[command.slash] ?? 0) > 0) : [];
+  const tags = s.current ? codingCommands(page).filter(command => (chosen[command.slash] ?? 0) > 0) : [];
   row.hidden = !tags.length;
   row.replaceChildren(...tags.map(command => {
     const tag = document.createElement("button");
@@ -113,27 +111,11 @@ function composerCommands(page: Page): ComposerCommand[] {
   }));
 }
 
-/** What a read-only way of working holds back: the platform puts a lock on the way of working, beside who the words go to, where it is changed. */
-function readOnlyNotice(page: Page): ComposerNotice | null {
-  const { readText, s } = page, way = wayNow(page);
-  // Its name is read with what this runtime offers; until then there is no choice to put the lock on either.
-  const mode = s.intents.find(option => option.value === way)?.label;
-  return mode && s.current && s.sessionOnShow && changesNothing(way) ? { tone: "readonly", icon: "lock", text: readText("coding.composer.readonly-notice", { mode }) } : null;
-}
-
-/** The line above the box: what becomes of pictures first; a round that changes nothing keeps its lock under it. */
-function noticeOf(page: Page): ComposerNotice | null {
-  const { refs } = page, held = readOnlyNotice(page), pictures = refs.images && refs.composer ? refs.images.notice(refs.composer) : null;
-  return pictures && held ? { ...pictures, tone: "readonly" } : pictures ?? held;
-}
-
-/** What stops a send before it goes, said in the composer's status line rather than by a send that does nothing. */
+/** What stops words from going to the session on show, whichever field they are written in. */
 function missing(page: Page): string | ComposerRequirement | null {
   const { readText, refs, s } = page;
   if (s.recovery) return readText("coding.composer.recovering");
-  const pictures = refs.images?.waiting(refs.composer);
-  if (pictures) return pictures;
-  if (s.checkpointBusy) return readText("coding.checkpoints.busy");
+  if (s.checkpointBusy) return { text: readText("coding.checkpoints.busy"), label: readText("coding.checkpoints.look"), run: () => void showWaitingReview(page) };
   // Before the project's models and folders are first read there is nothing to say about them: a send waits for them (`newRound`).
   if (roundActive(page) || !s.stateLoaded) return null;
   if (!s.state.models.some(model => JSON.stringify([model.provider_id, model.model_id]) === refs.composerModels.value())) {
@@ -159,7 +141,7 @@ async function newRound(page: Page, id: string, task: string, materials: RoundSe
     const reason = missing(page);
     if (reason) throw new Unready(reason);
   }
-  const selection: RoundSelection = { ...currentSelection(page, id), materials, writer_assignments: structuredClone(s.configurations.get(id)?.writer_assignments || []), ...(images?.length ? { images } : {}) };
+  const selection: RoundSelection = { ...currentSelection(page, id), materials, ...(images?.length ? { images } : {}) };
   const intent = s.intent, model = refs.composerModels.value();
   rememberConfiguration(page);
   // The start reads the session's saved choices, so they are saved first.
@@ -183,7 +165,7 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   const { readText, refs, s } = page;
   if (s.current !== id || sessionSending(page, id)) return { state: "failed", message: readText("coding.composer.busy") };
   // A chosen prompt command (A2) makes the task: its text with what was typed as the argument.
-  const command = refs.prompts?.take(input.text) ?? null, commandPrompt = command ? true : undefined;
+  const first = !s.sessionOnShow, command = refs.prompts?.take(input.text) ?? null, commandPrompt = command ? true : undefined;
   const run = roundActive(page) ? s.lastRun! : null, task = command?.task ?? input.text;
   // Pictures go with the task of a new round; words sent into a round under way carry none (the round's own were fixed when it began).
   const images = refs.images?.take(input.materials) ?? [];
@@ -210,6 +192,8 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   (s.sendingSessions ??= new Set()).add(id);
   (s.composerSendingSessions ??= new Set()).add(id);
   refs.draft.sending(id, input.request_id);
+  // Written on the front page, the words begin their conversation, and it is there to be watched at once; its tab opens once they went.
+  if (first) showTalk(page, true);
   controls(page);
   try {
     if (run) {
@@ -229,16 +213,22 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
       if (!went) return { state: "failed", message: readText("coding.composer.cancelled") };
     }
     taken();
+    // Someone who went back to the front page while it was on its way stays there.
+    if (first && s.current === id && s.sessionOnShow) page.host.openItem(CODING_PLUGIN_ID, id, sessionTitle(s.state.sessions.find(item => item.session_id === id)));
     surfaceChanged(page, id);
     void refreshState(page).then(() => readCurrent(page)).catch(error => status(page, { error }));
     return { state: "sent" };
   } catch (error) {
+    if (first && s.current === id && !refs.inputReceipts.inDoubt(id, "new-round")) showTalk(page, false);
     if (error instanceof Unready) return { state: "failed", message: error.message, ...(typeof error.reason === "string" ? {} : { feedback: "page" }) };
     // Words whose arrival is not known are checked, never sent blind: reading the session shows whether they landed, and if they did
     // not, sending them again goes under the same key.
-    if (refs.inputReceipts.inDoubt(id, run ? "round" : "new-round")) return { state: "unknown", check: async () =>
-      refs.inputReceipts.consumeNotSent?.(id) ? "not-sent"
-      : await readCurrent(page) === "read" ? refs.inputReceipts.settled(id, Boolean(s.lastData?.session.submitting)) : "unknown" };
+    if (refs.inputReceipts.inDoubt(id, run ? "round" : "new-round")) return { state: "unknown", check: async () => {
+      if (refs.inputReceipts.consumeNotSent?.(id)) return "not-sent";
+      // Only this conversation's own read says what became of it: another may be on show by the time it is back.
+      const read = s.current === id && await readCurrent(page) === "read" && s.current === id;
+      return read ? refs.inputReceipts.settled(id, Boolean(s.lastData?.session.submitting)) : "unknown";
+    } };
     const recovery = stepOf(error);
     const failures = failedMaterialsOf(error);
     const unreadable = input.materials.flatMap((item, index) => {
@@ -253,6 +243,33 @@ async function submit(page: Page, id: string, input: ComposerSubmission, acknowl
   } finally {
     s.sendingSessions?.delete(id);
     s.composerSendingSessions?.delete(id);
+    controls(page);
+  }
+}
+
+/**
+ * Words written elsewhere on the page (a remark under a changed line) go where the box's would: into the round under way, else as a
+ * new round with the choices the box shows. What the box holds is not touched. A send whose answer was lost goes again under the same
+ * identity when the same words are sent once more; `landed` is told when a read shows they had arrived.
+ */
+export async function sendBeside(page: Page, id: string, text: string, landed: () => void): Promise<void> {
+  const { readText, refs, s } = page, reason = missing(page);
+  if (s.current !== id || sessionSending(page, id)) throw new Error(readText("coding.composer.busy"));
+  if (reason) throw new Unready(reason);
+  const run = roundActive(page) ? s.lastRun! : null;
+  (s.sendingSessions ??= new Set()).add(id);
+  controls(page);
+  try {
+    if (run) {
+      await refs.inputReceipts.steer(id, run.ref.run_id, text, "next-boundary", [], landed);
+    } else {
+      s.follow.resume();
+      if (!await refs.inputReceipts.open(id, text, landed, () => newRound(page, id, text, structuredClone(s.materialSelections.get(id) ?? []), undefined, undefined))) throw new Error(readText("coding.composer.cancelled"));
+    }
+    if (s.current === id) s.freshSentText?.add(text);
+    void refreshState(page).then(() => readCurrent(page)).catch(error => status(page, { error }));
+  } finally {
+    s.sendingSessions?.delete(id);
     controls(page);
   }
 }
@@ -286,13 +303,13 @@ export function mountCodingComposer(page: Page, id: string) {
     // The words go on screen the moment they are sent (input-receipts.ts), so the box starts afresh: words that did not arrive come back.
     newDraftOnSend: { checking: readText("coding.sent.checking"), restore: readText("coding.sent.restore"), returnToDraft: readText("coding.sent.return-to-draft") },
     receiver: () => {
-      const session = s.current ? s.state.sessions.find(item => item.session_id === s.current) : undefined;
-      // Only a session on show takes words: on the directory or the start page the bar is the Assistant's (one input, O3).
-      if (!s.current || !s.sessionOnShow) return null;
+      // Until the front page has a conversation to begin, the bar is the Assistant's (one input, O3).
+      if (!s.current) return null;
+      const session = s.sessionOnShow ? s.state.sessions.find(item => item.session_id === s.current) : undefined;
       // 「发给」 lists the latest few other sessions too; picking one opens it as its row in the list would (§10.4).
-      const others = s.state.sessions.filter(item => item.session_id !== s.current).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, OTHERS)
+      const others = s.state.sessions.filter(item => item.session_id !== s.current && !item.unstarted).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, OTHERS)
         .map(item => ({ id: item.session_id, label: sessionTitle(item) || readText("coding.session.untitled"), detail: readText("coding.receiver.detail") }));
-      return { label: sessionTitle(session) || readText("coding.session.untitled"), icon: "code", detail: readText("coding.receiver.detail"), others,
+      return { label: sessionTitle(session) || readText(s.sessionOnShow ? "coding.session.untitled" : "coding.session.new-title"), icon: "code", detail: readText("coding.receiver.detail"), others,
         choose: (other: string) => { const item = s.state.sessions.find(one => one.session_id === other); if (!item) return; page.host.openItem(CODING_PLUGIN_ID, other, sessionTitle(item)); void select(page, other); } };
     },
     delivery: () => deliveries(page),
@@ -309,8 +326,9 @@ export function mountCodingComposer(page: Page, id: string) {
       pictures: { get label() { return readText("coding.images.strip"); }, get open() { return readText("coding.images.open"); }, get close() { return readText("coding.images.close"); } } } } : {}),
     // A passage let go over the box from another page is kept as a material of this session, never as the person's own words.
     ...(id ? { excerpts: { keep: (excerpt, signal) => api<ComposerPickItem>(page, sessionPath(id) + "/excerpts", "POST", { ...excerpt }, signal) } } : {}),
-    required: () => missing(page),
-    notice: () => noticeOf(page),
+    // Said in the composer's status line rather than by a send that does nothing.
+    required: () => refs.images?.waiting(refs.composer) || missing(page),
+    notice: () => refs.images && refs.composer ? refs.images.notice(refs.composer) : null,
     submit: (input, _signal, acknowledge) => submit(page, id, input, acknowledge),
   });
 }

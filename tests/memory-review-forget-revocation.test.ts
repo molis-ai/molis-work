@@ -2,7 +2,8 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
@@ -10,6 +11,7 @@ import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/service
 import { testProjectReference, openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { STORE } from "./fixtures/memory-service-home.js";
+import { changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 
 // MEM-20/31: only hold an existing real Host boundary, after its asynchronous
 // check. Every mutation and permission decision still runs the production code.
@@ -59,7 +61,7 @@ test(`forget ${scope} final commit: ${permission}`, { timeout: 60_000 }, async t
   if (permission !== "none") {
     const base = scope === "personal" ? "" : projectBase;
     // 谁能用 is the permission service's; forming is one of the space's switches.
-    if (permission === "form-off") await home.web.post(`${base}/api/memory/prefs`, { scope, prefs: { form: false } });
+    if (permission === "form-off") await changeMemoryPrefsByPage((path, body) => body ? home.web.post(path, body) : home.web.get(path), scope, { form: false }, base);
     // Unrelated: another reader of the same space. (Closing any space the Run bound ends the whole round's reads.)
     else await home.web.post(`${base}/api/memory/readers`, { scope, reader: permission === "unrelated" ? "plugins" : "assistant", allowed: false });
   }

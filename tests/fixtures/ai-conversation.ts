@@ -4,7 +4,7 @@ import type { TestContext } from "node:test";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { boardReport, finishSteps } from "./board-report.js";
 import { codingProductHost, type CodingProviderRequest } from "./coding-product-host.js";
@@ -53,7 +53,8 @@ export async function conversation(t: TestContext, who: Who, script: Step[], { p
       return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
     }
     if (JSON.stringify(request).includes("working snapshot")) { summaries.push(request); return cogniaModelResponse("THE_SNAPSHOT"); }
-    if (!JSON.stringify(request.tools ?? []).includes('"name":"read-round-text"')) return cogniaModelResponse(JSON.stringify({ positions: [...JSON.stringify(request.messages).matchAll(/position\W+(\d+)/g)].map(([, position]) => Number(position)) }));
+    // Sorting a long document into the knowledge is one too: it holds that tool alone.
+    if (request.tools?.length === 1 || !JSON.stringify(request.tools ?? []).includes('"name":"read-round-text"')) return cogniaModelResponse(JSON.stringify({ positions: [...JSON.stringify(request.messages).matchAll(/position\W+(\d+)/g)].map(([, position]) => Number(position)) }));
     requests.push(request);
     const next = await script.shift()?.(JSON.stringify(request.messages)) ?? "Not in the script.";
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
@@ -101,6 +102,8 @@ export async function conversation(t: TestContext, who: Who, script: Step[], { p
     const linked = await f.call(project, `${coding}/${await open()}/goal`, { goal_id, expected_digest: digest }, "en", "PUT");
     assert.equal(linked.status, 200, JSON.stringify(linked.body));
     return { archive: (archived: boolean) => goals(all => all.goals.lifecycle.setArchived(project, { goal_id, archived, reason: "Not now" }, { actor_id: "web-user", idempotency_key: `${goal_id}:${archived}` })),
+      /** What the Goal requires, as the person or an AI last left it. */
+      require: (statement: string, person: boolean) => goals(all => all.setRequirements(project, goal_id, [{ requirement_id: `${goal_id}-one`, statement, human_decision_required: false }], person)),
       change: (now: string) => events(all => { const state = all.readState(project, goal_id);
       all.setAgreement({ project_id: project, goal_id, actor_id: "web-user", actor_kind: "user", idempotency_key: now, expected_config_version: state.config.version, expected_agreement_version: state.agreement.version, outcome: now }); }) };
   };

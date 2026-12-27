@@ -3,7 +3,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxStageData } from "../actions.js";
-import { compareInboxRows, inboxStageEntries } from "../projection.js";
+import { compareInboxRows, inboxStageEntries, inInboxView as inView, isActiveInboxStatus as isActive } from "../projection.js";
 import { INBOX_VIEWS, inboxEmptyState, inboxPrimitives as primitives, inboxViewCounts, renderInboxDetail, renderInboxStageRow, type InboxView, type InboxViewCounts } from "./workbench.js";
 
 const uiText = globalThis.t;
@@ -11,7 +11,7 @@ const ROW = "[data-inbox-row]";
 const DONE = "[data-inbox-done]";
 const targetOf = (event: Event) => event.target instanceof Element ? event.target : null;
 
-export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "view" | "openItem" | "openPlugin" | "surfaceFor" | "showToast" | "invokeAction" | "onRefresh">;
+export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "view" | "openItem" | "openPlugin" | "pluginTitle" | "recordSelected" | "surfaceFor" | "showToast" | "invokeAction" | "onRefresh">;
 
 export interface InboxState {
   /** The status the list shows (the view buttons over it). */
@@ -56,9 +56,7 @@ export interface InboxPage {
   batch(action: string, button: HTMLButtonElement): Promise<void>;
 }
 
-export const isActive = (status: string | undefined) => status === "open" || status === "in_progress";
-/** Whether a status belongs in a view. */
-export const inView = (status: string | undefined, view: InboxView) => view === "all" || (view === "open" ? isActive(status) : status === view);
+export { isActive, inView };
 export const keyOf = (row: HTMLElement) => row.dataset.inboxEntryKey ?? "";
 export const titleOf = (row: HTMLElement | null | undefined) => row?.dataset.frameAssetTitle ?? "";
 
@@ -96,7 +94,7 @@ export function installViews(page: InboxPage): void {
   };
   /** The reading page's 「1 / 6」: where the open entry is among the rows shown. An entry the list does not show has no place in it. */
   const paintPager = () => {
-    const pager = page.q("[data-inbox-pager]"), position = page.q("[data-inbox-position]");
+    const pager = page.q("[data-inbox-detail]:not([hidden]) [data-inbox-pager]"), position = pager?.querySelector("[data-inbox-position]");
     if (!pager || !position) return;
     const shown = page.shownRows().map(keyOf);
     const at = state.selected ? shown.indexOf(state.selected) : -1;
@@ -274,12 +272,12 @@ export function replaceInboxStage(root: HTMLElement, html: string): void {
   const list = root.querySelector<HTMLElement>("[data-inbox-rows]"), nextList = next.querySelector<HTMLElement>("[data-inbox-rows]");
   const workspace = root.querySelector<HTMLElement>("[data-inbox-stage-workspace]"), nextWorkspace = next.querySelector("[data-inbox-stage-workspace]");
   if (!list || !workspace || !nextList || !nextWorkspace) throw new Error(globalThis.t.text("inbox.client.could-not-refresh-inbox-list"));
-  // The next-step menu follows the stage; one open or busy keeps itself and takes only the rule's new line.
+  // The next-step rule in the head's menu follows the stage; while the menu is open or it is busy, it keeps itself and takes only the rule's new line.
   const more = root.querySelector<HTMLElement>(".inbox-more"), nextMore = next.querySelector<HTMLElement>(".inbox-more");
   if (more && nextMore) {
-    if (!more.hasAttribute("open") && !more.querySelector("[aria-busy]")) more.replaceWith(nextMore);
+    if (!more.closest(":popover-open") && !more.querySelector("[aria-busy]")) more.replaceWith(nextMore);
     else { const rule = nextMore.querySelector("[data-inbox-rule]"); if (rule) more.querySelector("[data-inbox-rule]")?.replaceWith(rule); }
-  } else if (nextMore) root.querySelector(".inbox-compose-trigger")?.after(nextMore);
+  } else if (nextMore) root.querySelector("[data-inbox-compose-open]")?.after(nextMore);
   else more?.remove();
   // Only a full read covers all sources. Keep an unchanged status in place across repeated reads.
   const partial = root.querySelector(".inbox-partial"), nextPartial = next.querySelector(".inbox-partial");

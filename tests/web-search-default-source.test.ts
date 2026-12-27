@@ -5,9 +5,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import {
-  createSourcePullPort, DEMO_PROJECT_ID, ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, MolisWorkLocalHost, pluginInstallActions,
-} from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { createSourcePullPort, DEMO_PROJECT_ID, ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WEB_SEARCH_BUILTIN_SOURCE, WEB_SEARCH_QUOTA_EXHAUSTED, type WebSearchSettingsView, type WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
@@ -140,7 +139,7 @@ test("the built-in search says its free quota is used up, and stops saying so on
     assert.ok(refused instanceof ActionError);
     assert.deepEqual([refused.code, refused.kind, refused.text_key, refused.recovery],
       [WEB_SEARCH_QUOTA_EXHAUSTED, "unavailable", "workbench.connectors.error.search-free-quota", "reconnect"]);
-    for (const [locale, words] of [["zh", /免费额度用完了.*外部连接/u], ["en", /free quota.*External connections/u], ["ja", /無料枠.*外部接続/u]] as const) {
+    for (const [locale, words] of [["zh", /免费额度已用完.*外部连接/u], ["en", /free quota.*External connections/u], ["ja", /無料枠.*外部接続/u]] as const) {
       assert.match(runWithLocale(locale, () => readWorkbenchText(refused.text_key!)), words);
     }
     const system = { provider: { kind: "system" } } as Parameters<typeof actionClientFailure>[0];
@@ -155,7 +154,7 @@ test("the built-in search says its free quota is used up, and stops saying so on
     assert.deepEqual([spent.state, spent.default_unusable], ["quota_exhausted", true]);
     assert.ok(Number.isFinite(Date.parse(spent.refused_at!)));
     const settings = await search.settings();
-    assert.match(runWithLocale("en", () => renderWebSearchSentence(settings, [])), /is-needed.*used up its free quota.*data-state="quota_exhausted"/su, "Settings says why searches fail");
+    assert.match(runWithLocale("en", () => renderWebSearchSentence(settings, [])), /is-needed.*no free quota left.*data-state="quota_exhausted"/su, "Settings says why searches fail");
     assert.equal((await search.choose(WEB_SEARCH_BUILTIN_SOURCE)).default_source, WEB_SEARCH_BUILTIN_SOURCE, "it can still be chosen: the quota may come back");
 
     seen.text = JSON.stringify({ results: [{ url: "https://research.example/quota", title: "Free quota exhausted", snippet: "Free quota exhausted" }] });
@@ -515,6 +514,58 @@ test("Brave and DeepSeek are asked the way their own APIs say", async t => {
     await search.choose(brave);
     await search.query({ query: "molis", count: 25 }, "user");
     assert.equal(new URL(seen[3]!.url).searchParams.get("count"), "20", "Brave's API returns at most 20, so it is asked for 20");
+  });
+});
+
+test("ASC-55: only an actual search answer records a last use, even when it has no results", async t => {
+  await withHome(t, async (home, seen, answer, search) => {
+    const input = { query: "lunar tides" };
+    const hit = { title: "Tides", url: "https://example.com/tides" };
+    const error = { code: "TEMPORARY_FAILURE" };
+    for (const service of ["brave-search", "tavily", "deepseek-search"]) {
+      const id = connect(home, service, `${service}-test-key`);
+      await search.choose(id);
+      const packet = (results: unknown) => service === "brave-search" ? { web: { results } } : { results };
+      const empty: unknown[] = [packet([])];
+      if (service === "brave-search") empty.push({ type: "search" }, { query: { original: input.query }, web: null });
+      for (const payload of empty) {
+        answer(() => Response.json(payload));
+        const response = await search.query(input, "user");
+        assert.deepEqual(response.results, []);
+        assert.equal((await search.settings()).last_use?.used_at, response.searched_at);
+      }
+      const last = (await search.settings()).last_use;
+      assert.equal(last?.source_id, id);
+      assert.equal(last?.audience, "user");
+      for (const [name, payload] of [
+        ["an explicit failure", { error }],
+        ["an error alongside empty results", { ...packet([]), error }],
+        ["an object instead of a list", packet({ items: [hit] })],
+        ["a null result list", packet(null)],
+        ["only malformed rows", packet([null, {}, { error }])],
+        ["only unusable links", packet([{ title: "Missing host", url: "https://" }, { title: "Not web", url: "file:///tides" }])],
+        ["missing result data", {}],
+      ] as const) {
+        await t.test(`${service} rejects an HTTP 200 with ${name}`, async () => {
+          const sent = seen.length;
+          answer(() => Response.json(payload));
+          await assert.rejects(search.query(input), { code: "connector.web_search.provider", text_key: "workbench.connectors.error.search-failed" });
+          const after = await search.settings();
+          assert.deepEqual(after.last_use, last);
+          assert.equal(after.default_source, id);
+          assert.equal(seen.length, sent + 1, "no other source is tried");
+        });
+      }
+      answer(() => Response.json(packet([null, { title: "No web address", url: "file:///tides" }, hit])));
+      const recovered = await search.query(input);
+      assert.deepEqual(recovered.results, [{ ...hit, snippet: "" }]);
+      assert.equal((await search.settings()).last_use?.audience, "agent");
+      const capitalized = { title: "Tides", url: "HTTPS://example.com/Tides?q=Utc" };
+      answer(() => Response.json(packet([capitalized])));
+      const next = await search.query(input, "user");
+      assert.deepEqual(next.results, [{ ...capitalized, snippet: "" }]);
+      assert.equal((await search.settings()).last_use?.used_at, next.searched_at);
+    }
   });
 });
 

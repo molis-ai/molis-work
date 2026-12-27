@@ -6,7 +6,7 @@ import {
   conversationTaskLines, conversationTaskProgress, foldTaskLines, followConversationBoard, renderButton,
   renderBoardFoot, renderTaskBoard, renderTaskGlance, renderTaskMark, type BoardHand, type ConversationBoardState, type TaskLine, type TaskWorker,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readEventStream } from "../browser-utils.js";
+import { readEventStream, REST_AFTER_MS } from "../browser-utils.js";
 import { withoutCardRoom } from "./card-room.js";
 import type { Host, ReadText, Round, Session, StableReply, View } from "./types.js";
 
@@ -65,6 +65,7 @@ interface Reader {
   board(state?: ConversationBoardState): void;
   subtasks(): void;
   offline(lost: boolean): void;
+  reconnected(id: string): void;
   removed(id: string): void;
   handedOver(): void;
 }
@@ -83,10 +84,13 @@ export function workUrl(work: AssistantWork, session: Session, route: Host["rout
 export function followPersonalWork(work: AssistantWork, reader: Reader) {
   const { session } = reader, id = work.work_id, conversation = work.session_id!, project = work.scope.project_id;
   const url = workUrl(work, session, reader.route, "/stream");
-  let stopped = false, frame = 0, textOnly = true, version = -1;
+  let stopped = false, frame = 0, textOnly = true, version = -1, interrupted = false;
   let stable: StableReply;
   const current = () => !stopped && id === session.curId;
   let first: Promise<void>;
+  // A tab nobody has looked at for a while gives its connection back (the browser has six for all of them) and reads the conversation
+  // whole again when it is looked at.
+  let rest: ReturnType<typeof setTimeout> | undefined, resting = false, release: (() => void) | undefined;
   const cancelPaint = () => { cancelAnimationFrame(frame); frame = 0; textOnly = true; stable = undefined; };
   const paint = () => {
     frame = 0;
@@ -99,6 +103,7 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
   // one transport and lifetime, including after the parent round has finished.
   const subscription = followConversationBoard({
     follow(_session, receive, unreadable, done) {
+      if (resting) { first = Promise.resolve(); return () => {}; }
       const controller = new AbortController(), { signal } = controller;
       let sequence = 0, ready = false;
       let received!: () => void;
@@ -127,6 +132,7 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
           session.view = replaceWindow(ready ? session.view : null, next);
           reader.offline(false);
           reader.snapshot(!ready);
+          if (interrupted) { interrupted = false; reader.reconnected(id); }
           ready = true;
           received();
           return;
@@ -165,6 +171,7 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
       const disconnected = () => {
         received();
         if (!live()) return;
+        interrupted = true;
         reader.offline(true);
         done?.();
       };
@@ -176,12 +183,21 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
         }
         disconnected();
       });
-      return () => { controller.abort(); cancelPaint(); received(); };
+      return release = () => { controller.abort(); cancelPaint(); received(); };
     },
   }, { session_id: conversation, runtime_id: "prologue" }, state => { if (current()) reader.board(state); });
+  const onVisibility = () => {
+    clearTimeout(rest);
+    if (document.hidden) rest = setTimeout(() => { resting = true; release?.(); }, REST_AFTER_MS);
+    else if (resting) { resting = false; subscription.readAgain(); }
+  };
+  document.addEventListener("visibilitychange", onVisibility);
+  onVisibility();
   function stop() {
     if (stopped) return;
     stopped = true;
+    clearTimeout(rest);
+    document.removeEventListener("visibilitychange", onVisibility);
     subscription.stop();
     reader.offline(false);
     reader.board();

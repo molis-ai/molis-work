@@ -10,7 +10,7 @@ import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-s
 import { replicaSchemaSql, replicaMarkSql, initializeReplica, namespacedReplicaDatabase, createSqliteReplica } from '@molis-ai/molis-work-sync-journal';
 import { borrowedReplicaDatabase } from '@molis-ai/molis-work-module-sync-replication';
 import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
-import {createPersonalEnablementRegistration} from '@molis-ai/molis-work-app-local-host';
+import {createPersonalEnablementRegistration} from '@molis-ai/molis-work-app-local-host/testing';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 
 // A5 / V4: the separate enablement record and local membership name the same plugin UUID.
@@ -23,7 +23,7 @@ function moduleFixture(t:TestContext){
   const options={spaceId,authorize:()=>{},actorId:'alice'};
   const projects=new ProjectsModule({db,spaceId,projects_directory:'/source/private-only',outputs_directory:'/source/private-only-outputs',now:()=>at,plugins:{has:id=>[GOALS,PAGES].includes(id),initial:()=>[GOALS],companions:()=>[]}});
   const owner=partitionEnablementOwner(db,options),replica=createSqliteReplica(ledger,{...owner,conflictState:createSyncConflictState});
-  const create=(id:string)=>{const p=projects.lifecycle.prepareRecord({project_id:id,display_name:'项目',data_class:'user'});projects.lifecycle.register(p,'project.sync_prepared','alice');return p;};
+  const create=(id:string)=>{const p=projects.lifecycle.prepareRecord({project_id:id,display_name:'项目'});projects.lifecycle.register(p,'project.sync_prepared','alice');return p;};
   const members=(id:string)=>db.prepare('SELECT plugin_id,disabled_at FROM partition_plugins WHERE partition_id=? ORDER BY plugin_id').all(id) as Array<{plugin_id:string;disabled_at:string|null}>;
   let revision=0;const drain=()=>{const keys:string[]=[];for(let next=replica.next();next;next=replica.next()){keys.push(next.key);replica.acknowledge(next.key,next.operationId,++revision);}return keys;};
   return {db,projects,owner,replica,options,create,members,drain};

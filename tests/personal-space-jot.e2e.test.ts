@@ -87,7 +87,7 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   await go("/");
   assert.equal(await evaluate("location.pathname"), "/projects/personal/");
   await waitFor("document.querySelector('[data-first-run]')?.checkVisibility() && document.querySelector('[data-home-sources]')");
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-first-run] .mw-btn')].map(way => way.textContent.trim())"), ["开始", "自己建个项目", "以后再说"]);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-first-run] .mw-btn')].map(way => way.textContent.trim())"), ["开始", "手动新建项目", "暂不创建"]);
   assert.equal(await evaluate("document.querySelector('[data-home-group=start]')"), null, "the card asks; the page does not ask again under it");
   await assertLayoutClean(evaluate, "the first card on a phone");
   await setViewport(1440, 900);
@@ -102,14 +102,14 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
 
   // Where it goes is what Manifests declare. One that is off is turned on by choosing it, and says so there.
   await click("[data-jot-text]");
-  await waitFor("document.querySelector('[data-jot-to] optgroup')?.label === '选上就在个人空间开启'");
+  await waitFor("document.querySelector('[data-jot-to] optgroup')?.label === '选择后将在个人空间自动启用'");
   await choose("[data-jot]", "待办");
-  await waitFor("document.querySelector('[data-jot-note]').textContent === '个人空间开启了「待办」。'", 30_000);
+  await waitFor("document.querySelector('[data-jot-note]').textContent === '已在个人空间启用「待办」。'", 30_000);
   await click("[data-jot-text]");
   await type("  周四前给王总回电话 ");
   assert.equal(await evaluate(`document.querySelector("[data-jot-text]").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, cancelable: true, bubbles: true }))`), true, "a candidate being confirmed is not a save");
   await press("Enter");
-  await waitFor(`${CARDS}.includes('记到「待办」了')`, 20_000);
+  await waitFor(`${CARDS}.includes('已保存到「待办」')`, 20_000);
   assert.equal(await evaluate("document.querySelector('[data-jot-text]').value"), "");
   assert.deepEqual(todos().map(item => [item.title, item.notes, item.sources.map(source => source.manually_entered)]), [["周四前给王总回电话", "", [true]]], "the person's own words, noted by hand");
 
@@ -131,7 +131,7 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   const { root } = await command<{ root: { nodeId: number } }>("DOM.getDocument", { depth: 0 }, sessionId);
   const { nodeId } = await command<{ nodeId: number }>("DOM.querySelector", { nodeId: root.nodeId, selector: "[data-jot-pick]" }, sessionId);
   await command("DOM.setFileInputFiles", { nodeId, files }, sessionId);
-  await waitFor("document.querySelector('[data-jot-note]').textContent.startsWith('没放进 Shelf：预算表.csv、场地照片.txt。')");
+  await waitFor("document.querySelector('[data-jot-note]').textContent.startsWith('未能添加到置物架：预算表.csv、场地照片.txt。')");
   assert.equal(await evaluate(`${CARDS}.some(words => words.includes('Shelf'))`), false);
 
   // The to-dos' own page has it, and the next visit remembers where the last one went.
@@ -169,17 +169,17 @@ test("from a project a sentence goes to the personal space: kept when closed or 
   // The choice holds also while the browser keeps nothing.
   await evaluate("{ const set = Storage.prototype.setItem; Storage.prototype.setItem = () => { throw new Error('full'); }; window.keepAgain = () => { Storage.prototype.setItem = set; }; }");
   await choose(panel, "待办");
-  await waitFor(`document.querySelector('${panel} [data-jot-note]').textContent === '个人空间开启了「待办」。'`, 30_000);
+  await waitFor(`document.querySelector('${panel} [data-jot-note]').textContent === '已在个人空间启用「待办」。'`, 30_000);
   assert.equal(await evaluate(`document.querySelector('${panel} [data-jot-to]').value`), TODO);
   await evaluate("window.keepAgain()");
   // The answer is lost after it was saved: the sentence stays, and the same one sent again is not a second to-do.
   await evaluate(LOSE_ANSWER);
   await evaluate(`${text}.focus()`);
   await press("Enter");
-  await waitFor(`document.querySelector('${panel} [data-jot-note]').textContent.startsWith('不知道存上没有')`, 20_000);
+  await waitFor(`document.querySelector('${panel} [data-jot-note]').textContent.startsWith('保存结果未确认')`, 20_000);
   assert.equal(await evaluate(`${text}.value`), "买放映机灯泡");
   await press("Enter");
-  await waitFor(`document.querySelector('${panel}').hidden && ${CARDS}.includes('记到「待办」了')`, 20_000);
+  await waitFor(`document.querySelector('${panel}').hidden && ${CARDS}.includes('已保存到「待办」')`, 20_000);
   assert.equal(await evaluate(`${text}.value`), "");
   assert.deepEqual(todos().map(item => item.title), ["买放映机灯泡"]);
   assert.equal(await evaluate("location.pathname"), `/projects/${projectId}/`);
@@ -191,7 +191,7 @@ test("from a project a sentence goes to the personal space: kept when closed or 
   await type("订二十把椅子");
   await evaluate(LOSE_ANSWER);
   await press("Enter");
-  await waitFor(`document.querySelector('${panel} [data-jot-note]').textContent.startsWith('不知道存上没有')`, 20_000);
+  await waitFor(`document.querySelector('${panel} [data-jot-note]').textContent.startsWith('保存结果未确认')`, 20_000);
   await go(`/projects/${projectId}/`);
   await waitFor("document.querySelector('[data-bar-menu=projects]')?.checkVisibility() && document.querySelector('[data-home-sources]')");
   await click("[data-bar-menu=projects]");

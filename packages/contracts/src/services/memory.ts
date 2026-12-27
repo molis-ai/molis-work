@@ -1,13 +1,14 @@
-import { inputSchemaFor, type FlatUnion } from "../platform/action-types-meta.js";
+import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { CallPrincipal } from "../platform/permissions.js";
 import { isPluginUuid } from "../platform/plugin-identity.js";
 import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "../platform/partition-scope.js";
 import { UUID_PATTERN } from "../platform/uuid.js";
-import { type MemoryPrefs, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryReadersView, type MemoryReaderWriteRequest, memoryPageAction, isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas, MEMORY_SCENE_SCHEMA } from "./memory-parts.js";
+import { type MemoryPrefs, type MemoryReadersView, type MemoryReaderWriteRequest, memoryPageAction, isMemorySessionTarget, memorySessionActions, memorySessionOperationSchemas, MEMORY_SCENE_SCHEMA } from "./memory-parts.js";
 import type { ActionDefinition } from "../platform/actions.js";
+import type { TextArgs, TextArgValue } from "../platform/ui-surface-types.js";
 import { defineDirectoryListAction } from "../platform/workbench-directory.js";
 
-export { type MemoryPrefs, type MemoryPrefsChange, type MemoryPrefsView, type MemoryPrefsWriteRequest, type MemoryPreset, type MemoryReader, type MemoryReadersView, type MemoryReaderWriteRequest } from "./memory-parts.js";
+export { type MemoryPrefs, type MemoryPrefsChange, type MemoryReader, type MemoryReadersView, type MemoryReaderWriteRequest } from "./memory-parts.js";
 export { memoryLearningActions } from "./memory-parts.js";
 export type { MemoryLearningRequest, MemoryLearningTaskRequest, MemoryLearningResult, MemoryLearningEnqueued, MemoryLearningOwnedSource } from "./memory-parts.js";
 export type { MemorySessionTarget, MemorySessionBinding, MemorySessionClearItem, MemorySessionClearResult, MemorySessionPendingOperation } from "./memory-parts.js";
@@ -556,13 +557,8 @@ const changeSchema = { type: "object", properties: {
   rule: nullableText, policy: { type: "object", properties: { policy: text, version: { type: "integer", minimum: 1 } }, required: ["policy", "version"] },
   trigger_evidence: { type: "array", items: evidenceSchema }, reason: nullableText, work: workRef, at: text, undoable: { type: "boolean" }, state: { enum: ["active", "undone"] } },
   required: ["change_id", "kind", "memory_id", "spaces", "text", "by", "rule", "reason", "work", "at", "undoable", "state"] };
-const prefsSwitches = { enabled: { type: "boolean" }, task_recall: { type: "boolean" }, form: { type: "boolean" }, auto: { type: "boolean" }, auto_merge: { type: "boolean" },
-  learn_from_work: { type: "boolean" }, learn_from_ui: { type: "boolean" } } as const;
-const prefsSchema = { type: "object", properties: prefsSwitches, required: Object.keys(prefsSwitches) };
-const prefsInputSchema = { type: "object", properties: prefsSwitches } as const;
 const readersSchema = { type: "object", properties: { scope: scopeSchema, project_id: nullableText, assistant: { type: "boolean" }, plugins: { type: "boolean" }, mcp_clients: { type: "boolean" },
   plugin: { type: "object", additionalProperties: { type: "boolean" } } }, required: ["scope", "project_id", "assistant", "plugins", "mcp_clients", "plugin"] };
-const prefsViewSchema = { type: "object", properties: { scope: scopeSchema, project_id: nullableText, prefs: prefsSchema }, required: ["scope", "project_id", "prefs"] };
 const recalledSchema = { type: "object", properties: { memory_id: text, version: { type: "integer", minimum: 1 }, spaces: spacesSchema, kind: formalKindSchema, text, source: sourceSchema,
   origin: text, applies: appliesSchema }, required: ["memory_id", "version", "spaces", "kind", "text", "source", "origin", "applies"] };
 const memoryText = { type: "string", minLength: 1, pattern: "\\S" } as const;
@@ -672,14 +668,6 @@ export const memoryActions = {
     title: "Undo a memory change", description: "Remove automatic additions, restore automatic replacements or re-enable entries disabled automatically or by the assistant on request. Do not undo an automatic addition once the person has stated, approved or edited it.",
     input_schema: inputSchemaFor<{ change_id: string }>()({ type: "object", properties: { change_id: memoryId }, required: ["change_id"] }),
     output_schema: { type: "object", properties: { change: changeSchema }, required: ["change"] } } } as ActionDefinition<{ change_id: string }, { change: MemoryChange }>,
-  prefs: { capability_id: "memory.prefs.read", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "View memory preferences", description: "Read the personal or project switches for using, saving and automatically saving memories and for learning from work and interface activity.",
-    input_schema: inputSchemaFor<{ scope?: MemoryScope }>()({ type: "object", properties: { scope: scopeSchema } }),
-    output_schema: prefsViewSchema } } as ActionDefinition<{ scope?: MemoryScope }, MemoryPrefsView>,
-  savePrefs: { capability_id: "memory.prefs.write", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
-    title: "Change memory preferences", description: "Only the person can change these preferences. Apply changes on the next use.",
-    input_schema: inputSchemaFor<FlatUnion<MemoryPrefsWriteRequest>>()({ type: "object", properties: { scope: scopeSchema, prefs: prefsInputSchema, preset: { enum: ["off", "manual", "reviewed", "assisted"] } }, oneOf: [{ required: ["prefs"], not: { required: ["preset"] } }, { required: ["preset"], not: { required: ["prefs"] } }] }),
-    output_schema: prefsViewSchema } } as ActionDefinition<MemoryPrefsWriteRequest, MemoryPrefsView>,
   readers: { capability_id: "memory.readers.read", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_CONFIGURE_PERMISSION],
     title: "View who can use memories", description: "Read which AI may use the person's own memories, or a project's: the assistant, plugins as a whole, single plugins and outside tools.",
     input_schema: inputSchemaFor<{ scope?: MemoryScope }>()({ type: "object", properties: { scope: scopeSchema } }),
@@ -764,7 +752,10 @@ export const memoryActions = {
     output_schema: { type: "object", properties: { written: { type: "integer" }, skipped: { type: "integer" }, refused: { type: "integer" } }, required: ["written", "skipped", "refused"] } } } as ActionDefinition<{ spaces: MemorySpaces; package: object }, MemoryImportResult>,
 };
 
-export type MemoryTextReader = (key: string, args?: Record<string, string>) => string | undefined;
+export type MemoryTextReader = (key: string, args?: TextArgs) => string | undefined;
+
+const listValue = (items: readonly string[]): TextArgValue => ({ kind: "list", items });
+const dateValue = (at: string): TextArgValue => ({ kind: "date", at, style: "date" });
 
 /** Plain words for where a memory is used and when it applies, for replies and the settings page. `projectTitles`: of the projects it names, in order. */
 export function memoryAppliesText(place: { spaces: MemorySpaces; character_title?: string | null }, applies: MemoryApplies, projectTitles?: readonly (string | null)[], readText?: MemoryTextReader): string {
@@ -775,30 +766,29 @@ export function memoryAppliesText(place: { spaces: MemorySpaces; character_title
     : place.spaces.includes(MEMORY_EVERYWHERE)
       ? readText?.("workbench.memory.applies.everywhere") ?? "Everywhere"
       : place.spaces.includes(PERSONAL_SPACE_PROJECT_ID)
-        ? readText?.("workbench.memory.applies.personal-space") ?? "Only in the personal space"
-        : readText?.("workbench.memory.applies.project", { project: projects.join(readText("workbench.memory.applies.item-separator") ?? ", ") }) ?? `Only in project "${projects.join(", ")}"`;
-  const itemSep = readText?.("workbench.memory.applies.item-separator") ?? ", ";
-  const limitSep = readText?.("workbench.memory.applies.limit-separator") ?? ", ";
+        ? readText?.("workbench.memory.applies.personal-space") ?? "Only in the Personal Space"
+        : readText?.("workbench.memory.applies.project", { project: listValue(projects) }) ?? `Only in project "${projects.join(", ")}"`;
+  const untilDay = applies.until?.slice(0, 10);
   const limits = [
     applies.plugin_ids?.length
-      ? readText?.("workbench.memory.applies.plugins", { plugins: applies.plugin_ids.join(itemSep) }) ?? `plugins ${applies.plugin_ids.join(", ")}`
+      ? readText?.("workbench.memory.applies.plugins", { plugins: listValue(applies.plugin_ids) }) ?? `plugins ${applies.plugin_ids.join(", ")}`
       : "",
     applies.object_kinds?.length
-      ? readText?.("workbench.memory.applies.kinds", { kinds: applies.object_kinds.join(itemSep) }) ?? `types ${applies.object_kinds.join(", ")}`
+      ? readText?.("workbench.memory.applies.kinds", { kinds: listValue(applies.object_kinds) }) ?? `types ${applies.object_kinds.join(", ")}`
       : "",
     applies.objects?.length
-      ? readText?.("workbench.memory.applies.objects", { objects: applies.objects.map(obj => `${obj.plugin_id}/${obj.kind}:${obj.id}`).join(itemSep) })
+      ? readText?.("workbench.memory.applies.objects", { objects: listValue(applies.objects.map(obj => `${obj.plugin_id}/${obj.kind}:${obj.id}`)) })
         ?? `items ${applies.objects.map(obj => `${obj.plugin_id}/${obj.kind}:${obj.id}`).join(", ")}`
       : "",
     applies.task
       ? readText?.("workbench.memory.applies.task", { task: applies.task }) ?? `when doing "${applies.task}"`
       : "",
-    applies.until
-      ? readText?.("workbench.memory.applies.until", { date: applies.until.slice(0, 10) }) ?? `until ${applies.until.slice(0, 10)}`
+    untilDay
+      ? readText?.("workbench.memory.applies.until", { date: dateValue(untilDay) }) ?? `until ${untilDay}`
       : "",
   ].filter(Boolean);
   return limits.length
-    ? readText?.("workbench.memory.applies.limited", { where, limits: limits.join(limitSep) }) ?? `${where}; limited to ${limits.join(", ")}`
+    ? readText?.("workbench.memory.applies.limited", { where, limits: listValue(limits) }) ?? `${where}; limited to ${limits.join(", ")}`
     : where;
 }
 

@@ -970,6 +970,17 @@ test("cross-space keeps master locked and hides empty state on load failure, unl
   await flush();
   assert.equal(postCount, 0);
 
+  // A successful response without a usable decision is still an unknown setting.
+  const send = requestHandler;
+  for (const data of [{ projects: [], project_ids: [] }, { enabled: true, all_projects: false, project_ids: [], projects: [{ project_id: "p", display_name: "P", enabled: "false" }] }]) {
+    requestHandler = async () => data;
+    errorEl.querySelector("button")!.click();
+    await flush();
+    assert.equal(master.disabled, true);
+    assert.equal(emptyEl.hidden, true);
+    assert.equal(errorEl.hidden, false);
+  }
+  requestHandler = send;
   // Retry succeeds with genuine empty projects list -> unlocks master and shows empty state.
   failLoad = false;
   errorEl.querySelector("button")!.click();

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { readWorkbenchText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { renderAuthorizationSettings, AUTHORIZATION_SETTINGS_CLIENT, AUTHORIZATION_SETTINGS_STYLES } from "../apps/workbench/dist/settings-authorizations.js";
 import { settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
 import { renderPersonalCrossSpaceSection } from "../apps/workbench/dist/settings-authorizations.js";
@@ -43,19 +43,15 @@ test("U-LINE Permissions & Allowances renders single tabless page with Drafts A-
 });
 
 test("U-LINE Personal Space cross-space UI renders across zh/en/ja and removes legacy Assistant overview_grants matrix", () => {
-  for (const [locale, expected] of [
-    ["zh", { title: "跨空间使用", toggle: "允许跨空间使用", safe: "发送、删除等不可撤销的操作仍会先经你确认。" }],
-    ["en", { title: "Cross-space use", toggle: "Allow cross-space use", safe: "Irreversible actions such as sending or deleting" }],
-    ["ja", { title: "スペース間の利用", toggle: "スペース間の利用を許可", safe: "送信や削除など取り消せない操作" }],
-  ] as const) {
+  for (const locale of ["zh", "en", "ja"] as const) {
     const html = runWithLocale(locale, () => renderPersonalCrossSpaceSection());
     assert.ok(html.includes("data-personal-cross-space"), locale);
     assert.ok(html.includes("data-cross-space-master"), locale);
     assert.ok(html.includes("data-cross-space-all-projects"), locale);
     assert.ok(html.includes("data-cross-space-empty"), locale);
-    assert.ok(html.includes(expected.title), locale);
-    assert.ok(html.includes(expected.toggle), locale);
-    assert.ok(html.includes(expected.safe), locale);
+    for (const key of ["workbench.cross-space.title", "workbench.cross-space.switch", "workbench.cross-space.way-safe"] as const) {
+      assert.ok(html.includes(readWorkbenchText(key, locale)), locale + " " + key);
+    }
 
     const assistantForms = runWithLocale(locale, () => renderAssistantPreferenceForms());
     assert.ok(!assistantForms.includes("data-assistant-overview"), locale + ": legacy 22-field overview_grants matrix removed from Assistant settings");

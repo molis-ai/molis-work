@@ -135,6 +135,27 @@ function fromWorkflow(entry: AttentionEntryRecord): boolean {
   return entry.reason === "manual" && entry.detail.added_by === "workflow";
 }
 
+export function inboxEntryReason(
+  entry: AttentionEntryRecord,
+  text: (value: string, values?: Record<string, string | number>) => string,
+): string {
+  return entry.reason === "source_rule" && typeof entry.detail.rule_name === "string"
+    ? text(entry.detail.needs_review ? "inbox.projection.rule-rule-needs-human-review" : "inbox.projection.added-rule-rule", { rule: entry.detail.rule_name })
+    : fromWorkflow(entry)
+      ? text("inbox.projection.handed-over-workflow")
+      : inboxReasonLabel(entry.reason, text);
+}
+
+export function inboxEntrySource(entry: AttentionEntryRecord, label: string | null | undefined, text: typeof uiText.text): string {
+  if (isInboxFeedItem(entry) || isInboxSourceFault(entry)) return label || text("inbox.ui.other-source");
+  return entry.owner_plugin_uuid === GOALS_PLUGIN_ID && entry.subject_type === "goal_decision" ? "Molis Work" : label || "Molis Work";
+}
+
+/** Both searches use the reading row's words. Leave summaries and hidden fields out. */
+export function inboxSearchText(title?: string, reason?: string, source?: string): string {
+  return [title, reason, source].join("\n").toLocaleLowerCase();
+}
+
 export type InboxEntryProjectionRecord = AttentionEntryRecord & {
   next_judgment?: InboxJudgment | null;
   suggested_behavior_ids?: readonly string[];
@@ -164,11 +185,7 @@ export function buildInboxUiEntries(
         summary: subject.summary,
         available: subject.available,
         open: subject.open,
-        reason_label: entry.reason === "source_rule" && typeof entry.detail.rule_name === "string"
-          ? text(entry.detail.needs_review ? "inbox.projection.rule-rule-needs-human-review" : "inbox.projection.added-rule-rule", { rule: entry.detail.rule_name })
-          : fromWorkflow(entry)
-            ? text("inbox.projection.handed-over-workflow")
-            : inboxReasonLabel(entry.reason, text),
+        reason_label: inboxEntryReason(entry, text),
         relation_label: subject.source_label,
         next_action: nextAction(entry, text),
         status_label: inboxStatusLabel(entry.status, text),
@@ -220,15 +237,16 @@ export function inboxStageEntries(data: InboxStageData, routePrefix: string, tex
     }), entry => {
       const subject = names.get(attentionEntryKey(entry)), available = subject?.title != null;
       const title = inboxEntryTitle(entry, subject?.title, text);
+      const source_label = inboxEntrySource(entry, subject?.source_label, text);
       if (isInboxFeedItem(entry)) return { available, title, summary: subject?.summary,
-        source_label: subject?.source_label || text("inbox.ui.other-source"), open: available ? { kind: "feed", item_id: entry.subject_id } : null };
+        source_label, open: available ? { kind: "feed", item_id: entry.subject_id } : null };
       if (isInboxSourceFault(entry)) return { available, title,
-        source_label: subject?.source_label || text("inbox.ui.other-source"), open: available ? { kind: "source", source_id: entry.subject_id } : null };
+        source_label, open: available ? { kind: "source", source_id: entry.subject_id } : null };
       if (entry.owner_plugin_uuid !== GOALS_PLUGIN_ID || entry.subject_type !== "goal_decision") {
-        return { available, title, source_label: subject?.source_label || "Molis Work",
+        return { available, title, source_label,
           open: available && subject?.open ? { kind: "original", surface: subject.open.surface, id: subject.open.id } : null };
       }
-      return { available, title, source_label: "Molis Work",
+      return { available, title, source_label,
         open: available ? { kind: "goal", href: `${routePrefix}/goals/${encodeURIComponent(entry.subject_id)}` } : null };
     }, text);
 }

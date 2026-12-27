@@ -281,11 +281,12 @@ async function inboxProject(t: TestContext, extra: string[] = []) {
   return { b, keys, seeded, inboxId };
 }
 
+// DGT-04
 test("Directory tools find a handled Inbox entry and open the existing new-entry panel", { timeout: 90_000 }, async t => {
   // Handled entries also read the project's document receipts in the detail.
   const project = await inboxProject(t, ["pages"]);
   if (!project) return;
-  const { b, keys, inboxId } = project;
+  const { b, keys, inboxId, seeded } = project;
   // Both groups are visible in split view. Terms for one must never reach the other.
   const feedId = builtinPluginUuid("feed");
   const { groups } = await b.web.post<{ groups: { plugin: string; sections: { rows: { title: string }[] }[] }[] }>(
@@ -302,6 +303,20 @@ test("Directory tools find a handled Inbox entry and open the existing new-entry
   await b.setViewport(1440, 900);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${inboxId}` }, b.sessionId));
   await view.waitFor("document.querySelectorAll('[data-inbox-row]').length === 6");
+  const searchPage = (value: string) => view.evaluate(`(() => {
+    const field = document.querySelector('[data-inbox-search]');
+    field.value = ${JSON.stringify(value)};
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    return [...document.querySelectorAll('[data-inbox-row]:not([hidden])')].map(row => row.dataset.frameAssetTitle).sort();
+  })()`);
+  const waiting = seeded.filter(([, status]) => status === "open").map(([title]) => title).sort();
+  for (const search of ["研究库", "手动加入"]) {
+    assert.deepEqual(await searchPage(search), waiting);
+    const page = await b.web.post<{ groups: typeof groups }>(
+      `/projects/${b.projectId}/api/directory/list`, { plugins: [inboxId], queries: [{ plugin: inboxId, search }] });
+    assert.deepEqual(page.groups[0]!.sections.flatMap(section => section.rows.map(item => item.title)).sort(), waiting);
+  }
+  await searchPage("");
   const group = `[data-dir-owner="${inboxId}"]`, row = `[data-directory-plugin="${inboxId}"][data-directory-row]`;
   await b.click("[data-directory-toggle]");
   await b.waitFor(`document.querySelectorAll('${row}').length === 4`);

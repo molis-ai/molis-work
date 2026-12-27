@@ -491,8 +491,8 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
         "referrer-policy": "same-origin",
       });
       const journeyId = url.searchParams.get("journey");
-      const resuming = mode === "first_run" && !!journeyId &&
-        withContextJourneys(homeDirectory, store => store.latestIncomplete()?.id === journeyId);
+      const resuming = mode === "first_run" && !!homeDirectory && !!journeyId &&
+        withContextJourneys<boolean>(homeDirectory, store => store.latestIncomplete()?.id === journeyId);
       response.end(ports.renderOnboarding({
         mode,
         resuming,

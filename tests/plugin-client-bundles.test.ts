@@ -332,7 +332,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   // The translated controls are exercised on their real frame in issue-page.e2e.test.ts.
 });
 
-test("RAC-546 RAC-547 RAC-548 Coding rootless mount and piece factories", () => {
+test("PFT-02 RAC-546 RAC-547 RAC-548 Coding rootless mount and piece factories", () => {
   assert.equal("CODING_CLIENT_FACTORY_SCRIPT" in coding, false);
   assert.equal("CODING_SETTINGS_CLIENT_SCRIPT" in coding, false);
   assert.equal("CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT" in coding, false);
@@ -340,7 +340,7 @@ test("RAC-546 RAC-547 RAC-548 Coding rootless mount and piece factories", () => 
   assert.doesNotThrow(() => factory({ root: null, mountPluginClient: () => assert.fail("mounted without its root") }));
 });
 
-test("a built-in client shares the frame's language tools and follows the active language without changing escaping", () => {
+test("PFT-01 a built-in client shares the frame's language tools and follows the active language without changing escaping", () => {
   const client = buildSync({
     stdin: { contents: 'export { t, say, format } from "@molis-ai/molis-work-plugin-sdk/ui";', resolveDir: process.cwd() },
     platform: "browser", format: "iife", globalName: "client", conditions: ["molis-work-frame"], bundle: true, write: false,

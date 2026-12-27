@@ -6,4 +6,11 @@
 
 客户端工厂可在没有页面的环境中被加载和检查。收件箱、订阅和 Coding 要到真正渲染时才调用语言工具。未安装语言工具时不应自行生成替代文案。
 
-运行 `pnpm build`、`pnpm page-assets:check`，用真实客户端检查不同语言、转义、格式化、独立 SDK 以及工作台打开插件的路径。`tests/plugin-client-bundles.test.ts` 和 `tests/feed-inbox-pages-loop.test.ts` 同时覆盖工厂加载和页面内容。
+## 验收标准
+
+| 编号 | 验收条件 |
+| --- | --- |
+| PFT-01 | 内置页面使用本页的语言工具。切换中、英、日三种语言后，目标按钮用当前语言，纯文本与 HTML 各自只转义需要的内容，列表按语言格式化。 |
+| PFT-02 | 尚未挂载页面时可加载客户端工厂，不提前读取语言工具。没有根元素时不发起挂载。 |
+
+运行 `pnpm build`、`pnpm page-assets:check`，复核 6 项上限，包含插件资源的 3,950,000 字节限制。通过 `tests/plugin-client-bundles.test.ts`、`tests/feed-inbox-pages-loop.test.ts` 和 `tests/workbench-language.e2e.test.ts` 检查工厂加载、独立 SDK 和工作台打开插件的路径。

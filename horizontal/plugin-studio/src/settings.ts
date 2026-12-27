@@ -195,29 +195,25 @@ export function studioStandardsText(effective: EffectiveStudioSettings): string 
  * The person's settings, one row in the Studio's own `home.db` table. Saving replaces the whole value and takes effect on the next round;
  * what was saved is read back as it was, unknown standard ids and levels included, so a setting a later Studio adds is not lost.
  */
-export class StudioSettingsStore {
-  constructor(private readonly home: string, private readonly now: () => Date = () => new Date()) {}
+export function readStudioSettings(home: string): { settings: PluginStudioAdvancedSettings; updated_at: string | null } {
+  const found = withHomeDatabase(home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT value, updated_at FROM plugin_studio_settings WHERE id = 1").get()) as
+    { value: string; updated_at: string } | undefined;
+  if (!found) return { settings: {}, updated_at: null };
+  try {
+    const value: unknown = JSON.parse(found.value);
+    return { settings: value && typeof value === "object" && !Array.isArray(value) ? value : {}, updated_at: found.updated_at };
+  } catch { return { settings: {}, updated_at: found.updated_at }; }
+}
 
-  read(): { settings: PluginStudioAdvancedSettings; updated_at: string | null } {
-    const found = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare("SELECT value, updated_at FROM plugin_studio_settings WHERE id = 1").get()) as
-      { value: string; updated_at: string } | undefined;
-    if (!found) return { settings: {}, updated_at: null };
-    try {
-      const value: unknown = JSON.parse(found.value);
-      return { settings: value && typeof value === "object" && !Array.isArray(value) ? value : {}, updated_at: found.updated_at };
-    } catch { return { settings: {}, updated_at: found.updated_at }; }
-  }
+export function saveStudioSettings(home: string, settings: PluginStudioAdvancedSettings, now: () => Date = () => new Date()): { settings: PluginStudioAdvancedSettings; updated_at: string } {
+  const updated_at = now().toISOString();
+  withHomeDatabase(home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare(
+    "INSERT INTO plugin_studio_settings (id, value, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+  ).run(JSON.stringify(settings), updated_at));
+  return { settings, updated_at };
+}
 
-  save(settings: PluginStudioAdvancedSettings): { settings: PluginStudioAdvancedSettings; updated_at: string } {
-    const updated_at = this.now().toISOString();
-    withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare(
-      "INSERT INTO plugin_studio_settings (id, value, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
-    ).run(JSON.stringify(settings), updated_at));
-    return { settings, updated_at };
-  }
-
-  /** Back to the built-in standards. */
-  reset(): void {
-    withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_settings WHERE id = 1").run());
-  }
+/** Back to the built-in standards. */
+export function resetStudioSettings(home: string): void {
+  withHomeDatabase(home, PLUGIN_STUDIO_HOME_TABLES, db => db.writer.prepare("DELETE FROM plugin_studio_settings WHERE id = 1").run());
 }

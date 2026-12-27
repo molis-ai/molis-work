@@ -233,18 +233,29 @@ test(`QEA-78 git finds what became of a lost staging response, or retries it as 
   await frame.waitFor(readable("one.txt"), 30_000);
   await frame.evaluate(`{
     const request = molisWorkRequest; window.preparedOperations = [];
+    let holdState; const stateHeld = new Promise(resolve => { holdState = resolve; });
+    window.releaseHeldState = () => holdState();
     window.molisWorkRequest = Object.assign(async (url, options) => {
-      const preparing = String(url).endsWith('/prepare-index') || options?.body?.reference?.capability_id === 'git.prepare-index';
-      if (String(url).includes('operation_id=') && preparedOperations.length === 1) throw new Error('qea-record-unreadable');
-      if (preparing) preparedOperations.push((options.body.input ?? options.body).operation_id);
+      const address = String(url);
+      const preparing = address.endsWith('/prepare-index') || options?.body?.reference?.capability_id === 'git.prepare-index';
+      if (address.includes('operation_id=') && preparedOperations.length === 1) throw new Error('qea-record-unreadable');
+      if (address.includes('/state') && preparedOperations.length === 1) await stateHeld;
+      if (preparing) {
+        preparedOperations.push((options.body.input ?? options.body).operation_id);
+        if (preparedOperations.length > 1) holdState();
+      }
       const value = await request(url, options);
       if (preparing && preparedOperations.length === 1) throw new Error('qea-staging-reply-lost');
       return value;
     }, request);
   }`);
-  await frame.click("[data-git-index-action]");
-  await frame.waitFor("document.querySelector('[data-git-notice]').textContent.includes('qea-staging-reply-lost') && !document.querySelector('[data-git-index-action]').disabled");
-  await frame.click("[data-git-index-action]");
+  try {
+    await frame.click("[data-git-index-action]");
+    await frame.waitFor("document.querySelector('[data-git-notice]').textContent.includes('qea-staging-reply-lost') && !document.querySelector('[data-git-index-action]').disabled", 30_000);
+    await frame.click("[data-git-index-action]");
+  } finally {
+    await frame.evaluate("window.releaseHeldState?.()");
+  }
   await frame.waitFor("document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')", 30_000);
   const ids = await frame.evaluate<string[]>("preparedOperations");
   assert.equal(ids.length, 2); assert.equal(ids[0], ids[1], "an explicit retry uses the original identity");

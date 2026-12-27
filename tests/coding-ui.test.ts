@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { renderCodingHome as drawCodingHome, renderCodingContent as drawCodingWorkbench, type CodingUiModel, type CodingUiPrimitives } from "../plugins/native/coding/dist/page/page-content.js";
 import test from "node:test";
 import { renderCodingSettings } from "../plugins/native/coding/dist/browser/settings/document.js";
-import { withPageText } from "./fixtures/page-text.js";
+import { pageText, withPageText } from "./fixtures/page-text.js";
 
 import {
   type CodingSessionEntry,
@@ -50,14 +50,21 @@ test("会话标题里的标记被转义，不会变成页面上的标签", () =>
 });
 
 test("项目没绑定工作区时如实说明，不显示一个猜出来的路径", () => {
-  const html = renderCodingWorkbench(model({ workspace_path: null }));
   // Global settings carry the current project; workspace settings stay inside its project route.
-  const project = renderCodingWorkbench(model({ project_id: "p-1" }));
+  const linked = model({ workspace_path: "/workspace/goalboard" });
+  const project = renderCodingWorkbench(linked);
   assert.match(project, /href="\/settings\/runtimes\?client=agent%3Aprologue&amp;project=p-1"/);
   assert.ok(project.includes('data-coding-rules-settings="/projects/p-1/settings/workspaces"'));
-  assert.match(html, /还没有绑定项目目录/);
-  assert.doesNotMatch(html, /data-coding-workspace="/);
-  assert.match(html, /data-coding-workspace-open/);
+  const workspace = /\bdata-coding-workspace(?=[\s=>])/;
+  assert.match(project, workspace);
+  assert.ok(project.includes('title="/workspace/goalboard"'));
+  assert.ok(!project.includes(pageText("zh", "coding")("coding.workspace.unbound")));
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const html = withPageText(locale, ["coding"], () => drawCodingWorkbench(model({ workspace_path: null })));
+    assert.ok(html.includes(pageText(locale, "coding")("coding.workspace.unbound")));
+    assert.doesNotMatch(html, workspace);
+    assert.match(html, /data-coding-workspace-open/);
+  }
 });
 
 // screen-polish P0: the settings page drew 「配置模型与凭据 · 返回工作台」 under its lede; both are the settings shell's own (its

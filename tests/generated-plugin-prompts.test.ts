@@ -33,24 +33,26 @@ test("developer diagnostics say what each source registered and what is not in e
     registry.prompts.save("b1/summary", "B", allowedEditor("person"));
     registry.register(registration(definitionOf("A2", "2.0.0"), "disabled"));
 
+    const prompt = registry.prompts.view("b1/summary");
+    assert.deepEqual([prompt.default_body, prompt.body, prompt.default_updated], ["A2", "B", true]);
     const report = registry.diagnostics();
     const generated = report.owners.find(owner => owner.owner_id === "b1")!;
     assert.deepEqual([generated.instructions, generated.edited], [1, 1]);
-    assert.ok(generated.issues.some(issue => /插件已停用/.test(issue.text)));
-    assert.ok(generated.issues.some(issue => /基于旧默认/.test(issue.text)), "the default moved from A to A2 under the person's edit");
+    assert.ok(generated.issues.some(issue => issue.level === "warning" && /插件已停用.*暂时不会被调用.*修改会保留/u.test(issue.text)));
+    assert.ok(generated.issues.some(issue => issue.level === "warning" && /默认提示词已更新.*1 处修改仍基于旧版本：summary/u.test(issue.text)), "the default moved from A to A2 under the person's edit");
     const assistant = report.owners.find(owner => owner.owner_id === "system.assistant")!;
     assert.ok(assistant.prompts > 0 && assistant.roles > 0);
-    assert.ok(assistant.issues.some(issue => issue.level === "info" && /还没有被调用过/.test(issue.text)));
+    assert.ok(assistant.issues.some(issue => issue.level === "info" && /已注册的提示词还未被调用/u.test(issue.text)));
     // IUI-15: diagnostics localize cleanly in English and Japanese without Chinese leaks.
     const enReport = registry.diagnostics("en");
     const enGenerated = enReport.owners.find(owner => owner.owner_id === "b1")!;
-    assert.ok(enGenerated.issues.some(issue => /Plugin is disabled/i.test(issue.text)));
-    assert.ok(enGenerated.issues.some(issue => /older default/i.test(issue.text)));
+    assert.ok(enGenerated.issues.some(issue => issue.level === "warning" && /Plugin is disabled.*edits are kept/u.test(issue.text)));
+    assert.ok(enGenerated.issues.some(issue => issue.level === "warning" && /Default prompts have been updated.*1 of your edits.*older version: summary/u.test(issue.text)));
     assert.ok(enGenerated.issues.every(issue => !/、/.test(issue.text)));
     const jaReport = registry.diagnostics("ja");
     const jaGenerated = jaReport.owners.find(owner => owner.owner_id === "b1")!;
-    assert.ok(jaGenerated.issues.some(issue => /プラグインは無効/.test(issue.text)));
-    assert.ok(jaGenerated.issues.some(issue => /古い既定値/.test(issue.text)));
+    assert.ok(jaGenerated.issues.some(issue => issue.level === "warning" && /プラグインは無効.*編集内容は保持/u.test(issue.text)));
+    assert.ok(jaGenerated.issues.some(issue => issue.level === "warning" && /既定のプロンプトが更新.*1 件の編集が旧バージョンに基づいています：summary/u.test(issue.text)));
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 

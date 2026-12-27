@@ -305,7 +305,10 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
       bindDom();
       // The lists it was closed under do not stand in the way when it comes back.
       setDrawer(null);
-      if (pressed && !onPhone() && !state.note && !steps.open()) focusBox();
+      // A refusal can leave a short panel scrolled to the buttons. Return to the draft before
+      // refreshing, so a late answer never moves someone who has already scrolled elsewhere.
+      if (state.note) notes.reveal();
+      else if (pressed && !onPhone() && !steps.open()) focusBox();
       await show(pressed);
     },
     /** Opens it on one conversation, from wherever that was told of. */

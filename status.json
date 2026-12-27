@@ -1,6 +1,6 @@
 {
   "revision": "ea11059361795692651ac0ecc96535c0b78aa645",
-  "generatedAt": "2026-12-27T09:07:00Z",
+  "generatedAt": "2026-12-27T09:08:24Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10144,6 +10144,14 @@
     {
       "number": 4205,
       "title": "refactor(plugin-sdk): split browser leaf & integration declarations, add isAbortError, collectPages & bindDialogDismiss (Wave 5 Lane 1)"
+    },
+    {
+      "number": 4206,
+      "title": "refactor(workbench,design-system): split 9 browser P2 giant modules (Card-P2-23..30, P2-32)"
+    },
+    {
+      "number": 4207,
+      "title": "refactor(horizontal,local-host): split 5 runtime P2 giants and flatten StudioSettingsStore"
     }
   ]
 }

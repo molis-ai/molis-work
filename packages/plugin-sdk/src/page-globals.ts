@@ -273,6 +273,8 @@ export interface ComposerDraftAdapter {
   write(text: string): Promise<void>;
   /** On reconnect or confirmation of a preceding Send, retry only a still-current failed edit. Protect newer writes in other windows. */
   retryWrite?(): Promise<void> | undefined;
+  /** Notify the mounted editor when this draft's own service reconnects without a browser online event. Unsubscribe on abort. */
+  onReconnect?(retry: () => void, signal: AbortSignal): void;
   /** Settle a successful send when the owner already clears its persistent draft atomically. Otherwise the composer writes an empty draft. */
   sent?(): Promise<void>;
   /**

@@ -4,7 +4,7 @@ import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/moli
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ObservationBackgroundOrigin, ObservationDetail } from "@molis-ai/molis-work-contracts/services/observation";
-import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, KeychainUnavailableError, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { DEFAULT_PROMPT_CACHE_MODE, MANAGED_CREDENTIAL_REF, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelEndpointUrl, modelProviderCheckErrors, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/services/models";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, isDispatchRefusal, modelFailureReason, PrologueInferenceError, runtimeFailureClass, usageFactDetail, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest, type PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
@@ -133,9 +133,18 @@ export function hostTextForCommit(homeDirectory: string, injected?: HostComplete
   };
 }
 
+const directoryPassKey = (home: string, options: HostTextOptions) => JSON.stringify([home, options.selection ?? null, options.savedOnly ?? false]);
+const probeTextModel = (options: HostTextOptions) => {
+  const found = resolveTextSelection(options.homeDirectory ?? hostProcess().configuredHome(), options);
+  found?.opened?.storage.close();
+  return found !== undefined;
+};
+
 /** Whether this Home has a usable text model set up: asks nothing of a model (the runtime overview's `waiting.model`). */
 export function hostHasTextModel(options: HostTextOptions = {}): boolean {
-  return hostTextGeneration(options) !== undefined;
+  if (options.env !== undefined || options.resolveInference) return probeTextModel(options);
+  const home = options.homeDirectory ?? hostProcess().configuredHome();
+  return rememberInDirectoryPass(hostHasTextModel, directoryPassKey(home, options), () => probeTextModel({ ...options, homeDirectory: home }));
 }
 
 /**
@@ -145,81 +154,87 @@ export function hostHasTextModel(options: HostTextOptions = {}): boolean {
 export function hostTextGeneration(options: HostTextOptions = {}): HostTextGeneration | undefined {
   if (options.env !== undefined || options.resolveInference) return readHostTextGeneration(options);
   const home = options.homeDirectory ?? hostProcess().configuredHome();
-  return rememberInDirectoryPass(hostTextGeneration, JSON.stringify([home, options.selection ?? null, options.savedOnly ?? false]), () => readHostTextGeneration({ ...options, homeDirectory: home }));
+  return rememberInDirectoryPass(hostTextGeneration, directoryPassKey(home, options), () => readHostTextGeneration({ ...options, homeDirectory: home }));
+}
+
+type OpenedModels = ReturnType<typeof openConfiguredModels>;
+type ResolvedTextSelection =
+  | { readonly kind: "configured"; readonly selection: TextModelSelection; readonly opened: NonNullable<OpenedModels> }
+  | { readonly kind: "env"; readonly env: NodeJS.ProcessEnv; readonly config: TextConfiguration; readonly opened: OpenedModels };
+
+/** Opens `catalog.db` once and resolves either the configured model or the dev/test env fallback; closes on miss or error. */
+function resolveTextSelection(home: string, options: HostTextOptions): ResolvedTextSelection | undefined {
+  const opened = openConfiguredModels(home);
+  let keepOpen = false;
+  try {
+    if (opened) {
+      const selected = selectConfiguredTextModel(home, opened.store, options.selection);
+      if (selected) { keepOpen = true; return { kind: "configured", selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id }, opened }; }
+      // A managed track that cannot run or a disabled/invalid saved provider never silently activates an environment credential.
+      if (managedPreferences(opened.store).active_track === "managed" || options.selection?.provider_id === MANAGED_PROVIDER_ID || opened.store.list().length) return undefined;
+    }
+    if (options.selection || options.savedOnly) return undefined;
+    const env = options.env ?? process.env, initial = environmentModel(env);
+    if (!initial) return undefined;
+    keepOpen = true;
+    return { kind: "env", env, config: initial.config, opened };
+  } finally { if (!keepOpen) opened?.storage.close(); }
+}
+
+/** Hands the catalog opened during discovery to an immediate call, closing it on the microtask turn if unused. */
+function handoffCatalog(opened: OpenedModels): () => OpenedModels {
+  let pending = opened;
+  if (pending) queueMicrotask(() => { const unused = pending; pending = undefined; unused?.storage.close(); });
+  return () => { const claimed = pending; pending = undefined; return claimed; };
 }
 
 function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | undefined {
-  const home = options.homeDirectory ?? hostProcess().configuredHome();
-  const opened = openConfiguredModels(home);
-  if (opened) try {
-    const selected = selectConfiguredTextModel(home, opened.store, options.selection);
-    if (selected) {
-      const selection = { provider_id: selected.provider.provider_id, model_id: selected.model.model_id };
-      return async (prompt, request) => {
+  const home = options.homeDirectory ?? hostProcess().configuredHome(), resolved = resolveTextSelection(home, options);
+  if (!resolved) return undefined;
+  const claimCatalog = handoffCatalog(resolved.opened);
+  if (resolved.kind === "configured") {
+    const { selection } = resolved;
+    return async (prompt, request) => {
+      const catalog = callCatalog(home, claimCatalog());
+      try {
         validatePrompt(prompt); request?.signal?.throwIfAborted();
-        const catalog = callCatalog(home);
-        try {
-          const current = () => catalog.read(store => configuredTextModelSnapshot(home, store, selection));
-          const before = current();
-          if (!before) throw unavailable();
-          assertVisionInput(request, before.model.vision);
-          const sent = withUnmarkedImagesNote(home, request, before.model.vision);
-          const managed = before.provider.auth_mode === "molis_account";
-          const lease = managed ? managedAccountLease(home) : undefined;
-          if (managed && !lease) throw unavailable();
-          let token = "";
-          if (lease) {
-            lease.assertCurrent();
-            token = await lease.accessToken();
-            request?.signal?.throwIfAborted();
-            lease.assertCurrent();
-          }
-          const primary = boundTarget(home, before, current, lease, token);
-          if (!primary) throw unavailable();
-          // A call that names its model keeps it; one that does not may go on to the person's confirmed backup (104-1), read as it is now.
-          const backup = options.selection || managed ? undefined : personBackup(home, selection);
-          const fallback = backup && backupTarget(home, catalog.read, backup, request);
-          // A tool call and its follow-up may have different recipients. Keep the final dispatch's
-          // snapshot with the answer, including through a later retry of a failed save.
-          let changed = primary.changed;
-          const validateTarget = () => changed();
-          const record = recordsUsage(home, sent);
-          const onReceipt = (receipt: HostTextReceipt) => {
-            const last = receipt.attempts.at(-1);
-            if (fallback && last) {
-              if (last.target === "primary") changed = primary.changed;
-              else if (last.target === "fallback") changed = fallback.changed;
-              else changed = () => primary.changed() || fallback.changed();
-            }
-            record?.(receipt);
-          };
-          return await withModelPriceCatalog(home, () => catalog.read(store => store?.list() ?? []), () => guardedGeneration(() => completeTextRequest(primary.config, primary.credentialRef, primary.credential,
-            prompt, home, { ...sent, onReceipt }, options.resolveInference, validateTarget, fallback, lease), validateTarget));
-        } finally { catalog.close(); }
-      };
-    }
-    // A managed track that cannot run never falls back to saved BYOK providers or an environment credential.
-    if (managedPreferences(opened.store).active_track === "managed"
-      || options.selection?.provider_id === MANAGED_PROVIDER_ID) return undefined;
-    // A disabled/invalid saved provider must not silently activate an environment credential.
-    if (opened.store.list().length) return undefined;
-  } finally { opened.storage.close(); }
-  if (options.selection || options.savedOnly) return undefined;
-  const env = options.env ?? process.env;
-  const initial = environmentModel(env);
-  if (!initial) return undefined;
-  const { config } = initial;
+        const current = () => catalog.read(store => configuredTextModelSnapshot(home, store, selection));
+        const before = current();
+        if (!before) throw unavailable();
+        assertVisionInput(request, before.model.vision);
+        const sent = withUnmarkedImagesNote(home, request, before.model.vision), managed = before.provider.auth_mode === "molis_account";
+        const lease = managed ? managedAccountLease(home) : undefined;
+        if (managed && !lease) throw unavailable();
+        let token = "";
+        if (lease) { lease.assertCurrent(); token = await lease.accessToken(); request?.signal?.throwIfAborted(); lease.assertCurrent(); }
+        const primary = boundTarget(home, before, current, lease, token);
+        if (!primary) throw unavailable();
+        // A call that names its model keeps it; one that does not may go on to the person's confirmed backup (104-1), read as it is now.
+        const backup = options.selection || managed ? undefined : personBackup(home, selection);
+        const fallback = backup && backupTarget(home, catalog.read, backup, request);
+        // A tool call and its follow-up may have different recipients. Keep the final dispatch's snapshot through a later retry of a failed save.
+        let changed = primary.changed;
+        const validateTarget = () => changed(), record = recordsUsage(home, sent);
+        const onReceipt = (receipt: HostTextReceipt) => {
+          const last = receipt.attempts.at(-1);
+          if (fallback && last) changed = last.target === "primary" ? primary.changed : last.target === "fallback" ? fallback.changed : () => primary.changed() || fallback.changed();
+          record?.(receipt);
+        };
+        return await withModelPriceCatalog(home, () => catalog.read(store => store?.list() ?? []), () => guardedGeneration(() => completeTextRequest(primary.config, primary.credentialRef, primary.credential,
+          prompt, home, { ...sent, onReceipt }, options.resolveInference, validateTarget, fallback, lease), validateTarget));
+      } finally { catalog.close(); }
+    };
+  }
+  const { env, config } = resolved;
   return async (prompt, request) => {
-    validatePrompt(prompt); request?.signal?.throwIfAborted();
-    // A key from the environment has no model settings to mark: it stays a text-only model.
-    assertVisionInput(request, false);
-    const catalog = callCatalog(home);
+    const catalog = callCatalog(home, claimCatalog());
     try {
-      const now = () => catalog.read(store => store?.list().length) ? undefined : environmentModel(env);
-      const before = now();
+      validatePrompt(prompt); request?.signal?.throwIfAborted();
+      // A key from the environment has no model settings to mark: it stays a text-only model.
+      assertVisionInput(request, false);
+      const now = () => catalog.read(store => store?.list().length) ? undefined : environmentModel(env), before = now();
       if (!before || JSON.stringify(before.config) !== JSON.stringify(config)) throw unavailable();
-      const changed = () => JSON.stringify(now()) !== JSON.stringify(before);
-      const record = recordsUsage(home, request);
+      const changed = () => JSON.stringify(now()) !== JSON.stringify(before), record = recordsUsage(home, request);
       const observed = record ? { ...request, onReceipt: record } : request;
       return await withModelPriceCatalog(home, () => catalog.read(store => store?.list() ?? []), () => guardedGeneration(() => completeTextRequest(config, ENVIRONMENT_CREDENTIAL, () => {
         if (changed()) throw unavailable();
@@ -231,22 +246,15 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
 
 type CatalogRead = <T>(use: (store: ModelProviderStore | undefined) => T) => T;
 
-function readCatalog<T>(home: string, use: (store: ModelProviderStore | undefined) => T): T {
-  const opened = openConfiguredModels(home);
-  try { return use(opened?.store); } finally { opened?.storage.close(); }
-}
-
 /**
- * The model catalog one call reads (B-04): opened at the call's first check and closed when the call ends, so a call opens it once.
- * Every check in between still reads the current settings through it, so a change made meanwhile stops the call as before; a check
- * after the call (the commit's `validateResult`) opens the catalog afresh.
+ * The model catalog one call reads (B-04): reuses the discovery handle when claimed immediately, or opens on first read, and closes
+ * when the call ends. Checks after the call (`validateResult`) open the catalog afresh.
  */
-function callCatalog(home: string): { read: CatalogRead; close(): void } {
-  let held: ReturnType<typeof openConfiguredModels>;
-  let closed = false;
+function callCatalog(home: string, initial?: OpenedModels): { read: CatalogRead; close(): void } {
+  let held = initial, closed = false;
   return {
     read: use => {
-      if (closed) return readCatalog(home, use);
+      if (closed) { const opened = openConfiguredModels(home); try { return use(opened?.store); } finally { opened?.storage.close(); } }
       held ??= openConfiguredModels(home);
       return use(held?.store);
     },
@@ -261,16 +269,10 @@ const textModelBinding = (home: string, snapshot: ReturnType<typeof configuredTe
 type ModelSnapshot = NonNullable<ReturnType<typeof configuredTextModelSnapshot>>;
 type BoundTarget = { config: TextConfiguration; credentialRef: string; credential(): string; changed(): boolean };
 
-/**
- * One configured model as a call sends to it: its settings, its key read once, and whether it is still the model and connection
- * the call started with. None when its key is missing. A model reached without a key (D-30) is sent none.
- */
+/** One configured model as a call sends to it: its settings, its key read lazily on dispatch and cached per call, and binding change check. */
 function boundTarget(home: string, before: ModelSnapshot, current: () => ReturnType<typeof configuredTextModelSnapshot>, lease?: ReturnType<typeof managedAccountLease>, token = ""): BoundTarget | undefined {
-  const keyless = before.provider.auth_mode === "none";
-  const managed = before.provider.auth_mode === "molis_account";
-  if (managed && !lease) return undefined;
-  const apiKey = managed ? token : keyless ? "" : runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
-  if (!keyless && !apiKey) return undefined;
+  const keyless = before.provider.auth_mode === "none", managed = before.provider.auth_mode === "molis_account";
+  if (managed && (!lease || !token)) return undefined;
   const bound = textModelBinding(home, before);
   const changed = () => {
     if (lease) {
@@ -279,13 +281,22 @@ function boundTarget(home: string, before: ModelSnapshot, current: () => ReturnT
     }
     return textModelBinding(home, current()) !== bound;
   };
+  let loadedKey: string | undefined;
+  const credential = () => {
+    if (changed()) throw unavailable();
+    if (managed) return token;
+    if (keyless) return "";
+    loadedKey ??= runWithMolisWorkHome(home, () => createFileSecretStore().get(before.provider.credential_ref))?.trim() ?? "";
+    if (!loadedKey) throw unavailable();
+    return loadedKey;
+  };
   return {
     config: { ...before.provider, model_id: before.model.model_id,
       ...(before.model.context_tokens === undefined ? {} : { context_tokens: before.model.context_tokens }),
       ...(before.model.max_output_tokens === undefined ? {} : { max_output_tokens: before.model.max_output_tokens }),
       ...((before.provider.thinking ?? "off") === "off" && before.model.thinking_off === true ? { thinking_off: true as const } : {}) },
     credentialRef: managed ? MANAGED_CREDENTIAL_REF : keyless ? "" : before.provider.credential_ref,
-    credential: () => { if (changed()) throw unavailable(); return apiKey; },
+    credential,
     changed,
   };
 }
@@ -518,10 +529,12 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       const inference = await resolveInference(home);
       waiting?.throwIfAborted();
       await checkAuthority();
-      credential();
+      if (changed?.()) throw unavailable();
       dispatched = true;
       const recheck = () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted));
       const infer = async (input: TextInput, defer = false) => {
+        // Inference sanitizes exceptions. Remember only a typed local refusal from this attempt's lazy key read.
+        let keychainStopped = false;
         const delivery = deliverInstructions(request, input, config.context_tokens, maxOutputTokens, defer);
         const pageSelection = delivery.instruction_pages || input.text_materials?.length
           ? request.prepared?.deferPages(delivery.instruction_pages?.keys() ?? [], input.task_material_id, input.text_materials) : undefined;
@@ -533,9 +546,14 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           model: config.model_id, credential_ref: primaryRef,
           resolveCredential: (ref: string) => {
             live()?.throwIfAborted();
-            if (primaryRef && ref === primaryRef) return credential();
-            if (backupRef && ref === backupRef) return backup!.credential();
-            return null;
+            try {
+              if (primaryRef && ref === primaryRef) return credential();
+              if (backupRef && ref === backupRef) return backup!.credential();
+              return null;
+            } catch (error) {
+              keychainStopped = error instanceof KeychainUnavailableError;
+              throw error;
+            }
           },
           ...(backupTakes([delivery.system ?? "", input.prompt]) ? recovery : {}),
           prompt: input.prompt, ...(signal ? { signal } : {}), ...(maxOutputTokens !== undefined ? { max_output_tokens: maxOutputTokens } : {}), timeout_ms: timeoutMs,
@@ -558,6 +576,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
           const purpose = request.prepared ? promptIdFromKey(request.prepared.use.key) : undefined;
           return await withManagedBillingPurpose(purpose, () => inference.completeTextResult(prepared));
         } catch (error) {
+          if (keychainStopped) throw new ActionError("actions.configuration_unavailable", "The macOS Keychain is unavailable",
+            { text_key: "workbench.model-provider-setup.error.keychain-stopped" });
           if (!managedLease) throw error;
           try { managedLease.assertCurrent(); } catch { throw error; }
           const mapped = mapManagedGatewayError(error, { requestedMaxOutputTokens: maxOutputTokens });
@@ -700,21 +720,11 @@ function recordsUsage(home: string, request: HostTextRequestOptions | undefined)
 }
 
 /** Background/host origin for single-call AI sites that run outside a direct `ActionCallContext`. */
-export function hostTextOrigin(fields: {
-  readonly actor_id?: string;
-  readonly project_id?: string | null;
-  readonly entry?: ObservationBackgroundOrigin["entry"];
-  readonly call_id?: string;
-  readonly install_id?: string;
-} = {}): ObservationBackgroundOrigin {
+export function hostTextOrigin(fields: { readonly actor_id?: string; readonly project_id?: string | null; readonly entry?: ObservationBackgroundOrigin["entry"]; readonly call_id?: string; readonly install_id?: string } = {}): ObservationBackgroundOrigin {
   const call_id = fields.call_id ?? currentCallId();
   return {
-    kind: "background",
-    entry: fields.entry ?? "agent",
-    actor_id: fields.actor_id ?? LOCAL_PERSON_ACTOR_ID,
-    project_id: fields.project_id ?? null,
-    ...(call_id ? { call_id } : {}),
-    ...(fields.install_id ? { install_id: fields.install_id } : {}),
+    kind: "background", entry: fields.entry ?? "agent", actor_id: fields.actor_id ?? LOCAL_PERSON_ACTOR_ID, project_id: fields.project_id ?? null,
+    ...(call_id ? { call_id } : {}), ...(fields.install_id ? { install_id: fields.install_id } : {}),
   };
 }
 
@@ -725,12 +735,9 @@ export function promptIdFromKey(key: string): string {
 }
 
 /** Compose multiple receipt listeners without dropping any. */
-export function mergeHostTextReceipts(
-  ...handlers: ReadonlyArray<HostTextRequestOptions["onReceipt"] | undefined>
-): HostTextRequestOptions["onReceipt"] {
+export function mergeHostTextReceipts(...handlers: ReadonlyArray<HostTextRequestOptions["onReceipt"] | undefined>): HostTextRequestOptions["onReceipt"] {
   const active = handlers.filter((fn): fn is NonNullable<HostTextRequestOptions["onReceipt"]> => fn !== undefined);
-  if (!active.length) return undefined;
-  if (active.length === 1) return active[0];
+  if (active.length <= 1) return active[0];
   return receipt => { for (const fn of active) fn(receipt); };
 }
 

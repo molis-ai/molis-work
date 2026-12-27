@@ -2,6 +2,7 @@ import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/pla
 import type { OAuthIdentityDeclaration, PluginConnectionLink, PluginConnectionWord, PluginServiceProjectHints, SourceReadPost } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isRecord, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { activeUiLocale, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogFallback } from "./fallback-text.js";
 import { hostRefusal, serviceRefusal } from "./refusals.js";
@@ -243,7 +244,7 @@ export function createCatalogHttp(fetchImpl: CatalogFetch, now: () => Date, sign
               : JSON.stringify(request.body),
         });
       } catch (error) {
-        if (signal?.aborted || (error as { name?: string } | null)?.name === "AbortError") throw error;
+        if (signal?.aborted || isAbortError(error)) throw error;
         const refused = hostRefusal(error);
         if (refused === "too_large") throw new CatalogLiveError("provider", undefined, "Catalog answer exceeds the size limit", undefined, TOO_LARGE);
         if (refused === "reconnect") throw new CatalogLiveError("needs_auth", undefined, "Account is unavailable to this request");

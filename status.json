@@ -1,6 +1,6 @@
 {
-  "revision": "25406508d34dfb46361d318ad93bba7169c3cf0d",
-  "generatedAt": "2026-12-27T16:15:37Z",
+  "revision": "98dcd7f180584a5d7f05b3506d9fc31a9d18983d",
+  "generatedAt": "2026-12-27T16:18:44Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8955,7 +8955,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/25406508d34dfb46361d318ad93bba7169c3cf0d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/98dcd7f180584a5d7f05b3506d9fc31a9d18983d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10169,10 +10169,6 @@
       "title": "同一条目更新标题时保留分栏、焦点与记录打开回执"
     },
     {
-      "number": 4253,
-      "title": "窄窗下让工作简报的版本面板和查看按钮留在窗口内"
-    },
-    {
       "number": 4254,
       "title": "会话换轮时等待工具退出并核对回执、停止与写入者"
     },
@@ -10219,6 +10215,10 @@
     {
       "number": 4265,
       "title": "终端中断测试在进程存活时确认 Ctrl-C 已送达，再验证退出和批量关闭"
+    },
+    {
+      "number": 4266,
+      "title": "修正安装回执中的自动记忆说明，并按命令行语言显示服务状态"
     }
   ]
 }

@@ -1,9 +1,10 @@
 import type { WorkflowSummary, WorkflowSummaryColumn } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionErrorKind, actionReferenceOf, decimalSum, isActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, actionErrorKind, actionReferenceOf, decimalSum, isActionError, isDecimal, readPages } from "@molis-ai/molis-work-plugin-sdk";
 import type { PptChart, PptChartPoint, PptChartState } from "./contract.js";
 import { contentStations, type ContentStation } from "./stations.js";
 import { pptErrors } from "./store.js";
+import { chartNumber, compareFigures } from "./visuals.js";
 
 /** Which figures to draw: a table, the column to group by, and the column to add up (null or left out counts the rows). */
 export interface ChartChoice { readonly provider_id: string; readonly item_id: string; readonly group_by?: string; readonly value?: string | null }
@@ -38,7 +39,7 @@ export function createPptCharts(directory: PluginActionDirectory): PptCharts {
   };
   const read = async (choice: ChartChoice, signal?: AbortSignal): Promise<ChartReading> => {
     const station = await stationFor(choice.provider_id), taken_at = new Date().toISOString();
-    const ask = async (more: { by?: string; cursor?: string; page_size?: number }) => {
+    const ask = async (more: { by?: string; cursor?: string | null; page_size?: number }) => {
       signal?.throwIfAborted();
       try { return await directory.invoke<WorkflowSummary>(actionReferenceOf(station.asked), { item_id: choice.item_id, ...more }); }
       catch (error) { throw actionErrorKind(error) === "not_found" ? gone() : error; }
@@ -47,14 +48,20 @@ export function createPptCharts(directory: PluginActionDirectory): PptCharts {
     if (choice.group_by === undefined) return { title, columns, chart: null };
     const value = choice.value == null ? null : columns.find(({ key, numeric }) => key === choice.value && numeric);
     if (!group || value === undefined) throw noColumn();
-    const figure = (of: Pick<WorkflowSummary, "row_count" | "sums">) => value ? of.sums.find(({ key }) => key === value.key)?.sum ?? null : String(of.row_count);
+    const invalid = () => new ActionError("actions.output_invalid", "Invalid grouped figures", { text_key: "ppt.chart.tables-unreadable" });
+    const figure = (of: Pick<WorkflowSummary, "row_count" | "sums">) => {
+      if (!value) return String(of.row_count);
+      const sum = of.sums.find(({ key }) => key === value.key)?.sum;
+      if (sum === undefined || sum !== null && !isDecimal(sum)) throw invalid();
+      return sum;
+    };
     const points: PptChartPoint[] = [];
-    let cursor: string | null | undefined;
-    do {
-      const { groups } = await ask({ by: group.key, page_size: GROUPS_AT_ONCE, ...(cursor ? { cursor } : {}) });
-      points.push(...(groups?.items ?? []).map(item => ({ label: item.value, value: figure(item) })));
-      cursor = groups?.next_cursor;
-    } while (cursor);
+    const groups = readPages(async request => {
+      const answer = await ask({ ...request, by: group.key, page_size: GROUPS_AT_ONCE });
+      if (!answer.groups || answer.groups.omitted) throw invalid();
+      return answer.groups;
+    }, signal ?? new AbortController().signal);
+    for await (const page of groups) for (const item of page.items) points.push({ label: item.value, value: figure(item) });
     return { title, columns, chart: { points: drawn(points), total: figure(whole), taken_at,
       source: { table: { provider_id: choice.provider_id, item_id: choice.item_id, title }, group: { key: group.key, title: group.title }, value: value && { key: value.key, title: value.title } } } };
   };
@@ -83,8 +90,7 @@ export const sameFigures = (a: Pick<PptChart, "points" | "total">, b: Pick<PptCh
 /** Few values stay in the table's order. Of many, the largest are drawn by size and the others are one bar together. */
 function drawn(points: readonly PptChartPoint[]): PptChartPoint[] {
   if (points.length <= BARS) return [...points];
-  const size = ({ value }: PptChartPoint) => value === null ? Number.NEGATIVE_INFINITY : Number(value);
-  const ranked = points.map((point, at) => ({ point, at })).sort((a, b) => size(b.point) - size(a.point) || a.at - b.at).map(({ point }) => point);
+  const ranked = points.map(point => ({ point, size: chartNumber(point.value) })).sort((a, b) => compareFigures(b.size, a.size)).map(({ point }) => point);
   const rest = ranked.slice(BARS - 1), numbers = rest.flatMap(({ value }) => value === null ? [] : [{ value, times: 1 }]);
   return [...ranked.slice(0, BARS - 1), { label: "", value: numbers.length ? decimalSum(numbers) : null, rest: rest.length }];
 }

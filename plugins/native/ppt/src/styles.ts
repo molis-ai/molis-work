@@ -14,7 +14,7 @@ export const PPT_STYLES = `
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
 
   [data-ppt-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
-  .plugin-stage-detail-bar [data-ppt-editor-status] { flex: none; white-space: nowrap; .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; } }
+  .plugin-stage-detail-bar [data-ppt-editor-status] { flex: none; max-width: 100%; overflow-wrap: anywhere; .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; } }
   .ppt-export-menu > summary { list-style: none; }
   @container plugin-stage (max-width: 600px) { .ppt-export-menu > .plugin-stage-more-actions { left: 0; right: auto; } }
   .ppt-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); &.is-error { color: var(--red); } }
@@ -38,6 +38,7 @@ export const PPT_STYLES = `
     > .ppt-description { min-height: 32px; padding-block: 5px; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
     @media (pointer: coarse) { > .mw-input { min-height: 44px; } }
   }
+  [data-ppt=workbench] textarea.mw-input { resize: none; line-height: 1.5; }
   .ppt-field { display: grid; gap: 8px; font-size: 12px; color: var(--muted); }
 
   .ppt-colors { display: flex; flex-wrap: wrap; gap: 12px 24px; margin-block-start: 12px; font-size: 12px; color: var(--muted); }
@@ -151,7 +152,7 @@ export const PPT_STYLES = `
   dialog.mw-dialog.creative-confirm { width: min(360px, calc(100vw - 32px)); }
   .creative-confirm-form { display: flex; flex-direction: column; gap: 16px; padding: 16px 24px 16px; }
   .creative-confirm-form p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--ink); overflow-wrap: anywhere; }
-  .creative-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  .creative-confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 
   .ppt-outline-dialog .ppt-outline-text { min-height: 200px; font-family: var(--font-mono, ui-monospace, monospace); font-size: 13px; line-height: 1.6; }
   .ppt-outline-modes { margin: 12px 0 8px; }

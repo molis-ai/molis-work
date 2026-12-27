@@ -35,13 +35,13 @@ export interface Elements {
   readonly titleEl: HTMLElement;
   readonly statusEl: HTMLElement;
   readonly slideCount: HTMLElement | null;
-  readonly titleInput: HTMLInputElement;
+  readonly titleInput: HTMLTextAreaElement;
   readonly descriptionInput: HTMLTextAreaElement;
   readonly colorPrimary: HTMLElement;
   readonly colorBackground: HTMLElement;
   readonly colorText: HTMLElement;
   readonly slideList: HTMLElement;
-  readonly slideTitle: HTMLInputElement;
+  readonly slideTitle: HTMLTextAreaElement;
   readonly slideBullets: HTMLTextAreaElement;
   readonly slideNotes: HTMLTextAreaElement;
   /** The picture and the chart of the slide being written. */
@@ -95,6 +95,7 @@ export interface PptState {
   outlineMode: OutlineMode;
   outlineKind: OutlineKind;
   outline: OutlineAttempt | null;
+  closePicker?: () => void;
 }
 
 /**
@@ -148,7 +149,7 @@ export interface PptPage {
   save(): Promise<Ppt | null>;
   queueSave(): void;
   /** Changes the deck by something other than typing: what is typed is stored first, and no save goes out beside it. */
-  change(run: (deckUrl: string) => Promise<{ presentation: Ppt }>): Promise<void>;
+  change(run: (deckUrl: string) => Promise<{ presentation: Ppt }>, signal?: AbortSignal): Promise<void>;
   // Installed by the visuals part.
   paintVisuals(slide: Slide | undefined): void;
   /** A picture's address once its bytes are here; until then nothing, and the page is drawn again when they are. */
@@ -158,6 +159,7 @@ export interface PptPage {
   checkCharts(): Promise<void>;
   // Installed by the outline part.
   openOutline(): void;
+  closeOutline(): void;
   paintOutlineModes(): void;
   refreshOutlineSource(signal: AbortSignal): Promise<void>;
   // Installed by the present part.
@@ -170,7 +172,11 @@ export const required = requiredQuery(selector => `PPT page is missing ${selecto
 export { textCell };
 
 /** The first line of a text. */
-export const firstLine = (value: string): string => value.trim().split("\n")[0]!.trim();
+export const firstLine = (value: string): string => value.trim().split(/\r|\n/u, 1)[0]!.trim();
+
+/** Textareas expose LF even if the saved field used CRLF. Keep the original while its contents are unchanged. */
+export const fieldText = (field: HTMLTextAreaElement, original: string): string =>
+  field.value === original.replace(/\r\n?/gu, "\n") ? original : field.value;
 
 export const deckTitle = (title?: string): string => title || uiText.text("ppt.deck.untitled");
 
@@ -289,7 +295,7 @@ export function createPage(host: PptHost, bench: HTMLElement): PptPage {
     loadList: notInstalled("loadList"), refresh: notInstalled("refresh"), listFailed: notInstalled("listFailed"),
     fillEditor: notInstalled("fillEditor"), closeEditor: notInstalled("closeEditor"), unsaved: notInstalled("unsaved"), save: notInstalled("save"), queueSave: notInstalled("queueSave"), change: notInstalled("change"),
     paintVisuals: notInstalled("paintVisuals"), pictureUrl: notInstalled("pictureUrl"), picturesReady: notInstalled("picturesReady"), checkCharts: notInstalled("checkCharts"),
-    openOutline: notInstalled("openOutline"), paintOutlineModes: notInstalled("paintOutlineModes"), refreshOutlineSource: notInstalled("refreshOutlineSource"),
+    openOutline: notInstalled("openOutline"), closeOutline: notInstalled("closeOutline"), paintOutlineModes: notInstalled("paintOutlineModes"), refreshOutlineSource: notInstalled("refreshOutlineSource"),
     present: notInstalled("present"), printDeck: notInstalled("printDeck"),
   };
   return page;
@@ -302,10 +308,10 @@ export function installStatus(page: PptPage): void {
   /** The deck on screen, for the placement bar and the Assistant: identity, version, unsaved edits. */
   page.publishContext = () => {
     const context: { plugin_id: string; surface_title: string; object?: { kind: string; id: string; version: number; title: string }; unsaved?: boolean } = {
-      plugin_id: page.host.pluginId, surface_title: "PPT",
+      plugin_id: page.host.pluginId, surface_title: uiText.text("ppt.directory.name"),
     };
     if (s.selected) {
-      context.object = { kind: "presentation", id: s.selected.id, version: s.selected.version, title: el.titleInput.value || s.selected.title };
+      context.object = { kind: "presentation", id: s.selected.id, version: s.selected.version, title: fieldText(el.titleInput, s.selected.title) };
       if (page.unsaved()) context.unsaved = true;
     }
     el.bench.setAttribute("data-assistant-context", JSON.stringify(context));

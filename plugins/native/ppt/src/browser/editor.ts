@@ -234,7 +234,7 @@ function adopt(page: PptPage, read: Ppt, sent: Ppt, saved: Ppt): void {
   const { el, s } = page;
   const before = page.liveRecord(), next = afterSave(read, sent, before, saved);
   // What the save kept from elsewhere reaches the fields the person is not typing in.
-  if (next.title !== before.title) el.titleInput.value = next.title;
+  if (next.title !== before.title) { el.titleInput.value = next.title; window.molisFit?.(el.titleInput); }
   if (next.description !== before.description) { el.descriptionInput.value = next.description; window.molisFit?.(el.descriptionInput); }
   applyColors(page, next);
   // The slide in the fields is redrawn when the save brought another writer's version of it, or it is gone.
@@ -329,13 +329,14 @@ export function installEditor(page: PptPage): void {
     return run;
   }
 
-  page.change = async (run) => {
+  page.change = async (run, signal) => {
+    const seq = s.editorSeq;
     await page.save();
-    const seq = s.editorSeq, read = s.read;
-    if (!s.selected || !read) return;
+    const read = s.read;
+    if (!s.selected || !read || seq !== s.editorSeq || page.host.scope.signal.aborted || signal?.aborted) return;
     const sent = page.liveRecord();
     const answered = run(deckUrl(page, sent.id)).then(({ presentation }) => {
-      if (seq !== s.editorSeq || s.selected?.id !== sent.id) return;
+      if (seq !== s.editorSeq || s.selected?.id !== sent.id || s.removedId === sent.id || page.host.scope.signal.aborted) return;
       s.read = presentation;
       adopt(page, read, sent, presentation);
     });
@@ -356,6 +357,7 @@ export function installEditor(page: PptPage): void {
   };
 
   page.fillEditor = (record) => {
+    if (s.selected && s.selected.id !== record.id) { s.closePicker?.(); page.closeOutline(); }
     resetEditorState(page);
     s.selected = s.read = record;
     if (!record.slides.some((slide) => slide.id === s.slideKey)) s.slideKey = record.slides[0]?.id || "";
@@ -365,6 +367,7 @@ export function installEditor(page: PptPage): void {
     el.titleEl.textContent = deckTitle(record.title);
     page.paintStatus(record);
     el.titleInput.value = record.title;
+    window.molisFit?.(el.titleInput);
     el.descriptionInput.value = record.description || "";
     window.molisFit?.(el.descriptionInput);
     applyColors(page, record);
@@ -378,6 +381,8 @@ export function installEditor(page: PptPage): void {
   };
 
   page.closeEditor = () => {
+    s.closePicker?.();
+    page.closeOutline();
     resetEditorState(page);
     s.selected = s.read = null;
     saveWatcher.dispose();

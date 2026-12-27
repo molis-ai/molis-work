@@ -48,6 +48,13 @@ test("a picture is kept with its deck once, stays through edits that do not name
   const deck = store.create({ title: "放映介绍" }), slide = deck.slides[0]!.id;
   assert.throws(() => store.addPicture(deck.id, slide, Buffer.from("<svg/>").toString("base64"), ""), { code: "ppt.invalid", text_key: "ppt.image.unsupported" });
   assert.throws(() => store.addPicture(deck.id, "gone", PNG, ""), { code: "ppt.not_found", text_key: "ppt.error.slide-gone" });
+  for (const [source, byte] of [[PNG, 4], [PNG, 12], [GIF, 3]] as const) {
+    const bad = Buffer.from(source, "base64");
+    bad[byte] = bad[byte]! ^ 128;
+    assert.throws(() => store.addPicture(deck.id, slide, bad.toString("base64"), ""), { code: "ppt.invalid" });
+  }
+  const truncated = Buffer.from("ffd8ffc000110800040004", "hex");
+  assert.throws(() => store.addPicture(deck.id, slide, truncated.toString("base64"), ""), { code: "ppt.invalid" });
   assert.deepEqual(pictures(), [], "a refused picture leaves nothing behind");
   const added = store.addPicture(deck.id, slide, GIF, " 月色 "), image = added.slides[0]!.image!;
   assert.deepEqual({ ...image, id: "" }, { id: "", alt: "月色", width: 2, height: 1 });
@@ -111,6 +118,9 @@ test("a copy and a move carry pictures and charts; a copy's picture is its own",
   const deck = store.create({ title: "放映介绍" }), slide = deck.slides[0]!.id;
   store.addPicture(deck.id, slide, PNG, "月色");
   const full = store.setCharts(deck.id, new Map([[slide, { chart: CHART }]])), { record } = store.exportRecord(deck.id);
+  const wrongSize = JSON.parse(String(record.slides_json));
+  wrongSize[0].image.width += 1;
+  assert.throws(() => other.store.putRecord({ ...record, slides_json: JSON.stringify(wrongSize) }, "copy-0"), { code: "ppt.invalid" });
   const copy = other.store.putRecord(record, "copy-1");
   assert.notEqual(copy.slides[0]!.image!.id, full.slides[0]!.image!.id);
   assert.deepEqual([copy.slides[0]!.chart, other.store.fixed(copy.id).slides], [DETACHED, store.fixed(deck.id).slides], "a copy, like a fixed version, does not say which table the figures are from");
@@ -155,6 +165,9 @@ test("another device gets the pictures and charts; a picture's bytes travel once
   const deck = from.create({ title: "放映介绍" }), slide = deck.slides[0]!.id;
   from.addPicture(deck.id, slide, PNG, "月色");
   from.setCharts(deck.id, new Map([[slide, { chart: CHART }]]));
+  const mutation = sender.next()!;
+  const malformed = { ...mutation.value as object, children: { presentation_pictures: [null] } };
+  await assert.rejects(async () => from.binding!.content!.encode(mutation.key, malformed), { code: "ppt.invalid" });
   assert.equal(await send(), 1);
   assert.deepEqual(to.fixed(deck.id), from.fixed(deck.id));
   from.update(deck.id, { slides: [{ id: slide, title: "封面", bullets: [], notes: "" }] });
@@ -165,7 +178,7 @@ test("another device gets the pictures and charts; a picture's bytes travel once
 test("everything drawn on a slide stays inside its place, whatever the names, the count and the signs", () => {
   const words = { locale: "zh-CN", blank: "（空）", rows: "行数", rest: (count: number) => `其他 ${count} 项` };
   const point = (label: string, value: string | null) => ({ label, value });
-  const cases = [[point("黄昏", "165"), point("夜场", "41")], [point("a", "-3"), point("b", "2")], [point("只有一项", "0")], [point("空", null)], [],
+  const cases = [[point("Long title".repeat(1_000), "1e999"), point("small", "1e-999"), point("low", "-1e999")], [point("黄昏", "165"), point("夜场", "41")], [point("a", "-3"), point("b", "2")], [point("只有一项", "0")], [point("空", null)], [],
     Array.from({ length: 12 }, (_, index) => point(`一个很长很长很长很长很长的街道名字 ${index}`, String(index * 1_000_000 - 3)))];
   for (const image of [undefined, { width: 4000, height: 20 }, { width: 20, height: 4000 }]) for (const hasWords of [true, false]) for (const points of cases) {
     const boxes = slideBoxes({ image, chart: { ...CHART, points } }, hasWords), chart = boxes.chart!;
@@ -180,6 +193,8 @@ test("everything drawn on a slide stays inside its place, whatever the names, th
 test("the largest value stands out; the bar for all the others never does", () => {
   const words = { locale: "zh-CN", blank: "", rows: "", rest: () => "其他" };
   const strong = (points: PptChart["points"]) => chartMarks({ ...CHART, points }, { width: 800, height: 300 }, words).flatMap(mark => mark.kind === "bar" ? [mark.tone === "strong"] : []);
+  assert.deepEqual(strong([{ label: "a", value: null }, { label: "b", value: "-1" }]), [false, true]);
+  assert.deepEqual(strong([{ label: "a", value: "9007199254740992" }, { label: "b", value: "9007199254740993" }]), [false, true]);
   assert.deepEqual(strong([{ label: "a", value: "9" }, { label: "b", value: "12" }, { label: "", value: "500", rest: 40 }]), [false, true, false]);
 });
 

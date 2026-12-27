@@ -345,10 +345,11 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
     const body = page.body.trim();
     return /^#\s/u.test(body) ? body : `# ${page.title}\n\n${body}`;
   };
-  const prepareOutline = async (input: OutlineInput, caller: ActionCallContext) => ({
-    asked: input.read_version ?? ports.read(store => store.get(input.id)).version,
-    source: await outlineSource(input, caller),
-  });
+  const prepareOutline = async (input: OutlineInput, caller: ActionCallContext) => {
+    // A version supplied by the page does not mean the deck still exists. Check before reading or sending any material.
+    const current = ports.read(store => store.get(input.id)).version;
+    return { asked: input.read_version ?? current, source: await outlineSource(input, caller) };
+  };
   const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? modelAvailabilityOf(undefined, "No text model for the slide outline");
   const withAuthority = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, availability?: ActionHandlerBinding["availability"]) =>
     bindActionHandler(definition, (input, caller) => handle(input, retainActionAuthority(caller,
@@ -451,7 +452,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
         // A chart changed while its figures were read keeps that change, so nothing may be written.
         const before = store.get(deckId).version, presentation = store.setCharts(deckId, fresh);
         return { presentation, ...(presentation.version === before ? {} : { revision: presentation.version }) };
-      }) : { presentation: deck };
+      }) : { presentation: ports.read(store => store.get(deckId)) };
     }),
     withAuthority(pptActions.outline, async (input, caller) => {
       const { asked, source } = await prepareOutline(input, caller);
@@ -462,8 +463,14 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
       const { asked, source } = await prepareOutline(input, caller);
       caller.signal?.throwIfAborted();
       if (!ports.complete) throw new ActionError("actions.model_required", "No text model for the slide outline", { text_key: "common.error.model-required" });
+      const beforeDispatch = async () => {
+        await caller.beforeEffect();
+        caller.signal?.throwIfAborted();
+        // The presentation could have been deleted while the document or the caller's access was being read.
+        ports.read(store => store.get(input.id));
+      };
       const result = await ports.complete({ prompt_id: "ppt.draft-outline", data: "", materials: { source: input.page_id === undefined ? "text" : "page", text: source } },
-        { output: OUTLINE_OUTPUT, signal: caller.signal, beforeDispatch: caller.beforeEffect });
+        { output: OUTLINE_OUTPUT, signal: caller.signal, beforeDispatch });
       caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
       return ports.write(store => {
         result.validateResult();

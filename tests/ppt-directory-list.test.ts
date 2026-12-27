@@ -9,7 +9,8 @@ import { shippedPack } from "./fixtures/shipped-language-file.js";
 import { PPT_DATABASE, PptStore, createPptActionHandlers, pptActions, pptManifest } from "../plugins/native/ppt/dist/index.js";
 
 test("the directory lists presentations by last edit", async t => {
-  t.after(installTextForTest({ locale: "zh", packs: [shippedPack(new URL("../plugins/native/ppt/locales/zh.json", import.meta.url))] }));
+  const pack = shippedPack(new URL("../plugins/native/ppt/locales/zh.json", import.meta.url));
+  t.after(installTextForTest({ locale: "zh", packs: [pack] }));
   const db = memoryPluginDatabase(PPT_DATABASE.schema);
   t.after(() => db.close());
   const store = new PptStore({ ...db, run: (sql, args = []) => db.raw.prepare(sql).run(...args) }, "project");
@@ -32,6 +33,6 @@ test("the directory lists presentations by last edit", async t => {
   }],
   });
   assert.deepEqual(await boundActions.invoke(pptActions.directoryList, { limit: 2 }), {
-    sections: [{ rows: [{ id: first.id, title: "Workshop outline", kind: "presentation" }, { id: blank.id, title: "未命名演示稿", kind: "presentation" }] }], more: 0,
+    sections: [{ rows: [{ id: first.id, title: "Workshop outline", kind: "presentation" }, { id: blank.id, title: pack.messages["ppt.deck.untitled"], kind: "presentation" }] }], more: 0,
   });
 });

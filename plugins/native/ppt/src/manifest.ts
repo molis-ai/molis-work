@@ -59,11 +59,11 @@ const ACTION_TEXT = {
 } as const;
 
 const PERMISSION_REASONS = {
-  "ppt:read": { reason: "查看当前项目的演示稿、幻灯片与配色设置", key: "ppt.permission.ppt-read.reason" },
+  "ppt:read": { reason: "查看当前空间的演示稿、幻灯片和配色", key: "ppt.permission.ppt-read.reason" },
   "ppt:write": { reason: "新建、编辑、删除演示稿，以及按大纲生成或替换幻灯片", key: "ppt.permission.ppt-write.reason" },
-  "model:invoke": { reason: "在你明确触发 AI 整理大纲时调用已配置的文字模型", key: "ppt.permission.model-invoke.reason" },
-  "actions:delegate": { reason: "从项目里已安装的其他插件读取文字、图片和表格汇总，用来生成大纲和放进幻灯片", key: "ppt.permission.actions-delegate.reason" },
-  "storage:private": { reason: "在这台电脑上保存当前项目的演示稿", key: "ppt.permission.storage-private.reason" },
+  "model:invoke": { reason: "将文字或所选文档的内容交给已配置的文字模型生成大纲", key: "ppt.permission.model-invoke.reason" },
+  "actions:delegate": { reason: "从当前空间的其他插件读取文字、图片和表格汇总，用于生成大纲和制作幻灯片", key: "ppt.permission.actions-delegate.reason" },
+  "storage:private": { reason: "在本机保存当前空间的演示稿", key: "ppt.permission.storage-private.reason" },
   "artifact:write": { reason: "把演示稿保存为成果库里的固定版本", key: "ppt.permission.artifact-write.reason" },
 } as const;
 
@@ -104,8 +104,8 @@ export const pptManifest: PluginManifest = {
   ],
   permissions: localizeManifestPermissions([
     ...PPT_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write").map(permission => ({ permission,
-      reason: permission === "model:invoke" ? "让模型把文字整理成大纲（显式调用）" : "演示稿动作" })),
-    { permission: "actions:delegate", reason: "从项目里已安装的其他插件读取文字、图片和表格汇总，用来生成大纲和放进幻灯片" },
+      reason: permission === "model:invoke" ? "将文字或所选文档的内容交给已配置的文字模型生成大纲" : "演示稿动作" })),
+    { permission: "actions:delegate", reason: "从当前空间的其他插件读取文字、图片和表格汇总，用于生成大纲和制作幻灯片" },
     { permission: "storage:private", reason: "本机演示稿库" },
     { permission: "artifact:write", reason: "把演示稿存为成果" },
   ], PERMISSION_REASONS),

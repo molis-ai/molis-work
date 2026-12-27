@@ -14,6 +14,7 @@ interface OutlineContext {
   readonly box: HTMLDialogElement;
   readonly q: <T extends Element>(selector: string) => T | null;
   readonly choices: Map<string, OutlineDocument>;
+  session: number;
   sourceRead: number;
   lastChoice: string;
   asked: { readonly fingerprint: string; readonly key: string } | null;
@@ -43,9 +44,11 @@ const showOutlineFailure = (ctx: OutlineContext, error: unknown, reply?: string)
   errorBox.hidden = false;
   // Checking reads the open deck again (its slides and version), as a manual refresh does; once read, the next ask is a new one.
   molisWorkRequest.show(errorBox, error, uiText.text("ppt.error.request"), { check_result: () => {
+    const turn = ++ctx.session;
     endOutline(ctx.page);
     void ctx.page.refresh({ trigger: "manual", signal: ctx.page.host.scope.signal })
-      .then(() => { ctx.asked = null; ctx.box.close(); }, (next: unknown) => showOutlineFailure(ctx, next));
+      .then(() => { if (ctx.session === turn && ctx.box.open) { ctx.asked = null; ctx.box.close(); } },
+        (next: unknown) => { if (ctx.session === turn && ctx.box.open) showOutlineFailure(ctx, next); });
   } });
   if (reply !== undefined) {
     const original = document.createElement("span");
@@ -168,16 +171,16 @@ async function submitOutline(ctx: OutlineContext): Promise<void> {
     if (ctx.asked?.fingerprint !== fingerprint) ctx.asked = { fingerprint, key: crypto.randomUUID() };
     const payload = await page.request<OutlineReply>("POST", deckUrl(page, record.id, attempt.mode === "ai" ? "/outline-ai" : "/outline"),
       body, attempt.controller.signal, ctx.asked.key);
-    ctx.asked = null;
     if (s.outline !== attempt || !box.open || s.selected?.id !== record.id || s.editRev !== attempt.revision) return;
+    ctx.asked = null;
     // The first new slide; a replace that fell back to adding (the deck changed meanwhile) lands after the kept pages too.
     s.slideKey = payload.presentation.slides[Math.max(0, payload.presentation.slides.length - payload.slide_count)]?.id || s.slideKey;
     page.fillEditor(payload.presentation);
-    await page.loadList();
+    await page.loadList().catch(page.listFailed);
     if (s.outline !== attempt || !box.open) return;
     const unchanged = (textarea?.value || "") === attempt.text && s.outlineMode === attempt.mode && s.outlineKind === attempt.source
       && (!chosen || q<HTMLSelectElement>("[data-ppt-outline-page]")?.value === selection);
-    if (unchanged) { if (textarea) textarea.value = ""; endOutline(page); box.close(); }
+    if (unchanged) { if (textarea && !chosen) textarea.value = ""; endOutline(page); box.close(); }
     page.showNote(uiText.text("ppt.outline.done", { count: payload.slide_count }), false);
   } catch (error) {
     if (s.outline === attempt && !attempt.controller.signal.aborted) {
@@ -204,10 +207,20 @@ export function installOutline(page: PptPage): void {
     box,
     q: <T extends Element>(selector: string): T | null => box.querySelector<T>(selector),
     choices: new Map<string, OutlineDocument>(),
+    session: 0,
     sourceRead: 0,
     lastChoice: "",
     asked: null as { readonly fingerprint: string; readonly key: string } | null,
   } : null;
+
+  const drafts = new Map<string, string>();
+  let draftId: string | undefined;
+  page.closeOutline = () => {
+    if (!ctx) return;
+    ++ctx.session;
+    endOutline(page);
+    if (ctx.box.open) ctx.box.close();
+  };
 
   page.refreshOutlineSource = async signal => {
     if (ctx && box?.open && s.outlineKind === "page") await paintOutlineSource(ctx, signal, true);
@@ -219,6 +232,10 @@ export function installOutline(page: PptPage): void {
     const reason = ctx.q<HTMLElement>("[data-ppt-outline-ai-reason]");
     if (ai) { ai.disabled = !s.aiAvailable; ai.title = s.aiAvailable ? "" : noModel(); }
     if (!s.aiAvailable && s.outlineMode === "ai") s.outlineMode = "local";
+    const note = ctx.q<HTMLElement>("[data-ppt-outline-model-note]");
+    if (note) note.hidden = s.outlineMode !== "ai";
+    const local = ctx.q<HTMLElement>("[data-ppt-outline-local-hint]");
+    if (local) local.hidden = s.outlineMode !== "local";
     markCurrent(box, "[data-ppt-outline-mode]", (button) => button.dataset.pptOutlineMode === s.outlineMode);
     if (reason) { reason.hidden = s.aiAvailable; reason.textContent = s.aiAvailable ? "" : noModel(); }
   };
@@ -226,11 +243,27 @@ export function installOutline(page: PptPage): void {
   page.openOutline = () => {
     const open = s.selected;
     if (!ctx || !open) return;
+    ++ctx.session;
     endOutline(page);
+    if (draftId !== open.id) {
+      const text = ctx.q<HTMLTextAreaElement>("[data-ppt-outline-text]");
+      if (text) {
+        if (draftId && text.value) drafts.set(draftId, text.value);
+        text.value = drafts.get(open.id) ?? "";
+        drafts.delete(open.id);
+      }
+      draftId = open.id;
+      s.outlineKind = "text";
+      s.outlineMode = "local";
+      ctx.q<HTMLSelectElement>("[data-ppt-outline-page]")?.replaceChildren();
+      ctx.choices.clear();
+      ctx.lastChoice = "";
+      ctx.asked = null;
+    }
     showOutlineError(ctx, "");
     const replace = ctx.q<HTMLInputElement>("[data-ppt-outline-replace]");
     const first = open.slides[0];
-    const blank = open.slides.length === 1 && !first?.title && !first?.bullets.length && !first?.notes;
+    const blank = open.slides.length === 1 && !first?.title && !first?.bullets.length && !first?.notes && !first?.image && !first?.chart;
     const replaceRow = replace?.closest("label");
     if (replace && replaceRow) { replace.checked = false; replaceRow.hidden = blank; }
     page.paintOutlineModes();
@@ -252,5 +285,5 @@ export function installOutline(page: PptPage): void {
   });
   ctx.box.addEventListener("cancel", () => endOutline(page));
   ctx.box.addEventListener("close", () => { if (!ctx.box.open) endOutline(page); });
-  el.outlineForm?.addEventListener("submit", (event) => { event.preventDefault(); void submitOutline(ctx); });
+  el.outlineForm?.addEventListener("submit", (event) => { event.preventDefault(); ++ctx.session; void submitOutline(ctx); });
 }

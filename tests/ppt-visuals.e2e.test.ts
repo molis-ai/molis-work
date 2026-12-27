@@ -1,6 +1,7 @@
 // Pictures and charts on slides (batch 123-3a), as a person goes through them beside the table and the document they come from.
 import assert from "node:assert/strict";
 import { pageText } from "./fixtures/page-text.js";
+import type { PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,7 +31,7 @@ async function slides(t: test.TestContext) {
   const picture = await b.evaluate<string>(DRAW);
   await web.post(api(PAGES, "/pages"), { title: "观影指南", body: { type: "doc", content: [{ type: "image", attrs: { src: picture, alt: "河岸月色" } }, { type: "paragraph" }] } });
   const { presentation } = await web.post<{ presentation: { id: string } }>(api(PPT, "/ppt"), { title: "放映介绍" });
-  const deck = async () => (await web.get<{ presentation: { slides: { title: string; image?: { alt: string }; chart?: { title: string; total: string; points: { label: string; value: string }[] } }[] } }>(api(PPT, `/ppt/${presentation.id}`))).presentation;
+  const deck = async () => (await web.get<{ presentation: PptRecord }>(api(PPT, `/ppt/${presentation.id}`))).presentation;
   const open = async () => {
     await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}${base}/?openPlugin=${PPT}&openItem=${presentation.id}` }, b.sessionId));
     await frame.clientReady();
@@ -57,12 +58,12 @@ async function slides(t: test.TestContext) {
   };
   const type = (words: string) => frame.frameCommand("Input.insertText", { text: words });
   const press = async (key: string) => { for (const kind of ["rawKeyDown", "keyUp"]) await frame.frameCommand("Input.dispatchKeyEvent", { type: kind, key, code: key, windowsVirtualKeyCode: 27 }); };
-  const saved = () => frame.waitFor("document.querySelector('[data-ppt-editor-status]').textContent.includes('已保存')");
+  const saved = () => frame.waitFor("document.querySelector('[data-ppt-editor-status]').dataset.mwState === 'saved'");
   const add = (path: string, body: object) => web.post<{ presentation: { slides: { id: string; image?: { width: number; height: number } }[]; version: number } }>(api(PPT, `/ppt/${presentation.id}${path}`), body);
   return { ...b, deckId: presentation.id, picture, saved, add, frame, signUp, deck, open, text, choose, shot, type, press };
 }
 
-test("a chart keeps its figures when the table changes, says so, and takes the new ones on 「刷新最新数据」; the final version keeps what was shown", { timeout: 240_000 }, async t => {
+test("a chart adopts new figures only on refresh and the final version keeps what was shown", { timeout: 240_000 }, async t => {
   const b = await slides(t);
   if (!b) return;
   const { frame, signUp, deck, open, text, choose, shot, type, add } = b;
@@ -78,7 +79,7 @@ test("a chart keeps its figures when the table changes, says so, and takes the n
   await frame.click("[data-ppt-chart-dialog] [type=submit]");
   await frame.waitFor("!document.querySelector('[data-ppt-chart-dialog]').open && document.querySelector('.ppt-card .ppt-chart svg')");
   await frame.waitFor("document.querySelector('[data-ppt-chart-state=current]')");
-  assert.equal(await text("[data-ppt-chart-state] p"), "图表与「报名表」一致");
+  assert.equal(await text("[data-ppt-chart-state] p"), pageText("zh", "ppt")("ppt.chart.current", { table: "报名表" }));
   const placed = (await deck()).slides[0]!;
   assert.deepEqual([placed.title, placed.chart!.total, placed.chart!.points.map(({ label, value }) => [label, value])], ["周六各场", "206", [["黄昏场", "75"], ["夜场", "41"], ["露天场", "90"]]], "what was typed is stored with it");
 
@@ -86,14 +87,14 @@ test("a chart keeps its figures when the table changes, says so, and takes the n
   // Coming back to the slides asks again; nothing on them moves by itself.
   await frame.evaluate("document.querySelector('[data-ppt=workbench]').dispatchEvent(new PointerEvent('pointerenter'))");
   await frame.waitFor("document.querySelector('[data-ppt-chart-refresh]')?.checkVisibility()");
-  assert.equal(await text("[data-ppt-chart-state] p"), "「报名表」已更新，图表仍显示较早数据。");
+  assert.equal(await text("[data-ppt-chart-state] p"), pageText("zh", "ppt")("ppt.chart.changed", { table: "报名表" }));
   assert.ok(await frame.evaluate("Boolean(document.querySelector('.ppt-slide-row .ppt-slide-fresh'))"), "the slide is marked in the list");
   assert.ok((await frame.evaluate<string>("document.querySelector('.ppt-card .ppt-chart').textContent")).includes("206"));
   await shot("chart-old");
 
   await frame.click("[data-ppt-artifact-bar]");
   await frame.waitFor("document.querySelector('[data-ppt-final-dialog]').open");
-  assert.match(await text("[data-ppt-final-note]"), /^有 1 张图表的数据表已有更新/u);
+  assert.equal(await text("[data-ppt-final-note]"), pageText("zh", "ppt")("ppt.final.old", { count: 1 }));
   await shot("final");
   await frame.click("[data-ppt-final-dialog] [data-ppt-dialog-close]");
   await frame.click("[data-ppt-chart-refresh]");
@@ -122,6 +123,27 @@ test("a picture comes from a document or this computer, shows on the card and on
   await choose("[data-ppt-picture-document]", "观影指南");
   await frame.waitFor("document.querySelector('.ppt-picture-choice[aria-checked=true] img')?.complete");
   await shot("picture-dialog");
+  // Stop while the browser is preparing the picture. A late FileReader must not submit behind a new dialog.
+  await frame.evaluate(`(() => {
+    const before = FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL = function (blob) {
+      FileReader.prototype.readAsDataURL = before;
+      window.finishReading = () => new Promise(resolve => {
+        this.addEventListener("loadend", () => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        before.call(this, blob);
+      });
+    };
+  })()`);
+  await frame.click("[data-ppt-picture-dialog] [type=submit]");
+  await frame.waitFor("typeof window.finishReading === 'function'");
+  await frame.click("[data-ppt-picture-dialog] [data-ppt-dialog-close]");
+  await frame.click("[data-ppt-image-pick]");
+  await frame.waitFor("document.querySelector('[data-ppt-picture-document]').options.length === 2");
+  await frame.evaluate("window.finishReading()");
+  assert.equal(await frame.evaluate("document.querySelector('[data-ppt-picture-dialog]').open"), true);
+  assert.equal((await deck()).slides[0]!.image, undefined);
+  await choose("[data-ppt-picture-document]", "观影指南");
+  await frame.waitFor("document.querySelector('.ppt-picture-choice[aria-checked=true] img')?.complete");
   await frame.click("[data-ppt-picture-dialog] [type=submit]");
   const shown = "document.querySelector('.ppt-card .ppt-picture')?.naturalWidth === 640";
   await frame.waitFor(shown);
@@ -146,6 +168,16 @@ test("a picture comes from a document or this computer, shows on the card and on
     return [...card.querySelectorAll(".ppt-placed")].filter(node => node.getBoundingClientRect().top < title.bottom - 1).length; })()`), 0);
   await b.setViewport(1440, 900);
   assert.equal((await deck()).slides[0]!.image!.alt, "河岸月色，朝东 岸");
+  const before = (await deck()).slides[0]!, alt = "Late  show\r\n黄昏", chartTitle = "Each\r\n上映回";
+  await b.add("", { slides: [{ id: before.id, title: before.title, notes: before.notes, bullets: before.bullets,
+    image: { id: before.image!.id, alt }, chart: { title: chartTitle } }] });
+  await open();
+  await frame.waitFor("document.querySelector('[data-ppt-chart-title]')?.value === " + JSON.stringify(chartTitle.replace("\r\n", "\n")));
+  await frame.click("[data-ppt-slide-notes]");
+  await type("Notes only");
+  await saved();
+  const after = (await deck()).slides[0]!;
+  assert.deepEqual([after.image?.alt, after.chart?.title, after.notes], [alt, chartTitle, "Notes only"]);
   await frame.click("[data-ppt-present]");
   await frame.waitFor("document.querySelector('.ppt-present-slide .ppt-picture')?.naturalWidth === 640 && document.querySelector('.ppt-present-slide .ppt-chart svg')");
   await shot("stage");
@@ -179,13 +211,24 @@ test("a deck of many pictures draws its slides once; a photo from this computer 
   const { presentation: { slides: [first] } } = await b.web.get<{ presentation: { slides: { id: string }[] } }>(`/projects/${b.projectId}/api/plugins/${PPT}/ppt/${other.id}`);
   await b.web.post(`/projects/${b.projectId}/api/plugins/${PPT}/ppt/${other.id}/images`, { slide_id: first!.id, data_base64: picture.split(",")[1], alt: "" });
   const select = async (id: string) => { await frame.waitFor(`document.querySelector('[data-ppt-id="${id}"]')`); await frame.evaluate(`document.querySelector('[data-ppt-id="${id}"]').click()`); };
+  const draft = "Dusk\n  第一场";
+  await frame.click("[data-ppt-outline-open]");
+  await frame.click("[data-ppt-outline-text]");
+  await type(draft);
+  await frame.click("[data-ppt-outline-close]");
   await select(other.id);
   await frame.waitFor("document.querySelector('[data-ppt-title]').value === '另一份' && document.querySelector('.ppt-card .ppt-picture')?.naturalWidth === 640");
+  await frame.click("[data-ppt-outline-open]");
+  assert.equal(await frame.evaluate("document.querySelector('[data-ppt-outline-text]').value"), "", "the previous draft belongs to its deck");
+  await frame.click("[data-ppt-outline-close]");
   await frame.evaluate("(() => { window.drawn = 0; new MutationObserver(all => { window.drawn += all.filter(({ addedNodes }) => [...addedNodes].some(node => node.classList?.contains('ppt-preview-item'))).length; }).observe(document.querySelector('[data-ppt-preview]'), { childList: true }); })()");
   await select(b.deckId);
   await frame.waitFor(`window.drawn > 0 && [...document.querySelectorAll(".ppt-card .ppt-picture")].filter(image => image.naturalWidth === 640).length === ${count}`);
   assert.ok(await frame.evaluate<number>("window.drawn") <= count * 2, "each drawing puts every card in once");
 
+  await frame.click("[data-ppt-outline-open]");
+  assert.equal(await frame.evaluate("document.querySelector('[data-ppt-outline-text]').value"), draft);
+  await frame.click("[data-ppt-outline-close]");
   const folder = await mkdtemp(join(tmpdir(), "ppt-photo-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
   const jpeg = await b.evaluate<string>(`(() => { const canvas = document.createElement("canvas"); canvas.width = 640; canvas.height = 400; canvas.getContext("2d").fillRect(0, 0, 300, 400); return canvas.toDataURL("image/jpeg"); })()`);
@@ -194,7 +237,7 @@ test("a deck of many pictures draws its slides once; a photo from this computer 
   await frame.waitFor("document.querySelector('[data-ppt-picture-dialog]').open");
   await frame.setFiles("[data-ppt-picture-file]", [join(folder, "photo.jpg")]);
   await frame.waitFor("!document.querySelector('[data-ppt-picture-dialog]').open");
-  const photo = (await deck()).slides[0]!.image as unknown as { width: number; height: number };
+  const photo = (await deck()).slides[0]!.image!;
   assert.deepEqual([photo.width, photo.height], [400, 640], "as tall as it is seen");
 
   // Someone else replaces the picture while the person writes on the slide: the words go in, and the new picture is not undone.
@@ -202,7 +245,7 @@ test("a deck of many pictures draws its slides once; a photo from this computer 
   await frame.click("[data-ppt-slide-notes]");
   await type("备注");
   await saved();
-  const merged = (await deck()).slides as unknown as { notes: string; image?: { alt: string } }[];
+  const merged = (await deck()).slides;
   assert.deepEqual(merged.filter(slide => slide.notes === "备注").map(slide => slide.image?.alt), ["别处换的"]);
 
   await frame.click("[data-ppt-chart-pick]");
@@ -220,5 +263,5 @@ test("a deck of many pictures draws its slides once; a photo from this computer 
   await saved();
   await frame.evaluate("window.letGo()");
   await frame.waitFor("document.querySelector('[data-ppt-chart-state=changed]')");
-  assert.equal(await text("[data-ppt-chart-state] p"), "「报名表」已更新，图表仍显示较早数据。");
+  assert.equal(await text("[data-ppt-chart-state] p"), pageText("zh", "ppt")("ppt.chart.changed", { table: "报名表" }));
 });

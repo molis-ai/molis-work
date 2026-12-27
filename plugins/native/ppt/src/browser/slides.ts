@@ -1,5 +1,5 @@
 import { createElement, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { deckTitle, type Ppt, type PptPage, type Slide } from "./page.js";
+import { deckTitle, fieldText, type Ppt, type PptPage, type Slide } from "./page.js";
 import { drawVisuals } from "./visuals.js";
 
 const uiText = globalThis.t;
@@ -35,14 +35,15 @@ export function installSlides(page: PptPage): void {
     const index = slides.findIndex((slide) => slide.id === s.slideKey);
     if (index < 0) return slides;
     const { copy_of: copyOf, ...stored } = slides[index]!;
-    const alt = el.visualsEl.querySelector<HTMLInputElement>("[data-ppt-image-alt]")?.value, chartTitle = el.visualsEl.querySelector<HTMLInputElement>("[data-ppt-chart-title]")?.value;
+    const alt = el.visualsEl.querySelector<HTMLTextAreaElement>("[data-ppt-image-alt]");
+    const chartTitle = el.visualsEl.querySelector<HTMLTextAreaElement>("[data-ppt-chart-title]");
     const edited = {
       ...stored,
-      ...(stored.image && alt !== undefined ? { image: { ...stored.image, alt } } : {}),
-      ...(stored.chart && chartTitle !== undefined ? { chart: { ...stored.chart, title: chartTitle } } : {}),
-      title: el.slideTitle.value === stored.title.replace(/[\r\n]/gu, "") ? stored.title : el.slideTitle.value,
+      ...(stored.image && alt ? { image: { ...stored.image, alt: fieldText(alt, stored.image.alt) } } : {}),
+      ...(stored.chart && chartTitle ? { chart: { ...stored.chart, title: fieldText(chartTitle, stored.chart.title) } } : {}),
+      title: fieldText(el.slideTitle, stored.title),
       bullets: el.slideBullets.value === stored.bullets.join("\n").replace(/\r\n?/gu, "\n") ? stored.bullets : el.slideBullets.value.split("\n").map((line) => line.trim()).filter(Boolean),
-      notes: el.slideNotes.value === stored.notes.replace(/\r\n?/gu, "\n") ? stored.notes : el.slideNotes.value,
+      notes: fieldText(el.slideNotes, stored.notes),
       order: index + 1,
     };
     // A copy a save kept stays marked until the person edits it: then it is their slide.
@@ -65,8 +66,8 @@ export function installSlides(page: PptPage): void {
     const open = page.open();
     return {
       ...open,
-      title: el.titleInput.value,
-      description: el.descriptionInput.value === open.description.replace(/\r\n?/gu, "\n") ? open.description : el.descriptionInput.value,
+      title: fieldText(el.titleInput, open.title),
+      description: fieldText(el.descriptionInput, open.description),
       color_primary: el.colorPrimary.dataset.value || "",
       color_background: el.colorBackground.dataset.value || "",
       color_text: el.colorText.dataset.value || "",
@@ -86,9 +87,9 @@ export function installSlides(page: PptPage): void {
       kicker.textContent = String(index + 1);
       kicker.style.color = record.color_primary;
       const heading = document.createElement("h2");
-      heading.textContent = slide.title || uiText.text("ppt.slide.untitled");
-      // With something to see, the first slide's description stands beside it here as it does on stage.
-      const words = slide.bullets.length ? bulletList(slide.bullets) : index === 0 && record.description && (slide.image || slide.chart) ? createElement("p", "", record.description) : null;
+      heading.textContent = slide.title || (index === 0 && record.title) || uiText.text("ppt.slide.untitled");
+      // As on stage, the first slide can use the deck title and description.
+      const words = slide.bullets.length ? bulletList(slide.bullets) : index === 0 && record.description ? createElement("p", "", record.description) : null;
       card.append(kicker, heading, ...(words ? [words] : slide.image || slide.chart ? [] : [createElement("p", "ppt-card-empty", uiText.text("ppt.slide.no-bullets"))]));
       drawVisuals(page, record, slide, card, words);
       const item = document.createElement("div");
@@ -148,7 +149,7 @@ export function installSlides(page: PptPage): void {
     el.slideTitle.value = slide?.title || "";
     el.slideBullets.value = (slide?.bullets || []).join("\n");
     el.slideNotes.value = slide?.notes || "";
-    [el.slideBullets, el.slideNotes].forEach((field) => window.molisFit?.(field));
+    [el.slideTitle, el.slideBullets, el.slideNotes].forEach((field) => window.molisFit?.(field));
     page.paintVisuals(slide);
   };
 }
@@ -218,8 +219,8 @@ export function installPresent(page: PptPage): void {
       document.removeEventListener("keydown", key, true);
       window.removeEventListener("resize", fit);
       if (!page.host.scope.alive) return;
-      s.slideKey = slides[index]!.id;
       if (s.selected && s.selected.id === record.id) {
+        s.slideKey = slides[index]!.id;
         page.renderSlideList(s.selected);
         page.fillSlideFields(page.currentSlide());
         page.paintView(page.liveRecord());

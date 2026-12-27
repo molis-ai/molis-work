@@ -100,13 +100,20 @@ function checkSync(value: unknown): asserts value {
   if (!value) throw syncError("invalid", "ppt.error.sync_record_invalid");
 }
 
+// The same structural id must round-trip through a local edit, a move and personal sync.
+const slideId = (value: unknown): value is string => typeof value === "string" && Boolean(value.trim()) && !exceedsCharacters(value, 80);
+
 export const pptAggregates: readonly SyncAggregateDefinition[] = [{
   kind: PPT_SUBJECT_KIND, copy: { kind: `${PPT_PLUGIN_ID}:${PPT_SUBJECT_KIND}` }, table: "presentations",
   columns: ["id", "title", "description", "color_primary", "color_background", "color_text", "slides_json", "created_at", "updated_at"],
   children: [{ table: "presentation_pictures", parent: "presentation_id", columns: ["presentation_id", "id", "media_type", "data"], orderBy: "id" }], versionColumn: "version",
   validate({ record: r, children }) {
-    const pictures = new Map(children.presentation_pictures?.map(row => [row.id, row]));
-    for (const row of pictures.values()) checkSync(readPicture(row.data)?.media_type === row.media_type);
+    const pictures = new Map<string, { width: number; height: number }>();
+    for (const row of children.presentation_pictures ?? []) {
+      const picture = readPicture(row.data);
+      checkSync(typeof row.id === "string" && row.id && !pictures.has(row.id) && picture && picture.media_type === row.media_type);
+      pictures.set(row.id, { width: picture.width, height: picture.height });
+    }
     for (const k of ["id", "title", "description", "slides_json"]) checkSync(typeof r[k] === "string");
     checkSync(String(r.id).trim().length > 0);
     for (const k of ["created_at", "updated_at"]) checkSync(isIsoTimestamp(r[k]));
@@ -119,10 +126,13 @@ export const pptAggregates: readonly SyncAggregateDefinition[] = [{
       // The merge stamps (packages/plugin-sdk item-merge) and the mark on a copy kept from a save both sides changed.
       for (const k of ["added_at_version", "changed_at_version"]) checkSync(s[k] === undefined || (typeof s[k] === "number" && Number.isSafeInteger(s[k]) && s[k] >= 0));
       checkSync(s.copy_of === undefined || (typeof s.copy_of === "string" && s.copy_of.length > 0));
-      checkSync(typeof s.id === "string" && s.id.trim().length > 0 && !exceedsCharacters(s.id, 80) && !ids.has(s.id)); ids.add(s.id);
+      checkSync(slideId(s.id) && !ids.has(s.id)); ids.add(s.id);
       checkSync(s.order === i + 1 && typeof s.title === "string" && typeof s.notes === "string");
       checkSync(Array.isArray(s.bullets) && s.bullets.every((v: unknown) => typeof v === "string"));
-      checkSync(s.image === undefined || (imageOf(s.image) && pictures.has((s.image as PptImage).id)));
+      if (s.image !== undefined) {
+        const image = imageOf(s.image), picture = image && pictures.get(image.id);
+        checkSync(image && picture && image.width === picture.width && image.height === picture.height);
+      }
       checkSync(s.chart === undefined || chartOf(s.chart));
     });
   },
@@ -460,7 +470,8 @@ function mergeSlides(current: readonly PptSlide[], input: readonly PptSlideInput
   const images = new Map([...back, ...current].flatMap(({ image }) => image ? [[image.id, image]] : []));
   const body = normalizeSlides(input, slide => keptVisuals(slide, slide.id ? shown.get(slide.id) : undefined, images)).map(({ copy_of: _copy, ...slide }) => {
     const old = prior.get(slide.id);
-    return old?.copy_of && sameSlide(old, slide) ? { ...slide, copy_of: old.copy_of } : slide;
+    const known = shown.get(slide.id);
+    return { ...(known && slideExtensions(known)), ...slide, ...(old?.copy_of && sameSlide(old, slide) ? { copy_of: old.copy_of } : {}) };
   });
   // A slide sent without an id is new: the id the store gives it counts as edited.
   const fresh = body.filter((_, index) => !input[index]?.id).map(slide => slide.id);
@@ -548,10 +559,20 @@ function checkedColor(value: unknown): string {
 
 const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? { [key]: value as number } : {};
 
+/** Decision 105: preserve the fields an edit does not own, from the stored slide only. */
+function slideExtensions({ id: _id, title: _title, bullets: _bullets, notes: _notes, image: _image, chart: _chart, order: _order,
+  added_at_version: _added, changed_at_version: _changed, copy_of: _copy, ...fields }: PptSlide) {
+  return fields;
+}
+
 function normalizeSlides(value: readonly PptSlideInput[], visualsOf: (slide: PptSlideInput) => Visuals): PptSlide[] {
   if (!Array.isArray(value)) throw pptErrors.invalid("Expected an array of slides", { key: "common.error.invalid" });
   if (value.length === 0) throw pptErrors.invalid("A presentation needs at least one slide", { key: "ppt.slide.keep-one" });
-  const identities = value.map((slide: PptSlideInput) => slide.id).filter(Boolean);
+  const identities = value.flatMap((slide: PptSlideInput) => {
+    if (slide.id === undefined) return [];
+    if (!slideId(slide.id)) throw pptErrors.invalid("Invalid slide ID", { key: "common.error.invalid" });
+    return [slide.id];
+  });
   if (new Set(identities).size !== identities.length) throw pptErrors.invalid("Duplicate slide ID", { key: "common.error.invalid" });
   return value.map((slide: PptSlideInput, index) => ({
     id: slide.id || crypto.randomUUID(),
@@ -580,7 +601,11 @@ function carriedDeck(record: PlacementRecord): Omit<PptRecord, "id" | "project_i
     || !Number.isSafeInteger(version) || (version as number) < 1) throw pptErrors.invalid("Invalid carried presentation fields", { key: "common.error.invalid" });
   let slides: unknown;
   try { slides = JSON.parse(slides_json); } catch { throw pptErrors.invalid("Carried slides are not valid JSON", { key: "common.error.invalid" }); }
-  return { title: title.trim(), description, ...colorFields(record), slides: normalizeSlides(slides as PptSlideInput[], carriedVisuals),
+  if (!Array.isArray(slides) || !slides.every(slide => isRecord(slide) && slideId(slide.id)
+    && typeof slide.title === "string" && typeof slide.notes === "string" && Array.isArray(slide.bullets) && slide.bullets.every(item => typeof item === "string")))
+    throw pptErrors.invalid("Invalid carried presentation slides", { key: "common.error.invalid" });
+  const normalized = normalizeSlides(slides, carriedVisuals).map((slide, index) => ({ ...slideExtensions(slides[index]), ...slide }));
+  return { title: title.trim(), description, ...colorFields(record), slides: normalized,
     created_at, updated_at, version: version as number };
 }
 
@@ -594,11 +619,20 @@ function carriedVisuals(slide: PptSlideInput): Visuals {
 function carriedPictures({ pictures_json }: PlacementRecord, slides: readonly PptSlide[]): (PptPicture & { readonly id: string })[] {
   let sent: unknown;
   try { sent = JSON.parse(String(pictures_json)); } catch { /* Refused below like any other wrong value. */ }
-  const held = new Map((Array.isArray(sent) ? sent : []).map((picture: { id?: unknown; data?: unknown }) => [picture?.id, picture?.data]));
+  if (!Array.isArray(sent)) throw pptErrors.invalid("Invalid carried pictures", { key: "common.error.invalid" });
+  const held = new Map<string, unknown>();
+  for (const picture of sent) {
+    if (!isRecord(picture) || typeof picture.id !== "string" || held.has(picture.id))
+      throw pptErrors.invalid("Invalid carried picture ID", { key: "common.error.invalid" });
+    held.set(picture.id, picture.data);
+  }
   // A slide and the copy a save kept of it show one picture between them.
-  return [...new Set(slides.flatMap(({ image }) => image ? [image.id] : []))].map(id => {
-    const picture = readPicture(held.get(id));
-    if (!picture) throw pptErrors.invalid("A carried slide is missing its picture", { key: "common.error.invalid" });
-    return { id, media_type: picture.media_type, data: picture.data };
-  });
+  const used = new Map<string, NonNullable<ReturnType<typeof readPicture>>>();
+  for (const { image } of slides) if (image) {
+    const picture = used.get(image.id) ?? readPicture(held.get(image.id));
+    if (!picture || picture.width !== image.width || picture.height !== image.height)
+      throw pptErrors.invalid("A carried slide is missing its matching picture", { key: "common.error.invalid" });
+    used.set(image.id, picture);
+  }
+  return [...used].map(([id, { data, media_type }]) => ({ id, data, media_type }));
 }

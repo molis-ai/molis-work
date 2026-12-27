@@ -72,7 +72,7 @@ function pptRoutes(context: PluginStartContext) {
     route(pptActions.outlineAi, "ppt.outline_ai", identified),
     route(pptActions.imageSources, "ppt.images.sources", page),
     route(pptActions.imagesIn, "ppt.images.document", ({ query }) => ({ page_id: query.page_id,
-      ...(query.capability_id ? { page_source: { provider_id: query.provider_id, capability_id: query.capability_id } } : {}) })),
+      ...(query.provider_id !== undefined || query.capability_id !== undefined ? { page_source: { provider_id: query.provider_id, capability_id: query.capability_id } } : {}) })),
     route(pptActions.addImage, "ppt.images.add", identified),
     route(pptActions.readImage, "ppt.images.read", request => ({ id: request.params.id, image_id: request.params.image })),
     route(pptActions.chartTables, "ppt.charts.tables", page),

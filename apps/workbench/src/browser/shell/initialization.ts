@@ -45,7 +45,6 @@ import { createSettingsDirectory } from "./settings-directory.js";
 import { installSpatialTransfer } from "./spatial-transfer.js";
 import { restoreShellSession } from "./system-tabs.js";
 import { createTabWorkspace } from "./tab-workspace.js";
-import { bindLinkKit } from "./link-kit.js";
 import { bindSetupSave } from "./setup-save.js";
 
 export interface Shell {
@@ -785,7 +784,6 @@ export function mountShell(ui: ShellUi) {
     coverKind: () => tw?.exclusive?.() || null,
   });
   restoreShellSession(page, refs, uiStorageKey);
-  bindLinkKit({ project, route }, () => barMenus.close(true), () => editing.showToast(readText("workbench.link.unavailable"), true));
   bindSetupSave({
     route,
     title: project.display_name ?? "",

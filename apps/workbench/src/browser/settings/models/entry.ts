@@ -198,6 +198,10 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   histories.choices.set(setting, history);
   const { effective } = history;
   let undoing: { controller: AbortController; revision: number } | undefined;
+  // A rendered label is not proof of the layer it represents. In particular
+  // the implicit default and a personal choice can have the same label.
+  const verified = new WeakMap<HTMLSelectElement, Choice>();
+  const backup = () => use === "default" ? root.querySelector<HTMLElement>("[data-model-fallback]") : null;
   let confirmedAt = 0;
   let retry = false;
   const invalidateAfter = (revision: number) => {
@@ -216,7 +220,7 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   const displayed = (id?: string) => {
     const options = [...field()?.options ?? []];
     const available = (v?: string) => options.some(option => option.value === v);
-    const fallback = effective.get(id || "");
+    const fallback = effective.get(id || "") ?? effective.get("");
     return available(id) ? id : available(fallback) ? fallback : rollback() ?? options[0]?.value;
   };
   const paint = (id?: string) => {
@@ -239,6 +243,13 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       }
     }
   };
+  const apply = (choice: Choice, refreshBackup: boolean) => {
+    const target = field();
+    if (!target) return;
+    verified.set(target, choice);
+    paint(optionId(choice.value));
+    if (refreshBackup && backup()?.hidden) void reconcileList(view, true);
+  };
   const showError = () => {
     const error = root.querySelector<HTMLElement>(`[data-model-${use}-error]`);
     if (error) {
@@ -252,18 +263,19 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
     if (!target || !history.changed || !live()) return;
     retry = false;
     // A read that started before a confirmed save cannot replace its baseline.
-    if (covered !== undefined && confirmedAt > covered && history.latest) paint(optionId(history.latest.value));
+    const row = backup();
+    if (row) row.hidden = true;
+    if (covered !== undefined && confirmedAt > covered && history.latest) apply(history.latest, false);
     const serial = issued;
     void read().then(stored => {
       if (!live() || target !== field() || !stored?.value) return;
       observe(stored);
-      const id = optionId((history.latest ?? stored).value);
-      if (serial !== issued || displayed(id) === rollback()) return;
-      paint(id);
-      if (use === "default") void reconcileList(view, true);
+      if (serial === issued) apply(history.latest ?? stored, true);
     }).catch(() => {
       // Retry on cache re-entry only. Keep the host-rendered choice until then.
-      if (live() && target === field()) retry = true;
+      if (!live() || target !== field()) return;
+      retry = true;
+      if (serial === issued && row?.hidden && current(view)) void reconcileList(view, true);
     });
   };
   const sync = async (receipt?: Choice, origin?: HTMLSelectElement, snapshot = read(), overwritten?: ModelChoiceSetting) => {
@@ -291,19 +303,23 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
     // normal case the refreshed row already contains both. Only paint the
     // original control when the panel is cached or the HTML read failed.
     const write = view.listWrites + 1;
-    if (receipt && stable && stored?.value && matches(stored)) confirmedAt = write;
+    const previous = target && verified.get(target);
+    const replacesVersion = previous && receipt && overwritten &&
+      Number(previous.revision) + 1 === Number(receipt.revision) &&
+      optionId(previous.value) === optionId(overwritten);
+    const confirmed = stable && (stored?.value || (receipt && matches(receipt) && (replacesVersion || (origin && origin === target))));
+    if (receipt && confirmed) confirmedAt = write;
     if (receipt) await reconcileList(view, true);
     if (!live()) return false;
-    // An out-of-order success can replace a newer panel's exact baseline.
-    // Only its transaction readback can prove this when both reads failed.
-    const replaced = receipt && matches(receipt) && overwritten && displayed(optionId(overwritten)) === rollback();
-    if (stable && field() === target && history.latest && (stored?.value || replaced || (origin && origin === target && receipt))) {
-      const id = optionId(history.latest.value);
-      const moved = displayed(id) !== rollback();
-      paint(id);
-      if (!receipt && moved && use === "default") void reconcileList(view, true);
+    const rendered = field();
+    if (rendered === target) {
+      if (confirmed && history.latest) apply(history.latest, !receipt);
+      else if (!receipt && backup()?.hidden) void reconcileList(view, true);
+      retry = !stored?.value;
+    } else if (rendered && history.latest && view.listRead === write && view.listWrites === write &&
+        displayed(optionId(history.latest.value)) === rollback()) {
+      verified.set(rendered, history.latest);
     }
-    if (!stored?.value && field() === target) retry = true;
     showError();
     const refreshed = receipt && view.listRead === write && view.listWrites === write && field() !== target &&
       field()?.value === optionId(receipt.value);
@@ -354,17 +370,22 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
         return;
       }
       if (undo && (!matches(undo) || saved.revision !== undo.revision)) {
-        if (history.latest) paint(optionId(history.latest.value));
+        if (history.latest) apply(history.latest, true);
         return;
       }
       const previous = rollback();
       const savedId = optionId(saved.value);
-      if (previous && ![...control.options].some(o => o.value === savedId)) effective.set(savedId || "", previous);
+      // Never relearn the implicit model from stale HTML while remounting.
+      const available = (id?: string) => [...control.options].some(o => o.value === id);
+      if (previous && !available(savedId) && !available(effective.get(savedId || "") ?? effective.get(""))) {
+        effective.set(savedId || "", previous);
+      }
       if (!undo) {
         // An earlier undo must not outlive a newer selection, even when the
         // user later picks the same model again in a different panel.
         for (const panel of peers(view)) panel.choices[use]?.cancelUndo();
       }
+      history.changed = true;
       const result = await molisWorkRequest<Choices>(path, {
         ...(cancellation ? { signal: cancellation.signal } : {}),
         body: { key: setting, layer: "personal", expected_revision: saved.revision,
@@ -402,7 +423,10 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
         return;
       }
       failure = error;
-      if (control === field()) paint(saved?.value && history.latest ? optionId(history.latest.value) : rollback());
+      if (control === field()) {
+        if (saved?.value && history.latest) apply(history.latest, false);
+        else paint(rollback());
+      }
       await sync();
     } finally {
       if (cancellation) view.otherTabs?.removeEventListener("message", onPeerWrite);

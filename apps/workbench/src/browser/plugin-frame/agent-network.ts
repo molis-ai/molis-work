@@ -38,8 +38,9 @@ const validSession = (value: unknown): value is AgentSessionRef | null => value 
 
 /** One place a page: the conversation it shows. */
 export function pageNetwork(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, pageId: string, route: (path: string) => string, host: FrameHost, visible: () => boolean) {
-  type Slot = { readonly holder: HTMLDivElement; readonly content: HTMLDivElement; readonly lifetime: FrameScope; readonly menu: AgentNetworkMenu };
+  type Slot = { readonly session: AgentSessionRef | null; readonly holder: HTMLDivElement; readonly content: HTMLDivElement; readonly lifetime: FrameScope; readonly menu: AgentNetworkMenu };
   const slots = new Map<number, Slot>(), boxes = new Map<number, FrameBox | null>();
+  let pending: Extract<AgentNetworkUp, { type: "agent-network-show" }> | undefined;
   const layout = frameLayout(scope, slots, { anchors: () => [frame], measure() {
     const owner = frame.getBoundingClientRect();
     for (const [id, slot] of slots) {
@@ -54,10 +55,25 @@ export function pageNetwork(port: MessagePort, scope: FrameScope, root: HTMLElem
   const receive = async (message: AgentNetworkUp) => {
     if (!isSafePositiveId(message.id)) return;
     const { id } = message;
-    if (message.type === "agent-network-close") { close(id); return; }
+    if (message.type === "agent-network-close") {
+      if (pending?.id === id) pending = undefined;
+      close(id); return;
+    }
     if (message.type === "agent-network-layout") { boxes.set(id, message.box); layout(); return; }
     if (!validSession(message.session) || !slots.has(id) && slots.size >= 1) return;
-    try { await checkPageGrant(route, pageId, scope); scope.assertCurrent(); } catch { return; }
+    const prior = slots.get(id);
+    if (prior && (prior.session?.session_id !== message.session?.session_id || prior.session?.runtime_id !== message.session?.runtime_id)) {
+      // Hide the previous conversation's controls before waiting for permission on the new one.
+      const box = boxes.get(id);
+      close(id);
+      if (box) boxes.set(id, box);
+    }
+    // A later conversation or a closed place wins even if its grant check finishes first.
+    pending = message;
+    try { await checkPageGrant(route, pageId, scope); scope.assertCurrent(); }
+    catch { if (pending === message) { pending = undefined; close(id); } return; }
+    if (pending !== message) return;
+    pending = undefined;
     let slot = slots.get(id);
     if (!slot) {
       const holder = document.createElement("div"), content = document.createElement("div");
@@ -73,7 +89,7 @@ export function pageNetwork(port: MessagePort, scope: FrameScope, root: HTMLElem
         if (scope.alive && width) port.postMessage({ type: "agent-network-size", id, width: Math.ceil(width), height: Math.ceil(height) } satisfies AgentNetworkDown);
       });
       observer.observe(button); lifetime.own(() => observer.disconnect());
-      slot = { holder, content, lifetime, menu }; slots.set(id, slot);
+      slot = { session: message.session, holder, content, lifetime, menu }; slots.set(id, slot);
       layout();
     }
     slot.menu.show(message.session);

@@ -1,6 +1,6 @@
 {
   "revision": "ea11059361795692651ac0ecc96535c0b78aa645",
-  "generatedAt": "2026-12-27T09:08:24Z",
+  "generatedAt": "2026-12-27T09:13:01Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10152,6 +10152,10 @@
     {
       "number": 4207,
       "title": "refactor(horizontal,local-host): split 5 runtime P2 giants and flatten StudioSettingsStore"
+    },
+    {
+      "number": 4208,
+      "title": "复验剩余 58 项，归档 3 项并修复隔离版实测问题"
     }
   ]
 }

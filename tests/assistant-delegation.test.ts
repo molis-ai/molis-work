@@ -3236,7 +3236,7 @@ for (const queued of [false, true]) {
 }
 
 test("a queued dispatch wakes without the web request that released the previous slot", async t => {
-  const f = await delegationFixture(t, [], async () => failed());
+  const f = await delegationFixture(t, [], async () => assert.fail("no child should start"));
   const slots = f.service.delegations.slots;
   try {
     delegationLimit(f, 1);

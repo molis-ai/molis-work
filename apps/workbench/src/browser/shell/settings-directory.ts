@@ -281,6 +281,14 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
   if (preset) caches.set(options.preset, preset);
   const pool = document.querySelector<HTMLElement>("[data-surface-pool]");
   const navRows = () => [...(nav?.querySelectorAll<HTMLElement>("[data-settings-section]") || [])];
+  // Keep the editor position on the cached model panel, never on a replacement or a different account.
+  const editors = new WeakMap<HTMLElement, HTMLElement>();
+  body.addEventListener("focusin", e => {
+    const target = e.target as HTMLElement;
+    const panel = target.closest<HTMLElement>('[data-settings-panel="models"]');
+    if (panel) editors.set(panel, target);
+  });
+  const positions = new WeakMap<HTMLElement, () => void>();
   const panel: SettingsPanelState = {
     body,
     options,
@@ -288,7 +296,20 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
     caches,
     active: options.preset,
     loading: null,
-    showNode: (node, direction, quiet = false) => showSettingsPanel(body, pool, node, direction, quiet),
+    showNode(node, direction, quiet = false) {
+      const models = caches.get("models");
+      if (models && models !== node && models.parentElement === body && models.querySelector("[data-model-detail], [data-model-draft]")) {
+        const top = body.scrollTop, left = body.scrollLeft;
+        const field = editors.get(models);
+        positions.set(models, () => {
+          if (field && models.contains(field)) field.focus({ preventScroll: true });
+          body.scrollTop = top;
+          body.scrollLeft = left;
+        });
+      }
+      showSettingsPanel(body, pool, node, direction, quiet, positions.get(node));
+      positions.delete(node);
+    },
     stampOf: (section) => {
       const row = navRows().find((item) => item.dataset.settingsSection === section) || null;
       return row && (row.dataset.settingsGeneration || row.dataset.settingsDigest)
@@ -799,6 +820,7 @@ export function showSettingsPanel(
   node: HTMLElement,
   turnDirection?: string,
   quiet = false,
+  restore?: () => void,
 ) {
   if (!body || !node) return;
   if (node.ownerDocument !== document) document.adoptNode(node);
@@ -820,7 +842,9 @@ export function showSettingsPanel(
   if (hadPanel && node.matches("[data-settings-panel]")) {
     globalThis.molisCraft?.turn?.(node, turnDirection === "back");
   }
+  if (restore) return restore();
   const resetScroll = () => {
+    if (node.parentElement !== body || node.hidden) return;
     body.scrollTop = 0;
     body.scrollLeft = 0;
   };

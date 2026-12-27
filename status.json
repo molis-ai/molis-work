@@ -1,11 +1,11 @@
 {
   "revision": "a567ec9ec1c0b28c926914c45ee0863fb525d4c0",
-  "generatedAt": "2026-12-27T19:01:54Z",
+  "generatedAt": "2026-12-27T19:04:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 2,
-    "next": 1,
-    "ready": 6,
+    "active": 3,
+    "next": 2,
+    "ready": 5,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -13,15 +13,16 @@
   "groups": {
     "active": [
       "114-2",
-      "115-3"
+      "115-3",
+      "117-2"
     ],
     "next": [
-      "115-4"
+      "115-4",
+      "117-4"
     ],
     "ready": [
       "114-3",
       "116-4",
-      "117-2",
       "121-3",
       "122-3",
       "124-7"
@@ -6813,15 +6814,19 @@
       "batch": "117",
       "title": "助理团按任务分工、交付与返工",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4296"
+      ],
+      "openPrs": [
+        "4296"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4296 lane/117-2-waiting-cards",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8529,7 +8534,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 117-2",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

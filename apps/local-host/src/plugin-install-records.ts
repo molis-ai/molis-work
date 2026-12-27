@@ -55,14 +55,20 @@ export function pluginInstallRecords(library: PluginRuntimeDatabase): PluginRunt
   };
 }
 
+/** Resolve only real library paths. Resolving SQLite's in-memory marker would give every trial in this directory the same file. */
+function libraryPath(db: PluginRuntimeDatabase): string | undefined {
+  const file = (db as { readonly name?: unknown }).name;
+  return typeof file === "string" && file !== "" && file !== ":memory:" ? path.resolve(file) : undefined;
+}
+
 /**
  * The Home of a partition's library opened outside the assembly (a restore, a read of a closed project), by its file: `<Home>/projects/<id>/`
  * (including `<Home>/projects/personal/`) in a Home with a storage space. None for any other connection.
  */
 export function partitionHomeOf(db: PluginRuntimeDatabase): string | undefined {
-  const file = (db as { readonly name?: unknown }).name;
-  if (typeof file !== "string" || file === "" || file === ":memory:") return undefined;
-  const partition = partitionOfDatabasePath(path.resolve(file));
+  const file = libraryPath(db);
+  if (!file) return undefined;
+  const partition = partitionOfDatabasePath(file);
   return partition && existsSync(path.join(partition.homeDirectory, "storage-space.json")) ? partition.homeDirectory : undefined;
 }
 
@@ -120,8 +126,7 @@ export function homelessInstallDatabase(db: PluginRuntimeDatabase): PluginRuntim
   if (isPartitionConnection(db) || partitionHomeOf(db) !== undefined) throw new Error("Partition installations must use the Home installation table");
   let installs = homeless.get(db);
   if (!installs) {
-    const file = (db as { readonly name?: unknown }).name;
-    installs = openHomelessInstallStore(typeof file === "string" && file !== "" ? path.resolve(file) : undefined);
+    installs = openHomelessInstallStore(libraryPath(db));
     homeless.set(db, installs);
   }
   return installs;

@@ -187,6 +187,7 @@ export const scheduleManifest: PluginManifest = {
     { permission: "schedule:read", reason: "读取这个项目的定时", reason_text: { key: "schedule.permission.schedule-read.reason" } },
     { permission: "schedule:write", reason: "新建、修改、停用和删除定时", reason_text: { key: "schedule.permission.schedule-write.reason" } },
     { permission: "agent:run", reason: "到点请助理新开一段对话，按你写的原话办一次（只读）", reason_text: { key: "schedule.permission.agent-run.reason" } },
+    { permission: "work-records:read", reason: "助理按时办事时，可参考这个项目的工作记录，例如总结你这周做了什么", reason_text: { key: "schedule.permission.work-records-read.reason" } },
     { permission: "model:read", reason: "检查有没有选好能用的模型", reason_text: { key: "schedule.permission.model-read.reason" } },
     { permission: "model:invoke", reason: "把你写的一句话读成时间和要做的事", reason_text: { key: "schedule.permission.model-invoke.reason" } },
     { permission: "actions:delegate", reason: "按你的权限列出并停下别处会自己跑的事", reason_text: { key: "schedule.permission.actions-delegate.reason" } },

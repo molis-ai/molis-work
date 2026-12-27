@@ -190,7 +190,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-module-characters",
       "@molis-ai/molis-work-module-context-ledger",
       "@molis-ai/molis-work-module-judgment-rules",
-      "@molis-ai/molis-work-module-private-work-context",
       "@molis-ai/molis-work-module-projects",
       "@molis-ai/molis-work-module-shelf",
       "@molis-ai/molis-work-plugin-runtime",
@@ -336,7 +335,8 @@ export const WORKSPACE_PACKAGES = [
       "project-deletion-receipts",
       "projects.actions.v1",
       "projects.guidance.v1",
-      "projects.recycle.v1"
+      "projects.recycle.v1",
+      "runtime-context-bindings"
     ]
   }),
   entry("modules/context-ledger", "@molis-ai/molis-work-contracts/modules/context-ledger", {
@@ -358,13 +358,6 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-plugin-sdk",
       "@molis-ai/molis-work-storage",
       "@molis-ai/molis-work-sync-journal"
-    ]
-  }),
-  entry("modules/private-work-context", "@molis-ai/molis-work-contracts/modules/private-work-context", {
-    maturity: "slice",
-    extraWorkspaceDependencies: ["@molis-ai/molis-work-storage"],
-    capabilities: [
-      "runtime-context-bindings"
     ]
   }),
   entry("modules/artifacts", "@molis-ai/molis-work-contracts/modules/artifacts", {

@@ -1,22 +1,11 @@
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { CreateAndBindRuntimeContextInput, MolisWorkRuntimeContextResolution } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import type { ProjectRecord, ProjectsQueryApi } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
+import type { ProjectsSqliteDatabase } from "../sqlite.js";
 import { RuntimeContextBindingRepository } from "./context-bindings.js";
 import { RuntimeBindingRecords, RuntimeProjectBindingCommands, type RuntimeProjectBindingPorts } from "./project-binding-commands.js";
 import { bindingErrors, type RuntimeProjectBindingValidation } from "./project-binding-validation.js";
 import { boundResolution, RuntimeProjectResolution } from "./project-resolution.js";
-
-export * from "@molis-ai/molis-work-contracts/modules/private-work-context";
-export {
-  createRuntimeContextBindingTables,
-  createRuntimeContextSetupRequestTable,
-  createRuntimeContextSuggestionRejectionTable,
-  type RuntimeContextSetupRequestRecord,
-} from "./context-bindings.js";
-export { RuntimeProjectResolution, boundResolution } from "./project-resolution.js";
-export { createRuntimeProjectBindingValidation, type RuntimeProjectBindingValidation } from "./project-binding-validation.js";
-export { RuntimeProjectBindingCommands, type RuntimeProjectBindingPorts } from "./project-binding-commands.js";
 
 // ── project-setup.ts ──
 
@@ -32,7 +21,7 @@ export interface RuntimeProjectSetupPorts {
 }
 
 /** Apply replay rules around a Host-owned recoverable project provision. */
-export function createRuntimeProjectSetup(ports: RuntimeProjectSetupPorts) {
+function createRuntimeProjectSetup(ports: RuntimeProjectSetupPorts) {
   return async function createProjectAndBindRuntimeContext(
     input: CreateAndBindRuntimeContextInput,
   ): Promise<MolisWorkRuntimeContextResolution> {
@@ -96,7 +85,7 @@ export function createRuntimeProjectSetup(ports: RuntimeProjectSetupPorts) {
 // ── runtime-context-module.ts ──
 
 export interface RuntimeContextModuleOptions {
-  db: SqliteDatabase;
+  db: ProjectsSqliteDatabase;
   ledger: ContextLedgerApi;
   projects: RuntimeProjectBindingPorts & { query: ProjectsQueryApi };
   validation: RuntimeProjectBindingValidation;

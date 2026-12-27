@@ -8,8 +8,7 @@ import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/p
 import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { exists, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { createRuntimeContextModule, createRuntimeProjectBindingValidation } from "@molis-ai/molis-work-module-private-work-context";
-import { assertPartitionEnablementReady, normalizeProjectWorkspace, ProjectsModule } from "@molis-ai/molis-work-module-projects";
+import { assertPartitionEnablementReady, createRuntimeContextModule, createRuntimeProjectBindingValidation, normalizeProjectWorkspace, ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { advanceReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalSqliteStorage, assertStorageOwner, bindDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, retainStorageOwner, type SqliteDatabase, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { withoutReplicaEcho } from "@molis-ai/molis-work-sync-journal";

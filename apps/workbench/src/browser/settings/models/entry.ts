@@ -151,6 +151,25 @@ function modelFields(root: HTMLElement) {
   return { find, noKey, canPrice, credential, snapshotProvider, invalidField };
 }
 
+type Choice = { key: string; revision: string; value: ModelChoiceSetting };
+type ChoiceBinding = {
+  sync(receipt?: Choice, baseline?: Choice, snapshot?: Promise<Choice>): Promise<boolean>;
+  showError(): void;
+  cancelUndo(): void;
+};
+// A sent request can finish after the settings shell replaces its root. The
+// replacement can already be in the panel cache, outside the document.
+const modelPanels = new Set<WeakRef<ModelView>>();
+function peers(view: ModelView) {
+  const views: ModelView[] = [];
+  for (const ref of modelPanels) {
+    const panel = ref.deref();
+    if (!panel || !panel.session) modelPanels.delete(ref);
+    else if (panel.session === view.session) views.push(panel);
+  }
+  return views;
+}
+
 /**
  * What a use that names no model goes to (`use`: writing and working, or pictures): picked in its line, kept at once, and taken back from the
  * toast. The page is read again, since other lines name the model too.
@@ -158,7 +177,6 @@ function modelFields(root: HTMLElement) {
 function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof DEFAULT_MODEL_SETTING | typeof IMAGE_MODEL_SETTING, said: (model: string) => string) {
   const { root } = view;
   const path = "/api/settings/model-preferences";
-  type Choice = { key: string; revision: string; value: ModelChoiceSetting };
   type Choices = { values: Choice[]; previous?: { set?: ModelChoiceSetting; inherit?: true } };
   const read = async () => {
     const response = await molisWorkRequest<Choices>(path, { method: "GET" });
@@ -168,7 +186,8 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   const live = () => view.session !== null && view.session === molisWorkRequest.token();
   const rollback = () => [...field()?.options ?? []].find(option => option.defaultSelected)?.value;
   const optionId = (value: ModelChoiceSetting) => value.provider_id && JSON.stringify([value.provider_id, value.model_id]);
-  let implicit: string | undefined;
+  const effective = new Map<string, string>();
+  let undoing: { controller: AbortController; revision: number } | undefined;
   let latest: Choice | undefined;
   let failure: unknown;
   let issued = 0;
@@ -176,6 +195,7 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   // Model preferences increment a per-key integer in the write transaction.
   // Use it for the stored baseline. Intent order only controls focus and notices.
   const observe = (choice: Choice) => {
+    if (undoing && Number(choice.revision) > undoing.revision) undoing.controller.abort();
     if (!latest || Number(choice.revision) >= Number(latest.revision)) latest = choice;
   };
   const matches = (choice: Choice) => latest?.revision === choice.revision && optionId(latest.value) === optionId(choice.value);
@@ -184,7 +204,8 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
     if (!target) return;
     const options = [...target.options];
     const available = (v?: string) => options.some(option => option.value === v);
-    const selected = available(id) ? id : !id && available(implicit) ? implicit : rollback() ?? options[0]?.value;
+    const fallback = effective.get(id || "");
+    const selected = available(id) ? id : available(fallback) ? fallback : rollback() ?? options[0]?.value;
     if (!selected) return;
     for (const option of options) option.defaultSelected = option.value === selected;
     target.value = selected;
@@ -197,37 +218,40 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       if (failure) molisWorkRequest.show(error, failure);
     }
   };
-  const sync = async (receipt?: Choice, baseline?: Choice) => {
+  const sync = async (receipt?: Choice, baseline?: Choice, snapshot = read()) => {
     if (receipt) observe(receipt);
-    // A different POST may already have landed even if its reply is held.
+    // If a refresh replaced the selection while a GET was in flight, its
+    // snapshot is no longer evidence for that selection. Read the new state.
+    const initial = field();
+    let target = initial;
+    let stored: Choice | undefined;
     try {
-      const stored = await read();
-      if (live() && stored?.value) observe(stored);
-    } catch {
-      // With no observation from this operation the current rendered default
-      // can be fresher than the last receipt, e.g. after a manual refresh.
-      if (!receipt && !baseline) {
-        if (live()) showError();
-        return;
+      stored = await snapshot;
+      if (live() && target !== field()) {
+        target = field();
+        stored = undefined;
+        stored = await read();
       }
-    }
-    if (!live()) return;
-    if (latest) paint(optionId(latest.value));
-    if (receipt) {
-      await reconcileList(view, true);
-      if (!root.isConnected) {
-        const panel = document.querySelector<HTMLElement>("[data-model-settings]");
-        const active = panel && bound.get(panel);
-        if (active && active.session === view.session) await reconcileList(active, true);
-      }
-    }
+    } catch { /* Never retry a mutation when a read fails. */ }
+    if (!live()) return false;
+    const stable = target === field() && !view.reading;
+    if (stable && stored?.value) observe(stored);
+    // Publish a restored choice together with the enabled control. In the
+    // normal case the refreshed row already contains both. Only paint the
+    // original control when the panel is cached or the HTML read failed.
+    if (receipt) await reconcileList(view, true);
+    if (stable && live() && field() === target && latest &&
+        (stored?.value || (initial === target && (receipt || baseline)))) paint(optionId(latest.value));
     if (live()) showError();
+    return stable && !!stored?.value && matches(stored);
   };
+  view.choices[use] = { sync, showError, cancelUndo: () => undoing?.controller.abort() };
   const put = async (value: ModelChoiceSetting, model: string, undo?: Choice) => {
     const control = field();
     if (!control || !current(view)) return;
     const serial = ++issued;
     let saved: Choice | undefined;
+    let cancellation: AbortController | undefined;
     control.disabled = true;
     if (!undo) {
       failure = undefined;
@@ -235,26 +259,48 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
     }
     try {
       saved = await read();
-      if (!current(view) || serial !== issued || !field()) return;
+      if (serial !== issued) return;
+      if (!current(view) || !field()) {
+        if (live() && control === field()) paint(rollback());
+        return;
+      }
+      if (undo && field() !== control) {
+        const now = field();
+        saved = await read();
+        if (!current(view) || serial !== issued || now !== field()) return;
+      }
       if (saved.value) observe(saved);
       if (undo && (!matches(undo) || saved.revision !== undo.revision)) {
         if (latest) paint(optionId(latest.value));
         return;
       }
       const previous = rollback();
-      if (!saved.value?.provider_id) implicit = previous;
+      const savedId = optionId(saved.value);
+      if (previous && ![...control.options].some(o => o.value === savedId)) effective.set(savedId || "", previous);
+      if (!undo) {
+        // An earlier undo must not outlive a newer selection, even when the
+        // user later picks the same model again in a different panel.
+        for (const panel of peers(view)) panel.choices[use]?.cancelUndo();
+      } else {
+        cancellation = new AbortController();
+        undoing = { controller: cancellation, revision: Number(undo.revision) };
+      }
       const result = await molisWorkRequest<Choices>(path, {
+        ...(cancellation ? { signal: cancellation.signal } : {}),
         body: { key: setting, layer: "personal", expected_revision: saved.revision,
           change: { set: value }, request_id: crypto.randomUUID(),
-          // The owner checks this layer inside its transaction, closing the
-          // interval between undo validation and the actual write.
+          // The owner also checks the value inside its write transaction.
           ...(undo ? { recovery: { previous: { set: undo.value } } } : {}) },
       });
       if (!live()) return;
       const receipt = result.values.find(row => row.key === setting)!;
       if (serial === issued) failure = undefined;
-      await sync(receipt);
-      if (serial !== issued || !current(view) || !field() || !matches(receipt)) return;
+      if (undoing?.controller === cancellation) undoing = undefined;
+      const snapshot = read();
+      const updates = peers(view).filter(panel => panel !== view).map(panel => panel.choices[use]?.sync(receipt, undefined, snapshot));
+      const [confirmed] = await Promise.all([sync(receipt, undefined, snapshot), ...updates]);
+      if (!confirmed || serial !== issued || !current(view) || !field() || !matches(receipt) ||
+          optionId(receipt.value) !== field()?.value) return;
       if (!judgmentKey(root) && document.activeElement === document.body) field()?.focus({ preventScroll: true });
       if (undo) return;
       const prior = result.previous?.inherit ? {} : result.previous?.set ?? saved.value ?? {};
@@ -269,12 +315,17 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       } });
     } catch (error) {
       if (serial !== issued || !live()) return;
+      if (cancellation?.signal.aborted) {
+        await sync();
+        return;
+      }
       failure = error;
       paint(rollback());
       await sync(undefined, saved);
     } finally {
-      if (serial === issued && root.contains(control)) {
-        if (!view.busy) control.disabled = false;
+      if (undoing?.controller === cancellation) undoing = undefined;
+      if (serial === issued) {
+        if (!view.busy || !root.contains(control)) control.disabled = false;
         else if (!view.locked.includes(control)) view.locked.push(control);
       }
     }
@@ -423,6 +474,9 @@ function bindFallback(root: HTMLElement) {
       option.dataset.service + " · " + option.dataset.origin;
     confirm.returnValue = "";
     confirm.showModal();
+    // dialog.close() queues its close event. Keep the provisional value locked
+    // until cancel restores it or the confirmed write has actually settled.
+    setAvailable(false);
   });
   confirm.addEventListener("close", () => {
     const selected = confirming;
@@ -555,6 +609,7 @@ function expire(view: ModelView) {
   view.credits = undefined;
   view.pendingWrite = undefined;
   view.listRead = view.listWrites;
+  for (const binding of Object.values(view.choices)) binding.cancelUndo();
   view.session = null;
   const card = view.fields.find("[data-managed-track]");
   if (card) showCredits(card);
@@ -719,12 +774,15 @@ function applyModelRows(root: HTMLElement, replacement: HTMLElement) {
       bindFallback(root);
     }
   }
+  const view = bound.get(root);
+  if (view) for (const binding of Object.values(view.choices)) binding.showError();
   const judgment = replacement.querySelector("[data-judgment-settings]");
   if (judgment && !judgmentKey(root)) root.querySelector("[data-judgment-settings]")?.replaceWith(judgment);
   if (document.activeElement === document.body) judgmentKey(root)?.focus({ preventScroll: true });
 }
 
 interface ModelView {
+  choices: Partial<Record<"default" | "image", ChoiceBinding>>;
   root: HTMLElement;
   session: string | null;
   watching?: boolean;
@@ -768,6 +826,7 @@ function createModelView(root: HTMLElement, options: ModelOptions, otherTabs: Br
   const fields = modelFields(root);
   const { find, noKey, canPrice } = fields;
   const view: ModelView = {
+    choices: {},
     root,
     session: molisWorkRequest.token() || null,
     generation: 0,
@@ -1353,6 +1412,8 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
   if (existing) return resume(existing);
   const view = createModelView(root, options, otherTabs);
   bound.set(root, view);
+  peers(view); // Drop weak entries from discarded panels.
+  modelPanels.add(new WeakRef(view));
   const { find } = view.fields;
   view.showPrices();
   const syncKeyField = () => {

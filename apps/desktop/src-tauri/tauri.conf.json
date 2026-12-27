@@ -37,7 +37,12 @@
   "bundle": {
     "active": true,
     "targets": ["app", "dmg"],
-    "resources": ["resources/molis-work-runtime"],
+    "resources": [
+      "resources/molis-work-runtime",
+      "en.lproj/InfoPlist.strings",
+      "ja.lproj/InfoPlist.strings",
+      "zh-Hans.lproj/InfoPlist.strings"
+    ],
     "icon": ["icons/icon.png", "icons/icon.icns"],
     "macOS": {
       "minimumSystemVersion": "13.0"

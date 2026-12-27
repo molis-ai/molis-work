@@ -21,6 +21,10 @@ export const NOTES_WRITE: ActionView = { capability_id: "fixture.notes.write", o
 /** Discoverable by the same caller but not chosen for the round. */
 export const NOTES_DELETE: ActionView = { ...NOTES_WRITE, capability_id: "fixture.notes.delete",
   action: { ...NOTES_WRITE.action, title: "Delete every note", description: "Remove all notes" } };
+/** A read whose answer a test sets (`setAnswer`). */
+export const NOTES_READ: ActionView = { ...NOTES_WRITE, capability_id: "fixture.notes.read", operation: "query",
+  action: { ...NOTES_WRITE.action, title: "Read the notes", description: "Read notes and their sources", kind: "query", effect: "read",
+    output_schema: { type: "object" } } };
 export const refOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 export async function until<T>(read: () => T | Promise<T>): Promise<NonNullable<T>> {
@@ -50,6 +54,8 @@ export async function suggestRound(t: TestContext, budgets: Partial<typeof DEFAU
   const turns: Turn[] = [], requests: Body[] = [];
   const counts = { invoked: 0, checked: 0 };
   let available: ActionView[] = [NOTES_WRITE, NOTES_DELETE];
+  const written: unknown[] = [];
+  let answer: unknown = { saved: "ran" };
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as Body;
     requests.push(body);
@@ -68,13 +74,19 @@ export async function suggestRound(t: TestContext, budgets: Partial<typeof DEFAU
         counts.checked++;
         if (typeof (input as { text?: unknown } | null)?.text !== "string") throw new ActionError("actions.input_invalid", "text must be a string", { text_key: "" });
       },
-      invoke: async () => { counts.invoked++; return { saved: "ran" }; },
+      invoke: async (ref: ExactActionReference, input: unknown) => { counts.invoked++; if (ref.capability_id !== NOTES_READ.capability_id) { written.push(input); return { saved: "ran" }; } return answer; },
     }) });
   const session = await adapter.createSession({ ...owner, title: "Suggestions" });
   return {
     home, queue, host, turns, requests, counts, owner, directory, session, authority,
     get adapter() { return adapter; },
     setAvailable(views: ActionView[]) { available = views; },
+    /** What `NOTES_READ` answers with. */
+    setAnswer(value: unknown) { answer = value; },
+    /** The input of each change that ran. */
+    written,
+    pending: () => until(() => queue.list(owner.project_id, "pending")[0]),
+    approve: (review: ReturnType<typeof queue.list>[number]) => queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }),
     start: (task: string, execution: "read-only" | "operate" = "operate", hostTools: string[] = ["suggest-action"], action_tools = [refOf(NOTES_WRITE)]) =>
       host.start("prologue", { ...owner, session, task, role_id: "writer", action_tools }, authority(execution, hostTools)),
     /** The same round through the capability gateway, as the Character given (none: every action). */

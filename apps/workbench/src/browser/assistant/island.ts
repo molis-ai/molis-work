@@ -440,7 +440,15 @@ export function createAssistant(host: Host) {
     },
     ask: (text: string) => mounted.composer.say(text, {}),
     /** A matter handed over from its page: a new conversation that belongs to it, whatever is open here. */
-    matter: async (words: string, itemId: string) => { mounted.composer.askAssistant(); await mounted.switchTo(null); mounted.setPanel(true); await mounted.composer.say(words, { work_item_id: itemId }); },
+    matter: async (words: string, itemId: string) => {
+      const project = session.project?.id;
+      mounted.composer.askAssistant();
+      await mounted.switchTo(null);
+      if (!project || session.project?.id !== project || session.signal.aborted) return false;
+      mounted.setPanel(true);
+      const sent = await mounted.composer.say(words, { work_item_id: itemId });
+      return !!sent && sent.consumed;
+    },
     openEvent: mounted.heading.openEvent,
     dialog: (open: boolean) => mounted.setPanel(open),
     parked: (subject: Subject) => { if (subject.kind === WORK_KIND) { if (session.curId === subject.id) void mounted.switchTo(null); } else mounted.heading.closeEvent(mounted.heading.eventKey(subject)); mounted.setPanel(false); },

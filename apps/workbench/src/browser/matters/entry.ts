@@ -13,7 +13,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import { addNotificationStyles } from "../notifications/entry.js";
 import { openChoices } from "../notifications/later.js";
 import { fly, type Marks, marksOf, still } from "./fly.js";
-import { arrangedWords, bindDragging, editMatter, finishMatter, type ListPorts, type ListState, moveByKey, nameMatterForObject, openArrange, openGroupMenu, openMatterMenu, rememberDraft, tail } from "./list.js";
+import { arrangedWords, bindDragging, draftFor, editMatter, finishMatter, itemForm, newList, syncDraft, type ListPorts, type ListState, moveByKey, nameMatterForObject, openArrange, openGroupMenu, openMatterMenu, rememberDraft, tail } from "./list.js";
 import {
   buildPathView, itemName, listGroups, matterInside, matterProgress, matterThings, placeOf, readPath, renderDayAsk, subjectId, titleOf,
   type Just, type SettledStep,
@@ -42,7 +42,7 @@ const focusKey = (node: HTMLElement) => {
 };
 
 interface MattersState {
-  readonly list: ListState;
+  list: ListState;
   readonly things: Map<string, readonly MainlineContentEntryView[]>;
   readonly begun: Set<string>;
   readonly settled: SettledStep[];
@@ -88,7 +88,7 @@ interface MattersControls {
   showItem(id: string, face: "all" | "line"): void;
   chooseDay(node: HTMLElement, date: string): Promise<void>;
   finish(step: WorkPathNow, completed?: boolean): Promise<void>;
-  note(name: string, again: () => void): Promise<void>;
+  note(name: string): Promise<string>;
   change(to: string, body: Record<string, unknown>, focus?: string): Promise<boolean>;
 }
 
@@ -144,7 +144,11 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   }
   else if (data.mtPut) host.putIn(data.mtPut);
   else if (data.mtAsk) editMatter(ports(), { id: data.mtAsk, type: "ask" });
-  else if (data.mtCancelEdit) { list.itemForm = undefined; draw(state.face === "line" ? '[data-stop="now"] .mt-title' : tail(data.mtCancelEdit)); }
+  else if (data.mtCancelEdit) {
+    const key = target.closest<HTMLFormElement>("[data-mt-name]")?.dataset.mtName;
+    if (key) list.edits.delete(key);
+    draw(state.face === "line" ? '[data-stop="now"] .mt-title' : tail(data.mtCancelEdit));
+  }
   else if (data.mtOpen) void unfold(data.mtOpen, data.mtOpen);
   else if (data.mtDone) finishMatter(ports(), data.mtDone);
   else if (data.mtMenu) openMatterMenu(ports(), target, data.mtMenu);
@@ -160,46 +164,73 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   else if ("mtLeave" in data) leave();
 }
 
-function handleMatterSubmit(ctrl: MattersControls, event: SubmitEvent): void {
-  const form = (event.target as Element).closest<HTMLFormElement>("[data-mt-name]"), name = form?.querySelector("input")?.value.trim();
+async function handleMatterSubmit(ctrl: MattersControls, event: SubmitEvent): Promise<void> {
+  const form = (event.target as Element).closest<HTMLFormElement>("[data-mt-name]");
   if (!form) return;
   event.preventDefault();
+  const key = form.dataset.mtName!, input = form.querySelector("input")!, name = input.value.trim();
   if (!name) return;
-  const { list } = ctrl.state;
-  const [what, id] = form.dataset.mtName!.split(/:(.*)/su) as [string, string | undefined];
-  (document.activeElement as HTMLElement | null)?.blur(); list.editing = ""; list.itemForm = undefined; list.adding = false;
-  // What could not be saved stands in its field again, as it was written.
-  const field = `[data-mt-name="${CSS.escape(form.dataset.mtName!)}"] input`;
-  const again = (reopen: () => void) => { reopen(); ctrl.draw(field); const input = ctrl.state.page?.querySelector<HTMLInputElement>(field); if (input) input.value = name; };
-  if (what === "item" || what === "jot") {
-    if (form.ariaBusy === "true") return;
-    form.ariaBusy = "true";
-    void ctrl.note(name, () => again(() => { list.jotting = what === "jot" ? { text: name } : undefined; }));
+  const { list } = ctrl.state, [what, id] = key.split(/:(.*)/su);
+  const field = `[data-mt-name="${CSS.escape(key)}"] input`;
+  if (what === "group") {
+    list.editing = ""; list.adding = false;
+    input.blur();
+    const saved = await ctrl.change("/api/mainline/groups/edit", id ? { op: "rename", group_id: id, name } : { op: "add", name });
+    if (!saved && list === ctrl.state.list) {
+      if (id) list.editing = id; else list.adding = true;
+      ctrl.draw(field);
+      const again = ctrl.state.page?.querySelector<HTMLInputElement>(field);
+      if (again) again.value = name;
+    }
+    return;
   }
-  else if (what === "ask" && id) {
-    if (id === ctrl.state.starting) ctrl.state.starting = "";
-    if (id === ctrl.state.expanded) ctrl.state.expanded = "";
-    ctrl.draw(); ctrl.host.ask(name, id);
+  if (what === "item" && !list.jotting) list.jotting = {};
+  const draft = draftFor(list, key);
+  if (!draft || draft.saving) return;
+  draft.text = input.value; draft.saving = true;
+  syncDraft(form, draft); input.blur();
+  let created: string | undefined, saved = false;
+  try {
+    if (!id) { created = await ctrl.note(name); saved = true; }
+    else if (what === "ask") saved = await ctrl.host.ask(name, id);
+    else saved = await ctrl.change("/api/mainline/items/rename", { item_id: id, name });
+  } catch (error) { ctrl.host.toast(error, true); }
+  if (draftFor(list, key) !== draft) return;
+  draft.saving = false;
+  if (saved) {
+    if (id) list.edits.delete(key); else list.jotting = undefined;
+    if (what === "ask" && list === ctrl.state.list) {
+      if (id === ctrl.state.starting) ctrl.state.starting = "";
+      if (id === ctrl.state.expanded) ctrl.state.expanded = "";
+    }
   }
-  else if (what === "group" && !id) void ctrl.change("/api/mainline/groups/edit", { op: "add", name }).then(done => { if (!done) again(() => { list.adding = true; }); });
-  else if (what === "group") void ctrl.change("/api/mainline/groups/edit", { op: "rename", group_id: id, name }).then(done => { if (!done) again(() => { list.editing = id!; }); });
-  else void ctrl.change("/api/mainline/items/rename", { item_id: id, name }, tail(id!)).then(done => { if (!done) again(() => { list.itemForm = { type: "rename", id: id!, text: name }; }); });
+  if (list !== ctrl.state.list) return;
+  if (created) ctrl.showItem(created, ctrl.state.face);
+  else ctrl.draw(!saved ? field : what === "rename" && id ? tail(id) : undefined);
 }
 
 function handleMatterKeys(ctrl: MattersControls, event: KeyboardEvent): void {
   const { list } = ctrl.state, row = (event.target as Element).closest<HTMLElement>("[data-mt-item]");
   if (event.altKey && row && list.by === "group" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
     event.preventDefault(); moveByKey(ctrl.ports(), row.dataset.mtItem!, event.key === "ArrowDown");
-  } else if (event.key === "Escape" && !event.isComposing && (list.jotting || list.adding || list.editing || list.itemForm || list.selected)) {
+  } else if (event.key === "Escape" && !event.isComposing) {
+    const target = event.target as Element;
+    const key = target.closest<HTMLFormElement>("[data-mt-name]")?.dataset.mtName;
+    const day = target.closest(".mt-day")?.querySelector<HTMLElement>("[data-mt-of]")?.dataset.mtOf;
+    if (day) list.edits.delete("date:" + day);
+    else if (key === "jot" || key === "item") list.jotting = undefined;
+    else if (key && list.edits.has(key)) list.edits.delete(key);
+    else if (list.adding || list.editing) { list.adding = false; list.editing = ""; }
+    else if (list.selected) delete list.selected;
+    else return;
     event.preventDefault(); event.stopPropagation();
-    list.jotting = undefined; list.adding = false; list.editing = ""; list.itemForm = undefined; delete list.selected;
     (document.activeElement as HTMLElement | null)?.blur(); ctrl.draw();
   }
 }
 
 function detailFor(host: MattersHost, state: MattersState, id: string, hasStep: boolean, foldable: boolean): string {
-  const view = host.view.read(), form = state.list.itemForm;
-  if (form?.id === id) return form.type === "date" ? renderDayAsk(view, form, id) : renderMatterEdit(form.type, id, form.text ?? itemName(view, id));
+  const view = host.view.read(), form = itemForm(state.list, id);
+  if (form) return form.type === "date" ? renderDayAsk(view, form, id) : renderMatterEdit(form.type, id, form.text ?? itemName(view, id));
   return matterInside(view, state.things, host.pluginTitle, id, host.line.read().events, {
     ...(foldable ? { expanded: state.expanded === id } : {}), failed: state.failed.has(id), hasStep,
   });
@@ -218,22 +249,23 @@ function paintMattersPage(
   const { page, list } = state;
   if (!page) return;
   const all = host.view.read(), read = path(), loadState = host.view.state();
+  const empty = !all.mainline.items.length && !read.now.length && !read.ahead.length;
   const faceHtml = () => {
     if (loadState === "error" && !all.mainline.revision) return renderMattersFailed();
     if (!all.mainline.revision || !host.line.read().ready) return renderMattersLoading();
-    if (!all.mainline.items.length && !read.now.length && !read.ahead.length) return renderMattersEmpty();
+    if (empty) return renderMattersEmpty(list.jotting?.text);
     if (state.face === "line") return `<div class="mt-face">${renderPath(pathView(read))}</div>`;
     const under = (id: string) => {
       if (state.open !== id) return undefined;
       const step = read.now.find(one => one.item_id === id);
-      const asks = step?.asks.some(task => task.decisions.length) && list.itemForm?.id !== id ? host.line.questions(step.asks) : "";
+      const asks = step?.asks.some(task => task.decisions.length) && !itemForm(list, id) ? host.line.questions(step.asks) : "";
       return (asks ? `<div class="mt-questions">${asks}</div>` : "") + detailFor(host, state, id, Boolean(step), false);
     };
     return `<div class="mt-face">${renderMatterList(listGroups(all, read, list.by, { open: state.open, plugin: host.pluginTitle, editing: list.editing, ...(list.selected ? { selected: list.selected } : {}), under }),
       { count: all.mainline.completed_total, open: list.doneOpen, rows: all.mainline.completed.map(id => ({ id, title: itemName(all, id) })) }, { movable: list.by === "group" && !list.selected, adding: list.adding, ...(list.selected ? { selected: list.selected.size } : {}) })}</div>`;
   };
-  const loaded = Boolean(all.mainline.revision), empty = !all.mainline.items.length && !read.now.length;
-  const html = renderMattersHead(state.face, format.date(new Date().toISOString(), "date"), state.face === "all" && loaded && !empty ? arrangedWords(list.by) : null, list.jotting?.text) + `<div class="mt-scroll">${faceHtml()}</div>`;
+  const loaded = Boolean(all.mainline.revision);
+  const html = renderMattersHead(state.face, format.date(new Date().toISOString(), "date"), state.face === "all" && loaded && !empty ? arrangedWords(list.by) : null, empty ? undefined : list.jotting?.text) + `<div class="mt-scroll">${faceHtml()}</div>`;
   if (html === state.drawn && !focus) return;
   // What is being typed is the person's: a read that lands meanwhile waits for them.
   if (!focus && holds()) return;
@@ -241,6 +273,13 @@ function paintMattersPage(
   const previous = stop();
   const box = scroller(), top = box?.scrollTop ?? 0, at = document.activeElement instanceof HTMLElement && page.contains(document.activeElement) ? focusKey(document.activeElement) : "", from = marksOf(page), first = !state.drawn;
   state.drawn = html; keepNote(page, () => { page.innerHTML = html; });
+  for (const form of page.querySelectorAll<HTMLFormElement>("[data-mt-name]")) {
+    const draft = draftFor(list, form.dataset.mtName!);
+    if (draft) {
+      syncDraft(form, draft);
+      if (draft.selection) form.querySelector("input")?.setSelectionRange(...draft.selection);
+    }
+  }
   window.molisEnhanceDateInputs?.(page);
   const now = scroller(); if (now) now.scrollTop = first && state.face === "all" ? state.listTop : top;
   // Move the line between steps. An expanding detail must never have the next row slide over its controls.
@@ -308,8 +347,10 @@ function paintMattersBeside(
 export function createMatters(host: MattersHost) {
   addStyles();
   const RIDE = `molis.matters.beside:${host.projectId}`;
+  // Layout switches unmount the tab. Keep unsent words only in this window, never in navigation storage.
+  const drafts = new Map<string, ListState>();
   const state: MattersState = {
-    list: { by: "group", editing: "", adding: false, doneOpen: false },
+    list: newList(),
     things: new Map(), begun: new Set(), settled: [],
     face: "line", open: "", starting: "", expanded: "", failed: new Set(), listTop: 0, earlierOpen: false,
     page: null, just: undefined, calm: 0, calmTimer: 0, beat: 0, stood: undefined, answered: "", drawn: "",
@@ -427,7 +468,7 @@ export function createMatters(host: MattersHost) {
     void load(id);
   };
   const chooseDay = async (node: HTMLElement, date: string) => {
-    const id = node.dataset.mtOf!, kind = node.dataset.mtKind!; state.list.itemForm = undefined;
+    const id = node.dataset.mtOf!, kind = node.dataset.mtKind!; state.list.edits.delete("date:" + id);
     if (await change("/api/mainline/items/convert", { item_id: id, kind, request_id: crypto.randomUUID(), ...(date ? { date } : {}) }, state.face === "all" ? tail(id) : '[data-stop="now"] .mt-title') && state.starting === id) { state.starting = ""; draw(); }
   };
   const finish = async (step: WorkPathNow, completed = true) => {
@@ -436,14 +477,11 @@ export function createMatters(host: MattersHost) {
     if (completed) { state.stood = undefined; showJust(step, titleOf(step), () => { void finish(step, false); }); document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
     else { state.just = undefined; clearTimeout(state.beat); const at = state.settled.findIndex(one => one.key === step.key); if (at >= 0) state.settled.splice(at, 1); state.stood = step; document.dispatchEvent(new CustomEvent("molis-work:attention-refresh")); }
   };
-  const note = async (name: string, again: () => void) => {
-    const page = state.page;
-    try {
-      const { item } = await host.call<{ item: { item_id: string } }>("/api/mainline/items/create", { name });
-      await host.view.refresh();
-      if (page === state.page) { state.list.jotting = undefined; showItem(item.item_id, state.face); }
-      host.toast(t.text("workbench.mainline.created-toast", { name }));
-    } catch (error) { host.toast(error, true); if (page === state.page) again(); }
+  const note = async (name: string) => {
+    const { item } = await host.call<{ item: { item_id: string } }>("/api/mainline/items/create", { name });
+    await host.view.refresh();
+    host.toast(t.text("workbench.mainline.created-toast", { name }));
+    return item.item_id;
   };
   const putInto = (subject: ActionSubject, to: { readonly item_id: string } | { readonly name: string }) => putSubjectIntoMatter(host, change, draw, subject, to);
   const choose = async (subject: ActionSubject, from: HTMLElement) => {
@@ -473,15 +511,25 @@ export function createMatters(host: MattersHost) {
       if (root === state.page) { if (came) { state.stood = path().now[0]; reloadDetails(); } draw(); return; }
       keepPosition(state); clear();
       clearTimeout(state.beat); state.just = state.stood = undefined; state.settled.length = 0; state.answered = "";
-      state.list.editing = ""; state.list.itemForm = undefined; state.list.adding = false; state.list.jotting = undefined; delete state.list.selected;
+      const previous = state.page?.dataset.systemTab, next = root?.dataset.systemTab;
+      if (previous && (state.list.jotting || state.list.edits.size)) drafts.set(previous, state.list);
+      state.list = (next && drafts.get(next)) || newList();
+      if (next) drafts.delete(next);
+      state.list.editing = ""; state.list.adding = false; delete state.list.selected;
       state.page = root; state.drawn = "";
       Object.assign(state, readPosition(root));
       if (!root) return;
       if (!root.dataset.mattersBound) {
         root.dataset.mattersBound = "";
-        root.addEventListener("click", press, true); root.addEventListener("submit", event => handleMatterSubmit(ctrl, event)); root.addEventListener("keydown", event => handleMatterKeys(ctrl, event)); bindDragging(ports, root);
+        root.addEventListener("click", press, true); root.addEventListener("submit", event => void handleMatterSubmit(ctrl, event)); root.addEventListener("keydown", event => handleMatterKeys(ctrl, event)); bindDragging(ports, root);
         root.addEventListener("input", event => rememberDraft(state.list, event.target));
-      root.addEventListener("change", event => { const input = event.target as HTMLInputElement;
+        root.addEventListener("focusout", event => {
+          const input = event.target;
+          if (!(input instanceof HTMLInputElement)) return;
+          const draft = draftFor(state.list, input.form?.dataset.mtName ?? "");
+          if (draft && input.selectionStart !== null) draft.selection = [input.selectionStart, input.selectionEnd!, input.selectionDirection ?? "none"];
+        });
+        root.addEventListener("change", event => { const input = event.target as HTMLInputElement;
           // While a year is typed the field already gives whole dates, of the year 2, then 20.
           if ("mtDayOther" in input.dataset && Number(input.value.slice(0, 4)) >= 1000) void chooseDay(input, input.value); });
       }

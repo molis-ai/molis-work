@@ -260,7 +260,7 @@ export function createComposer(options: Options) {
       const founded = error.body?.details?.work?.work_id;
       if (founded && founded === editorState.mountedEditor) mount = founded;
       if (!here()) return;
-      if (!extra.written_by && !input.value.trim()) starters.setWords(text);
+      if (!extra.written_by && !extra.work_item_id && !input.value.trim()) starters.setWords(text);
       showError(error);
     }).finally(() => { editorState.sending -= 1; syncComposer(); if (here()) composer?.refresh("lines"); });
   };

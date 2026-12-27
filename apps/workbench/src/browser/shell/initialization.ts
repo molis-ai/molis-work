@@ -377,7 +377,7 @@ function mountMainlineWidgets(
               const { plugin, item } = tw?.front() ?? { plugin: null, item: null };
               return plugin ? { surface: plugin, id: item } : null;
             },
-            ask: (words, itemId) => void refs.assistantIsland?.matter(words, itemId),
+            ask: async (words, itemId) => refs.assistantIsland?.matter(words, itemId) ?? false,
             putIn: (itemId) => workItemContentsHandle?.openPickObject?.(itemId),
             column: {
               list: document.querySelector<HTMLElement>("[data-directory-list]"),

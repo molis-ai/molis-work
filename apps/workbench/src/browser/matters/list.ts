@@ -5,11 +5,18 @@ import { groupDisplayName, showUndoOrToast } from "../mainline-names.js";
 import { type Arranged, asksDay, itemName } from "./model.js";
 import type { MattersHost } from "./ports.js";
 
+interface Draft {
+  text?: string;
+  saving?: boolean;
+  selection?: [number, number, "forward" | "backward" | "none"];
+}
+type ItemForm = ({ id: string; type: "rename" | "ask" } & Draft) | { id: string; type: "date"; kind: string };
+
 /** What the list of all matters keeps of itself while it shows. */
 export interface ListState {
   by: Arranged; editing: string; adding: boolean; doneOpen: boolean; selected?: Set<string>;
-  jotting?: { text: string };
-  itemForm?: { id: string; type: "rename" | "ask"; text?: string } | { id: string; type: "date"; kind: string };
+  jotting?: Draft;
+  readonly edits: Map<string, ItemForm>;
 }
 export interface ListPorts {
   readonly host: MattersHost;
@@ -62,18 +69,47 @@ export function nameMatterForObject(from: HTMLElement, named: (name: string) => 
   from.setAttribute("aria-expanded", "true"); const input = holder.querySelector("input")!; input.focus();
 }
 
-/** Preserve unfinished words when switching between the line and the list. Drafts stay in this tab only. */
-export function rememberDraft(state: ListState, target: EventTarget | null): void {
-  if (!(target instanceof HTMLInputElement)) return;
-  const key = target.form?.dataset.mtName, form = state.itemForm;
-  if (key === "jot" && state.jotting) state.jotting.text = target.value;
-  if (form && form.type !== "date" && key === form.type + ":" + form.id) form.text = target.value;
+export function newList(): ListState {
+  return { by: "group", editing: "", adding: false, doneOpen: false, edits: new Map() };
 }
 
-export function editMatter(ports: ListPorts, form: NonNullable<ListState["itemForm"]>): void {
+/** A quick rename or choice of day can cover an unfinished request without replacing it. */
+export function itemForm(state: ListState, id: string): ItemForm | undefined {
+  return state.edits.get("date:" + id) ?? state.edits.get("rename:" + id) ?? state.edits.get("ask:" + id);
+}
+
+export function draftFor(state: ListState, key: string): Draft | undefined {
+  if (key === "jot" || key === "item") return state.jotting;
+  const form = state.edits.get(key);
+  return form?.type === "date" ? undefined : form;
+}
+
+export function syncDraft(form: HTMLFormElement, draft: Draft): void {
+  form.ariaBusy = String(!!draft.saving);
+  const submit = form.querySelector<HTMLButtonElement>('[type="submit"]');
+  if (submit) submit.disabled = !!draft.saving;
+}
+
+/** While a save is on its way, the next words start a different draft. Its predecessor can only clear itself. */
+export function rememberDraft(state: ListState, target: EventTarget | null): void {
+  if (!(target instanceof HTMLInputElement) || !target.form) return;
+  const key = target.form.dataset.mtName;
+  if (!key) return;
+  let draft = draftFor(state, key);
+  if (key === "item" || key === "jot") {
+    if (!draft || draft.saving && target.value !== draft.text) draft = state.jotting = {};
+  } else if (draft?.saving && target.value !== draft.text) {
+    const old = state.edits.get(key);
+    if (old && old.type !== "date") { const next = { ...old, saving: false }; state.edits.set(key, next); draft = next; }
+  }
+  if (draft) { draft.text = target.value; syncDraft(target.form, draft); }
+}
+
+export function editMatter(ports: ListPorts, form: ItemForm): void {
   const id = CSS.escape(form.id);
   if (!ports.line) ports.inside(form.id);
-  ports.state.itemForm = form;
+  const key = form.type + ":" + form.id;
+  if (form.type === "date" || !ports.state.edits.has(key)) ports.state.edits.set(key, form);
   ports.draw(form.type === "date" ? `[data-mt-day][data-mt-of="${id}"]` : `[data-mt-name="${form.type}:${id}"] input`);
 }
 

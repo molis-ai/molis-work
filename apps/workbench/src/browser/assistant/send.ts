@@ -21,7 +21,7 @@ export interface Extra {
   work_item_id?: string;
 }
 export interface Intent {
-  body: Body; drafted?: boolean; owner?: Draft; unsentKey: string; current: string; projectOnce?: ProjectOnce; work: string | null;
+  body: Body; fromMatter?: boolean; drafted?: boolean; owner?: Draft; unsentKey: string; current: string; projectOnce?: ProjectOnce; work: string | null;
   partition: string; target: string; route: string; character?: AssistantCharacter | null; tray: AssistantMaterial[];
   files: AssistantMaterial[]; selection: SelectedText | null; removed: string[]; joined: string[];
 }
@@ -56,6 +56,14 @@ function buildSendBody(
   text: string, extra: Extra, submission: string, requestId: string, landedWork: string | undefined,
 ) {
   const { session, targeting, choices, materials, getWork, tray, heading, readText } = opts;
+  // The inline handoff is written separately, for this project. Neither the destination nor the materials
+  // of a different draft in the ordinary composer belong to it.
+  if (extra.work_item_id) {
+    if (!session.project || session.curId) throw new Error(readText("workbench.assistant-stream.closed"));
+    const partition = session.project.id;
+    const body: Body = { text, scope: partition, work_item_id: extra.work_item_id, materials: [], submission_id: submission, request_id: requestId };
+    return { body, character: undefined, partition };
+  }
   const pageSend = extra.written_by === "page";
   const body: Body = { text, ...(extra.workspace_id ? { workspace_id: extra.workspace_id } : {}), request_id: requestId, submission_id: submission,
     ...(pageSend ? { written_by: extra.written_by, context: extra.context, materials: extra.materials ?? [] }
@@ -75,7 +83,7 @@ function buildSendBody(
   } else {
     body.scope = choices.selectedPartition();
     if (!pageSend && targeting.nextRemembering) body.remembering = targeting.nextRemembering;
-    const matter = extra.work_item_id ?? session.currentWorkItem?.id;
+    const matter = session.currentWorkItem?.id;
     if (body.scope === session.project?.id && matter) body.work_item_id = matter;
     const executor = pageSend ? extra.executor : targeting.nextExec;
     if (executor && executor !== "assistant") {
@@ -184,7 +192,7 @@ export function createSend(options: Options) {
     if (!intent.work) {
       if (intent.drafted) drafts.promote(work.work_id, delivered, error => { if (session.curId === work.work_id) showError(error); });
       session.askedIn = work.work_id;
-      targeting.nextRemembering = undefined;
+      if (!intent.fromMatter) targeting.nextRemembering = undefined;
     }
     session.curId = work.work_id; conversation.pending.draw(); remember(); entered();
   };
@@ -193,7 +201,7 @@ export function createSend(options: Options) {
     receipts.forgetIntent(intent); receipts.clearLanded(res.work.work_id);
     const visible = receipts.sendTarget() === intent.target && receipts.unsentSlot() === intent.unsentKey && host.route("/api/assistant/send") === intent.route;
     retainSent(res.work);
-    if (!intent.body.written_by) materials.takeMaterials(intent, visible);
+    if (!intent.body.written_by && !intent.fromMatter) materials.takeMaterials(intent, visible);
     if (visible && !intent.projectOnce) {
       session.justSent = { work: res.work.work_id, run: res.run_id, request: intent.body.request_id };
       enterWork(intent, res.work, intent.body.submission_id); said();
@@ -225,7 +233,7 @@ export function createSend(options: Options) {
     const rejected = recovering && kept.page === page && kept.id ? receipts.retryable.get(kept.id)?.intent : undefined;
     const again = rejected && rejected.body.submission_id === submission && contentOf(rejected.body) === contentOf(body) ? rejected : undefined;
     const drafted = Boolean(extra.request_id && !extra.written_by && !extra.named);
-    const intent: Intent = again ?? { body, partition, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
+    const intent: Intent = again ?? { body, partition, fromMatter: !!extra.work_item_id, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
     if (recovering && !again) {
       if (await receipts.recoverSend(kept as Stored, unsentKey, recoveredWork) !== "not-sent") return { consumed: false };
       if (receipts.sendTarget() !== target || receipts.unsentSlot() !== unsentKey || host.route("/api/assistant/send") !== route) return { consumed: false };

@@ -3,6 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
+import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin } from "./fixtures/home-background-plugin.js";
@@ -345,6 +346,40 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await browser.reloadPage();
     await waitFor(`${title("now")} === 'A clearer first screen' && !!document.querySelector('[data-mt-put="${focus.item_id}"]')`);
     await oneTab();
+    const other = await item({ name: "A different subject" });
+    await waitFor(`!!document.querySelector('[data-mt-start="${other.item_id}"]')`);
+    const ask = `[data-mt-name="ask:${focus.item_id}"] input`, request = "Compare both versions & keep my text";
+    const fill = (field: string, words: string) => evaluate(`{ const input = document.querySelector(${JSON.stringify(field)}); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); }`);
+    await click(`[data-mt-ask="${focus.item_id}"]`);
+    await fill(ask, request);
+    await selectMatter(browser, other.item_id, "A different subject");
+    await waitFor(`${title("now")} === 'A different subject'`);
+    assert.equal(await evaluate(`!!document.querySelector('${ask}')`), false);
+    await selectMatter(browser, focus.item_id, "A clearer first screen");
+    await waitFor(`${title("now")} === 'A clearer first screen'`);
+    assert.equal(await evaluate(`document.querySelector('${ask}')?.value`), request, "an unsent request belongs to its matter across layout switches");
+    await oneTab();
+
+    const jot = "[data-mt-name=jot] input", next = "Another idea";
+    const saving = await sendBarrier(browser, [{ urlPattern: "*" + api("items/create"), requestStage: "Request" }]);
+    try {
+      await click("[data-mt-jot]");
+      await type(jot, "Parallel note");
+      const paused = await saving.next();
+      await click("[data-mt-face=all]");
+      assert.equal(await evaluate("document.querySelector('[data-mt-name=jot] [type=submit]')?.disabled"), true);
+      await evaluate("document.querySelector('[data-mt-name=jot]').requestSubmit()");
+      await fill(jot, next);
+      await saving.release(paused);
+      await waitFor("document.querySelector('.mt-face')?.innerText.includes('Parallel note')");
+      assert.equal(await evaluate(`document.querySelector('${jot}')?.value`), next, "an earlier save leaves later words alone");
+    } finally { await saving.close(); }
+    const { mainline } = await web.post<{ mainline: { items: { name: string }[] } }>(api("items/view"), {});
+    assert.equal(mainline.items.filter(row => row.name === "Parallel note").length, 1);
+    await click("[data-mt-cancel-jot]");
+    await click("[data-mt-face=line]");
+    assert.equal(await evaluate(`document.querySelector('${ask}')?.value`), request, "saving another item leaves the request in place");
+    await click(`[data-mt-cancel-edit="${focus.item_id}"]`);
     for (const width of [600, 390]) {
       await browser.setViewport(width, 830);
       await waitFor(`document.querySelector('[data-mt-menu="${focus.item_id}"]')?.checkVisibility()`);

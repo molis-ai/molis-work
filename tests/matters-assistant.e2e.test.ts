@@ -5,7 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
-import { readWork, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import { pageText } from "./fixtures/page-text.js";
+import { openDetails, putInput, readWork, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { foldConversation } from "./fixtures/workbench-bar.js";
 
 /**
@@ -47,13 +48,31 @@ test("a matter handed to the Assistant: what it asks stands on the line and open
   await click("[data-mt-face=all]");
   await click("[data-mt-face=line]");
   assert.equal(await evaluate(`document.querySelector('${edit} input').value`), request, "browsing all matters preserves the draft");
+  // The ordinary composer may have a different destination. This explicit handoff still belongs to the project.
+  await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
+  await waitFor("document.querySelector('[data-assistant-panel]')?.checkVisibility()");
+  await openDetails(page);
+  const zh = pageText("zh");
+  const personal = `[...document.querySelectorAll('[data-info-details] [aria-label="${zh("workbench.assistant-island.new-work-goes")}"] button')].find(button => button.textContent === ${JSON.stringify(zh("workbench.assistant-island.personal"))})`;
+  await waitFor(`!!${personal}`);
+  await evaluate(`${personal}.click()`);
+  await waitFor(`${personal}?.ariaPressed === "true"`);
+  const unrelated = "另一份待发送的资料", draft = "等我补充之后再发";
+  const inTray = `document.querySelector('[data-assistant-context-strip]:not([hidden])')?.textContent.includes(${JSON.stringify(unrelated)})`;
+  await putInput(page, draft, unrelated);
+  await waitFor(inTray);
+  await foldConversation(page);
   await shot("assistant-0-handoff");
   await click(`${edit} [type=submit]`);
   await waitFor(`!!${CURRENT_WORK}`);
   const work_id = await evaluate<string>(CURRENT_WORK);
-  assert.equal((await readWork(page, work_id)).work.work_item_id, item.item_id, "a new conversation that belongs to the matter");
+  const { work } = await readWork(page, work_id);
+  assert.equal(work.scope.project_id, projectId);
+  assert.equal(work.work_item_id, item.item_id, "a new conversation that belongs to the matter");
+  assert.equal(work.executor.kind, "assistant");
   const review = await waitWork(page, work_id, view => view.reviews.length > 0);
   assert.equal(review.rounds[0]?.text, request, "the Assistant receives exactly the edit sent by the person");
+  assert.equal(review.rounds[0]!.materials.some(one => one.title === unrelated), false, "the ordinary draft's material stays out of the request");
   await foldConversation(page);
   const now = ".mt-face [data-stop=now]";
   // Whose it is, and how to answer it.
@@ -81,6 +100,9 @@ test("a matter handed to the Assistant: what it asks stands on the line and open
   await click(`[data-mt-open="${item.item_id}"]`);
   await waitFor(`[...document.querySelectorAll('[data-mt-item="${item.item_id}"] .mt-thing')].length === 2`);
   await shot("assistant-4-inside");
+  await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
+  await waitFor(`document.querySelector('[data-assistant-composer] .mw-composer__input').value === ${JSON.stringify(draft)}`);
+  await waitFor(inTray);
 });
 
 test("MLN-33 what Coding asks while it works for the Assistant stands on the page once", { timeout: 120_000 }, async t => {

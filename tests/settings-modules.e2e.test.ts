@@ -715,7 +715,7 @@ test("settings keep the latest preference, draft and unique billing rows across 
             } finally { ++state.finished; }
           }
           if (path === '/api/settings/model-preferences' && !init?.body) {
-            const barrier = state.nextRead;
+            const barrier = state.deferAt && --state.deferAt === 0 ? state.deferred : state.nextRead;
             state.nextRead = null;
             if (state.unreadable) { state.failedRead = true; throw Error('preference offline'); }
             const result = await send(path,init);
@@ -1084,6 +1084,10 @@ test("settings keep the latest preference, draft and unique billing rows across 
         await open("models?provider=timing");
         await page.wait("!race.oldField.isConnected && document.querySelector('[data-model-detail]')");
       };
+      const deferredCalibration = async () => {
+        await page.evaluate("race.deferred = Promise.withResolvers(); race.deferAt = 2; race.html.resolve()");
+        await page.wait("race.deferred.snapshot && race.field()?.value");
+      };
       // The deep link's replacement markup is read before the old write settles,
       // but its root is not mounted until after that write has been reconciled.
       await page.evaluate("race.pause(); race.oldField = race.field(); race.pick('one')");
@@ -1095,8 +1099,19 @@ test("settings keep the latest preference, draft and unique billing rows across 
       await page.wait("race.taken");
       await page.evaluate("race.send.resolve(); race.release()");
       await page.wait("race.released && !race.oldField.disabled");
-      await page.evaluate("race.html.resolve()");
-      await page.wait("race.field()?.value && race.value() === 'one'");
+      await deferredCalibration();
+      if (use === "default") {
+        await page.wait("!document.querySelector('[data-model-fallback-choice]').disabled");
+        assert.equal(await page.evaluate("document.querySelector('[data-model-fallback]').hidden"), true);
+        await page.evaluate(`(() => {
+          const selector = document.querySelector('[data-model-fallback-choice]');
+          selector.value = JSON.stringify(['timing','one']);
+          selector.dispatchEvent(new Event('change', {bubbles:true}));
+        })()`);
+        assert.equal(await page.evaluate("document.querySelector('[data-model-fallback-confirm]').open"), false);
+      }
+      await page.evaluate("race.deferred.resolve()");
+      await page.wait("race.deferred.done && race.field()?.value && race.value() === 'one'");
       await check("one");
 
       if (use === "default") {
@@ -1142,9 +1157,20 @@ test("settings keep the latest preference, draft and unique billing rows across 
           await page.wait("race.field()?.value && race.value() === 'two'");
         } else await refresh(++version);
         await choose("three");
+        if (!remount) {
+          await page.evaluate(holdHtml);
+          await page.click(modelRoot + " [data-model-refresh]");
+          await page.wait("race.taken");
+        }
         await page.evaluate("race.offline = true; race.send.resolve()");
         await page.wait("race.committed");
         await page.evaluate("race.unreadable = true; race.release()");
+        if (!remount) {
+          await page.wait("race.released && race.value() === 'one'");
+          await page.evaluate("race.html.resolve()");
+          await wait("status", managed + "?fresh=1");
+          finish("status", payload(++version).status);
+        }
         await page.wait("race.released && race.missed && race.value() === 'one' && !race.field().disabled");
         await check("one");
         await page.evaluate("race.unreadable = false; race.refuse = race.failRecovery = true; race.pick('two')");
@@ -1189,9 +1215,40 @@ test("settings keep the latest preference, draft and unique billing rows across 
       await open("models");
       await page.wait("race.taken");
       await page.evaluate("race.send.resolve(); race.checking");
-      await page.evaluate("race.html.resolve()");
-      await page.wait("race.field()?.value && race.value() === 'one' && race.finished >= race.pages");
+      await deferredCalibration();
+      await page.evaluate("race.refuse = true; race.pick('three')");
+      await page.wait(refusal);
+      count++;
+      await page.evaluate("race.deferred.resolve(); race.refuse = false");
+      await page.wait("race.deferred.done && race.value() === 'one' && race.finished >= race.pages");
       await check("one", "");
+
+      // A different window changes the layer while the old receipt is held.
+      // The two snapshots both display one but their revisions are different.
+      await page.evaluate("race.pause(); race.block = 0; race.oldField = race.field(); race.pick('two')");
+      await page.wait("race.committed");
+      count++;
+      await writeOther("one");
+      await page.evaluate("race.unreadable = true; race.failedRead = false");
+      await refresh(++version);
+      await page.evaluate("race.offline = true; race.release()");
+      await page.wait("race.released && !race.oldField.disabled");
+      await check("one");
+      assert.equal(await page.evaluate("race.notices.length === race.startNotices"), true);
+      await page.evaluate("race.offline = race.unreadable = false");
+
+      // On a refused write, restore the actual primary and its dependent row.
+      await refresh(++version);
+      await writeOther("two");
+      await page.evaluate("race.refuse = true; race.pick('three')");
+      await page.wait(refusal);
+      count++;
+      if (use === "default") {
+        await page.wait("race.fallback() && !race.fallback().disabled && !race.fallback().closest('[data-model-fallback]').hidden");
+        assert.equal(await page.evaluate("!![...race.fallback().options].find(o => o.value === race.field().value)"), false);
+      }
+      await check("two");
+      await page.evaluate("race.refuse = false");
 
       await writeOther("one");
       await refresh(++version);

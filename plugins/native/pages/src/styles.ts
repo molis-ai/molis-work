@@ -1054,13 +1054,21 @@ const PAGES_COMMENT_STYLES = `
         [data-comment-replying] { grid-column: 1 / -1; }
         [data-comment-draft] { max-height: 2lh; }
         footer { margin-top: 0; gap: 3px; }
-        [data-comment-shortcut]:not([data-waiting=true]) { display: none; }
+        [data-comment-shortcut] { display: none; }
+        /* The disabled button already names the reason. Show it in the same slot
+           as the send icon rather than consuming a third row of the panel. */
+        [data-comment-shortcut][data-waiting=true] + [data-comment-send]:disabled {
+          width: 70px; height: 44px; border-radius: var(--r-control); white-space: normal;
+          font-size: 11px; line-height: 1.2; color: var(--muted); background: var(--surface-soft);
+          svg { display: none; }
+          &::before { content: attr(aria-label); }
+        }
       }
     }
   }
   /* A narrow tool column has room for two controls across. Put the actions beside
      the reply and draft instead of squeezing the field between both actions. */
-  @container page-comments (width < 220px) {
+  @container page-comments (width < 240px) {
     .pages-comments {
       form[data-comment-form] { padding-inline: 4px; }
       [data-molis-failure-step] { padding-inline: 2px; }
@@ -1072,16 +1080,25 @@ const PAGES_COMMENT_STYLES = `
       }
     }
   }
-  @container page-comments (width < 220px) and (height < 300px) {
+  @container page-comments (width < 240px) and (height < 300px) {
     .pages-comments .pages-comment-composer {
-      grid-template-columns: minmax(0, 1fr) 44px; column-gap: 3px;
-      [data-comment-replying] { grid-column: 1; }
-      [data-comment-draft] { grid-area: 2 / 1; }
+      grid-template-columns: minmax(0, 1fr) 24px 44px; column-gap: 2px;
+      [data-comment-replying] { grid-column: 1 / 3; }
+      [data-comment-draft] { grid-area: 2 / 1 / 3 / 3; }
       [data-comment-replying][hidden] + [data-comment-draft] { grid-row: 1 / 3; }
       footer { display: contents; }
-      [data-comment-ai] { grid-area: 1 / 2; }
-      [data-comment-shortcut] { grid-column: 1 / -1; text-align: center; }
-      [data-comment-send] { grid-area: 2 / 2; margin-inline: 0; justify-self: center; }
+      [data-comment-ai] { grid-area: 1 / 3; }
+      [data-comment-send] { grid-area: 2 / 3; margin-inline: 0; justify-self: center; }
+      &:has([data-comment-shortcut][data-waiting=true]) {
+        [data-comment-draft] { grid-column-end: 2; }
+        [data-comment-send] { grid-column: 2 / 4; }
+      }
+    }
+  }
+  @container page-comments (width < 185px) and (height < 300px) {
+    .pages-comments .pages-comment-composer [data-comment-replying] {
+      strong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      span { white-space: pre-wrap; max-height: 2lh; overflow: auto; text-overflow: clip; }
     }
   }
   @media (pointer: coarse) {

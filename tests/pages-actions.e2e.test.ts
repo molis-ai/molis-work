@@ -281,6 +281,12 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
         (${touch} && el.matches("button, textarea") && Math.min(rect.width, rect.height) < 44) || !el.contains(hit)
         ? [{ selector, touch: ${touch}, panel: [innerWidth, innerHeight], box: [rect.x, rect.y, rect.width, rect.height] }] : [];
     })`), [], "modes, recovery, reply, draft, assistant and send stay in reach after a failed reply");
+    const preview = await side.evaluate<{ text: string; readable: boolean }>(`(() => {
+      const el = document.querySelector('[data-comment-preview]'), box = el.getBoundingClientRect();
+      return { text: el.textContent, readable: box.width >= 2 * parseFloat(getComputedStyle(el).fontSize) &&
+        el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) };
+    })()`);
+    assert.deepEqual(preview, { text: first, readable: true }, "the original reply target still has room for an excerpt");
     assert.equal(await side.evaluate(draft + ".value"), second);
   };
   const checkPanel = async (touch: boolean) => {
@@ -299,7 +305,19 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   for (const touch of [true, false]) await checkPanel(touch);
   await browser.setViewport(800, 670);
   await side.waitFor("innerWidth > 0 && innerWidth < 200 && innerHeight > 0 && innerHeight < 300");
-  for (const touch of [true, false]) await checkPanel(touch);
+  await checkPanel(true);
+  await editor.click(".ProseMirror > p:nth-of-type(2)");
+  await editor.waitFor("document.querySelector('.ProseMirror > p:nth-of-type(2)').contains(getSelection().anchorNode)");
+  await duringPagePost(browser, `*/pages/${a.id}?*`, () => type("本周"), async () => {
+    await side.waitFor("document.querySelector('[data-comment-send]').disabled");
+    await inReach(true, false);
+    assert.ok(await side.evaluate(`(() => {
+      const control = document.querySelector('[data-comment-send]');
+      return control.ariaLabel && control.scrollWidth <= control.clientWidth && control.scrollHeight <= control.clientHeight;
+    })()`), "the disabled send control has room for the reason while the document is saving");
+  });
+  await side.waitFor("!document.querySelector('[data-comment-send]').disabled");
+  await checkPanel(false);
   await side.click("[data-comment-draft]");
   for (const type of ["rawKeyDown", "keyUp"]) {
     await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);

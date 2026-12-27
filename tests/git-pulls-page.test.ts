@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { format, installTextForTest, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PullDetail, PullMessage, PullSummary, PullTalk } from "../plugins/native/git/src/pull-schemas.js";
+import type { PullDetail, PullMessage, PullSummary, PullTalk } from "../plugins/native/git/src/schemas.js";
 import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
 
 // The page's modules read the page's own words once, as they load.

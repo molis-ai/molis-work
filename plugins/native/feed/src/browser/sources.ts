@@ -1,4 +1,4 @@
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbortError, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { refreshSurface } from "./stage.js";
 import type { UiConnectionSlotChoice } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { FeedSourceRunRecord } from "../projection.js";
@@ -133,7 +133,7 @@ function sourceAccounts(page: FeedPage, status: (area: ParentNode | null, messag
       await page.reread(check, changed());
       showSyncResult(host, result);
     } catch (error) {
-      if ((error as Error).name === "AbortError") return;
+      if (isAbortError(error)) return;
       page.failed(check, error, () => { if (picker) picker.hidden = false; place.remove(); status(region, error); });
     }
   };

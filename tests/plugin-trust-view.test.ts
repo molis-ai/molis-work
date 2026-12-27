@@ -575,7 +575,7 @@ test("P1-19 & P2-4 settings install review deduplicates companions on join and i
     getItem: () => handed,
     removeItem: () => { handed = null; },
   };
-  const { bindInstall, pluginPage } = browserModule("settings/plugins/page", {
+  const realm = {
     window: { molisToast: (text: string) => toasts.push(text) },
     document: doc,
     sessionStorage,
@@ -588,7 +588,9 @@ test("P1-19 & P2-4 settings install review deduplicates companions on join and i
     Map,
     Error,
     encodeURIComponent,
-  });
+  };
+  const { pluginPage } = browserModule("settings/plugins/page", realm);
+  const { bindInstall } = browserModule("settings/plugins/install", realm);
   await runWithLocale("en", async () => {
     const page = pluginPage(root);
     bindInstall(page, t.mock.fn());

@@ -90,6 +90,7 @@ test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", (
   assert.deepEqual(todoConstants, {
     TODO_PLUGIN_ID: "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
     TODO_SUBJECT_KIND: "todo_item",
+    REMINDER_LATE_MINUTES: 30,
     TODO_STATUSES: ["open", "doing", "waiting", "done", "cancelled"],
   });
   assert.deepEqual(todoSourceRef("todo.source.manual"), {

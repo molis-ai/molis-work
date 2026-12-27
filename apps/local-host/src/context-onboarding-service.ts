@@ -10,7 +10,6 @@ import { dropHomeTable, existingHomeTable, homeSlot, homeTable, hostLog } from "
 import { ARTIFACTS_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { SESSIONS_ORGANIZE } from "./agent-definitions/system-prompts.js";
-import { sessionReviewModel, type TextModelPort } from "./configured-text-port.js";
 import { draftMaterials } from "./model-draft.js";
 import {
   contextFailure, contextOnboardingErrors, diskFull, isStagedDigest, presentContextJourney, proposalOf, readStagedText,
@@ -26,7 +25,7 @@ import {
   adoptedReferences, bindSessionSelection, verifyAdoptedSessions, draftFromMaterials, draftPartition, handToTaker, importAdoptedMaterialsAndSummary, keepDrafts, linkChosenFolders, openCodeFolder, passFolders, readContextMaterials, verifySessionReview,
   type OnboardingCallerGuard, type SessionReadGuard,
 } from "./context-onboarding-adopt.js";
-import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview } from "./context-onboarding-session-review.js";
+import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview, sessionReviewModel, type TextModelPort } from "./context-onboarding-session-review.js";
 import { assertOnboardingWritable, completeMolisWorkOnboarding, type OnboardingMaterialKind, type OnboardingTaker } from "./onboarding.js";
 import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
 import { readCatalogAccess } from "./team-spaces.js";

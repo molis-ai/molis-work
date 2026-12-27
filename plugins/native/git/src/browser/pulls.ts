@@ -1,6 +1,6 @@
 import { bindDiffFolds, codeOf, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { folderId, GITHUB_SLOT, pullId } from "../changes.js";
-import type { PullCheck, PullDetail, PullFile, PullsAnswer, PullTalk } from "../pull-schemas.js";
+import type { PullCheck, PullDetail, PullFile, PullsAnswer, PullTalk } from "../schemas.js";
 import { elsewhere, inFolder, inItem, request, type GitPage } from "./page.js";
 import { failing, sectionHtml, threadHtml, type PullsState } from "./pulls-view.js";
 import { fixing, type FixingPage, readFixes, sayTrouble } from "./pull-fixes.js";

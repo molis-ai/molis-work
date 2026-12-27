@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
@@ -315,7 +316,7 @@ export function classifyContextModelFailure(error: unknown, needsModel = false):
     case "model_provider.context_overflow":
     case "context_length_exceeded": return "context_limit";
   }
-  if (rec?.name === "AbortError" || rec?.name === "TimeoutError" || rec?.kind === "timeout") return "timeout";
+  if (isAbortError(error) || rec?.name === "TimeoutError" || rec?.kind === "timeout") return "timeout";
   if (rec?.kind === "rate_limited") return "rate_limit";
   if (rec?.recovery === "adjust_materials") return "context_limit";
   return "unknown";

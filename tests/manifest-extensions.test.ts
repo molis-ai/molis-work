@@ -1233,19 +1233,27 @@ test("S11 ui.icon packaged SVG: readCodePackage sanitizes on load, rejects missi
   assert.equal(decodeURIComponent(uri).includes("script"), false);
   assert.equal(decodeURIComponent(uri).includes("onload"), false);
 
-  // Missing and unsafe icons must both refuse the package, with a distinct problem for the declared path.
-  const rejectIcon = (files: Record<string, string>, reason: string) => {
-    assert.throws(() => runWithLocale("zh", () => readCodePackage(makeCodePayload(svgManifest, files))), (error: unknown) => {
+  const workbenchPack = parseLocalePack(
+    readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8"),
+    { owner: WORKBENCH_TEXT_OWNER },
+  );
+  assert.equal(workbenchPack.ok, true);
+  function expectIconRefusal(files: Record<string, string>, reason: string) {
+    assert.throws(() => runWithLocale("en", () => readCodePackage(makeCodePayload(svgManifest, files))), (error: unknown) => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "plugin.declaration_invalid");
-      assert.deepEqual(error.details?.problems, [{ path: "assets/plugin-icon.svg", reason }]);
+      assert.deepEqual(error.details, { problems: [{ path: "assets/plugin-icon.svg", reason }] });
       return true;
     });
-  };
-  rejectIcon({}, "声明的 SVG 图标文件缺失或为空");
-  rejectIcon({
+  }
+  const missing = workbenchPack.value.messages["workbench.code-package.problem.svg-missing"];
+  const invalid = workbenchPack.value.messages["workbench.code-package.problem.svg-invalid"];
+  assert.ok(typeof missing === "string" && typeof invalid === "string" && missing !== invalid);
+  expectIconRefusal({}, missing);
+  // C-05: invalid contents must be refused, distinct from an absent file.
+  expectIconRefusal({
     "assets/plugin-icon.svg": `<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg><rect x="0" y="0" width="10" height="10"/></svg>`,
-  }, "SVG 图标格式无效，或未包含可安全显示的矢量图形。");
+  }, invalid);
 
   // Traversal svg_path is refused at manifest validation (C-03)
   expectDeclarationRefusal(
@@ -1263,11 +1271,6 @@ test("S11 ui.icon packaged SVG: readCodePackage sanitizes on load, rejects missi
   const clientEntry = clientDir.find(item => item.id === PLUGIN_UUID);
   assert.equal(clientEntry?.icon_svg_data_uri, uri);
 
-  const workbenchPack = parseLocalePack(
-    readFileSync(new URL("../apps/workbench/resources/locales/en.json", import.meta.url), "utf8"),
-    { owner: WORKBENCH_TEXT_OWNER },
-  );
-  assert.equal(workbenchPack.ok, true);
   const restoreText = installTextForTest({ packs: [workbenchPack.ok ? workbenchPack.value : (() => { throw new Error("unreachable"); })()], locale: "en" });
   const railHtml = (() => {
     try {

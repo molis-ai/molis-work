@@ -247,11 +247,8 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
       delete_confirmed: arguments_.delete_confirmed === true,
       idempotency_key: stringArg(arguments_.idempotency_key),
     }, host, callContext);
-    await ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
-      if (catalog.resolveRuntimeContext(host.runtimeContext).status !== "bound") {
-        ports.connection.clear(host.runtimeContext);
-      }
-    });
+    // A different session may have asked for the deletion, or a folder default may still resolve.
+    ports.connection.clear({ deleted_project_id: result.deletion.project_id });
     return JSON.stringify(result, null, 2);
   }
 

@@ -469,10 +469,8 @@ export const DETAIL_READING_STYLES = `
   body.immersive-workbench .mw-reference-detail .mw-detail-context { margin-top: 0; }
   .mw-reference-body dd { font-family: var(--type-reading-font); font-size: var(--type-reading-size); line-height: var(--type-reading-line-height); }
 
-  body.immersive-workbench .immersive-artifact-surface > [data-artifact-detail],
   body.immersive-workbench .plugin-stage-workspace > [data-artifact-detail] { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-  body.immersive-workbench .immersive-artifact-surface .artifact-detail { display: flex; flex-direction: column; height: 100%; min-height: 0; width: min(100%, 960px); margin: 0 auto 0 ${columnStart("960px")}; }
-  body.immersive-workbench .plugin-stage-workspace .artifact-detail { width: auto; max-width: none; margin: 0; }
+  body.immersive-workbench .immersive-artifact-surface [data-artifact-detail] > .artifact-detail { width: min(100%, 960px); margin: 0 auto 0 ${columnStart("960px")}; }
   body.immersive-workbench .immersive-artifact-surface .artifact-detail > header:not(.plugin-stage-detail-bar) { flex: none; gap: 12px; margin: 0; padding: 12px 24px; border-bottom: 1px solid var(--line); max-height: 35%; overflow: auto; }
   body.immersive-workbench .immersive-artifact-surface .artifact-detail > header:not(.plugin-stage-detail-bar) h1 { font-size: 20px; line-height: 1.35; }
   body.immersive-workbench .immersive-artifact-surface .artifact-detail header > span { flex: none; color: var(--muted); }

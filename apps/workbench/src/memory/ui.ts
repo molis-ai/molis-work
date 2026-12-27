@@ -43,7 +43,8 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 .memory-row__open:focus-visible,.memory-row__check:focus-visible{outline:2px solid var(--focus-stroke);outline-offset:-2px}
 .memory-row__words{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .memory-row__tag{flex:none;max-width:42%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--muted)}
-.memory-row__check{position:absolute;inset-inline-start:-22px;top:11px;display:grid;place-items:center;width:18px;height:18px;padding:0;border:1px solid var(--line-strong,var(--line));border-radius:5px;background:var(--paper);color:var(--paper);opacity:0;cursor:pointer;transition:opacity var(--dur-hover) var(--ease-quint)}
+.memory-row__check+.memory-row__open{padding-inline-end:36px}
+.memory-row__check{position:absolute;inset-inline-end:8px;top:11px;display:grid;place-items:center;width:18px;height:18px;padding:0;border:1px solid var(--line-strong,var(--line));border-radius:5px;background:var(--paper);color:var(--paper);opacity:0;cursor:pointer;transition:opacity var(--dur-hover) var(--ease-quint)}
 .memory-row__check svg{width:12px;height:12px}
 .memory-row:is(:hover,:focus-within,[data-selected]) .memory-row__check{opacity:1}
 .memory-row__check[aria-checked=true]{border-color:var(--ink);background:var(--ink)}
@@ -109,15 +110,12 @@ export const MEMORY_SURFACE_STYLES = String.raw`${SELECTION_BAR_STYLES}
 @container plugin-stage (max-width:760px){
  .memory-tools{margin-right:0}
  .memory-list{margin-inline:0}
- .memory-row__check{inset-inline-start:auto;inset-inline-end:8px;top:11px}
- .memory-row:is(:hover,:focus-within,[data-selected]) .memory-row__open{padding-inline-end:36px}
  .memory-keys{display:none}
 }
 @media(pointer:coarse){
  .memory-quiet,.memory-row__check{opacity:1}
  .memory-row,.memory-row__open{min-height:44px}
- .memory-row__open{padding-inline-end:36px}
- .memory-row__check{inset-inline-start:auto;inset-inline-end:8px;top:13px}
+ .memory-row__check{top:13px}
  .memory-keys{display:none}
 }
 `;

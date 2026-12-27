@@ -7,6 +7,8 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
+import { openConversation } from "./fixtures/coding-conversation.js";
+import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { selectMatter } from "./fixtures/workbench-bar.js";
 
 const chrome = sharedGoalChrome();
@@ -54,7 +56,10 @@ function checkColumn(page: string, box: Edges, left: number, right: number) {
   assert.ok(box.overflow <= 1, `${page} overflows horizontally by ${box.overflow}`);
 }
 
-async function checkSides(b: Browser, check: () => Promise<void>) {
+async function checkSides(
+  b: { click(selector: string): Promise<void>; evaluate<T>(expression: string): Promise<T> },
+  check: () => Promise<void>,
+) {
   const seen = new Set<string>();
   for (const control of [null, directory, side, directory, side]) {
     if (control) await b.click(control);
@@ -258,6 +263,20 @@ test("workbench columns in the project chooser, a published reference and an eve
       checkColumn("chooser", await b.evaluate<Edges>(measure(".chooser")), 560, 1240);
     }
   });
+  await t.test("artifact version", async () => {
+    const prefix = "/projects/" + b.projectId;
+    const { version_uuid } = await b.web.post<{ version_uuid: string }>(prefix + "/api/artifacts/import", {
+      source: "file", filename: "brief.md", content: "Prepare the studio.",
+    });
+    const url = new URL(prefix + "/", b.origin);
+    url.searchParams.set("openPlugin", "artifacts");
+    url.searchParams.set("openItem", "/artifacts/versions/" + version_uuid);
+    await b.navigate(() => b.command("Page.navigate", { url: url.href }, b.sessionId));
+    await b.waitFor("document.querySelector('[data-artifact-detail] .artifact-detail-content')?.checkVisibility()");
+    await checkSides(b, async () => {
+      checkColumn("version", await b.evaluate<Edges>(measure("[data-artifact-detail] .artifact-detail")), 420, 1380);
+    });
+  });
   await t.test("published reference", async () => {
     const pages = builtinPluginUuid("pages");
     await enablePersonalPlugin(b.web, pages);
@@ -436,6 +455,25 @@ test("a to-do's follow-up panel and the workbench tools use the margins before m
   checkColumn("waiting after closing", await todo.evaluate<Edges>(measure("[data-todo-rows]")), 560, 1240);
 });
 
+test("Coding keeps the response on the input axis when the turn index appears", { timeout: 180_000 }, async (t) => {
+  const { page, frame, start } = await openConversation(t, () => cogniaModelResponse("The release is ready."));
+  await page.viewport(1800, 990);
+  const reply = "[data-coding-turns] [data-run] .coding-turn[data-kind=assistant]";
+  for (const task of ["Summarize the release.", "Confirm the date."]) {
+    const ref = await start(task);
+    await frame.waitFor(
+      `document.querySelector('[data-coding-turns] [data-run="${ref.run_id}"]:not([data-live]) .coding-turn[data-kind=assistant]')?.checkVisibility()`,
+      60_000,
+    );
+  }
+  await frame.waitFor("document.querySelector('.mw-turn-index')?.checkVisibility()");
+  await checkSides(page, async () => {
+    const stage = await page.evaluate<Edges>(measure("[data-plugin-stage]"));
+    const answer = await frame.evaluate<Edges>(measure(reply));
+    checkColumn("Coding reply", answer, 560 - stage.left, 1240 - stage.left);
+  });
+});
+
 // Each entry measures the visible content, in the plugin's own document.
 // Multi-column tools use their full pane instead of the input's measure.
 const editors: Record<string, [string, string, number | "46rem"]> = {
@@ -524,11 +562,41 @@ test("shipped plugin columns stay on the window axis when either or both sides o
           : size;
       await frame.click(create);
       await frame.waitFor(`document.querySelector('${target}')?.checkVisibility()`);
+      if (name === "workflows") {
+        await frame.waitFor("document.activeElement?.matches('[data-wf-query]')");
+        await frame.frameCommand("Input.insertText", { text: "AI" });
+        await frame.waitFor("document.querySelector('[data-wf=choose-own][data-own=ai]')?.checkVisibility()");
+        await frame.click("[data-wf=choose-own][data-own=ai]");
+        await frame.waitFor("document.querySelector('[data-wf=step-menu]')?.checkVisibility()");
+      }
+      if (name === "pages") await frame.waitFor("document.querySelector('[data-pages-editor] .ProseMirror > p')?.checkVisibility()");
       await checkSides(b, async () => {
         const { parent, box } = await bounds(target);
         const left = Math.min(900 - width / 2, parent.right - width - 20);
         checkColumn(name + " editor", box, left, left + width);
+        if (name === "pages") {
+          const title = await bounds(".pages-title");
+          const paragraph = await bounds("[data-pages-editor] .ProseMirror > p");
+          assert.ok(Math.abs(title.box.left + title.box.right - 1800) <= 2, "the title text stays centered");
+          checkColumn("document paragraph", paragraph.box, title.box.left, title.box.right);
+        }
       });
+      if (name === "workflows") {
+        await b.setViewport(1200, 860);
+        await b.click(side);
+        await b.evaluate(settle);
+        await frame.waitFor("innerWidth > 800 && innerWidth < 900");
+        const inside = await frame.evaluate<boolean>(`(() => {
+          const area = document.querySelector('.wf-space');
+          const button = area.querySelector('[data-wf=step-menu]').getBoundingClientRect();
+          return button.right <= area.getBoundingClientRect().right && area.scrollWidth <= area.clientWidth;
+        })()`);
+        assert.ok(inside, "the menu must be inside the scroll area before clicking");
+        await frame.click("[data-wf=step-menu]");
+        await frame.waitFor("document.querySelector('[data-wf=step-menu][data-open]') && document.querySelector(':popover-open')");
+        await b.click(side);
+        await b.setViewport(1800, 990);
+      }
       if (name === "jelly") {
         await frame.click("[data-jelly-tab=notes]");
         await frame.waitFor("document.querySelector('[data-jelly-act=new-note]')?.checkVisibility()");

@@ -122,8 +122,8 @@ const PAGES_BASE_STYLES = `
   [data-pages="workbench"] .pages-block-menu,
   [data-pages="workbench"] .pages-block-ghost { position: fixed; }
   .pages-workspace {
-    /* The room beside the text for a block's handle. It follows the pane, not the window. */
-    --pages-gutter: clamp(24px, 6cqi, 64px);
+    /* Reserve the block handle's room on both sides of the text. */
+    --pages-gutter: clamp(24px, 6cqi, 48px);
     --pages-start: var(--mw-document-start, max(24px, 50% - 23rem));
     display: flex; flex-direction: column; gap: 0;
     flex: 1; min-height: 0; overflow: auto;
@@ -137,7 +137,7 @@ const PAGES_BASE_STYLES = `
   body.immersive-workbench [data-pages="directory"] .mw-stage-entry .plugin-stage-meta { display: block; grid-column: 3; text-align: end; font-variant-numeric: tabular-nums; color: var(--muted); }
   .pages-title {
     flex: none; display: block; box-sizing: border-box; width: min(46rem, calc(100% - 48px)); margin: 48px auto 4px var(--pages-start);
-    padding: 0 24px 0 var(--pages-gutter); border: 0; border-radius: 0; background: transparent;
+    padding: 0 var(--pages-gutter); border: 0; border-radius: 0; background: transparent;
     color: var(--content-ink, var(--ink)); font-size: 40px; line-height: 1.2; font-weight: 600;
     letter-spacing: -0.03em;
     /* Says it is cut while not being edited. */
@@ -159,7 +159,7 @@ const PAGES_BASE_STYLES = `
     min-height: 12rem;
   }
   .pages-editor-host .ProseMirror {
-    min-height: 12rem; padding: 4px 24px 120px var(--pages-gutter);
+    min-height: 12rem; padding: 4px var(--pages-gutter) 120px;
     color: var(--content-ink, var(--ink)); font-size: 15px; line-height: 1.75;
     caret-color: var(--content-ink, var(--ink));
     white-space: pre-wrap; overflow-wrap: break-word;

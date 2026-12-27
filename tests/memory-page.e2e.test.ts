@@ -308,6 +308,27 @@ test("the block opened before the page is the same reading: what one changes the
   await f.until(f.at(f.beside("take-back", gone.memory_id))!);
 });
 
+test("memory selection stays reachable beside the directory on a desktop", { timeout: 90_000 }, async t => {
+  const f = await opened(t), a = await f.write("开始前确认日期"), b = await f.write("留一份纪要");
+  await f.open();
+  await f.page.viewport(1100, 900);
+  await f.page.click("[data-directory-toggle]");
+  await f.until("document.querySelector('[data-workspace]').dataset.directory === 'open'");
+  for (const id of [a.memory_id, b.memory_id]) {
+    const check = f.row(id) + " .memory-row__check";
+    const box = await f.page.evaluate<{ left: number; right: number; start: number; end: number }>(`(() => {
+      const node = ${f.at(check)}, rect = node.getBoundingClientRect(), area = node.closest(".memory-page").getBoundingClientRect();
+      return { left: rect.left, right: rect.right, start: area.left, end: area.right };
+    })()`);
+    assert.ok(box.left >= box.start && box.right <= box.end, JSON.stringify(box));
+    await f.page.click(check);
+    await f.until(`${f.at(check)}.getAttribute('aria-checked') === 'true'`);
+  }
+  await f.until(`${f.at('[data-memory-page] [data-memory-act="forget-selected"]')}?.checkVisibility()`);
+  await f.page.click("[data-memory-page] [data-selection-clear]");
+  await f.until("!document.querySelector('[data-memory-page] .memory-row[data-selected]')");
+});
+
 test("several at once: what needs no change is no error, each forgotten row brings back its own, and taking a card back leaves who was on it", { timeout: 120_000 }, async t => {
   const f = await opened(t), a = await f.write("甲条", { spaces: ["*"] }), b = await f.write("乙条"), c = await f.write("丙条");
   const stored = async (id: string) => (await f.stored()).find(one => one.memory_id === id), pick = async (...ids: string[]) => { for (const id of ids) await f.page.click(f.row(id) + " .memory-row__check"); };

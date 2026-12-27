@@ -126,7 +126,7 @@ export const CODING_STYLES = `
 .coding-next-round { justify-content:flex-start; }
 .coding-turns { position:relative; overflow-anchor:none; overscroll-behavior:contain; scroll-padding-block-end:64px; }
 .mw-layout-primitives .coding-dialogue > [data-coding-turns]:has(+ .mw-turn-index:not([hidden])) {
-  padding-left:max(calc(var(--index-width, 24px) + 6px), var(--coding-pad-start, 0px));
+  padding-left:max(calc(var(--index-width, 24px) + 6px), var(--coding-start, 0px));
 }
 @container molis-coding (max-width:760px) {
   .coding-dialogue { --index-width:44px }

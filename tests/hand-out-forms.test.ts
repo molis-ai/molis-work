@@ -61,6 +61,12 @@ test("the tool shows both of its forms as calls that go, and a work's round is t
   assert.deepEqual(Object.keys(helper.subagent!).filter(name => !properties.subagent!.properties[name]), []);
   assert.deepEqual(properties.subagent!.required!.filter(name => !(name in helper.subagent!)), []);
   assert.deepEqual(Object.keys(assignment).filter(name => name === "subagent" || !properties[name]), []);
+  for (const [form, fields] of [[helper.subagent!, ["instruction", "idempotencyKey"]], [assignment, ["title", "brief", "acceptance"]]] as const) {
+    for (const field of fields) {
+      const value = (form as Record<string, unknown>)[field];
+      assert.ok(typeof value === "string" && value.trim(), `the example must supply ${field}`);
+    }
+  }
   assert.match(JSON.stringify(requests[0]!.system), /The step `work`[^-]*refused/, "the round's own step is not one to report on");
 });
 

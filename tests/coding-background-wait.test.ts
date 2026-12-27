@@ -27,6 +27,40 @@ const until = async (what: string, check: () => Promise<boolean> | boolean, ms =
   for (const deadline = Date.now() + ms; !(await check());) { if (Date.now() > deadline) throw new Error(`timed out: ${what}`); await new Promise(resolve => setTimeout(resolve, 20)); }
 };
 
+test("a cancellation that lost the step or its start race neither closes another part nor marks a later round", async () => {
+  const { createPrologueWaits } = await import("../horizontal/agent-host/dist/adapters/prologue-wait-views.js");
+  const session = { kind: "session", id: "s", revision: 1 };
+  const scope = { kind: "board-step", board: "board", node: "step", generation: 2 };
+  const wait = { session, scope, state: "satisfied", ref: { id: "wait" } };
+  const continuation = { wait, state: "eligible", target: { session }, requestKey: "key" };
+  const step = { id: scope.node, generation: 2, state: "waiting", continuation };
+  const runtime = { waits: { get: () => wait }, boards: { get: () => ({ nodes: [step] }) }, readClock: async () => ({ wallTimeMs: 1234 }) };
+  const effects: string[] = [];
+  const starts = { starting: new Set<string>(), underWay: () => undefined };
+  const sessions = {
+    project: async () => "project",
+    async givenUp(_id: string, _at: string, check: () => void) {
+      effects.push("queued");
+      continuation.state = "started";
+      check();
+      effects.push("marked");
+    },
+    async endParts() { effects.push("ended"); return false; },
+  };
+  const { collaboration } = createPrologueWaits(runtime as never, sessions as never, starts as never, {} as never);
+  const cancel = () => collaboration.control("project", { kind: "cancel-wait", wait_id: "wait" }, "person");
+  const ended = { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.wait-ended" };
+  starts.starting.add("key");
+  await assert.rejects(cancel(), { ...ended, text_key: "workbench.prologue.error.wait-starting" });
+  starts.starting.clear();
+  step.generation++;
+  await assert.rejects(cancel(), ended);
+  assert.deepEqual(effects, []);
+  step.generation--;
+  await assert.rejects(cancel(), ended);
+  assert.deepEqual(effects, ["queued"]);
+});
+
 test("a round leaves a long command running in the background and parks on it: nothing is spent while it runs, its end wakes the session, and a restart cuts it off rather than losing it", { timeout: 120_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-background-wait-"));
   await writeFile(join(root, "README.md"), "sandbox\n");
@@ -123,6 +157,14 @@ test("a round leaves a long command running in the background and parks on it: n
     await run("跑测试", "PARK_TASK 测试跑完了，接着修", undefined, park.session);
     assert.match(seen.PARK![4]!, /the wait on your step is over; go on from here\.(?:\\+n)+You were waiting for: 等完整测试跑完再修/);
     assert.deepEqual(await adapter.collaboration!.read("b", park.session.session_id), [{ session_id: park.session.session_id }], "taken up, nothing is left to go on");
+    // A stale press must not mark the *next* round as given up: it has already received the result.
+    const rounds = (id: string) => adapter.collaboration!.boards!.handouts.session(id)!.rounds;
+    const before = rounds(park.session.session_id);
+    assert.equal(before.length, 2);
+    assert.equal(before.at(-1)?.given_up, undefined);
+    await assert.rejects(adapter.collaboration!.control("b", { kind: "cancel-wait", wait_id: waits[0].wait.wait_id }, "user"),
+      { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.wait-ended" });
+    assert.deepEqual(rounds(park.session.session_id), before);
     // Already ended when it would park: told so, nothing parked.
     const quick = await run("快速命令", "QUICK_TASK 跑一下");
     assert.match(seen.QUICK![3]!, /already decided, nothing to wait for; go on/);
@@ -160,7 +202,10 @@ test("a round leaves a long command running in the background and parks on it: n
     // The person gives it up: the step is given back and nothing is left to go on; it cannot be given up twice.
     const reconcile = afterRestart[0]!.wait!.wait_id;
     assert.deepEqual(await adapter.collaboration!.control("b", { kind: "cancel-wait", wait_id: reconcile }, "user"), { session_id: cut.session.session_id });
+    const givenUp = rounds(cut.session.session_id);
+    assert.ok(givenUp.at(-1)?.given_up);
     await assert.rejects(adapter.collaboration!.control("b", { kind: "cancel-wait", wait_id: reconcile }, "user"), { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.wait-ended" });
+    assert.deepEqual(rounds(cut.session.session_id), givenUp);
     // The person goes on instead: the step is given back the same way, so nothing of the old wait holds the conversation, and their round takes the step up and ends it.
     const [stuck] = await adapter.collaboration!.read("b", held.session.session_id);
     assert.equal(stuck!.continuation?.state, "needs-reconciliation");

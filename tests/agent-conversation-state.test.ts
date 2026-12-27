@@ -25,6 +25,12 @@ const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json"
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 
+/** Inspector handles are independent of the adapter, even when opened on the same storage root. */
+async function inspectStorage<T>(storageRoot: string, read: (node: ReturnType<typeof createNodeHost>) => Promise<T>) {
+  const node = createNodeHost({ storageRoot });
+  try { return await read(node); } finally { await node.closeStorage(); }
+}
+
 type Adapter = Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
 type Call = { name: string; input: Record<string, unknown> };
 /** What the model sees and answers: a tool call, or the round's reply. */
@@ -619,17 +625,22 @@ test("2A-2: conversation end cancels S1..Sk waits synchronously and remove keeps
 
   // Arm a session-scoped wait directly on S1 (handoffSession allows session-scoped waits to remain on archived S1).
   await adapter.close();
-  let raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
-  const otherBoard = raw.boards.refs().find((ref: { id: string }) => raw.boards.get(ref).nodes.some((node: { id: string }) => node.id === "hold"));
-  assert.ok(otherBoard, "other conversation opened a task on its board");
-  const { wait: sessionWait } = await raw.waits.arm({
-    session: { kind: "session", id: s1.session_id, revision: 1 },
-    reason: "watch other session", by: "app",
-    arrangement: { scope: { kind: "session", session: { kind: "session", id: s1.session_id, revision: 1 } }, mode: "all", until: "success",
-      on: [{ kind: "node", board: otherBoard.id, node: "hold" }] },
+  const inspectRuntime = <T>(read: (runtime: Awaited<ReturnType<typeof createRuntime>>) => Promise<T>) => inspectStorage(storageRoot, async host => {
+    const raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host });
+    try { return await read(raw); } finally { await raw.shutdown(); }
   });
-  assert.equal(raw.waits.get(sessionWait.ref.id)?.state, "waiting");
-  await raw.shutdown();
+  const sessionWaitId = await inspectRuntime(async raw => {
+    const otherBoard = raw.boards.refs().find((ref: { id: string }) => raw.boards.get(ref).nodes.some((node: { id: string }) => node.id === "hold"));
+    assert.ok(otherBoard, "other conversation opened a task on its board");
+    const { wait: sessionWait } = await raw.waits.arm({
+      session: { kind: "session", id: s1.session_id, revision: 1 },
+      reason: "watch other session", by: "app",
+      arrangement: { scope: { kind: "session", session: { kind: "session", id: s1.session_id, revision: 1 } }, mode: "all", until: "success",
+        on: [{ kind: "node", board: otherBoard.id, node: "hold" }] },
+    });
+    assert.equal(raw.waits.get(sessionWait.ref.id)?.state, "waiting");
+    return sessionWait.ref.id;
+  });
 
   adapter = await open(); host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
   const s2 = await adapter.conversation!.continue(s1);
@@ -643,10 +654,10 @@ test("2A-2: conversation end cancels S1..Sk waits synchronously and remove keeps
   assert.equal((await adapter.collaboration!.read("project", s2.session_id)).some(item => item.wait?.state === "waiting"), false,
     "no waiting wait remains on S2 when end() resolves");
   await adapter.close();
-  raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
-  assert.equal(raw.waits.get(sessionWait.ref.id)?.state, "cancelled", "S1 session-scoped wait is cancelled by end(S2)");
-  assert.equal(raw.waits.get(queued.wait_id!)?.state, "cancelled", "S2 board-step wait is persisted as cancelled");
-  await raw.shutdown();
+  await inspectRuntime(async raw => {
+    assert.equal(raw.waits.get(sessionWaitId)?.state, "cancelled", "S1 session-scoped wait is cancelled by end(S2)");
+    assert.equal(raw.waits.get(queued.wait_id!)?.state, "cancelled", "S2 board-step wait is persisted as cancelled");
+  });
 
   // Per #2573 / Ruling A1, removing head S2 takes it off its board without purging S1, S2, or their SessionIndex records.
   adapter = await open(); host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
@@ -656,30 +667,30 @@ test("2A-2: conversation end cancels S1..Sk waits synchronously and remove keeps
   assert.equal((await adapter.conversation!.read(other)).session.session_id, other.session_id);
 
   const indexKind = `molis-agent-index-${createHash("sha256").update(appId).digest("hex").slice(0, 24)}`;
-  const liveIndexesAfterRemove = (await createNodeHost({ storageRoot }).storage.list({ kind: indexKind })).records
-    .filter((record: { tombstoned?: boolean }) => !record.tombstoned).map((record: { id: string }) => record.id).sort();
+  const liveIndexes = () => inspectStorage(storageRoot, async node => (await node.storage.list({ kind: indexKind })).records
+    .filter((record: { tombstoned?: boolean }) => !record.tombstoned).map((record: { id: string }) => record.id).sort());
+  const liveIndexesAfterRemove = await liveIndexes();
   assert.deepEqual(liveIndexesAfterRemove, [s1.session_id, s2.session_id, other.session_id].sort(),
     "remove() keeps S1, S2, and unrelated indexes until the project is deleted");
 
   await adapter.close();
-  raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
-  assert.equal((await raw.sessions.open({ kind: "session", id: s1.session_id, revision: 1 }))?.state, "archived", "S1 stays in SDK storage until removeProject");
-  assert.equal((await raw.sessions.open({ kind: "session", id: s2.session_id, revision: 1 }))?.state, "active", "S2 stays in SDK storage until removeProject");
-  assert.equal((await raw.sessions.open({ kind: "session", id: other.session_id, revision: 1 }))?.state, "active");
-  await raw.shutdown();
+  await inspectRuntime(async raw => {
+    assert.equal((await raw.sessions.open({ kind: "session", id: s1.session_id, revision: 1 }))?.state, "archived", "S1 stays in SDK storage until removeProject");
+    assert.equal((await raw.sessions.open({ kind: "session", id: s2.session_id, revision: 1 }))?.state, "active", "S2 stays in SDK storage until removeProject");
+    assert.equal((await raw.sessions.open({ kind: "session", id: other.session_id, revision: 1 }))?.state, "active");
+  });
 
   // Deleting the project purges S1, S2, and other along with their SessionIndex records.
   adapter = await open(); host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
   await adapter.sessionLifecycle!.removeProject("project");
-  const liveIndexesAfterProjectDelete = (await createNodeHost({ storageRoot }).storage.list({ kind: indexKind })).records
-    .filter((record: { tombstoned?: boolean }) => !record.tombstoned).map((record: { id: string }) => record.id);
+  const liveIndexesAfterProjectDelete = await liveIndexes();
   assert.deepEqual(liveIndexesAfterProjectDelete, [], "removeProject() removes S1, S2, and other indexes");
   await adapter.close();
-  raw = await createRuntime({ app: { appId, appVersion: "1.0.0" }, host: createNodeHost({ storageRoot }) });
-  assert.equal(await raw.sessions.open({ kind: "session", id: s1.session_id, revision: 1 }), undefined, "S1 is purged by removeProject");
-  assert.equal(await raw.sessions.open({ kind: "session", id: s2.session_id, revision: 1 }), undefined, "S2 is purged by removeProject");
-  assert.equal(await raw.sessions.open({ kind: "session", id: other.session_id, revision: 1 }), undefined, "other is purged by removeProject");
-  await raw.shutdown();
+  await inspectRuntime(async raw => {
+    assert.equal(await raw.sessions.open({ kind: "session", id: s1.session_id, revision: 1 }), undefined, "S1 is purged by removeProject");
+    assert.equal(await raw.sessions.open({ kind: "session", id: s2.session_id, revision: 1 }), undefined, "S2 is purged by removeProject");
+    assert.equal(await raw.sessions.open({ kind: "session", id: other.session_id, revision: 1 }), undefined, "other is purged by removeProject");
+  });
   adapter = await open();
 });
 
@@ -715,9 +726,8 @@ test("P2-2a: a failed run start after its openings were staged revokes every sta
   const first = (await adapter.start({ ...owner, session, directory: { canonical_path: root, realpath_verified: true }, role_id: "builder", role, task: "开个任务" })).ref;
   await ended(adapter, first);
 
-  const storage = createNodeHost({ storageRoot }).storage;
-  const activeResources = async () => (await storage.list({ kind: `${appId}~published-resource` })).records
-    .filter((record: { tombstoned?: boolean }) => !record.tombstoned);
+  const activeResources = () => inspectStorage(storageRoot, async node => (await node.storage.list({ kind: `${appId}~published-resource` })).records
+    .filter((record: { tombstoned?: boolean }) => !record.tombstoned));
   const beforeIds = new Set((await activeResources()).map((record: { id: string }) => record.id));
   let sawBothStaged = false;
   await assert.rejects(adapter.start({
@@ -739,6 +749,57 @@ test("P2-2a: a failed run start after its openings were staged revokes every sta
   assert.equal(sawBothStaged, true, "both roundMaterials and roundFocus staged resources before start failed");
   const leaked = (await activeResources()).filter((record: { id: string }) => !beforeIds.has(record.id));
   assert.deepEqual(leaked, [], "every textResource staged by a failed start must be revoked");
+});
+
+test("resync skips broken conversation links without binding the board to a different session or blocking other boards", async () => {
+  const { createConversationBoards } = await import("../horizontal/agent-host/dist/adapters/prologue-conversation-board.js");
+  const { conversationBoardKey, projectBoardKey } = await import("../horizontal/agent-host/dist/adapters/prologue-conversation-board-project.js");
+  const owner = { project_id: "p", plugin_id: "plugin", install_id: "install", actor_id: "user" };
+  const ref = { id: "board" }, project = { id: "other" };
+  const runtime = { boards: {
+    refs: () => [ref, project],
+    get: (item: typeof ref) => ({ ref: item, key: item === ref ? conversationBoardKey("a") : projectBoardKey("another") }),
+  } };
+  const first = { ref: { id: "a" }, owner, continued_by: "b" };
+  const second = { ref: { id: "b" }, owner, conversation: "a", continues: "a" };
+  for (const next of [
+    { ...second, continued_by: "a" }, { ...second, continued_by: "b" },
+    { ...second, continues: "unrelated" }, { ...second, conversation: "other" },
+    { ...second, owner: { ...owner, install_id: "other" } },
+    { ...second, owner: { ...owner, project_id: "other" } },
+  ]) {
+    const reads: string[] = [];
+    const index = { read: async (id: string) => {
+      reads.push(id);
+      if (reads.length > 2) throw new Error("Read a session twice");
+      return id === "a" ? first : next;
+    } };
+    const boards = createConversationBoards(runtime as never, index as never, {} as never, () => false);
+    const failures = await boards.resync();
+    assert.deepEqual(reads, ["a", "b"]);
+    assert.equal(boards.owner(ref.id), undefined);
+    assert.deepEqual(boards.owner(project.id), { kind: "project", project: "another" });
+    assert.deepEqual(failures, [{ board: ref.id, error: "agent.history_invalid" }]);
+  }
+});
+
+test("goal evidence follows the same owner's earlier sessions, including a handoff awaiting its final save", async () => {
+  const { conversationSegments } = await import("../horizontal/agent-host/dist/adapters/prologue-conversation-board.js");
+  const owner = { project_id: "p", plugin_id: "plugin", install_id: "install", actor_id: "user" };
+  const first = { ref: { id: "a" }, owner }, second = { ref: { id: "b" }, owner, conversation: "a", continues: "a" };
+  const collect = async (previous: object) => {
+    const index = { read: async (id: string) => { assert.equal(id, "a"); return previous; } };
+    const ids = [];
+    for await (const segment of conversationSegments(index as never, second as never, "continues")) ids.push(segment.ref.id);
+    return ids;
+  };
+  assert.deepEqual(await collect(first), ["b", "a"]);
+  assert.deepEqual(await collect({ ...first, continued_by: "b" }), ["b", "a"]);
+  for (const broken of [
+    { ...first, continued_by: "other" }, { ...first, continues: "b" },
+    { ...first, owner: { ...owner, actor_id: "other" } },
+    { ...first, owner: { ...owner, plugin_id: "other" } },
+  ]) await assert.rejects(collect(broken), { code: "agent.history_invalid", text_key: "workbench.prologue.error.history-damaged" });
 });
 
 test("R-2B: parallel board-open/dispatch-subagent calls after the same finished step emit one card and share its outcome cleanly", async () => {

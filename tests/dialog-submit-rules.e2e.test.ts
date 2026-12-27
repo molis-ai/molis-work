@@ -110,7 +110,14 @@ async function setUp(t: TestContext) {
   const content = async (path: string) => {
     const child = viewFor(path); if (!child) return null;
     await child.clientReady();
-    await child.waitFor("document.querySelector('[data-work-surface]')"); return child;
+    await child.waitFor("document.querySelector('[data-work-surface]')");
+    const target = new URL(path, origin).searchParams;
+    if (target.get("openPlugin") === builtinPluginUuid("workflows") && target.has("openItem")) {
+      // The workflow client mounts the list first. Inspect the requested workflow, never its transient Create button.
+      await child.waitFor("document.querySelector('[data-wf-workspace] [data-wf=start]')?.checkVisibility()");
+      assert.equal(await child.evaluate("document.querySelector('[data-wf-title]').textContent"), TITLES[0]);
+    }
+    return child;
   };
   await browser.setViewport(1280, 900);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);

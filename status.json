@@ -1,6 +1,6 @@
 {
   "revision": "ea11059361795692651ac0ecc96535c0b78aa645",
-  "generatedAt": "2026-12-27T08:59:05Z",
+  "generatedAt": "2026-12-27T09:07:00Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10140,6 +10140,10 @@
     {
       "number": 4204,
       "title": "refactor(agent-host,host-base,contracts): Wave 4 tail cleanup and agent-host P2 giant splits"
+    },
+    {
+      "number": 4205,
+      "title": "refactor(plugin-sdk): split browser leaf & integration declarations, add isAbortError, collectPages & bindDialogDismiss (Wave 5 Lane 1)"
     }
   ]
 }

@@ -39,6 +39,7 @@ async function setup(t: TestContext, serviceId: string, answer: OAuthNetworkAnsw
 test("Salesforce uses the selected instance, searches and saves exactly the reviewed CRM record", async t => {
   const Id = "001000000000001AAA";
   const row = { Id, Name: "A & B" };
+  const other = "001000000000002AAA";
   const writes: unknown[] = [];
   let statusCode: string | undefined;
   const { call, authorize, sent } = await setup(t, "salesforce", (url, init) => {
@@ -49,7 +50,7 @@ test("Salesforce uses the selected instance, searches and saves exactly the revi
       assert.equal(target.searchParams.get("sobject"), "Account");
       return Response.json({ searchRecords: [row] });
     }
-    if (target.pathname.endsWith("/Account/" + Id)) return Response.json(row);
+    if (init.method === "GET" && target.pathname.includes("/Account/")) return Response.json(row);
     assert.equal(target.pathname, "/services/data/v60.0/composite/sobjects");
     writes.push([init.method, JSON.parse(init.body)]);
     return Response.json([statusCode ? { id: null, success: false, errors: [{ statusCode }] } : { id: Id, success: true, errors: [] }]);
@@ -70,6 +71,11 @@ test("Salesforce uses the selected instance, searches and saves exactly the revi
   statusCode = "UNKNOWN_EXCEPTION";
   await assert.rejects(call("salesforce.record.update", change), { code: "actions.outcome_unknown" });
   assert.equal(writes.length, 4);
+  statusCode = undefined;
+  assert.deepEqual(await call("salesforce.record.read", { object: "Account", id: Id.slice(0, 15) }), row);
+  await assert.rejects(call("salesforce.record.read", { object: "Account", id: other }), { code: "service.upstream" });
+  await assert.rejects(call("salesforce.record.update", { records: [{ ...record, Id: other }] }), { code: "actions.outcome_unknown" });
+  assert.equal(writes.length, 5, "never repeat the write when the ID in its receipt differs");
 });
 
 test("HubSpot keeps grants separate by object and checks the update receipt", async t => {
@@ -81,7 +87,7 @@ test("HubSpot keeps grants separate by object and checks the update receipt", as
   const { call, authorize, sent } = await setup(t, "hubspot", (url, init) => {
     const path = new URL(url).pathname;
     if (init.method === "GET") {
-      assert.equal(path, "/crm/objects/2026-09/contacts/87");
+      assert.ok(["/crm/objects/2026-09/contacts/87", "/crm/objects/2026-09/contacts/88"].includes(path));
       return Response.json({ ...contact, archived: false });
     }
     assert.equal(init.method, "POST");
@@ -91,7 +97,7 @@ test("HubSpot keeps grants separate by object and checks the update receipt", as
       const properties = ["firstname", "lastname", "email"];
       assert.deepEqual(body.properties, properties);
       assert.deepEqual(body, { query, properties, ...(body.after && { after: "10" }) });
-      if (body.after === "10") return Response.json({ total: 11, results: [contact] });
+      if (body.after === "10") return Response.json({ total: 11, results: [{ id: contact.id, properties: { ...contact.properties, notes: "unrequested" } }] });
       assert.equal(body.after, undefined);
       return Response.json({ total: 11, results: [contact], paging: { next: { after: "10" } } });
     }
@@ -116,6 +122,7 @@ test("HubSpot keeps grants separate by object and checks the update receipt", as
   await assert.rejects(call("hubspot.deal.update", update), { code: "actions.outcome_unknown" });
   assert.deepEqual(writes, [["/crm/objects/2026-09/deals", create], ["/crm/objects/2026-09/deals/batch/update", update],
     ["/crm/objects/2026-09/deals/batch/update", update]]);
+  await assert.rejects(call("hubspot.contact.read", { id: "88" }), { code: "service.upstream" });
 });
 
 test("X reads long posts, binds pagination and sends the approved reply once", async t => {
@@ -132,6 +139,7 @@ test("X reads long posts, binds pagination and sends the approved reply once", a
     }
     assert.equal(target.searchParams.get("tweet.fields"), "note_tweet");
     if (target.pathname === "/2/tweets/17") return Response.json({ data });
+    if (target.pathname === "/2/tweets/12" || target.pathname === "/2/tweets/13") return Response.json({ data: { ...data, edit_history_tweet_ids: ["12", "17"] } });
     assert.equal(target.pathname, "/2/tweets/search/recent");
     return Response.json(target.searchParams.get("next_token") === "next&value" ? { meta: { result_count: 0 } }
       : { data: [{ ...data, edit_history_tweet_ids: ["12", "17"] }], meta: { result_count: 1, next_token: "next&value" } });
@@ -142,6 +150,8 @@ test("X reads long posts, binds pagination and sends the approved reply once", a
   await assert.rejects(call("x.post.publish", input), { code: "service.scope_required" });
   assert.deepEqual(sent, []);
   assert.deepEqual(await call("x.post.read", { id: "17" }), { id: "17", text });
+  assert.deepEqual(await call("x.post.read", { id: "12" }), { id: "17", text });
+  await assert.rejects(call("x.post.read", { id: "13" }), { code: "service.upstream" });
   const query = "from:ada";
   const page = await call("x.post.search", { query }) as { next_cursor: string; items: unknown[] };
   assert.deepEqual(page.items, [{ id: "17", text, first_id: "12" }], "an edited post keeps the id it was first published with");
@@ -186,7 +196,7 @@ test("Intercom reads conversations and contacts and sends replies and state chan
       writes.push([target.pathname, content]);
       return Response.json({ id: "42", state: content.message_type === "close" ? "closed" : "open" });
     }
-    if (target.pathname === "/conversations/42") return Response.json({ id: "42", state: "open",
+    if (target.pathname === "/conversations/42" || target.pathname === "/conversations/43") return Response.json({ id: "42", state: "open",
       source: { type: "conversation", subject: "", body: "Question" },
       conversation_parts: { total_count: 501, conversation_parts: [{ id: "2", part_type: "comment", body: "Answer" }] } });
     assert.equal(target.pathname, "/contacts");
@@ -196,6 +206,7 @@ test("Intercom reads conversations and contacts and sends replies and state chan
   token();
   assert.deepEqual(await call("intercom.conversation.read", { id: "42" }), { id: "42", state: "open", subject: "", body: "Question",
     parts: [{ id: "2", type: "comment", body: "Answer" }], incomplete: true });
+  await assert.rejects(call("intercom.conversation.read", { id: "43" }), { code: "service.upstream" });
   const page = await call("intercom.contact.list", {}) as { items: unknown[]; next_cursor: string };
   assert.deepEqual(page.items, [{ id: "9", name: "Ada", email: null }]);
   assert.deepEqual(await call("intercom.contact.list", { cursor: page.next_cursor }), { items: [], next_cursor: null });

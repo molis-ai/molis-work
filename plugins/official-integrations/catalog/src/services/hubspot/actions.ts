@@ -55,12 +55,14 @@ const actions = objects.flatMap(({ object, plural, fields, named, ...words }) =>
       input: objectSchema({ query: str, cursor }, ["query"]),
       // The search always asks for these fields. HubSpot answers null for an empty one.
       output: objectSchema({ items: arraySchema(objectSchema({ id: str, properties: objectSchema(Object.fromEntries(fields.map(field => [field, cursor])), []) })), next_cursor: cursor, more: { type: "boolean" }, total }),
-    }, async ({ query }, { request, cursor }) => {
+    }, async ({ query }, { request, cursor, refuse }) => {
       const after = cursor.read();
       const { data } = await request(post.path, { parameters: { query, ...(after && { after }) }, response: page });
       // HubSpot stops paging at 10,000 matches.
       const next = data.paging?.next.after;
-      return { items: data.results.map(({ id, properties }) => ({ id, properties })), total: data.total,
+      if (next && (!/^[0-9]+$/u.test(next) || Number(next) <= Number(after ?? 0))) return refuse("upstream");
+      return { items: data.results.map(({ id, properties }) => ({ id,
+        properties: Object.fromEntries(fields.filter(field => Object.hasOwn(properties, field)).map(field => [field, Reflect.get(properties, field)])) })), total: data.total,
         next_cursor: next && Number(next) < 10_000 ? cursor.next(next) : null, more: !!next || data.total > 10_000 };
     }),
     serviceAction(prefix + ".read", {
@@ -68,9 +70,10 @@ const actions = objects.flatMap(({ object, plural, fields, named, ...words }) =>
       ...words.read,
       account: read, effect: "read",
       input: objectSchema({ id: { ...str, pattern: "^[0-9]+$" }, properties: arraySchema(str) }, ["id"]), output: record,
-    }, async ({ id, properties }, { request }) => {
+    }, async ({ id, properties }, { request, refuse }) => {
       const query = properties?.length ? "?" + new URLSearchParams({ properties: properties.join(",") }) : "";
       const { data } = await request(`${path}/${id}${query}`, { response: record });
+      if (data.id !== id) return refuse("upstream");
       return { id: data.id, properties: data.properties };
     }),
     serviceAction(prefix + ".create", {

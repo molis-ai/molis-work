@@ -71,7 +71,7 @@ try{
  await json('/api/personal/status?page=html-wait-owner');
  const waiting=await json('/api/personal/prepare?action=start&page=html-wait-owner&intent=logout',{});
  const waitPage=await browser.page();await waitPage.command('Page.enable');await waitPage.command('Page.navigate',{url:origin});
- await waitPage.wait("document.querySelector('[data-account-entry-status]')?.textContent==='账号正在切换，请稍候'");
+ await waitPage.wait("document.querySelector('[data-account-entry-status]')?.textContent==='正在切换账号，请稍候。'");
  assert.equal(await waitPage.evaluate("Boolean(document.querySelector('.account-dialog'))"),false);
  assert.equal((await json('/api/personal/status')).loginPending,false);
  let recovered=false;const stopRecovery=browser.on('Page.frameNavigated',(params,session)=>{if(session===waitPage.sessionId&&!params.frame.parentId)recovered=true;});

@@ -245,8 +245,8 @@ test("B47-F6 PBU-47-5 the sheet localizes an invalid package path and an actual 
   const invalidPath = structuredClone(broken);
   invalidPath.payload.files[0]!.path = "../outside";
   for (const [language, bad, start] of [
-    ["zh", "这个包读不出来", "插件没能启动"],
-    ["en", "This package could not be read", "The plugin could not start"],
+    ["zh", "无法读取此安装包", "插件未能启动"],
+    ["en", "Couldn’t read this package", "The plugin couldn’t start"],
   ] as const) {
     await browser.command("Network.setCookie", { name: "molis_work_locale", value: language, url: browser.origin }, browser.sessionId);
     await browser.reloadPage();

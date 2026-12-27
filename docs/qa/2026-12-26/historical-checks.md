@@ -1,10 +1,10 @@
 # BL-988 · R-01 的历史对照
 
-2026-12-26 复核了[原始清单第 3 节](https://github.com/molis-ai/molis-work/blob/22fe801a021ffac1b16d4000aef9b3584f9cf882/coordination/2026-10-14/RISKS-AND-DEFERRED.md#L208)的 28 行。主线提交均已核对为本次工作树的祖先。表中列的是和本机验收有关的文件，保留当时失败、排除和后续修复的区别。没有重新运行 10 月的代码。
+2026-12-26 复核了[原始清单第 3 节](https://github.com/molis-ai/molis-work/blob/22fe801a021ffac1b16d4000aef9b3584f9cf882/coordination/2026-10-14/RISKS-AND-DEFERRED.md#L208)的 28 行。主线提交均已核对为本次工作树的祖先。表中列的是和本机验收有关的文件，保留当时失败、排除和后续修复的区别。第二轮只查了历史记录。第六轮重新构建并实测 #1051 和 #1080，逐版本结果见文末。
 
 - 28 行里有 25 项直接合入主线，#1107 先合到 #1098，二者随 [#1225](https://github.com/molis-ai/molis-work/pull/1225) 采用。#1112 随 [#1236](https://github.com/molis-ai/molis-work/pull/1236) 采用。原先尚无 PR 的 SC-3 后来是 [#1113](https://github.com/molis-ai/molis-work/pull/1113)，已计入直接合入的项。
 - 按 PR 和文件计 88 组。69 组有可对照的历史提交，其中 67 组和采用时的文件完全相同。两处变化分别是 #1074 的插件清单增加 artifacts，#1107 的测试装配从 codingRouteHooks 换为 filesOutputsRefresh。19 组缺单独实测提交。文件未变只证明文件内容一致，不能推出相应候选已运行或结果通过。
-- 原清单的 [Linux 第 10 批](https://github.com/molis-ai/molis-work/actions/runs/39972250383) 和 [W6-05 最终集成](https://github.com/molis-ai/molis-work/actions/runs/41710265080) 各有 17 个成功的作业。仍保留 BL-988，主要缺口为 #1076 两批文件的逐项交集、#1080 和部分路由、网关用例的历史本机记录。已通过的组合与排除的候选分开记。
+- 原清单的 [Linux 第 10 批](https://github.com/molis-ai/molis-work/actions/runs/39972250383) 和 [W6-05 最终集成](https://github.com/molis-ai/molis-work/actions/runs/41710265080) 各有 17 个成功的作业。仍保留 BL-988，主要缺口为 #1076 两批手选文件的逐项交集、#1080 未点名的其他测试以及部分路由、网关用例的历史本机记录。已通过的组合与排除的候选分开记。
 
 ## Shelf 的三个文件
 
@@ -50,3 +50,86 @@
 | [239](https://github.com/molis-ai/molis-work/blob/22fe801a021ffac1b16d4000aef9b3584f9cf882/coordination/2026-10-14/RISKS-AND-DEFERRED.md#L239) | [#1112](https://github.com/molis-ai/molis-work/pull/1112) | 08b91a4844 | 08b91a4844 | bde02c59eb | workbench-browser-targets.e2e、workbench-tab-workspace.e2e。PR 记录单元 89/89，两个浏览器文件 4/4，额外的组件板改用多项目环境后通过。随 #1236 采用。 |
 | [240](https://github.com/molis-ai/molis-work/blob/22fe801a021ffac1b16d4000aef9b3584f9cf882/coordination/2026-10-14/RISKS-AND-DEFERRED.md#L240) | [#1113](https://github.com/molis-ai/molis-work/pull/1113) | b3b2c71aef | bb3ee063ef | 587a5ea587 | health-gates-browser-fetch、session-workspace.e2e、work-session-actions、workspace-directory-picker。原 SC-3 后开 #1113。b3b2c71ae 四文件 65/65，含文件名为 e2e 的真实 HTTP 测试，未启动浏览器。 |
 | [241](https://github.com/molis-ai/molis-work/blob/22fe801a021ffac1b16d4000aef9b3584f9cf882/coordination/2026-10-14/RISKS-AND-DEFERRED.md#L241) | [#1093](https://github.com/molis-ai/molis-work/pull/1093) | cb5b9dd91d | d343b5cf58 | 8b8ee3131d | goal-event-http、goal-events-state、security-invariants-local-entry。补修前 13/14。#1105 补测试请求后原文件 14/14，配套文件 15/15。未回填目标项目全量。 [记录](https://github.com/molis-ai/molis-work/blob/22fe801a021ffac1b16d4000aef9b3584f9cf882/coordination/2026-10-14/VERIFY-2026-10-23.md#L418) |
+
+## 第六轮补查 #1076
+
+[原 PR 正文](https://github.com/molis-ai/molis-work/pull/1076)列出了 84 份文件里的 11 份失败、16 份未完成。下表逐份核对这 27 份。最初是 `a6be8a449` 加当时的 S2，第一列只取 Git 中的 `a6be8a449`，不能还原未提交的组合。表中为各版本的 Git 文件对象前十位。15 份从这个起点到采用时内容相同。最后候选的 27 份与采用版本逐一相同。
+
+[后续补测](https://github.com/molis-ai/molis-work/pull/1076#issuecomment-6370968104)在更早的基线上跑过 38 份，389 个用例里有一处提示语预期待改，改后重跑错误模型 12 项与 Runtime 路由 5 项通过。记录没有列出全部 38 份，无法将这次结果摊到每份文件，也不把文件相同当作本机运行证明。另查 [#1051 当时被明确排除](https://github.com/molis-ai/molis-work/pull/1051#issuecomment-6362356068)，不能用同批其他项目的通过结果补齐三份独立对照。
+
+2026-12-27 在独立工作树分别检出[最终候选](https://github.com/molis-ai/molis-work/commit/98b415579a)和[合入版](https://github.com/molis-ai/molis-work/commit/38111ce61c)，每版重建后逐个执行有文件名的 27 份测试。每版 168 项均通过，包含安装移除和本机材料提取。只核对有名称的部分，未推定其余文件的结果。
+
+| 测试文件（省去 `tests/` 与 `.test.ts`） | 当时结果 | a6be8a449 | f19d4d28b2 | 98b415579a | 38111ce61c | 候选复测 | 合入复测 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| shelf-project-results-http | 失败，首轮修后未重跑 | `299a17a92a` | `293fae36a4` | `293fae36a4` | `293fae36a4` | 1/1 | 1/1 |
+| action-cross-entry | 失败，首轮修后未重跑 | `7e3c619b18` | `6f6a2cf173` | `6f6a2cf173` | `6f6a2cf173` | 8/8 | 8/8 |
+| shelf-owner-files | 失败，首轮修后未重跑 | `db647efdf1` | `b23cee6eb0` | `b23cee6eb0` | `b23cee6eb0` | 11/11 | 11/11 |
+| shelf-jelly-cognia-images-error-model | 失败，首轮修后未重跑 | `b261fe87fa` | `34edd53a27` | `34edd53a27` | `34edd53a27` | 12/12 | 12/12 |
+| shelf-ai-host | 失败，首轮原因未定 | `d00484cf28` | `5867d6aea6` | `5867d6aea6` | `5867d6aea6` | 8/8 | 8/8 |
+| images-concurrency | 失败，首轮原因未定 | `3c75709c1c` | `3c75709c1c` | `3c75709c1c` | `3c75709c1c` | 1/1 | 1/1 |
+| images-mcp | 失败，首轮原因未定 | `1307761220` | `1307761220` | `1307761220` | `1307761220` | 1/1 | 1/1 |
+| coding-product-http | 失败，首轮原因未定 | `630dc72376` | `a847b84b7c` | `a847b84b7c` | `a847b84b7c` | 1/1 | 1/1 |
+| coding-material-consumption | 失败，首轮原因未定 | `0c653c3df9` | `973ee5209f` | `973ee5209f` | `973ee5209f` | 1/1 | 1/1 |
+| security-invariants-plugin-pages | 失败，首轮原因未定 | `ef6ec85eef` | `04a35efd86` | `04a35efd86` | `04a35efd86` | 18/18 | 18/18 |
+| shelf-material-extraction | 本机 Swift 编译失败 | `1f16936c91` | `035c966760` | `035c966760` | `035c966760` | 10/10 | 10/10 |
+| builtin-manifests-contract | 未跑完 | `0e18f6ebeb` | `0e18f6ebeb` | `0e18f6ebeb` | `0e18f6ebeb` | 2/2 | 2/2 |
+| computer-use-gaps | 未跑完 | `2c413900e4` | `0110203852` | `0110203852` | `0110203852` | 11/11 | 11/11 |
+| desktop-shell-bootstrap | 未跑完 | `57e4ba1d6d` | `57e4ba1d6d` | `57e4ba1d6d` | `57e4ba1d6d` | 3/3 | 3/3 |
+| home-plugin-locale | 未跑完 | `ff2be34076` | `ff2be34076` | `ff2be34076` | `ff2be34076` | 2/2 | 2/2 |
+| home-plugin-project-cleanup | 未跑完 | `2e3a2e8005` | `2e3a2e8005` | `2e3a2e8005` | `2e3a2e8005` | 5/5 | 5/5 |
+| home-store-baselines | 未跑完 | `38ea1701bc` | `50815a4658` | `50815a4658` | `50815a4658` | 23/23 | 23/23 |
+| images-providers | 未跑完 | `266fe700e5` | `266fe700e5` | `266fe700e5` | `266fe700e5` | 6/6 | 6/6 |
+| plugin-action-route | 未跑完 | `18814bd38e` | `e9858d7bf1` | `e9858d7bf1` | `e9858d7bf1` | 5/5 | 5/5 |
+| plugin-client-served | 未跑完 | `70060f98a6` | `70060f98a6` | `70060f98a6` | `70060f98a6` | 3/3 | 3/3 |
+| plugin-declarative-mounting | 未跑完 | `0c0112fc1d` | `0c0112fc1d` | `0c0112fc1d` | `0c0112fc1d` | 11/11 | 11/11 |
+| served-script-text | 未跑完 | `bcdc4b9ba1` | `bcdc4b9ba1` | `bcdc4b9ba1` | `bcdc4b9ba1` | 3/3 | 3/3 |
+| uninstall | 未跑完 | `e94e8394a9` | `e94e8394a9` | `e94e8394a9` | `e94e8394a9` | 4/4 | 4/4 |
+| dual-instance-contribution | 未跑完 | `79ba57eb41` | `79ba57eb41` | `79ba57eb41` | `79ba57eb41` | 5/5 | 5/5 |
+| shelf-cli-probe | 未跑完 | `44e6f50e0c` | `44e6f50e0c` | `44e6f50e0c` | `44e6f50e0c` | 1/1 | 1/1 |
+| shelf-coding-results | 未跑完 | `9547bd1c12` | `9547bd1c12` | `9547bd1c12` | `9547bd1c12` | 6/6 | 6/6 |
+| shelf-terminal-recovery | 未跑完 | `b1d1bf00a4` | `b1d1bf00a4` | `b1d1bf00a4` | `b1d1bf00a4` | 6/6 | 6/6 |
+
+## 第六轮补查 #1051
+
+在独立工作树和临时数据目录中，分别检出合并进候选的主线版本 `c815a6bd0a`、[最终候选](https://github.com/molis-ai/molis-work/commit/7dea592f55)和[合入版本](https://github.com/molis-ai/molis-work/commit/cdb47255dd)。每版重新构建后执行以下三份测试。表内为 Git 文件对象的前十位和通过数。
+
+| 测试文件 | 主线 c815a6bd0a | 候选 7dea592f55 | 合入 cdb47255dd |
+| --- | --- | --- | --- |
+| shelf-ai-host | `d00484cf28` 8/8 | `6eeb72a561` 8/8 | `6eeb72a561` 8/8 |
+| shelf-jelly-cognia-images-error-model | `b261fe87fa` 12/12 | `b261fe87fa` 12/12 | `b261fe87fa` 12/12 |
+| shelf-material-extraction | `1f16936c91` 10/10 | `035c966760` 10/10 | `035c966760` 10/10 |
+
+```sh
+pnpm build
+node scripts/run-tests.mjs --jobs 2 tests/shelf-ai-host.test.ts tests/shelf-jelly-cognia-images-error-model.test.ts tests/shelf-material-extraction.test.ts
+```
+
+三次本机复测各通过 30 项，其中两份文件在主线和候选之间有变化。候选与合入版的三份测试内容相同。复测覆盖这三处历史疑点，不能据此补签当年的整批测试。#1076 与 #1080 等仍缺的文件范围继续由 BL-988 跟踪。
+
+## 第六轮补查 #1080
+
+[当时的任务记录](https://github.com/molis-ai/molis-work/blob/22fe801a021ffac1b16d4000aef9b3584f9cf882/coordination/2026-10-14/RISKS-AND-DEFERRED.md#L228)点名七份本机未跑的文件，并提到自动选中的 149 份。在下列七个 Git 快照中，用各自的 `node scripts/affected-tests.mjs --base <基线> --json` 重新生成清单。取测试文件路径逐个比较，结果如下。
+
+| 版本 | 基线 | 选中文件数 | 新增文件（省去 tests/ 与 .test.ts） |
+| --- | --- | ---: | --- |
+| `0d73f5f8dc` | `a259350acd` | 149 | 首次实现，含 24 份浏览器测试 |
+| `fd17bc3929` | `a259350acd` | 149 | 无 |
+| `ed732fd12c` | `a259350acd` | 151 | health-gates-lint、page-assets-budget |
+| `d6ace318b5` | `a259350acd` | 152 | vendor-provenance |
+| `01135528a9` | `c815a6bd0a` | 153 | coding-rich-html |
+| `8b81c9b7bd` | `d281cd2076` | 153 | 无 |
+| `15a46ad56f` | `e0fe390272` | 153 | 无 |
+
+所有版本都选中原单中的六份。原单还点名了 `action-contract-snapshot`，它在这七次自动选择之外，另行补跑。最终候选和合入版选中的 153 个文件名相同，逐个比较 Git 对象后发现 `affected-tests`、`builtin-plugin-assembly-gate`、`shelf-project-results-http`、`workbench-ui-platform` 四份内容有变。下表七份内容一致。
+
+在 `8b81c9b7bd` 与 `15a46ad56f` 分别执行 `pnpm build`，使用临时 Home 和专用浏览器运行 `node scripts/run-tests.mjs --jobs 2 --browser-jobs 1` 加以下七条路径。每版 66 个用例全部通过。没有对另外 147 份自动选中的测试补签。
+
+| 文件 | 两版的 Git 对象 | 最终候选 | 合入版 |
+| --- | --- | --- | --- |
+| characters-native-execution | `5856efce43` | 9/9 | 9/9 |
+| characters-maintenance-v2 | `4ce8f17a8b` | 2/2 | 2/2 |
+| characters-schema | `7979f7d733` | 4/4 | 4/4 |
+| home-store-baselines | `50815a4658` | 23/23 | 23/23 |
+| characters-actions | `36b88e076d` | 1/1 | 1/1 |
+| action-contract-snapshot | `bb9cba7f9a` | 25/25 | 25/25 |
+| security-invariants-plugin-terminals.e2e | `3c49526b6e` | 2/2 | 2/2 |

@@ -1,6 +1,6 @@
 {
   "revision": "85024c2e49b5410d6148b89eab2a7f29391fadb7",
-  "generatedAt": "2026-12-27T11:18:56Z",
+  "generatedAt": "2026-12-27T11:27:06Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10132,16 +10132,8 @@
       "title": "复验剩余 58 项，归档 3 项并修复隔离版实测问题"
     },
     {
-      "number": 4214,
-      "title": "补运行时关闭并发回归，确认两个准备中的会话都释放调度且不会晚启动"
-    },
-    {
       "number": 4215,
       "title": "让角色名称和工作方式共用文本框伸缩规则，修复长文与窄窗滚动"
-    },
-    {
-      "number": 4217,
-      "title": "refactor(connectors): split mcp-transport into mcp-oauth-session and pooled transport (Card-P2-15)"
     },
     {
       "number": 4218,

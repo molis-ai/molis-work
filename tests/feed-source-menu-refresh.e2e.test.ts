@@ -668,6 +668,28 @@ test("Opening an unread result preserves the reading position and updates the co
   assert.deepEqual(groups[0]?.sections.flatMap(s => s.rows.map(r => [r.id, r.retained])), [[article.item, true]]);
 });
 
+test("Feed finds saved history after removing its source in both lists", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const kept = await sourceArticle(b, "原订阅", "已保存的报价附件");
+  const feed = createLocalFeedApplication(b.store.db, undefined, b.projectId!);
+  feed.setDisposition(b.projectId!, kept.item, "saved");
+  feed.sources.retire(b.projectId!, kept.source, "retain_history");
+  await page(b, t, 1440, 900);
+  const view = child(b), group = `[data-dir-owner="${plugin}"]`;
+  await view.click("[data-feed-quick=saved]");
+  await view.waitFor(`document.querySelector('[data-feed-quick=saved]')?.getAttribute('aria-pressed') === 'true'
+    && document.querySelector('[data-feed-item-id="${kept.item}"][data-feed-entry-id]')?.checkVisibility()`);
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelector('${group} [data-dir-menu]')?.checkVisibility()`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="saved"]');
+  await b.waitFor(`document.querySelector('${group}.mw-text-dir__summary small')?.textContent === "1 条"`);
+  const row = `[data-directory-plugin="${plugin}"][data-directory-row="${kept.item}"]`;
+  assert.equal(await b.evaluate(`document.querySelector('${row}')?.title`), "已保存的报价附件");
+  await b.click(row);
+  await view.waitFor(`document.querySelector('[data-feed-detail="${kept.item}"]')?.checkVisibility()`);
+});
+
 test("Feed reads the directory's article outside the current source and keeps it open when the directory closes", async t => {
   const b = await browser(t), plugin = builtinPluginUuid("feed");
   const first = await sourceArticle(b, "North"), other = await sourceArticle(b, "South");

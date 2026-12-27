@@ -152,8 +152,14 @@ function modelFields(root: HTMLElement) {
 }
 
 type Choice = { key: string; revision: string; value: ModelChoiceSetting };
+// Share only the two model baselines within the current account. A replacement
+// panel can mount after a write and its peer notification have both finished.
+type ChoiceHistory = { latest?: Choice; effective: Map<string, string>; changed: boolean };
+let histories: { session: string | null; choices: Map<string, ChoiceHistory> } | undefined;
 type ChoiceBinding = {
-  sync(receipt?: Choice, baseline?: Choice, snapshot?: Promise<Choice>): Promise<boolean>;
+  recheck(covered?: number): void;
+  invalidateAfter(revision: number): void;
+  sync(receipt?: Choice, origin?: HTMLSelectElement, snapshot?: Promise<Choice>): Promise<boolean>;
   showError(): void;
   cancelUndo(): void;
 };
@@ -186,19 +192,25 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   const live = () => view.session !== null && view.session === molisWorkRequest.token();
   const rollback = () => [...field()?.options ?? []].find(option => option.defaultSelected)?.value;
   const optionId = (value: ModelChoiceSetting) => value.provider_id && JSON.stringify([value.provider_id, value.model_id]);
-  const effective = new Map<string, string>();
+  if (!histories || histories.session !== view.session) histories = { session: view.session, choices: new Map() };
+  const history: ChoiceHistory = histories.choices.get(setting) ?? { effective: new Map(), changed: false };
+  histories.choices.set(setting, history);
+  const { effective } = history;
   let undoing: { controller: AbortController; revision: number } | undefined;
-  let latest: Choice | undefined;
+  let confirmedAt = 0;
+  const invalidateAfter = (revision: number) => {
+    if (undoing && revision > undoing.revision) undoing.controller.abort();
+  };
   let failure: unknown;
   let issued = 0;
   let pending: Promise<void> | undefined;
   // Model preferences increment a per-key integer in the write transaction.
   // Use it for the stored baseline. Intent order only controls focus and notices.
   const observe = (choice: Choice) => {
-    if (undoing && Number(choice.revision) > undoing.revision) undoing.controller.abort();
-    if (!latest || Number(choice.revision) >= Number(latest.revision)) latest = choice;
+    if (!history.latest || Number(choice.revision) >= Number(history.latest.revision)) history.latest = choice;
+    for (const panel of peers(view)) panel.choices[use]?.invalidateAfter(Number(choice.revision));
   };
-  const matches = (choice: Choice) => latest?.revision === choice.revision && optionId(latest.value) === optionId(choice.value);
+  const matches = (choice: Choice) => history.latest?.revision === choice.revision && optionId(history.latest.value) === optionId(choice.value);
   const paint = (id?: string) => {
     const target = field();
     if (!target) return;
@@ -218,8 +230,25 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       if (failure) molisWorkRequest.show(error, failure);
     }
   };
-  const sync = async (receipt?: Choice, baseline?: Choice, snapshot = read()) => {
-    if (receipt) observe(receipt);
+  const recheck = (covered?: number) => {
+    const target = field();
+    if (!target || !history.changed || !live()) return;
+    // A read that started before a confirmed save cannot replace its baseline.
+    if (covered !== undefined && confirmedAt > covered && history.latest) paint(optionId(history.latest.value));
+    const serial = issued;
+    void read().then(stored => {
+      if (!live() || target !== field() || !stored?.value) return;
+      observe(stored);
+      if (serial === issued && matches(stored) && optionId(stored.value) && optionId(stored.value) !== target.value) {
+        paint(optionId(stored.value));
+      }
+    }).catch(() => { /* Keep the host-rendered effective choice on a failed read. */ });
+  };
+  const sync = async (receipt?: Choice, origin?: HTMLSelectElement, snapshot = read()) => {
+    if (receipt) {
+      history.changed = true;
+      observe(receipt);
+    }
     // If a refresh replaced the selection while a GET was in flight, its
     // snapshot is no longer evidence for that selection. Read the new state.
     const initial = field();
@@ -234,24 +263,35 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       }
     } catch { /* Never retry a mutation when a read fails. */ }
     if (!live()) return false;
-    const stable = target === field() && !view.reading;
+    const stable = target === field();
     if (stable && stored?.value) observe(stored);
     // Publish a restored choice together with the enabled control. In the
     // normal case the refreshed row already contains both. Only paint the
     // original control when the panel is cached or the HTML read failed.
+    const write = view.listWrites + 1;
+    if (receipt && stable && stored?.value && matches(stored)) confirmedAt = write;
     if (receipt) await reconcileList(view, true);
-    if (stable && live() && field() === target && latest &&
-        (stored?.value || (initial === target && (receipt || baseline)))) paint(optionId(latest.value));
-    if (live()) showError();
-    return stable && !!stored?.value && matches(stored);
+    if (!live()) return false;
+    if (stable && field() === target && history.latest && (stored?.value || (origin && origin === target && receipt))) {
+      paint(optionId(history.latest.value));
+    }
+    showError();
+    const refreshed = receipt && view.listRead === write && view.listWrites === write && field() !== target &&
+      field()?.value === optionId(receipt.value);
+    return stable && (stored?.value ? matches(stored) : !!refreshed);
   };
-  view.choices[use] = { sync, showError, cancelUndo: () => undoing?.controller.abort() };
+  view.choices[use] = { sync, showError, recheck, invalidateAfter, cancelUndo: () => undoing?.controller.abort() };
+  recheck();
   const put = async (value: ModelChoiceSetting, model: string, undo?: Choice) => {
     const control = field();
     if (!control || !current(view)) return;
     const serial = ++issued;
     let saved: Choice | undefined;
     let cancellation: AbortController | undefined;
+    // Messages are invalidations only. Never trust a peer with a setting or a revision.
+    const onPeerWrite = (event: MessageEvent) => {
+      if (event.data === setting && live()) void sync();
+    };
     control.disabled = true;
     if (!undo) {
       failure = undefined;
@@ -271,7 +311,7 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       }
       if (saved.value) observe(saved);
       if (undo && (!matches(undo) || saved.revision !== undo.revision)) {
-        if (latest) paint(optionId(latest.value));
+        if (history.latest) paint(optionId(history.latest.value));
         return;
       }
       const previous = rollback();
@@ -284,6 +324,7 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       } else {
         cancellation = new AbortController();
         undoing = { controller: cancellation, revision: Number(undo.revision) };
+        view.otherTabs?.addEventListener("message", onPeerWrite);
       }
       const result = await molisWorkRequest<Choices>(path, {
         ...(cancellation ? { signal: cancellation.signal } : {}),
@@ -296,9 +337,10 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       const receipt = result.values.find(row => row.key === setting)!;
       if (serial === issued) failure = undefined;
       if (undoing?.controller === cancellation) undoing = undefined;
+      try { view.otherTabs?.postMessage(setting); } catch { /* A closing channel cannot undo a committed write. */ }
       const snapshot = read();
       const updates = peers(view).filter(panel => panel !== view).map(panel => panel.choices[use]?.sync(receipt, undefined, snapshot));
-      const [confirmed] = await Promise.all([sync(receipt, undefined, snapshot), ...updates]);
+      const [confirmed] = await Promise.all([sync(receipt, control, snapshot), ...updates]);
       if (!confirmed || serial !== issued || !current(view) || !field() || !matches(receipt) ||
           optionId(receipt.value) !== field()?.value) return;
       if (!judgmentKey(root) && document.activeElement === document.body) field()?.focus({ preventScroll: true });
@@ -320,9 +362,10 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
         return;
       }
       failure = error;
-      paint(rollback());
-      await sync(undefined, saved);
+      if (control === field()) paint(rollback());
+      await sync();
     } finally {
+      if (cancellation) view.otherTabs?.removeEventListener("message", onPeerWrite);
       if (undoing?.controller === cancellation) undoing = undefined;
       if (serial === issued) {
         if (!view.busy || !root.contains(control)) control.disabled = false;
@@ -610,6 +653,7 @@ function expire(view: ModelView) {
   view.pendingWrite = undefined;
   view.listRead = view.listWrites;
   for (const binding of Object.values(view.choices)) binding.cancelUndo();
+  if (histories?.session === view.session) histories = undefined;
   view.session = null;
   const card = view.fields.find("[data-managed-track]");
   if (card) showCredits(card);
@@ -973,6 +1017,7 @@ function createModelView(root: HTMLElement, options: ModelOptions, otherTabs: Br
       view.dirty = false;
       view.credits = undefined;
       if (!query && root.querySelector("[data-model-uses]")) view.listRead = covered;
+      for (const binding of Object.values(view.choices)) binding.recheck(covered);
       if (view.listWrites > covered) queueMicrotask(() => void reconcileList(view));
       void resumeCredits(view, mode === "manual");
       return true;

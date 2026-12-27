@@ -636,6 +636,18 @@ test("Opening an unread result preserves the reading position and updates the co
   await b.waitFor(`!document.querySelector('${row}')`);
   await b.click(group + ".mw-text-dir__summary [data-dir-clear]");
   await b.waitFor(`document.querySelector('${row} mark')?.textContent === '报价'`);
+
+  // The installed plugin runs under its database permissions. Exercise a full page there as well.
+  const feed = createLocalFeedSourceService(b.store.db, b.projectId!).feed;
+  const source = feed.sources.stored(b.projectId!).find(entry => entry.source_id === article.source)!;
+  feed.ingestItem({ source, externalId: "later", title: "报价更新", summary: "", body: "",
+    occurredAt: new Date().toISOString(), attention: false });
+  const { groups } = await b.web.post<{ groups: { sections: { rows: { id: string; retained?: boolean }[] }[]; more: number }[] }>(
+    `/projects/${b.projectId}/api/directory/list`, {
+      plugins: [plugin], limit: 1, queries: [{ plugin, opened: article.item, filters: [{ id: "status", value: "unread" }] }],
+    });
+  assert.equal(groups[0]?.more, 1);
+  assert.deepEqual(groups[0]?.sections.flatMap(s => s.rows.map(r => [r.id, r.retained])), [[article.item, true]]);
 });
 
 test("Feed reads the directory's article outside the current source and keeps it open when the directory closes", async t => {

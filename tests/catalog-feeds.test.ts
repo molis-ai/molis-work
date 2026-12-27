@@ -439,7 +439,7 @@ test("Dropbox and OneDrive are asked for pages the Host can carry, and an answer
   const large = await dropbox.sync({ cursor: later(first.cursor) });
   assert.ok(!large.ok);
   assert.equal(large.failure, "provider");
-  assert.match(large.action ?? "", /超过了可读取的大小|more than one read|サイズを超えた/u);
+  assert.equal(large.action, "服务单次返回的内容超出可读取大小上限，本批次未导入。");
 
   home.answer(url => url.endsWith("/v1.0/me") ? Response.json({ id: "7", displayName: "Ada" }) : Response.json({ value: [], "@odata.deltaLink": "https://graph.microsoft.com/v1.0/me/drive/root/delta?token=p1" }));
   await (await home.source("onedrive")).pull();
@@ -482,7 +482,8 @@ test("a ClickUp workspace whose pages are larger than one read is read in shorte
     : Number(new URL(address).searchParams.get("date_updated_lt") ?? Infinity) <= now ? Response.json({ tasks: [], last_page: true }) : Response.json({ tasks: [{ id: "huge", name: "x".repeat(1_100_000), date_updated: String(now) }], last_page: true }));
   const refused = await source.sync({ cursor: later(first.cursor) });
   assert.ok(!refused.ok);
-  assert.match(refused.action ?? "", /超过了可读取的大小|more than one read|サイズを超えた/u);
+  assert.equal(refused.failure, "provider");
+  assert.equal(refused.action, "服务单次返回的内容超出可读取大小上限，本批次未导入。");
 });
 
 test("a Slack workspace larger than one rate limit is read on from the page it had reached", async t => {

@@ -892,7 +892,7 @@ test("what a form of a Goal holds comes back after another Goal and after a relo
   const unkept = "[...document.querySelectorAll('[data-failure-toast] button')].find(button => button.textContent === '重新保存')";
   const marked = "document.querySelector('[data-event-form=note]').hasAttribute('data-draft-kept')";
   const told = "document.querySelector('[data-failure-toast]').checkVisibility()";
-  await goals.waitFor(`${unkept} && document.querySelector('[data-failure-toast]').textContent.includes('写到一半的内容没能留住') && !${marked}`);
+  await goals.waitFor(`${unkept} && document.querySelector('[data-failure-toast]').textContent.includes('草稿保存失败，请先不要离开当前页面。') && !${marked}`);
   // Tried again in vain it is said again; kept after all, nothing is left lying over the form.
   await goals.evaluate(`void (window.firstTold = ${unkept})`);
   await goals.click("[data-failure-toast] [data-molis-failure-step]");

@@ -36,12 +36,12 @@ test("A Coding pick and the run details follow the exact installation's current 
       import { inputReceipts } from "./plugins/native/coding/src/browser/input-receipts.ts";
       import { foldTurn } from "./plugins/native/coding/src/browser/main/run-folds.ts";
       import { visibleRun } from "./plugins/native/coding/src/rounds.ts";
+      import { roleNames } from "./plugins/native/coding/src/words.ts";
       import { skillLine } from "./plugins/native/coding/src/browser/run-parts.ts";
       import { renderFacts } from "./plugins/native/coding/src/browser/main/run-facts.ts";
       import { installTextForTest, t } from "@molis-ai/molis-work-plugin-sdk/ui";
       const holder = document.createElement("section"), details = document.createElement("section"), status = document.createElement("p");
       document.body.append(holder, details, status);
-      const state = { phases: { completed: "Done" } };
       // Stop at the actual POST boundary. The refusal leaves the original turn available for another click.
       globalThis.operations = async (locale, packs, ref) => {
         const restore = installTextForTest({ locale, packs }), listeners = new AbortController();
@@ -59,7 +59,7 @@ test("A Coding pick and the run details follow the exact installation's current 
           const page = { s, q: () => node, turns: node, lifetime: { alive: true,
             listen: (on, type, handler) => on.addEventListener(type, handler, { signal: listeners.signal }) },
             refs: { draft: { owns: () => true },
-              composerModels: { value: () => '["p","m"]', effort: () => ({}), controls: () => { if (sent.length === 2 && !s.sending) done.resolve(); } },
+              composerModels: { value: () => '["p","m"]', effort: () => ({}), controls: ({ sending }) => { if (sent.length === 2 && !sending) done.resolve(); } },
               inputReceipts: inputReceipts({ api: async (path, method, body) => {
                 sent.push(JSON.parse(JSON.stringify(body)));
                 throw new Error(t.text("coding.turn.redo-unavailable"));
@@ -78,7 +78,7 @@ test("A Coding pick and the run details follow the exact installation's current 
         const restore = installTextForTest({ locale, packs });
         try {
           holder.innerHTML = skillLine(run.ref.run_id, run.skill_picks);
-          state.state = { skills }; state.lastRun = run;
+          const state = { ROLE_NAMES: roleNames(), state: { skills }, lastRun: run };
           renderFacts({ q: key => key === "[data-coding-result]" ? details : status, lifetime: { alive: true },
             s: state, readText: t.text }, [run]);
           details.querySelector("details").open = true;
@@ -138,6 +138,7 @@ test("A Coding pick and the run details follow the exact installation's current 
       assert.deepEqual(wake, [pageText(locale, "coding")("coding.turn.wait-ended"), "📖  Review @mine.ts"]);
       assert.deepEqual(answered, [pageText(locale, "coding")("coding.turn.answer-received"), "📖  Review @mine.ts"]);
       assert.equal(missing[0], pageText(locale, "coding")("coding.turn.request-unavailable"));
+      assert.ok(facts.includes(pageText(locale, "coding")("coding.role.reader")), facts);
       assert.ok(line.includes(other), line);
       for (const part of [line, facts]) {
         assert.equal(part.split(title).length, 2, part);

@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, handleProjectPluginHttp, releaseProjectPlugins, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions as collaboration, type AgentCollaborationSessionView } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -15,6 +16,7 @@ import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { continuationEvents } from "./fixtures/continuation-ready.js";
+import { pageText } from "./fixtures/page-text.js";
 
 // specs/prologue-adoption §4.6.10: the Host keeps the wait on the session's step; the plugin keeps the queued send and starts it once the step may go on.
 test("a round told to wait for another session's work waits on it, starts on its own when that work is done, waits for the person when it is not, can be given up, and a start refused (revoked, cancelled) writes nothing", { timeout: 60_000 }, async () => {
@@ -98,7 +100,10 @@ test("a round told to wait for another session's work waits on it, starts on its
   const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value, agentHost,
   }, [], PROJECT_SETTINGS_READS);
-  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), host()).catch(error => { response.writeHead(500); response.end(String(error)); }); });
+  const server = createServer((request, response) => {
+    void runWithLocale("zh", () => handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), host()))
+      .catch(error => { response.writeHead(500); response.end(String(error)); });
+  });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const call = async (path: string, body?: unknown) => {
@@ -158,7 +163,11 @@ test("a round told to wait for another session's work waits on it, starts on its
     for (const deadline = Date.now() + 5_000; !(await call("/sessions/b")).body.session.queued?.note;) {
       if (Date.now() > deadline) throw new Error("no note for the person"); await new Promise(resolve => setTimeout(resolve, 50));
     }
-    assert.match((await call("/sessions/b")).body.session.queued.note, /「改标签格式」那一步没有完成/);
+    const blocked = (await call("/sessions/b")).body.session.queued;
+    const on = "「改标签格式」那一步";
+    assert.deepEqual([blocked.wait_id, blocked.waiting_for, blocked.after_title], ["w-b1", "work", on]);
+    assert.equal(blocked.note, pageText("zh", "coding")("coding.wait.hold-failed", { on }));
+    assert.ok(blocked.note.includes(on));
     assert.equal(started().length, 1);
     // Given up: the item is released; the wait is over already (it failed), and its step, held for the person, is given back.
     const cancelled = await call("/sessions/b/queued", { action: "cancel", wait_id: "w-b1" });

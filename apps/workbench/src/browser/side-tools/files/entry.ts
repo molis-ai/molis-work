@@ -8,7 +8,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { FileHandlerTarget } from "../../../file-handlers.js";
-import type { SideShown } from "../reviews.js";
+import type { RestoreSide, SideShown } from "../reviews.js";
 import {
   readSideFileSources,
   type CardStatus,
@@ -90,7 +90,7 @@ interface FilesRuntime {
   modelReady: boolean;
   found: SearchResult | null;
   searchError: unknown;
-  origin: (NonNullable<Preview["origin"]> & { restore?: () => void }) | undefined;
+  origin: (NonNullable<Preview["origin"]> & { restore?: RestoreSide }) | undefined;
   rendered: ReturnType<typeof renderPreview>;
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
@@ -105,16 +105,16 @@ interface FilesRuntime {
   closePreview(): void;
   paintPreview(file: PreviewContent, note?: string): void;
   stopReading(restore?: boolean): void;
-  startReading(from?: Preview["origin"], restore?: () => void): boolean;
+  startReading(from?: Preview["origin"], restore?: RestoreSide): boolean;
   openFile(
     sourceId: string,
     kind: string,
     id: string,
     fallback?: Entry | null,
     from?: Preview["origin"],
-    restore?: () => void,
+    restore?: RestoreSide,
   ): Promise<void>;
-  openGiven(given: Preview, restore?: () => void): void;
+  openGiven(given: Preview, restore?: RestoreSide): void;
 }
 
 const wordsAt = (at: string) =>
@@ -127,7 +127,7 @@ async function openSideFile(
   id: string,
   fallback?: Entry | null,
   from?: Preview["origin"],
-  restore?: () => void,
+  restore?: RestoreSide,
 ): Promise<void> {
   const source = rt.sources.find((item) => item.id === sourceId);
   const item =
@@ -208,7 +208,7 @@ async function openSideFile(
   }
 }
 
-function openGivenPreview(rt: FilesRuntime, given: Preview, restore?: () => void): void {
+function openGivenPreview(rt: FilesRuntime, given: Preview, restore?: RestoreSide): void {
   if (!rt.startReading(given.origin, restore)) return;
   rt.current = { source: "", kind: "", id: given.id || given.title || "" };
   rt.paint();
@@ -235,14 +235,13 @@ function openGivenPreview(rt: FilesRuntime, given: Preview, restore?: () => void
     },
     given.problem || "",
   );
-  const from = rt.origin,
-    shown = rt.current;
-  if (given.mark || from)
+  if (given.mark) {
+    const shown = rt.current;
     requestAnimationFrame(() => {
-      if (rt.origin !== from || rt.current !== shown) return;
+      if (rt.current !== shown) return;
       rt.body.querySelector("mark[data-mw-highlight]")?.scrollIntoView({ block: "center", behavior: "instant" });
-      if (from) rt.back.focus({ preventScroll: true });
     });
+  }
 }
 
 function bindFileEvents(rt: FilesRuntime): void {
@@ -311,14 +310,19 @@ function bindFileEvents(rt: FilesRuntime): void {
       const surface = rt.openButton.dataset.surface,
         id = rt.openButton.dataset.id!,
         name = rt.title.textContent || "";
-      if (surface === "materials") {
-        const at = id.indexOf(":");
-        void rt
-          .post("/api/materials/open", { workspace_id: id.slice(0, at), path: id.slice(at + 1).split("/") })
-          .then(() => rt.host.openRecord?.(surface, id, name), rt.reader.say);
-        return;
-      }
-      rt.host.openRecord?.(surface, id, name);
+      const open = () => {
+        if (!rt.host.openRecord?.(surface, id, name) || !rt.origin) return;
+        // Restore only the side layout. Back would also focus the conversation we just left.
+        const { restore } = rt.origin;
+        rt.stopReading();
+        restore?.("main");
+      };
+      if (surface !== "materials") return open();
+      const at = id.indexOf(":"), shown = rt.current;
+      const current = () => rt.current === shown && rt.openButton.checkVisibility({ visibilityProperty: true });
+      void rt
+        .post("/api/materials/open", { workspace_id: id.slice(0, at), path: id.slice(at + 1).split("/") })
+        .then(() => { if (current()) open(); }, error => { if (current()) rt.reader.say(error); });
       return;
     }
     if (action === "source") {
@@ -358,20 +362,22 @@ function bindSideShown(rt: FilesRuntime): void {
       rt.stopReading(true);
       return;
     }
-    const target = detail.target;
+    const target = detail.target, trigger = document.activeElement;
     if (target?.preview) {
       rt.openGiven(target.preview, detail.restore);
       void rt.load();
-      return;
-    }
-    if (target?.subject) {
+    } else if (target?.subject) {
+      // Another round can cancel this visit before the sources arrive. Restore its layout before the next visit starts.
+      if (target.origin) {
+        if (!rt.startReading(target.origin, detail.restore)) {
+          detail.restore?.();
+          return;
+        }
+        rt.show(false);
+      }
       const request = (rt.current = { source: target.source || "", kind: target.subject.kind, id: target.subject.id });
       await rt.load();
       if (rt.current !== request) return;
-      if (target.origin?.signal.aborted) {
-        detail.restore?.();
-        return;
-      }
       const source =
         target.source || rt.sources.find((item) => item.kinds.some((kind) => kind.kind === request.kind))?.id;
       if (source)
@@ -393,7 +399,13 @@ function bindSideShown(rt: FilesRuntime): void {
           },
           detail.restore,
         );
-    } else await rt.load();
+    } else {
+      await rt.load();
+      return;
+    }
+    // The sheet can hide its opener. A late result, including a failed preview, must not take focus from a draft.
+    if (rt.origin && (document.activeElement === trigger || document.activeElement === document.body))
+      rt.back.focus({ preventScroll: true });
   });
 }
 
@@ -621,6 +633,8 @@ export function mountFiles(host: FilesHost) {
     },
     stopReading: (restore = false) => stopFilesReading(rt, drop, restore),
     startReading(from, restore) {
+      // A subject keeps the same return path while its source list becomes a preview.
+      if (rt.origin && rt.origin.signal === from?.signal && rt.origin.restore === restore) return true;
       drop();
       if (!from || !(from.signal instanceof AbortSignal) || typeof from.back !== "function") return true;
       if (from.signal.aborted) return false;

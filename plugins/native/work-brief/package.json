@@ -2,7 +2,7 @@
   "name": "@molis-ai/molis-work-plugin-work-brief",
   "version": "0.0.0",
   "private": true,
-  "description": "Work Brief: a project's brief as the home's main page, its versions, sources and revisions; a personal brief across projects.",
+  "description": "Home and topic briefs for each project or personal space, with citations, version history and next steps.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {

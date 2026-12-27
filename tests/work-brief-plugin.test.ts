@@ -457,6 +457,8 @@ test("WBR-05 a draft that disagrees with the person's own change waits as a prop
     ["work_brief.not_found", "work-brief.error.proposal-not-found"], "the replaced proposal is gone");
   const resolve = (input: Record<string, unknown>) => call<BriefSaved>(workBriefActions.resolve, { brief_id: first.brief.brief_id, proposal_id: replaced.proposal!.proposal_id, ...input });
   assert.deepEqual(await refusal(resolve({ choices: [] })), ["work_brief.invalid", "work-brief.proposal.pick-all"], "every conflict needs a choice");
+  assert.deepEqual(await refusal(resolve({ choices: [{ claim_id: a, take: "mine" }, { claim_id: a, take: "theirs" }] })),
+    ["work_brief.invalid", "work-brief.proposal.pick-all"], "a second choice must not silently override the first");
   const merged = await resolve({ choices: [{ claim_id: a, take: "mine" }] });
   assert.equal(merged.proposal, null);
   assert.deepEqual(merged.version!.claims.map(claim => claim.text), ["交付会晚两周。", "预算还有余量。"], "the person's sentence stays, the rest of the draft is taken");
@@ -1294,6 +1296,7 @@ for (const author of ["user", "agent"] as const) test(`WBR-04 WBR-25 publishing 
   for (const locale of ["zh", "en", "ja"] as const) {
     const markdown = await read(first.artifact.version_uuid, locale);
     const text = pageText(locale, "work-brief");
+    assert.equal(markdown.split("\n")[0], "# " + text("work-brief.presentation.home-title"));
     assert.ok(markdown.includes(text("work-brief.fixed.heading", { time: dateArg(originalVersion.as_of, "datetime"), version: originalVersion.version })));
     assert.ok(markdown.includes(text("work-brief.fixed.citation", { title: originalCite.title, revision: originalCite.revision })));
     assert.ok(markdown.includes("Check delivery") && markdown.includes("Private escalation"));
@@ -1357,7 +1360,7 @@ test("P0-09: work-brief.subject.read and briefs.get redact hidden risk cites, at
   const secret = await risk("Private supplier breach");
   const cite = { kind: "risk", id: secret.risk_id };
   const addNoteView = (await host.actionClient(here.reference).discover(caller)).find(view => view.capability_id === riskActions.addNote.capability_id)!;
-  const saved = await call<BriefSaved>(workBriefActions.save, {
+  const request = {
     request_id: once(),
     title: "Security Review",
     draft: {
@@ -1368,7 +1371,8 @@ test("P0-09: work-brief.subject.read and briefs.get redact hidden risk cites, at
         { text: "Log second note", why: "Follow up", act: { kind: "action", reference: { capability_id: riskActions.addNote.capability_id, provider_id: addNoteView.provider.provider_id }, input: { risk_id: secret.risk_id, text: "Second secret note" } } },
       ],
     },
-  });
+  };
+  const saved = await call<BriefSaved>(workBriefActions.save, request);
   const briefId = saved.brief.brief_id;
   const [firstOption, secondOption] = saved.version!.next;
   assert.equal(firstOption!.act.kind, "card");
@@ -1423,10 +1427,35 @@ test("P0-09: work-brief.subject.read and briefs.get redact hidden risk cites, at
     assert.equal(JSON.stringify(readOnlyView).includes(leaked), false, `risk:read-only briefs.get leaked write card payload ${leaked}`);
   }
 
+  // A write receipt can include other people's sources, other steps and a waiting proposal.
+  const checkReceipt = (receipt: BriefSaved) => {
+    assert.deepEqual(receipt.version?.claims[0]?.cites, narrowView.version?.claims[0]?.cites);
+    assert.deepEqual(receipt.version?.attention, []);
+    assert.deepEqual(receipt.version?.next.map(option => option.act), [{ kind: "unavailable" }, { kind: "unavailable" }]);
+    for (const hidden of ["Private supplier breach", "Confidential escalation", "Secret note payload", "Second secret note"]) {
+      assert.equal(JSON.stringify(receipt).includes(hidden), false, "a receipt must respect the caller's current access");
+    }
+  };
+  const replay = await call<BriefSaved>(workBriefActions.save, request, narrow);
+  checkReceipt(replay);
+  assert.equal(replay.version?.edition_id, saved.version?.edition_id);
+  assert.deepEqual(await call<BriefSaved>(workBriefActions.save, request), saved, "a narrower replay does not change the stored answer");
+  const marked = await call<Pick<BriefView, "marks">>(workBriefActions.setNext,
+    { brief_id: briefId, option_id: secondOption!.option_id, state: "later" }, readOnlyRisk);
+  assert.deepEqual(marked.marks.map(mark => [mark.state, mark.card]), [["done", undefined], ["later", undefined]]);
+  const edit = { brief_id: briefId, claim_id: saved.version!.claims[0]!.claim_id, text: "Review delivery" };
+  checkReceipt(await call<BriefSaved>(workBriefActions.edit, edit, narrow));
+  const draft = await call<BriefSaved>(workBriefActions.save, { ...request, request_id: once() });
+  assert.ok(draft.proposal);
+  const latest = { ...edit, text: "Check delivery" };
+  checkReceipt(await call<BriefSaved>(workBriefActions.edit, latest, narrow));
+  checkReceipt(await call<BriefSaved>(workBriefActions.resolve, { brief_id: briefId, proposal_id: draft.proposal.proposal_id, discard: true }, narrow));
+  assert.equal((await call<BriefView>(workBriefActions.get, {})).version?.claims[0]?.cites[0]?.title, secret.title);
+
   // Revoking risk:read at the service switch enforces the same redaction even for the full caller.
   await setServiceSwitch(host.permissions!.service, RISK_ID, here.project_id, "risk:read", false);
   const revokedContext = await call<{ content: string }>(subjectRead, { subject_id: briefId });
-  assert.ok(revokedContext.content.includes("Keep delivery on track"));
+  assert.ok(revokedContext.content.includes(latest.text));
   assert.equal(revokedContext.content.includes("Private supplier breach"), false);
   assert.equal(revokedContext.content.includes(secret.risk_id), false);
   const revokedView = await call<BriefView>(workBriefActions.get, { brief_id: briefId });
@@ -1611,7 +1640,9 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
   assert.ok(openRecordSlot.fn, "client registers onOpenRecord");
 
   // Open topic brief via host.onOpenRecord (matching UiPluginClientHost OpenRecordRequest).
-  const openedTopic = await openRecordSlot.fn!({ kind: "brief", id: topic.brief.brief_id, reason: "link" }, new AbortController().signal);
+  const openingTopic = openRecordSlot.fn!({ kind: "brief", id: topic.brief.brief_id, reason: "link" }, new AbortController().signal);
+  assert.equal(bodyHtml.includes("Home brief body"), false, "loading another brief immediately retires the previous brief's controls");
+  const openedTopic = await openingTopic;
   assert.equal(openedTopic, true);
   await waitUntil(() => bodyHtml.includes("Topic Alpha body") && bodyHtml.includes("Topic Alpha"), "topic brief via onOpenRecord");
 

@@ -32,7 +32,7 @@ export function createWorkBriefPlugin(): PluginDefinition {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id, database = context.services?.database, directory = context.services?.actions?.directory;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Work Brief requires a partition", { text_key: "common.error.forbidden" });
-    const missing = (): never => { throw workBriefErrors.unavailable("Work Brief needs its database and the action directory", { key: "common.error.conflict" }); };
+    const missing = (): never => { throw workBriefErrors.unavailable("A required Work Brief service is unavailable", { key: "common.error.unavailable" }); };
     const stores: Pick<BriefPorts, "read" | "write"> = database ? briefStores(database, projectId, context.services.fixedVersions) : { read: missing, write: missing };
     const ports: BriefPorts = { ...stores, now: () => new Date().toISOString(), newId: newBriefId,
       directory: () => directory ?? missing(),
@@ -48,6 +48,6 @@ export function createWorkBriefPlugin(): PluginDefinition {
           ...(change === "pin" ? { objects: "same" as const } : {}) });
       } };
     return { views: [workBriefUiContribution], actions: [...createBriefHandlers(ports), ...createNextHandlers(ports), ...createPresentationHandlers(ports),
-      ...createFixHandlers(ports, context.services?.fixedVersions!)] };
+      ...createFixHandlers(ports, context.services?.fixedVersions ?? { fix: missing, readJson: missing, matchesJson: missing })] };
   } };
 }

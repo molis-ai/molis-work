@@ -25,11 +25,12 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wb-muted{margin:0;font-size:12px;color:var(--muted)}
 .wb-pulse{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:8px 20px}
 .wb-pulse li{display:inline-flex;align-items:center;gap:8px;min-width:0}
-.wb-plug{font-size:13px;color:var(--ink);white-space:nowrap}
+.wb-plug{font-size:13px;color:var(--ink);overflow-wrap:anywhere}
 .wb-claims{margin:0;padding:0 0 0 20px;display:grid;gap:12px}
 .wb-claims>li{padding-left:4px;position:relative;border-radius:var(--r-control)}
 .wb-claims>li::marker{color:var(--muted);font-size:12px}
 .wb-claim__text{max-width:60ch;min-width:0;overflow-wrap:anywhere;font-size:var(--type-reading-size);line-height:var(--type-reading-line-height);color:var(--ink)}
+.wb-words{white-space:pre-wrap}
 .wb-claim__text .mw-badge{margin-inline-end:6px;vertical-align:1px}
 .wb-claim__edit{margin-inline-start:4px;vertical-align:middle;opacity:0;transition:opacity var(--dur-hover) var(--ease-quint)}
 .wb-claim:hover .wb-claim__edit,.wb-claim:focus-within .wb-claim__edit{opacity:1}
@@ -40,7 +41,7 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wb-basis{margin:4px 0 0;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
 .wb-basis svg{width:var(--icon-sm);height:var(--icon-sm);flex:none}
 .wb-anchor{display:inline-block}
-.wb-fn{margin-inline-start:4px;height:18px;min-width:22px;padding:0 5px;border:0;border-radius:var(--r-tag);background:var(--accent-soft);color:var(--accent);font:500 11px/18px inherit;font-variant-numeric:tabular-nums;vertical-align:2px;cursor:pointer;transition:background var(--dur-hover) var(--ease-quint)}
+.wb-fn{margin-inline-start:4px;height:18px;min-width:22px;padding:0 5px;border:0;border-radius:var(--r-tag);background:var(--accent-soft);color:var(--accent);font-family:inherit;font-size:11px;font-weight:500;line-height:18px;font-variant-numeric:tabular-nums;vertical-align:2px;cursor:pointer;transition:background var(--dur-hover) var(--ease-quint)}
 .wb-fn:hover,.wb-fn[aria-expanded=true]{background:color-mix(in srgb,var(--accent) 22%,transparent)}
 .wb-fn[data-stale]{background:var(--surface-soft);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line-strong)}
 .wb-fn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}

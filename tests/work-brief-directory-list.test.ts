@@ -10,6 +10,7 @@ import { createWorkBriefPlugin, workBriefActions } from "@molis-ai/molis-work-pl
 import { createPresentationHandlers } from "../plugins/native/work-brief/dist/presentation.js";
 import { BriefStore } from "../plugins/native/work-brief/dist/store.js";
 import { ownerSyncFixture } from "./fixtures/plugin-sync-stores.js";
+import { pageText } from "./fixtures/page-text.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 
 test("the directory places the home brief among dated topics and marks attention on the current version", async t => {
@@ -41,6 +42,6 @@ test("the directory places the home brief among dated topics and marks attention
     save("new", "Launch", "2026-09-12T12:00:00Z");
   });
   assert.deepEqual(await boundActions.invoke(workBriefActions.directoryList, { limit: 10 }), { sections: [{ rows: [
-    { id: "new", title: "Launch", kind: "brief", state: "waiting" }, { id: "main", title: "首页简报", kind: "brief" }, { id: "old", title: "Budget", kind: "brief" },
+    { id: "new", title: "Launch", kind: "brief", state: "waiting" }, { id: "main", title: pageText("zh", "work-brief")("work-brief.presentation.home-title"), kind: "brief" }, { id: "old", title: "Budget", kind: "brief" },
   ] }], more: 0 });
 });

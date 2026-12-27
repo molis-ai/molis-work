@@ -26,7 +26,7 @@ const ALLOWED_ACTIONS = new Set([
 
 const initialState = (): BriefPageState => ({
   loading: true, briefId: null, error: null, head: null, headRead: 0, history: null, historyRead: 0, historyLoading: false,
-  old: null, thenNow: "then", pop: "", editing: "", picks: {}, delta: null, busy: "",
+  old: null, thenNow: "then", pop: "", selection: 0, editing: null, picks: new Map(), delta: null, busy: "",
 });
 
 /** Keep the host's frame root and build the reading area before the first saved brief arrives. */
@@ -84,8 +84,9 @@ function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void): Brie
     toast(message: string, failed = false) { host.showToast(message, { tone: failed ? "error" : "success" }); },
     failure(error: unknown, steps?: UiFailureSteps) { showFailureToast(error, uiText.text("work-brief.error.failed"), steps); },
     run(work: () => Promise<unknown>) {
+      const selection = page.state.selection;
       void Promise.resolve().then(work).catch((error: unknown) => {
-        if (scope.signal.aborted || isAbort(error)) return;
+        if (scope.signal.aborted || isAbort(error) || page.state.selection !== selection) return;
         page.state.busy = "";
         // A write whose outcome is not known is checked by reading the brief again, never by doing it again.
         const recheck = page.recheck;
@@ -134,10 +135,10 @@ async function loadHead(page: BriefPage, options: { quiet?: boolean; finishWrite
     if (state.old && (!head.version || state.old.brief?.brief_id !== head.brief?.brief_id)) state.old = null;
     if (state.delta && state.delta.version !== head.brief?.current_version) state.delta = null;
     const previous = state.head?.proposal, proposal = head.proposal;
-    state.picks = previous && proposal && previous.proposal_id === proposal.proposal_id ? Object.fromEntries(Object.entries(state.picks).filter(([id]) => {
+    state.picks = previous && proposal && previous.proposal_id === proposal.proposal_id ? new Map([...state.picks].filter(([id]) => {
       const was = previous.conflicts.find(conflict => conflict.claim_id === id);
       return was && proposal.conflicts.some(conflict => conflict.claim_id === id && conflict.mine === was.mine && conflict.theirs === was.theirs);
-    })) : {};
+    })) : new Map();
     // The same version read again keeps its comparison on show until the new one arrives, so an unchanged brief is not repainted.
     const shown = state.head;
     state.head = shown?.changes && shown.brief?.brief_id === head.brief?.brief_id && shown.version?.version === head.version?.version ? { ...head, changes: shown.changes } : head;
@@ -186,8 +187,9 @@ async function refreshView(page: BriefPage, { signal, target }: RefreshEvent): P
 /** What is on the page: the markup last drawn, and the shell's place for each object of another plugin. */
 interface Drawn {
   markup: string;
-  /** Only the current brief's editor. Historical versions never render the draft. */
-  draft?: { claim: string; text: string; start: number; end: number; direction: HTMLTextAreaElement["selectionDirection"] };
+  /** Keep unsaved words and selections by brief and claim for this page only. */
+  briefId?: string;
+  drafts: Map<string, { text: string; start: number; end: number; direction: HTMLTextAreaElement["selectionDirection"] }>;
   placed: Map<HTMLElement, ReturnType<WorkBriefHost["view"]["surfaceSlot"]>>;
   outline?: ReturnType<typeof mountReadingIndex>;
   rows?: ReturnType<typeof watchRows>;
@@ -230,10 +232,13 @@ function draw(page: BriefPage, drawn: Drawn): void {
   const { state, body } = page, { placed } = drawn;
   const active = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
   const field = body.querySelector<HTMLTextAreaElement>('[data-wb-focus="editor"]');
-  if (drawn.draft?.claim !== state.editing) drawn.draft = undefined;
-  if (state.old && field && field.form?.dataset.wbValue === state.editing) {
-    drawn.draft = { claim: state.editing, text: field.value, start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection };
+  const briefId = state.head?.brief?.brief_id, previous = field?.form?.dataset.wbValue;
+  if (field && drawn.briefId && previous !== undefined && (drawn.briefId !== briefId || state.old || state.editing && state.editing.id !== previous)) {
+    drawn.drafts.set(JSON.stringify([drawn.briefId, previous]), {
+      text: field.value, start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection,
+    });
   }
+  drawn.briefId = briefId;
   const markup = renderBrief(page);
   // A repaint (a background refresh, an answer arriving) changes only what differs: the head's buttons, the field in hand and the place stay.
   // Compared with what was drawn, not with the page: the platform adds to the marks it finds there. A failure's words are added below.
@@ -281,8 +286,9 @@ function draw(page: BriefPage, drawn: Drawn): void {
   }
   const editor = body.querySelector<HTMLTextAreaElement>('[data-wb-focus="editor"]');
   if (editor && editor !== field) {
-    const draft = drawn.draft;
-    drawn.draft = undefined;
+    const key = JSON.stringify([briefId, editor.form?.dataset.wbValue]);
+    const draft = drawn.drafts.get(key);
+    drawn.drafts.delete(key);
     if (draft) editor.value = draft.text;
     editor.focus();
     editor.setSelectionRange(draft?.start ?? editor.value.length, draft?.end ?? editor.value.length, draft?.direction);
@@ -294,13 +300,18 @@ function draw(page: BriefPage, drawn: Drawn): void {
 
 /** A write on the brief: the page is busy while it runs; a conflict means someone else moved the brief, so it is read again and said. */
 async function write<O>(page: BriefPage, capability: string, input: Record<string, unknown>): Promise<O | null> {
+  const selection = page.state.selection;
   page.state.busy = "write";
   page.render();
-  try { return await page.call<O>(capability, input); }
+  try {
+    const answer = await page.call<O>(capability, input);
+    return selection === page.state.selection && !page.scope.signal.aborted ? answer : null;
+  }
   catch (error) {
     if (codeOf(error) !== "work_brief.conflict") throw error;
-    page.toast(uiText.text("work-brief.conflict.reread"), true);
-    await loadHead(page, { quiet: true, finishWrite: true });
+    if (selection === page.state.selection && await loadHead(page, { quiet: true, finishWrite: true })) {
+      page.toast(uiText.text("work-brief.conflict.reread"), true);
+    }
     return null;
   }
 }
@@ -311,16 +322,18 @@ const assistantSource = () => ({ surface: WORK_BRIEF_PLUGIN_ID, title: uiText.te
 const briefObject = (brief: NonNullable<BriefView["brief"]>) => ({ kind: BRIEF_KIND, id: brief.brief_id, title: brief.title || uiText.text("work-brief.presentation.home-title") });
 
 async function refresh(page: BriefPage): Promise<void> {
-  const { state } = page;
+  const { state } = page, { selection } = state;
   state.busy = "refresh";
   state.pop = "";
   page.render();
   try {
     const briefId = briefOf(page)?.brief_id ?? state.briefId;
     const answer = await page.call<BriefRefreshed>("work-brief.briefs.refresh", briefId ? { brief_id: briefId } : {});
+    if (selection !== state.selection || page.scope.signal.aborted) return;
     state.delta = { changed: answer.changed, version: answer.version.version, changes: answer.changes };
     state.old = null;
   } catch (error) {
+    if (selection !== state.selection || page.scope.signal.aborted) return;
     state.busy = "";
     page.render();
     throw error;
@@ -332,9 +345,9 @@ async function refresh(page: BriefPage): Promise<void> {
 async function openBrief(page: BriefPage, briefId: string | null, signal?: AbortSignal): Promise<boolean> {
   const { state } = page;
   const nextId = briefId && briefId.trim() ? briefId.trim() : null;
+  if (signal?.aborted || page.scope.signal.aborted) return false;
   if (state.briefId !== nextId) {
-    state.historyRead++;
-    Object.assign(state, { briefId: nextId, old: null, pop: "", editing: "", picks: {}, delta: null, history: null, error: null });
+    Object.assign(state, initialState(), { briefId: nextId, selection: state.selection + 1, headRead: state.headRead + 1, historyRead: state.historyRead + 1 });
   }
   const loaded = await loadHead(page, { ...(signal ? { signal } : {}) });
   return Boolean(loaded && (!nextId || page.state.head?.brief?.brief_id === nextId));
@@ -358,9 +371,9 @@ async function saveClaim(page: BriefPage, claimId: string, value: string | null)
   const brief = briefOf(page);
   if (!brief) return;
   if (value !== null && !value.trim()) { page.toast(uiText.text("work-brief.claim.empty"), true); return; }
-  const answer = await write<BriefSaved>(page, "work-brief.briefs.edit", { brief_id: brief.brief_id, ...(claimId === "+" ? {} : { claim_id: claimId }), text: value === null ? null : value.trim() });
+  const answer = await write<BriefSaved>(page, "work-brief.briefs.edit", { brief_id: brief.brief_id, ...(claimId ? { claim_id: claimId } : {}), text: value === null ? null : value.trim() });
   if (!answer) return;
-  page.state.editing = "";
+  page.state.editing = null;
   page.state.delta = null;
   await rereadQuiet(page);
 }
@@ -368,11 +381,11 @@ async function saveClaim(page: BriefPage, claimId: string, value: string | null)
 async function resolve(page: BriefPage, discard: boolean): Promise<void> {
   const brief = briefOf(page), proposal = page.state.head?.proposal;
   if (!brief || !proposal) return;
-  const choices = proposal.conflicts.map(conflict => ({ claim_id: conflict.claim_id, take: page.state.picks[conflict.claim_id] }));
+  const choices = proposal.conflicts.map(conflict => ({ claim_id: conflict.claim_id, take: page.state.picks.get(conflict.claim_id) }));
   if (!discard && choices.some(choice => !choice.take)) { page.toast(uiText.text("work-brief.proposal.pick-all"), true); return; }
   const answer = await write<BriefSaved>(page, "work-brief.proposals.resolve", { brief_id: brief.brief_id, proposal_id: proposal.proposal_id, ...(discard ? { discard: true } : { choices }) });
   if (!answer) return;
-  page.state.picks = {};
+  page.state.picks.clear();
   page.toast(uiText.text(discard ? "work-brief.proposal.dropped" : "work-brief.proposal.done"));
   await rereadQuiet(page);
 }
@@ -394,12 +407,14 @@ async function nextStep(page: BriefPage, action: string, optionId: string): Prom
   if (!option && (action !== "undo-next" || !head.marks.some(mark => mark.option_id === optionId && mark.state === "unknown"))) return;
   const input = { brief_id: brief.brief_id, option_id: optionId };
   if (action === "run-next") {
+    const { selection } = page.state;
     page.state.busy = "write";
     page.render();
     try {
       const { mark } = await page.call<{ mark: NextMark }>("work-brief.next.run", input);
+      if (selection !== page.state.selection || page.scope.signal.aborted) return;
       page.toast(uiText.text(mark.state === "done" ? "work-brief.next.done-toast" : mark.state === "unknown" ? "work-brief.next.unknown-toast" : "work-brief.next.failed-toast"), mark.state !== "done");
-    } finally { await rereadQuiet(page); }
+    } finally { if (selection === page.state.selection) await rereadQuiet(page); }
     return;
   }
   if (action === "hand-next" && option) {
@@ -422,10 +437,10 @@ async function nextStep(page: BriefPage, action: string, optionId: string): Prom
  */
 function closeLayer(page: BriefPage): void {
   const { state } = page;
-  const trigger = state.pop ? `pop:${state.pop}` : state.editing ? `edit:${state.editing}` : "";
+  const trigger = state.pop ? `pop:${state.pop}` : state.editing ? `edit:${state.editing.id}` : "";
   if (!trigger) return;
   if (state.pop) state.pop = "";
-  else state.editing = "";
+  else state.editing = null;
   page.render();
   page.body.querySelector<HTMLElement>(`[data-wb-focus="${CSS.escape(trigger)}"]`)?.focus();
 }
@@ -451,10 +466,10 @@ async function onAct(page: BriefPage, action: string, value: string): Promise<vo
     case "refresh": await refresh(page); return;
     case "version": await openVersion(page, Number(value)); return;
     case "fix": await fix(page, Number(value)); return;
-    case "edit-claim": state.editing = value; state.pop = ""; page.render(); return;
+    case "edit-claim": state.editing = { id: value }; state.pop = ""; page.render(); return;
     case "cancel-edit": state.pop = ""; closeLayer(page); return;
     case "remove-claim": await saveClaim(page, value, null); return;
-    case "pick": { const at = value.indexOf(":"), take = value.slice(0, at), claimId = value.slice(at + 1); if (claimId && (take === "mine" || take === "theirs")) state.picks[claimId] = take; page.render(); return; }
+    case "pick": { const at = value.indexOf(":"), take = value.slice(0, at), claimId = value.slice(at + 1); if (claimId && (take === "mine" || take === "theirs")) state.picks.set(claimId, take); page.render(); return; }
     case "resolve": await resolve(page, false); return;
     case "discard": await resolve(page, true); return;
     case "run-next": case "hand-next": case "skip-next": case "undo-next": await nextStep(page, action, value); return;
@@ -464,7 +479,7 @@ async function onAct(page: BriefPage, action: string, value: string): Promise<vo
 }
 
 export function mountWorkBrief(host: WorkBriefHost): void {
-  const drawn: Drawn = { markup: "", placed: new Map() };
+  const drawn: Drawn = { markup: "", drafts: new Map(), placed: new Map() };
   const page = briefPage(host, view => draw(view, drawn));
   if (!page) return;
   const { scope, body, state } = page;
@@ -500,7 +515,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
     event.preventDefault();
     if (state.busy) return;
     const value = new FormData(form).get("text");
-    page.run(() => saveClaim(page, form.dataset.wbValue ?? "+", typeof value === "string" ? value : ""));
+    page.run(() => saveClaim(page, form.dataset.wbValue ?? "", typeof value === "string" ? value : ""));
   });
   scope.own(() => { for (const slot of drawn.placed.values()) slot.dispose(); drawn.placed.clear(); });
   scope.own(host.onRefresh(event => refreshView(page, event)));
@@ -513,7 +528,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
     const id = typeof request.id === "string" && request.id.trim() ? request.id.trim() : null;
     if (!id) return false;
     const shown = await openBrief(page, id, recordSignal);
-    if (!shown && !recordSignal?.aborted && !scope.signal.aborted) notifyUnreadable(id);
+    if (!shown && page.state.briefId === id && !recordSignal?.aborted && !scope.signal.aborted) notifyUnreadable(id);
     return shown;
   });
   if (unbindRecord) scope.own(unbindRecord);
@@ -525,7 +540,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
       const nextId = typeof detail.itemId === "string" && detail.itemId.trim() ? detail.itemId.trim() : null;
       page.run(async () => {
         const shown = await openBrief(page, nextId);
-        if (nextId && !shown && !scope.signal.aborted) notifyUnreadable(nextId);
+        if (nextId && !shown && page.state.briefId === nextId && !scope.signal.aborted) notifyUnreadable(nextId);
       });
     });
   }

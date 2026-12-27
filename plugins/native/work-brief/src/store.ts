@@ -164,7 +164,7 @@ export const workBriefActions = {
       compared: loose, changes: changesSchema }, ["brief", "version", "proposal", "edits", "marks"]), { concurrent: true }),
   save: define<BriefSaved>()("briefs.save", "保存简报",
     [
-      "Save a draft against the current version. Omit brief_id for the main brief (created if missing). To create a topic, set new_topic to true, supply title and omit brief_id. Retry the same payload with the same request_id for the same result. Reusing it for different input is a conflict.",
+      "Save a draft against the current version. Omit brief_id for the main brief (created if missing). To create a topic, set new_topic to true, supply title and omit brief_id. Retry the same payload with the same request_id for the original result, filtered by current access. Reusing it for different input is a conflict.",
       "For each sentence in draft.claims, reuse its claim_id if retained and list supporting objects (kind and id) in cites. The caller’s access determines which titles and revisions can be saved. Missing or unreadable citations are saved with gap set to gone or unreadable. For the person’s own words without a source, set supplied_by to owner and omit cites. Other uncited claims are saved with no_basis.",
       "In draft.attention, give each subject and why it needs attention. For draft.next, use act.kind assistant to offer a handoff, or action with reference and input to prepare an action. Saving checks availability and input schema. Invalid or unavailable actions stay marked unavailable. Only the person can run a prepared action.",
       "If the draft conflicts with manual edits, keep the edits and replace any pending proposal with a new one listing each conflict in proposal.conflicts. Otherwise save a new version and clear the pending proposal.",
@@ -178,11 +178,11 @@ export const workBriefActions = {
   edit: define<BriefSaved>()("briefs.edit", "修改简报的一句",
     "Only the person can edit the current brief. Supply claim_id and text to replace a sentence, null text to remove it, or text without claim_id to add the person’s words. Editing a sentence removed since it was read restores it as the person’s words. Save a new version and protect manual edits from conflicting drafts.",
     "local_write", PERSON, object({ brief_id: idSchema, claim_id: idSchema, text: nullableSchema(textSchema()) },
-      ["brief_id", "text"]), savedSchema, { result: "brief", invalidates: [] }),
+      ["brief_id", "text"]), savedSchema, { concurrent: true, result: "brief", invalidates: [] }),
   resolve: define<BriefSaved>()("proposals.resolve", "处理简报提案",
     "Only the person can resolve a proposal. In choices, choose mine for the person’s wording or theirs for the draft for every conflicting claim_id. Resolving all conflicts saves a new version. Set discard to true to drop the entire proposal without changing the brief.",
     "local_write", PERSON, object({ brief_id: idSchema, proposal_id: idSchema, discard: { type: "boolean" },
-      choices: array(object({ claim_id: idSchema, take: { enum: ["mine", "theirs"] } })) }, ["brief_id", "proposal_id"]), savedSchema, { result: "brief", invalidates: [] }),
+      choices: array(object({ claim_id: idSchema, take: { enum: ["mine", "theirs"] } })) }, ["brief_id", "proposal_id"]), savedSchema, { concurrent: true, result: "brief", invalidates: [] }),
   fix: define<{ brief: BriefRecord; version: BriefVersion; artifact: { version_uuid: string } }>()("versions.fix", "固定简报版本",
     "Pin the currently visible content of a specified brief version (default current) as a read-only artifact to keep, cite or share. Reuse the latest pin that has not been withdrawn only if its content matches. Later edits do not change a pinned version.",
     "local_write", PERSON, object({ brief_id: idSchema, version: revisionSchema }, ["brief_id"]),
@@ -192,7 +192,7 @@ export const workBriefActions = {
     "local_write", PERSON, object({ brief_id: idSchema, option_id: idSchema }), object({ brief_id: idSchema, mark: loose }), { concurrent: true, result: "brief_id" }),
   setNext: define<{ brief_id: string; marks: NextMark[] }>()("next.set", "处置简报的下一步",
     "Record a deferral (later), a handoff to the assistant (handed) or clear the mark (null). This changes only the brief. Executed steps cannot be changed. Only the person can clear an unknown outcome after checking the original action.",
-    "local_write", PERSON, object({ brief_id: idSchema, option_id: idSchema, state: nullableSchema({ enum: ["later", "handed"] }) }), object({ brief_id: idSchema, marks: array(loose) }), { result: "brief_id" }),
+    "local_write", PERSON, object({ brief_id: idSchema, option_id: idSchema, state: nullableSchema({ enum: ["later", "handed"] }) }), object({ brief_id: idSchema, marks: array(loose) }), { concurrent: true, result: "brief_id" }),
 };
 
 const str = (value: unknown) => String(value ?? "");
@@ -243,7 +243,7 @@ export class BriefStore {
   constructor(private readonly db: BriefReader | PluginDatabaseTransaction, private readonly partitionId: string, private readonly fixed?: PluginFixedVersionsClient) {}
 
   private get tx(): PluginDatabaseTransaction {
-    if (!("run" in this.db)) throw workBriefErrors.unavailable("Cannot write through a brief reader", { key: "common.error.conflict" });
+    if (!("run" in this.db)) throw workBriefErrors.unavailable("Cannot write through a brief reader", { key: "common.error.unavailable" });
     return this.db;
   }
 
@@ -435,8 +435,8 @@ function portableBody(raw: unknown, fromLocal: boolean): string {
   const body = syncObject(parseSyncJson(raw), ["sources", "claims", "attention", "next"]);
   for (const value of syncList(body.sources)) {
     const row = syncObject(value, ["plugin_id", "name", "read", "subjects", "turn"]);
-    requireBriefSync(isId(row.plugin_id) && ["ok", "stale", "unreadable", "unauthorized", "none"].includes(String(row.read))
-      && ["idle", "moving", "waiting", "blocked"].includes(String(row.turn)) && (row.read_at === undefined || isStamp(row.read_at)));
+    requireBriefSync(isId(row.plugin_id) && typeof row.read === "string" && ["ok", "stale", "unreadable", "unauthorized", "none"].includes(row.read)
+      && typeof row.turn === "string" && ["idle", "moving", "waiting", "blocked"].includes(row.turn) && (row.read_at === undefined || isStamp(row.read_at)));
     requireBriefSync(textRefProblems(row.name, { owned: true }).length === 0
       && (row.summary === undefined || textRefProblems(row.summary, { owned: true }).length === 0));
     if (row.names !== undefined) requireBriefSync(isRecord(row.names)
@@ -452,7 +452,7 @@ function portableBody(raw: unknown, fromLocal: boolean): string {
       checkSubject(cite.subject);
       requireBriefSync(isText(cite.owner_plugin_id, 200) && (cite.revision === "" || isIdentifier(cite.revision))
         && typeof cite.title === "string" && isStamp(cite.read_at)
-        && (cite.gap === undefined || ["changed", "gone", "unreadable"].includes(String(cite.gap))));
+        && (cite.gap === undefined || typeof cite.gap === "string" && ["changed", "gone", "unreadable"].includes(cite.gap)));
     }
   }
   for (const value of syncList(body.attention)) {
@@ -569,7 +569,7 @@ function portableChildren(value: unknown, fromLocal: boolean) {
   });
   const marks = syncList(data.brief_next_marks).map(entry => {
     const { fields: row, rest } = splitObject(entry, SYNC_CHILDREN.brief_next_marks);
-    requireBriefSync(isId(row.option_id) && isId(row.actor_id) && isStamp(row.at) && ["later", "handed", "done", "failed", "stale"].includes(String(row.state)));
+    requireBriefSync(isId(row.option_id) && isId(row.actor_id) && isStamp(row.at) && typeof row.state === "string" && ["later", "handed", "done", "failed", "stale"].includes(row.state));
     recordExtra("brief_next_marks", String(row.option_id), rest);
     return row as SyncPortableRow;
   });

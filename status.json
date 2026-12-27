@@ -1,11 +1,11 @@
 {
-  "revision": "c15164e58188b74ba5eb2c9bb6c61020c03dabb3",
-  "generatedAt": "2026-12-27T20:23:10Z",
+  "revision": "5b9c73e9190fafa7191fe3699c94a1c859dc6b92",
+  "generatedAt": "2026-12-27T20:40:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 3,
-    "next": 2,
-    "ready": 5,
+    "active": 4,
+    "next": 3,
+    "ready": 4,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,16 +14,17 @@
     "active": [
       "114-2",
       "115-3",
-      "117-2"
+      "117-2",
+      "121-3"
     ],
     "next": [
+      "114-4",
       "115-4",
       "117-4"
     ],
     "ready": [
       "114-3",
       "116-4",
-      "121-3",
       "122-3",
       "124-7"
     ],
@@ -6780,12 +6781,15 @@
       "condition": "",
       "group": "merged",
       "prs": [
-        "4022"
+        "4022",
+        "4314"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4314"
+      ],
       "parts": [],
       "who": "",
-      "note": "插件申报记忆、范围三选一、卡片、记忆页与对话旁边一块、无痕、自动记，六个小 PR；剩本人验收，触屏真机与读屏未试。",
+      "note": "插件申报记忆、范围三选一、卡片、记忆页与对话旁边一块、无痕、自动记，六个小 PR；剩本人验收，触屏真机与读屏未试。 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -7166,15 +7170,19 @@
       "batch": "121",
       "title": "自定义首页与按需组合跨插件界面",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4313"
+      ],
+      "openPrs": [
+        "4313"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4313 lane/121-3-blocks",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8471,7 +8479,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 114-2、121-3",
-      "group": "local",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -8961,7 +8969,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c15164e58188b74ba5eb2c9bb6c61020c03dabb3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/5b9c73e9190fafa7191fe3699c94a1c859dc6b92/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10255,10 +10263,6 @@
       "title": "区分常驻服务凭据无法读取与未启动，说明审批读取失败的处理方式"
     },
     {
-      "number": 4286,
-      "title": "插件读项目工作记录要先声明、安装时同意，堵住绕过「正在做什么」开关的路"
-    },
-    {
       "number": 4288,
       "title": "122-3 · 事和事的关联：五种关联的样稿与方案（决定 128）"
     },
@@ -10349,6 +10353,10 @@
     {
       "number": 4312,
       "title": "按所见版本和原对象执行操作卡，核对后台任务回执"
+    },
+    {
+      "number": 4315,
+      "title": "122-3：动作没说清改的是哪样东西时，打包提醒作者"
     }
   ]
 }

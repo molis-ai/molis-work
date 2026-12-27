@@ -1,6 +1,6 @@
 {
-  "revision": "210c5dc828fa58e8f8cef7e5a0e1af70a30662a2",
-  "generatedAt": "2026-12-27T15:32:37Z",
+  "revision": "53638f469ac2862dcd69e69ec52b2a589a3d308a",
+  "generatedAt": "2026-12-27T15:43:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8309,8 +8309,8 @@
       "batch": "134",
       "title": "两端连续操作与实物验收",
       "kind": "验收运维",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -8958,7 +8958,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/210c5dc828fa58e8f8cef7e5a0e1af70a30662a2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/53638f469ac2862dcd69e69ec52b2a589a3d308a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10148,10 +10148,6 @@
       "title": "向助理展示两种可用的委派调用，验证真实请求中的必填字段"
     },
     {
-      "number": 4240,
-      "title": "待办提醒核对三十分钟逾期边界，保留主线公开合同"
-    },
-    {
       "number": 4243,
       "title": "差异对比区分改动提议与实际结果，修正版本选取指引和同路径条目定位"
     },
@@ -10202,6 +10198,14 @@
     {
       "number": 4255,
       "title": "修复 Jelly 日程和随手记的保存、撤销与跨时区显示，校准三语提示"
+    },
+    {
+      "number": 4256,
+      "title": "接入外部工具时保留其他服务的配置，按实际凭据和当前语言显示变更"
+    },
+    {
+      "number": 4257,
+      "title": "refactor(local-host,workbench,docs): flatten AssistantFollowUpRecords, unify caller/abort helpers, refresh package inventory (Wave 8 Capstone)"
     }
   ]
 }

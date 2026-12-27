@@ -1,9 +1,9 @@
 {
-  "revision": "2e7ff076b2b4d09e65d07e2788ac4bdbbd543269",
-  "generatedAt": "2026-12-27T15:58:30Z",
+  "revision": "25406508d34dfb46361d318ad93bba7169c3cf0d",
+  "generatedAt": "2026-12-27T16:01:07Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 3,
+    "active": 2,
     "next": 1,
     "ready": 6,
     "design": 0,
@@ -13,8 +13,7 @@
   "groups": {
     "active": [
       "114-2",
-      "115-3",
-      "134-6"
+      "115-3"
     ],
     "next": [
       "115-4"
@@ -8309,19 +8308,17 @@
       "batch": "134",
       "title": "两端连续操作与实物验收",
       "kind": "验收运维",
-      "status": "待评审",
-      "progressText": "待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4094"
       ],
-      "openPrs": [
-        "4094"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4094 lane/134-6-acceptance",
+      "who": "",
+      "note": "助理与 Coding 的工程及隔离实物联验已完成，复验最近对话、原件并排、拒绝与草稿恢复。五秒对照试读、本人体验、真机触屏及读屏听感留在 BL-conversation-reading。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8958,7 +8955,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2e7ff076b2b4d09e65d07e2788ac4bdbbd543269/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/25406508d34dfb46361d318ad93bba7169c3cf0d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10136,10 +10133,6 @@
       "title": "同步 Coding 写后检查三个用例的七处严格预期"
     },
     {
-      "number": 4238,
-      "title": "Inbox 目录和整页共用搜索字段，标明未完整读取的结果"
-    },
-    {
       "number": 4239,
       "title": "向助理展示两种可用的委派调用，验证真实请求中的必填字段"
     },
@@ -10164,16 +10157,8 @@
       "title": "核实工作台回执与授权提示，跟踪同一条等待通知补上标题"
     },
     {
-      "number": 4248,
-      "title": "数据表保存失败时在窄窗保留可点击的核对操作"
-    },
-    {
       "number": 4249,
       "title": "本地构建队列降容后仍计入高编号任务，保持工作树互斥"
-    },
-    {
-      "number": 4250,
-      "title": "手机横屏记录讨论结论时保留消息和草稿"
     },
     {
       "number": 4251,

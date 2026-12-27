@@ -90,6 +90,15 @@ test("Feed lists the five newest active articles per source, in source order, an
     assert.deepEqual((await query("", [...filters, { id: "status", value: "unread" }])).sections,
       [{ title_text: other, rows: [draft] }]);
     assert.deepEqual((await query("Invoice", [{ id: "source", value: alpha.source_id }])).sections, []);
+
+    // The live source and the two retained articles share the workbench's 60-row limit.
+    const live = addSource("Receipts", 10);
+    for (let i = 0; i < 59; i++) feed.ingestItem({ source: live, externalId: "receipt-" + i,
+      title: "Invoice " + i, summary: "", occurredAt: at(10), sourceUpdatedAt: at(10), attention: false });
+    const page = await query("Invoice", [], 60);
+    assert.equal(page.more, 1);
+    assert.equal(new Set(page.sections.flatMap(section => section.rows.map(row => row.id))).size, 60);
+    assert.deepEqual(page.sections.at(-1), { title_text: other, rows: [copy] });
   });
 
   for (const crossSource of [false, true]) {

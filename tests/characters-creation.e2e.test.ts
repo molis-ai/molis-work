@@ -159,7 +159,19 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
     const existingMembers = roles.service.roles.memberIds(project.project_id);
     await page.click(projectRoles + newRole);
     await page.fill(title, "Second role");
+    const height = () => page.evaluate<number>(`document.querySelector('${way}').clientHeight`);
+    const long = Array.from({ length: 24 }, (_, index) => `Read paragraph ${index + 1}.`).join("\n");
+    await page.fill(way, long);
+    await page.wait(`(() => {
+      const field = document.querySelector('${way}');
+      return field.scrollHeight > field.clientHeight && getComputedStyle(field).overflowY === "auto" &&
+        field.clientHeight <= innerHeight * .4 + 1 && field.clientHeight > 2 * parseFloat(getComputedStyle(field).lineHeight);
+    })()`);
+    const expanded = await height();
+    assert.equal(await page.evaluate(`document.querySelector('${way}').value`), long);
     await page.fill(way, "Keep a copy.");
+    await page.wait(`document.querySelector('${way}').clientHeight < ${expanded}`);
+    assert.equal(await page.evaluate(`document.querySelector('${way}').value`), "Keep a copy.");
     await page.click(projectRoles + "[data-roles-drawer=skills]");
     await page.click(projectRoles + skill);
     await key(page, "Escape");

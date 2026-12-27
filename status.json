@@ -1,6 +1,6 @@
 {
-  "revision": "a567ec9ec1c0b28c926914c45ee0863fb525d4c0",
-  "generatedAt": "2026-12-27T19:43:53Z",
+  "revision": "6b405d28dda7ca6467b8734cf2171cbaba0eb770",
+  "generatedAt": "2026-12-27T19:56:55Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8960,7 +8960,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a567ec9ec1c0b28c926914c45ee0863fb525d4c0/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/6b405d28dda7ca6467b8734cf2171cbaba0eb770/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10262,10 +10262,6 @@
       "title": "插件读项目工作记录要先声明、安装时同意，堵住绕过「正在做什么」开关的路"
     },
     {
-      "number": 4287,
-      "title": "在项目与讨论中接入 Link Kit，支持独立白板、投送、远控和入会"
-    },
-    {
       "number": 4288,
       "title": "122-3 · 事和事的关联：五种关联的样稿与方案（决定 128）"
     },
@@ -10328,6 +10324,14 @@
     {
       "number": 4304,
       "title": "修正目标决定和成果归属，保护草稿并明确中英日操作反馈"
+    },
+    {
+      "number": 4305,
+      "title": "fix(storage): 重开 SQLite 库时保留当前事务的跨进程写锁"
+    },
+    {
+      "number": 4306,
+      "title": "以实际开轮回执交付收卡和收回子任务的结果"
     }
   ]
 }

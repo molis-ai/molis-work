@@ -1,6 +1,6 @@
 {
-  "revision": "5b9c73e9190fafa7191fe3699c94a1c859dc6b92",
-  "generatedAt": "2026-12-27T20:58:47Z",
+  "revision": "ebdba218afe710d032bb3ed28685a65269c29e75",
+  "generatedAt": "2026-12-27T21:13:08Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8969,7 +8969,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/5b9c73e9190fafa7191fe3699c94a1c859dc6b92/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ebdba218afe710d032bb3ed28685a65269c29e75/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10331,16 +10331,8 @@
       "title": "以实际开轮回执交付收卡和收回子任务的结果"
     },
     {
-      "number": 4307,
-      "title": "回退 Work 的 Link Kit 接入（#4287）"
-    },
-    {
       "number": 4308,
       "title": "订阅保留来源设置和消息原文，明确拉取中断、历史失效与重试结果"
-    },
-    {
-      "number": 4309,
-      "title": "事项主页和项目主页提速：一次请求只读一遍目录，后台写记录不再抢密钥锁"
     },
     {
       "number": 4310,
@@ -10385,6 +10377,14 @@
     {
       "number": 4322,
       "title": "修复 Cognia 改标题后文件内容变化和长标题同步失败，明确提问范围与版本出处"
+    },
+    {
+      "number": 4323,
+      "title": "外部会话补读历史时保留正在回答的审批按钮焦点"
+    },
+    {
+      "number": 4324,
+      "title": "撤回未使用的单次授权，避免同步后同一审批范围重复生效"
     }
   ]
 }

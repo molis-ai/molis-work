@@ -139,9 +139,10 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
       ? molisWorkHostProjectReference({ databasePath: contextProject.database_path, projectId: contextProject.project_id }) : undefined),
     ...homeDirectory ? { web_search: await webSearchSettingsView(localHost) } : {},
   }),
-  diagnostics: ({ ctx: { localHost, url, composition, serverOptions: { homeDirectory } } }) => ({
+  diagnostics: async ({ ctx: { localHost, url, composition, webService, serverOptions: { homeDirectory } } }) => ({
     ...callDiagnosticsView(localHost.callLog, url, { host: localHost, ...(homeDirectory ? { homeDirectory } : {}) }),
     periodic_tasks: composition.periodicTasks.list(),
+    web_service: await webService.detect(),
   }),
   models: async ({ ctx: { serverOptions: { homeDirectory }, url, composition } }) => {
     const read = await composition.withCatalog({ homeDirectory }, catalog => {
@@ -184,16 +185,23 @@ export const PLATFORM_SETTINGS_DATA: Readonly<Partial<Record<PlatformSettingsPag
   }),
 };
 
+// Only these page bodies need neither the project list nor the project they were opened from.
+const PROJECT_INDEPENDENT_EMBEDS: ReadonlySet<PlatformSettingsPage> = new Set([
+  "models", "subscription", "appearance", "sync", "notifications", "prompts", "kit",
+]);
+
 /** The settings and capability pages: one GET route, the page the address names, with the facts of the project it was opened from. */
 export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<boolean> {
-  const { request, response, url, serverOptions, webService, controlToken, localHost, composition } = ctx;
+  const { request, response, url, serverOptions, controlToken, localHost, composition } = ctx;
   const { PAGE_CSP, projectSettings } = composition;
   const { renderMolisWorkSettings } = composition.workbenchRenderer;
   const opened = request.method === "GET" ? platformSettingsAt(url.pathname) : null;
   if (!opened) return false;
   const { page: section } = opened;
+  const embedded = url.searchParams.get("embed") === "1";
   const capabilitySection: CapabilitySection | undefined = section === "library" || section === "history" ? section : undefined;
-  const projects = await projectSettings.settingsProjects(serverOptions.homeDirectory).catch((error: unknown) => {
+  const skipProjects = embedded && PROJECT_INDEPENDENT_EMBEDS.has(section);
+  const projects = skipProjects ? [] : await projectSettings.settingsProjects(serverOptions.homeDirectory).catch((error: unknown) => {
     if (refusedOwner(serverOptions.homeDirectory, error)?.block.kind === "projects") return [];
     throw error;
   });
@@ -208,8 +216,9 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
     section: capabilitySection, url, homeDirectory: serverOptions.homeDirectory, host: localHost, withCatalog: composition.withCatalog,
   }) : undefined;
   const page = await PLATFORM_SETTINGS_DATA[section]?.({ ctx, projects, contextProject }) ?? {};
-  const membership = await pluginMembership(composition, serverOptions.homeDirectory, contextProject?.project_id ?? null);
-  const dynamicPlugins = contextProject
+  const membership = embedded ? { plugins: [], shown: [] }
+    : await pluginMembership(composition, serverOptions.homeDirectory, contextProject?.project_id ?? null);
+  const dynamicPlugins = embedded ? [] : contextProject
     ? await discoverDynamicSettingsPlugins(localHost, contextProject, await projectShownJudge(composition, serverOptions.homeDirectory, contextProject), serverOptions.homeDirectory)
     : await discoverHomeSettingsPlugins(localHost, composition, serverOptions.homeDirectory, projects);
   response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff", "referrer-policy": "same-origin" });
@@ -217,14 +226,14 @@ export async function handleSettingsPage(ctx: CatalogRequestContext): Promise<bo
     section, capabilities,
     ...(dynamicPlugins.length ? { dynamic_plugin_settings: dynamicPlugins.map(toDynamicSettingsNavItem) } : {}),
     context_project: contextProject, enabled_plugins: membership.plugins, shown_plugins: membership.shown, runtimes: [],
-    projects, web_service: await webService.detect(), diagnostics: composition.installationDiagnostics(personProjects.length), ...page,
+    projects, diagnostics: composition.installationDiagnostics(personProjects.length), ...page,
   }, controlToken));
   return true;
 }
 
 /** One route for every plugin's settings page (built-in UI contributions AND dynamically discovered `settings_entries` plugins). */
 export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Promise<boolean> {
-  const { request, response, url, serverOptions, webService, controlToken, localHost, composition } = ctx;
+  const { request, response, url, serverOptions, controlToken, localHost, composition } = ctx;
   const { PAGE_CSP, projectSettings } = composition;
   const { renderMolisWorkSettings } = composition.workbenchRenderer;
   if (request.method === "POST" && url.pathname === "/api/settings/plugin-entries/write" && serverOptions.homeDirectory) {
@@ -280,7 +289,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     section: sectionId, settings_frame, settings_notice,
     ...(dynamicNavItems.length ? { dynamic_plugin_settings: dynamicNavItems } : {}),
     context_project: effectiveContextProject, enabled_plugins: membership.plugins, shown_plugins: membership.shown, runtimes: [],
-    projects, web_service: await webService.detect(), diagnostics: composition.installationDiagnostics(personProjects.length),
+    projects, diagnostics: composition.installationDiagnostics(personProjects.length),
   }, controlToken));
   return true;
 }

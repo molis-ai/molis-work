@@ -1,11 +1,15 @@
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
+import { PLATFORM_SETTINGS_REGISTRY } from "@molis-ai/molis-work-app-workbench";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { request } from "node:http";
+import { Session } from "node:inspector/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // Settings are part of the workbench (specs/artifact-positioning S6). A settings address a person opens directly (the
@@ -19,7 +23,13 @@ async function server(t: test.TestContext, projectCount: number) {
   const projects = [];
   for (let index = 0; index < projectCount; index++) projects.push(await catalog.createProject({ display_name: `设置直达 ${index + 1}`, actor_id: "fixture-user" }));
   catalog.close();
-  const web = createMolisWorkWebServer({ homeDirectory: directory, controlToken: "settings-direct-test-control-token-0123456789" });
+  const webServiceManager = hostInstaller.webService({ homeDirectory: directory, userHomeDirectory: directory, platform: "linux" });
+  const detect = t.mock.method(webServiceManager, "detect");
+  const runtimeIntegrationService = hostInstaller.runtimeIntegrations({
+    homeDirectory: directory, userHomeDirectory: directory,
+    runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
+  });
+  const web = createMolisWorkWebServer({ homeDirectory: directory, webServiceManager, runtimeIntegrationService, controlToken: "settings-direct-test-control-token-0123456789" });
   await new Promise<void>((resolve) => web.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
     await new Promise<void>((resolve, reject) => web.close((error) => error ? reject(error) : resolve()));
@@ -36,7 +46,7 @@ async function server(t: test.TestContext, projectCount: number) {
       response.on("end", () => resolve({ status: response.statusCode ?? 0, location: response.headers.location ?? null, text }));
     }).on("error", reject).end();
   });
-  return { projects, open };
+  return { projects, open, detect };
 }
 
 interface Answer { status: number; location: string | null; text: string }
@@ -77,6 +87,94 @@ test("a global settings page opened directly opens the named project's workbench
   // 全部能力 is a settings page too; its `project` is the scope the page shows, so it stays in the page's address.
   assert.deepEqual(landing(await open(`/settings/library?project=${first!.project_id}&q=functions`)),
     { pathname: `/projects/${first!.project_id}/`, settingsPath: `/settings/library?project=${first!.project_id}&q=functions` });
+});
+
+// Count calls in the actual HTTP process, including helpers that can return before opening the catalog.
+// Each snapshot resets V8's counters. Standalone requests below exercise both discovery paths as controls.
+async function settingsCalls(t: test.TestContext) {
+  const session = new Session();
+  session.connect();
+  t.after(() => session.disconnect());
+  await session.post("Profiler.enable");
+  await session.post("Profiler.startPreciseCoverage", { callCount: true });
+  const names = new Set(["settingsProjects", "pluginMembership", "projectShownJudge", "discoverDynamicSettingsPlugins", "discoverHomeSettingsPlugins"]);
+  return async () => {
+    const { result } = await session.post("Profiler.takePreciseCoverage");
+    const called = new Set<string>();
+    for (const script of result) {
+      if (!script.url.endsWith("/web-plugin-settings.js") && !script.url.endsWith("/web-project-settings.js")) continue;
+      for (const { functionName, ranges } of script.functions) {
+        if (names.has(functionName) && ranges[0]!.count > 0) called.add(functionName);
+      }
+    }
+    return called;
+  };
+}
+
+test("only project-independent platform embeds skip the project list, and only diagnostics detects the service", async t => {
+  const { projects: [project], open, detect } = await server(t, 1);
+  const projectId = project!.project_id;
+  const calls = await settingsCalls(t);
+  const read = async (path: string, expected: string[], detections = 0) => {
+    detect.mock.resetCalls();
+    const page = await open(path, {});
+    assert.deepEqual(await calls(), new Set(expected), path);
+    assert.equal(detect.mock.callCount(), detections, path);
+    assert.equal(page.status, 200, path);
+    const content = page.text.split('class="settings-content">')[1]?.split("</main>")[0];
+    assert.ok(content, path);
+    return { html: page.text, content };
+  };
+  const projectNav = ["settingsProjects", "pluginMembership", "projectShownJudge", "discoverDynamicSettingsPlugins"];
+  const homeNav = ["settingsProjects", "pluginMembership", "discoverHomeSettingsPlugins"];
+  for (const [section, marker] of [["models", "data-model-settings"], ["subscription", "data-subscription-settings"]] as const) {
+    const path = `/settings/${section}`;
+    const standalone = await read(path, homeNav);
+    assert.match(standalone.html, /<nav class="settings-navigation/);
+    assert.ok(standalone.content.includes(marker));
+    const scoped = await read(`${path}?project=${projectId}&embed=0`, projectNav);
+    assert.ok(scoped.html.includes(`href="/settings/appearance?project=${projectId}"`));
+    assert.ok((await read(path + "?embed=1", [])).content.includes(marker));
+  }
+  const independent = new Map([
+    ["models", "data-model-settings"], ["subscription", "data-subscription-settings"], ["appearance", "data-ui-language"],
+    ["sync", "data-sync-settings"], ["notifications", "data-notification-data"], ["prompts", "data-prompt-settings"], ["kit", "data-kit-settings"],
+  ]);
+  for (const { id } of PLATFORM_SETTINGS_REGISTRY) {
+    await t.test(id, async () => {
+      const marker = independent.get(id);
+      const { html, content } = await read(`/settings/${id}?embed=1&project=${projectId}`,
+        marker ? [] : ["settingsProjects"], id === "diagnostics" ? 1 : 0);
+      if (marker) assert.ok(content.includes(marker));
+      const body = html.match(/<body[^>]*>/)?.[0];
+      assert.ok(body);
+      assert.equal(body.includes(`data-project-id="${projectId}"`), !independent.has(id));
+      if (id === "storage") assert.ok(content.includes(`href="/projects/${projectId}/settings/plugins"`));
+      if (id === "usage") {
+        const names = JSON.parse(content.match(/data-usage-names="([^"]+)"/)![1]!.replaceAll("&quot;", '"'));
+        assert.ok(names.project.some(([key, name]: string[]) => key === projectId && name === project!.display_name));
+      }
+      if (id === "assistant") assert.ok(content.includes(`href="/settings/usage?project=${projectId}"`));
+      if (id === "developer") assert.ok(content.includes(`href="/settings/diagnostics?project=${projectId}"`));
+      if (id === "library" || id === "history") assert.ok(content.includes(`<option value="${projectId}" selected>`));
+      if (id === "diagnostics") assert.match(content, /id="web-service-state"/);
+    });
+  }
+  const plugin = await read(`/settings/${SHELF_PLUGIN_ID}?embed=1&project=${projectId}`, projectNav);
+  assert.match(plugin.content, /data-plugin-slot="workbench\.settings"/);
+});
+
+test("embedded capability pages refuse a missing project and direct navigation still opens the workbench", async t => {
+  const { projects: [project], open } = await server(t, 1);
+  for (const section of ["library", "history"]) {
+    const reply = await open(`/settings/${section}?embed=1&project=missing`, {});
+    assert.equal(reply.status, 404);
+    assert.equal(JSON.parse(reply.text).code, "actions.missing");
+  }
+  for (const section of ["models", "subscription"]) {
+    assert.deepEqual(landing(await open(`/settings/${section}?project=${project!.project_id}`)),
+      { pathname: `/projects/${project!.project_id}/`, settingsPath: `/settings/${section}` });
+  }
 });
 
 test("with no project yet, a global settings page is shown as it is", async t => {

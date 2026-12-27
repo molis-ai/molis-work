@@ -187,7 +187,7 @@ export interface MolisWorkSettingsView {
   plugin_slots?: ReadonlyArray<{ install_id: string; plugin_id: string; plugin_name: string; slot_id: string; service_id: string; reason: string; connection_id: string | null; tenant: boolean }>;
   can_create_project?: boolean;
   projects: WebSettingsProject[];
-  web_service: MolisWorkWebServiceDetection;
+  web_service?: MolisWorkWebServiceDetection;
   diagnostics: WebInstallationDiagnostics;
   /** 设置 › 更新: whether there is a version to go back to, and the hold after going back (U3 §5). */
   /** 设置 › 诊断: what this server does on a timer, from its one registry of periodic tasks. */

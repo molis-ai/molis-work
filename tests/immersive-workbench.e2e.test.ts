@@ -322,7 +322,7 @@ test("RAC-1313 RAC-1314 a market change to another project says what came or wen
   // RAC-1314: adding Inbox to that project (no Feed now) says Feed does not come with it.
   await click(`[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("inbox")}"] [data-market-add]').dataset.marketMembership === 'added'`, 10_000);
-  assert.match(await status(), /^已添加到项目「另一个项目」。以下插件依赖它，但不会一并添加：订阅$/);
+  assert.match(await status(), /^已添加到项目「另一个项目」；依赖它的插件不会一并添加：订阅$/);
   // RAC-1314: once Feed is in it too, the Inbox card is a removal and says nothing about a plugin not coming with it.
   await click(`[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]`);
   await waitFor(`document.querySelector('[data-market-plugin="${builtinPluginUuid("feed")}"] [data-market-add]').dataset.marketMembership === 'added'`, 10_000);

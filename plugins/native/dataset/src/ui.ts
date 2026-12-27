@@ -20,8 +20,19 @@ export const DATASET_STYLES = `
   [data-dataset-empty]:not([hidden]) ~ .dataset-placement-line { display: none; }
   .plugin-stage-list .mw-empty { max-width: min(100%, 30em); padding: 8px 8px 16px; }
 
-  [data-dataset-stage-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
-  .plugin-stage-detail-bar [data-dataset-editor-status] { flex: none; white-space: nowrap; .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; } }
+  [data-dataset-stage-workspace] > .plugin-stage-detail-bar {
+    position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap;
+    /* A failed save can take another line below the title and location, clear of the fixed-version button. */
+    > .plugin-stage-about:has([data-mw-state="failed"]) { flex-wrap: wrap; }
+  }
+  .plugin-stage-detail-bar [data-dataset-editor-status] {
+    flex: none;
+    &[data-mw-state="failed"] { order: 1; max-width: 100%; flex-wrap: wrap; white-space: normal; line-height: 1.5; }
+    .mw-btn--link {
+      min-height: var(--control-h); margin-inline-start: 6px;
+      @media (pointer: coarse) { min-width: 44px; min-height: 44px; }
+    }
+  }
   .dataset-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); &.is-error { color: var(--red); } }
   .dataset-status-note { flex: none; inline-size: min(100% - 48px, var(--measure-wide)); max-block-size: 40vh; margin: 4px auto 8px; overflow: auto; }
   .dataset-ai-reply { display: block; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

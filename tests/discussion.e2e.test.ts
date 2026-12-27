@@ -684,7 +684,14 @@ test("IM-13 with a phone turned sideways the words of a conclusion stay in view,
   await whole(rail, noteText);
   await reach(noteSave);
   await page.evaluate(`document.querySelector('${rail} ${noteText}').scrollIntoView({ block: 'nearest' })`);
-  await page.wait(`(() => { const messages = document.querySelector('${side}').getBoundingClientRect(); return messages.bottom - document.querySelector('${rail}').getBoundingClientRect().top >= 24; })()`);
+  const contextInView = () => page.wait(`(() => {
+    const stream = document.querySelector('${side}'), messages = stream.getBoundingClientRect();
+    const pane = document.querySelector('${rail}').getBoundingClientRect();
+    const top = Math.max(0, pane.top, messages.top), bottom = Math.min(innerHeight, pane.bottom, messages.bottom);
+    return bottom - top >= 24 && stream.contains(document.elementFromPoint(messages.left + messages.width / 2, (top + bottom) / 2));
+  })()`);
+  await whole(rail, noteText);
+  await contextInView();
   await page.evaluate(`document.querySelector('${rail} [data-discussion-source] [data-discussion-tick]').scrollIntoView({ block: 'nearest' })`);
   await pointOf(page, `${rail} [data-discussion-source] [data-discussion-tick]`);
   await page.command("Input.insertText", { text: "Desktop ships Friday." });
@@ -693,13 +700,21 @@ test("IM-13 with a phone turned sideways the words of a conclusion stay in view,
     await page.command("Emulation.setDeviceMetricsOverride", { width, height, mobile: true, deviceScaleFactor: 2 });
     await page.wait(`innerWidth === ${width}`);
     await whole(rail, noteText);
+    assert.equal(await page.evaluate(`document.querySelector('${rail} ${noteText}').value`), "Desktop ships Friday.");
+    if (width === 852) await contextInView();
   }
   await page.evaluate(`document.querySelector('${rail} ${noteSave}').scrollIntoView({ block: 'nearest' })`);
   await refused();
+  const errorText = `document.querySelector('${rail} ${noteForm} .mw-disc-step-status.is-error')?.textContent`;
+  const reason = await page.evaluate<string>(errorText);
+  assert.ok(reason.trim());
   await page.evaluate("globalThis.molisWorkRequest = imRequest");
   await page.evaluate("openDiscussion()");
   await pointOf(page, `${rail} ${noteText}`);
   await whole(rail, noteText);
+  await contextInView();
+  assert.deepEqual(await page.evaluate(`[document.querySelector('${rail} ${noteText}').value, ${errorText}, document.querySelector('${rail} ${noteSave}').disabled]`),
+    ["Desktop ships Friday.", reason, false], "the rejected draft and reason are still here, ready to retry");
   await page.evaluate(`document.querySelector('${rail} ${noteSave}').scrollIntoView({ block: 'nearest' })`);
   await tap(page, `${rail} ${noteSave}`);
   await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && document.querySelector('${side}').textContent.includes('Desktop ships Friday.') && !document.querySelector('${noteForm}')`);

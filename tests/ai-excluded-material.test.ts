@@ -529,7 +529,7 @@ test("the Assistant is not given a document kept from AI, neither as the one ope
   await exclude(true);
   const picked = await send({ materials: [await hit(secret.id)] });
   assert.equal(picked.status, 400, JSON.stringify(picked.body));
-  assert.ok(picked.body.error?.includes("薪酬方案") && picked.body.error.includes("不允许 AI"), `the person is told which one and why: ${JSON.stringify(picked.body)}`);
+  assert.ok(picked.body.error?.includes("薪酬方案") && picked.body.error.includes("这份资料禁止 AI 读取"), `the person is told which one and why: ${JSON.stringify(picked.body)}`);
   const opened = await send(beside(subject, "薪酬方案"));
   assert.equal(opened.status, 200, JSON.stringify(opened.body));
   await done(opened.body.work!.work_id);
@@ -758,7 +758,7 @@ test("P1-2: Assistant @ pick refuses an excluded summary-only search source with
   });
   const reply = await response.json() as { error?: string };
   assert.equal(response.status, 400, JSON.stringify(reply));
-  assert.ok(reply.error?.includes("绝密摘要") && reply.error.includes("不允许 AI"), `expected clear AI-excluded refusal: ${JSON.stringify(reply)}`);
+  assert.ok(reply.error?.includes("绝密摘要") && reply.error.includes("这份资料禁止 AI 读取"), `expected clear AI-excluded refusal: ${JSON.stringify(reply)}`);
   assert.equal(model.allRequests.length, 0, "summary-only excluded hit must never fall back to snippet or reach the model");
 });
 

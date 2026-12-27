@@ -141,6 +141,7 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   assert.deepEqual(await evaluate("['[data-inbox-empty-title]', '[data-inbox-empty-text]', '[data-inbox-empty-go]'].map(selector => document.querySelector(selector).textContent)"),
     ["「待处理」里没有「发票」", "「已处理」里有 1 条。", "查看「已处理」中的 1 条"]);
   assert.equal(await evaluate("document.querySelector('[data-inbox-search-clear]').hidden"), false);
+  assert.ok(await evaluate("document.querySelector('[data-inbox-empty-go]')?.checkVisibility()"));
   await click("[data-inbox-empty-go]");
   await waitFor("document.querySelector('[data-inbox-view=done]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-inbox-empty]').hidden");
   assert.deepEqual(await shownTitles(), ["发票抬头变更通知"]);
@@ -194,18 +195,20 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   const detail = `[data-inbox-detail="${keys.get(first)!.key}"]`;
   assert.deepEqual(await evaluate(`(() => {
     const detail = document.querySelector('${detail}');
-    const heading = detail.querySelector('h1').getBoundingClientRect();
+    const title = detail.querySelector('h1');
+    const heading = title.getBoundingClientRect(), column = title.closest('.inbox-col').getBoundingClientRect();
     const message = detail.querySelector('.inbox-scroll').getBoundingClientRect();
     const buttons = [...detail.querySelectorAll('.inbox-actions > button')].filter(button => button.checkVisibility());
     const boxes = buttons.map(button => button.getBoundingClientRect());
     return {
       primary: [...document.querySelectorAll('.mw-btn--primary')].filter(button => button.checkVisibility()).map(button => button.dataset.inboxAction),
       order: buttons.map(button => button.dataset.inboxAction || button.dataset.contextIntake || button.getAttribute('aria-haspopup')),
+      fullTitle: heading.width > 0 && ['left', 'right', 'width'].every(edge => Math.abs(heading[edge] - column[edge]) < 1),
       aligned: Math.abs(boxes[0].left - heading.left) < 1 && boxes.every((box, i) => box.top === boxes[0].top && (!i || box.left >= boxes[i - 1].right)),
       aboveMessage: boxes.every(box => box.top >= heading.bottom && box.bottom <= message.top),
       noFooter: !detail.querySelector('footer') && Math.abs(message.bottom - detail.getBoundingClientRect().bottom) < 1,
     };
-  })()`), { primary: ["done"], order: ["done", "todo", "menu", "dismissed"], aligned: true, aboveMessage: true, noFooter: true });
+  })()`), { primary: ["done"], order: ["done", "todo", "menu", "dismissed"], fullTitle: true, aligned: true, aboveMessage: true, noFooter: true });
   assert.equal(await evaluate("document.activeElement?.tagName"), "H1");
   // Escape closes just the AI menu and leaves focus on its trigger. The next press can still return to the list.
   await click(`${detail} [aria-haspopup=menu]`);
@@ -281,11 +284,12 @@ async function inboxProject(t: TestContext, extra: string[] = []) {
   return { b, keys, seeded, inboxId };
 }
 
+// DGT-04
 test("Directory tools find a handled Inbox entry and open the existing new-entry panel", { timeout: 90_000 }, async t => {
   // Handled entries also read the project's document receipts in the detail.
   const project = await inboxProject(t, ["pages"]);
   if (!project) return;
-  const { b, keys, inboxId } = project;
+  const { b, keys, inboxId, seeded } = project;
   // Both groups are visible in split view. Terms for one must never reach the other.
   const feedId = builtinPluginUuid("feed");
   const { groups } = await b.web.post<{ groups: { plugin: string; sections: { rows: { title: string }[] }[] }[] }>(
@@ -302,6 +306,20 @@ test("Directory tools find a handled Inbox entry and open the existing new-entry
   await b.setViewport(1440, 900);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${inboxId}` }, b.sessionId));
   await view.waitFor("document.querySelectorAll('[data-inbox-row]').length === 6");
+  const searchPage = (value: string) => view.evaluate(`(() => {
+    const field = document.querySelector('[data-inbox-search]');
+    field.value = ${JSON.stringify(value)};
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    return [...document.querySelectorAll('[data-inbox-row]:not([hidden])')].map(row => row.dataset.frameAssetTitle).sort();
+  })()`);
+  const waiting = seeded.filter(([, status]) => status === "open").map(([title]) => title).sort();
+  for (const search of ["研究库", "手动加入"]) {
+    assert.deepEqual(await searchPage(search), waiting);
+    const page = await b.web.post<{ groups: typeof groups }>(
+      `/projects/${b.projectId}/api/directory/list`, { plugins: [inboxId], queries: [{ plugin: inboxId, search }] });
+    assert.deepEqual(page.groups[0]!.sections.flatMap(section => section.rows.map(item => item.title)).sort(), waiting);
+  }
+  await searchPage("");
   const group = `[data-dir-owner="${inboxId}"]`, row = `[data-directory-plugin="${inboxId}"][data-directory-row]`;
   await b.click("[data-directory-toggle]");
   await b.waitFor(`document.querySelectorAll('${row}').length === 4`);

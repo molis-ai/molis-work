@@ -1,16 +1,21 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { codeOf, composing, createElement as makeEl, isAbort, readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxPagesResult, InboxStageData } from "../actions.js";
 import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, INBOX_ORIGIN_SLOT } from "../identity.js";
 import { inboxStageBody, type InboxView } from "./workbench.js";
-import { affectedEntryKeys, focusFallback, inView, installSelect, installViews, keyOf, patchInboxEntries, replaceInboxStage, type InboxHost, type InboxPage } from "./page.js";
+import { affectedEntryKeys, focusFallback, inView, installSelect, installViews, keyOf, patchInboxEntries, replaceInboxStage, titleOf, type InboxHost, type InboxPage } from "./page.js";
 import { installHandle } from "./handle.js";
 
 export type { InboxHost } from "./page.js";
 
 const uiText = globalThis.t;
+const tabTitle = (row: HTMLElement | null) => {
+  const title = titleOf(row);
+  return title && title.length <= UI_ITEM_TITLE_LIMIT ? title : undefined;
+};
 const COMPOSE_CONTROLS = "input,textarea,button[type=submit]";
 
 interface ComposeDraft {
@@ -243,8 +248,7 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
     if (!element || !kind || !subject || !host.scope.visible) return;
     const mount = host.view.surfaceSlot(element, { slot_id: INBOX_ORIGIN_SLOT, subjects: [{ kind, id: subject }] });
     origin = { element, dispose: mount.dispose };
-    // The original's card opens the message; while it cannot be shown, the page's own button does.
-    void mount.ready.catch(() => { const fallback = q("[data-inbox-open-feed]", element.closest("[data-inbox-detail]") ?? root); if (fallback && origin?.element === element) fallback.hidden = false; });
+    void mount.ready.catch(failure => { if (origin?.element === element) error(failure, element); });
   };
   /** The open entry's row is marked current (not selected: in this list, selected means picked). */
   const paintCurrent = () => { for (const row of rows()) row.classList.toggle("is-current", keyOf(row) === state.selected); };
@@ -260,13 +264,19 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
   };
   const showSelection = (id: string) => {
     all("[data-inbox-detail]").forEach(detail => { detail.hidden = detail.dataset.inboxDetail !== id; });
+    const provider = q("[data-inbox-detail]:not([hidden]) [data-inbox-provider]");
+    if (provider) provider.textContent = host.pluginTitle?.(FEED_PLUGIN_ID) ?? "";
     expand(true); paintCurrent(); page.applyView(); showOrigin(id);
   };
   const open = (id: string, focus = false) => {
     if (!id || !detailOf(id)) return false;
     if (id !== state.selected) change();
     state.selected = id; showSelection(id);
-    if (focus) q("h1", detailOf(id)!)?.focus({ preventScroll: true });
+    if (focus) {
+      q("h1", detailOf(id)!)?.focus({ preventScroll: true });
+      const title = tabTitle(rowOf(id));
+      if (title) host.recordSelected?.(id, title);
+    }
     compose.loadResults(() => q('[data-inbox-entry-results="' + CSS.escape(id) + '"]'));
     return true;
   };
@@ -302,6 +312,7 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
       const list = q("[data-inbox-list]"), scroll = list?.scrollTop ?? 0;
       const selected = state.selected, detailSelector = '[data-inbox-detail="' + CSS.escape(selected) + '"]';
       const history = q(detailSelector + " [data-inbox-entry-results]"), mountedOrigin = origin?.element;
+      const readingScroll = detailOf(selected)?.scrollTop ?? 0;
       const detailScroll = q(detailSelector + " .inbox-scroll")?.scrollTop ?? 0;
       // The keyboard stays where it was: on the same row (or its mark), or in the open page, when they are drawn again.
       const active = document.activeElement;
@@ -311,13 +322,17 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
       apply();
       // The open entry stays open through a refresh, whatever happened to it: its page is drawn again around the same original.
       if (selected && (!keys || keys.includes(selected))) {
-        if (detailOf(selected)) {
+        const reading = detailOf(selected);
+        if (reading) {
           if (history) q(detailSelector + " [data-inbox-entry-results]")?.replaceWith(history);
           const nextOrigin = q(detailSelector + " [data-inbox-origin-slot]");
           if (mountedOrigin && nextOrigin && mountedOrigin.dataset.originKind === nextOrigin.dataset.originKind && mountedOrigin.dataset.originId === nextOrigin.dataset.originId) {
+            const disclosure = nextOrigin.closest("details");
+            if (disclosure) disclosure.open = mountedOrigin.closest("details")?.open ?? false;
             nextOrigin.replaceWith(mountedOrigin);
           }
           showSelection(selected);
+          reading.scrollTop = readingScroll;
           const scroller = q(detailSelector + " .inbox-scroll");
           if (scroller) scroller.scrollTop = detailScroll;
         } else collapse();
@@ -410,7 +425,7 @@ export function inboxClient(host: InboxHost): void {
     const event = raw as KeyboardEvent;
     if (event.key !== "Escape" || event.defaultPrevented || composing(event) || !state.selected) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (!target?.closest("[data-inbox-stage-workspace]") || target.closest("input, textarea, select, [contenteditable=true], dialog")) return;
+    if (!target?.closest("[data-inbox-stage-workspace]") || target.closest("input, textarea, select, [contenteditable=true], dialog, :popover-open")) return;
     event.preventDefault(); stage.collapse(true);
   });
   listen("click", event => {
@@ -424,7 +439,8 @@ export function inboxClient(host: InboxHost): void {
       const source = target.closest<HTMLElement>("[data-feed-task-config-open]"); if (source?.dataset.feedTaskConfigOpen) { host.openPlugin(FEED_PLUGIN_ID, source.dataset.feedTaskConfigOpen, "settings"); return; }
       const original = target.closest<HTMLElement>("[data-inbox-open-original]");
       if (original?.dataset.inboxOpenOriginal && original.dataset.originalId) { host.openItem(original.dataset.inboxOpenOriginal, original.dataset.originalId); return; }
-      const feed = target.closest<HTMLElement>("[data-inbox-open-feed]"); if (feed?.dataset.inboxOpenFeed) { host.openItem(FEED_PLUGIN_ID, feed.dataset.inboxOpenFeed); return; }
+      const feed = target.closest<HTMLElement>("[data-inbox-open-feed]");
+      if (feed?.dataset.inboxOpenFeed) { host.openItem(FEED_PLUGIN_ID, feed.dataset.inboxOpenFeed, tabTitle(rowOf(state.selected))); return; }
       const trigger = target.closest<HTMLElement>("[data-inbox-compose-open]"); if (trigger) { compose.openPreset(trigger.dataset.inboxComposeOpen, trigger.dataset.inboxComposeMode); return; }
       if (target.closest("[data-inbox-compose-close]")) { compose.remember(); q<HTMLDialogElement>("[data-inbox-compose]")?.close(); return; }
       const evaluator = target.closest<HTMLButtonElement>("[data-inbox-evaluate]"); if (evaluator) { if (!evaluator.disabled) await stage.evaluate(evaluator); return; }

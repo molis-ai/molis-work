@@ -1,6 +1,6 @@
 {
   "revision": "ea11059361795692651ac0ecc96535c0b78aa645",
-  "generatedAt": "2026-12-27T09:47:17Z",
+  "generatedAt": "2026-12-27T09:51:13Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10136,10 +10136,6 @@
     {
       "number": 4203,
       "title": "工作台右栏上沿与选中标签对齐"
-    },
-    {
-      "number": 4204,
-      "title": "refactor(agent-host,host-base,contracts): Wave 4 tail cleanup and agent-host P2 giant splits"
     },
     {
       "number": 4205,

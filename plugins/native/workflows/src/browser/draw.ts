@@ -73,14 +73,14 @@ const smallRun = (run: WorkflowRun, step: EachStep, one: Pick<ItemView, "id" | "
 /** The conversation a role did this step in. */
 const talk = (run: WorkflowRun, step: RunStep) => button(t("workflows.work.open"), "talk", at(run, step), "link");
 
-const written = (value: unknown) => value as { title?: string; text?: string };
+const written = (value: unknown) => (value ?? {}) as { title?: string; text?: string };
 
 function textResult(page: WorkflowsPage, run: WorkflowRun, index: number): string {
   const { ui } = page, step = run.steps[index]!, { title, text } = written(step.output), definition = definitionAt(run, index);
   const parts = definition.type === "ai" ? (definition.parts ?? []).map(part => `<p><b>${esc(part.title)}</b> ${esc((step.output as Record<string, unknown> | null)?.[part.id] ?? "")}</p>`).join("") : "";
   // Once a later step shows it, the words fold to one line: the same text is not read twice down the page.
   const used = run.steps.slice(index + 1).some(later => later.state !== "queued"), shown = ui.folds[foldKey(step.step_id, run.outer?.item.id)] ?? !used;
-  const head = used ? `<button type="button" class="wf-fold" data-wf="fold" data-step="${esc(step.step_id)}"${run.outer ? ` data-item="${esc(run.outer.item.id)}"` : ""} aria-expanded="${shown}">${icon(shown ? "chevron-down" : "chevron-right")}<span>${t("workflows.result.written", { title: title || asText(text).slice(0, 60) })}</span></button>` : "";
+  const head = used ? `<button type="button" class="wf-fold" data-wf="fold" data-step="${esc(step.step_id)}"${run.outer ? ` data-item="${esc(run.outer.item.id)}"` : ""} aria-expanded="${shown}">${icon(shown ? "chevron-down" : "chevron-right")}<span>${t("workflows.result.written", { title: title || asText(text) })}</span></button>` : "";
   const flags = step.flags?.truncated ? note(t("workflows.result.cut")) : step.flags?.json_invalid ? note(t("workflows.result.untidy")) : "";
   return head + (shown ? `<div class="wf-box wf-text">${title ? `<b>${esc(title)}</b>` : ""}<p>${esc(text ?? "")}</p>${parts}</div>` : "") + flags + (step.open ? note(talk(run, step)) : "");
 }
@@ -93,7 +93,7 @@ function letterHtml(ui: Ui, run: WorkflowRun, index: number): string {
 }
 
 /** A send that waits: the place where the platform draws what would go out, for the person to read, change and send (`openSend`). The page never draws it itself. */
-const sendPlace = (run: WorkflowRun, step: RunStep): string => `${step.problem ? `<p class="wf-warn" role="alert">${words(step.problem)}</p>` : ""}<div class="wf-send" data-wf-send="${esc([run.run_id, step.step_id, ...(run.outer ? [encodeURIComponent(run.outer.item.id)] : [])].join(":"))}"${run.outer ? ` data-step="${esc(run.outer.step.step_id)}" data-item="${esc(run.outer.item.id)}"` : ""} data-version="${step.send?.version ?? 0}"></div>`;
+const sendPlace = (ui: Ui, run: WorkflowRun, step: RunStep): string => `${step.problem ? `<p class="wf-warn" role="alert">${words(step.problem)}</p>` : ""}<div class="wf-send" data-wf-send="${esc([run.run_id, step.step_id, ...(run.outer ? [ui.run!.items[run.outer.step.step_id]!.findIndex(one => one.id === run.outer!.item.id)] : [])].join(":"))}"${run.outer ? ` data-step="${esc(run.outer.step.step_id)}" data-item="${esc(run.outer.item.id)}"` : ""} data-version="${esc(step.send?.version ?? 0)}"></div>`;
 
 function reviewCard(run: WorkflowRun, step: RunStep, definition: ReviewStep): string {
   const { text } = written(step.output);
@@ -129,8 +129,8 @@ function doneResult(page: WorkflowsPage, run: WorkflowRun, index: number): strin
       ? `<a class="wf-link" href="${esc(presentation.link.href)}">${esc(presentation.link.label)}</a>`
       : `<span class="wf-low">${esc(presentation.link.label ?? "")}</span>`
     : step.subject && opens(ui, step.subject) ? button(t("workflows.result.open"), "open-made", at(run, step), "link") : "";
-  const back = step.undone_at ? `<span class="wf-low">${t("workflows.result.undone")}</span>` : step.undo_sent_at ? `${esc(t.text("workflows.error.undo-unconfirmed"))}${button(t("workflows.result.undo-again"), "undo-step-again", at(run, step), "link")}`
-    : step.undo ? button(t("workflows.result.undo"), "undo-step", at(run, step), "link") : "";
+  const back = step.undone_at ? `<span class="wf-low">${t("workflows.result.undone")}</span>` : step.undo_sent_at ? `${esc(t.text("workflows.error.undo-unconfirmed"))}${ui.run?.imported ? "" : button(t("workflows.result.undo-again"), "undo-step-again", at(run, step), "link")}`
+    : step.undo && !ui.run?.imported ? button(t("workflows.result.undo"), "undo-step", at(run, step), "link") : "";
   if (rows && ability?.effect === "read") return rows.length ? resultRows(rows) : note(t("workflows.result.none"));
   const said = presentation?.title || presentation?.summary;
   return note(`${icon("check")}<span>${said ? esc(said) : sends ? t("workflows.result.sent", { time: when(step.ended_at ?? run.updated_at) }) : ability?.effect === "read" ? t("workflows.result.got") : t("workflows.result.did")}</span>${link}${back}`);
@@ -148,7 +148,7 @@ function result(page: WorkflowsPage, run: WorkflowRun, index: number): string {
   if (step.state === "done") return doneResult(page, run, index);
   if (step.conversation && (step.state === "running" || step.state === "waiting")) return problem(step.state === "waiting" ? t("workflows.work.waiting") : t("workflows.work.running"), step.open ? talk(run, step) : "");
   if (step.state === "running") return definition.type === "ai" ? `<div class="wf-box wf-text wf-writing" aria-live="off"><span></span></div>` : note(t("workflows.result.working"), "data-working");
-  if (step.state === "waiting" && here) return definition.type === "ability" ? sendPlace(run, step) : definition.type === "review" ? reviewCard(run, step, definition) : definition.type === "judge" ? lookCard(run, step, definition) : "";
+  if (step.state === "waiting" && here) return definition.type === "ability" ? sendPlace(page.ui, run, step) : definition.type === "review" ? reviewCard(run, step, definition) : definition.type === "judge" ? lookCard(run, step, definition) : "";
   if (step.state === "checking") return `<div class="wf-box wf-unsure" role="group"><b>${step.send ? t("workflows.check.sent-title") : t("workflows.check.done-title")}</b><p>${step.send ? t("workflows.check.sent-hint") : t("workflows.check.done-hint")}</p>${letterHtml(page.ui, run, index)}
     ${here ? `<div class="wf-go">${button(step.send ? t("workflows.check.was-sent") : t("workflows.check.was-done"), "settled", at(run, step))}${button(step.send ? t("workflows.check.not-sent") : t("workflows.check.not-done"), "again", at(run, step))}</div>` : ""}</div>`;
   // Nothing went wrong: it is the person's to begin, and is done as them. In a run of the workflow's own that is this step alone.
@@ -198,7 +198,13 @@ const SHOWN = 30;
 /** The things of a list as the step before read them, by what tells them apart. */
 function thingsOf(run: WorkflowRun | undefined, { uses: [use] }: EachStep): ReadonlyMap<string, unknown> {
   const from = run?.steps.find(one => one.step_id === use?.step), list = use && valueAt(from?.output, use.path), by = from?.items_by?.list === use?.path ? from?.items_by : undefined;
-  return new Map(Array.isArray(list) ? list.map((value: unknown, at) => [by ? itemIdOf(by.id, value) : String(at + 1), value]) : []);
+  const items = new Map<string, unknown>();
+  // Execution keeps the first item for each ID. Its summary must show the same values.
+  if (Array.isArray(list)) list.forEach((value: unknown, at) => {
+    const id = by ? itemIdOf(by.id, value) : String(at + 1);
+    if (!items.has(id)) items.set(id, value);
+  });
+  return items;
 }
 const MOMENT = /^\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d)$/u;
 /** What a thing says beside its name, part by part, as its owner names them. A part without a name for people, an id, or records inside it is none of what it says. */
@@ -316,7 +322,7 @@ function redraw(view: HTMLElement, html: string): void {
   if (typing && key && (typing.isContentEditable || typing instanceof HTMLInputElement && typing.type !== "checkbox" || typing instanceof HTMLTextAreaElement)) {
     const place = next.querySelector(key);
     // The very node stays: moving it keeps its selection, which writing its text again would lose.
-    if (place) {
+    if (place && (!typing.isContentEditable || place.getAttribute("contenteditable") === typing.getAttribute("contenteditable"))) {
       const marker = document.createComment("");
       place.replaceWith(marker);
       const range = selectionIn(typing);

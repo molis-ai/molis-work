@@ -184,8 +184,11 @@ export function endsAs(run: WorkflowRun, state: RunState, steps: readonly RunSte
 export function withStep(run: WorkflowRun, index: number, change: Partial<RunStep> & Pick<RunStep, "state">, drop: readonly (keyof RunStep)[] = []): WorkflowRun {
   // `press` and `because` say something of the problem: they go with it.
   const gone: readonly (keyof RunStep)[] = "problem" in change || drop.includes("problem") ? [...drop, "press", "because"] : drop;
+  // Completing a send (by receipt or by hand) removes its input. Keep the last card version
+  // so redoing this item cannot reuse an earlier confirmation.
+  const shown = gone.includes("send") ? run.steps[index]?.send?.version : undefined;
   const steps = run.steps.map((step, at) => at === index
-    ? { ...Object.fromEntries(Object.entries(step).filter(([key]) => !gone.includes(key as keyof RunStep))), ...change } as RunStep : step);
+    ? { ...Object.fromEntries(Object.entries(step).filter(([key]) => !gone.includes(key as keyof RunStep))), ...(shown === undefined ? {} : { shown }), ...change } as RunStep : step);
   return { ...run, steps, state: OPEN_RUN_STATES.includes(run.state) ? stateFrom(steps) : run.state };
 }
 

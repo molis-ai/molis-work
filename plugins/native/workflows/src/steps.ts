@@ -46,17 +46,28 @@ export function fillValue(source: ValueSource, results: StepResults, wantsText: 
   return wantsText && value !== undefined && value !== null ? asText(value) : value;
 }
 
+type Comparison = NonNullable<JudgeStep["test"]>;
+const numberOfValue = (value: unknown) => typeof value === "number" || typeof value === "string" && value.trim() ? Number(value) : NaN;
+
+/** A comparison the editor has not finished must not silently become a comparison with zero or an empty string. */
+export function comparisonGap(test: Comparison): "number" | "text" | undefined {
+  if (test.operator === "empty" || test.operator === "not_empty") return;
+  if (test.operator === "at_least" || test.operator === "at_most") return Number.isFinite(numberOfValue(test.than)) ? undefined : "number";
+  return String(test.than ?? "").trim() ? undefined : "text";
+}
+
 /** The plain comparison of a judge step on the first thing it reads. Numbers compare as numbers, everything else as words. */
 export function passesTest(test: NonNullable<JudgeStep["test"]>, value: unknown): boolean {
   const empty = value === undefined || value === null || value === "" || Array.isArray(value) && !value.length || record(value) && !Object.keys(value).length;
   if (test.operator === "empty") return empty;
   if (test.operator === "not_empty") return !empty;
-  const than = test.than ?? "";
+  if (comparisonGap(test)) return false;
+  const than = test.than;
   if (test.operator === "contains") return Array.isArray(value) ? value.some(item => asText(item) === String(than)) : asText(value).includes(String(than));
   if (test.operator === "equals") return asText(value) === String(than);
   // How many there are is what a list is compared by.
-  const left = Array.isArray(value) ? value.length : typeof value === "number" ? value : asText(value).trim() ? Number(value) : NaN, right = Number(than);
-  if (Number.isNaN(left) || Number.isNaN(right)) return false;
+  const left = Array.isArray(value) ? value.length : numberOfValue(value), right = numberOfValue(than);
+  if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
   return test.operator === "at_least" ? left >= right : left <= right;
 }
 
@@ -140,6 +151,8 @@ export function parseStep(value: unknown): WorkflowStep {
   }
   const uses = Array.isArray(value.uses) ? value.uses.map(use => record(use) ? parseStepValue(use) : refuse("Malformed step value")) : [];
   if (value.type === "ai") {
+    if (value.how !== undefined && value.how !== "write" && value.how !== "work") return refuse("Unknown AI execution mode");
+    if (value.role != null && !record(value.role)) return refuse("Malformed role");
     const role = record(value.role) ? parseRole(value.role) : undefined, parts = Array.isArray(value.parts) ? value.parts.map(parsePart) : [];
     if (new Set(parts.map(part => part.id)).size !== parts.length) return refuse("Parts of a step repeat");
     return { step_id, type: "ai", how: value.how === "work" ? "work" : "write", instructions: words(value.instructions), uses, ...(role ? { role } : {}), ...(parts.length ? { parts } : {}) };

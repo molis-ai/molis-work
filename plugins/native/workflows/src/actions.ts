@@ -38,18 +38,18 @@ const run = { type: "object", properties: { run_id: text, workflow_id: text, tit
 const runView = object({ run, steps: { type: "array" }, imported: { type: "boolean" }, items: { type: "object" } });
 const read = ["workflows:read"], write = ["workflows:write"], carry = [...write, "model:invoke"], tells = [...carry, "notifications:write"];
 
-const start = { type: ["object", "null"], description: "When it starts by itself, once the person has turned that on: `time: { rule, start, time, time_zone }` at a time, `watch: { owner, kind, id, title }` when that object of a plugin changes, or both. Writing it down turns nothing on. Null takes it away.", properties: { watch: { type: ["object", "null"], properties: { owner: text, kind: text, id: text, title: text }, required: ["owner", "kind", "id", "title"], additionalProperties: false }, time: { anyOf: [recurrenceTimingSchema, { type: "null" }] } } } as const;
+const start = { type: ["object", "null"], description: "Specify a schedule in `time: { rule, start, time, time_zone }`, an object to watch in `watch: { owner, kind, id, title }`, or both. The user must enable automatic runs separately. Pass null to clear both triggers.", properties: { watch: { type: ["object", "null"], properties: { owner: text, kind: text, id: text, title: text }, required: ["owner", "kind", "id", "title"], additionalProperties: false }, time: { anyOf: [recurrenceTimingSchema, { type: "null" }] } } } as const;
 const createInput = object({ title: text, steps, start }, []);
 const updateInput = object({ id, revision: { type: "integer", minimum: 1 }, title: text, steps, start }, ["id"]);
 /** How many of one source are read at a time. */
 export const OBJECTS_AT_ONCE = 200;
 const objectsInput = object({ source: reference, cursor: { type: ["string", "null"] } }, ["source"]);
 const runsInput = object({ id, ...pageFields }, ["id"]);
-const item = { ...text, minLength: 1, description: "Which thing, by its id in `items`, when the step is done for each one." } as const;
+const item = { ...text, minLength: 1, description: "For an `each` step, use the item ID from `items`." } as const;
 const answerInput = object({ id, step: id, item, answer: { enum: ["again", "done", "read", "skip", "redo", "all", "none"] }, text }, ["id", "step", "answer"]);
 const itemInput = object({ id, step: id, item }, ["id", "step", "item"]);
 const sendInput = object({ id, step: id, item, version: { type: "integer", minimum: 1 }, action: reference, input: { type: "object" } }, ["id", "step", "version", "action", "input"]);
-export const undoInput = object({ id, step: id, item, again: { type: "boolean", description: "Send the undo once more after its outcome was not known. Only after checking at the destination that nothing was taken back." } }, ["id", "step"]);
+export const undoInput = object({ id, step: id, item, again: { type: "boolean", description: "Retry an unconfirmed undo only after checking in the original plugin that the change still stands." } }, ["id", "step"]);
 
 type Declared = Partial<Pick<ActionDefinition["action"], "audiences" | "execution" | "invalidates" | "result_subject" | "background_job" | "job_report" | "subject_kinds"
   | "requires_trusted_decision" | "trusted_decision_request" | "trusted_send" | "trusted_grant">>;
@@ -68,71 +68,71 @@ export type ItemView = Pick<RunItem, "id" | "title" | "state" | "steps"> & { rea
 export interface RunView { readonly run: WorkflowRun; readonly steps: readonly BackgroundJobStep[]; readonly imported: boolean; /** By the step that is done for each of them. */ readonly items: Readonly<Record<string, readonly ItemView[]>>; /** Steps whose result was left out, since the caller has it (`have`). */ readonly same?: readonly string[] }
 
 const sendReview = define<TrustedReviewOffer>()("runs.send-review", "发送前确认",
-  "Show exactly what a waiting step would send, for the person to read and edit before sending it.", "query", TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, { type: "object" }, read,
+  "Show the recipient and message for a pending send so the user can review and edit it.", "query", TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA, { type: "object" }, read,
   { audiences: ["user"], subject_kinds: ["workflow_run"] });
 
 const autoReview = define<TrustedReviewOffer>()("auto.review", "核对自动运行范围",
-  "Show what a workflow would do by itself, for the person to read before turning it on.", "query", autoSchemas.review, { type: "object" }, read, { audiences: ["user"] });
+  "Show the actions and scope of automatic runs before the user grants permission.", "query", autoSchemas.review, { type: "object" }, read, { audiences: ["user"] });
 
 export const workflowsActions = {
   list: define<Page<WorkflowSummary>>()("list", "工作流列表", "List the project's workflows by most recent edit, each with its latest run.", "query", object(pageFields, []), object(pageOutput(workflow)), read),
   get: define<{ workflow: Workflow; gaps: StepGaps; ai_available: boolean; auto: AutoView | null }>()("get", "读取工作流",
-    "Read a workflow's steps. `gaps` says, by step, what keeps it from running as it stands. `auto` says whether it starts by itself here, when next, and why not.", "query", object({ id }), object({ workflow, gaps: { type: "object" }, ai_available: { type: "boolean" }, auto: { type: ["object", "null"] } }), read),
+    "Read the workflow definition. `gaps` lists unresolved settings by step. `auto` reports automatic run status, the next scheduled run, and any reason it was disabled.", "query", object({ id }), object({ workflow, gaps: { type: "object" }, ai_available: { type: "boolean" }, auto: { type: ["object", "null"] } }), read),
   abilities: define<Page<Ability> & { objects: readonly ObjectSource[]; roles: StepRoles | null }>()("abilities.list", "工作流可用操作",
-    "Page through what a workflow step can do: every action a plugin opens to workflows, with the blanks it takes (`fields`) and what it hands on to later steps (`gives`). An `external_send` ability always waits for the person's OK at that step. `objects` lists where to pick the things they act on, and `roles` whom an `ai` step can be given to, by its `how`: `role` and `title` of one that is `available` make the step's `role` ({ ref, title }).",
+    "List the actions available to a workflow, including inputs (`fields`) and outputs (`gives`). Each `external_send` step requires user confirmation. Use `objects` to find item sources. For an AI step, choose an available entry from `roles[how]` and pass its `role` and `title` as `{ ref, title }`.",
     "query", object(pageFields, []), object({ ...pageOutput({ type: "object" }), objects: { type: "array" }, roles: { type: ["object", "null"] } }), read),
   objects: define<{ items: readonly SearchEntry[]; next_cursor: string | null }>()("objects.list", "可选条目",
     "List the objects of one source from `workflows.abilities.list`, a page at a time.", "query", objectsInput, object({ items: { type: "array" }, next_cursor: { type: ["string", "null"] } }), read),
-  judgments: define<Page<JudgeRule>>()("judgments.list", "可用的判断规则", "Page through the judgment rules a judge step can decide by, with the answers each can give.", "query",
+  judgments: define<Page<JudgeRule>>()("judgments.list", "可用的判断规则", "List judgment rules and the possible answers for each rule.", "query",
     object(pageFields, []), object(pageOutput({ type: "object" })), read),
   create: define<{ workflow: Workflow }>()("create", "新建工作流",
-    "Create a workflow from ordered steps. A step is one of: `ability` ({ action, title, group, subject?, input }), `ai` ({ how: write | work, instructions, uses, role?, parts? }; work has the role do it in a conversation with its tools), `judge` ({ uses, rule and pass, or test }) and `review` ({ uses }). To do different things for different answers, give a `judge` step `paths` instead of `pass`: [{ when: [answers], steps: [...] }], each answer on one path, a `test` answering \"yes\" or \"no\"; the path taken is done, then the steps below go on. An answer on no path ends the run, or with `otherwise: \"show\"` stops for the person first. Nothing outside a path can read what a step on it handed on. To do the same for each thing in a list, add `each` ({ uses: [the list], steps: [...] }) to the workflow's own steps: inside it `{ step: <its step_id>, path: \"item.<field>\" }` is the thing at hand, after it `done` and `skipped` count them. Things done by an earlier run are left out unless `all: true`. Every step has a `step_id`. A blank in `input` is { value }, { step, path } for something an earlier step handed on, or { text: [...] } mixing words and such values. Creating never runs it.",
+    "Create an ordered draft without starting it. Give each step a unique `step_id` (8–64 letters A–Z or a–z, digits, or hyphens). Step types: `ability` ({ action, title, group, subject?, input }), `ai` ({ how: write | work, instructions, uses, role?, parts? }), `review` ({ uses }), `judge` ({ uses, rule and pass, or test }), and top-level `each` ({ uses: [list], steps }). For AI, `work` runs a conversation with tools. Supply each input as { value }, { step, path } for an earlier result, or { text: [...] } mixing strings and references. To branch, use `paths: [{ when: [answers], steps }]` instead of `pass`. Assign each answer to one path. Comparisons answer yes or no. Continue after the selected path. An unmatched answer ends the run, after review if `otherwise: \"show\"`. Results inside a branch stay within it. Inside `each`, use `{ step: <each step_id>, path: \"item.<field>\" }`. Later steps can read `done` and `skipped` counts. Set `all: true` to include previously processed items.",
     "local_write", createInput, object({ workflow }), write, workflowWrite),
   update: define<{ workflow: Workflow; previous?: Workflow }>()("update", "修改工作流",
-    "Update the title or steps. The last save wins. Include the revision you read to get the previous workflow back when another save came between.", "local_write", updateInput,
+    "Update the title, steps, or triggers. Supplied fields replace the saved values. Include `revision` to receive the previous definition if another edit intervened.", "local_write", updateInput,
     object({ workflow, previous: workflow }, ["workflow"]), write, workflowWrite),
   delete: define<{ ok: true }>()("delete", "删除工作流", "Remove a workflow from the list and keep its past runs.", "destructive", object({ id }), object({ ok: { const: true } }), write, { invalidates: ["self", "search"] }),
   runs: define<Page<RunSummary> & { total: number }>()("runs.list", "运行记录", "List a workflow's runs, newest first, with each step's state.", "query", runsInput, object({ ...pageOutput(run), total: { type: "integer" } }), read),
-  run: define<RunView>()("runs.get", "读取运行详情", "Read one run: where it stands, and what each step handed on.", "query",
+  run: define<RunView>()("runs.get", "读取运行详情", "Read the current run state, step results, and item summaries indexed by the corresponding `each` step ID.", "query",
     object({ id, have: { type: "array", items: text, description: "Results the caller has from an earlier read, each as `<step_id>@<ended_at>`. They are left out and their steps named in `same`." } }, ["id"]),
-    object({ run, steps: { type: "array", items: object({ id: text, title: text, state: text }) }, imported: { type: "boolean" }, same: { type: "array", items: text } }, ["run", "steps", "imported"]), read,
+    object({ run, steps: { type: "array", items: object({ id: text, title: text, state: text }) }, imported: { type: "boolean" }, items: { type: "object" }, same: { type: "array", items: text } }, ["run", "steps", "imported", "items"]), read,
     { job_report: { state: "run.state", title: "run.title", waiting: ["waiting", "checking", "held"], steps: "steps", open: { surface: WORKFLOWS_PLUGIN_ID, id: "run.workflow_id" } } }),
   start: define<RunView>()("runs.start", "开始运行", "Start a workflow and report its returned state. It may wait for review, require a decision about an unknown outcome or pause on a failed step. Starting a run does not establish completion.",
     "local_write", object({ id }), runView, carry, carries),
   // The person's own answers at a step. An Agent that started a run does not answer for them.
-  answer: define<RunView>()("runs.answer", "处理暂停步骤",
-    "The person's answer where a run, or one thing in it (`item`), stands: `again` tries the step once more, `done` says what was not known did happen, `read` lets reviewed text go on, with their edits in `text`. For one thing also `skip`, and `redo` from the start. A step that asks about things that were there before takes `all` or `none`.",
+  answer: define<RunView>()("runs.answer", "处理已暂停的步骤",
+    "Respond to a paused step. `again` retries or reopens a send for review. `done` records an uncertain operation as completed. `read` accepts a review with optional edited `text`. For one `item`, `skip` omits it and `redo` restarts it. For existing items, `all` includes them and `none` skips them.",
     "local_write", answerInput, runView, carry, { ...carries, audiences: ["user"] }),
   sendReview,
   // C-08: the one way anything leaves this computer from a workflow. The platform holds the person's decision to exactly this action and input, once.
-  send: define<RunView>()("runs.send", "确认发送", "Send what the person has just read and agreed to, once, and carry the run on.", "local_write", sendInput,
+  send: define<RunView>()("runs.send", "确认发送", "Send the exact content approved by the user once, then continue the run.", "local_write", sendInput,
     runView, carry, { ...carries, audiences: ["user"], subject_kinds: ["workflow_run"], result_subject: { id: "run.run_id" },
       requires_trusted_decision: true, trusted_decision_request: { capability_id: sendReview.capability_id }, trusted_send: { action: "action", input: "input" } }),
-  stop: define<RunView>()("runs.stop", "停止运行", "Stop a run. What earlier steps did stays; a step that waits to send is not sent.", "local_write", object({ id }),
+  stop: define<RunView>()("runs.stop", "停止运行", "Stop the run. Completed operations remain in effect. Unconfirmed messages stay unsent. Previously approved sends may still complete.", "local_write", object({ id }),
     runView, write, { invalidates: ["self"], result_subject: { id: "run.workflow_id" } }),
-  item: define<{ item: RunItem }>()("runs.item", "读取单条处理进度", "Read one thing a step was done for in a run: its own steps and what they handed on.", "query", itemInput, object({ item: { type: "object" } }), read),
-  undoStep: define<RunView>()("runs.undo-step", "撤销步骤", "Take back what one step did, with its own plugin's undo. Later steps are not touched.", "local_write", undoInput,
+  item: define<{ item: RunItem }>()("runs.item", "读取单条处理进度", "Read the steps and results for one item processed in a loop.", "query", itemInput, object({ item: { type: "object" } }), read),
+  undoStep: define<RunView>()("runs.undo-step", "撤销步骤", "Undo one step through its original plugin without undoing subsequent steps.", "local_write", undoInput,
     runView, write, { invalidates: ["self"], result_subject: { id: "run.workflow_id" } }),
   // Starting by itself (decision 119). Only the person turns it on, on the platform's own card; the last three are the platform's and the workflow's own.
-  autoLook: define<AutoLook>()("auto.look", "查看自动运行前的待处理数量", "Before turning a workflow on: how many things an earlier run left, and how many are there already.", "query", autoSchemas.look, object({ left: { type: "integer" }, old: { type: "integer" }, later: { type: "boolean" }, request: text }), read, { audiences: ["user"] }),
+  autoLook: define<AutoLook>()("auto.look", "查看自动运行前的待处理数量", "Count unfinished items and existing items before enabling automatic runs.", "query", autoSchemas.look, object({ left: { type: "integer" }, old: { type: "integer" }, later: { type: "boolean" }, request: text }), read, { audiences: ["user"] }),
   autoReview,
-  autoOpen: define<{ on: true }>()("auto.open", "开启自动运行", "Turn on starting by itself for exactly what the person has just read.", "local_write", autoSchemas.open, object({ on: { const: true } }), write,
+  autoOpen: define<{ on: true }>()("auto.open", "开启自动运行", "Enable automatic runs within the scope the user approved.", "local_write", autoSchemas.open, object({ on: { const: true } }), write,
     { audiences: ["user"], invalidates: ["self"], requires_trusted_decision: true, trusted_decision_request: { capability_id: autoReview.capability_id }, trusted_grant: { id: "id", title: "title", version: "version", uses: "uses" } }),
-  autoClose: define<{ on: false }>()("auto.close", "关闭自动运行", "Turn off starting by itself. A run it started by itself stops; one the person started goes on.", "local_write", autoSchemas.close, object({ on: { const: false } }), write, { invalidates: ["self"], audiences: ["user", "agent", "workflow", "mcp"] }),
-  autoRunning: defineSelfRunningAction("workflows.auto.running", "自动运行的工作流", ["workflows:read"]),
-  autoWake: define<{ taken: true }>()("auto.wake", "定时唤醒工作流", "The platform woke Workflows for one of its times.", "local_write", autoSchemas.wake, object({ taken: { const: true } }), tells, { audiences: ["plugin"], subject_kinds: [], invalidates: ["self", "overview"], execution: { cost: "metered" } }),
-  begin: define<RunView>()("runs.begin", "自动开始运行", "A workflow the person turned on starts at its time.", "local_write", autoSchemas.begin, runView, tells, { ...carries, audiences: ["workflow"] }),
-  carryOn: define<RunView>()("runs.carry-on", "自动继续运行", "A run that started by itself goes on as the workflow after the person dealt with what it waited for.", "local_write", autoSchemas.carryOn, runView, tells, { ...carries, audiences: ["workflow"] }),
+  autoClose: define<{ on: false }>()("auto.close", "关闭自动运行", "Disable automatic runs and stop any in progress. Manual runs continue.", "local_write", autoSchemas.close, object({ on: { const: false } }), write, { invalidates: ["self"], audiences: ["user", "agent", "workflow", "mcp"] }),
+  autoRunning: defineSelfRunningAction("workflows.auto.running", "工作流自动运行状态", ["workflows:read"]),
+  autoWake: define<{ taken: true }>()("auto.wake", "检查自动运行条件", "Check a scheduled trigger, watched item change, or pending follow-up.", "local_write", autoSchemas.wake, object({ taken: { const: true } }), tells, { audiences: ["plugin"], subject_kinds: [], invalidates: ["self", "overview"], execution: { cost: "metered" } }),
+  begin: define<RunView>()("runs.begin", "自动开始运行", "Start an authorized automatic run on schedule or when a watched item changes.", "local_write", autoSchemas.begin, runView, tells, { ...carries, audiences: ["workflow"] }),
+  carryOn: define<RunView>()("runs.carry-on", "自动继续运行", "Resume the automatic run under its own permissions after the user responds.", "local_write", autoSchemas.carryOn, runView, tells, { ...carries, audiences: ["workflow"] }),
   // What another space can take of a workflow, and how it comes in (118-4). The platform's scenes call these for the person.
-  carriedOffer: define<ContentOfferOutput<CarriedWorkflow>>()("carried.offer", "列出可复用的工作流", "List this project's workflows as another project could take them: steps, judgments and written words, without the objects, accounts or automatic start chosen here.", "query",
+  carriedOffer: define<ContentOfferOutput<CarriedWorkflow>>()("carried.offer", "列出可复用的工作流", "List workflows for reuse. Include steps, rules, text, and schedules. Exclude local items, accounts, watched objects, and automatic run grants.", "query",
     CONTENT_OFFER_INPUT_SCHEMA, contentOfferOutputSchema(CARRIED_SCHEMA), read, { audiences: ["user"] }),
-  carriedAdopt: define<ContentAdoptionResult>()("carried.adopt", "导入工作流", "Make a workflow here from one another project offered. Nothing in it starts by itself.", "local_write",
+  carriedAdopt: define<ContentAdoptionResult>()("carried.adopt", "导入工作流", "Import or reuse a workflow in this project without enabling automatic runs.", "local_write",
     contentAdoptionInputSchema(CARRIED_SCHEMA), CONTENT_ADOPTION_RESULT_SCHEMA, write, { audiences: ["user"], invalidates: ["self", "search"], result_subject: { id: "subject.id", revision: "revision" } }),
-  carriedRead: define<ContentAdoptionReadOutput<CarriedWorkflow>>()("carried.read", "核对已导入的工作流", "Read what stands here of workflows another project offered.", "query",
+  carriedRead: define<ContentAdoptionReadOutput<CarriedWorkflow>>()("carried.read", "核对已导入的工作流", "Read adoption receipts, current workflow definitions, and candidates for reuse.", "query",
     contentAdoptionReadInputSchema(CARRIED_SCHEMA), contentAdoptionReadOutputSchema(), read, { audiences: ["user"] }),
-  carriedRevert: define<ContentAdoptionRevertResult>()("carried.revert", "撤销导入的工作流", "Take back a workflow that came from another project, unless it was changed since.", "local_write",
+  carriedRevert: define<ContentAdoptionRevertResult>()("carried.revert", "撤销导入的工作流", "Undo an import if its creation receipt still matches and the workflow has not changed, been reused, or been enabled for automatic runs.", "local_write",
     CONTENT_ADOPTION_REVERT_INPUT_SCHEMA, CONTENT_ADOPTION_REVERT_RESULT_SCHEMA, write, { audiences: ["user"], invalidates: ["self", "search"] }),
-  usages: defineActionUsagesAction("workflows.usages", "工作流使用位置", read),
+  usages: defineActionUsagesAction("workflows.usages", "查找使用此操作的工作流", read),
   searchEntries: workflowsSearchActions.entries,
   directoryList: workflowsSearchActions.directoryList,
   subject: workflowsSearchActions.subject,

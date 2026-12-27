@@ -19,15 +19,20 @@ const folded = <T extends { readonly unnamed?: true }>(all: readonly T[], html: 
 const quiet = (words: string) => `<p class="wf-low wf-quiet">${words}</p>`;
 
 /** What choosing an ability means, beside its name: that it changes something, or that it is shown before it goes out. */
-const effectNote = (ability: Ability) => !ability.available ? ability.reason ?? "" : ability.effect === "external_send" ? t.text("workflows.pick.asks") : ability.effect === "read" ? "" : t.text("workflows.pick.changes");
+const effectNote = (ability: Ability) => !ability.available ? ability.reason || t.text("workflows.step.action-unavailable") : ability.effect === "external_send" ? t.text("workflows.pick.asks") : ability.effect === "read" ? "" : t.text("workflows.pick.changes");
 const abilityRow = (ability: Ability, name = ability.title) => row(name, { wf: "choose-ability", capability: ability.action.capability_id, provider: ability.action.provider_id },
-  { note: effectNote(ability), ...(ability.available ? {} : { off: ability.reason ?? "" }) });
+  { note: effectNote(ability), ...(ability.available ? {} : { off: ability.reason || t.text("workflows.step.action-unavailable") }) });
 /** The steps that are Workflows' own. */
 const OWN = () => [["ai", "sparkles", t.text("workflows.step.ai"), t.text("workflows.pick.ai")], ["judge", "git-branch", t.text("workflows.pick.judge"), t.text("workflows.pick.judge-note")],
   ["review", "user", t.text("workflows.pick.review"), t.text("workflows.pick.review-note")],
   ["each", "list", t.text("workflows.step.each"), t.text("workflows.pick.each-note")]] as const;
 /** A step done for each thing stands only in the workflow's own list. */
-const ownHere = (ui: Ui) => OWN().filter(([own]) => own !== "each" || !(ui.menu?.kind === "add" && ui.menu.inside || ui.menu?.kind === "swap" && !ui.flow?.steps.some(step => step.step_id === (ui.menu as { step: string }).step)));
+function ownHere(ui: Ui) {
+  const { menu } = ui;
+  const at = menu?.kind === "swap" ? menu.step : menu?.kind === "add" ? menu.after : null;
+  const nested = menu?.kind === "add" && menu.inside || at && !ui.flow?.steps.some(step => step.step_id === at);
+  return OWN().filter(([own]) => own !== "each" || !nested);
+}
 const ownRow = ([own, glyph, name, note]: ReturnType<typeof OWN>[number]) => row(name, { wf: "choose-own", own }, { glyph, note });
 
 /** The abilities for one object: those of its owner that act on its kind and say which blank is the object. */
@@ -43,7 +48,9 @@ const providerRow = (ui: Ui, one: Ability) => row(one.group, { wf: "within", own
 const back = (label: string) => `<button type="button" class="wf-pick wf-pick--back" data-wf="within-none">${icon("chevron-left")}<span>${esc(label)}</span></button>`;
 
 /** Not everything there is has been looked through yet. */
-const restHtml = (ui: Ui): string => ui.query.trim() && ui.rest.length ? quiet(ui.seeking ? t("workflows.pick.seeking") : t("workflows.pick.not-all")) : "";
+const restHtml = (ui: Ui): string => ui.rest.length && ui.seeking ? quiet(t("workflows.pick.seeking"))
+  : ui.rest.some(one => one.failed) ? quiet(t("workflows.pick.incomplete"))
+  : ui.query.trim() && ui.rest.length ? quiet(t("workflows.pick.not-all")) : "";
 
 /** The objects a workflow can start for when one changes. Those whose owner does not say which one it changed are named in one line, and found as such by their own name. */
 function thingRows(ui: Ui): string {
@@ -52,7 +59,7 @@ function thingRows(ui: Ui): string {
   const found = ui.objects.filter(one => !query || one.title.toLocaleLowerCase().includes(query) || one.group.toLocaleLowerCase().includes(query)).map(one => ({ one, can: tells(one) })).filter(({ can }) => can || query).sort((left, right) => Number(right.can) - Number(left.can)).slice(0, FOUND * 2);
   const away = [...new Set(ui.objects.filter(one => !tells(one)).map(one => one.group))];
   return (now && !query ? row(t.text("workflows.start.watch-none"), { wf: "watch-off" }, { glyph: "x" }) : "")
-    + (found.map(({ one, can }) => row(one.title, { wf: "watch-thing", owner: one.owner, kind: one.kind, object: one.id }, { glyph: glyphOf(ui, one.owner, one.kind) ?? "file", note: can ? one.group : t.text("workflows.start.cannot-watch"), now: now?.owner === one.owner && now.kind === one.kind && now.id === one.id, ...(can ? {} : { off: t.text("workflows.start.cannot-watch-why", { owner: one.group }) }) })).join("") || (ui.rest.length && query ? "" : quiet(t("workflows.pick.none")))) + restHtml(ui) + (away.length && !query ? quiet(t("workflows.start.cannot-watch-of", { plugins: listArg(away) })) : "") + quiet(t("workflows.start.watch-hint"));
+    + (found.map(({ one, can }) => row(one.title, { wf: "watch-thing", owner: one.owner, kind: one.kind, object: one.id }, { glyph: glyphOf(ui, one.owner, one.kind) ?? "file", note: can ? one.group : t.text("workflows.start.cannot-watch"), now: now?.owner === one.owner && now.kind === one.kind && now.id === one.id, ...(can ? {} : { off: t.text("workflows.start.cannot-watch-why", { owner: one.group }) }) })).join("") || (ui.rest.length && (query || ui.rest.some(one => one.failed)) ? "" : quiet(t("workflows.pick.none")))) + restHtml(ui) + (away.length && !query ? quiet(t("workflows.start.cannot-watch-of", { plugins: listArg(away) })) : "") + quiet(t("workflows.start.watch-hint"));
 }
 
 /** Step one of adding: a thing or a plugin; step two: what to do with it. Typing finds either at once. */
@@ -82,7 +89,7 @@ export function pickerRows(ui: Ui): string {
   // An empty workflow starts from a thing or a plugin; what works on earlier results comes once there is one, or by its name.
   return (ui.flow?.steps.length ? ownHere(ui).map(ownRow).join("") : "") + (things.length
     ? `<div class="wf-columns"><div>${group(t.text("workflows.pick.things"))}${things.slice(0, FOUND).map(one => objectRow(ui, one)).join("")}</div><div>${group(t.text("workflows.pick.plugins"))}${plugins}</div></div>`
-    : `${group(t.text("workflows.pick.plugins"))}<div class="wf-columns wf-columns--flow">${plugins}</div>`);
+    : `${group(t.text("workflows.pick.plugins"))}<div class="wf-columns wf-columns--flow">${plugins}</div>`) + restHtml(ui);
 }
 const objectRow = (ui: Ui, object: PickedObject) => row(object.title, { wf: "within-object", owner: object.owner, kind: object.kind, object: object.id }, { glyph: glyphOf(ui, object.owner, object.kind) ?? "file", note: object.group });
 
@@ -97,7 +104,7 @@ const same = (left: ValueSource | undefined, right: StepValue) => !!left && isSt
 
 export function valueMenu(ui: Ui, steps: readonly WorkflowStep[], step: WorkflowStep, fieldName: string): string {
   const before = stepsBefore(steps, step.step_id) ?? [], field = step.type === "ability" ? abilityFor(ui, step)?.fields.find(one => one.name === fieldName) : undefined;
-  const now = step.type === "ability" ? step.input[fieldName] : undefined, chosen = step.type === "ability" ? [] : step.uses;
+  const now = step.type === "ability" && Object.hasOwn(step.input, fieldName) ? step.input[fieldName] : undefined, chosen = step.type === "ability" ? [] : step.uses;
   const earlier = before.map(from => {
     // A whole thing is for something to read through; shown to the person, or compared, it is one part of it.
     const parts = step.type === "review" || step.type === "judge" && !step.rule;
@@ -184,7 +191,7 @@ export function otherwiseMenu(step: WorkflowStep): string {
 /** The blanks an ability can also take: choosing one adds it to the sentence, empty. */
 export function moreMenu(ui: Ui, step: WorkflowStep): string {
   if (step.type !== "ability") return "";
-  return folded((abilityFor(ui, step)?.fields ?? []).filter(field => !field.required && !step.input[field.name] && !(field.subject && step.subject)), field => row(field.title, { wf: "also", field: field.name }));
+  return folded((abilityFor(ui, step)?.fields ?? []).filter(field => !field.required && !Object.hasOwn(step.input, field.name) && !(field.subject && step.subject)), field => row(field.title, { wf: "also", field: field.name }));
 }
 
 /** What starts it besides the person's own press. With nothing chosen only they do. */

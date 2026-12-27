@@ -14,7 +14,7 @@ import { flatSteps, type WorkflowStep } from "./steps.js";
 /** What the page needs beside a workflow: why a step cannot run as it stands. A step that can has no entry. */
 export type StepGaps = Readonly<Record<string, string>>;
 
-/** A step as a list names it: what it does, or for an AI step the first words it was asked with. */
+/** A list names the operation or step type. AI instructions stay in the workflow. */
 export function stepTitle(step: WorkflowStep): string {
   if (step.type === "ability") return step.group ? `${step.group} · ${step.title}` : step.title;
   if (step.type === "ai") return uiText.text("workflows.step.ai");

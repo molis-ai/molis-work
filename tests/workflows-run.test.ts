@@ -7,7 +7,7 @@ import type { PluginActionDirectory, PluginAgentStartInput, PluginAgentWork, Plu
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ActionService, assertActionInput, withTrustedDecision } from "@molis-ai/molis-work-kernel";
 import { createActionDefinition, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
-import { brokenValue, createWorkflowsPlugin, flatSteps, numberOf, parseSteps, stepsBefore, withFreshIds, WORKFLOWS_DATABASE, WORKFLOWS_PLUGIN_ID, workflowsActions as w, workflowsManifest, type RunView, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { brokenValue, createWorkflowsPlugin, flatSteps, numberOf, parseSteps, passesTest, stepsBefore, withFreshIds, WORKFLOWS_DATABASE, WORKFLOWS_PLUGIN_ID, workflowsActions as w, workflowsManifest, type RunView, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { agentsOf, memoryWorkflowsStore, workflowChoices, workflowsTestService } from "./fixtures/workflows-actions.js";
@@ -98,6 +98,42 @@ test("C-08 a send nobody confirmed is checked, never sent again by itself; tryin
   assert.deepEqual([again.run.state, s.sent.length], ["waiting", 0], "again means asking again, not sending");
   await s.press(letter(again.run.steps[3]!.send!.version));
   assert.equal(s.sent.length, 1);
+});
+
+test("Starting a workflow checks the saved revision after discovering its steps", async t => {
+  const s = world(), { workflow } = await s.call(w.create, { title: "Before", steps });
+  const discover = s.service.discover.bind(s.service), seen = Promise.withResolvers<void>(), proceed = Promise.withResolvers<void>();
+  t.mock.method(s.service, "discover", async (caller: ActionCallContext) => {
+    seen.resolve();
+    await proceed.promise;
+    return discover(caller);
+  });
+  const id = workflow.workflow_id, request = s.call(w.start, { id });
+  await seen.promise;
+  s.store.update(id, { steps: [] });
+  proceed.resolve();
+  await assert.rejects(request, { code: "workflows.conflict", text_key: "workflows.error.definition-changed" });
+  assert.equal((await s.call(w.runs, { id })).total, 0);
+});
+
+test("An incomplete comparison stays in the draft and never chooses a branch", async () => {
+  const s = world();
+  for (const compare of [{ operator: "at_least", than: " " }, { operator: "contains" }, { operator: "at_most", than: "NaN" }]) {
+    const { workflow } = await s.call(w.create, { steps: [steps[0]!, { ...steps[1]!, test: compare }] });
+    await assert.rejects(s.call(w.start, { id: workflow.workflow_id }), { code: "workflows.not_ready" });
+    assert.equal((await s.call(w.runs, { id: workflow.workflow_id })).total, 0);
+  }
+  const atLeast = { operator: "at_least", than: "1" } as const;
+  for (const value of [true, false, "Infinity", " ", null, {}, undefined]) assert.equal(passesTest(atLeast, value), false);
+  for (const value of [1, "1", ["anything"]]) assert.equal(passesTest(atLeast, value), true);
+  assert.equal(passesTest({ operator: "at_most", than: 0 }, []), true);
+});
+
+test("An invalid AI role or execution mode cannot default to an assistant writing step", async () => {
+  const s = world();
+  for (const bad of [{ how: "other" }, { role: "editor" }]) {
+    await assert.rejects(s.call(w.create, { steps: [AI(bad)] }), { code: "workflows.invalid" });
+  }
 });
 
 test("a judge step that finds nothing ends the run there: a result, not a failure", async () => {
@@ -580,7 +616,7 @@ async function pluginWorld(options: { send?: () => void | Promise<void>; undo?: 
     invoke: <O = unknown>(reference: ActionReference, input: unknown, control?: PluginExecutionControl) =>
       service.invoke(nested(control ?? ({ beforeEffect: async () => undefined } as PluginExecutionControl)), reference, input) as Promise<O>,
     check: async (reference: ActionReference, input: unknown) => {
-      const view = (await service.discover(nested({ beforeEffect: async () => undefined } as PluginExecutionControl))).find(row => row.capability_id === reference.capability_id);
+      const view = (await service.discover(nested({ beforeEffect: async () => undefined } as PluginExecutionControl))).find(row => row.capability_id === reference.capability_id && (!reference.provider_id || row.provider.provider_id === reference.provider_id));
       if (!view) throw new ActionError("actions.dependency_missing", "Action unavailable", { text_key: "common.error.unavailable" });
       assertActionInput(view.action.input_schema, input);
     },

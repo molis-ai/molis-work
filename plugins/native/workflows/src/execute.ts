@@ -1,6 +1,7 @@
 import { ActionError, actionDotPathValue } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { abilityOf } from "./catalog.js";
 import { asCodedError, workflowsErrors } from "./errors.js";
 import {
@@ -57,7 +58,7 @@ const thingsOf = (list: readonly unknown[], by: RunStep["items_by"]): { readonly
   list.forEach((value: unknown, at) => {
     const id = by ? itemIdOf(by.id, value) : String(at + 1);
     // Without an id, or with one that another has or that is no id at all, nothing could say later whether it was done.
-    if (!id || id.length > ITEM_ID_CHARACTERS || found.has(id)) { unknown++; return; }
+    if (!id || exceedsCharacters(id, ITEM_ID_CHARACTERS) || found.has(id)) { unknown++; return; }
     found.set(id, { id, title: asText(by?.title ? actionDotPathValue(value, by.title) : typeof value === "object" ? "" : value), value });
   });
   return { found, unknown };

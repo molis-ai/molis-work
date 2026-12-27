@@ -27,11 +27,12 @@ const same = (left: unknown, right: unknown) => JSON.stringify(left ?? null) ===
 // ── The first line ──
 
 export function startHtml(page: WorkflowsPage, past: boolean): string {
+  if (past) return ""; // The run stores its steps, not the current schedule.
   const { ui } = page, { time, watch } = ui.flow!.start ?? {}, itself = !!(time || watch);
-  const pieces = { how: word("", "start", t("workflows.start.itself")), ...(time ? { time: word("", "when", esc(recurrenceTimingText(time))) } : {}), ...(watch ? { thing: word("", "thing", icon("file") + esc(thingTitle(page, watch))) } : {}) };
+  const pieces = { how: word("", "start", ui.auto?.on ? t("workflows.start.itself") : t("workflows.start.conditional")), ...(time ? { time: word("", "when", esc(recurrenceTimingText(time))) } : {}), ...(watch ? { thing: word("", "thing", icon("file") + esc(thingTitle(page, watch))) } : {}) };
   const says = !itself ? sentence(slots => t.text("workflows.start.by-hand", slots), { press: word("", "start", t("workflows.start.press")) })
     : sentence(slots => time && watch ? t.text("workflows.start.on-both", slots) : watch ? t.text("workflows.start.on-watch", slots) : t.text("workflows.start.on-time", slots), pieces);
-  const under = past ? "" : (ui.timing ? timingHtml(!!time) : "") + (itself ? switchHtml(page) : ui.timing ? "" : note(t("workflows.start.hint"))) + noteHtml(page) + (ui.asking ? askingHtml(page, ui.asking) : "");
+  const under = (ui.timing ? timingHtml(!!time) : "") + (itself ? switchHtml(page) : ui.timing ? "" : note(t("workflows.start.hint"))) + noteHtml(page) + (ui.asking ? askingHtml(page, ui.asking) : "");
   return `<li class="wf-step wf-step--start"><span class="wf-node">${icon(time ? "clock" : watch ? "eye" : "play")}</span><div class="wf-body"><div class="wf-say">${says}</div>${under}</div></li>`;
 }
 
@@ -122,9 +123,11 @@ async function ask(page: WorkflowsPage, hands: StartHands): Promise<void> {
 }
 
 async function close(page: WorkflowsPage, hands: StartHands): Promise<void> {
-  const { ui } = page, own = ui.run && ["running", "waiting", "held", "checking"].includes(ui.run.run.state) && ui.run.run.by && !ui.run.run.by.taken && !ui.run.imported;
-  await page.api(`/${encodeURIComponent(ui.flow!.workflow_id)}/auto/close`, {});
+  const { ui, nav } = page, id = ui.flow!.workflow_id, own = ui.run && ["running", "waiting", "held", "checking"].includes(ui.run.run.state) && ui.run.run.by && !ui.run.run.by.taken && !ui.run.imported;
+  await page.api(`/${encodeURIComponent(id)}/auto/close`, {});
+  if (nav !== page.nav) return;
   await hands.reread();
+  if (ui.flow?.workflow_id !== id || ui.auto?.on) return;
   page.host.showToast(own ? t.text("workflows.start.closed-stopped") : t.text("workflows.start.closed"));
 }
 
@@ -139,7 +142,11 @@ export function startPressed(page: WorkflowsPage, pressed: HTMLElement, hands: S
     const { was } = ui.auto ?? {}, { workflow_id, start, steps } = ui.flow!;
     if (!was) return true;
     hands.change(was.start ?? null, was.steps);
-    page.host.showToast(t.text("workflows.start.put-back"), { undo: () => { if (page.ui.flow?.workflow_id === workflow_id) hands.change(start ?? null, steps); } });
+    const { saving, nav } = page;
+    const current = () => nav === page.nav && page.ui.flow?.workflow_id === workflow_id && saving === page.saving && !page.typed;
+    void saving.then(() => {
+      if (current()) page.host.showToast(t.text("workflows.start.put-back"), { undo: () => { if (current()) hands.change(start ?? null, steps); } });
+    }, () => undefined); // The save already showed its failure.
     return true;
   }
   if (wf === "auto-choice") { if (ui.asking) { ui.asking = { ...ui.asking, [about as "old"]: answer as "do" }; hands.draw(); } return true; }
@@ -167,7 +174,9 @@ export function settleStart(page: WorkflowsPage, hands: StartHands): void {
     if (page.granting !== place) return;
     ui.asking = null;
     if (status !== "decided") { hands.draw(); view.querySelector<HTMLElement>('[data-wf="auto"]')?.focus({ preventScroll: true }); return; }
+    const id = ui.flow?.workflow_id;
     await hands.reread();
+    if (!id || ui.flow?.workflow_id !== id) return;
     // The card they pressed is gone: they are back at the switch it turned.
     view.querySelector<HTMLElement>('[data-wf="auto"]')?.focus({ preventScroll: true });
     const watch = ui.flow?.start?.watch;

@@ -1,9 +1,9 @@
 import type { ContentAdoptionInput, ContentAdoptionReadInput, ContentAdoptionRevertInput } from "@molis-ai/molis-work-contracts/platform/blueprints";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiLocale, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { characterRoleActions, type CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import {
-  ActionError, bindActionHandler, referencesAction, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionUsage, type InferActionInput, type SearchEntriesPage,
+  ActionError, bindActionHandler, referencesAction, validActionResultLinkRef, validActionResultSummaryRef, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionUsage, type InferActionInput, type SearchEntriesPage,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { controlOf, OBJECTS_AT_ONCE, undoInput, workflowPublication, workflowsActions, type ItemView, type RunView, type WorkflowsActionPorts } from "./actions.js";
 import { asksPerson, isAbility, judgeRulesOf, objectSourcesOf, offeredOf } from "./catalog.js";
@@ -27,29 +27,40 @@ type AnswerInput = ActionInput<typeof workflowsActions.answer>;
 type SendReviewInput = ActionInput<typeof workflowsActions.sendReview>;
 type SendInput = ActionInput<typeof workflowsActions.send>;
 
-const decoded = (text: string): string => { try { return decodeURIComponent(text); } catch { return movedOn(); } };
 /** What a conversation itself answered: nothing more comes of it. */
 const WORK_ENDED: readonly string[] = ["workflows.work.gone", "workflows.work.failed"];
 
+/** A frame gets the shared words only. Resolve approved platform words for the current reader without changing the stored run. */
+function forReader(step: RunStep): RunStep {
+  const view = step.presentation;
+  if (!view || !activeUiLocale()) return step;
+  const summary = validActionResultSummaryRef(view.summary_text) ? say.text(view.summary_text) : undefined;
+  const link = view.link;
+  const label = link && validActionResultLinkRef(link.label_text) ? say.text(link.label_text) : undefined;
+  if (!summary && !label) return step;
+  return { ...step, presentation: { ...view, ...(summary ? { summary } : {}), ...(link && label ? { link: { ...link, label } } : {}) } };
+}
+
 function buildRunView(ports: WorkflowsActionPorts, runs: Runs, stored: WorkflowRun): RunView {
-  return ports.read(store => ({ run: stored, steps: jobSteps(stored, stepTitle), imported: store.isImported(stored.run_id),
+  return ports.read(store => ({ run: { ...stored, steps: stored.steps.map(forReader) }, steps: jobSteps(stored, stepTitle), imported: store.isImported(stored.run_id),
     items: Object.fromEntries(stored.definition.flatMap(step => step.type !== "each" ? [] : [[step.step_id, store.items(stored.run_id, step.step_id).map((one): ItemView => {
       const small = runs.standingItem(store, stored, step, one), { id, title } = one, letter = one.steps.some(step => step.sent) ? "sent" as const : one.steps.some(step => step.send && step.state === "skipped") ? "left" as const : undefined;
       const line = { id, title, ...(letter ? { letter } : {}) }, state = one.state === "queued" || one.state === "skipped" ? one.state : small.state;
-      return state === "waiting" || state === "checking" || state === "held" ? { ...line, state, steps: small.steps, whole: true } : { ...line, state, steps: small.steps.map(({ step_id, state }) => ({ step_id, state })) };
+      return state === "waiting" || state === "checking" || state === "held" ? { ...line, state, steps: small.steps.map(forReader), whole: true } : { ...line, state, steps: small.steps.map(({ step_id, state }) => ({ step_id, state })) };
     })]])) }));
 }
 
 async function undoRunStep(ports: WorkflowsActionPorts, runs: Runs, input: InferActionInput<typeof undoInput>, reach: ActionReach): Promise<RunView> {
   const find = (stored: WorkflowRun) => stored.steps.findIndex(step => step.step_id === input.step);
-  const asked = ports.read(store => { store.assertOwnRun(input.id); return runs.placeOf(store, input); }), declared = asked.steps[find(asked)]?.undo;
+  const asked = ports.read(store => { store.assertOwnRun(input.id); return runs.placeOf(store, input); }), original = asked.steps[find(asked)], declared = original?.undo;
   if (!declared) throw workflowsErrors.invalid("Step has no undo command", { key: "workflows.error.undo-none" });
   if (!await reach.find(declared.reference)) throw workflowsErrors.unavailable("Step undo command is unavailable", { key: "workflows.error.undo-unavailable" });
   await reach.check(declared.reference as Required<ActionReference>, declared.input);
   // Marked before it is sent, so of two presses one sends; the mark stays when nobody said what came of it, and only `again` sends once more.
   const change = async (next: (step: RunStep) => RunStep) => {
     const saved = await ports.write(store => {
-      const stored = runs.placeOf(store, input), index = find(stored);
+      const stored = runs.placeOf(store, input), index = find(stored), current = stored.steps[index];
+      if (!current?.undo || current.again !== original.again) return movedOn();
       return store.mergeRun(stored, { ...stored, steps: stored.steps.map((step, at) => at === index ? next(step) : step) });
     });
     ports.moved(saved);
@@ -73,7 +84,7 @@ async function updateWorkflow(ports: WorkflowsActionPorts, runs: Runs, input: Up
     const keys = record && (definition || start !== undefined ? agreedKeys(steps, start === undefined ? before.start : start ?? undefined, await abilityNow(reach, steps)) : record.now);
     const answer = await ports.write(store => {
       // Saved from elsewhere since it was weighed: what this makes of it is weighed again.
-      if (keys && store.get(input.id).revision !== before.revision) return undefined;
+      if (keys ? store.get(input.id).revision !== before.revision : store.auto(input.id) !== undefined) return undefined;
       const previous = input.revision === undefined ? undefined : store.get(input.id);
       const saved = store.update(input.id, { ...(input.title === undefined ? {} : { title: input.title }), ...(definition ? { steps: definition } : {}), ...(start === undefined ? {} : { start }) });
       if (keys) runs.auto.edited(store, input.id, caller, keys, before.start);
@@ -144,8 +155,13 @@ async function answerRunStep(ports: WorkflowsActionPorts, runs: Runs, input: Ans
 
 function buildSendReview(ports: WorkflowsActionPorts, runs: Runs, input: SendReviewInput): TrustedReviewOffer {
   return ports.read(store => {
-    // `run:step`, and `run:step:thing` for one of many, as the page and a followed task name it.
-    const [runId = "", stepId = "", named] = input.request_id.split(":"), of = named === undefined ? {} : { item: decoded(named) }, stored = runs.placeOf(store, { id: runId, step: stepId, ...of }), index = stepToAnswer(stored, stepId, ["waiting"]), send = stored.steps[index]!.send;
+    // The order in a run is fixed when its items are stored. A position fits the platform's request ID limit even when the original ID does not.
+    const [runId = "", stepId = "", named, extra] = input.request_id.split(":");
+    const position = Number(named);
+    if (extra !== undefined || named !== undefined && (!Number.isSafeInteger(position) || position < 0 || named !== String(position))) return movedOn();
+    store.assertOwnRun(runId);
+    const stored = runs.placeOf(store, { id: runId, step: stepId }, named === undefined ? undefined : position);
+    const index = stepToAnswer(stored, stepId, ["waiting"]), send = stored.steps[index]!.send, of = stored.outer ? { item: stored.outer.item.id } : {};
     if (!send) throw workflowsErrors.conflict("Workflow run moved on", { key: "workflows.error.run-changed" });
     const edited = input.draft?.input, content = edited && typeof edited === "object" && !Array.isArray(edited) ? edited as Record<string, unknown> : send.input;
     return {
@@ -198,7 +214,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     return handle(input, caller, ports.reach(controlOf(caller)));
   });
   const view = (stored: WorkflowRun) => buildRunView(ports, runs, stored);
-  const carried = createCarried({ projectId, read: ports.read, write: ports.write, titleOf: stepTitle });
+  const carried = createCarried({ read: ports.read, write: ports.write, titleOf: stepTitle });
 
   return [
     ...workflowPublication.bind(ports.fixedVersions, {
@@ -251,6 +267,9 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       await assertRunnable(reach, found);
       return moves(async mark => {
         const { started, over } = await ports.write(store => {
+          if (store.get(input.id).revision !== found.revision) {
+            throw workflowsErrors.conflict("Workflow changed before the run started", { key: "workflows.error.definition-changed" });
+          }
           // What was taken back in Settings still stands as if it went on: it holds nothing from the person's own run.
           const over = store.openRuns(input.id).filter(run => lapsed(store, run.run_id)).map(({ run_id }) => ({ run_id, working: lapses(store, run_id) })), started = store.beginRun(found);
           mark(started.run_id);
@@ -264,7 +283,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     bind(workflowsActions.answer, input => answerRunStep(ports, runs, input)),
     bind(workflowsActions.item, async input => ports.read(store => {
       const stored = placeOf(store, input), one = stored.outer!.item;
-      return { item: one.state === "queued" || one.state === "skipped" ? one : { ...one, state: stored.state, steps: stored.steps } };
+      const item = one.state === "queued" || one.state === "skipped" ? one : { ...one, state: stored.state, steps: stored.steps };
+      return { item: { ...item, steps: item.steps.map(forReader) } };
     })),
     bind(workflowsActions.sendReview, async input => buildSendReview(ports, runs, input)),
     bind(workflowsActions.send, (input, caller, reach) => sendRunStep(ports, runs, input, caller, reach)),

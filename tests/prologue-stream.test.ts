@@ -462,6 +462,15 @@ test("BL-100: exact pending origins close every matching call and leave another 
   }
 });
 
+test("reading the rest of a long text that was out as the round was cut short did not get done: nothing is left to check", () => {
+  for (const name of ["read-resource", "grep-resource", "read-round-text"]) {
+    const state = emptyPrologueStreamState();
+    apply(state, { type: "tool-call", call: { id: "reading", name } });
+    applyRunEvent(state, { type: "cancelled" }, AT);
+    assert.deepEqual([state.activity[0]!.state, state.activity[0]!.ended_by], ["failed", "round-ended"], name);
+  }
+});
+
 test("BL-100: unavailable or ambiguous approval origins never prove that an activity was not executed", () => {
   for (const relation of ["missing", "duplicate", "reused-completed-id", "answered"] as const) {
     const state = emptyPrologueStreamState();

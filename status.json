@@ -1,6 +1,6 @@
 {
   "revision": "e7f443600acffda13623a18d5c6037a85eebdccf",
-  "generatedAt": "2026-12-27T07:10:44Z",
+  "generatedAt": "2026-12-27T07:12:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10151,6 +10151,14 @@
     {
       "number": 4195,
       "title": "refactor(models,local-host,memory): eliminate C3-2 double open/read and split giant modules"
+    },
+    {
+      "number": 4196,
+      "title": "修复管理取消回归测试误等目录请求，保留真实 Host 取消检查"
+    },
+    {
+      "number": 4197,
+      "title": "refactor(workbench): split 5 P2 giant units in settings and shell"
     }
   ]
 }

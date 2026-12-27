@@ -3,6 +3,7 @@ import test, { type TestContext } from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { pageText } from "./fixtures/page-text.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { gitEditor } from "./fixtures/git-edit-drafts.js";
 import { fakeGithub, NEXT } from "./fixtures/github-pulls.js";
@@ -124,14 +125,39 @@ async function writingPage(t: TestContext, through: (respond: OAuthNetworkAnswer
   /** A refresh can redraw the page beneath the platform card. Press once on a fully visible, settled card. */
   const later = async () => {
     const writes = world.writes.length, button = `${CARD} [data-framed-control="later"]`;
-    await frame.evaluate("document.querySelector('[data-pull-card]').scrollIntoView({ block: 'center', behavior: 'instant' })");
-    await browser.waitFor(`(() => {
-      const at = document.querySelector('${button}'), card = at?.closest('${CARD}');
-      if (!at?.checkVisibility() || at.disabled || at.hasAttribute("aria-disabled") || !card || card.hasAttribute("data-unready")) return false;
-      const box = card.getBoundingClientRect();
-      return box.top >= 0 && box.left >= 0 && box.bottom <= innerHeight + 1 && box.right <= innerWidth + 1;
-    })()`, 30_000);
+    // Scrolling in the child is reported to the Host on a later frame. Its previous
+    // ready card can still be visible until the new place has been measured.
+    const drawn = "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))";
+    await frame.evaluate("document.querySelector('[data-pull-card]').scrollIntoView({ block: 'nearest', behavior: 'instant' })");
+    await frame.evaluate(drawn);
+    await browser.evaluate(drawn);
+    await browser.evaluate(`document.querySelector('${CARD}')?.scrollIntoView({ block: "nearest", behavior: "instant" })`);
+    const ready = async () => {
+      const top = await frame.evaluate<number>("document.querySelector('[data-pull-card]').getBoundingClientRect().top");
+      assert.ok(await browser.evaluate(`(() => {
+        const at = document.querySelector('${button}'), card = at?.closest('${CARD}');
+        const owner = card?.parentElement?.parentElement?.querySelector("iframe")?.getBoundingClientRect();
+        if (!owner || !at?.checkVisibility() || at.disabled || at.hasAttribute("aria-disabled") || card.hasAttribute("data-unready")) return false;
+        const box = card.getBoundingClientRect(), hit = at.getBoundingClientRect();
+        return Math.abs(box.top - owner.top - ${top}) < 1 &&
+          box.top >= Math.max(0, owner.top) - 1 && box.left >= Math.max(0, owner.left) - 1 &&
+          box.bottom <= Math.min(innerHeight, owner.bottom) + 1 && box.right <= Math.min(innerWidth, owner.right) + 1 &&
+          at.contains(document.elementFromPoint(hit.x + hit.width / 2, hit.y + hit.height / 2));
+      })()`), "the card is ready at the Git page's current position");
+    };
+    await untilPasses(ready, { timeout: 30_000 });
+    await browser.evaluate(drawn);
+    await untilPasses(ready, { timeout: 30_000 });
+    await browser.evaluate(`(() => {
+      window.__laterPress = null;
+      window.addEventListener("pointerdown", event => {
+        const at = document.querySelector('${button}');
+        window.__laterPress = event.isTrusted && at?.contains(event.target) &&
+          !at.hasAttribute("aria-disabled") && !at.closest('${CARD}').hasAttribute("data-unready");
+      }, { capture: true, once: true });
+    })()`);
     await browser.click(button);
+    assert.equal(await browser.evaluate("window.__laterPress"), true, "a real press reached the ready Later button");
     const refused = await browser.evaluate(`(() => {
       const card = document.querySelector('${CARD}');
       return card && { note: card.querySelector('[data-send-note]')?.textContent, box: card.getBoundingClientRect().toJSON(),

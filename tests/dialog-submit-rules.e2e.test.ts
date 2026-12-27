@@ -267,7 +267,7 @@ async function submitAudit(browser: Browser) {
   const enter = (type: "keyDown" | "keyUp") => command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId);
   const result: Submitted = { lines: [], twice: [], lost: [], submitted: 0, refusedWithInput: 0, confirms: [] };
 
-  const read: Read = async (where, inspect = evaluate, point) => {
+  const read = async (where: string, inspect: Evaluate = evaluate, point?: View["point"], outlinePath?: string) => {
     const form = await inspect<{ fields: number; buttons: number; primary: string | null; firstIsInput: boolean } | null>(FORM);
     // A confirmation has nothing to type and at most a close mark, Cancel and the one button that goes ahead; a chooser (a grid of templates) is not one.
     const confirmation = !form?.fields && (form?.buttons ?? 9) <= 3;
@@ -289,8 +289,12 @@ async function submitAudit(browser: Browser) {
           await inspect("document.querySelector('[data-ov-layer] [data-vux-field]').focus()");
           await Promise.all([enter("keyDown"), enter("keyUp"), enter("keyDown"), enter("keyUp")]);
         }
+        if (outlinePath) {
+          await untilPasses(() => assert.ok(requests.sent().includes("POST " + outlinePath), where), { timeout: 10_000 });
+        }
         await pause(500);
         const sent = requests.sent();
+        if (outlinePath) assert.deepEqual(sent, ["POST " + outlinePath], "one replacement despite two presses");
         // VUX-29: a dialog with nothing to type (a delete's "are you sure") is still open and busy while its request is out, and
         // Esc then does not pretend to cancel what is on its way.
         const during = confirmation && sent.length ? await inspect<{ open: boolean; busy: boolean }>(AFTER) : null;
@@ -307,15 +311,27 @@ async function submitAudit(browser: Browser) {
         for (const line of sent) counts.set(line, (counts.get(line) ?? 0) + 1);
         for (const [line, count] of counts) if (count > 1) result.twice.push(`${where} (${how}): 「${form.primary}」 sent ${line} ${count} times`);
         await requests.refuse();
-        await browser.waitFor(
-          "(() => { const el = document.querySelector('[data-ov-layer]'); return !el || !el.open || !el.querySelector('[data-loading], [aria-busy=true]'); })()",
-          5_000,
-        ).catch(() => undefined);
-        const after = await inspect<{ open: boolean; values: string[]; said: string[]; busy: boolean; samePage: boolean }>(AFTER);
+        // The dialog lives in the child frame. The shell cannot tell when its submit has settled.
+        const after = await untilPasses(async () => {
+          const state = await inspect<{ open: boolean; values: string[]; said: string[]; busy: boolean; samePage: boolean }>(AFTER);
+          if (state.open) {
+            assert.ok(!state.busy, where + ": still sending");
+            assert.ok(!await inspect("document.querySelector('[data-ov-layer] [data-ppt-outline-submit]')?.disabled"), where);
+          }
+          return state;
+        }, { timeout: 5_000 });
         result.lines.push(`${where} (${how}): 「${form.primary}」 → ${sent.length ? sent.join(", ") : "nothing sent"}; open ${after.open}; said ${JSON.stringify(after.said)}`);
         // Enter in a field sends what is in it: it does not take the dialog away (a Cancel button that comes first would).
         if (how === "enter" && !sent.length && !after.open && form.firstIsInput) result.lost.push(`${where} (enter): Enter in a field closed the dialog and sent nothing`);
-        if (!sent.length) continue;
+        if (!sent.length) {
+          // Add slide in the same walk can leave an autosave refusal. Keep the input
+          // and explain it, but never count that earlier failure as an outline request.
+          if (typed.length && await inspect("!!document.querySelector('[data-ov-layer] [data-ppt-outline-submit]')")) {
+            assert.ok(after.open && after.samePage && after.said.length, where);
+            assert.deepEqual(after.values, typed, where);
+          }
+          continue;
+        }
         result.submitted++;
         if (!typed.length) {
           if (!confirmation) continue;
@@ -426,6 +442,27 @@ test("VUX-29: a dialog's submit sent twice goes out once, and a refused submit k
   try {
     await walkLayers(browser, screens, names, new Set(), audit.read, (line) => t.diagnostic(line), MORE_VERBS);
     for (const one of direct) await readDirect(browser, viewFor(one[1]), one, audit.read);
+
+    // The general walk also edits the deck. Exercise replacement independently on
+    // saved content so the outline POST itself has to be made, refused and observed.
+    const ppt = builtinPluginUuid("ppt"), decks = `/projects/${browser.projectId}/api/plugins/${ppt}/ppt`;
+    const { presentation } = await browser.web.post<{ presentation: { id: string } }>(decks, { title: "已保存的演示文稿" });
+    const deck = decks + "/" + presentation.id;
+    await browser.web.post(deck, { slides: [{ title: "保留这一页", bullets: ["已有内容"], notes: "" }] });
+    const stored = async () => (await browser.web.get<{ presentation: unknown }>(deck)).presentation;
+    const original = await stored();
+    const path = `/projects/${browser.projectId}/?openPlugin=${ppt}&openItem=${presentation.id}`;
+    const view = viewFor(path);
+    assert.ok(view);
+    const before = audit.result.refusedWithInput;
+    await readDirect(browser, view, ["ppt 「替换已有内容」", path, ["[data-ppt-outline-open]"]], async where => {
+      await view.click("[data-ppt-outline-replace]");
+      assert.equal(await view.evaluate("document.querySelector('[data-ppt-outline-replace]').checked"), true);
+      await audit.read(where, view.evaluate, view.point, deck + "/outline");
+      assert.equal(await view.evaluate("document.querySelector('[data-ppt-outline-replace]').checked"), true);
+    });
+    assert.equal(audit.result.refusedWithInput, before + 1);
+    assert.deepEqual(await stored(), original, "the refused replacement kept the saved deck");
   } finally { await audit.stop(); }
   const { result } = audit;
   t.diagnostic(`dialogs submitted: ${result.submitted}; refused with something typed: ${result.refusedWithInput}`);

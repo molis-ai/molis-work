@@ -6,7 +6,7 @@ import type {
   PushTargetView,
   PushWithdrawResult,
 } from "@molis-ai/molis-work-contracts/platform/push-publication";
-import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { SearchReferenceCandidate, SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { escapeHtml, icon, listArg, renderButton, renderCheckbox, renderSkeleton, renderSpinner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readClientPluginTitles } from "../../client-directory.js";
@@ -375,7 +375,7 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
           one.state = target && !target.error_code ? "there" : target?.reference_id ? "missing" : "refused";
         }
       } catch (error) {
-        const unknown = (error as { code?: string }).code === UI_HOST_CLIENT_CODES.outcomeUnknown;
+        const unknown = stepOf(error) === "check_result";
         for (const one of mine) Object.assign(one, { state: unknown ? "unknown" : "refused", reason: unknown ? undefined : molisWorkRequest.text(error) });
       }
       draw();

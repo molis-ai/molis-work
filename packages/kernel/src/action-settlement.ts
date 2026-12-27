@@ -29,7 +29,7 @@ export interface CallWords {
   readonly provider: Pick<ActionProvider, "kind" | "plugin_id" | "title_text" | "title_args">;
 }
 /** How a call ended. `refused`: it was turned away before its handler ran, so nothing was done. */
-export type CallOutcome = ({ readonly ok: true } | { readonly ok: false; readonly code?: string; readonly message: string; readonly refused?: true }) & {
+export type CallOutcome = ({ readonly ok: true } | { readonly ok: false; readonly code?: string; readonly message: string; readonly refused?: true; readonly uncertain?: true }) & {
   /** The input's fields the action does not declare, dropped before its handler (batch 113 W1-b): names only, for a developer's diagnostic. */
   readonly undeclared_fields?: readonly string[];
   /** A command's result did not fit its `output_schema` and was handed over as it is (decision 70): paths and constraints only, for a developer's diagnostic. */
@@ -162,12 +162,13 @@ export function describeCall(source: ActionResolutionSource,
     ...(found.action.draft ? { draft: true as const } : {}), ...(found.observation_source ? { source_class: found.observation_source } : {}) };
 }
 
-/** How a call failed. Secrets are redacted before cutting to 200 UTF-16 units so a token crossing the boundary never leaks (C-02). */
+/** How a call failed; `uncertain`: whether it was done is not known, as the failure says itself. Secrets are redacted before cutting to 200 UTF-16 units so a token crossing the boundary never leaks (C-02). */
 function failure(error: unknown, call: object): CallOutcome {
   const code = (error as { code?: unknown } | null | undefined)?.code;
   const said = redactSecrets(error instanceof Error ? error.message : String(error));
   return { ok: false, ...(code === undefined ? {} : { code: String(code) }), message: cutHead(said, 200),
-    ...(started.has(call) ? {} : { refused: true as const }) };
+    ...(started.has(call) ? {} : { refused: true as const }),
+    ...((error as { recovery?: unknown } | null | undefined)?.recovery === "check_result" ? { uncertain: true as const } : {}) };
 }
 
 /** One call being settled: the reports it owes, and what the exit is told besides the outcome. */

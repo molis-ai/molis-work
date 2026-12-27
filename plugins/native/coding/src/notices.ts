@@ -69,7 +69,7 @@ function question(session: CodingSessionRecord, run: Run): PluginNotificationPos
   if (news?.what !== "asks" || !asked) return undefined;
   // A single question is told as it was asked; several, by why they are asked.
   const words = asked.questions?.length === 1 ? asked.questions[0]!.prompt : asked.prompt;
-  return { channel_id: "asks", key: news.key, ...about(session, "coding.notice.asking"), ...(words.trim() ? { body: words } : {}) };
+  return { channel_id: "asks", waits: true, key: news.key, ...about(session, "coding.notice.asking"), ...(words.trim() ? { body: words } : {}) };
 }
 
 /** How a round ended. */
@@ -95,6 +95,8 @@ export function sessionNotices(context: Host, sessionId: string, read: () => Cod
     over,
     /** What it asked is over; how its round ended, told already, stands. */
     async askedOver(): Promise<void> { await quietly(() => context.services?.notifications?.settle({ id: sessionId, key_prefix: "asks:" })); },
+    /** They gave up this one of the things it waits for. */
+    async heldOver(waitId: string): Promise<void> { await quietly(() => context.services?.notifications?.settle({ id: sessionId, key_prefix: `held:${waitId}` })); },
     /** Asked again each time the round changes: a new question is told, an answered one taken down. */
     async asks(run: Run): Promise<void> {
       if (elsewhere(context, run, "asks")) return;
@@ -107,7 +109,7 @@ export function sessionNotices(context: Host, sessionId: string, read: () => Cod
     async held(open: CodingWaitView, why: PluginNotificationPost["body"]): Promise<boolean> {
       const { wait_id, run_id } = open.wait;
       if (run_id !== undefined && elsewhere(context, { ref: { session_id: open.session_id, run_id } }, "asks")) return true;
-      return tell({ channel_id: "asks", key: `held:${wait_id}`, ...about(read(), "coding.notice.held"), ...(why === undefined ? {} : { body: why }) });
+      return tell({ channel_id: "asks", waits: true, key: `held:${wait_id}`, ...about(read(), "coding.notice.held"), ...(why === undefined ? {} : { body: why }) });
     },
     /** The round ended and nothing of it goes on by itself. */
     async ended(run: Run): Promise<void> {

@@ -22,6 +22,8 @@ export interface ReviewDecisionStorage {
   create(id: string, value: unknown, control: ReviewDecisionControl): Promise<void>;
   /** Multi-key writes require one guarded transaction. A single-key store cannot emulate it by looping. */
   createMany?(entries: readonly { id: string; value: unknown }[], control: ReviewDecisionControl): Promise<void>;
+  /** Every decision on something the person was asked with no round and no execution of its own to bring it back (`asksAlone`). */
+  alone?(): Promise<readonly unknown[]>;
   withControl<T>(control: ReviewDecisionControl, work: () => Promise<T>): Promise<T>;
 }
 
@@ -42,6 +44,9 @@ export function reviewProposalVersion(proposal: unknown): string {
   if (canonical === undefined) throw agentErrors.review_unreadable("Cannot read the proposal to compute its version", { key: "common.error.unavailable" });
   return createHash("sha256").update(canonical).digest("hex");
 }
+
+/** The Host's own question, not a round's and not an operation with a ledger: the decision is all that is left of it once this process ends. */
+export const asksAlone = ({ run, operation }: Pick<AgentReviewRequest, "run" | "operation">): boolean => run === null && (operation?.kind === "hand-work" || operation?.kind === "external-session");
 
 /** Version is deliberately absent: one original operation cannot get a second decision under a new version key. */
 export function reviewDecisionKey(reference: Pick<ReviewReference, "owner" | "id">): string {
@@ -99,7 +104,10 @@ export class ReviewDecisionStore {
 
   async #read(key: string, owner: Pick<ReviewReference, "owner" | "id">): Promise<SavedDecision | undefined> {
     const value = await this.storage.read(key);
-    if (value === undefined) return undefined;
+    return value === undefined ? undefined : this.#saved(value, key, owner);
+  }
+
+  #saved(value: unknown, key: string, owner: Pick<ReviewReference, "owner" | "id">): SavedDecision {
     if (!object(value) || value.schema !== REVIEW_DECISION_SCHEMA_VERSION || !text(value.submission_id) || !text(value.write_id) || !decision(value.record)
       || reviewDecisionKey(value.record.reference) !== key || !isDeepStrictEqual(value.record.reference.owner, owner.owner)
       || value.record.reference.id !== owner.id || !presentation(value.request, value.record)) throw agentErrors.review_unreadable("Stored review decision is unreadable", { key: "workbench.agent-review.error.decision-unreadable" });
@@ -111,6 +119,14 @@ export class ReviewDecisionStore {
     if (submissionId !== undefined && saved?.submission_id !== submissionId) return undefined;
     if (saved && owner.version !== undefined && saved.record.reference.version !== owner.version) throw agentErrors.review_version_changed("Stored decision does not match the proposal version", { key: "workbench.agent-review.error.decision-mismatch" });
     return saved && { record: saved.record, request: saved.request };
+  }
+
+  /** What the person decided on the Host's own questions, from before this process too. One that cannot be read is left out: no owner could ask it again. */
+  async alone(): Promise<StoredReviewDecision[]> {
+    return (await this.storage.alone?.() ?? []).flatMap(value => {
+      const reference = (value as Partial<SavedDecision> | null)?.record?.reference;
+      try { const { record, request } = this.#saved(value, reviewDecisionKey(reference!), reference!); return [{ record, request }]; } catch { return []; }
+    });
   }
 
   withControl<T>(control: ReviewDecisionControl, work: () => Promise<T>): Promise<T> { return this.storage.withControl(control, work); }

@@ -1,3 +1,4 @@
+import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ConnectionPage } from "./page.js";
 
 /** A web address, typed whole or without its scheme. */
@@ -50,7 +51,7 @@ export function bindBox({ box, click, openService, resultFor, connectionAddress 
   };
   input.addEventListener("input", read);
   input.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.isComposing) return;
+    if (event.key !== "Enter" || composing(event)) return;
     event.preventDefault();
     if (mcp && !mcp.hidden) mcp.querySelector<HTMLButtonElement>("[data-protocol-start]")!.click();
     else found.find((button) => !button.hidden)?.click();

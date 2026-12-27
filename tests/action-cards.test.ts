@@ -182,7 +182,8 @@ test("D26: how a run that threw reads — by its code and kind, never its wordin
   const cases = [
     [new ActionError("actions.outcome_unknown", "送达未确认", { text_key: "" }), "unknown"],
     [new ActionError("actions.delivery_unknown", "连接中断", { text_key: "" }), "unknown"],
-    [new ActionError("actions.host_replaced", "系统服务已更换，不会重发原调用", { text_key: "" }), "unknown", "a conflict-kind code that may have landed is still unknown"],
+    [new ActionError("actions.host_replaced", "系统服务已更换，不会重发原调用", { text_key: "", recovery: "check_result" }), "unknown", "a conflict that may have landed is still unknown"],
+    [new ActionError("notes.halfway", "写到一半", { text_key: "", kind: "internal", recovery: "check_result" }), "unknown", "an owner says it with a code of its own"],
     [new ActionError("todo.conflict", "版本已变化", { text_key: "", kind: "conflict" }), "stale"],
     [new ActionError("actions.subject_changed", "对象已变化", { text_key: "" }), "stale", "a platform code of kind conflict"],
     [actionErrorFromResponse(409, { error: "已在其他窗口修改", code: "pages.conflict" }), "stale", "an owner's conflict that crossed HTTP keeps its kind"],

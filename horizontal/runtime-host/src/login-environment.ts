@@ -1,8 +1,7 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
-import { endProgram, OWN_PROCESS_GROUP } from "@molis-ai/molis-work-host-base";
+import { endProgram, startProgram } from "@molis-ai/molis-work-host-base";
 import { isExecutableFile } from "./local-executable.js";
 
 /** Where a Unix system and Homebrew keep their programs. */
@@ -58,7 +57,7 @@ function askLoginShell(shell: string): Promise<Record<string, string> | null> {
   return new Promise(resolve => {
     const word = randomUUID(), said = `\0${word}\0`, tell = `printf '\\0%s\\0' '${word}'`, chunks: Buffer[] = [];
     let size = 0, settled = false;
-    const child = spawn(shell, ["-l", "-c", `${tell} && env -0 && ${tell}`], { ...OWN_PROCESS_GROUP, env: loginProbeEnvironment(shell), stdio: ["ignore", "pipe", "ignore"] });
+    const child = startProgram(shell, ["-l", "-c", `${tell} && env -0 && ${tell}`], { env: loginProbeEnvironment(shell), stdio: ["ignore", "pipe", "ignore"] });
     const settle = (env: Record<string, string> | null) => {
       if (settled) return;
       settled = true;

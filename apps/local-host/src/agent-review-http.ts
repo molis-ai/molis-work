@@ -145,7 +145,7 @@ export const agentReviewActions = {
     // Only one project can own this selection. Retain the session ids for the live computer-holder check, not the documents.
     for (const item of "items" in input ? input.items : [input]) {
       const review = queue.get(item.review_id);
-      if (!review || projectId !== undefined && review.project_id !== projectId) throw missingReview();
+      if (!review || page && onlyPerson(review) || projectId !== undefined && review.project_id !== projectId) throw missingReview();
       projectId = review.project_id;
       sessions.add(review.run?.session_id ?? null);
     }
@@ -338,6 +338,8 @@ async function handleReviewRecoveryHttp(request: IncomingMessage, response: Serv
   return true;
 }
 
+/** What another tool asks in a session of the person's is theirs alone: no plugin's page is told of it or answers it (S-sessions-control-person). */
+const onlyPerson = (review: AgentReviewRequest) => review.operation?.kind === "external-session";
 /** Work that plugin's own call hands to another one (`permitWork`). */
 const handedBy = (review: AgentReviewRequest, plugin_id: string | undefined) => review.operation?.kind === "hand-work" && review.plugin_id === plugin_id;
 
@@ -366,6 +368,7 @@ async function handleReviewListHttp(request: IncomingMessage, response: ServerRe
     if (receipt?.holds_session ? held.includes(receipt.holds_session) : run && receipt?.status === "pending" && (await ports.agentHost.allAbove(run.session_id)).includes(runSessionId)) below.add(review_id);
   }
   const candidates = ports.agentHost.reviews.list(projectId, status)
+    .filter(review => !(pluginPageRequest(request) && onlyPerson(review)))
     .filter(review => handing ? handedBy(review, asker) : runIds.length === 0 && !sessionId && !workspaceId && !runSessionId || review.run && runIds.includes(review.run.run_id)
       || runSessionId && (review.run?.session_id === runSessionId || ports.agentHost.reviews.receipt(review.review_id)?.holds_session === runSessionId) || below.has(review.review_id)
       || sessionId && review.operation?.session_id === sessionId || workspaceId && review.operation?.workspace_id === workspaceId);

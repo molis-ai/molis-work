@@ -206,7 +206,14 @@ function bindChildMessages(ctx: {
   const { port, scope, root, config, focus, refresh, updateAppearance } = ctx;
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     const message = event.data;
-    if (message.type === "page-column") { document.documentElement.style.setProperty("--mw-page-insets", message.insets); return; }
+    if (message.type === "page-column") {
+      const page = document.documentElement;
+      page.style.setProperty("--mw-page-center", message.center === null ? null : message.center + "px");
+      page.style.setProperty("--mw-page-width", message.center === null ? null : message.width + "px");
+      page.style.setProperty("--mw-page-gap", message.center === null ? null : message.gap + "px");
+      page.toggleAttribute("data-page-column", true);
+      return;
+    }
     if (focus.hasWaiting() && !(message.type === "focus" || message.type === "environment" || message.type.startsWith("interaction-credential") || (message.type === "state" && message.visible))) focus.deliver();
     if (message.type === "refresh") refresh.receive({ trigger: message.trigger, ...(message.target ? { target: message.target } : {}) });
     else if (message.type === "refresh-revoke") refresh.revoke();

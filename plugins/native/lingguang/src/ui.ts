@@ -43,14 +43,14 @@ export const LINGGUANG_STYLES = `
   [data-lingguang-stage-workspace] .plugin-stage-more > summary > svg { width: 14px; height: 14px; }
 
   /* Writing, talking and handing over share one reading column: going from one to the other never moves its edge. */
-  .lingguang-editor, .lingguang-talk, .lingguang-chat-form, .lingguang-ask { --lingguang-edge: max(24px, calc((100% - 46rem) / 2)); }
+  .lingguang-editor, .lingguang-talk, .lingguang-chat-form, .lingguang-ask { --lingguang-edge: var(--mw-document-insets, max(24px, (100% - 46rem) / 2)); }
   .lingguang-hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
   .lingguang-ask {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; flex: none; padding: 8px var(--lingguang-edge) 12px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; flex: none; padding-block: 8px 12px; padding-inline: var(--lingguang-edge);
     > .lingguang-hint { grid-column: 1 / -1; }
   }
 
-  .lingguang-editor { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; padding: 24px var(--lingguang-edge) 48px; overflow: auto; overscroll-behavior: contain; }
+  .lingguang-editor { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; padding-block: 24px 48px; padding-inline: var(--lingguang-edge); overflow: auto; overscroll-behavior: contain; }
   .lingguang-editor :is(.mw-input, .mw-textarea) {
     flex: none; width: calc(100% + 24px); margin-inline: -12px;
     /* Written straight onto the page; the field's own edge shows while it is being written in. */
@@ -61,7 +61,7 @@ export const LINGGUANG_STYLES = `
   .lingguang-editor .mw-textarea { flex: 1 0 auto; min-height: 12rem; max-height: none; padding: 12px; overflow: hidden; font-size: 15px; line-height: 1.85; color: var(--ink); }
 
   .lingguang-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-  .lingguang-talk { display: flex; flex-direction: column; gap: 24px; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 24px var(--lingguang-edge); }
+  .lingguang-talk { display: flex; flex-direction: column; gap: 24px; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-block: 24px; padding-inline: var(--lingguang-edge); }
   .lingguang-context {
     display: grid; gap: 12px; padding: 16px; border-radius: var(--r-card); background: var(--surface-soft);
     &:empty { display: none; }
@@ -86,7 +86,7 @@ export const LINGGUANG_STYLES = `
     &::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
   }
   .lingguang-chat-form {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; flex: none; padding: 8px var(--lingguang-edge) 24px;
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; flex: none; padding-block: 8px 24px; padding-inline: var(--lingguang-edge);
     .mw-textarea { min-height: 36px; --fit-max: 200px; padding-block: 7px; line-height: 20px; }
     .mw-btn { min-height: 36px; }
   }

@@ -3,8 +3,6 @@ export const TODO_STYLES = `
   [data-todo=workbench] .todo-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
   /* The page: its name and how much is in it, the views under them, then the parts (docs/design/whole-product, 125-1 \`todos\`). */
   body.immersive-workbench .plugin-stage-shell[data-todo=workbench] > .todo-list.plugin-stage-list { padding-inline: var(--mw-page-insets, max(24px, calc((100% - 680px) / 2))); }
-  /* Beside an open one the list has less room than the page: it is centred in its own. */
-  body.immersive-workbench .plugin-stage-shell[data-todo=workbench][data-todo-side-open] > .todo-list.plugin-stage-list { padding-inline: max(24px, calc((100% - 680px) / 2)); }
   .todo-views { display: flex; flex-wrap: wrap; gap: 2px; max-width: 100%; }
   .todo-views .mw-toggle { flex: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
   @container plugin-stage (max-width: 520px) {
@@ -206,7 +204,7 @@ export const TODO_STYLES = `
   .todo-save { display: inline-flex; align-items: center; margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
   .todo-save[data-mw-state="unsaved"] { color: var(--ink-soft); }
   .todo-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-  .todo-editor { display: grid; grid-template-columns: minmax(0, 1fr) 312px; grid-template-areas: "alert alert" "head head" "main rail"; column-gap: 40px; box-sizing: content-box; max-width: 1040px; margin: 0 auto; padding: 12px 32px 56px; }
+  .todo-editor { display: grid; grid-template-columns: minmax(0, 1fr) 312px; grid-template-areas: "alert alert" "head head" "main rail"; column-gap: 40px; box-sizing: content-box; max-width: 1040px; margin-block: 0; margin-inline: clamp(0px, var(--mw-page-center, 50%) - 552px, 100% - 1104px) auto; padding: 12px 32px 56px; }
   .todo-detail :is(.todo-fact, .todo-prop, .todo-manual, .todo-title-error, .todo-work, .todo-hist > summary) > svg { width: 16px; height: 16px; flex: none; }
   .todo-detail :is(.todo-fact, .todo-manual, .todo-title-error) > svg { width: 14px; height: 14px; }
 

@@ -1,4 +1,5 @@
 import { FIELD_FOCUS } from "@molis-ai/molis-work-design-system";
+import { columnStart } from "./page-column.js";
 import { SETUP_PART_STYLES } from "./setup-parts.js";
 /** The parts of the onboarding round, for its page and the component board (`onboarding-parts.ts`). */
 export const ONBOARDING_PART_STYLES = String.raw`
@@ -205,6 +206,9 @@ export const ARRIVAL_STYLES = String.raw`
   .arrival[data-screen="chooser"] > .arrival-stage { grid-row: 2 / -1; }
   .arrival[data-screen="chooser"] .arrival-tools { gap: 8px; }
   .chooser { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; width: min(680px, 100% - 44px); margin: 0 auto; padding-bottom: max(var(--credits-foot), var(--dock-h, 0px) - var(--credits-line)); }
+  @media (min-width: 761px) {
+    .chooser { margin-inline-start: ${columnStart("680px", "22px", "50vw")}; }
+  }
   .credits { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; }
   @media not (forced-colors: active) { .credits { scrollbar-width: none; } }
   .credits > :first-child { margin-top: auto; }

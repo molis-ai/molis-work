@@ -220,7 +220,10 @@ export const JELLY_STYLES = `
     display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--r-control); background: var(--surface-soft); color: var(--ink); font: inherit; font-size: 13px; text-align: start; cursor: pointer;
     > span { flex: 1; min-width: 0; } small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; } &:hover { background: var(--nav-hover); }
   }
-  .jelly-listing { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; .jelly-main { flex: 1; } .mw-selection-bar { width: 100%; max-width: var(--measure-form, 760px); margin-inline: auto; } }
+  @container plugin-stage (min-width: 808px) {
+    .jelly-page:has(.jelly-listing) :is(.jelly-head, .jelly-sub) { padding-inline: var(--mw-form-insets, 24px); flex-wrap: wrap; }
+  }
+  .jelly-listing { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; .jelly-main { flex: 1; padding-inline: var(--mw-form-insets, 24px); } .mw-selection-bar { margin-inline: var(--mw-form-insets, max(24px, 50% - 380px)); } }
   .jelly-pick { flex: none; width: 16px; height: 16px; margin: 0; opacity: 0; :is(.jelly-row:hover, .jelly-row:focus-within, [aria-selected="true"], [data-picking]) > &, [data-picking] & { opacity: 1; } }
   /* While rows are being picked, the box to tick off steps aside: two empty boxes in a row read as one question twice. */
   [data-picking] .jelly-check[aria-checked="false"] { visibility: hidden; }

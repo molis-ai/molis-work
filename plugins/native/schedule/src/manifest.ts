@@ -125,7 +125,7 @@ const ACTION_TEXT = {
 export const SCHEDULE_STYLES = `
   .sch { --sch-when: 96px; container-type: inline-size; height: 100%; min-height: 0; background: var(--paper); color: var(--ink); }
   :root:not(:lang(zh)) .sch { --sch-when: 124px; }
-  .sch-main { height: 100%; overflow: auto; padding: 32px 24px 40px; > * { max-width: var(--measure-reading, 700px); margin-inline: auto; } }
+  .sch-main { height: 100%; overflow: auto; padding-block: 32px 40px; padding-inline: var(--mw-page-insets, max(24px, 50% - 340px)); }
   .sch h2 { margin: 0 0 4px; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
   .sch-group { margin-block-start: 24px; }
   .sch-rows { margin: 0 -10px; padding: 0; list-style: none; }

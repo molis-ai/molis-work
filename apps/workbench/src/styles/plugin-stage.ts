@@ -1,3 +1,4 @@
+import { columnStart, DOCUMENT_COLUMN, FORM_COLUMN, PAGE_COLUMN, WIDE_COLUMN } from "./page-column.js";
 import { PAGE_HEAD_STYLES, STAGE_DETAIL_BAR_STYLES } from "@molis-ai/molis-work-design-system";
 
 /** Shared plugin stage: the list fills it; an open record takes it whole. */
@@ -226,6 +227,11 @@ const FRAME_STAGE_SHELL = '.plugin-stage-shell:not([data-stage-custom-layout],.m
 
 /** Shared Soft Workbench plugin-stage finish rules (from craft-finish-pages.ts) for opaque plugin frames (102-1). */
 export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => PAGE_HEAD_STYLES + `
+  :root[data-page-column] {
+    /* A split reads within this pane. The host supplies the input geometry for single pages. */
+    --mw-page-center: 50%; --mw-page-width: 680px; --mw-page-gap: 12px;
+    ${PAGE_COLUMN}${FORM_COLUMN}${DOCUMENT_COLUMN}${WIDE_COLUMN}
+  }
   body.immersive-workbench {
     .plugin-stage-list {
       > .mw-empty, > div > .mw-empty:only-child {
@@ -244,7 +250,7 @@ export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => PAGE_HEAD_STYLE
         padding-block: 32px 56px;
         padding-inline: var(--mw-page-insets, max(32px, 50% - 480px));
         /* Two columns of code do not fit the reading column: a page like that keeps its own, centred. */
-        &[data-stage-measure="wide"] { padding-inline: max(32px, 50% - 576px); }
+        &[data-stage-measure="wide"] { padding-inline: var(--mw-wide-insets, max(32px, 50% - 576px)); }
         .mw-stage-entry { min-height: 44px; padding: 8px 12px; border-radius: 8px; .mw-stage-leading strong { line-height: 20px; } }
         .mw-stage-item { min-height: 0; }
         :is(.mw-entry-source, .plugin-stage-fact, .plugin-stage-meta, .mw-stage-entry > time) { font-size: 12px; }
@@ -422,7 +428,7 @@ export const SURFACE_LANGUAGE_STYLES = /* @__PURE__ */ (() => {
 
 /** Shared detail-reading surface styles (used by Inbox and Schedule detail panels). */
 export const DETAIL_READING_STYLES = `
-  body[data-desktop-shell="true"] .mw-detail { width: min(100%, 920px); margin: 0 auto; padding: 32px; border-radius: 14px; background: var(--paper); box-shadow: var(--lift-1); }
+  body[data-desktop-shell="true"] .mw-detail { width: min(100%, 920px); margin: 0 auto 0 ${columnStart("920px")}; padding: 32px; border-radius: 14px; background: var(--paper); box-shadow: var(--lift-1); }
   body[data-desktop-shell="true"] .mw-detail-header { max-width: 76ch; }
   body[data-desktop-shell="true"] .mw-detail-header h1 { max-width: 26ch; margin: 0; color: var(--ink); font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.16; letter-spacing: -.028em; }
   body[data-desktop-shell="true"] .mw-detail-header > p { margin: 12px 0 0; color: var(--muted); font-size: 13px; line-height: 1.68; }
@@ -465,8 +471,8 @@ export const DETAIL_READING_STYLES = `
 
   body.immersive-workbench .immersive-artifact-surface > [data-artifact-detail],
   body.immersive-workbench .plugin-stage-workspace > [data-artifact-detail] { height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
-  body.immersive-workbench .immersive-artifact-surface .artifact-detail { display: flex; flex-direction: column; height: 100%; min-height: 0; max-width: 960px; margin: 0 auto; }
-  body.immersive-workbench .plugin-stage-workspace .artifact-detail { max-width: none; margin: 0; }
+  body.immersive-workbench .immersive-artifact-surface .artifact-detail { display: flex; flex-direction: column; height: 100%; min-height: 0; width: min(100%, 960px); margin: 0 auto 0 ${columnStart("960px")}; }
+  body.immersive-workbench .plugin-stage-workspace .artifact-detail { width: auto; max-width: none; margin: 0; }
   body.immersive-workbench .immersive-artifact-surface .artifact-detail > header:not(.plugin-stage-detail-bar) { flex: none; gap: 12px; margin: 0; padding: 12px 24px; border-bottom: 1px solid var(--line); max-height: 35%; overflow: auto; }
   body.immersive-workbench .immersive-artifact-surface .artifact-detail > header:not(.plugin-stage-detail-bar) h1 { font-size: 20px; line-height: 1.35; }
   body.immersive-workbench .immersive-artifact-surface .artifact-detail header > span { flex: none; color: var(--muted); }

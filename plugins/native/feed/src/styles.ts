@@ -7,6 +7,7 @@ const F = "body.immersive-workbench .feed-workbench.plugin-stage-shell[data-feed
 // The shared directory can be the left column. A narrow pane uses the same single-page layout.
 const singlePage = (root: string) => `
 ${root} > :is(.feed-column, .feed-stage-workspace, .feed-setup-panel) { grid-column: 1 / -1; }
+${root} > .feed-column { margin-inline: max(0px, var(--mw-page-start, 16px) - 16px) max(0px, var(--mw-page-end, 16px) - 16px); }
 ${root} > .feed-reader-idle,
 ${root}[data-expanded="true"] > .feed-column,
 ${root}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="add"]) > .feed-column { display: none; }
@@ -150,9 +151,11 @@ ${F} .feed-reader-bar .plugin-stage-back > .feed-back-narrow { display: none; }
 ${F} .feed-reader-bar .feed-back-wide svg { transform: none; }
 ${F} .feed-reader-source { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 ${F} .feed-reader-source svg { flex: none; width: 14px; height: 14px; }
-${F} .plugin-stage-workspace .feed-stage-item-detail { flex: 1; min-height: 0; margin: 0; padding: 12px clamp(20px, 6cqi, 64px) 56px; overflow: auto; overscroll-behavior: contain; border-radius: 0; background: transparent; animation: none; }
+${F} .plugin-stage-workspace .feed-stage-item-detail { flex: 1; min-height: 0; margin: 0; padding: 12px 24px 56px; overflow: auto; overscroll-behavior: contain; border-radius: 0; background: transparent; animation: none; }
 /* The article sits on the page at the reading measure: no card, frame or shadow of its own (UXP-06). */
-${F} .feed-stage-item-detail .feed-reader { width: 100%; max-width: var(--measure-reading); margin: 0 auto; padding: 0; animation: craft-rise var(--dur-arrive) var(--ease-quint) both; }
+/* The feed list may take space on the left. Measure from the common right edge of the frame. */
+${F} .feed-stage-item-detail .feed-reader { width: 100%; max-width: var(--measure-reading); margin: 0;
+  margin-inline: auto clamp(0px, 100cqi - var(--mw-page-center, 50cqi) - var(--measure-reading)/2 - 24px, 100% - var(--measure-reading)); padding: 0; animation: craft-rise var(--dur-arrive) var(--ease-quint) both; }
 
 /* Heading: the title, who and when, then the summary as the lead. The bar above names the source. */
 ${F} .feed-stage-item-detail .feed-reader-head { display: flex; flex-direction: column; width: 100%; padding: 16px 0 0; margin: 0; border: 0; }
@@ -202,12 +205,15 @@ ${F} > .feed-setup-panel { grid-column: 2; grid-row: 1; position: relative; inse
 ${F}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="add"]) > .feed-stage-workspace { display: none; }
 .feed-setup-panel .feed-task-dialog-shell { width:100%; height:100%; display:flex; flex-direction:column; min-height:0; }
 /* The title, the body and the footer share one axis, the form measure (spec §2.2 同轴): each is padded to the same centred column. */
-.feed-setup-panel { --feed-form-inline: max(32px, calc((100% - var(--measure-form, 760px)) / 2)); }
-.feed-setup-panel .mw-form__header { padding:24px var(--feed-form-inline) 12px; border:0; display:flex; justify-content:space-between; flex:none; }
+.feed-setup-panel {
+  --feed-form-end: clamp(24px, 100cqi - var(--mw-page-center, 50cqi) - var(--measure-form)/2, 100% - var(--measure-form) - 24px);
+  --feed-form-inline: max(24px, 100% - var(--measure-form) - var(--feed-form-end)) var(--feed-form-end);
+}
+.feed-setup-panel .mw-form__header { padding-block:24px 12px; padding-inline:var(--feed-form-inline); border:0; display:flex; justify-content:space-between; flex:none; }
 .feed-setup-panel .mw-form__header h2 { margin:0; font-weight: var(--weight-title, 600); font-size:17px; }
 .feed-setup-panel .mw-form__header p { margin:8px 0 0; font-size:12px; line-height:1.6; color:var(--muted); }
-.feed-setup-panel .mw-form__body { display:block; padding:12px var(--feed-form-inline) 48px; flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
-.feed-setup-panel .mw-form__footer { flex:none; display:flex; justify-content:flex-end; gap:8px; padding:12px var(--feed-form-inline) 36px; border:0; }
+.feed-setup-panel .mw-form__body { display:block; padding-block:12px 48px; padding-inline:var(--feed-form-inline); flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+.feed-setup-panel .mw-form__footer { flex:none; display:flex; justify-content:flex-end; gap:8px; padding-block:12px 36px; padding-inline:var(--feed-form-inline); border:0; }
 .feed-setup-panel label { display:flex; flex-direction:column; gap:8px; margin:16px 0; font-size:12px; color:var(--ink-soft); }
 .feed-setup-panel :is(input:not([type=checkbox]),textarea) { box-sizing:border-box; width:100%; min-height:36px; padding:8px 12px; background:var(--paper); border:1px solid var(--line-strong); border-radius:6px; color:var(--ink); font:inherit; font-size:13px; }
 .feed-setup-panel input[readonly] { background:var(--rail); color:var(--muted); }
@@ -390,7 +396,7 @@ ${singlePage(`html[data-directory-beside] ${F}`)}
 .source-workbench { width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; }
 .source-workbench:not([hidden]) { display: block; }
 /* A source's own page: one column on the form measure, the header and every settings section on the same axis. */
-.source-detail { width: min(100% - 64px, var(--measure-form, 760px)); margin: 0 auto; padding: 32px 0 72px; }
+.source-detail { margin-inline: var(--feed-form-inline, var(--mw-form-insets, max(24px, 50% - 380px))); padding: 32px 0 72px; }
 .source-detail-header { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: start; gap: 12px; margin: 0 0 12px; }
 .source-detail-mark { width: 40px; height: 40px; border-radius: var(--r-control, 10px); color: var(--ink-soft); background: var(--control-fill); display: grid; place-items: center; }
 .source-detail-mark svg { width: 20px; height: 20px; stroke-width: 1.6; }
@@ -436,7 +442,7 @@ ${singlePage(`html[data-directory-beside] ${F}`)}
 .source-panel-empty svg { width: 14px; height: 14px; }
 .source-panel-empty strong { color: var(--muted); font-size: 12px; font-weight: 400; }
 @container plugin-stage (max-width: 760px) {
-  .source-detail { width: calc(100% - 32px); padding: 16px 0 56px; }
+  .source-detail { margin-inline: 16px; padding: 16px 0 56px; }
   .source-run-ledger li { grid-template-columns: 24px minmax(0, 1fr); }
   .source-run-ledger li time { grid-column: 2; }
   .feed-source-save > .mw-btn { flex: 1 1 auto; }

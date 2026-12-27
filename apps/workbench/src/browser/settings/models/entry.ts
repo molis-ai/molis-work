@@ -159,7 +159,7 @@ let histories: { session: string | null; choices: Map<string, ChoiceHistory> } |
 type ChoiceBinding = {
   recheck(): void;
   resume(): void;
-  observe(choice: Choice): void;
+  observe(choice: Choice, related: boolean): void;
   invalidateAfter(revision: number): void;
   sync(receipt?: Choice, origin?: HTMLSelectElement, snapshot?: Promise<Choice>): Promise<boolean>;
   redraw(): void;
@@ -178,6 +178,18 @@ function peers(view: ModelView) {
   return views;
 }
 
+// Every preference GET carries both uses, even when it was requested by the
+// fallback editor. Apply version invalidations before resolving its caller.
+function publishChoices(view: ModelView, rows: Choice[], source?: string) {
+  if (!view.session || view.session !== molisWorkRequest.token()) return;
+  const panels = peers(view);
+  for (const choice of rows) {
+    if (!choice.value || (choice.key !== DEFAULT_MODEL_SETTING && choice.key !== IMAGE_MODEL_SETTING)) continue;
+    const use = choice.key === DEFAULT_MODEL_SETTING ? "default" : "image";
+    for (const panel of panels) panel.choices[use]?.observe(choice, panel !== view || source !== choice.key);
+  }
+}
+
 /**
  * What a use that names no model goes to (`use`: writing and working, or pictures): picked in its line, kept at once, and taken back from the
  * toast. The page is read again, since other lines name the model too.
@@ -188,13 +200,7 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   type Choices = { values: Choice[]; previous?: { set?: ModelChoiceSetting; inherit?: true } };
   const read = async () => {
     const response = await molisWorkRequest<Choices>(path, { method: "GET" });
-    if (live()) {
-      for (const choice of response.values) {
-        if (choice.value && (choice.key === DEFAULT_MODEL_SETTING || choice.key === IMAGE_MODEL_SETTING)) {
-          view.choices[choice.key === DEFAULT_MODEL_SETTING ? "default" : "image"]?.observe(choice);
-        }
-      }
-    }
+    publishChoices(view, response.values, setting);
     return response.values.find(row => row.key === setting)!;
   };
   const field = () => root.querySelector<HTMLSelectElement>(`[data-model-${use}-choice]`);
@@ -220,9 +226,12 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   let pending: Promise<void> | undefined;
   // Model preferences increment a per-key integer in the write transaction.
   // Use it for the stored baseline. Intent order only controls focus and notices.
-  const observe = (choice: Choice) => {
+  const observe = (choice: Choice, related = false) => {
     if (!history.latest || Number(choice.revision) >= Number(history.latest.revision)) history.latest = choice;
-    for (const panel of peers(view)) panel.choices[use]?.invalidateAfter(Number(choice.revision));
+    invalidateAfter(Number(choice.revision));
+    if (!related || Number(choice.revision) <= revision() || !matches(choice)) return;
+    if (preflight) guardBackup();
+    else apply(choice, false);
   };
   const matches = (choice: Choice) => known()?.revision === choice.revision && optionId(history.latest?.value ?? {}) === optionId(choice.value);
   const displayed = (id?: string) => {
@@ -261,15 +270,24 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       if (failure) molisWorkRequest.show(error, failure);
     }
   };
+  const redraw = () => {
+    if (!live()) return;
+    showError();
+    // A newer HTML snapshot is sufficient to revoke any obsolete undo in
+    // this session. Never wait for calibration or compare only labels.
+    const version = revision();
+    for (const panel of peers(view)) panel.choices[use]?.invalidateAfter(version);
+    const choice = known();
+    if (choice && Number(choice.revision) > version) {
+      if (preflight) guardBackup();
+      else apply(choice, false);
+    } else if (!preflight) guardBackup(rollback());
+  };
   const recheck = () => {
     const target = field();
-    showError();
+    redraw();
     if (!target || !history.changed || !live()) return;
     retry = false;
-    // A read that started before a confirmed save cannot replace its baseline.
-    guardBackup();
-    const currentChoice = known();
-    if (currentChoice && !preflight && Number(currentChoice.revision) > revision()) apply(currentChoice, false);
     void read().then(stored => {
       if (!live() || target !== field() || !stored?.value) return;
       observe(stored);
@@ -317,16 +335,8 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
     return stored?.value ? matches(stored) : !!refreshed;
   };
   view.choices[use] = {
-    sync, recheck, observe, invalidateAfter,
-    redraw() {
-      showError();
-      const committed = known();
-      if (committed && Number(committed.revision) > revision()) {
-        if (preflight) guardBackup();
-        else apply(committed, false);
-      }
-    },
-    resume: () => { if (retry) recheck(); },
+    sync, recheck, observe, invalidateAfter, redraw,
+    resume: () => { if (retry) recheck(); else redraw(); },
     cancelUndo: () => undoing?.controller.abort(),
   };
   recheck();
@@ -552,6 +562,8 @@ function bindFallback(root: HTMLElement) {
     molisWorkRequest<{ values: Preference[] }>(path, { method: "GET" }).then(
       result => {
         if (!valid()) return;
+        const owner = bound.get(root);
+        if (owner) publishChoices(owner, result.values);
         // Reading the persisted choice cannot turn a rejected write into a success.
         if (refusedWrite !== undefined) fail(refusedWrite);
         else error.hidden = true;

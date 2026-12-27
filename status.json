@@ -1,6 +1,6 @@
 {
   "revision": "ea11059361795692651ac0ecc96535c0b78aa645",
-  "generatedAt": "2026-12-27T09:15:43Z",
+  "generatedAt": "2026-12-27T09:21:26Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10160,6 +10160,10 @@
     {
       "number": 4209,
       "title": "refactor(plugins): split 6 giant browser client closures across feed, goals, and schedule"
+    },
+    {
+      "number": 4210,
+      "title": "Inbox · 处理操作移到标题下方，移除底部横线并沿用工作台目录"
     }
   ]
 }

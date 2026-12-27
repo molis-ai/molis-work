@@ -1,6 +1,6 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, ContextualDraft, ContextualLayoutPlan, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
-import type { PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
+import type { PlacementDescription, PlacementOpen } from "@molis-ai/molis-work-contracts/services/placement";
 import {
   deliver,
   inHand,
@@ -22,8 +22,8 @@ import { loadMake, type MadeReport, type MakeRect } from "./make-loader.js";
 type Entry = Pick<ContextualCandidate, "key" | "title"> & { hint?: string; intake_id?: string };
 interface CardAction { label: string; primary?: boolean; run(): Promise<void> }
 interface Placement {
-  describe(subject: ActionSubject & { project_id?: string }, fresh: boolean): Promise<{ open: PlacementOpen | null }>;
-  openObject(open: PlacementOpen): void;
+  describe(subject: ActionSubject & { project_id?: string }, fresh: boolean): Promise<Pick<PlacementDescription, "open" | "title">>;
+  openObject(open: PlacementOpen, title: string): void;
   card(title: string, detail: unknown, actions: CardAction[], tone: "done" | "error", onDismiss?: () => void): HTMLElement;
 }
 
@@ -80,7 +80,7 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
       label: globalThis.t.text("common.control.open"), primary: true,
       async run() {
         const view = await place.describe({ ...subject, project_id: document.body.dataset.projectId }, true);
-        if (view.open) place.openObject(view.open);
+        if (view.open) place.openObject(view.open, view.title);
       },
     });
     let tokens = report.made.flatMap(one => one.undo_token ?? []);

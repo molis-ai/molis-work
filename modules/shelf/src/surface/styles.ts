@@ -268,7 +268,9 @@ export const SHELF_STYLES = `
     flex: none; height: 42px; display: none; align-items: center; gap: 8px;
     padding: 0 12px; border-bottom: 1px solid var(--da-line);
   }
-  [data-shelf] .shelf-stage.is-result .shelf-tools { display: flex; }
+  [data-shelf] .shelf-stage.is-result .shelf-tools,
+  [data-shelf] .shelf-tools:has([data-shelf-open-file]:not([hidden])) { display: flex; }
+  [data-shelf] .shelf-stage:not(.is-result) [data-shelf-compare] { display: none; }
   [data-shelf] .plugin-stage-workspace > .shelf-chrome {
     display: flex; flex: none; align-items: center; gap: 8px;
     min-height: 32px; padding: 0 12px 0 8px;

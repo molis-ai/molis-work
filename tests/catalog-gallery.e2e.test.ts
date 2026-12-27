@@ -2,6 +2,32 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { openBoardBrowser } from "./fixtures/board-browser.js";
 
+test("the role gallery shows the four source levels and the active choice at wide and narrow widths", { timeout: 60_000 }, async t => {
+  const b = await openBoardBrowser(t, "empty", undefined, null);
+  if (!b) return;
+  const { evaluate, navigate, command, sessionId, waitFor, origin } = b;
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=feedback&lang=zh#source-ladder` }, sessionId));
+  const root = "document.querySelector('#source-ladder')";
+  await waitFor(`${root}?.querySelector('[data-current-example] .mw-source-ladder')?.checkVisibility()`);
+  for (const width of [1440, 390]) {
+    await b.setViewport(width, 844);
+    const count = await evaluate<number>(`${root}.querySelector('select').options.length`);
+    assert.ok(count > 1);
+    for (let i = 0; i < count; i++) {
+      await evaluate(`(() => {const select = ${root}.querySelector('select'); select.selectedIndex = ${i}; select.dispatchEvent(new Event('change', { bubbles: true }));})()`);
+      const shown = await evaluate(`(() => {
+        const example = ${root}.querySelector('[data-current-example]');
+        const layers = [...example.querySelectorAll('.mw-source-ladder__layer')];
+        const legible = el => el.checkVisibility() && el.clientWidth > 0 && el.innerText.trim().length > 0 &&
+          el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth + 1;
+        return [example.dataset.example, layers.filter(layer => [...layer.children].every(legible)).length,
+          layers.filter(layer => layer.getAttribute('aria-current') === 'true').length];
+      })()`);
+      assert.deepEqual(shown, [String(i), 4, 1], `example ${i} at ${width}px`);
+    }
+  }
+});
+
 test("the selection bar follows the keyboard in the catalog and clearing returns to the selected row", { timeout: 60_000 }, async t => {
   const b = await openBoardBrowser(t, "empty", undefined, null);
   if (!b) return;

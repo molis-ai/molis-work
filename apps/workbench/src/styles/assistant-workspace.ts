@@ -157,11 +157,7 @@ html body.immersive-workbench[data-assistant-max] {
   &[data-assistant-start] [data-assistant-island] .assistant-panel[data-max]:not([data-posting]) .assistant-main > * { visibility:hidden }
   & .talk-hello { position:absolute; inset:auto 0 calc(100% + var(--talk-rise,0px) + 32px); display:grid; justify-items:center; gap:11px; text-align:center; pointer-events:none }
   & .talk-hello[data-tight] { visibility:hidden }
-  & .talk-hello > svg { width:190px; height:auto; overflow:visible; fill:var(--accent) }
-  & .talk-hello path { stroke:none }
-  & .talk-hello [data-fold=light] { fill:color-mix(in oklab,var(--accent) 46%,#fff) }
-  & .talk-hello [data-fold=deep] { fill:color-mix(in oklab,var(--accent) 76%,#000) }
-  & .talk-hello path.talk-trail { fill:none; stroke:color-mix(in srgb,var(--accent) 55%,transparent); stroke-width:1.6; stroke-linecap:round; stroke-dasharray:3.4 5.3 }
+  & .talk-hello > svg { width:72px; height:auto }
   & .talk-greeting { margin:0; color:var(--ink); font-size:30px; font-weight:570; line-height:1.35; overflow-wrap:anywhere }
   & .talk-offers { position:absolute; inset:calc(100% + 18px) 0 auto; display:flex; justify-content:center; gap:clamp(4px,1.3vw,20px) }
   & .talk-offers > .mw-btn { flex:0 1 auto; min-width:0; min-height:34px; gap:7px; border:0; background:none; box-shadow:none; color:var(--muted); font-size:13px; font-weight:400 }
@@ -228,7 +224,7 @@ html body.immersive-workbench[data-assistant-max] {
     & [data-assistant-island] .assistant-panel[data-max] .assistant-msg--user { max-width:92% }
     & [data-assistant-island] .assistant-panel[data-max] .assistant-head-title { font-size:15px }
     & .talk-hello { bottom:calc(100% + var(--talk-rise,0px) + 26px); gap:8px }
-    & .talk-hello > svg { width:168px }
+    & .talk-hello > svg { width:60px }
     & .talk-greeting { font-size:24px }
     & .talk-offers { flex-wrap:wrap; gap:0 6px; top:calc(100% + 10px) }
     & .talk-offers > .mw-btn { max-width:100%; padding-inline:7px; gap:5px; font-size:12px }
@@ -240,7 +236,7 @@ html body.immersive-workbench[data-assistant-max] {
   }
   @media (max-height:565px) {
     & .talk-hello { bottom:calc(100% + var(--talk-rise,0px) + 16px); gap:6px }
-    & .talk-hello > svg { width:115px }
+    & .talk-hello > svg { width:44px }
     & .talk-greeting { font-size:20px }
     & .talk-offers { top:calc(100% + 7px) }
   }

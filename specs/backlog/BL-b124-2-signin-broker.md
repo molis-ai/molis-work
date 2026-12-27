@@ -11,3 +11,5 @@
 - `apps/local-host/cloudflare/wrangler.jsonc` 仍写着 `auth.molis.ai`，它的 `/health` 和 `/providers` 都回 404；三档发布配置的 `applicationRefs` 都是空的（`apps/local-host/src/release-profiles.json`）。页面如实写「暂未开通一键登录」，要本人填自己的应用凭据。
 - GitHub 另有一条不经中转的路：设备码登录。用产品的公开 Client ID 试过，GitHub 回 `device_flow_disabled`，要应用的主人在 GitHub 上勾选 Enable Device Flow。
 - 恢复后把地址和服务名写进发布配置，再走 [BL-b124-2-acceptance](BL-b124-2-acceptance.md)。
+
+2026-12-26 复核。正式账号服务已使用原域名，连接器的仓库模板移除过期的来源与路由。未选择替代域名、修改真实授权或部署。此项保留。登录 Molis Work 的提供方入口另见[账号配置](../unified-account/spec.md)。

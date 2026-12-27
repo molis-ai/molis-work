@@ -1,4 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { openTestHome } from "./fixtures/test-home.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { inboxActions, inboxContentActions, createInboxContentHandlers, inboxManifest, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -43,6 +44,25 @@ test("W3-02-G1-05 Inbox refuses a Goal decision handover without changing the at
     assert.deepEqual(effects, []);
     assert.deepEqual(entry, before);
   } finally { dispose(); }
+});
+
+test("Inbox can read optional document history before a document provider is installed", async t => {
+  const home = await openTestHome(t);
+  const inboxId = builtinPluginUuid("inbox");
+  const project = await home.createProject("Inbox without documents", [builtinPluginUuid("feed"), inboxId]);
+  const prefix = `/projects/${project.project_id}/api/plugins`;
+  insertFeedItem(project, "no-document-provider");
+  await home.web.post(`${prefix}/${builtinPluginUuid("feed")}/items/no-document-provider/inbox`, {});
+  const entries = await home.web.get<{ items: { entry_key: string; status: string }[] }>(`${prefix}/${inboxId}/entries`);
+  assert.equal(entries.items.length, 1);
+  const key = entries.items[0]!.entry_key;
+  assert.ok(key);
+  const path = `${prefix}/${inboxId}/pages`;
+  assert.deepEqual(await home.web.get(path + "?entry_key=" + encodeURIComponent(key)), { items: [], next_cursor: null });
+  assert.deepEqual(await home.web.get(path), { items: [], next_cursor: null });
+  await assert.rejects(home.web.post(path, { entry_keys: [key], request_id: "no-provider", title: "Brief", mode: "compose", instructions: "" }),
+    { code: "actions.dependency_missing" });
+  assert.deepEqual(await home.web.get(`${prefix}/${inboxId}/entries`), entries);
 });
 
 test("Inbox plugin lists Attention entries, completes without deleting the Feed Item", async (t) => {

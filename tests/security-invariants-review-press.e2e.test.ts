@@ -59,7 +59,7 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   // The guard times pointerdown, not delivery. The real button must receive that early press,
   // including when the runner only delivers it after the card has had time to settle.
   const early = (name: string, value = "", delayed = false) => pressWhileSettling(browser, {
-    surface: "[data-host-review-slot]", locate: `${shown} && ${button}`, attempts: 1,
+    surface: "[data-host-review-slot]", locate: `${shown} ? ${button} : null`, attempts: 1,
     scene: async () => {
       await page(name, value);
       if (delayed) { await browser.waitFor(shown); await still(); }

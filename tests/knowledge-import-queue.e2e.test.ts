@@ -475,16 +475,18 @@ test("refreshing materials follows fresh cursors only through pages already expa
   await b.evaluate(`(() => {
     const request = window.molisWorkRequest;
     const item = id => ({ title: id, folder: [], subject: { id, kind: "attachment" } });
-    const state = window.__pages = { version: "a", reads: [] };
+    const state = window.__pages = { version: "a", reads: [], fail: null };
     window.molisWorkRequest = Object.assign(async (url, init) => {
       const here = new URL(url, location.href);
       if (here.pathname.endsWith("/api/side/files/sources")) {
+        if (state.fail === "first") return { sources: [{ id: "reports", state: "failed", title: "Reports", error: "offline" }] };
         const page = { entries: [item(state.version + "1")], next_cursor: state.version + "2" };
         return { sources: [{ id: "reports", state: "ready", title: "Reports", page }] };
       }
       if (here.pathname.endsWith("/api/side/files/entries")) {
         const cursor = here.searchParams.get("cursor");
         state.reads.push(cursor);
+        if (state.fail === "second") throw new Error("interrupted");
         return { page: { entries: [item(cursor)], next_cursor: state.version + "3" } };
       }
       if (here.pathname.endsWith("/api/knowledge/states")) return { states: [] };
@@ -503,6 +505,29 @@ test("refreshing materials follows fresh cursors only through pages already expa
   await b.waitFor(`${ids}.includes("b1") && ${list}.getAttribute("aria-busy") === "false"`);
   assert.deepEqual(await b.evaluate(ids), ["b1", "b2"]);
   assert.deepEqual(await b.evaluate("window.__pages.reads"), ["a2", "b2"]);
+
+  const refreshVersion = async (version: string, fail: "first" | "second" | null = null) => {
+    await b.evaluate(`Object.assign(window.__pages, ${JSON.stringify({ version, fail })})`);
+    await b.click(refresh);
+    const visible = fail === "first" ? `!${ids}.length` : `${ids}.includes("${version}1")`;
+    await b.waitFor(`${list}.getAttribute("aria-busy") === "false" && ${visible}`);
+  };
+  await refreshVersion("c", "second");
+  assert.deepEqual(await b.evaluate(ids), ["c1"]);
+  assert.ok(await b.evaluate(`${list}.querySelector('[data-source-error]')?.textContent`));
+  await refreshVersion("d");
+  assert.deepEqual(await b.evaluate(ids), ["d1", "d2"], "a failed refresh must not collapse the expanded page");
+  await refreshVersion("e", "first");
+  assert.deepEqual(await b.evaluate(ids), []);
+  await refreshVersion("f");
+  assert.deepEqual(await b.evaluate(ids), ["f1", "f2"]);
+  await refreshVersion("g", "second");
+  await b.evaluate("window.__pages.fail = null");
+  await b.click("[data-side-files-more=reports]");
+  await b.waitFor(`${ids}.includes("g2")`);
+  await refreshVersion("h");
+  assert.deepEqual(await b.evaluate(ids), ["h1", "h2"]);
+  assert.deepEqual(await b.evaluate("window.__pages.reads"), ["a2", "b2", "c2", "d2", "f2", "g2", "g2", "h2"]);
 });
 
 test("a one-character content search reports failure separately and can be retried", async t => {

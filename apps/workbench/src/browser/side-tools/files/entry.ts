@@ -66,6 +66,8 @@ function renderReadFailure(target: HTMLElement, error: unknown, retry: () => voi
 
 interface ListedFiles extends FilePage {
   extraPages?: number;
+  // A transient refresh error can leave fewer pages on screen than the person opened.
+  retryDepth?: number;
 }
 
 interface FilesRuntime {
@@ -497,9 +499,10 @@ async function refreshListedFiles(rt: FilesRuntime) {
   // An import can move every boundary. Replay only the pages the person opened, following the new cursors.
   for (const [id, previous] of rt.entries) {
     const listing: ListedFiles | undefined = read.pages.get(id);
-    if (!listing || !previous.extraPages) continue;
+    const depth = previous.retryDepth ?? previous.extraPages;
+    if (!listing || !depth) continue;
     try {
-      for (let i = 0; i < previous.extraPages && listing.next; i++) {
+      for (let i = 0; i < depth && listing.next; i++) {
         const page = await readFilePage(rt, id, listing.next);
         listing.items.push(...page.entries);
         listing.next = page.next_cursor;
@@ -508,6 +511,7 @@ async function refreshListedFiles(rt: FilesRuntime) {
     } catch (cause) {
       listing.error = { cause };
     }
+    if (listing.error) listing.retryDepth = depth;
   }
   return read;
 }
@@ -549,9 +553,11 @@ async function loadMoreFiles(rt: FilesRuntime, sourceId: string): Promise<void> 
     if (rt.entries.get(sourceId) !== held) return;
     await loadCardStates(rt, page.entries, rt.states);
     if (rt.entries.get(sourceId) !== held) return;
+    const extraPages = (held.extraPages ?? 0) + 1;
     rt.entries.set(sourceId, {
       items: [...held.items, ...page.entries], next: page.next_cursor, error: null,
-      extraPages: (held.extraPages ?? 0) + 1,
+      extraPages,
+      retryDepth: page.next_cursor && held.retryDepth && held.retryDepth > extraPages ? held.retryDepth : undefined,
     });
     rt.paint();
   } catch (error) {

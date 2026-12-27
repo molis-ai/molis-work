@@ -8176,7 +8176,7 @@
     "workbench.index.made-into-noun-title": "Made into {noun} “{title}”",
     "workbench.index.more-than-one-plugin-keeps-relation-link-providers": "{providers} all manage this type of link. Keep only one of them enabled.",
     "workbench.index.no-move-action-was-found-to-put": "No move action was found to put it back where it was.",
-    "workbench.index.no-plugin-here-can-receive-content": "No plugin here can receive this content",
+    "workbench.index.no-plugin-here-can-receive-content": "No plugin at the selected location can receive this content. Enable the corresponding plugin there or choose another location.",
     "workbench.index.noun-name-linked-plugin": "{noun} “{name}” · linked in {plugin}",
     "workbench.index.noun-title": "From {noun} “{title}”",
     "workbench.index.only": "Only you",
@@ -8971,8 +8971,8 @@
     "workbench.placement.has-count-count-they-all-stay-after-move": {
       "plural_arg": "count",
       "forms": {
-        "one": "It has {count} link; they all stay after the move.",
-        "other": "It has {count} links; they all stay after the move."
+        "one": "There is {count} link. If the destination project already links to this item, it will show the original instead.",
+        "other": "There are {count} links. If the destination project already links to this item, it will show the original instead."
       }
     },
     "workbench.placement.imported": "Imported",
@@ -9002,7 +9002,7 @@
     "workbench.placement.move-title": "Move “{title}”",
     "workbench.placement.moved-place": "Moved to {place}",
     "workbench.placement.moved-place-2": "Moved from {place}",
-    "workbench.placement.moving-only-changes-where-s-stored-s-same": "Moving only changes where it’s stored: it’s the same item, and its links and references keep working.",
+    "workbench.placement.moving-only-changes-where-s-stored-s-same": "Existing references will still open the item after the move.",
     "workbench.placement.new-copy-will-say-copied-place": "The new copy notes “Copied from {place}”.",
     "workbench.placement.new-items-saved": "New items are saved to",
     "workbench.placement.nothing-to-attach-yet": "Nothing here to attach to yet",
@@ -9039,7 +9039,7 @@
     "workbench.placement.attached-to": "{noun} “{name}”",
     "workbench.placement.attached-to-with-place": "{noun} “{name}” · {place}",
     "workbench.placement.remove-link": "Remove link",
-    "workbench.placement.s-no-longer-listed-old-location-all-links": "It’s no longer listed in the old location; all links remain",
+    "workbench.placement.s-no-longer-listed-old-location-all-links": "Removed from the previous location. Existing references still work.",
     "workbench.placement.save-version-now-later-edits-original-don-t": "Save a version now; later edits to the original don’t change it",
     "workbench.placement.saved": "Saved",
     "workbench.placement.saved-fixed-version": "Saved as a fixed version",
@@ -9055,7 +9055,7 @@
     "workbench.placement.use-project-2": "Use in project",
     "workbench.placement.use-title-project": "Use “{title}” in a project",
     "workbench.placement.used-project-project": "Used in project “{project}”",
-    "workbench.placement.using-project-only-adds-link-project-home-lists-2": "Adds a shortcut under “Linked materials” on the project home, always opening the latest content. It stays in personal space so project AI cannot read its text; use “Move to…” to share access.",
+    "workbench.placement.using-project-only-adds-link-project-home-lists-2": "Open the latest version from “Linked materials” on the project home. Adding a link does not change the project assistant’s access to the original.",
     "workbench.placement.verb-title": "{verb} “{title}”",
     "workbench.placement.versions-results-already-fixed-anything-else-can-follow": "Versions in Results are already fixed; anything else can follow the original or be fixed as a version now.",
     "workbench.placement.where-lives": "Where it lives",

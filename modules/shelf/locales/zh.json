@@ -372,7 +372,7 @@
     "shelf.ui.reload": "重新读取",
     "shelf.ui.results": "生成结果",
     "shelf.ui.save-a-copy-of-this": "把下方文字另存一份到项目资料供 AI 参考；之后在暂存架修改或移除文件都不会影响已存的这一份。",
-    "shelf.ui.save-an-unchanging-copy-to": "另存一份固定内容到项目资料供 AI 参考，后续改动暂存架不影响它",
+    "shelf.ui.save-an-unchanging-copy-to": "将当前内容另存为项目资料，供助理参考。之后在置物架中编辑，不会更新已保存的资料。",
     "shelf.ui.save-to-project-knowledge": "存到项目资料",
     "shelf.ui.search-materials": "搜索材料",
     "shelf.ui.v-pastes-current": "⌘V 粘贴当前",

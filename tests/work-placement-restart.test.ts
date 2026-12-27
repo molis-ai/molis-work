@@ -25,6 +25,7 @@ test("placement survives a restart: relations, a removed relation, a copy, a mov
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
   const q4 = await catalog.createProject({ display_name: "Q4 新版发布", actor_id: "placement-test" });
   const interviews = await catalog.createProject({ display_name: "客户访谈计划", actor_id: "placement-test" });
+  const empty = await catalog.createProject({ display_name: "未启用文档", actor_id: "placement-test" });
   // Every partition, the personal space too, starts with no plugin of these (decision 66): the person adds them where they are used.
   for (const projectId of [q4.project_id, interviews.project_id, "personal"]) for (const plugin_id of ["pages", "form"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: projectId, plugin_id, actor_id: "placement-test" });
   for (const plugin_id of ["ppt", "dataset"].map(builtinPluginUuid)) catalog.addProjectPlugin({ project_id: q4.project_id, plugin_id, actor_id: "placement-test" });
@@ -70,6 +71,11 @@ test("placement survives a restart: relations, a removed relation, a copy, a mov
   await before.call("/api/placement/unlink", { key: intoInterviews.key });
   const copy = await before.call<{ object: Placed }>("/api/placement/copy", { object: checklist.object, to_project_id: interviews.project_id, request_id: "copy-once" });
   const brief = await created("发布简报");
+  const missingReceiver = await before.call<{ error: string; code: string; text_key: string }>("/api/placement/move", { object: brief.object, to_project_id: empty.project_id }, 400);
+  assert.equal(missingReceiver.code, "placement.target_unavailable");
+  assert.equal(missingReceiver.text_key, "workbench.index.no-plugin-here-can-receive-content");
+  assert.equal(missingReceiver.error, pageTextForPacks("zh", chinesePagePacks())(missingReceiver.text_key));
+  assert.equal((await before.call<Description>("/api/placement/describe", { object: brief.object })).location?.title, "个人空间");
   await before.call("/api/placement/move", { object: brief.object, to_project_id: q4.project_id });
   // W3-02-G1-03: the shared error exit preserves the current default for a code without a declared kind.
   const refused = await before.call<{ error: string; code: string; text_key: string }>("/api/placement/move", { object: { ...brief.object, project_id: q4.project_id }, to_project_id: "project-that-does-not-exist" }, 400);

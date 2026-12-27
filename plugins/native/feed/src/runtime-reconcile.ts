@@ -2,6 +2,7 @@ import { setTimeout } from "node:timers/promises";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginBackgroundClient, PluginJobControl, PluginJobDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
 import { sourceDeletedAt } from "./contract/sources.js";
 import { connectorSlotOf } from "./helpers.js";
@@ -190,7 +191,7 @@ export const FEED_HOLD_RETRY_DELAYS_MS: readonly number[] = [500, 2_000, 10_000,
 /** A failed step is the job's to try again, unless the job was stopped or lost its authority. */
 function unlessStopped(control: PluginJobControl, error: unknown): void {
   control.assert_authority_current();
-  if (error instanceof Error && error.name === "AbortError") throw error;
+  if (isAbortError(error)) throw error;
 }
 
 async function drainPendingHolds(

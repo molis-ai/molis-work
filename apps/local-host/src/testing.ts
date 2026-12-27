@@ -104,7 +104,7 @@ export {
 } from "./skill-authoring.js";
 export { readKeptPackage } from "./plugin-package.js";
 export { PluginPackageStore } from "./plugin-package-store.js";
-export { HomeConsentLedger, openHomePluginStore } from "./home-plugin-store.js";
+export { homeConsentLedger, openHomePluginStore } from "./home-plugin-store.js";
 export { createConnectorSourcePort, createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { receiveOwnerFile } from "./plugin-owner-files.js";
 export {

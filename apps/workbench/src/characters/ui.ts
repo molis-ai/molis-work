@@ -201,9 +201,9 @@ function renderDrawer(): string {
           ${creationDetail()}
           <section class="roles-dsec roles-compose" aria-labelledby="roles-way-title" data-character-compose>
             <div class="roles-dsec__head"><h3 id="roles-way-title">${uiText("workbench.roles.way")}</h3></div>
-            <label class="roles-field" data-character-title-field><span class="roles-field__k">${uiText("workbench.characters.name")}</span><textarea class="mw-textarea roles-title-field" rows="1" data-character-title autocomplete="off" required placeholder="${uiText("workbench.roles.give-name")}"></textarea><span class="roles-pen">${icon("edit")}</span></label>
+            <label class="roles-field" data-character-title-field><span class="roles-field__k">${uiText("workbench.characters.name")}</span><textarea class="mw-textarea roles-title-field" data-fit rows="1" data-character-title autocomplete="off" required placeholder="${uiText("workbench.roles.give-name")}"></textarea><span class="roles-pen">${icon("edit")}</span></label>
             <div class="roles-follow" data-character-way-state></div>
-            <label class="roles-field roles-brief"><span class="mw-sr-only">${uiText("workbench.roles.way")}</span><textarea class="mw-textarea" data-character-instructions rows="1" placeholder="${uiText("workbench.roles.brief")}"></textarea></label>
+            <label class="roles-field roles-brief"><span class="mw-sr-only">${uiText("workbench.roles.way")}</span><textarea class="mw-textarea" data-fit data-character-instructions rows="1" placeholder="${uiText("workbench.roles.brief")}"></textarea></label>
             <div class="roles-follow" data-character-tools-state></div>
             ${creationOptions()}
           </section>

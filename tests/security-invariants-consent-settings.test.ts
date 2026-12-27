@@ -5,7 +5,7 @@ import { type ActionDefinition, type ActionExecutionContext } from "@molis-ai/mo
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { HomeConsentLedger, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, projectPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host/testing";
+import { homeConsentLedger, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, projectPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host/testing";
 import { SYSTEM_MATERIALS_SOURCE } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { consentSubject } from "@molis-ai/molis-work-plugin-runtime";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
@@ -14,7 +14,7 @@ import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js"
 
 // A person's agreement to a plugin's default input group: the row the settings entry lists and takes back.
 const SHELF = "97761a74-dcee-471d-a48b-0dd52bcde386";
-const agreed = (home: string) => new HomeConsentLedger(home).record({ plugin_id: SHELF, manifest_digest: "digest",
+const agreed = (home: string) => homeConsentLedger(home).record({ plugin_id: SHELF, manifest_digest: "digest",
   granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: "2026-11-23T00:00:00.000Z" })[0]!;
 const SETTINGS = "/api/settings/plugin-consents/";
 type Host = Awaited<ReturnType<typeof serveHomeRuntime>>;
@@ -23,7 +23,7 @@ const settings = (f: Host, action: "list" | "revoke", body: unknown) => f.reques
 test("RAC-385-SETTINGS S-77 the real Host settings entry lists, revokes and preserves the first revocation timestamp", async t => {
   const f = await serveHomeRuntime(t);
   await f.host.shelf!.ready();
-  const row = agreed(f.home), ledger = new HomeConsentLedger(f.home), original = ledger.consents(SHELF);
+  const row = agreed(f.home), ledger = homeConsentLedger(f.home), original = ledger.consents(SHELF);
   assert.deepEqual(original, [row]);
   const listed = await settings(f, "list", { plugin_id: SHELF });
   assert.equal(listed.status, 200); assert.deepEqual((await listed.json()).consents, original);
@@ -80,7 +80,7 @@ test("RAC-393-PAGE RAC-393-DELEGATE S-77 a real plugin page with user_action and
   const opened = await f.request(prefix + "/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
   assert.equal(opened.status, 200);
   const headers = { "x-molis-plugin-page": (await opened.json()).page_id as string };
-  const row = agreed(f.home), ledger = new HomeConsentLedger(f.home), before = ledger.consents(SHELF);
+  const row = agreed(f.home), ledger = homeConsentLedger(f.home), before = ledger.consents(SHELF);
   assert.deepEqual(before, [row]);
   const own = await f.request(`${prefix}/api/plugins/${probe.id}/run`, { method: "POST", headers, body: { mode: "own", action: "list", input: {} } });
   assert.equal(own.status, 200); assert.deepEqual(await own.json(), { working: true });
@@ -111,7 +111,7 @@ test("RAC-390-LIVE S-77 a running Host reconciles a revoked default on the next 
   }, async start() { return { views: [], onUpstreamReady() {} }; } };
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [reader] } });
   await f.host.shelf!.ready();
-  const ledger = new HomeConsentLedger(f.home);
+  const ledger = homeConsentLedger(f.home);
   const row = ledger.record({ plugin_id: id, manifest_digest: "reader-digest", granted_by: "user", at: "2026-10-25T00:00:00.000Z",
     grants: [{ kind: "default_wiring", subject: consentSubject.defaultWiring("text", source) }] })[0]!;
   const project = await f.project("Consent live reconciliation"), path = `/projects/${project.project_id}/api/board`;

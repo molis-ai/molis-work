@@ -15,7 +15,7 @@ import { perPartitionPlugins } from "../apps/local-host/dist/partition-plugin-ho
 import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
 import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { ASSISTANT_STORE_NAME, AssistantStore, ensurePreinstalled, HomeConsentLedger, existingPartitionPluginHost, openHomePluginStore, pagePluginDirectory, pluginPackageText, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host/testing";
+import { ASSISTANT_STORE_NAME, AssistantStore, ensurePreinstalled, homeConsentLedger, existingPartitionPluginHost, openHomePluginStore, pagePluginDirectory, pluginPackageText, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host/testing";
 
 installHostUiText();
 
@@ -59,7 +59,7 @@ test("129-6 a failed preinstall ledger write retries on the next launch, never a
   const home = await mkdtemp(join(tmpdir(), "preinstall-ledger-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   prepareMemoryHome(home);
-  const ledger = new HomeConsentLedger(home), record = ledger.record.bind(ledger);
+  const ledger = homeConsentLedger(home), record = ledger.record.bind(ledger);
   let attempts = 0;
   ledger.record = entry => {
     if (entry.plugin_id === DIFF_PLUGIN_ID) {

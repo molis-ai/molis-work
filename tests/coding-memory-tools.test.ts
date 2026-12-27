@@ -5,7 +5,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { subagentExecution } from "@molis-ai/molis-work-service-agent-host";
-import { roundLookups } from "../horizontal/agent-host/dist/rounds/memory.js";
+import { roundLookups } from "../horizontal/agent-host/dist/rounds/going-on.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";

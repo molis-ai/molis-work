@@ -1,6 +1,6 @@
 {
-  "revision": "c388fa64baee09c32e064a5a742c4ee2b69b36e3",
-  "generatedAt": "2026-12-27T08:27:20Z",
+  "revision": "ea11059361795692651ac0ecc96535c0b78aa645",
+  "generatedAt": "2026-12-27T08:39:23Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8959,7 +8959,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c388fa64baee09c32e064a5a742c4ee2b69b36e3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ea11059361795692651ac0ecc96535c0b78aa645/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10131,14 +10131,6 @@
     {
       "number": 4191,
       "title": "平台能力收敛第二批：交活、「等你」、通知、撤销、同一请求、收下内容、技能与读文件，各归一条路"
-    },
-    {
-      "number": 4200,
-      "title": "docs(skill): 提纯包边界审计法与多 PR 接缝原则，并同步 molis-code-review 现行事实"
-    },
-    {
-      "number": 4202,
-      "title": "保持页面资源总预算不变，调剂工作台和插件集额度并验证跨路由边界"
     },
     {
       "number": 4203,

@@ -366,6 +366,8 @@ test("stopping a work also stops the sub-tasks it handed out that are still runn
 
 // PWA-134: taking a sub-task back acts on that sub-task.
 test("the person takes a sub-task back: it stops, the board says so, no more follow-ups go to it, and the delegating work finishes that part", { timeout: 60_000 }, async t => {
+  // The wall clock is corrected between the handout and its return.
+  let skew = 60_000;
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-delegation-takeback-"));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
@@ -397,7 +399,8 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service: AssistantService = new AssistantService(store, { personalSpace, host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
+    authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user",
+    () => new Date(Date.now() + skew));
   try {
     const sent = await service.send({ text: "分给子任务起草结论", request_id: "req-delegation-takeback" }, { project_ref: project });
     const parent = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" && view.delegated?.[0]?.state === "running" ? view : undefined; }, "child running");
@@ -405,6 +408,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     // Taken back from the board: the sub-task stops and the board marks it.
     const { binding } = await service.readSubtask(childId);
     assert.ok(binding);
+    skew = 0;
     const request = { subtask: binding, request_id: "take-back-original" };
     const stale = (error: unknown) => error instanceof ActionError && error.code === "assistant.stale" && error.kind === "conflict";
     await assert.rejects(service.takeBack(childId, { ...request, subtask: { ...binding, run: { ...binding.run, run_id: "stale-attempt" } } }), stale);
@@ -422,8 +426,13 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     await assert.rejects(service.takeBack(childId, { ...request, request_id: "already-back" }), { code: "assistant.invalid", text_key: "workbench.agent-host.error.handout-taken-back" });
     await assert.rejects(service.control(childId, { ...request, request_id: "stop-after-return", kind: "stop" }), stale);
     // The delegating work's next round hears it, and a follow-up to the sub-task is refused.
-    await service.send({ work_id: sent.work.work_id, text: "结论那部分你自己接着写完", request_id: "req-delegation-takeback-2" }, {});
-    await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
+    const second = await service.send({ work_id: sent.work.work_id, text: "结论那部分你自己接着写完", request_id: "req-delegation-takeback-2" }, {});
+    const complete = (runId: string, count: number) => until(async () => {
+      const view = await service.read(sent.work.work_id);
+      return view.rounds.length === count && view.work.state === "completed"
+        && view.rounds.some(round => round.run_id === runId && round.phase === "completed");
+    }, "completed parent round");
+    await complete(second.run_id!, 2);
     const told = parentBodies.find(body => roundParts(body).data.includes("taken-back"));
     assert.ok(told && roundParts(told).data.includes("起草结论"), "the round is told the part is back");
     // ADH-12: that it is back is the data; finishing it here is the work layer's, and not handing it out again is the task-board prompt's, each said once.
@@ -445,6 +454,10 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
     const step = nodes.find(node => node.node_id === store.get("web-user", childId).delegated_by!.node_id)!;
     assert.equal(step.state, "cancelled");
     assert.equal(step.ended_by_person?.note, "The user withdrew this subtask back into this work: it has stopped, and outputs already produced are kept.");
+    const next = await service.send({ work_id: sent.work.work_id, text: "再核对一次", request_id: "req-delegation-takeback-3" }, {});
+    await complete(next.run_id!, 3);
+    const third = await adapter.read({ session_id: stored.session_id!, run_id: next.run_id! });
+    assert.equal(third.frozen.text_materials.some(item => item.material_id === "taken-back"), false);
     assert.deepEqual(nodes.filter(node => node.session_id === stored.session_id).map(node => node.node_id), ["work"]);
   } finally { releaseChild(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });

@@ -449,10 +449,21 @@ test("settings navigation, interrupted reads and confirmed recipients use the li
     finish("status", payload(2).status);
     await page.wait(`decoded.includes('${managed}?fresh=1')`);
     assert.ok(await page.evaluate("draftName === document.activeElement && draftName.value === 'Draft  α'"));
+    const position = await page.evaluate<number>(`(() => {
+      const body = draftName.closest('[data-settings-stage-body]');
+      body.style.maxHeight = '340px';
+      draftName.scrollIntoView({block:'center'});
+      draftName.setSelectionRange(1,4);
+      return body.scrollTop;
+    })()`);
+    assert.ok(position > 0);
     await open("subscription");
     await page.wait("!draftName.isConnected && document.querySelector('details[data-id=last1]')");
     await open("models");
     await page.wait("draftName.isConnected");
+    await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    assert.deepEqual(await page.evaluate(`[document.activeElement === draftName, draftName.selectionStart, draftName.selectionEnd,
+      draftName.closest('[data-settings-stage-body]').scrollTop]`), [true, 1, 4, position]);
     assert.equal(await page.evaluate("document.querySelector('[data-model-draft] [data-model-name]').value"), "Draft  α");
     assert.equal(count(session, "status"), 2);
     const urls = paths().filter(path => path.startsWith("/settings/")).map(path => new URL(path, session.home.origin));
@@ -634,4 +645,121 @@ test("a late preference snapshot cannot change a confirmation or replay a write 
     choices.key.value, document.querySelector('[data-judgment-pick]').value, choices.field('default').value]`),
     [[["model.default_selection", { provider_id: "timing", model_id: "three" }], ["model.default_selection", before]],
       1, true, "unsubmitted", "typesafe", JSON.stringify(["timing", "one"])]);
+});
+
+test("settings keep the latest preference, draft and unique billing rows across delayed replies", async t => {
+  const chrome = await ChromeHarness.start("settings-receipts", { executable: requiredHeadlessTestBrowser() });
+  assert.ok(chrome);
+  t.after(() => chrome.close());
+  const service = await startModelStandIn("synthetic-timing-key");
+  t.after(() => service.close());
+  for (const use of ["default", "image"]) {
+    await t.test(use + " ignores a superseded receipt and rolls back to the effective model on failed reads", async child => {
+      const { home, page, open, wait, finish } = await loadingSession(child, chrome, "panel600", service.baseUrl);
+      const provider = use === "image" ? "pictures" : "timing";
+      if (use === "image") await home.web.post("/api/settings/models/pictures", {
+        display_name: "Pictures", base_url: "https://pictures.example.test/v1", api_format: "openai-images",
+        enabled: true, api_key: "synthetic-image-key", check_connection: false,
+        models: ["one", "two", "three"].map(model_id => ({ model_id, enabled: true })),
+      });
+      const key = "model." + use + "_selection";
+      const saved = async () => (await home.web.get<{ values: {key:string; value:unknown}[] }>("/api/settings/model-preferences"))
+        .values.find(item => item.key === key)!.value;
+      const value = (model_id: string) => ({ provider_id: provider, model_id });
+      await open("models");
+      await wait("status", managed);
+      finish("status", payload(1).status);
+      await page.wait("document.querySelector('[data-managed-available]')?.textContent.includes('1.25')");
+      await page.evaluate(`(() => {
+        const send = window.molisWorkRequest;
+        const field = () => document.querySelector('[data-model-${use}-choice]');
+        const state = window.race = {
+          field, value: () => JSON.parse(field().value)[1], writes: [], notices: [], gate: Promise.withResolvers(),
+          pick(id) {
+            const node = field();
+            node.value = JSON.stringify(['${provider}',id]);
+            if (node.disabled || !node.value) throw Error('Unavailable ' + id);
+            node.dispatchEvent(new Event('change',{bubbles:true}));
+          }
+        };
+        window.molisToast = (message, options) => {
+          if (options?.undo) { state.notices.push(message); state.undo = options.undo; }
+        };
+        window.molisWorkRequest = Object.assign(async (path, init) => {
+          if (path.startsWith('/settings/models?') && state.offline) {
+            state.missed = true;
+            throw Error('offline');
+          }
+          if (init?.body?.key !== '${key}') return send(path, init);
+          const n = state.writes.push(init.body.change.set);
+          if (state.refuse) throw Object.assign(Error('refused'),{status:400,code:'settings.invalid'});
+          const result = await send(path,init);
+          if (state.hold === n) { state.committed = true; await state.gate.promise; state.released = true; }
+          return result;
+        }, send);
+      })()`);
+      assert.equal(await page.evaluate("race.value()"), "one");
+      const before = await saved();
+      await page.evaluate("race.pick('three')");
+      await page.wait("race.notices.length === 1 && race.value() === 'three'");
+      await page.evaluate("race.offline = true; race.undo()");
+      await page.wait("race.missed && !race.field().disabled");
+      assert.deepEqual(await saved(), before);
+      await page.evaluate("race.refuse = true; race.pick('two')");
+      await page.wait(`!document.querySelector('[data-model-${use}-error]').hidden && !race.field().disabled`);
+      assert.equal(await page.evaluate("race.value()"), "one");
+      await page.evaluate("race.refuse = race.offline = false; race.hold = 4; race.pick('two')");
+      await page.wait("race.committed");
+      await page.click(modelRoot + " [data-model-refresh]");
+      await wait("status", managed + "?fresh=1");
+      finish("status", payload(2).status);
+      await page.wait("race.value() === 'two' && !race.field().disabled");
+      await page.evaluate("race.pick('three')");
+      await page.wait("race.notices.length === 2 && race.value() === 'three'");
+      await page.evaluate(`race.offline = ${use === "image"}; race.gate.resolve()`);
+      await page.wait("race.released");
+      await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+      assert.deepEqual(await page.evaluate("[race.value(),race.notices.length]"), ["three", 2]);
+      assert.deepEqual(await saved(), value("three"));
+      await page.evaluate("race.offline = false; race.undo()");
+      await page.wait("race.writes.length === 6 && race.value() === 'two' && !race.field().disabled");
+      assert.deepEqual(await saved(), value("two"));
+      assert.deepEqual(await page.evaluate("race.writes"), [value("three"), before, value("two"), value("two"), value("three"), value("two")]);
+    });
+  }
+  await t.test("retries overlapping cursor pages once, retaining unique ledger and order rows", async child => {
+    const session = await loadingSession(child, chrome, "panel600");
+    const { page, open, wait, finish } = session;
+    const data = payload(1);
+    await open("subscription");
+    await wait(...first);
+    for (const path of [overview, plans, balance] as const) finish(path, data[path]);
+    const order = { product: "WORK", ownerKind: "USER", ownerId: "alice", planId: "pro", planVersion: 1,
+      interval: "YEAR", status: "PAID", currency: "CNY", amountMinor: "8000", createdAt: Date.now() };
+    for (const path of [ledger, "orders"]) {
+      if (path === "orders") await page.click(subRoot + " [data-do=orders]");
+      await wait(path);
+      const more = path + "?cursor=more";
+      const row = (id: string) => ({ ...(path === ledger ? data[ledger].items[0] : order), id });
+      await page.evaluate(`(() => {
+        const send = window.molisWorkRequest;
+        let refuse = true;
+        window.molisWorkRequest = Object.assign(async (key, init) => {
+          if (key === '${billing + more}' && refuse) { refuse = false; throw Error('offline'); }
+          return send(key,init);
+        }, send);
+      })()`);
+      finish(path, { items: [row("a"), row("b")], nextCursor: "more" });
+      await page.wait("document.querySelector('[data-do=page-retry]')");
+      const ids = () => page.evaluate("Array.from(document.querySelectorAll('[data-rows] details'), row => row.dataset.id)");
+      assert.deepEqual(await ids(), ["a","b"]);
+      await page.click(subRoot + " [data-do=page-retry]");
+      await wait(more);
+      finish(more, { items: [row("b"), row("c")], nextCursor: null });
+      await page.wait("document.querySelector('[data-rows] details[data-id=c]')");
+      assert.deepEqual(await ids(), ["a","b","c"]);
+      assert.equal(count(session, billing + path), 1);
+      assert.equal(count(session, billing + more), 1);
+    }
+  });
 });

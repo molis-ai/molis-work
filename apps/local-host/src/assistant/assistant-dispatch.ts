@@ -17,7 +17,8 @@ import type { AssistantRoundMaterials } from "./assistant-round-materials.js";
 import { WorkExecutor, executorProviders, offerExecutors, type ExecutorControl } from "../work-executor.js";
 import { ExecutorSessions } from "./assistant-executor.js";
 import { identity } from "./assistant-relations.js";
-import { changeIdentity, type AssistantStore, type StoredRound, type StoredWork } from "./assistant-store.js";
+import { changeIdentity } from "../change-undos.js";
+import { type AssistantStore, type StoredRound, type StoredWork } from "./assistant-store.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
 import { assistantErrors, controlRefused, delegationError, reaskBusy, savedFailure, assistantFailure } from "./assistant-errors.js";
 import { doubtfulStep } from "./assistant-present.js";
@@ -183,8 +184,8 @@ export class AssistantDispatch {
     if (!this.ports.personActions) throw assistantErrors.unsupported("No executor action client", { key: "common.error.invalid" });
     const id = pluginId ?? ("executor" in work && work.executor.kind === "plugin" ? work.executor.plugin_id : undefined);
     if (!id) throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
-    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.roles || dispatch?.opened || dispatch?.pieces_of_work?.length || dispatch?.own_words !== undefined
-      ? { original: dispatch.original, own_words: dispatch.own_words, relayed: dispatch.relayed, skills: dispatch.skills, scheduled: dispatch.scheduled, roles: dispatch.roles, opened: dispatch.opened, pieces_of_work: dispatch.pieces_of_work } : undefined;
+    const handed = dispatch?.original || dispatch?.relayed || dispatch?.skills?.length || dispatch?.scheduled || dispatch?.roles || dispatch?.opened || dispatch?.tells || dispatch?.pieces_of_work?.length || dispatch?.own_words !== undefined
+      ? { original: dispatch.original, own_words: dispatch.own_words, relayed: dispatch.relayed, skills: dispatch.skills, scheduled: dispatch.scheduled, roles: dispatch.roles, opened: dispatch.opened, tells: dispatch.tells, pieces_of_work: dispatch.pieces_of_work } : undefined;
     return WorkExecutor.bind(await this.ports.personActions(work, dispatch ? "dispatch" : undefined, handed, id), id, dispatch?.control, needs);
   }
 
@@ -534,7 +535,7 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
   const executor = await deps.executorOf(work, undefined, { original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,
     roles: intent?.roles?.length ? { start: () => openingTask().delivery, uses: intent.roles.map(item => item.use) } : undefined,
     ...(intent?.schedule_label ? { scheduled: true as const } : {}), pieces_of_work: asHanded(deps.store, work, { host: intent?.byHost === true }).handed_for,
-    opened: conversationId => deps.link.openedIn(work.work_id, conversationId),
+    opened: conversationId => deps.link.openedIn(work.work_id, conversationId), tells: work.delegated_by ? tellsOf(!intent?.byHost) : WORK_EXECUTOR_TELLINGS,
     control: { beforeEffect: async () => { await beforeStart?.(); assertCurrent(); },
       assert_authority_current: assertCurrent, ...(locale ? { locale } : {}) } });
   if (work.executor.kind !== "plugin") throw assistantErrors.invalid("Work is not assigned to a plugin", { key: "workbench.assistant.error.not-plugin" });
@@ -573,7 +574,7 @@ async function dispatchToExecutor(deps: DispatchBaseDeps & {
   deps.startingRuns.add(call);
   let runId: string;
   try {
-    runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material, work.delegated_by ? tellsOf(!intent?.byHost) : WORK_EXECUTOR_TELLINGS).catch(async error => {
+    runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material).catch(async error => {
       if (intent?.unsent && await executor.read(sessionId, 1).then(now => now.runs.at(-1)?.ref.run_id === latest?.ref.run_id, () => false)) intent.unsent();
       throw error;
     });
@@ -682,7 +683,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   }
   await deps.accepted();
   const persisted = stripExternalSessionPersistence(materials, context);
-  store.markTold(actorId, prepared.told);
+  store.markTold(actorId, work.work_id, prepared.told);
   store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : intent?.no_folder ? { no_folder: intent.no_folder } : {}), ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}),
     text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(waiting.length ? { goes_on_from: { rounds: waiting, ...(intent?.byHost ? {} : { said: true as const }) } } : {}), ...(work.character ? { character: { ...work.character } } : {}) });
   // Told only once the round is the work's: until then what came back is still to be handed over.

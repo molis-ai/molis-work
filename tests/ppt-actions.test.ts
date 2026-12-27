@@ -541,7 +541,7 @@ test("113-6 PPT notifies the committed deck once and stays quiet on replays and 
   assert.deepEqual(notices.splice(0), [change(copy.subject.id, "Second")]);
 
   // The row is inserted before its receipt. A failing receipt must roll both back and publish nothing.
-  db.exec("CREATE UNIQUE INDEX one_copy_receipt ON presentation_copies ((1)) WHERE substr(request_id, 1, 5) = 'copy:'");
+  db.exec("CREATE UNIQUE INDEX one_copy_receipt ON idempotency_records ((1)) WHERE operation LIKE '%:copy'");
   await assert.rejects(bound.invoke(actions.placementPut, { ...input, request_id: "failing-copy" }), /UNIQUE constraint failed/u);
   assert.deepEqual((await bound.invoke(actions.list, {})).items.map(deck => deck.id).sort(), [deck.id, copy.subject.id, received.subject.id].sort());
   assert.deepEqual(notices, []);

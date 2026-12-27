@@ -67,7 +67,7 @@ function createFeedHomeEventsHandler(
           [uiText.text("feed.work-event.fact-state"), uiText.text(disconnected ? "feed.ui.disconnected" : "feed.work-event.sync-failed")],
           [uiText.text("feed.work-event.fact-attached"), uiText.text("feed.work-event.feed-sources")],
         ],
-        needs_attention: true,
+        state: disconnected ? "reauth" : "failed", needs_attention: true,
         open: { kind: "group", surface: FEED_PLUGIN_ID, id: source.source_id, title: source.name, label: uiText.text("feed.ui.view-source") },
       });
     }

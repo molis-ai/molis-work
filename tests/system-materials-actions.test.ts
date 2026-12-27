@@ -12,6 +12,7 @@ import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/
 import { FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_TYPE, workspaceFileSubjectId, workspaceFolderRevision, workspaceReadActions,
   WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ActionError, type ActionCallContext, type ActionReference, type FileContent, type FileEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { MATERIALS_PROVIDER_ID, MATERIALS_SURFACE, materialsActions, materialsFileSource, type MaterialRef, type MaterialsCaptureResult, type MaterialsOpenResult,
   type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { PluginInputGraph } from "@molis-ai/molis-work-plugin-runtime";
@@ -580,4 +581,57 @@ test("M15: materialsFileSource lists and reads .docx, .xlsx, .pptx, .pdf, .md, a
       assert.equal(content.encoding, "utf8", `${title} reads text or preview notice as utf8`);
     }
   }
+});
+
+// What a project file says is read one way, whoever takes it in: a mention, an object read, the project's knowledge, a snapshot.
+test("a project file reads the same as the one dropped into a conversation: a text in GB18030, a Word file, a PDF and a scan", { timeout: 120_000 }, async t => {
+  const m = await materialsHome(t), chinese = "预算,金额\n设计,三千\n", gbk = Buffer.from("d4a4cbe32cbdf0b6ee0ac9e8bcc62cc8fdc7a70a", "hex");
+  const recognizer = join(m.f.home, "recognizer"), previous = process.env.MOLIS_MATERIAL_NATIVE_HELPER;
+  await writeFile(recognizer, `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(JSON.stringify({ text: "Signed", extractor: "macos-pdfkit-vision",
+    pages: [{ number: 1, text: "Signed contract", method: "vision-ocr", confidence: 0.9 }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } }))});\n`, { mode: 0o700 });
+  process.env.MOLIS_MATERIAL_NATIVE_HELPER = recognizer;
+  t.after(() => { if (previous === undefined) delete process.env.MOLIS_MATERIAL_NATIVE_HELPER; else process.env.MOLIS_MATERIAL_NATIVE_HELPER = previous; });
+  const long = Buffer.concat(Array.from({ length: 20_000 }, () => gbk));
+  const files = { "budget.csv": gbk, "long.csv": long, "plan.docx": wordDocument("Launch on Friday"), "terms.pdf": pdf(["Thirty days"]), "scan.pdf": pdf([""]) };
+  for (const [name, bytes] of Object.entries(files)) await writeFile(join(m.folder, name), bytes);
+  const subject = (name: string) => ({ kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(m.output.workspace_id, [name]) });
+  const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  const says = { "budget.csv": /^预算,金额\n设计,三千\n$/u, "plan.docx": /Launch on Friday/u, "terms.pdf": /Thirty days/u, ...(process.platform === "darwin" ? { "scan.pdf": /Signed contract/u } : {}) };
+  for (const [name, words] of Object.entries(says)) {
+    const fingerprint = digest(files[name as keyof typeof files]), ref: MaterialRef = { subject: subject(name), pin: { mode: "current", read_revision: fingerprint } };
+    const read = await m.call<MaterialsReadResult>(materialsActions.read, { ref, mode: "text" });
+    assert.match(read.text!, words, name);
+    assert.deepEqual([read.state, read.read_revision], ["ok", fingerprint], "the file is known by its bytes, not by what was read out of it");
+    assert.deepEqual([(await m.call<MaterialsReadResult>(materialsActions.read, { ref, mode: "head" })).state], ["ok"], name);
+    assert.match((await m.call<{ content: string }>(materialsFileSource.subject, { subject_id: subject(name).id })).content, words, name);
+    assert.match((await m.call<{ text: string }>(knowledgeActions.read, { subject: subject(name) }, person(["knowledge:read", ...reading], m.project.project_id))).text, words, name);
+  }
+  // Too long for one read, it comes in windows that never cut a character; together they are the whole.
+  const wide = "预算😀\n".repeat(60_000);
+  await writeFile(join(m.folder, "wide.txt"), Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(wide, "utf16le")]));
+  for (const [name, expected] of [["long.csv", chinese.repeat(20_000)], ["wide.txt", wide]] as const) {
+    let whole = "", cursor: string | undefined;
+    const ref: MaterialRef = { subject: subject(name), pin: { mode: "current", read_revision: "size:0" } };
+    do {
+      const part = await m.call<MaterialsReadResult>(materialsActions.read, { ref, mode: "text", ...(cursor ? { cursor } : {}) });
+      whole += part.text; cursor = part.window?.next_cursor ?? undefined;
+    } while (cursor);
+    assert.ok(whole === expected, name);
+  }
+  // Nobody can read the pictures of words now: the scan is said not to be readable and why, never given as an empty file, and the page beside it is given as not all.
+  process.env.MOLIS_MATERIAL_NATIVE_HELPER = join(m.f.home, "missing");
+  await writeFile(join(m.folder, "later.pdf"), pdf(["", ""]));
+  await writeFile(join(m.folder, "half.pdf"), pdf(["Page one", ""]));
+  const now = (name: string) => m.call<MaterialsReadResult>(materialsActions.read, { ref: { subject: subject(name), pin: { mode: "current", read_revision: "size:0" } }, mode: "text" });
+  await assert.rejects(now("later.pdf"), { code: "actions.subject_incompatible", text_key: "workbench.materials-stage.error.no-words" });
+  await assert.rejects(m.call(knowledgeActions.read, { subject: subject("later.pdf") }, person(["knowledge:read", ...reading], m.project.project_id)), { code: "actions.subject_incompatible", text_key: "workbench.materials-stage.error.no-words" });
+  const half = await now("half.pdf");
+  assert.deepEqual([half.text!.includes("Page one"), half.truncated, half.issues!.length > 0], [true, true, true]);
+  if (process.platform === "darwin") {
+    process.env.MOLIS_MATERIAL_NATIVE_HELPER = recognizer;
+    assert.match((await now("later.pdf")).text!, /Signed contract/u, "tried again once it can be");
+  }
+  // Whoever writes a file back reads its exact UTF-8 text, or is told there is none.
+  const text = await m.call<WorkspaceFileResult>(workspaceReadActions.file, { workspace_id: m.output.workspace_id, path: ["budget.csv"], kind: "text" });
+  assert.equal(text.outcome, "unsupported");
 });

@@ -89,7 +89,7 @@ export interface AgentRoleDeclaration {
   prompts?: string[];
   /**
    * Skills from the shared catalog this role works with. Every round of the role lists them and reads one when its task needs it, whatever
-   * the Skill's default state; one the person turned off stays off. The Plugin's own `agent.skills` are chosen per round instead.
+   * the Skill's default state; one the person turned off stays off.
    */
   skills?: SkillRef[];
   /**
@@ -281,28 +281,26 @@ export const SKILL_LIMITS = {
 } as const;
 
 /**
- * A Skill: a versionless, on-demand way of doing something, which grants nothing. In Manifest `methods` it is offered to other
- * Agents (`PluginMethodDeclaration`, where `description` and `applies_to` are required); in `agent.skills` it is the Plugin's own
- * Agent's. The two differ only in what they may write, and the SDK's checks say so: `applies_to`, `user_invocable` and
- * `argument_hint` are only for `methods` (specs/skill-packs/contract-design.md §4.2).
+ * A Skill: a versionless, on-demand way of doing something, which grants nothing. A Plugin declares its Skills in Manifest `methods`
+ * (`PluginMethodDeclaration`, where `description` and `applies_to` are required), for its own Agent as for every other's: they are in the
+ * shared catalog, where the person sees them, turns them off and tries them.
  */
 export interface AgentSkillDeclaration {
   skill_id: string;
   name: string;
   summary: string;
-  /** A declaration, not a grant: each must be in `SKILL_TOOLS` for `methods`; a round still needs the action's authorization. */
+  /** A declaration, not a grant: each must be in `SKILL_TOOLS`; a round still needs the action's authorization. */
   tools: string[];
   /** When to pick it, 1 to 1024 characters. */
   description?: string;
   when_to_use?: string;
   when_not_to_use?: string;
-  /** `methods` only. */
   applies_to?: SkillAppliesTo;
-  /** `methods` only. Omitted: the person may name it. */
+  /** Omitted: the person may name it. */
   user_invocable?: boolean;
-  /** `methods` only: what to write after the name when naming it, at most 80 characters. */
+  /** What to write after the name when naming it, at most 80 characters. */
   argument_hint?: string;
-  /** methods only: this Skill requires a local Agent; the declared reason survives import and restart (1–512 characters). */
+  /** This Skill requires a local Agent; the declared reason survives import and restart (1–512 characters). */
   native_only_reason?: string;
   /** The body's path in the package, always `skills/<skill_id>/SKILL.md`; required in a package. */
   body?: string;
@@ -312,7 +310,7 @@ export interface AgentSkillDeclaration {
 }
 
 /**
- * A Skill a Plugin offers to other Agents (Manifest `methods`): every plugin, built in, sandboxed or with only declarations, writes
+ * A Skill a Plugin offers (Manifest `methods`): every plugin, built in, sandboxed or with only declarations, writes
  * the same declaration, with when to pick it and which built-in Agent may. Nothing derives an id or fills in a default for it.
  */
 export interface PluginMethodDeclaration extends AgentSkillDeclaration {
@@ -368,7 +366,6 @@ export interface AgentManifest {
   roles: AgentRoleDeclaration[];
   /** Absent: a complete conversation on the platform's defaults. */
   conversation?: AgentConversationDeclaration;
-  skills?: AgentSkillDeclaration[];
   /**
    * This plugin's own Agent may use the external MCP servers the project has. It brings no tool to anybody: tools for every AI come from a
    * service with an `mcp` method in the Manifest's `connection_services`.

@@ -373,7 +373,7 @@ test("APR-07/12/13: exact parameters are previewed, and an original reversible c
   await f.agents.agentHost.reviews.refresh(f.projectId);
   const receipt = f.reviews().find(row => row.source?.kind === "policy");
   assert.ok(receipt?.effect_settled && receipt.source?.kind === "policy");
-  assert.equal(receipt.source.owner, "agent.assistant-reversible");
+  assert.equal(receipt.source.owner, "agent.reversible");
   assert.equal(sourceAtDispatch, true);
   const next = await f.reopen();
   await next.agents.ready;

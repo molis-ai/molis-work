@@ -15,7 +15,6 @@ import { CODING_RUN_UPDATED_EVENT, codingSync } from "./events.js";
 import { CODING_REVIEWER_ROLE, codingAgentManifest, type CodingRoleId } from "./roles.js";
 import { CODING_ACTIONS, codingOnboardingTake, codingCreateSessionAction, codingWriteDraft } from "./route-actions.js";
 import { codingExecutorActions } from "./executor-actions.js";
-import { CODING_TELL_JOB } from "./notices.js";
 import { codingArtifactPreview } from "./report.js";
 import { codingBackgroundTasks, CODING_DATABASE, toDirectoryEntries, type CodingSessionStore } from "./store.js";
 import { codingWorkEventsAction } from "./work-events.js";
@@ -200,7 +199,6 @@ export const codingManifest: PluginManifest = {
     // The round's model call is the Agent runtime's; `model:invoke` covers only Coding's two drafts (`coding.drafts.write`): the
     // commit message and the title of an untitled session. Turned off, only those two stop (PG-035).
     { permission: "model:invoke", reason: "可选：起草提交说明，并给未命名的对话起标题", reason_text: { key: "coding.permission.model-invoke.reason" } },
-    { permission: "notifications:write", reason: "停下来问你、一轮办完或没办成时告诉你", reason_text: { key: "coding.permission.notifications-write.reason" } },
   ],
   capabilities: {
     provides: [],
@@ -236,10 +234,6 @@ export const codingManifest: PluginManifest = {
   // Its sessions in the list of background work, as rows of the overview table in its own library (`overviewRows`, store.ts).
   overview_projection: { kinds: ["background_task"] },
   // What waits for an approval needs no kind here: the platform tells that for every plugin.
-  notifications: { channels: [
-    { channel_id: "asks", name: "问你一句", name_text: { key: "coding.notice.asks" }, description: "AI 停下来问你，或等你决定接不接着做", description_text: { key: "coding.notice.asks-about" }, recommended: "strong" },
-    { channel_id: "round-done", name: "这一轮办完了", name_text: { key: "coding.notice.round-done" }, description: "交给 Coding 的一轮办完了，或没办成停下了", description_text: { key: "coding.notice.round-done-about" }, recommended: "gentle" },
-  ] },
   // What runs on after the call that set it off, each stopping with the activation. PG-038: an accepted round is followed until it
   // settles (start-round.ts). `continue` is the platform's to run: a round the person queued begins (waits.ts). The session state and goal
   // titles are read and saved apart from the page's read-only queries (observation-job.ts).
@@ -248,7 +242,6 @@ export const codingManifest: PluginManifest = {
     { job_id: CONTINUE_JOB, reason: "你排在别的对话后面的那一轮，轮到时把它开起来", permissions: ["artifact:read", "storage:private"] },
     { job_id: "observe", reason: "独立读取并保存对话状态，页面查询保持只读", permissions: ["artifact:read", "storage:private"] },
     { job_id: "observe-goals", reason: "可选：在已授予 goals:read 时同步保存关联目标标题，供目录立即可读", permissions: ["storage:private", "goals:read"] },
-    { job_id: CODING_TELL_JOB, reason: "停下来问你、一轮办完或没办成时告诉你", permissions: ["notifications:write"] },
   ] },
   // Redeemed by this Runtime instance and bound to the person who owns the sessions; their routes forward to them.
   presentation: codingPresentation,

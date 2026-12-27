@@ -14,7 +14,7 @@ import { sameCarriedRecord } from "@molis-ai/molis-work-contracts/platform/actio
 import type { PlacementExport, PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PagesBody, PagesCommentThread, PagesFolder, PagesRecord, PagesRemovedFolder } from "./contract.js";
 import { pagesTemplateById } from "./templates.js";
-import type { PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginRequestWriter, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 
@@ -27,6 +27,7 @@ export interface PagesSql {
   get(sql: string, parameters?: readonly PagesSqlValue[]): SqlRow | null | undefined;
   all(sql: string, parameters?: readonly PagesSqlValue[]): readonly SqlRow[];
   run(sql: string, parameters?: readonly PagesSqlValue[]): { changes: number | bigint };
+  readonly requests: PluginRequestWriter;
 }
 
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority first. */
@@ -245,32 +246,19 @@ export class PagesStore extends PagesGenerationStore {
   /** Create a selected batch once; a retry returns current records without overwriting edits. */
   importDocuments(input: PagesImportDocumentsInput): PagesRecord[] {
     if (!input.documents.length) throw pagesErrors.invalid("No documents selected for import", { key: "pages.error.import-selection-empty" });
+    const { changed, removed, onCreate } = input.replay ?? IMPORT_REPLAY;
     return this.atomically(() => {
-      const prior = this.db.get("SELECT request_hash, document_ids_json FROM page_imports WHERE request_id = ?", [input.request_id]);
-      if (prior) {
-        const replay = input.replay ?? IMPORT_REPLAY;
-        if (prior.request_hash !== input.request_hash) throw replay.changed();
-        const ids = JSON.parse(String(prior.document_ids_json)) as string[];
-        const documents = ids.map((id) => {
-          try { return this.get(id); }
-          catch (error) {
-            if (isActionError(error, "pages.not_found")) {
-              throw replay.removed();
-            }
-            throw error;
-          }
-        });
-        return documents;
-      }
-      const folder_id = normalizeFolderId(input.folder_id, this);
-      const documents = input.documents.map((document) => this.create({
-        folder_id,
-        ...document,
-      }));
-      this.db.run("INSERT INTO page_imports (request_id, request_hash, document_ids_json, created_at) VALUES (?, ?, ?, ?)",
-        [input.request_id, input.request_hash, JSON.stringify(documents.map((document) => document.id)), new Date().toISOString()]);
-      input.replay?.onCreate?.(documents);
-      return documents;
+      let made: PagesRecord[] | undefined;
+      const { value } = this.db.requests.once({ operation: "documents", key: input.request_id, input: input.request_hash, reused: changed }, () => {
+        const folder_id = normalizeFolderId(input.folder_id, this);
+        made = input.documents.map((document) => this.create({ folder_id, ...document }));
+        onCreate?.(made);
+        return made.map(({ id }) => id);
+      });
+      return made ?? value.map((id) => {
+        try { return this.get(id); }
+        catch (error) { throw isActionError(error, "pages.not_found") ? removed() : error; }
+      });
     });
   }
 

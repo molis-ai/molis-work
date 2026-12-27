@@ -1,11 +1,10 @@
-import { createHash } from "node:crypto";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, actionViewFor, bindActionHandler, findSubjectReader, isSharedRefusalTextKey,
   type ActionDefinition, type ActionErrorText, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { type PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionCardRunInFlight, actionErrorBody, actionErrorKind, canonicalJsonText, compareCodeUnits, definePublishedKind, draftActionCard, isRecord,
+import { actionCardRunInFlight, actionErrorBody, actionErrorKind, compareCodeUnits, definePublishedKind, draftActionCard, isRecord,
   readPresentationOverview, runActionCard, trackActionCardRun, type ActionCard, type CardStore } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { PLATFORM_TEXT_OWNER, providerTextOwner, say, t, textArgs, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -136,7 +135,6 @@ export interface BriefPorts {
   newId(prefix: string): string;
 }
 
-const digest = (value: unknown) => createHash("sha256").update(canonicalJsonText(value, "null")).digest("hex");
 const savedView = (store: BriefStore, brief: BriefRecord): BriefSaved => ({ brief, version: store.version(brief), proposal: store.proposal(brief.brief_id) });
 const targetBrief = (store: BriefStore, briefId: string | undefined) => briefId ? store.get(briefId) : store.home();
 async function writeBrief(ports: BriefPorts, update: (store: BriefStore) => { result: BriefSaved; change?: "version" | "proposal" }): Promise<BriefSaved> {
@@ -313,23 +311,21 @@ type EditInput = typeof workBriefActions.edit extends ActionDefinition<infer Inp
 type ResolveInput = typeof workBriefActions.resolve extends ActionDefinition<infer Input, unknown> ? Input : never;
 
 async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExecutionContext): Promise<BriefSaved> {
-  const hash = digest(input), at = ports.now();
+  const request = JSON.stringify([caller.actor_id, input.request_id]), at = ports.now();
   const before = ports.read(store => {
-    const answered = store.answered<BriefSaved>(caller.actor_id, input.request_id, hash);
-    if (answered) return { answered };
+    if (store.wasAnswered(request)) return null;
     const brief = input.new_topic ? null : targetBrief(store, input.brief_id);
     if (input.new_topic && (input.brief_id || !input.title)) throw workBriefErrors.invalid("A new topic needs a title and no brief_id", { key: "work-brief.error.new-topic" });
     return { brief, current: brief && store.version(brief) };
   });
-  if ("answered" in before) return before.answered!;
+  if (!before) return ports.write(store => store.answerOnce<BriefSaved>(request, input, () => { throw workBriefErrors.unavailable("The answer of this request is gone", { key: "common.error.conflict" }); }));
   const directory = ports.directory(), views = await directory.discover();
   const drafted = await checkedDraft(input.draft, before.current, views, ports, at);
   const sources = withTurns(await readBriefSources(directory, views, before.current?.sources ?? [], at, caller.execution_signal ?? caller.signal!), drafted.attention, before.current?.sources ?? []);
   const named = input.task ? isReadable(await readBriefSubjects(directory, views, [input.task]), input.task) : false;
   const body: BriefBody = { sources, ...drafted }, made = producedBy(caller, input.task, named);
-  return writeBrief(ports, store => {
-    const again = store.answered<BriefSaved>(caller.actor_id, input.request_id, hash);
-    if (again) return { result: again };
+  let change: "version" | "proposal" | undefined;
+  return writeBrief(ports, store => ({ result: store.answerOnce(request, input, () => {
     // The draft lands on the brief as it is now: a sentence the person changed meanwhile is measured here, in the write, so it goes to a
     // proposal instead of being laid over (WBR-05); every other version stays in the list.
     const existing = input.new_topic ? null : targetBrief(store, input.brief_id);
@@ -344,10 +340,9 @@ async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExec
       brief = store.append(brief, brief.revision, body, made, at, existing && input.title ? input.title : undefined);
       store.clearEdits(brief.brief_id, agreed);
     }
-    const result = savedView(store, brief);
-    store.answer(caller.actor_id, input.request_id, hash, result, at);
-    return { result, change: conflicts.length ? "proposal" : "version" };
-  });
+    change = conflicts.length ? "proposal" : "version";
+    return savedView(store, brief);
+  }), ...(change ? { change } : {}) }));
 }
 
 async function refreshBrief(ports: BriefPorts, { brief_id, task }: RefreshInput, caller: ActionExecutionContext) {

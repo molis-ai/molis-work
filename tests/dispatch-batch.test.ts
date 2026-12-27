@@ -128,7 +128,7 @@ for (const [stopped, other] of [["March", "May"], ["May", "March"]] as const) fo
     const gates = { March: Promise.withResolvers<void>(), May: Promise.withResolvers<void>() };
     t.after(() => { gates.March.resolve(); gates.May.resolve(); });
     const w = await world(t, { parent: [() => step, () => toRole("March"), () => "Handed out.", () => ({ ...step, input: { ...step.input, id: "may", title: "Check May" } }), () => toRole("May"), () => "That too.", ...finishes()],
-      part: Array.from({ length: 6 }, () => async (body: Body) => { const month = said(body).includes("of March") ? "March" : "May"; await gates[month].promise; if (then === "fails") throw new Error("model gone"); return `${month} is right.`; }) }, { answered: true });
+      part: Array.from({ length: 6 }, () => async (body: Body) => { const month = said(body).includes("of March") ? "March" : "May"; await gates[month].promise; if (then === "fails") throw new Error("model gone"); return `${month} is right.`; }) });
     const first = await w.start("WRITE_THE_REPORT");
     await w.ended(first.ref);
     const second = await w.start("WRITE_THE_REPORT and check May.");
@@ -153,7 +153,7 @@ test("two steps, each with one part of its own round, and the second is back jus
   const gates = { March: Promise.withResolvers<void>(), May: Promise.withResolvers<void>() };
   t.after(() => { gates.March.resolve(); gates.May.resolve(); });
   const w = await world(t, { parent: [() => step, () => toRole("March"), () => "Handed out.", () => ({ ...step, input: { ...step.input, id: "may", title: "Check May" } }), () => toRole("May"), () => "That too.", ...finishes(12)],
-    part: Array.from({ length: 6 }, () => async (body: Body) => { const month = said(body).includes("of March") ? "March" : "May"; await gates[month].promise; return `${month} is right.`; }) }, { answered: true });
+    part: Array.from({ length: 6 }, () => async (body: Body) => { const month = said(body).includes("of March") ? "March" : "May"; await gates[month].promise; return `${month} is right.`; }) });
   await w.ended((await w.start("WRITE_THE_REPORT")).ref);
   await w.ended((await w.start("WRITE_THE_REPORT and check May.")).ref);
   await until(() => w.seen.part.length === 2, "both at work");
@@ -326,7 +326,7 @@ test("a helper that is back and has done its step lets a step begin that was wai
   });
   const w = await world(t, { parent: [() => step, () => toHelper("March"), () => toHelper("May"), body => ({ name: "board-read", input: { board: boardReport(said(body), "", "", "").input.board } }),
     body => { const { input } = boardReport(said(body), "", "", ""); board = input.board; return { name: "board-plan", input: { board, version: input.version, nodes: [{ id: "layout", title: "Lay March out", dependsOn: ["figures.March"], onFailure: "block-for-human" }] } }; },
-    () => "Handed out.", ...finishes(12)], part }, { answered: true });
+    () => "Handed out.", ...finishes(12)], part });
   await w.ended((await w.start("WRITE_THE_REPORT")).ref);
   await until(() => w.seen.part.length === 2, "both at work");
   const before = w.seen.parent.length;
@@ -418,7 +418,7 @@ for (const why of ["March failed", "May waits for a yes"] as const)
       if (said(body).includes("of March")) { await march.promise; if (why === "March failed") throw new Error("model gone"); return "March is right."; }
       if (why === "March failed") { await may.promise; return "May is right."; }
       return said(body).includes("tool_result") ? "May is right." : { name: "write", input: { path: "may.txt", text: "May" } };
-    }) }, { answered: true });
+    }) });
     await w.ended((await w.start("WRITE_THE_REPORT")).ref);
     await until(() => why === "March failed" ? w.seen.part.length === 2 : w.queue.list(OWNER.project_id, "pending").length, "May at work");
     march.resolve();
@@ -556,7 +556,7 @@ for (const [who, hand] of [["roles", toRole], ["helpers", toHelper]] as const)
       if (said(body).includes("of March")) { await march.promise; return "March is right."; }
       if (said(body).includes("tool_result")) return "May is right.";
       await may.promise; return { name: "write", input: { path: "may.txt", text: "May" } };
-    }) }, { answered: true });
+    }) });
     await w.ended((await w.start("WRITE_THE_REPORT")).ref);
     await until(() => w.seen.part.length === 2, "both at work");
     march.resolve();
@@ -729,7 +729,7 @@ test("one step, two parts of one round: the conversation was told of the first a
   const gates = { March: Promise.withResolvers<void>(), May: Promise.withResolvers<void>() };
   t.after(() => { gates.March.resolve(); gates.May.resolve(); });
   const w = await world(t, { parent: [() => step, () => toRole("March"), () => toRole("May"), () => "Handed out.", () => "I hear you.", ...finishes()],
-    part: Array.from({ length: 6 }, () => async (body: Body) => { const month = said(body).includes("of March") ? "March" : "May"; await gates[month].promise; return `${month} is right.`; }) }, { answered: true });
+    part: Array.from({ length: 6 }, () => async (body: Body) => { const month = said(body).includes("of March") ? "March" : "May"; await gates[month].promise; return `${month} is right.`; }) });
   const { ref } = await w.start("WRITE_THE_REPORT");
   await w.ended(ref);
   await until(() => w.seen.part.length === 2, "both at work");

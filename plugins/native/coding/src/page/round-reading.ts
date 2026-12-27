@@ -14,7 +14,7 @@ import type { codingTimelineWords } from "./timeline-words.js";
 
 /** One tool call, sub-agent or thought of a round, as the run projection records it. */
 export interface RoundStep extends Pick<AgentToolActivity, "call_id" | "settled" | "name" | "target" | "activity_kind" | "capability" | "surface" | "read_material_id" | "output" | "output_truncated" | "output_hidden_lines"
-  | "compaction" | "error_code" | "failure_reason" | "ended_by" | "command_end" | "sequence"> { readonly state: string; readonly at?: string | null }
+  | "compaction" | "error_code" | "failure_reason" | "ended_by" | "command_end" | "sequence" | "undos"> { readonly state: string; readonly at?: string | null }
 
 export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunView, "tool_previews" | "command_preview" | "retry_wait">> {
   readonly ref: { readonly run_id: string };
@@ -63,13 +63,13 @@ export interface DrawnRound { readonly process: string; readonly after: string; 
 /** Steps that change something wherever they reach, a file or a command aside. */
 const ACTS = new Set(["dispatch-subagent", "delegate-work", "follow-up-delegated-work", "steer-subagent", "change-capability", "surface-act", "session-send", "command-stop"]);
 /** Taking work back and updating memory also change the outcome without asking for a review. */
-const CHANGES = new Set([...ACTS, "stop-delegated-work", "remember", "forget-memory", "erase-from-memory", "suggest-memory"]);
+const CHANGES = new Set([...ACTS, "change-reversible", "stop-delegated-work", "remember", "forget-memory", "erase-from-memory", "suggest-memory"]);
 /** Only these go through review; a read started beside one is merely held until the round resumes. */
 const REVIEWED = new Set([...ACTS, "edit", "write", "run-command", "start-command"]);
 /** What came back is worth reading on its own. The rest answers with data for the model. */
 const READABLE = new Set(["run", "start-command", "command-output", "await-commands", "read", "search", "list", "glob", "find-symbol", "read-text", "mcp-read", "compact"]);
 /** Said whole in the line: which action it was, and to whom, matters more than how many. */
-const NAMED = new Set(["change-capability", "session-send"]);
+const NAMED = new Set(["change-capability", "change-reversible", "session-send"]);
 const PHASE: Readonly<Record<string, ReadingTurn["phase"]>> = { "awaiting-review": "waiting", "awaiting-input": "waiting", paused: "paused", completed: "ended", stopped: "stopped", cancelled: "stopped", failed: "broken", "reconcile-required": "broken" };
 const SHOWN_LINES = 24;
 
@@ -153,7 +153,7 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
       words: { name: label, doing: [kind.doing, on, ...(item.state === "queued" ? [uiText.text("coding.timeline.queued")] : [])].filter(Boolean).join(" "), done: label },
       ...(kind.tally === "targets" || kind.tally === "calls" ? NAMED.has(kind.key) ? {} : { tally: { key: kind.key === "other" ? `other:${item.name}` : kind.key, ...(kind.tally === "targets" && item.target ? { thing: item.target } : {}), ...(command ? { ran: true as const } : {}), say: (count: number) => tally(kind, count) } } : {}),
       ...(end !== null && didNotPass(end) ? { unpassed: endWords(end) } : {}), ...(aside ? { aside: true as const } : {}), ...(matters ? { matters: true } : {}),
-      ...(change && outcome === "done" || said.has(item.call_id) ? { shown: true } : {}), ...(subtask ? { outlives: true as const } : {}),
+      ...(change && outcome === "done" || said.has(item.call_id) ? { shown: true } : {}), ...(subtask ? { outlives: true as const } : {}), ...(item.undos?.length && !context.passive ? { undos: item.undos } : {}),
       // One command line is one command, in the background or not; one still running there speaks for none that ended.
       // Its task board is the AI's to put right: a report that met a newer board and then went through is one thing done.
       ...(item.name === "board-report" ? { same: item.name } : command ? namesItsObject(item.target) ? { same: JSON.stringify([leftRunning(item) ? item.name : "command", item.target]) } : {} : namesItsObject(item.target) && kind.tally === "targets" ? { same: JSON.stringify([item.name, item.target]) } : {}),

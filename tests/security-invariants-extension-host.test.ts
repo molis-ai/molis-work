@@ -1,3 +1,4 @@
+import { requestRecords } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import type { NetworkForwarder } from "../apps/local-host/dist/extension-host/network-forwarder.js";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -1109,14 +1110,14 @@ async function database() {
   const path = join(home, `library-${++plugins}.sqlite`);
   const writer = new DatabaseSync(path);
   writer.exec("PRAGMA journal_mode = WAL; CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL)");
-  const reader = new DatabaseSync(path, { readOnly: true });
+  const reader = new DatabaseSync(path, { readOnly: true }), requests = requestRecords(writer, reader);
   const grants = { revoked: false, asked: [] as string[] };
   const declaration = { version: 1, read_permission: "notes:read", write_permission: "notes:write", schema: "" } satisfies PluginDatabaseDeclaration;
   const authorize = (permission: string) => {
     grants.asked.push(permission);
     if (grants.revoked) throw new ActionError("actions.forbidden", "revoked", { text_key: "" });
   };
-  const client = pluginDatabaseClient({ reader, writer, inTransaction: () => writer.isTransaction }, declaration, authorize, {} as PluginInstance, () => false);
+  const client = pluginDatabaseClient({ reader, writer, inTransaction: () => writer.isTransaction }, declaration, authorize, {} as PluginInstance, () => false, requests);
   const count = () => Number((writer.prepare("SELECT count(*) AS n FROM notes").get() as { n: number }).n);
   return { client, writer, grants, count };
 }
@@ -1144,6 +1145,31 @@ test("a plugin's database transaction runs its synchronous body in the worker, o
   await assert.rejects(async () => definition.later(client), (error: unknown) => error instanceof ActionError && error.code === "actions.async_required");
   assert.equal(count(), 2);
   assert.equal(writer.isTransaction, false);
+});
+
+test("a third-party plugin has a request done once in its worker as any plugin has: what it made is given back, another use of the id is refused, and what threw left nothing", async () => {
+  const { client, count } = await database();
+  const { definition } = await load(`export default {
+    async note(db, key, body) {
+      return db.transaction(tx => tx.requests.once({ operation: "create", key, input: { body } }, () => {
+        tx.run("INSERT INTO notes (body) VALUES (?)", [body]);
+        if (body === "bad") throw new Error("make failed");
+        return { id: tx.get("SELECT max(id) AS id FROM notes").id };
+      }));
+    },
+    done(db, key) { return db.requests.done("create", key); },
+    async caught(db) {
+      return db.transaction(tx => {
+        try { tx.requests.once({ operation: "create", key: "r3", input: null }, () => { tx.run("INSERT INTO notes (body) VALUES ('half')"); throw new Error("make failed"); }); } catch { return "went on"; }
+      });
+    },
+  };`);
+  assert.deepEqual(await definition.note(client, "r1", "milk"), { value: { id: 1 }, again: false });
+  assert.deepEqual([await definition.note(client, "r1", "milk"), definition.done(client, "r1"), count()], [{ value: { id: 1 }, again: true }, { value: { id: 1 } }, 1]);
+  await assert.rejects(async () => definition.note(client, "r1", "bread"), (error: unknown) => error instanceof ActionError && error.code === "actions.request_reused");
+  await assert.rejects(async () => definition.note(client, "r2", "bad"), /make failed/);
+  assert.deepEqual([await definition.caught(client), definition.done(client, "r3")], ["went on", null]);
+  assert.deepEqual([count(), definition.done(client, "r2")], [1, null]);
 });
 
 test("SEC: C-09 a grant taken back during a plugin's transaction in the worker writes nothing", async () => {

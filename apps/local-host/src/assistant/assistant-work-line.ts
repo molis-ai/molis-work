@@ -1,7 +1,7 @@
 import { ActionError, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentPendingQuestion, type AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineContentsResult, type MainlineReadResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
-import { eventSaid, toldOnce, waitingMark, workLineWindow, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
+import { eventSaid, toldOnce, waitingAsks, waitingMark, workLineWindow, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createActionDefinition, localDate } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
@@ -239,7 +239,7 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
       // The person confirmed a card that shows this title: it has to be the thing's own.
       if (step.title !== title) throw assistantErrors.invalid("The title is not the one on the line", { key: "common.error.invalid" });
       await beforeWrite(caller);
-      source().putOff(projectId, { object_id: id, mark: waitingMark(step.asks, step.event && eventSaid(step.event)), until: new Date(until).toISOString(), also: step.asks.map(task => task.subject.id), asks: step.asks.flatMap(task => task.decisions.map(one => one.id)) });
+      source().putOff(projectId, { object_id: id, mark: waitingMark(step.asks, step.event && eventSaid(step.event)), until: new Date(until).toISOString(), also: step.asks.map(task => task.subject.id), asks: step.asks.flatMap(waitingAsks) });
       return { until: new Date(until).toISOString() };
     }),
   ] };

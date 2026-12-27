@@ -7,7 +7,8 @@ import type { UiTransferVisualSnapshot } from "@molis-ai/molis-work-contracts/pl
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { KnowledgeCard, KnowledgeCardsResponse, KnowledgeGlobResponse, KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { isSkippedFolder, materialTypeOf } from "@molis-ai/molis-work-contracts/services/materials";
-import type { ArtifactDocumentSourceOffer, ArtifactImportResult as Imported } from "@molis-ai/molis-work-module-artifacts";
+import { bindImportAccounts } from "./import-accounts.js";
+import type { ArtifactImportResult as Imported } from "@molis-ai/molis-work-module-artifacts";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DropMark } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -363,7 +364,6 @@ const MAX_BYTES = ARTIFACT_ORIGINAL_INLINE_MAX_BYTES;
 const textFile = (name: string) => { const type = materialTypeOf(name); return type === "text" || type === "html"; };
 const slowFile = (name: string) => { const type = materialTypeOf(name); return type === "pdf" || type === "image"; };
 interface PickedFile { file: File; path: string }
-interface ImportSources { sources?: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: Array<{ connection_id: string; service_id: string; display_name: string; state: string }> }
 type ImportBatch = { kind: "files" | "online"; phase: "running" | "stopping" };
 
 const wanted = (path: string) => !path.split("/").some((segment, index, all) => index < all.length - 1 ? isSkippedFolder(segment) : segment.startsWith("."));
@@ -403,13 +403,10 @@ async function bodyOf(file: File): Promise<Record<string, unknown>> {
 }
 
 const note = (mark: HTMLElement | null | undefined, text: string) => { if (mark) { mark.textContent = text; mark.title = text; } };
-const importWarning = (saved: Imported) => saved.warnings[0] === undefined ? undefined : globalThis.say.text(saved.warnings[0]);
-function offerProblemText(problem: NonNullable<ArtifactDocumentSourceOffer["problem"]>): string {
-  if (problem.text_key) return globalThis.t.text(problem.text_key);
-  return globalThis.t.text("common.error.unavailable");
-}
-
-function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (items: PickedFile[]) => void, open: () => void): void {
+const importReceipt = (saved: Imported, result: string) =>
+  [result, ...saved.warnings.map(warning => globalThis.say.text(warning))].join("\n");
+function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (items: PickedFile[]) => void, open: () => void, rejected: () => void): () => void {
+  let generation = 0;
   const $ = <T extends Element = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
   for (const selector of ["[data-knowledge-import-pick]", "[data-knowledge-import-folder]"]) {
     const input = $<HTMLInputElement>(selector);
@@ -426,37 +423,16 @@ function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (
       if (!event.dataTransfer?.items.length || !event.dataTransfer.types.includes("Files")) return;
       event.preventDefault();
       if (opens && !dialog.open) open();
-      void dropped(event.dataTransfer.items).then(take).catch(() => undefined);
+      const ticket = generation;
+      void dropped(event.dataTransfer.items).then(items => {
+        if (ticket === generation) take(items);
+      }, () => { if (ticket === generation) rejected(); });
     });
   };
   accept($("[data-knowledge-import-drop]"), false);
   const browse = root.querySelector<HTMLElement>("[data-side-files-browse]");
   if (browse) accept(browse, true);
-}
-
-function paintImportConnections(dialog: HTMLDialogElement, sources: ImportSources, refresh: boolean): boolean {
-  const uiText = globalThis.t;
-  const $ = <T extends Element = HTMLElement>(selector: string) => dialog.querySelector<T>(selector)!;
-  const noteEl = $("[data-knowledge-import-connection-note]");
-  const picker = $<HTMLSelectElement>("[data-knowledge-import-source]");
-  if (refresh) {
-    const selected = picker.value;
-    picker.replaceChildren(...sources.offered.map(offer => new Option(globalThis.say.text(offer.label_ref), offer.source)));
-    if (sources.offered.some(offer => offer.source === selected)) picker.value = selected;
-  }
-  const offer = sources.offered.find(item => item.source === picker.value);
-  const problem = offer?.problem;
-  const rows = problem ? [] : sources.connections.filter(row => row.service_id === offer?.service_id && row.state === "connected");
-  const select = $<HTMLSelectElement>("[data-knowledge-import-connection]");
-  select.replaceChildren(...rows.map(row => new Option(row.display_name, row.connection_id)));
-  select.disabled = Boolean(problem) || rows.length === 0;
-  const ready = offer !== undefined && !problem && rows.length > 0 && sources.sources?.[offer.source] !== false;
-  noteEl.textContent = problem ? offerProblemText(problem)
-    : !offer ? uiText.text("common.error.unavailable")
-    : ready ? uiText.text("workbench.import.document-read-account-needs-read-access")
-    : rows.length > 0 ? uiText.text("common.error.unavailable")
-    : uiText.text("workbench.import.document-tool-not-connected-yet-connect-capabilities-connections");
-  return ready;
+  return () => { generation++; };
 }
 
 async function runFileImportBatch(
@@ -470,7 +446,7 @@ async function runFileImportBatch(
   drawPicked: () => void,
 ): Promise<void> {
   const uiText = globalThis.t;
-  const failedText = () => uiText.text("workbench.import.import-failed-check-file-link-document-permissions-connector");
+  const failedText = () => uiText.text("workbench.import.file-failed");
   if (!queue.length) return;
   drawPicked();
   let done = 0, failed = 0, attempted = 0;
@@ -494,7 +470,7 @@ async function runFileImportBatch(
       done += 1;
       imported.add(item);
       rows[index]?.classList.add("is-done");
-      note(mark, saved.reused ? uiText.text("workbench.import.unchanged") : importWarning(saved) ?? uiText.text("workbench.import.imported"));
+      note(mark, importReceipt(saved, saved.reused ? uiText.text("workbench.import.unchanged") : uiText.text("workbench.import.imported")));
     } catch (error) {
       failed += 1;
       rows[index]?.classList.add("is-failed");
@@ -505,7 +481,7 @@ async function runFileImportBatch(
   // Keep the unattempted tail ahead of failures, so a rejected batch cannot block later files forever.
   const remainingAll = [...queue.slice(attempted), ...latest.slice(queue.length), ...queue.slice(0, attempted).filter(item => !imported.has(item))];
   setPicked(remainingAll);
-  const result = failed ? uiText.text("workbench.import.done-imported-failed-not-imported-reasons-above", { done, failed }) : uiText.text("workbench.import.done-imported-organizing-now", { done });
+  const result = failed ? uiText.text("workbench.import.done-imported-failed-not-imported-reasons-above", { done, failed }) : uiText.text("workbench.import.batch-saved", { done });
   const remaining = remainingAll.length - failed;
   status.textContent = isStopping()
     ? uiText.text("workbench.import.stopped", { done, failed, remaining })
@@ -526,20 +502,32 @@ export function bindKnowledgeImport(root: HTMLElement): void {
   const base = (document.body.dataset.routePrefix || "") + "/api/artifacts";
   const status = $("[data-knowledge-import-status]"), pickedList = $("[data-knowledge-import-picked]");
   const submit = $<HTMLButtonElement>("[data-knowledge-import-submit]"), cancel = $<HTMLButtonElement>("footer [data-knowledge-import-close]");
-  let picked: PickedFile[] = [], active: ImportBatch | null = null, pendingSources: Promise<ImportSources> | undefined, connected = false;
+  let picked: PickedFile[] = [], active: ImportBatch | null = null, onlineResult = "";
+  const address = $<HTMLInputElement>("[data-knowledge-import-url]");
   const kind = () => (dialog.querySelector<HTMLInputElement>("input[name=kind]:checked")?.value ?? "files");
-  const controls = () => {
-    submit.disabled = !!active || (kind() === "online" ? !connected : !picked.length);
+  function controls() {
+    submit.disabled = !!active || (kind() === "online" ? !accounts.selection() : !picked.length);
+    address.disabled = active?.kind === "online";
+    accounts.lock(address.disabled);
     cancel.disabled = active?.phase === "stopping";
     cancel.textContent = uiText.text(active ? active.kind === "online" ? "workbench.import.hide" : "workbench.import.stop-remaining" : "common.control.cancel");
     if (active) dialog.setAttribute("aria-busy", "true"); else dialog.removeAttribute("aria-busy");
-  };
+  }
+  const clearResult = () => { onlineResult = ""; if (kind() === "online" && !active) status.textContent = ""; };
+  const accounts = bindImportAccounts(dialog, base + "/import/sources", request, clearResult, controls);
+  address.addEventListener("input", clearResult);
   async function exclusive(batchKind: ImportBatch["kind"], run: (batch: ImportBatch) => Promise<void>) {
     if (active) return;
     const batch: ImportBatch = { kind: batchKind, phase: "running" };
     active = batch; controls();
     try { await run(batch); }
-    finally { active = null; controls(); root.querySelector<HTMLButtonElement>("[data-side-files-action=refresh]")?.click(); }
+    finally {
+      active = null;
+      if (batchKind === "online" && kind() !== "online") drawPicked();
+      if (kind() === "online") status.textContent = onlineResult;
+      controls();
+      root.querySelector<HTMLButtonElement>("[data-side-files-action=refresh]")?.click();
+    }
   }
   const drawPicked = () => {
     const selection = document.createDocumentFragment();
@@ -548,54 +536,57 @@ export function bindKnowledgeImport(root: HTMLElement): void {
     if (kind() !== "online") submit.disabled = !!active || !picked.length;
     status.textContent = picked.length ? uiText.text("workbench.import.count-count-chosen", { count: picked.length }) : "";
   };
-  const take = (items: PickedFile[]) => { picked = [...picked, ...items.filter(item => wanted(item.path))]; if (!active) drawPicked(); };
+  const take = (items: PickedFile[]) => {
+    const eligible = items.filter(item => wanted(item.path));
+    picked = [...picked, ...eligible];
+    if (active || kind() === "online") return;
+    drawPicked();
+    if (!eligible.length) status.textContent = uiText.text("workbench.import.no-files");
+  };
   const switchKind = async () => {
     const online = kind() === "online";
     $("[data-knowledge-import-local]").hidden = online;
     $("[data-knowledge-import-online]").hidden = !online;
-    if (online) { if (!active) status.textContent = ""; await connections(true); } else if (!active) drawPicked();
+    if (online) {
+      if (!active) status.textContent = onlineResult;
+      if (active?.kind !== "online") await accounts.refresh();
+    } else if (!active) drawPicked();
   };
-  async function connections(refresh = false) {
-    const pending = refresh || !pendingSources ? request()<ImportSources>(base + "/import/sources") : pendingSources;
-    pendingSources = pending; connected = false; controls();
-    try {
-      const sources = await pending;
-      if (pending !== pendingSources) return;
-      connected = paintImportConnections(dialog, sources, refresh);
-      if (kind() === "online") submit.disabled = !!active || !connected;
-    } catch (error) {
-      if (pending === pendingSources) {
-        pendingSources = undefined;
-        $("[data-knowledge-import-connection-note]").textContent = request().text(error, uiText.text("workbench.import.connection-state-cannot-be-loaded"));
-      }
-    }
-  }
   async function importOnline() {
-    const url = $<HTMLInputElement>("[data-knowledge-import-url]").value.trim();
-    if (!/^https:\/\//u.test(url)) { status.textContent = uiText.text("workbench.import.enter-document-s-https-url"); return; }
+    const account = accounts.selection();
+    if (!account) return;
+    const url = address.value.trim();
+    const showResult = (value: string) => { onlineResult = value; status.textContent = value; };
+    if (!/^https:\/\//u.test(url)) { showResult(uiText.text("workbench.import.enter-document-s-https-url")); return; }
     status.textContent = uiText.text("workbench.import.reading-saving");
     try {
       const saved = await request()<Imported>(base + "/import", {
-        body: { source: $<HTMLSelectElement>("[data-knowledge-import-source]").value, url, connection_id: $<HTMLSelectElement>("[data-knowledge-import-connection]").value },
-        fallback: uiText.text("workbench.import.import-failed-check-file-link-document-permissions-connector"),
+        body: { ...account, url },
+        fallback: uiText.text("workbench.import.online-failed"),
       });
-      status.textContent = uiText.text("workbench.import.imported-title-organizing-now", { title: saved.title });
-    } catch (error) { status.textContent = request().text(error); await connections(true); }
+      showResult(importReceipt(saved, saved.reused
+        ? uiText.text("workbench.import.document-unchanged", { title: saved.title })
+        : uiText.text("workbench.import.document-saved", { title: saved.title })));
+    } catch (error) {
+      showResult(request().text(error));
+      await accounts.refresh();
+    }
   }
 
   submit.addEventListener("click", () => void (kind() === "online"
     ? exclusive("online", importOnline)
     : exclusive("files", batch => runFileImportBatch(base, batch, picked, () => picked, next => { picked = next; }, pickedList, status, drawPicked))));
   cancel.addEventListener("click", () => {
-    if (!active) { picked = []; drawPicked(); dialog.close(); return; }
+    if (!active) { cancelDrops(); picked = []; clearResult(); drawPicked(); dialog.close(); return; }
     if (active.kind === "online") { dialog.close(); return; }
     active.phase = "stopping"; controls();
     status.textContent = uiText.text("workbench.import.stopping");
   });
   dialog.querySelectorAll<HTMLInputElement>("input[name=kind]").forEach(input => input.addEventListener("change", () => void switchKind()));
-  $("[data-knowledge-import-source]").addEventListener("change", () => void connections());
   dialog.querySelectorAll("header [data-knowledge-import-close]").forEach(control => control.addEventListener("click", () => dialog.close()));
   const open = () => { if (!active) status.textContent = ""; dialog.showModal(); void switchKind(); };
-  bindFileSelection(root, dialog, take, open);
+  const cancelDrops = bindFileSelection(root, dialog, take, open, () => {
+    if (!active && kind() !== "online") status.textContent = uiText.text("workbench.import.drop-failed");
+  });
   root.querySelector("[data-knowledge-import-open]")?.addEventListener("click", open);
 }

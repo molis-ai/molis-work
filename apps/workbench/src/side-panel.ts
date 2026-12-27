@@ -312,8 +312,8 @@ function renderKnowledgeImportDialog(_L: SidePanelPrimitives["readText"]): strin
           <div class="knowledge-import-files" data-knowledge-import-local>
             <div class="knowledge-import-drop" data-knowledge-import-drop>
               <span>${uiText("workbench.side-panel-files.drop-files-folders-here")}</span>
-              <label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.side-panel-files.choose-file")}<input type="file" multiple hidden data-knowledge-import-pick></label>
-              <label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.side-panel-files.choose-folder")}<input type="file" multiple webkitdirectory hidden data-knowledge-import-folder></label>
+              <label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.side-panel-files.choose-file")}<input type="file" multiple class="mw-sr-only" data-knowledge-import-pick></label>
+              <label class="mw-btn mw-btn--secondary mw-btn--sm">${uiText("workbench.side-panel-files.choose-folder")}<input type="file" multiple webkitdirectory class="mw-sr-only" data-knowledge-import-folder></label>
             </div>
             <p class="knowledge-import-help">${uiText("workbench.side-panel-files.import-help")}</p>
             <ul class="knowledge-import-picked" data-knowledge-import-picked></ul>
@@ -467,16 +467,17 @@ dialog.mw-dialog.knowledge-import{width:min(520px,calc(100vw - 32px));max-height
 .knowledge-import-files,.knowledge-import-online{display:grid;gap:10px}
 .knowledge-import-files[hidden],.knowledge-import-online[hidden]{display:none}
 .knowledge-import-drop{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;padding:20px 12px;border:1px dashed var(--line);border-radius:10px;color:var(--muted);font-size:13px;text-align:center}
+.knowledge-import-drop .mw-btn:focus-within{outline:var(--focus-stroke);outline-offset:2px}
 .knowledge-import-drop.is-over{border-color:var(--action,var(--accent));background:var(--nav-hover)}
 .knowledge-import-picked{display:grid;gap:2px;max-height:180px;margin:0;padding:0;overflow:auto;list-style:none;font-size:12px}
 .knowledge-import-picked li{display:flex;justify-content:space-between;gap:8px;padding:3px 0}
 .knowledge-import-picked li span{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.knowledge-import-picked li small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.knowledge-import-picked li small{min-width:0;overflow-wrap:anywhere;white-space:pre-line;color:var(--muted)}
 .knowledge-import-picked li.is-failed small{color:var(--tone-blocked,var(--red))}
 .knowledge-import-picked li.is-done small{color:var(--tone-done,var(--green))}
-.knowledge-import-online label{display:grid;gap:6px;font-size:13px}
-.knowledge-import-online :is(.mw-select,.mw-input){width:100%}
-.knowledge-import-status{margin:0;min-height:1em;color:var(--muted);font-size:12px}
+.knowledge-import-online label{display:grid;min-width:0;gap:6px;font-size:13px}
+.knowledge-import-online :is(.mw-select,.mw-input){width:100%;min-width:0}
+.knowledge-import-status{margin:0;min-height:1em;white-space:pre-line;overflow-wrap:anywhere;color:var(--muted);font-size:12px}
 .knowledge-import-form footer{display:flex;justify-content:flex-end;gap:8px}
 @container side-panel (min-width:720px){
  .side-files{grid-template-columns:minmax(220px,300px) minmax(0,1fr)}

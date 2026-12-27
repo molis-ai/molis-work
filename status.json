@@ -1,6 +1,6 @@
 {
-  "revision": "6b405d28dda7ca6467b8734cf2171cbaba0eb770",
-  "generatedAt": "2026-12-27T20:04:03Z",
+  "revision": "61aa882745721849858e04a0a263a71359459904",
+  "generatedAt": "2026-12-27T20:14:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -2302,12 +2302,13 @@
       "prs": [
         "2288",
         "2295",
-        "2298"
+        "2298",
+        "4193"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "37.md：工程实现合入 #2288，合后修复 #2295、#2298；仅本人验收待做",
+      "note": "37.md：工程实现合入 #2288，合后修复 #2295、#2298；仅本人验收待做；#4193 修复切换事项的测试操作，已打开的项目菜单可直接切回，继续验收会话、草稿和选区恢复。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8960,7 +8961,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/6b405d28dda7ca6467b8734cf2171cbaba0eb770/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/61aa882745721849858e04a0a263a71359459904/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10114,10 +10115,6 @@
       "title": "修复跨空间草稿回填和命令误计，明确助理的操作回执"
     },
     {
-      "number": 4193,
-      "title": "修复全量回归中的工作台事项切换、插件操作和状态同步测试"
-    },
-    {
       "number": 4219,
       "title": "插件动作在同步和异步准入前都保留原取消原因"
     },
@@ -10344,6 +10341,18 @@
     {
       "number": 4309,
       "title": "事项主页和项目主页提速：一次请求只读一遍目录，后台写记录不再抢密钥锁"
+    },
+    {
+      "number": 4310,
+      "title": "把事项详情合入「事项」页，复用同一个标签"
+    },
+    {
+      "number": 4311,
+      "title": "区分来源正文缺失与读取失败，保留仍可查看的消息信息"
+    },
+    {
+      "number": 4312,
+      "title": "按所见版本和原对象执行操作卡，核对后台任务回执"
     }
   ]
 }

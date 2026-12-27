@@ -1,6 +1,6 @@
 {
   "revision": "3b50cd4cc16a24d960e1c2363398ebc4671d3100",
-  "generatedAt": "2026-12-27T22:18:11Z",
+  "generatedAt": "2026-12-27T22:20:59Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10420,6 +10420,10 @@
     {
       "number": 4336,
       "title": "fix(placement): 跨空间移动重试时逐字核对六个插件的原文"
+    },
+    {
+      "number": 4337,
+      "title": "fix(catalog): 说清 41 项服务的授权与同步范围，区分企业微信和个人微信"
     }
   ]
 }

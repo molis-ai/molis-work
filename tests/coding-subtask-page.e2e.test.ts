@@ -52,8 +52,16 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
       evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
     const frame = await pluginFrameBrowser(t, host, CODING_PLUGIN_ID);
     const next = "/projects/" + project + "/?openPlugin=" + CODING_PLUGIN_ID;
-    await page.command("Page.navigate", { url: home.origin + "/locale?lang=en&next=" + encodeURIComponent(next) });
     const link = '[data-coding-session="' + session.session_id + '"]';
+    // Keep the row drawn from the directory even if the full read wins the race with the first browser poll.
+    await page.command("Page.addScriptToEvaluateOnNewDocument", { source: `{
+      const watch = new MutationObserver(() => {
+        const button = document.querySelector(${JSON.stringify(link)});
+        if (button) { window.firstDrawn = button; watch.disconnect(); }
+      });
+      if (window !== window.top) watch.observe(document, { childList: true, subtree: true });
+    }` });
+    await page.command("Page.navigate", { url: home.origin + "/locale?lang=en&next=" + encodeURIComponent(next) });
     await frame.waitFor(`(window.firstSession = document.querySelector(${JSON.stringify(link)}))?.checkVisibility()`, 30_000);
     assert.equal(await frame.evaluate("window.firstSession.textContent"), title);
     assert.equal(await frame.evaluate("!!document.querySelector('[data-coding-session] review')"), false);
@@ -63,6 +71,8 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
     await frame.waitFor(`${CODING_ON_SHOW} === ${JSON.stringify(session.session_id)}`, 30_000);
     assert.equal(await frame.evaluate(`window.firstSession === document.querySelector(${JSON.stringify(link)})`), true,
       "the first full read of the list must preserve the row the person clicked");
+    assert.equal(await frame.evaluate("window.firstDrawn === window.firstSession"), true,
+      "the first directory button survives even when the state read finishes before the press");
     // The way to a subtask's conversation is among the round's steps, under its step.
     const open = "[data-coding-process] [data-coding-child-conversation]";
     await frame.waitFor(`Boolean(document.querySelector('${open}'))`, 30_000);

@@ -301,7 +301,7 @@
     "todo.summary.found": "找到 {count} 件",
     "todo.summary.overdue": "{count} 件已逾期",
     "todo.summary.planned-or-doing": "{count} 件计划今天做或正在做",
-    "todo.summary.unscheduled": "{count} 件还没有日期，有空时安排一下",
+    "todo.summary.unscheduled": "{count} 件待办未设置日期",
     "todo.summary.upcoming": "未来 7 天有 {count} 件截止",
     "todo.view.all": "全部",
     "todo.view.review": "待你确认",

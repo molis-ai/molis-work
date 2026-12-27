@@ -319,7 +319,7 @@
     "todo.summary.found": "{count} found",
     "todo.summary.overdue": "{count} overdue",
     "todo.summary.planned-or-doing": "{count} planned for today or in progress",
-    "todo.summary.unscheduled": "{count} without a date; schedule them when you can",
+    "todo.summary.unscheduled": "{count} with no date set",
     "todo.summary.upcoming": "{count} due in the next 7 days",
     "todo.view.all": "All",
     "todo.view.review": "Waiting for your decision",

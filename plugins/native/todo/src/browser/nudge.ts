@@ -41,7 +41,7 @@ export function installNudge(page: TodoPage): void {
     page.openSide("nudge", { title: uiText.text("todo.nudge.title"), back: `[data-todo-nudge="${CSS.escape(person.key)}"]` }, (body, signal) => {
       const follow = renderSelect({ size: "sm", attrs: { "data-nudge-follow": true }, optionsHtml: FOLLOWS.map(days =>
         `<option value="${days ?? ""}"${days === letter.follow ? " selected" : ""}>${escapeHtml(days === null ? uiText.text("todo.nudge.follow-never") : uiText.text(FOLLOW_NAMES[days]!, { date: dateArg(inDays(days), "month-day") }))}</option>`).join("") });
-      body.innerHTML = `${items.length > 1 ? `<div class="todo-nudge-items" role="group" aria-label="${escapeHtml(uiText.text("todo.nudge.items-label"))}">${items.map(item =>
+      body.innerHTML = `${items.length > 1 || items.some(item => letter.left.has(item.id)) ? `<div class="todo-nudge-items" role="group" aria-label="${escapeHtml(uiText.text("todo.nudge.items-label"))}">${items.map(item =>
           `<button type="button" class="todo-nudge-item" data-nudge-item="${escapeHtml(item.id)}">${icon("check")}<span>${escapeHtml(item.title)}</span></button>`).join("")}</div>` : ""}
         <div data-nudge-note aria-live="polite"></div>
         <div class="todo-nudge-letter" data-nudge-letter></div>
@@ -52,17 +52,21 @@ export function installNudge(page: TodoPage): void {
       const $ = <T extends HTMLElement = HTMLElement>(selector: string) => body.querySelector<T>(selector)!;
       const sent = $<HTMLButtonElement>("[data-nudge-sent]"), note = $("[data-nudge-note]"), error = $("[data-nudge-error]");
       let drafting: AbortController | null = null, stage: Drafting = "ready", raw = "", busy = false, gone = false;
+      const asked = () => items.filter(item => !letter.left.has(item.id));
+      const about = () => JSON.stringify(asked().map(item => item.id));
+      const place = $("[data-nudge-letter]");
+      if (!letter.typed && letter.about !== about()) Object.assign(letter, { subject: "", text: "" });
       // Typing is the person's letter: whatever was being drafted stops and never writes over it.
-      const card = host.letter($("[data-nudge-letter]"), { to: letter.address, subject: letter.subject, text: letter.text }, { signal, onEdit: ({ to, subject, text }, written) => {
+      const card = host.letter(place, { to: letter.address, subject: letter.subject, text: letter.text }, { signal, onEdit: ({ to, subject, text }, written) => {
         letter.address = to;
         // Correcting the address alone is not writing the letter.
         if (written || letter.typed) Object.assign(letter, { subject, text, typed: written });
-        if (letter.typed && drafting) { drafting.abort(); drafting = null; stage = "ready"; paint(); }
+        if (letter.typed && stage !== "ready") { drafting?.abort(); drafting = null; stage = "ready"; paint(); }
       }, onSending: on => { letter.sending = on ? asked().map(item => item.id) : null; paint(); } });
-      const asked = () => items.filter(item => !letter.left.has(item.id));
       const paint = () => {
         const none = asked().length === 0, waiting = stage === "drafting";
-        for (const chip of body.querySelectorAll<HTMLElement>("[data-nudge-item]")) { chip.setAttribute("aria-pressed", String(!letter.left.has(chip.dataset.nudgeItem!))); (chip as HTMLButtonElement).disabled = letter.sending !== null; }
+        place.hidden = none;
+        for (const chip of body.querySelectorAll<HTMLElement>("[data-nudge-item]")) { chip.setAttribute("aria-pressed", String(!letter.left.has(chip.dataset.nudgeItem!))); (chip as HTMLButtonElement).disabled = busy || letter.sending !== null; }
         // On its way the letter says what it says; once it went out, the button is there to write it down again if that failed.
         sent.disabled = busy || none || letter.sending !== null && !gone;
         const say = (text: string, action?: { name: string; label: string }) => {
@@ -83,12 +87,13 @@ export function installNudge(page: TodoPage): void {
         } else note.replaceChildren();
       };
       const draft = async () => {
+        if (letter.typed || busy || letter.sending || signal.aborted) return;
         drafting?.abort();
         const ids = asked().map(item => item.id);
         if (!ids.length) { drafting = null; stage = "ready"; paint(); return; }
         const run = drafting = new AbortController();
         stage = "drafting";
-        Object.assign(letter, { subject: "", text: "", about: ids.join() });
+        Object.assign(letter, { subject: "", text: "", about: JSON.stringify(ids) });
         card.update({ subject: "", text: "" });
         paint();
         try {
@@ -104,9 +109,10 @@ export function installNudge(page: TodoPage): void {
         paint();
       };
       const start = async () => {
+        const requested = about();
         const answer = await host.actionAvailability(draftAction).catch(() => null);
-        if (signal.aborted || letter.typed) return;
-        if (answer && !answer.available) { stage = "no-model"; paint(); return; }
+        if (signal.aborted || letter.typed || requested !== about() || drafting) return;
+        if (answer && !answer.available) { stage = answer.code === "actions.model_required" ? "no-model" : "failed"; paint(); return; }
         await draft();
       };
       const chooseModel = async () => {
@@ -116,6 +122,7 @@ export function installNudge(page: TodoPage): void {
       const record = async () => {
         if (busy) return;
         const ids = letter.sending ?? asked().map(item => item.id), to = letter.address.trim();
+        if (!ids.length) return;
         busy = true;
         error.hidden = true;
         paint();
@@ -152,7 +159,7 @@ export function installNudge(page: TodoPage): void {
         const target = event.target instanceof Element ? event.target : null;
         const chip = target?.closest<HTMLElement>("[data-nudge-item]")?.dataset.nudgeItem, act = target?.closest<HTMLElement>("[data-nudge-act]")?.dataset.nudgeAct;
         if (chip) {
-          if (letter.sending) return;
+          if (busy || letter.sending) return;
           if (!letter.left.delete(chip)) letter.left.add(chip);
           // A letter the person has written in stays theirs; an untouched draft follows what it asks about.
           if (letter.typed || stage === "no-model") paint(); else void draft();
@@ -160,7 +167,7 @@ export function installNudge(page: TodoPage): void {
         else if (act === "again") void draft();
       }, { signal });
       paint();
-      if (!letter.typed && (!letter.text || letter.about !== asked().map(item => item.id).join())) void start();
+      if (!letter.typed && !letter.text && asked().length) void start();
       // Sent from the card: the page only writes down that it was, to whom.
       card.sent.then(({ letter: { to } }) => { gone = true; letter.address = to; return record(); }, failure => {
         const wasSending = letter.sending !== null;

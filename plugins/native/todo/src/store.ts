@@ -102,7 +102,7 @@ export abstract class TodoStoreBase {
 
   listPage(_access: TodoAccess, view: ListView, query: string, day: string, request: PageRequest, person?: string) {
     const words = query.trim().toLocaleLowerCase();
-    if (view === "all" && !words) return readActivePage(this.db, day, request);
+    if (view === "all" && !words && person === undefined) return readActivePage(this.db, day, request);
     const rows = this.db.all(`SELECT ${VIEW_COLUMNS}
       ${words ? ", title, notes, sources_json" : ""} FROM todo_items`) as readonly (ViewRow | SearchRow)[];
     const candidates: ViewItem[] = [];

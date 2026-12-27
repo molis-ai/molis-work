@@ -116,7 +116,7 @@ export function paintDraft(page: TodoPage): void {
 
 interface Opens { readonly surface: string; readonly id: string }
 const FIELD_KEYS: Record<string, string> = {
-  title: "todo.field.title-name", notes: "todo.field.notes", due_date: "todo.field.due-date", due_time: "todo.field.due-time",
+  title: "todo.field.title-name", other_title: "todo.field.title-name", notes_marks: "todo.field.notes", notes: "todo.field.notes", source_added: "todo.field.sources", source_removed: "todo.field.sources", due_date: "todo.field.due-date", due_time: "todo.field.due-time",
   planned_date: "todo.field.planned-date", remind_at: "todo.quick.remind", important: "todo.field.important", waiting: "todo.field.waiting", repeat: "todo.field.repeat",
 };
 const RESULT_STATE_KEYS: Record<string, string> = { changed: "todo.result.changed", missing: "todo.result.missing", unavailable: "todo.result.unavailable", moved: "todo.result.moved" };
@@ -188,8 +188,14 @@ export function installWorks(page: TodoPage): void {
   let sequence = 0;
   page.loadWorks = async (item, signal) => {
     const ticket = ++sequence;
-    const found = await page.host.invokeAction<{ works: AssistantWork[] }>({ capability_id: "assistant.works.related" }, { kind: "todo_item", id: item.id, results: true })
-      .then(read => read.works, () => []);
+    let found: AssistantWork[];
+    try { ({ works: found } = await page.host.invokeAction<{ works: AssistantWork[] }>({ capability_id: "assistant.works.related" }, { kind: "todo_item", id: item.id, results: true })); }
+    catch (error) {
+      if (ticket === sequence && !signal?.aborted && state.selected?.id === item.id) {
+        page.showFailure(error, uiText.text("todo.error.works"), { retry: () => { void page.loadWorks(item); } });
+      }
+      return;
+    }
     const unique = found.filter((work, index) => found.findIndex(other => other.work_id === work.work_id) === index);
     if (ticket !== sequence || signal?.aborted || state.selected?.id !== item.id || JSON.stringify(state.works) === JSON.stringify(unique)) return;
     state.works = unique;
@@ -250,6 +256,7 @@ function describeChange(page: TodoPage, change: TodoChange): string {
   // The reminder each next todo starts with is kept in the repeat; only another rule is a change of the repeat to the person.
   const ruleOf = (fields: Readonly<Record<string, unknown>> | null) => JSON.stringify((fields?.repeat as TodoItem["repeat"] | undefined)?.rule);
   const names = Object.keys(change.after).filter(key => key !== "repeat" || ruleOf(change.before) !== ruleOf(change.after)).map(key => (FIELD_KEYS[key] ? uiText.text(FIELD_KEYS[key]) : "")).filter(Boolean);
+  if (!names.length) return uiText.text("todo.history.updated", { actor });
   return uiText.text("todo.history.changed", { actor, fields: listArg([...new Set(names)]) });
 }
 

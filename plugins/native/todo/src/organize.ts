@@ -189,9 +189,15 @@ export class TodoOrganizer {
       }
       const twin = byFingerprint.get(print);
       if (twin) {
-        const { unverified: twinUnverified, ...twinRest } = twin;
         aliases.set(candidate.ref, twin.ref);
-        byFingerprint.set(print, { ...twinRest, ...(twinUnverified && candidate.unverified ? { unverified: true } : {}),
+        // A repeated title from another call can have no usable source in that call. Only the
+        // sourced draft contributes details in this case. Never transfer its verification.
+        if (!twin.existing && !candidate.existing && Boolean(twin.evidence.length) !== Boolean(candidate.evidence.length)) {
+          if (candidate.evidence.length) byFingerprint.set(print, { ...candidate, ref: twin.ref });
+          continue;
+        }
+        const { unverified: twinUnverified, ...twinRest } = twin;
+        byFingerprint.set(print, { ...twinRest, ...(twinUnverified || candidate.unverified ? { unverified: true } : {}),
           depends_on: [...twin.depends_on, ...candidate.depends_on],
           evidence: [...twin.evidence, ...candidate.evidence.filter(entry => !twin.evidence.some(own => own.material === entry.material && own.excerpt === entry.excerpt))] });
         continue;
@@ -286,7 +292,7 @@ export class TodoOrganizer {
           const fields: TodoFields = {
             title: edits.title ?? candidate.title, notes: edits.notes ?? candidate.why,
             due_date: edits.due_date !== undefined ? edits.due_date : candidate.due_date,
-            due_time: edits.due_time !== undefined ? edits.due_time : candidate.due_time,
+            due_time: edits.due_time !== undefined ? edits.due_time : edits.due_date === null ? null : candidate.due_time,
             planned_date: edits.planned_date !== undefined ? edits.planned_date : null,
             waiting: candidate.kind === "waiting" && candidate.waiting ? { who: candidate.waiting.who, what: candidate.waiting.what, follow_up_on: null,
               contact: candidate.waiting.address ? { channel: "email", address: candidate.waiting.address } : null, since: candidate.waiting.since ?? undefined } : undefined,
@@ -398,6 +404,11 @@ export const todoOnboardingActions = {
     ONBOARDING_DRAFT_KEEP_INPUT_SCHEMA, ONBOARDING_DRAFT_KEEP_RESULT_SCHEMA, WRITE, ["user"], { invalidates: [] }),
 };
 
+const EXISTING_ACTIONS = {
+  same: "todo.onboarding.related-existing", conflict: "todo.onboarding.existing-conflict", update: "todo.onboarding.existing-update",
+  maybe_done: "todo.onboarding.existing-complete", reopen: "todo.onboarding.existing-reopen",
+} as const;
+
 const ONBOARD_KIND_KEYS = { request: "todo.onboarding.kind-request", commitment: "todo.onboarding.kind-commitment", waiting: "todo.onboarding.kind-waiting", suggestion: "todo.onboarding.kind-suggestion" } as const;
 const ONBOARD_STATE: Record<TodoCandidate["kind"], OnboardingDraftCandidate["label"]["state"]> = { request: "answer", commitment: "running", waiting: "waiting", suggestion: "idle" };
 const textArg = (name: string, value: string): TextArg => ({ name, kind: "text", text: value });
@@ -414,7 +425,7 @@ function onboardingDraftBatch(batch: TodoBatch): OnboardingDraftBatch {
       const meta: TextRef[] = [
         ...(dateArg ? [candidate.due_phrase ? { key: "todo.onboarding.due-written", args: [dateArg, textArg("phrase", candidate.due_phrase)] } : { key: "todo.onboarding.due", args: [dateArg] }] : []),
         ...(candidate.kind === "waiting" && candidate.waiting ? [{ key: "todo.onboarding.waiting-who", args: [textArg("who", candidate.waiting.who)] }] : candidate.owner.stated ? [] : [{ key: "todo.onboarding.owner-unclear" }]),
-        ...(candidate.existing ? [{ key: "todo.onboarding.related-existing" }] : []),
+        ...(candidate.existing ? [{ key: EXISTING_ACTIONS[candidate.existing.relation], args: [textArg("title", candidate.existing.title)] }] : []),
         ...(candidate.unverified ? [{ key: "todo.onboarding.unverified" }] : []),
       ];
       return { candidate_id: candidate.candidate_id, title: candidate.title, selected: candidate.selected,
@@ -482,6 +493,8 @@ const LABELS: Record<string, [string, string]> = {
   request: ["todo.review.kind-request", "Action needed"], commitment: ["todo.review.kind-commitment", "Your commitment"],
   waiting: ["todo.review.kind-waiting", "Waiting on"], suggestion: ["todo.review.kind-suggestion", "Suggestion"],
   added: ["todo.review.done-added", "Added"], merged: ["todo.review.done-merged", "Merged"],
+  same: ["todo.batch.relation-same", "Same to-do"], conflict: ["todo.batch.relation-conflict", "Conflicts with your edits"],
+  update: ["todo.batch.relation-update", "Suggested update"], maybe_done: ["todo.batch.relation-maybe-done", "May be complete"], reopen: ["todo.batch.relation-reopen", "Suggested reopening"],
   updated: ["todo.review.done-updated", "Updated"], ignored: ["todo.review.done-ignored", "Ignored"],
 };
 const labelOf = (key: string) => { const entry = Object.hasOwn(LABELS, key) ? LABELS[key]! : null; return (entry ? tryUiText(entry[0]) : undefined) ?? entry?.[1] ?? key; };
@@ -492,10 +505,12 @@ export function batchText(batch: TodoBatch): string {
   const lines = [tryUiText("todo.context.status-line", { status: statusLabel }) ?? `Status: ${statusLabel}`,
     ...batch.notes.map(note => tryUiText("todo.context.notes-line", { notes: note }) ?? `Note: ${note}`)];
   for (const candidate of batch.candidates) {
+    const due = [candidate.due_date, candidate.due_time].filter(Boolean).join(" ");
+    const relation = candidate.existing ? labelOf(candidate.existing.relation) : "";
     const parts = [
       `[${labelOf(candidate.kind)}] ${candidate.title}${candidate.decision ? ` (${labelOf(candidate.decision.action)})` : ""}`,
-      ...(candidate.due_date ? [tryUiText("todo.batch.due-inline", { date: candidate.due_date }) ?? `due ${candidate.due_date}`] : []),
-      ...(candidate.existing ? [tryUiText("todo.batch.existing-relation-line", { title: candidate.existing.title, relation: candidate.existing.relation }) ?? `existing "${candidate.existing.title}": ${candidate.existing.relation}`] : []),
+      ...(candidate.due_date ? [tryUiText("todo.batch.due-inline", { date: due }) ?? `due ${due}`] : []),
+      ...(candidate.existing ? [tryUiText("todo.batch.existing-relation-line", { title: candidate.existing.title, relation }) ?? `existing "${candidate.existing.title}": ${relation}`] : []),
     ];
     lines.push(`- ${parts.length > 1 ? (activeUiLocale() ? format.list.text(parts) : new Intl.ListFormat(activeUiIntlLocale()).format(parts)) : parts[0]}`);
     for (const entry of candidate.evidence) {
@@ -567,7 +582,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
         const reply = await ports.complete(prompt, { signal: caller.signal, ...(organizer ? { system: basic } : {}), output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(text_materials ? { text_materials } : {}) });
         replyValidate = reply.validateResult;
         if (reply.json_invalid || reply.truncated) unread = { text: reply.text, ...replyFlags(reply) };
-        else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, visibleById, today);
+        else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, visibleById, today, new Set(visiblePieces.map(piece => piece.index + 1)));
       } catch (error) {
         caller.signal?.throwIfAborted();
         failure = error;

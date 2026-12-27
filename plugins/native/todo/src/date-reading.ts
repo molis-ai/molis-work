@@ -35,7 +35,7 @@ const int = (value: unknown, min: number, max: number): number | null => { const
 /** `HH:MM`, also given as `8:30` or with seconds. Null when no time is given, undefined when what is given names none. */
 const clock = (value: unknown): string | null | undefined => {
   if (value === null || value === undefined || (typeof value === "string" && !value.trim())) return null;
-  const given = typeof value === "string" ? /^(\d{1,2}):(\d{2})(?::\d{2})?$/u.exec(value.trim()) : null, time = given && `${given[1]!.padStart(2, "0")}:${given[2]}`;
+  const given = typeof value === "string" ? /^(\d{1,2}):(\d{2})(?::[0-5]\d)?$/u.exec(value.trim()) : null, time = given && `${given[1]!.padStart(2, "0")}:${given[2]}`;
   return isTodoTime(time) ? time : undefined;
 };
 const note = (value: unknown): string | null => typeof value === "string" && value.trim() ? value.trim() : null;
@@ -114,6 +114,7 @@ export function resolveTodoDate(expression: TodoDateExpression, anchor: Date): {
 export function wallClock(value: string | null | undefined): Date | null {
   if (!value || !Number.isFinite(Date.parse(value))) return null;
   const written = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/u.exec(value.trim());
+  if (written && (!isTodoDate(written[0].slice(0, 10)) || (written[4] && !isTodoTime(written[0].slice(11))))) return null;
   return written ? new Date(Number(written[1]), Number(written[2]) - 1, Number(written[3]), Number(written[4] ?? 12), Number(written[5] ?? 0)) : new Date(value);
 }
 

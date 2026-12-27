@@ -125,7 +125,9 @@ export const todoManifest: PluginManifest = {
     { permission: "skills:read", reason: "供待办整理师按需读取内置的整理方法", reason_text: { key: "todo.permission.skills-read.reason" } },
     ...TODO_ACTION_PERMISSIONS.map(permission => permission === "artifact:write"
       ? { permission, reason: "将所选待办保存为只读固定版本以便发布", reason_text: { key: "todo.permission.artifact-write.reason" } }
-      : { permission, reason: "在你的权限范围内读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } }),
+      : permission === "model:invoke"
+        ? { permission, reason: "将相关待办和材料交给所选模型，识别日期、整理待办或起草跟进消息", reason_text: { key: "todo.permission.model-invoke.reason" } }
+        : { permission, reason: "在你的权限范围内读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } }),
   ],
   capabilities: { provides: [] },
   events: { publishes: [], subscribes: [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }] },

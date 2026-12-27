@@ -191,12 +191,16 @@ export function organizePrompt(prompt_id: string, input: {
   return text_materials.length ? { prompt, text_materials } : { prompt };
 }
 
+const escapeMailbox = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
 /** What the cited materials say of a wait: an address one of them has word for word, and the earliest day it was written. */
 function askedIn(evidence: readonly { material: number; excerpt: string }[], materials: readonly TodoOrganizeMaterial[], address: string, today: string): { address: string | null; since: string | null } {
   const cited = evidence.map(entry => ({ material: materials[entry.material - 1]!, excerpt: entry.excerpt }));
   const days = cited.flatMap(({ material, excerpt }) => writtenTimes(material, excerpt, []))
     .flatMap(time => { const at = wallClock(time); return at ? [localDate(at)] : []; }).sort();
-  return { address: isMailAddress(address) && cited.some(({ material }) => material.text.toLowerCase().includes(address.toLowerCase())) ? address : null,
+  // Check the boundaries of the supplied mailbox. A suffix of another local part or a prefix of a longer domain is not that address.
+  const mailbox = isMailAddress(address) ? new RegExp(String.raw`(?<![a-z0-9.!#$%&'*+/=?^_\x60{|}~@-])${escapeMailbox(address)}(?![a-z0-9_@-]|\.[a-z0-9])`, "iu") : null;
+  return { address: mailbox && cited.some(({ material }) => mailbox.test(material.text)) ? address : null,
     since: days[0] && days[0] <= today ? days[0] : null };
 }
 
@@ -207,19 +211,20 @@ const cleanText = (value: unknown): string => typeof value === "string" ? value.
  * passage's material, known todos only, edited fields protected. A candidate whose passage is not found word for word
  * is still listed, marked unverified, for the person to judge; what cannot be checked is marked uncertain.
  */
-export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly TodoOrganizeMaterial[], existing: ReadonlyMap<string, TodoItem>, today: string = localDate()): TodoOrganizeParse {
+export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly TodoOrganizeMaterial[], existing: ReadonlyMap<string, TodoItem>, today: string = localDate(), visible?: ReadonlySet<number>): TodoOrganizeParse {
   const candidates: TodoCandidateDraft[] = [];
   // Every candidate, piece of evidence and note the model gave is kept: none is silently dropped for count (113-6 ③ C13).
   const names = reply.candidates.map((value, position) => value.ref?.trim() || `c${position + 1}`);
   // Two of one name are still two things to do; only what waits on that name can no longer say on which of them.
-  const shared = new Set(names.filter((name, position) => names.indexOf(name) !== position));
+  const reserved = new Set<string>(), shared = new Set<string>();
+  for (const name of names) { if (reserved.has(name)) shared.add(name); reserved.add(name); }
   for (const [position, value] of reply.candidates.entries()) {
     const { kind } = value;
     const title = cleanText(value.title);
     if (!title) continue;
     const cited = (value.evidence ?? []).flatMap(entry => {
       const material = materials[entry.material - 1], excerpt = entry.excerpt.trim();
-      if (!material || !excerpt) return [];
+      if (!material || !excerpt || (visible && !visible.has(entry.material))) return [];
       const original = sourcePassage(excerpt, material.text);
       return [{ material: entry.material, excerpt: original ?? excerpt, found: original !== null }];
     });
@@ -314,7 +319,12 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
       if (closed && relation !== "maybe_done") relation = Object.keys(changes).length ? "reopen" : "same";
       existingLink = { item_id: item.id, title: item.title, relation, changes, protected: protectedFields, reason: cleanText(match.reason) };
     }
-    const ref = shared.has(names[position]!) ? `${names[position]}#${position + 1}` : names[position]!;
+    let ref = names[position]!;
+    if (shared.has(ref)) {
+      ref += `#${position + 1}`;
+      while (reserved.has(ref)) ref += "#";
+      reserved.add(ref);
+    }
     candidates.push({
       ref, kind, title, why: cleanText(value.why), owner: { value: ownerWho, stated: ownerStated },
       due_date: dueDate, due_time: dueDate ? dueTime : null, due_phrase: phrase,
@@ -334,9 +344,9 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     const kept = itemId ? keptFor.get(itemId) : undefined;
     if (!itemId || !kept) { if (itemId) keptFor.set(itemId, candidate); folded.push(candidate); continue; }
     const [stronger, weaker] = RANK[candidate.existing!.relation] > RANK[kept.existing!.relation] ? [candidate, kept] : [kept, candidate];
-    // Unverified only while neither side has a passage found in the material.
+    // A verified quote for one proposal does not verify the other proposal or its extra passages.
     const { unverified: strongerUnverified, ...strongerRest } = stronger;
-    const combined: TodoCandidateDraft = { ...strongerRest, ...(strongerUnverified && weaker.unverified ? { unverified: true } : {}),
+    const combined: TodoCandidateDraft = { ...strongerRest, ...(strongerUnverified || weaker.unverified ? { unverified: true } : {}),
       depends_on: [...stronger.depends_on, ...weaker.depends_on],
       evidence: [...stronger.evidence, ...weaker.evidence.filter(entry => !stronger.evidence.some(own => own.material === entry.material && own.excerpt === entry.excerpt))],
       uncertain: [...new Set([...stronger.uncertain, ...weaker.uncertain])] };
@@ -353,7 +363,7 @@ export function organizeCandidates(reply: TodoOrganizeReply, materials: readonly
     depends_on: [...new Set(candidate.depends_on.map(resolve))].filter(ref => known.has(ref) && ref !== candidate.ref) }));
   const reference_only = reply.reference_only.flatMap(entry => {
     const summary = cleanText(entry.summary), index = entry.material;
-    return summary && index <= materials.length ? [{ summary, material: index }] : [];
+    return summary && index >= 1 && index <= materials.length && (!visible || visible.has(index)) ? [{ summary, material: index }] : [];
   });
   return { candidates: cleaned, reference_only };
 }

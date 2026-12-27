@@ -31,7 +31,7 @@ export function installQuick(page: TodoPage): void {
     const text = el.quickInput.value.trim();
     if (!showsText(text)) return null;
     const read = state.quickRead?.text === text ? state.quickRead.read : null;
-    return { ...read, title: text, parts: (read?.parts ?? []).filter(part => !state.dropped.has(part.phrase)) };
+    return { ...read, title: text, parts: (read?.parts ?? []).filter(part => !state.dropped.has(part.field)) };
   };
   const readDates = async () => {
     const text = el.quickInput.value.trim();
@@ -65,7 +65,7 @@ export function installQuick(page: TodoPage): void {
       chip.title = uiText.text("todo.quick.original", { phrase: part.phrase }) + (part.note ? `\n${part.note}` : "");
       const remove = make("button", "todo-chip-remove");
       remove.type = "button";
-      remove.dataset.todoQuickDrop = part.phrase;
+      remove.dataset.todoQuickDrop = part.field;
       remove.setAttribute("aria-label", uiText.text("todo.quick.drop-date"));
       remove.innerHTML = iconSvg("x");
       chip.append(remove);
@@ -91,8 +91,14 @@ export function installQuick(page: TodoPage): void {
       const payload = await page.request<ItemPayload>("POST", "/items", { ...input, request_id: state.quickAttempt.request_id });
       state.quickAttempt = null;
       if (submitted === edit) { el.quickInput.value = ""; state.dropped = new Set(); state.quickRead = null; page.renderQuick(); }
-      await page.load();
-      const shown = state.items.some(entry => entry.id === payload.item.id), title = payload.item.title, viewKey = viewKeyFor(page, payload.item);
+      const title = payload.item.title, viewKey = viewKeyFor(page, payload.item);
+      try { await page.load(); }
+      catch {
+        if (page.host.scope.alive) page.showNote(uiText.text("todo.note.added-refresh-failed", { title }),
+          { undo: undoOf(payload), view: { key: viewKey, id: payload.item.id } });
+        return;
+      }
+      const shown = state.items.some(entry => entry.id === payload.item.id);
       const viewName = page.$(`[data-todo-view="${viewKey}"]`).dataset.todoViewLabel ?? "";
       page.showNote(shown ? uiText.text("todo.note.added", { title }) : uiText.text("todo.note.added-in-view", { title, view: viewName }),
         { undo: undoOf(payload), ...(shown ? {} : { view: { key: viewKey, id: payload.item.id } }) });

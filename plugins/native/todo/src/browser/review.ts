@@ -90,15 +90,16 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   if (candidate.unverified) head.append(make("span", "todo-candidate-unverified", uiText.text("todo.review.unverified")));
   body.append(head);
   const facts = make("div", "todo-meta"), due = choice.edits.due_date !== undefined ? choice.edits.due_date : candidate.due_date;
+  const when = due ? [page.dayLabel(due), candidate.due_time].filter(Boolean).join(" ") : "";
   if (due) facts.append(make("span", "todo-meta-part todo-meta-part--due", candidate.due_phrase && due === candidate.due_date
-    ? uiText.text("todo.review.due-phrase", { date: page.dayLabel(due), phrase: candidate.due_phrase }) : uiText.text("todo.quick.due", { date: page.dayLabel(due) })));
+    ? uiText.text("todo.review.due-phrase", { date: when, phrase: candidate.due_phrase }) : uiText.text("todo.quick.due", { date: when })));
   facts.append(make("span", "todo-meta-part", candidate.kind === "waiting"
     ? uiText.text("todo.review.waiting-who", { who: candidate.waiting?.who || uiText.text("todo.review.someone") })
     : uiText.text(candidate.owner.stated ? "todo.review.owner" : "todo.review.unsure", { who: candidate.owner.value || uiText.text("todo.actor.you") })));
   if (candidate.topic) facts.append(make("span", "todo-meta-part", candidate.topic));
   const planned = choice.edits.planned_date;
   if (planned) facts.append(make("span", "todo-meta-part", uiText.text("todo.quick.planned", { date: page.dayLabel(planned) })));
-  else if (candidate.suggested_date && candidate.suggested_date !== due && !candidate.decision) {
+  else if (actionFor(candidate) === "add" && candidate.suggested_date && candidate.suggested_date !== due && !candidate.decision) {
     const suggest = make("button", "mw-btn mw-btn--link todo-candidate-suggest", uiText.text("todo.review.suggest-day", { day: page.dayLabel(candidate.suggested_date) }));
     suggest.type = "button";
     suggest.dataset.todoCandidateSuggest = candidate.candidate_id;

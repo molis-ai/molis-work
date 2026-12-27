@@ -97,7 +97,11 @@ const reminderControls: Command = async (page, button) => {
   const reminder = state.reminders.find(entry => [data.todoReminderDone, data.todoReminderAck, data.todoReminderClose, data.todoReminderLater].includes(entry.item.id));
   if (!reminder) return false;
   const item = reminder.item;
-  if (data.todoReminderAck) { await page.request("POST", `/items/${encodeURIComponent(item.id)}/acknowledge`, { remind_at: item.remind_at }).finally(() => page.loadReminders()); return true; }
+  if (data.todoReminderAck) {
+    await page.request("POST", `/items/${encodeURIComponent(item.id)}/acknowledge`, { remind_at: item.remind_at })
+      .finally(() => Promise.all([page.loadReminders(), page.loadList()]));
+    return true;
+  }
   if (data.todoReminderDone) { await page.setStatus(item.id, "done"); return true; }
   const remindAt = data.todoReminderLater ? laterOptions().find(([key]) => key === data.todoReminderAt)?.[2].toISOString() ?? null : null;
   if (data.todoReminderLater) { closeMenu(button); if (!remindAt) { page.renderReminders(); return true; } }
@@ -179,13 +183,19 @@ const editorControls: Command = async (page, button) => {
   if (button.matches("[data-todo-delete]")) {
     closeMenu(button);
     const title = current.title;
+    let deleted = false;
     const confirmed = await page.ask(uiText.text("todo.confirm.delete", { title }), uiText.text("todo.action.delete"), async () => {
+      if (state.selected?.id !== current.id) return;
       await stopPendingSave(state);
-      if (state.selected) await page.post(state.selected, "/delete");
+      if (state.selected?.id !== current.id) return;
+      await page.post(current, "/delete");
+      deleted = true;
     }, "danger");
-    if (!confirmed) return true;
-    state.dirtyKeys = new Set();
-    await page.closeDetail();
+    if (!confirmed || !deleted) return true;
+    if (state.selected?.id === current.id) {
+      state.dirtyKeys = new Set();
+      await page.closeDetail();
+    }
     await page.load();
     page.showNote(uiText.text("todo.note.deleted", { title }));
     return true;

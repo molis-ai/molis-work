@@ -7,7 +7,7 @@ import { PERSONAL_SPACE_PROJECT_ID, bindActionClient, type ActionCallContext } f
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDueClient, PluginDueReminder } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, createTodoPlugin, todoActions as actions, todoDue, todoManifest, todoNudgeActions, type TodoActionPorts, type TodoItem, type TodoListResult } from "@molis-ai/molis-work-plugin-todo";
+import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, createTodoPlugin, nudgePrompt, todoActions as actions, todoDue, todoManifest, todoNudgeActions, type TodoActionPorts, type TodoItem, type TodoListResult } from "@molis-ai/molis-work-plugin-todo";
 import { ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { installTextForTest, localDate, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
@@ -201,6 +201,24 @@ test("nudge: the letter is written from what each thing says, sends nothing, and
   const open = (await f.me.invoke(actions.create, { title: "没在等" })).item;
   await assert.rejects(f.me.invoke(todoNudgeActions.draft, { ids: [open.id] }), { code: "todo.invalid" });
   await assert.rejects(fixture(t).me.invoke(todoNudgeActions.draft, { ids: [hours.id] }), { code: "actions.model_required" });
+});
+
+test("nudge: drafts and records stay with one person, even when another address has the same name", async t => {
+  const asked: PromptCall[] = [];
+  const f = fixture(t, undefined, async prompt => { asked.push(prompt); return { value: { subject: "Work", letter: "Review?" }, text: "" }; });
+  const a = await wait(f, "Budget", "Lee", "2026-12-14", { contact: mail("lee@a.example") });
+  const b = await wait(f, "Contract", "Lee", "2026-12-14", { contact: mail("lee@b.example") });
+  const c = await wait(f, "Date", "Lee", "2026-12-14");
+  const alias = await wait(f, "Price", "李", "2026-12-14", { contact: mail("LEE@a.example") });
+  for (const ids of [[a.id, b.id], [a.id, c.id]]) {
+    await assert.rejects(f.me.invoke(todoNudgeActions.draft, { ids }), { code: "todo.invalid" });
+    await assert.rejects(f.me.invoke(todoNudgeActions.record, { ids, follow_up_on: null, address: "lee@a.example" }), { code: "todo.invalid" });
+  }
+  assert.equal(asked.length, 0);
+  assert.throws(() => nudgePrompt([a], "2026-12-17", subjects => subjects.filter(subject => subject.id === a.id)), { code: "todo.forbidden" });
+  assert.deepEqual((await f.me.invoke(actions.get, { id: b.id })).item.waiting, b.waiting);
+  await f.me.invoke(todoNudgeActions.draft, { ids: [a.id, alias.id] });
+  assert.equal(asked.length, 1);
 });
 
 test("nudge: recording it marks everything it asked about, says once at nine by whichever is still waiting, leaves the person's own reminders alone and undoes as one", async t => {
@@ -412,7 +430,10 @@ test("waiting: asking for one person lists what they are waited on for, whatever
   const f = fixture(t);
   await wait(f, "预算", "李明", "2026-12-10");
   await wait(f, "名单", "陈默", "2026-12-11");
-  assert.deepEqual((await f.me.invoke(actions.list, { person: (await waitingList(f)).people[0]!.key })).items.map(item => item.title), ["预算"]);
+  const person = (await waitingList(f)).people[0]!.key;
+  assert.deepEqual((await f.me.invoke(actions.list, { person })).items.map(item => item.title), ["预算"]);
+  const page = await f.me.invoke(actions.list, { view: "all", person, page_size: 1 });
+  assert.deepEqual([page.total, page.next_cursor, page.items.map(item => item.title)], [1, null, ["预算"]]);
 });
 
 test("repeat: a copy goes on where the series was, and a rule nobody could have written is refused", async t => {

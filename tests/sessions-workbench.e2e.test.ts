@@ -568,9 +568,33 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
 
   // Two at once: the keys that answered the first do not reach the second, which nobody has read yet.
-  await say("ask twice");
-  await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 2");
-  await evaluate(`${card}.closest('[data-agent-review-deck]').querySelector('[data-deck-choice=approve]').focus()`);
+  // Let delivery refresh the transcript only after the person has reached the first answer.
+  await evaluate(`(() => {
+    const original = window.fetch, held = Promise.withResolvers();
+    window.releaseHistory = () => { window.fetch = original; held.resolve(); };
+    window.fetch = async (...args) => {
+      const response = await original(...args);
+      if (response.ok && new URL(response.url, location.href).pathname.endsWith('/api/sessions/history')) {
+        window.historyHeld = true;
+        await held.promise;
+      }
+      return response;
+    };
+  })()`);
+  const approval = `${card}.closest('[data-agent-review-deck]').querySelector('[data-deck-choice=approve]')`;
+  const reviewId = `${card}.dataset.agentReviewItem`;
+  let firstId: string;
+  try {
+    await say("ask twice");
+    await waitFor("window.historyHeld && document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 2");
+    await evaluate(`window.askSlot = ${card}.closest('[data-session-asks]'); ${approval}.focus()`);
+    assert.equal(await evaluate(`document.activeElement === ${approval}`), true);
+    firstId = await evaluate<string>(reviewId);
+    assert.ok(firstId);
+  } finally { await evaluate("window.releaseHistory()"); }
+  await waitFor(`!window.askSlot.isConnected && ${said("ask twice")} === 1`);
+  assert.equal(await evaluate(reviewId), firstId);
+  assert.equal(await evaluate(`document.activeElement === ${approval}`), true, "reading new history keeps the first answer focused");
   const cards = () => evaluate<number>("document.querySelectorAll('[data-session-asks] [data-deck-card]').length");
   for (const key of ["Enter", "1", "Enter", "1"]) {
     for (const type of ["keyDown", "keyUp"]) await harness.command("Input.dispatchKeyEvent", { type, key, code: key === "1" ? "Digit1" : "Enter", windowsVirtualKeyCode: key === "1" ? 49 : 13, ...(type === "keyDown" ? { text: key === "1" ? "1" : "\r" } : {}) }, sessionId);
@@ -578,6 +602,7 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
     await new Promise(resolve => setTimeout(resolve, 250));
   }
   assert.equal(await cards(), 1);
+  assert.notEqual(await evaluate(reviewId), firstId, "only the first question was answered");
   assert.equal(await evaluate(`Boolean(document.activeElement?.closest('[data-agent-review-deck]'))`), false);
   await answer("skip");
   await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);

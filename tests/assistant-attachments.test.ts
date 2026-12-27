@@ -757,7 +757,7 @@ test("only the person's own copies count as earlier attachments, and a failed re
     assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { id: string; title: string }) => [item.id, item.title]), [["earlier-1", "pasted"], ["earlier-2", "page"], ["earlier-3", "file"]]);
     assert.deepEqual(JSON.parse(list.material.text).attachments.map((item: { clipped?: boolean }) => item.clipped ?? false), [true, false, false], "one kept only in part is not read back as whole");
     const { signal } = new AbortController();
-    assert.equal(await list.read("earlier-2", signal), "page text");
+    assert.deepEqual(await list.read("earlier-2", signal), { text: "page text" });
     failure = Object.assign(new Error("gone"), { code: "material.attachment.not_found" });
     assert.equal(await list.read("earlier-3", signal), undefined);
     failure = Object.assign(new Error("database is locked"), { code: "ERR_SQLITE_ERROR" });

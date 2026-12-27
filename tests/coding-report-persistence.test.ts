@@ -10,10 +10,12 @@ import { ArtifactsModule } from "@molis-ai/molis-work-module-artifacts";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { reportHtml } from "../plugins/native/coding/dist/browser/rich-text.js";
 import { CODING_REPORT_TYPE, codingManifest, codingReportPreview } from "@molis-ai/molis-work-plugin-coding";
 import { agentHostCapabilities as agent, agentTextMaterialContent, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
+import { pageText } from "./fixtures/page-text.js";
 
 function shownReport(body: { report: Parameters<typeof reportHtml>[0] }) {
   assert.ok(!("html" in body));
@@ -77,7 +79,7 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     return { status: res.status, body: await res.json() };
   };
   try {
-    loadCodingClient();
+    await loadCodingClient();
     assert.equal((await request("other", "failed", "POST")).status, 400);
     assert.equal((await request("app", "pending", "POST")).status, 400);
     assert.equal((await request("missing-session", "failed", "POST")).status, 404);
@@ -88,14 +90,18 @@ test("AC-09: formal report routes freeze real Artifact versions, distinguish mis
     assert.match(preview.body.report.body_markdown, /fixture \/ old\.ts/);
     assert.doesNotMatch(preview.body.report.body_markdown, /add479a8-9dce-58d8-8107-c847f9c315c1/, "a person reads the material's title, never its version UUID");
     assert.match(preview.body.report.body_markdown, /退出码 1/);
-    assert.match(preview.body.report.body_markdown, /回执无法读取，结果未知/);
-    assert.match(preview.body.report.body_markdown, /这一轮结束时 AI 没读到/);
+    const say = pageText("zh", "coding"), lines = ownLines(preview.body.report.body_markdown);
+    assert.ok(lines.includes(say("coding.report.doc.command-unreadable", { call: "missing" })));
+    const counts = say("coding.report.doc.verified-counts", { count: 2, passed: 0, failed: 1, cancelled: "", unknown: 1 });
+    assert.ok(lines.some(line => line.includes(counts) && line.includes(say("coding.report.doc.verified-unknown"))),
+      "a failed command and a missing result outweigh the model's claim of success");
+    assert.ok(lines.includes(say("coding.report.doc.inputs-entry", { index: 1, fact: say("common.input-receipts.fact.unread") })));
     assert.match(preview.body.report.body_markdown, /用量不完整或含估算/);
     assert.match(preview.body.report.body_markdown, /输出已截断/);
     assert.equal(preview.body.report.ended_at, null, "reconciled interrupted runs keep unknown original end time");
     assert.doesNotMatch(shownReport(preview.body), /<script>|<img src=x/);
     assert.equal(preview.body.report.frozen.directory, undefined);
-    assert.match(preview.body.report.body_markdown, /未指定单独角色/);
+    assert.ok(lines.includes(say("coding.report.doc.character-none")));
     // The role as the Host pinned it for the round: a member of this project at its own version, built on the original's.
     run.frozen.character = { ref: { kind: "project", member_id: "profile", original: { kind: "personal", character_id: "profile" } },
       character_id: "profile", title: "旧角色 <script>bad()</script>", instructions: "原要求\n```\n不可变", host_tools: [],
@@ -192,15 +198,23 @@ test("RCPT-341–343: the report's 补充要求 keeps the ledger's fact, the AI'
       method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
     const saved = await res.json() as { report: Parameters<typeof reportHtml>[0]; reference: { version_uuid: string } };
     assert.equal(res.status, 200);
-    const body = saved.report.body_markdown, section = body.slice(body.indexOf("## 补充要求"), body.indexOf("## 模型答复"));
+    const say = pageText("zh", "coding"), body = saved.report.body_markdown;
+    const heading = "## " + say("coding.report.doc.inputs-heading");
+    const start = body.indexOf(heading), end = body.indexOf("## " + say("coding.report.doc.answer-heading"));
+    assert.ok(start >= 0 && end > start);
+    const section = body.slice(start, end);
     // RCPT-341: one entry per supplement, from the ledger's state.
     // The words are the shared receipt's (BL-158), so the report says each value the way the conversation does.
-    assert.deepEqual(ownLines(section).filter(line => /^(补充 \d|这是|后来|AI|为它)/u.test(line)), [
-      "补充 1：AI 已读到", "后来由补充 3更正",
-      "补充 2：AI 已读到", "为它问的问题有 1 个还没回答",
-      "补充 3：AI 已收到，等它回应", "这是一条更正，针对补充 1",
-      "补充 4：这一轮结束时 AI 没读到，留给下一轮", "这是一条更正，针对更早的一条",
-      "补充 5：已撤回",
+    const entry = (index: number, fact: string) => say("coding.report.doc.inputs-entry", { index, fact });
+    const name = (index: number) => say("coding.report.doc.inputs-name", { index });
+    const words = say("coding.report.doc.inputs-words");
+    assert.deepEqual(ownLines(section).filter(Boolean), [
+      heading, say("coding.report.doc.inputs-note"),
+      entry(1, say("common.input-receipts.fact.read")), say("coding.report.doc.inputs-corrected-by", { names: listArg([name(3)]) }), words,
+      entry(2, say("common.input-receipts.fact.read")), say("coding.report.doc.inputs-open-questions", { count: 1 }), words,
+      entry(3, say("common.input-receipts.fact.applied")), say("coding.report.doc.inputs-correction", { about: name(1) }), words,
+      entry(4, say("common.input-receipts.fact.unread")), say("coding.report.doc.inputs-correction", { about: say("coding.report.doc.inputs-earlier") }), words,
+      entry(5, say("common.input-receipts.fact.withdrawn")), words,
     ]);
     assert.doesNotMatch(section, /步骤报告|已改用新 fixture/u, "what a step reports is under the plan; the board does not say which words it was about");
     assert.doesNotMatch(section, /已生效|部分生效/u, "RCPT-341 nothing observed, so nothing is said to have taken effect (D21)");

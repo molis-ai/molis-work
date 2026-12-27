@@ -137,6 +137,7 @@ export interface ModelSettingsModel {
   readonly managed?: ModelSettingsManaged;
   /** The model the person picked for everything that names none; null takes their services in order. */
   readonly default_model?: ModelChoice | null;
+  readonly choice_revisions?: { readonly default?: string; readonly image?: string };
   /** Which model makes pictures, what may be picked instead, and a pick that no longer holds. */
   readonly image_model?: { readonly choices: readonly (ModelChoice & { readonly label: string })[]; readonly current: ModelChoice | null; readonly unavailable?: { readonly label: string } };
   /** Which model judges, and what may be picked instead. */
@@ -344,7 +345,7 @@ const choiceOption = (value: readonly [string, string], label: string, selected:
 
 /** One line for each use: what answers it now stands at the right, and is changed there. */
 function renderUses(model: ModelSettingsModel): string {
-  return `<div class="model-uses" data-model-uses>${renderDefaultModel(model)}${renderFallback(model)}${renderJudgment(model.judgment)}${renderImageModel(model.image_model)}${renderVoiceService()}</div>`;
+  return `<div class="model-uses" data-model-uses data-default-revision="${escapeHtml(model.choice_revisions?.default ?? "")}" data-image-revision="${escapeHtml(model.choice_revisions?.image ?? "")}">${renderDefaultModel(model)}${renderFallback(model)}${renderJudgment(model.judgment)}${renderImageModel(model.image_model)}${renderVoiceService()}</div>`;
 }
 
 /** What writes and works wherever no model was picked. While the platform's models are in use, theirs does, and it is picked with them below. */

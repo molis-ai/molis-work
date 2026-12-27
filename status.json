@@ -1,6 +1,6 @@
 {
-  "revision": "9dcb9e6f82a4173a776314d59dd75bc81e9958f7",
-  "generatedAt": "2026-12-27T02:00:38Z",
+  "revision": "9cf9ba958bb1eae208dc9bff301520e92dce2592",
+  "generatedAt": "2026-12-27T02:13:21Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8957,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/9dcb9e6f82a4173a776314d59dd75bc81e9958f7/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/9cf9ba958bb1eae208dc9bff301520e92dce2592/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10125,10 +10125,6 @@
     {
       "number": 4165,
       "title": "修复跨空间草稿回填和命令误计，明确助理的操作回执"
-    },
-    {
-      "number": 4166,
-      "title": "feat(ui): Pages、Cognia、Work Brief 与对话共用阅读目录"
     },
     {
       "number": 4174,

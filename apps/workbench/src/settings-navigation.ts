@@ -123,6 +123,7 @@ export interface WebProjectNavigation {
   display_name: string;
   database_path?: string;
   can_delete?: boolean;
+  recycle_only?: boolean;
   /** Host observation only; never an installation or activation request. */
   plugin_requirements?: readonly { plugin_id: string; installed: boolean }[];
 }

@@ -150,6 +150,7 @@ export interface ProjectSettingsFoldProject {
   display_name: string;
   database_path?: string;
   can_delete?: boolean;
+  recycle_only?: boolean;
   plugin_requirements?: readonly { plugin_id: string; installed: boolean }[];
 }
 
@@ -204,7 +205,7 @@ function renderProjectDeleteDialog(project: ProjectSettingsFoldProject, primitiv
         actions: [{ label: uiText.text("workbench.project-settings-folds.keep-files-instead"), variant: "secondary", attrs: { "data-project-delete-keep-instead": true } }] })}<p class="settings-form-error" data-project-delete-error role="alert" hidden></p></div>
       <div class="runtime-plan-body project-delete-kept" data-project-delete-kept hidden><div class="project-delete-kept__box"><div class="project-delete-kept__title">${uiIcon("folder")}<span>${uiText("workbench.project-settings-folds.default-output-folder-stays-mac")}</span></div>
         <div class="project-delete-kept__path"><code data-project-delete-kept-path></code>${renderButton({ label: uiText.text("workbench.project-settings-folds.copy-location"), icon: "copy", variant: "secondary", size: "sm", attrs: { "data-project-delete-copy": true } })}</div></div>
-        <p data-project-delete-kept-note>${uiText("workbench.project-settings-folds.folder-named-project-s-number-molis-work-won")}</p></div>
+        <p>${uiText("workbench.project-settings-folds.folder-named-project-s-number-molis-work-won")}</p></div>
       <footer data-project-delete-actions><button class="mw-btn mw-btn--secondary" type="button" data-project-delete-cancel autofocus>${uiText("common.control.cancel")}</button><button class="mw-btn mw-btn--danger project-delete-button" type="submit" disabled>${uiText("workbench.project-settings-folds.confirm-project-deletion")}</button></footer>
       <footer data-project-delete-done hidden><a class="mw-btn mw-btn--primary" href="/" data-project-delete-home>${uiText("workbench.project-settings-folds.back-projects")}</a></footer>
     </form>
@@ -249,14 +250,15 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
 
   function renderGeneralPage(project: ProjectSettingsFoldProject, extra = ""): string {
     const safe = escapeHtml(project.project_id);
+    const personal = project.project_id === PERSONAL_SPACE_PROJECT_ID;
     return `<section class="project-settings-page" data-project-pane="${safe}" data-settings-panel="general">
-      <header class="settings-page-heading"><h1>${uiText("workbench.project-settings-folds.general")}</h1><p>${uiText("workbench.project-settings-folds.manage-project-name-data-stored-device")}</p></header>
+      <header class="settings-page-heading"><h1>${uiText("workbench.project-settings-folds.general")}</h1><p>${personal ? uiText("workbench.settings-navigation.personal-space") : uiText("workbench.project-settings-folds.manage-project-name-data-stored-device")}</p></header>
       ${renderSettingsSection({ className: "settings-section", attrs: { "aria-label": uiText.text("workbench.project-settings-folds.project-information") }, body: `
-        <form class="project-name-form" data-project-rename="${safe}" data-project-observed-name="${escapeHtml(project.display_name)}">${renderSettingRow({
+        ${personal ? "" : `<form class="project-name-form" data-project-rename="${safe}" data-project-observed-name="${escapeHtml(project.display_name)}">${renderSettingRow({
           name: uiText.text("workbench.project-settings-folds.project-name"), nameAttrs: { id: "project-display-name-label" }, hint: uiText.text("workbench.project-settings-folds.shown-project-lists-navigation-workspace"),
           detail: `<small class="settings-form-error" role="alert" hidden></small>`,
           control: `<input id="project-display-name" name="display_name" type="text" value="${escapeHtml(project.display_name)}" required aria-labelledby="project-display-name-label"><button class="mw-btn mw-btn--secondary" type="submit">${uiText("workbench.project-settings-folds.save-name")}</button>`,
-        })}</form>
+        })}</form>`}
         <details class="settings-data-disclosure"><summary><span class="setting-copy"><strong>${uiText("workbench.project-settings-folds.local-data")}</strong><span>${uiText("workbench.project-settings-folds.view-project-id-database-location")}</span></span>${icon("chevron-down")}</summary><dl class="settings-data-list"><div><dt>${uiText("workbench.project-settings-folds.project-id")}</dt><dd>${safe}</dd></div>${project.database_path ? `<div><dt>${uiText("workbench.project-settings-folds.data-file")}</dt><dd>${escapeHtml(project.database_path)}</dd></div>` : ""}</dl></details>
         <a class="project-scene-link" href="${escapeHtml("/projects/" + encodeURIComponent(project.project_id) + "/onboarding?scene")}">${renderSettingRow({
           name: uiText.text("workbench.scene.title"), control: icon("chevron-right"),
@@ -266,16 +268,20 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
         name: uiText.text("workbench.project-settings-folds.agent-runtime"), nameAttrs: { id: "project-runtime-label" }, hint: uiText.text("workbench.project-settings-folds.which-runtime-project-s-new-sessions-run-default"),
         detail: `<small class="settings-form-error" role="alert" hidden></small>`, control: `<select id="project-runtime" aria-labelledby="project-runtime-label"></select>`,
       }) })}
-      ${renderSettingsSection({ title: uiText.text("workbench.project-settings-folds.project-management"), className: "settings-section settings-project-maintenance", body: renderDanger(project.can_delete) })}
-      ${renderProjectDeleteDialog(project, primitives)}
+      ${personal ? "" : renderSettingsSection({ title: uiText.text("workbench.project-settings-folds.project-management"), className: "settings-section settings-project-maintenance", body: renderRemoval(project) })}
       ${extra}
     </section>`;
   }
 
-  function renderDanger(canDelete = true): string {
+  function renderRemoval(project: ProjectSettingsFoldProject, includeDialog = true): string {
+    if (project.can_delete === false) return `<p class="mw-field__hint">${uiText("workbench.project-settings-folds.deletion-denied")}</p>`;
+    if (project.recycle_only) return `<div class="project-manager-danger">
+      <p class="mw-field__hint">${uiText("workbench.project.error.cloud-recycle")}</p>
+      <a class="mw-btn mw-btn--secondary" href="/settings/sync">${uiText("workbench.project-settings-folds.open-sync")}</a>
+    </div>`;
     return `<section class="project-manager-danger">
-      <button class="mw-btn mw-btn--danger-outline" type="button" data-project-delete-open${canDelete === false ? ' disabled' : ''}>${uiText("workbench.project-settings-folds.delete-project")}</button>
-    </section>`;
+      <button class="mw-btn mw-btn--danger-outline" type="button" data-project-delete-open>${uiText("workbench.project-settings-folds.delete-project")}</button>
+    </section>${includeDialog ? renderProjectDeleteDialog(project, primitives) : ""}`;
   }
 
   function renderProjectSettingsHero(
@@ -319,17 +325,15 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
         ${renderFold("guidance", uiText.text("workbench.project-settings-folds.project-guidance"), options.guidance, open === "guidance")}
         ${renderFold("rules", uiText.text("workbench.project-settings-folds.work-rules"), options.rules, open === "rules")}
       </div>
-      ${renderDanger(project.can_delete)}
+      ${renderRemoval(project, options.includeDeleteDialog)}
     </div>`;
-    const dialog = options.includeDeleteDialog === false ? "" : renderProjectDeleteDialog(project, primitives);
-    return `${stack}${dialog}`;
+    return stack;
   }
 
   return {
     renderGeneralBody,
     renderGeneralPage,
-    renderDanger,
-    renderProjectDeleteDialog: (project: ProjectSettingsFoldProject) => renderProjectDeleteDialog(project, primitives),
+    renderRemoval,
     renderProjectSettingsHero,
     renderProjectSettingsStack,
   };

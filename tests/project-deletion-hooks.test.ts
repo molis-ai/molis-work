@@ -14,6 +14,7 @@ import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation"
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys } from "@molis-ai/molis-work-service-observation";
 import { releaseHeldHomeSqlite, withHomeDatabase, withHomeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 const ownerFailure = { code: "test.cleanup_pending", text_key: "workbench.project-settings.unavailable", text_args: { name: "草稿" } };
@@ -271,22 +272,29 @@ test("an English request gets the dialog's sentence and every plugin's data labe
   }
   // Each of the owners' own tables reaches the dialog (not a copy kept by the Host). A plugin owner is named by its plugin_uuid.
   const labels = new Map(en.owners.map(owner => [owner.owner_id, owner.label]));
-  assert.equal(labels.get(builtinPluginUuid("pages")), "Pages documents and folders");
-  assert.equal(labels.get(builtinPluginUuid("form")), "Forms and all responses");
-  assert.equal(labels.get(builtinPluginUuid("dataset")), "Data tables and version history");
-  assert.equal(labels.get(builtinPluginUuid("ppt")), "PPT presentations");
-  assert.equal(labels.get(builtinPluginUuid("workflows")), "Workflows and run history");
-  assert.equal(labels.get(builtinPluginUuid("todo")), "To-dos in this space and their edit history");
-  assert.equal(labels.get("functions"), "Which judgment rules this project uses, and the judgments made in it");
-  assert.equal(labels.get(builtinPluginUuid("images")), "Image generation history and generated images");
+  const words = pageText("en", "pages", "form", "dataset", "ppt", "workflows", "todo", "images");
+  assert.equal(labels.get(builtinPluginUuid("pages")), words("pages.project-deletion.data"));
+  assert.equal(labels.get(builtinPluginUuid("form")), words("form.project-deletion.data"));
+  assert.equal(labels.get(builtinPluginUuid("dataset")), words("dataset.project-deletion.data"));
+  assert.equal(labels.get(builtinPluginUuid("ppt")), words("ppt.project-deletion.data"));
+  assert.equal(labels.get(builtinPluginUuid("workflows")), words("workflows.project-deletion.data"));
+  assert.equal(labels.get(builtinPluginUuid("todo")), words("todo.project-deletion.data"));
+  assert.equal(labels.get("functions"), words("workbench.project-deletion.judgment-rules"));
+  assert.equal(labels.get(builtinPluginUuid("images")), words("images.project-deletion.data"));
 
-  const dialog = (response: string) => response.slice(response.indexOf("data-project-delete-scope"));
+  const dialog = (response: string) => {
+    const start = response.indexOf("data-project-delete-scope");
+    assert.ok(start >= 0);
+    return response.slice(start, response.indexOf("</p>", start));
+  };
   const chinese = dialog(await (await fetch(`${origin}/projects/${project.project_id}/settings/general?embed=1`)).text());
   const englishDialog = dialog(await (await fetch(`${origin}/projects/${project.project_id}/settings/general?embed=1`, english)).text());
-  assert.match(chinese, /各插件里属于这个项目的数据也会一起删除。/);
-  assert.match(englishDialog, /Data that plugins keep for this project is deleted with it\./);
-  assert.match(englishDialog, /Pages documents and folders.*Forms and all responses/su);
-  assert.doesNotMatch(englishDialog.slice(0, englishDialog.indexOf("</p>")), /各插件里属于这个项目的数据也会一起删除。/);
+  const description = pageText("zh")("workbench.project-settings-folds.data-that-plugins-keep-project-deleted");
+  assert.ok(chinese.includes(description));
+  assert.ok(englishDialog.includes(words("workbench.project-settings-folds.data-that-plugins-keep-project-deleted")));
+  assert.ok(!englishDialog.includes(description));
+  const pages = englishDialog.indexOf(words("pages.project-deletion.data"));
+  assert.ok(pages >= 0 && englishDialog.indexOf(words("form.project-deletion.data")) > pages);
 });
 
 /** Rows per project in each table of the `observation` block that has a project column. */

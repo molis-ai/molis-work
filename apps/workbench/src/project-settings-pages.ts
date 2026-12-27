@@ -120,8 +120,7 @@ function renderProjectDetail(project: WebSettingsProject, selected: boolean, pri
   return `<article class="project-manager-detail" data-project-pane="${safe}" data-route-prefix="${href}"${selected ? "" : " hidden"} aria-labelledby="project-pane-title-${safe}">
     ${folds.renderProjectSettingsHero(project, { headingTag: "h2", showOpenTree: true, hint: renderHint({ id: `settings-hint-project-${project.project_id}`, label: uiText.text("workbench.settings-project-manager.how-applies"), text: uiText.text("workbench.settings-project-manager.project-guidance-lives-project-settings-work-planning-work") }) })}
     ${folds.renderGeneralBody(project)}
-    ${folds.renderDanger()}
-    ${folds.renderProjectDeleteDialog(project)}
+    ${folds.renderRemoval(project)}
   </article>`;
 }
 

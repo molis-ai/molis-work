@@ -21,7 +21,7 @@ import { responseAbortSignal } from "./web-entry-actions.js";
 import { decodeLocalWebPathPart, readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
 import {
-  checkProjectRecycleSpace, createProjectCore, deleteProjectCore, deleteScopeCore, hasActionClients,
+  checkProjectRecycleSpace, confirmedDeletion, createProjectCore, deleteProjectCore, deleteScopeCore, hasActionClients,
   listRecycledProjectsCore, projectSettingsActions, projectSettingsDoor, renameProjectCore,
   setRecycledProjectCore, writeNavigationPinsCore, type LocalWebCatalogRunner, type ProjectSettingsHost,
 } from "./web-project-settings-actions.js";
@@ -226,21 +226,9 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
         control.assertCurrent();
         const body = await readBody(request);
         control.assertCurrent();
-        const deletionKey = typeof body.idempotency_key === "string" ? body.idempotency_key.trim() : "";
-        if (body.delete_confirmed !== true || deletionKey.length < 8 || deletionKey.length > 200) {
-          sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid deletion confirmation", { text_key: "workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key" }));
-          return true;
-        }
-        // Only this page asks the person what happens to the files in the default location; nothing else is taken (SSC-23).
-        if (body.output_files !== undefined && body.output_files !== "keep" && body.output_files !== "delete") {
-          sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Default output folder must be kept", { text_key: "workbench.project-deletion.files-default-output-folder-can-only-be-kept" }));
-          return true;
-        }
         const input = {
+          ...confirmedDeletion(body),
           project_id: decodeLocalWebPathPart(projectDeleteMatch[1]),
-          delete_confirmed: true,
-          idempotency_key: deletionKey,
-          output_files: body.output_files === "delete" ? "delete" : "keep",
         };
         const result = hasActionClients(host)
           ? await projectSettingsDoor.invoke({

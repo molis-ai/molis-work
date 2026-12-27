@@ -138,6 +138,18 @@ export async function deleteScopeCore(homeDirectory: string | undefined, withCat
   return { project_id: projectId, owners, default_output: defaultOutput };
 }
 
+export function confirmedDeletion(input: { delete_confirmed?: unknown; idempotency_key?: unknown; output_files?: unknown }) {
+  const deletionKey = typeof input.idempotency_key === "string" ? input.idempotency_key.trim() : "";
+  if (input.delete_confirmed !== true || deletionKey.length < 8 || deletionKey.length > 200) {
+    throw new ActionError("actions.input_invalid", "Invalid deletion confirmation", { text_key: "workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key" });
+  }
+  // Only this page asks the person what happens to the files in the default location; nothing else is taken (SSC-23).
+  if (input.output_files !== undefined && input.output_files !== "keep" && input.output_files !== "delete") {
+    throw new ActionError("actions.input_invalid", "Expected keep or delete for the default output folder", { text_key: "workbench.project-settings.error.choose-output" });
+  }
+  return { delete_confirmed: true, idempotency_key: deletionKey, output_files: input.output_files === "delete" ? "delete" : "keep" } as const;
+}
+
 export async function deleteProjectCore(
   homeDirectory: string | undefined,
   withCatalog: LocalWebCatalogRunner,
@@ -145,20 +157,9 @@ export async function deleteProjectCore(
   input: { readonly project_id: string; readonly delete_confirmed: boolean; readonly idempotency_key: string; readonly output_files?: string },
   check: () => void,
 ) {
-  const deletionKey = typeof input.idempotency_key === "string" ? input.idempotency_key.trim() : "";
-  if (input.delete_confirmed !== true || deletionKey.length < 8 || deletionKey.length > 200) {
-    throw new ActionError("actions.input_invalid", "Invalid deletion confirmation", { text_key: "workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key" });
-  }
-  // Only this page asks the person what happens to the files in the default location; nothing else is taken (SSC-23).
-  if (input.output_files !== undefined && input.output_files !== "keep" && input.output_files !== "delete") {
-    throw new ActionError("actions.input_invalid", "Default output folder must be kept", { text_key: "workbench.project-deletion.files-default-output-folder-can-only-be-kept" });
-  }
+  const confirmation = confirmedDeletion(input);
   return new ProjectDeletionService(withCatalog, ports).deleteProject(homeDirectory, {
-    project_id: input.project_id,
-    actor_id: LOCAL_PERSON_ACTOR_ID,
-    delete_confirmed: true,
-    idempotency_key: deletionKey,
-    output_files: input.output_files === "delete" ? "delete" : "keep",
+    project_id: input.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, ...confirmation,
   }, check);
 }
 

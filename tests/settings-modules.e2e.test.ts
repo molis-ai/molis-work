@@ -749,8 +749,9 @@ test("settings keep the latest preference, draft and unique billing rows across 
       })()`);
       assert.equal(await page.evaluate("race.value()"), "one");
       const before = await saved();
-      await page.evaluate("race.pick('three')");
+      await page.evaluate("race.field().focus(); race.pick('three')");
       await page.wait("race.notices.length === 1 && race.value() === 'three'");
+      assert.equal(await page.evaluate("race.field().parentElement.querySelector('[data-mw-select-trigger]') === document.activeElement && !race.field().disabled"), true);
       await page.evaluate("race.offline = true; race.undo()");
       await page.wait("race.missed && !race.field().disabled");
       assert.deepEqual(await saved(), before);
@@ -1576,7 +1577,7 @@ test("settings keep the latest preference, draft and unique billing rows across 
         await ready("three");
         // Pause a passive HTML recovery, then let it replace the primary
         // while a newer save (or undo) is between preflight and receipt.
-        for (const trigger of ["refusal", "cancel", "retry", "undo"]) {
+        for (const phase of ["preflight", "receipt", "tracks"]) for (const trigger of ["refusal", "cancel", "retry", "undo"]) {
           const undo = trigger === "undo";
           const refused = undo || trigger === "refusal";
           const target = undo ? "one" : "three";
@@ -1640,29 +1641,53 @@ test("settings keep the latest preference, draft and unique billing rows across 
               await race.receipt.promise;
               return response;
             },send);
+            if (${phase === "preflight"}) race.stopRead('primaryRead');
             if (${undo}) race.checking = race.undo();
             else race.selectPrimary('three');
           })()`);
-          await page.wait("race.primaryPosts === 1");
+          const assertLocked = async () => {
+            await page.evaluate(`race.backup().value = JSON.stringify(['timing','${target}']);
+              race.backup().dispatchEvent(new Event('change',{bubbles:true}))`);
+            assert.deepEqual(await page.evaluate(`[race.primary().disabled, race.backup().closest('[data-model-fallback]').hidden,
+              document.querySelector('[data-model-fallback-confirm]').open, !!race.fallbackPost]`), [true, true, false, false]);
+          };
+          await page.wait(phase === "preflight" ? "race.primaryRead.snapshot" : "race.primaryPosts === 1");
           await page.evaluate("race.stopRead('backupRead'); race.html.resolve()");
           await page.wait("race.backupRead.snapshot");
+          if (phase !== "receipt") {
+            await page.evaluate("race.backupRead.resolve()");
+            await page.wait("race.backupRead.done && !race.backup().disabled");
+            if (phase === "preflight") {
+              await leave();
+              await back();
+              await assertLocked();
+              assert.equal(await page.evaluate("race.primaryPosts"), 0);
+              await page.evaluate("race.primaryRead.resolve()");
+              await page.wait("race.primaryPosts === 1");
+            } else {
+              for (const enabled of [true, false]) {
+                await page.evaluate("document.querySelector('[data-managed-enabled]').click()");
+                await page.wait(`!race.panel.hasAttribute('aria-busy') && !!race.primary() === ${!enabled}`);
+                assert.equal(await page.evaluate("document.querySelector('[data-managed-enabled]').checked"), enabled);
+              }
+              await page.wait("!race.backup().disabled");
+              await assertLocked();
+            }
+          }
           await page.evaluate("race.post.resolve()");
           await page.wait("race.receipt.saved");
           await page.evaluate("race.backupRead.resolve()");
           await page.wait("race.backupRead.done && !race.backup().disabled");
           await leave();
           await back();
-          await page.evaluate(`race.backup().value = JSON.stringify(['timing','${target}']);
-            race.backup().dispatchEvent(new Event('change',{bubbles:true}))`);
-          assert.deepEqual(await page.evaluate(`[race.primary().disabled, race.backup().closest('[data-model-fallback]').hidden,
-            document.querySelector('[data-model-fallback-confirm]').open, !!race.fallbackPost]`), [true, true, false, false]);
+          await assertLocked();
           await page.evaluate("race.receipt.resolve()");
           await ready(target);
           await page.wait("!race.primary().disabled && race.finished === race.pages");
           assert.deepEqual(await page.evaluate(`[race.primaryPosts, race.pages - race.pagesBefore, race.notices.length - race.noticesBefore,
             race.draft.isConnected && race.draft.value, document.querySelector('[data-model-image-error]').hidden,
             [...race.backup().options].filter(o=>o.value).map(o=>JSON.parse(o.value)[1]).sort()]`),
-            [1, 2, undo ? 0 : 1, "unsubmitted", !refused, ["one", "three", "two"].filter(id => id !== target)]);
+            [1, phase === "tracks" ? 4 : 2, undo ? 0 : 1, "unsubmitted", !refused, ["one", "three", "two"].filter(id => id !== target)]);
           const { values } = await home.web.get<{ values: { key: string; value: unknown }[] }>("/api/settings/model-preferences");
           assert.deepEqual(values.find(item => item.key === "model.default_selection")!.value, { provider_id: "timing", model_id: target });
           assert.deepEqual(values.find(item => item.key === "model.fallback_selection")!.value, {});

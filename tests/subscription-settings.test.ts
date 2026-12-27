@@ -374,7 +374,7 @@ test("Billing retires a lease's listener and in-flight reads across rebind, logo
   bind();
   const next = await request(plans);
   gate.finish(accepted(plans, 7));
-  await assert.rejects(stale);
+  await assert.rejects(stale, { code: "actions.forbidden", message: "managed model binding ended" });
   assert.deepEqual(await request(plans), next);
   assert.equal(calls.length, 8);
   releaseHomeTables(home);

@@ -48,6 +48,7 @@ const acts = [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "
 
 /** For whose work each call of `whose` was made, as the Host keeps it for what the call changes; the plugin is not told. */
 const asked: unknown[] = [];
+const answered: unknown[] = [];
 /** The one that has work done. `uuid`: another of the same code, as another plugin. */
 function desk(uuid = DESK, permissions = ["agent:run", "actions:delegate"], conversation: AgentConversationDeclaration = {}): PluginDefinition {
   const prompts = [agentPrompt("desk", "You work at the desk.")];
@@ -64,7 +65,7 @@ function desk(uuid = DESK, permissions = ["agent:run", "actions:delegate"], conv
         // Through the platform's directory, as whoever called it (`actions:delegate`).
         ...(permissions.includes("actions:delegate") ? [{ ...through, handle: async (_caller: ActionCallContext, input: unknown) => { const directory = context.services!.actions!.directory!, { target, given } = input as { target?: ActionReference; given?: unknown };
           return target ? directory.invoke(target, given) : { found: (await directory.discover()).filter(view => view.availability.available).map(({ capability_id, provider }) => ({ capability_id, provider_id: provider.provider_id })) }; } }] : []),
-        { ...whose, handle: async () => { asked.push(currentPluginInvocation()?.caller.pieces_of_work); return {}; } }] };
+        { ...whose, handle: async () => { const now = currentPluginInvocation()?.caller; asked.push(now?.pieces_of_work); answered.push(now?.answers_plugins); return {}; } }] };
     } };
 }
 /** The workshop's own code has a round start in a conversation of its own, in no call of anybody's. */
@@ -96,7 +97,7 @@ const person = (project_id: string): ActionCallContext => ({ actor_id: LOCAL_PER
 
 /** One project with all of them. `script`: what the rounds of each place answer their model calls with, in order. */
 async function world(t: TestContext, script: Partial<Record<Place, Reply[]>> = {}, plugins = [desk(), shop()], shipped: string[] = [], lets = true) {
-  problems.length = asked.length = 0;
+  problems.length = asked.length = answered.length = 0;
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-agent-works-"))), folder = join(home, "work"), seen: Record<Place, string[]> = { own: [], shop: [], assistant: [] }, picks: string[] = [];
   await recordingTextModel(t, home, async body => {
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
@@ -888,6 +889,8 @@ test("S-agent-works 124-8 what its rounds do is done for the piece of work it is
   await w.web.post(`/projects/${w.project.project_id}/api/assistant/send`, { work_id: open!.id, text: "And one thing of mine.", request_id: crypto.randomUUID() });
   await until("the person's to be done", () => asked.length === 6);
   assert.deepEqual(asked.slice(4), [pieces, undefined]);
+  // S-observation-records 14: what the desk may not read is kept from every round it is given the answer of, in another plugin and in the Assistant.
+  assert.deepEqual([answered.filter(one => one === undefined).length, answered.filter(one => one !== undefined)], [2, [[DESK], [DESK], [DESK], [DESK]]]);
 });
 
 /** What the person goes on with in a conversation of the desk's own, once a piece of its work there is over: neither is anybody's work but theirs. */

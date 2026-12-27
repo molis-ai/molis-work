@@ -37,6 +37,7 @@ import {
   runPlaces,
   startedBy,
 } from "./agent-host-composition-helpers.js";
+import { agentWorkRows } from "./agent-works-store.js";
 import { executorDelivery } from "./assistant/assistant-action-policy.js";
 import { readCurrentRole, resolveRoleCharacter, spaceRoles } from "./characters-host.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
@@ -278,7 +279,10 @@ interface RoundActionPortInput {
 function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, given, narrowed, reads, report }: RoundActionPortInput): NonNullable<AgentStartAuthority["actions"]> {
   return async (runtimeId, { validate, session, skillRound, memory, context, pieces_of_work } = {}) => {
     // A round says whose work it is itself; a look outside of any goes by the call it is made in.
-    const forWork = { ...(pieces_of_work ? pieces_of_work.length ? { pieces_of_work } : {} : behind), ...(given.length ? { answers_plugins: given } : {}) };
+    // A conversation another plugin had this one take (`services.agents`) answers that plugin in every round, whoever began the round.
+    const answers = new Set([...given, ...(session ? agentWorkRows(homeDirectory ?? resolveConfiguredHome(), "session_id = ?", session.session_id).map(({ plugin_id }) => plugin_id) : [])]);
+    answers.delete(pluginId);
+    const forWork = { ...(pieces_of_work ? pieces_of_work.length ? { pieces_of_work } : {} : behind), ...(answers.size ? { answers_plugins: [...answers] } : {}) };
     const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, spaces: [...memory.spaces] } : undefined;
     // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
     // must also allow every action. A read-only round admits project reads and registered Home MCP tools only. The session is checked by the Host,

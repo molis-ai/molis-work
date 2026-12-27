@@ -1,4 +1,4 @@
-import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
+import { runImmediateTransaction } from "@molis-ai/molis-work-storage";
 import type { DatabaseSync } from "node:sqlite";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { characterErrors, selectCharacterImportSnapshot, type CharacterImportSnapshot, type CharacterImportSelection, type CharacterRecord,
@@ -24,7 +24,6 @@ export function characterToRow(texts: OwnPromptTextStore, { instructions, ...rec
 
 /** The single current record for each personal role. */
 export class CharactersRepository {
-  private savepoints = 0;
   constructor(private readonly db: DatabaseSync, private readonly actorId: string, private readonly texts: OwnPromptTextStore) {}
 
   list(): CharacterRecord[] {
@@ -50,19 +49,7 @@ export class CharactersRepository {
 
   /** Keep edits to an original and its project sections atomic, including nested saves. */
   immediate<T>(operation: () => T): T {
-    const nested = this.db.isTransaction, name = `_char_tx_${this.savepoints + 1}`;
-    this.db.exec(nested ? `SAVEPOINT ${name}` : "BEGIN IMMEDIATE");
-    this.savepoints += 1;
-    try {
-      const result = operation();
-      this.db.exec(nested ? `RELEASE ${name}` : "COMMIT");
-      return result;
-    } catch (error) {
-      rollbackPreservingError(error, () => {
-        if (this.db.isTransaction) this.db.exec(nested ? `ROLLBACK TO ${name}; RELEASE ${name}` : "ROLLBACK");
-      });
-      throw error;
-    } finally { this.savepoints -= 1; }
+    return runImmediateTransaction(this.db, operation, { savepointPrefix: "_char_tx" });
   }
 }
 

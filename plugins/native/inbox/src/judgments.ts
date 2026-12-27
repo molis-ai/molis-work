@@ -43,23 +43,19 @@ export interface InboxSql {
 export interface InboxJudgmentSlot { readonly rule: ExactActionReference; readonly enabled: boolean; readonly revision: string }
 
 /** The rule Inbox uses in this partition and whether it is on. The last save wins; the revision moves with each one that changes something. */
-export class InboxJudgmentSlots {
-  constructor(private readonly sql: InboxSql) {}
+export function readInboxJudgmentSlot(sql: Pick<InboxSql, "get">): InboxJudgmentSlot | null {
+  const row = sql.get("SELECT rule_json, enabled, revision FROM inbox_judgment_slots WHERE slot_id = ?", INBOX_NEXT_USE_ID) as { rule_json: string; enabled: number; revision: string } | undefined;
+  return row ? { rule: JSON.parse(row.rule_json) as ExactActionReference, enabled: Boolean(row.enabled), revision: row.revision } : null;
+}
 
-  get(): InboxJudgmentSlot | null {
-    const row = this.sql.get("SELECT rule_json, enabled, revision FROM inbox_judgment_slots WHERE slot_id = ?", INBOX_NEXT_USE_ID) as { rule_json: string; enabled: number; revision: string } | undefined;
-    return row ? { rule: JSON.parse(row.rule_json) as ExactActionReference, enabled: Boolean(row.enabled), revision: row.revision } : null;
-  }
-
-  /** Whether anything changed. */
-  save({ rule, enabled }: Pick<InboxJudgmentSlot, "rule" | "enabled">): boolean {
-    const current = this.get();
-    if (current?.enabled === enabled && current.rule.capability_id === rule.capability_id && current.rule.provider_id === rule.provider_id) return false;
-    this.sql.run(`INSERT INTO inbox_judgment_slots (slot_id, rule_json, enabled, revision, updated_at) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(slot_id) DO UPDATE SET rule_json = excluded.rule_json, enabled = excluded.enabled, revision = excluded.revision, updated_at = excluded.updated_at`,
-    INBOX_NEXT_USE_ID, JSON.stringify({ capability_id: rule.capability_id, provider_id: rule.provider_id }), enabled ? 1 : 0, randomUUID(), new Date().toISOString());
-    return true;
-  }
+/** Whether anything changed. */
+export function saveInboxJudgmentSlot(sql: InboxSql, { rule, enabled }: Pick<InboxJudgmentSlot, "rule" | "enabled">): boolean {
+  const current = readInboxJudgmentSlot(sql);
+  if (current?.enabled === enabled && current.rule.capability_id === rule.capability_id && current.rule.provider_id === rule.provider_id) return false;
+  sql.run(`INSERT INTO inbox_judgment_slots (slot_id, rule_json, enabled, revision, updated_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(slot_id) DO UPDATE SET rule_json = excluded.rule_json, enabled = excluded.enabled, revision = excluded.revision, updated_at = excluded.updated_at`,
+  INBOX_NEXT_USE_ID, JSON.stringify({ capability_id: rule.capability_id, provider_id: rule.provider_id }), enabled ? 1 : 0, randomUUID(), new Date().toISOString());
+  return true;
 }
 
 const INBOX_NEXT_MODEL_TITLE = "Inbox next steps";

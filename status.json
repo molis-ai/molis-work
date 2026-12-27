@@ -1,6 +1,6 @@
 {
   "revision": "98dcd7f180584a5d7f05b3506d9fc31a9d18983d",
-  "generatedAt": "2026-12-27T16:18:44Z",
+  "generatedAt": "2026-12-27T16:21:46Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10219,6 +10219,10 @@
     {
       "number": 4266,
       "title": "修正安装回执中的自动记忆说明，并按命令行语言显示服务状态"
+    },
+    {
+      "number": 4267,
+      "title": "refactor(agent-host,models,docs): fold rounds/openings, unify isAbortError, sync PROLOGUE-AI paths"
     }
   ]
 }

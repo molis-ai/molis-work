@@ -1,6 +1,6 @@
 {
   "revision": "32fca2c7886a8636b03f0f0ca1e0080acde8bf0f",
-  "generatedAt": "2026-12-27T17:40:34Z",
+  "generatedAt": "2026-12-27T17:45:22Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10239,6 +10239,10 @@
     {
       "number": 4280,
       "title": "修复 MCP 跨会话删除项目后仍保留旧连接的问题"
+    },
+    {
+      "number": 4281,
+      "title": "校验 Coding 固定变更集的文件类型、审查结论和执行状态"
     }
   ]
 }

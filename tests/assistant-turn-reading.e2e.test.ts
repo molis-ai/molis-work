@@ -159,19 +159,31 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
 
   // The side reader is separate from the peek. On a phone it can cover the entire page.
   const intoPlugin = "[data-side-files-action=open]";
-  const viaMaterials = async (name: number | "paired" | "paired-next-round") => {
+  const viaMaterials = async (name: number | "paired" | "paired-next-round", withDiscussion = false) => {
     await click(`[data-round="${r2}"] [data-made-open]`);
     await waitFor(`document.querySelector('${intoPlugin}')?.checkVisibility()`);
     if (typeof name === "number") assert.equal(await evaluate("document.querySelector('[data-assistant-panel][data-max]')?.checkVisibility()"), true);
-    await shot(page, "project-material-" + name);
+    const variant = withDiscussion ? "discussion-" + name : name;
+    await shot(page, "project-material-" + variant);
     await click(intoPlugin);
-    await shot(page, "opened-from-material-" + name);
+    await shot(page, "opened-from-material-" + variant);
   };
-  for (const width of [390, 1440]) {
-    await click("[data-assistant-expand]");
+  const discussion = "[data-side-block=discussion]";
+  const discussionOpen = `document.querySelector('${discussion}')?.checkVisibility() && !document.querySelector('${discussion}').hasAttribute('data-folded')`;
+  for (const [width, withDiscussion] of [[390, false], [1440, false], [390, true], [1440, true]] as const) {
+    if (withDiscussion) {
+      await evaluate("document.dispatchEvent(new CustomEvent('molis:side-open', { detail: { tab: 'discussion' } }))");
+      await waitFor(discussionOpen);
+    }
+    if (await evaluate("document.querySelector('[data-assistant-expand]')?.checkVisibility()")) await click("[data-assistant-expand]");
+    else {
+      await click("[data-assistant-more]");
+      await waitFor("document.querySelector('[data-assistant-expand-menu]')?.checkVisibility()");
+      await click("[data-assistant-expand-menu]");
+    }
     await page.setViewport(width, width === 390 ? 844 : 900, width === 390);
     await waitFor(`innerWidth === ${width} && document.querySelector('[data-assistant-panel][data-max]')?.checkVisibility()`);
-    await viaMaterials(width);
+    await viaMaterials(width, withDiscussion);
     const [left, top] = await linePoint();
     await waitFor(`(() => {
       const frame = document.querySelector('${frame}'), box = frame.getBoundingClientRect();
@@ -179,6 +191,16 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
     })()`);
     await editor.click("[data-pages-editor] .ProseMirror > p:first-of-type");
     await editor.waitFor("document.activeElement.matches('.ProseMirror')");
+    if (withDiscussion) {
+      if (width === 390) {
+        assert.equal(await evaluate(discussionOpen), false, "opening the document leaves the phone sheet out of the way");
+        await evaluate(String.raw`window.dispatchEvent(new KeyboardEvent("keydown",{key:"\\",metaKey:true,ctrlKey:true}))`);
+      }
+      await waitFor(discussionOpen);
+      await shot(page, "prior-discussion-" + width);
+      await click(discussion + " [data-side-close]");
+      await waitFor(`!document.querySelector('${discussion}')?.checkVisibility()`);
+    }
     await page.setViewport(1440, 900);
     await openWork(page, work);
     await waitFor(`document.querySelector('[data-round="${r2}"] [data-made-more]')?.checkVisibility()`);

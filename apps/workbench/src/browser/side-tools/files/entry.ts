@@ -8,7 +8,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { FileHandlerTarget } from "../../../file-handlers.js";
-import type { SideShown } from "../reviews.js";
+import type { RestoreSide, SideShown } from "../reviews.js";
 import {
   readSideFileSources,
   type CardStatus,
@@ -90,7 +90,7 @@ interface FilesRuntime {
   modelReady: boolean;
   found: SearchResult | null;
   searchError: unknown;
-  origin: (NonNullable<Preview["origin"]> & { restore?: () => void }) | undefined;
+  origin: (NonNullable<Preview["origin"]> & { restore?: RestoreSide }) | undefined;
   rendered: ReturnType<typeof renderPreview>;
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body: unknown): Promise<T>;
@@ -105,16 +105,16 @@ interface FilesRuntime {
   closePreview(): void;
   paintPreview(file: PreviewContent, note?: string): void;
   stopReading(restore?: boolean): void;
-  startReading(from?: Preview["origin"], restore?: () => void): boolean;
+  startReading(from?: Preview["origin"], restore?: RestoreSide): boolean;
   openFile(
     sourceId: string,
     kind: string,
     id: string,
     fallback?: Entry | null,
     from?: Preview["origin"],
-    restore?: () => void,
+    restore?: RestoreSide,
   ): Promise<void>;
-  openGiven(given: Preview, restore?: () => void): void;
+  openGiven(given: Preview, restore?: RestoreSide): void;
 }
 
 const wordsAt = (at: string) =>
@@ -127,7 +127,7 @@ async function openSideFile(
   id: string,
   fallback?: Entry | null,
   from?: Preview["origin"],
-  restore?: () => void,
+  restore?: RestoreSide,
 ): Promise<void> {
   const source = rt.sources.find((item) => item.id === sourceId);
   const item =
@@ -208,7 +208,7 @@ async function openSideFile(
   }
 }
 
-function openGivenPreview(rt: FilesRuntime, given: Preview, restore?: () => void): void {
+function openGivenPreview(rt: FilesRuntime, given: Preview, restore?: RestoreSide): void {
   if (!rt.startReading(given.origin, restore)) return;
   rt.current = { source: "", kind: "", id: given.id || given.title || "" };
   rt.paint();
@@ -316,7 +316,7 @@ function bindFileEvents(rt: FilesRuntime): void {
         // Restore only the side layout. Back would also focus the conversation we just left.
         const { restore } = rt.origin;
         rt.stopReading();
-        restore?.();
+        restore?.("main");
       };
       if (surface !== "materials") return open();
       const at = id.indexOf(":"), shown = rt.current;

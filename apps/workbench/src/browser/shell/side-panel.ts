@@ -2,6 +2,7 @@ import { renderSideBlock } from "@molis-ai/molis-work-design-system/workspace-fr
 import { renderButton, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing, motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ClosedTab, SideHost, SideRequest, Tab } from "./ports.js";
+import type { RestoreSide } from "../side-tools/reviews.js";
 import { mountDiscussion } from "../side-tools/discussion/entry.js";
 import {
   bindSideContext,
@@ -205,11 +206,11 @@ function loadSideFrame(c: SideCtx, key: string) {
   frame.src = frame.dataset.src!;
 }
 
-function saySideShown(key: string, open: boolean, target: unknown = null, restore?: () => void, follow?: true) {
+function saySideShown(key: string, open: boolean, target: unknown = null, restore?: RestoreSide, follow?: true) {
   document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target, open, restore, follow } }));
 }
 
-function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: () => void; pressed?: boolean }, moved = false) {
+function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: RestoreSide; pressed?: boolean }, moved = false) {
   const { panel, views, phone, host } = c;
   const side = sideState(c);
   const here = side.open
@@ -312,14 +313,15 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
     visible = sideState(c).open,
     front = ops.sideFront(getState());
   const opened = ops.openSide(getState(), key, sideOfferedViews(c));
-  const restore = () => {
+  const restore: RestoreSide = (destination) => {
     if (!opened || sideBlockOf(c, key) !== opened || !sideShows(c, key)) return;
     const stillFront = ops.sideFront(getState()) === opened;
     if (!before) ops.closeSide(getState(), opened.id);
     else if (wasFolded) ops.foldSide(getState(), key, true);
     if (stillFront) {
       if (front?.itemId) ops.touchSide(getState(), front.itemId);
-      if (!visible) ops.setSideOpen(getState(), false);
+      // On a phone the column covers the main pane. Keep the former block ready behind the toggle.
+      if (!visible || (destination === "main" && c.phone.matches)) ops.setSideOpen(getState(), false);
     }
     drawSidePanel(c, undefined, true);
     c.save();

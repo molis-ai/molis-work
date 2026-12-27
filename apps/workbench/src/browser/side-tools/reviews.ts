@@ -14,12 +14,15 @@ export function aiName(plugin_id: string | undefined): string {
   return (plugin_id && readClientPluginTitles(document)[plugin_id]) || "AI";
 }
 
+/** Restoring after moving into the main pane must leave it reachable on a phone. */
+export type RestoreSide = (destination?: "main") => void;
+
 /** A panel can be restored or closed without an explicit target. */
 export type SideShown<T = never> = CustomEvent<{
   tab: string | null;
   open: boolean;
   target?: T | null;
-  restore?: () => void;
+  restore?: RestoreSide;
   /** Nothing was opened: this is what the work it stands beside is about now. */
   follow?: true;
 }>;

@@ -164,12 +164,24 @@ test("ASC-61 a saved provider reads as four plain rows: its key, whether it answ
   assert.match(inAdvanced(false), /这个服务的接口地址；换代理或自己部署的服务时改这里。/);
 });
 
+const managed: NonNullable<ModelSettingsModel["managed"]> = { signed_in: true, space_kind: "local", owner_kind: "USER", active_track: "managed", selected_model_id: "molis/deepseek-flash", available_credits: "100", monthly_used_credits: "0", monthly_request_count: 0,
+    cache_hit_ratio: null, plan_name: null, period_ends_at: null, billing_console_url: null, unavailable_reason: null, models: [] };
+
+test("platform credits precede both the personal model picker and saved providers", () => {
+  for (const providers of [[], [provider()]]) {
+    const html = render({ managed, providers, health: [], selected_provider_id: null });
+    const credits = html.indexOf("data-managed-track");
+    assert.ok(credits >= 0);
+    assert.ok(html.indexOf("data-model-template=") > credits);
+    if (providers.length) assert.ok(html.indexOf("data-model-provider=") > credits);
+  }
+});
+
 test("while platform credits are on, no service of the person's own is called the default, and no backup is offered for it", () => {
   const second = provider({ provider_id: "alpha-2", display_name: "Alpha 备用" });
   const page = (active_track: "managed" | "byok", selected?: string) => render({
     providers: [provider(), second], health: [providerHealth(provider(), true), providerHealth(second, true)], selected_provider_id: selected ?? null,
-    managed: { signed_in: true, space_kind: "local", owner_kind: "USER", active_track, selected_model_id: "molis/deepseek-flash", available_credits: "100", monthly_used_credits: "0", monthly_request_count: 0,
-      cache_hit_ratio: null, plan_name: null, period_ends_at: null, billing_console_url: null, unavailable_reason: null, models: [] },
+    managed: { ...managed, active_track },
   });
   assert.match(page("byok", "alpha-1"), /默认模型：没指定模型的地方都用它/);
   assert.doesNotMatch(page("managed", "alpha-1"), /默认模型：没指定模型的地方都用它/);

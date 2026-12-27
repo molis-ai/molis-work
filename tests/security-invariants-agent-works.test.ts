@@ -214,6 +214,7 @@ test("S-agent-works S-15 what a plugin has an AI do is done without the project'
     await clients.get(plugin)!.invoke(assistantScheduledActions.run, { request_id: "about", title: "Figures", text: "What does it say?", about: { kind: "workspace_file", id: `${w.place.workspace_id}:secret.txt` } });
     await until("the Assistant to be asked", () => w.seen.assistant.length > before);
     assert.equal(w.seen.assistant.slice(before).some(said => said.includes("TOPSECRET-4711")), told, plugin === DESK ? "undeclared" : "declared");
+    assert.equal(w.seen.assistant.slice(before).some(said => /Current object[^]{0,400}unavailable[^a-z]+true/u.test(said)), !told, "and the round is told that it was not read");
   }
 });
 

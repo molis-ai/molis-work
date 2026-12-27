@@ -369,7 +369,7 @@ export class AssistantRoundMaterials {
     if (!context) {
       const moved = await whereNow(work, actions, object);
       if (moved) return JSON.stringify({ title: moved.title, moved_to: moved.to });
-      return outcome === null && (!offered.length || findSubjectReaders(offered, object.kind).length) ? undefined : null;
+      return outcome === null && (!scope.views.length || findSubjectReaders(scope.views, object.kind).length) ? undefined : null;
     }
     const attached = (await Promise.all((context.attached_to ?? []).map(async item => contextOf(await outcomeOf(item.kind, item.id, true))?.title ?? item.id)));
     const others = (await this.link.related(identity(work).project_id, { kind: object.kind, id: object.id })).filter(row => row.work_id !== work.work_id);

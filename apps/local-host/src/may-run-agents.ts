@@ -13,3 +13,9 @@ export function mayWork(home: string, permissions: () => UnifiedPermissionServic
   return plugins && plugins.isOn(plugin_id, project_id) && !actionSwitchedOff(permissions, plugin_id, project_id, agentHostCapabilities.startRun.capability_id)
     && plugins.asksFor(plugin_id, AGENT_RUN_PERMISSION) !== false && !serviceSwitchedOff(permissions, plugin_id, project_id, AGENT_RUN_PERMISSION);
 }
+
+/** Whether a plugin that is on in the project, up or asleep, asks for this in its Manifest and the person did not take it back. Nobody can tell is no. */
+export function onAndDeclares(home: string, permissions: () => UnifiedPermissionService | undefined, { plugin_id, project_id }: { readonly plugin_id: string; readonly project_id: string }, permission: string): boolean {
+  const plugins = existingPartitionPluginHost(home);
+  return plugins !== undefined && plugins.isOn(plugin_id, project_id) && plugins.asksFor(plugin_id, permission) === true && !serviceSwitchedOff(permissions, plugin_id, project_id, permission);
+}

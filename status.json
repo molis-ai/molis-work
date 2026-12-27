@@ -1,6 +1,6 @@
 {
-  "revision": "3081681573abf72b9c0ee6193875b82331d359a9",
-  "generatedAt": "2026-12-27T09:57:23Z",
+  "revision": "67c1bcf2d657882d41b0d57b73deec91c15a82df",
+  "generatedAt": "2026-12-27T10:08:31Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8956,7 +8956,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/3081681573abf72b9c0ee6193875b82331d359a9/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/67c1bcf2d657882d41b0d57b73deec91c15a82df/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10134,14 +10134,6 @@
       "title": "修复工作台事项切换、拖放和审批卡的测试时序，同步登录与移动回归"
     },
     {
-      "number": 4206,
-      "title": "refactor(workbench,design-system): split 9 browser P2 giant modules (Card-P2-23..30, P2-32)"
-    },
-    {
-      "number": 4207,
-      "title": "refactor(horizontal,local-host): split 5 runtime P2 giants and flatten StudioSettingsStore"
-    },
-    {
       "number": 4208,
       "title": "复验剩余 58 项，归档 3 项并修复隔离版实测问题"
     },
@@ -10152,10 +10144,6 @@
     {
       "number": 4210,
       "title": "Inbox · 处理操作移到标题下方，移除底部横线并沿用工作台目录"
-    },
-    {
-      "number": 4211,
-      "title": "补齐消息回执按压测试缺少的浏览器 Element"
     },
     {
       "number": 4212,

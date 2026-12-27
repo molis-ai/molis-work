@@ -674,3 +674,4 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .h3o .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}.h3o .fx>.fx{max-width:100%}.h3b,.h3o{min-width:0}
 .h3o .fx>.fx{flex-wrap:wrap;row-gap:4px}
 @container (max-width:600px){.h3o .h3w{display:none}.h3o .seg button{padding:0 9px}}
+.h3src{margin-top:38px;padding-bottom:12px}.h3sh{display:flex;align-items:center;gap:8px;min-height:34px;font-size:13px;font-weight:560;border-radius:8px}.h3sh .low{font-weight:400}.h3sh svg.i{width:13px;height:13px;color:var(--low);transition:transform .2s var(--ease)}.h3sh[aria-expanded=true] svg.i{transform:rotate(180deg)}.h3sr{display:flex;align-items:center;gap:10px;min-height:34px;font-size:13.5px}.h3sr>svg.i{color:var(--low)}.h3sr>.low{margin-left:auto}

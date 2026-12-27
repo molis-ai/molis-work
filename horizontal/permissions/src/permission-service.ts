@@ -286,8 +286,9 @@ function removeRow(state: GrantState, db: DatabaseSync, row: Row): void {
   if (row.effect === "allow") state.revoking.push(row);
 }
 
-function stageConversationRevocations(state: GrantState, scopeKey: string, subjectKey: string, capability: string): void {
-  for (const grant of state.conversationGrants.values()) {
+function stageTransientRevocations(state: GrantState, scopeKey: string, subjectKey: string, capability: string): void {
+  // Invalidate the matching temporary authorizations on commit, even if the person later removes this refusal.
+  for (const grant of [...state.onceGrants.values(), ...state.conversationGrants.values()]) {
     if (grant.scopeKey === scopeKey && grant.subjectKey === subjectKey && grant.capability === capability
       && !state.revoking!.some(row => row.grant_id === grant.grantId)) {
       state.revoking!.push({ scope_key: scopeKey, subject_key: subjectKey, capability, grant_id: grant.grantId });
@@ -307,7 +308,7 @@ function storeRow(state: GrantState, db: DatabaseSync, input: PermissionGrantInp
   liftsDeny = PERSON_SOURCES.has(input.source ?? ""), explicitGrantId?: string): Row {
   if (effect === "allow" && input.subjectKey === SYSTEM_SUBJECT) throw forbidden("C-11", "System subject cannot hold a persistent grant", "workbench.permissions.error.once-only");
   const scopeKey = permissionScopeKey(input.scope), slot = state.index.get(keyOf(scopeKey, input.subjectKey, input.capability));
-  if (effect === "deny") stageConversationRevocations(state, scopeKey, input.subjectKey, input.capability);
+  if (effect === "deny") stageTransientRevocations(state, scopeKey, input.subjectKey, input.capability);
   const opposite = slot?.[effect === "allow" ? "deny" : "allow"];
   // Remove opposite before inserting so an allow→deny transition that preserves the same grant_id (e.g. consent revoke) has no PK collision; `onRevoked` fires after COMMIT.
   if (opposite && (effect === "deny" || liftsDeny)) removeRow(state, db, opposite);
@@ -374,7 +375,7 @@ function applyToggleInTx(state: GrantState, db: DatabaseSync, input: Parameters<
     return;
   }
   const scopeKey = permissionScopeKey(input.scope), slot = state.index.get(keyOf(scopeKey, input.subjectKey, input.capability));
-  stageConversationRevocations(state, scopeKey, input.subjectKey, input.capability);
+  stageTransientRevocations(state, scopeKey, input.subjectKey, input.capability);
   // Turning local access, a service, an action, assistant, browser, or computer off persists an explicit deny until the person turns it back on.
   if (keptOff(input.capability) || input.capability.startsWith("assistant:")
     || input.capability === capabilities.operateBrowser || input.capability === capabilities.operateComputer) {
@@ -435,6 +436,7 @@ async function recordGrantImpl(state: GrantState, caller: PermissionCaller, inpu
     }
     if (typeof input.conversation_id !== "string" || input.conversation_id === "") throw new ActionError("actions.input_invalid", "Conversation grant requires a conversation ID", { text_key: "common.error.invalid" });
     const scopeKey = permissionScopeKey(input.scope), key = conversationKey(keyOf(scopeKey, input.subjectKey, input.capability), input.conversation_id);
+    if (assertBeforeStore) withGrantDb(state, check);
     const existing = state.conversationIndex.get(key);
     if (existing) return { grantId: existing, lifespan };
     const grantId = randomUUID();
@@ -707,10 +709,12 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     },
     revocationSignal: (filter, done) => {
       const controller = new AbortController();
+      if (done?.aborted) return controller.signal;
       const stop = service.onRevoked(event => {
         if ((filter.scopeKey === undefined || filter.scopeKey === event.scopeKey) && (filter.subjectKey === undefined || filter.subjectKey === event.subjectKey)
           && (filter.capability === undefined || filter.capability === event.capability) && (filter.grantId === undefined || filter.grantId === event.grantId)) {
           stop();
+          done?.removeEventListener("abort", stop);
           controller.abort(event);
         }
       });

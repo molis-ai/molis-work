@@ -283,8 +283,7 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   const own = grants.find(scopeKey, subjectKey, capability);
   // A platform service that runs a command or sends out (batch 113 P3) is held by a lasting allow the person's install, enable or add recorded
   // under the plugin: in the space it was installed or enabled in (checked as `own`, below), or in the Home scope for one that reaches this
-  // computer itself (`THIS_COMPUTER_SERVICES`), read here for every space; the Home scope is never read for any other. A deny in either, the
-  // person turning it off, refuses.
+  // computer itself (`THIS_COMPUTER_SERVICES`). A Home denial applies to every service in every partition.
   const homeGrant = scopeKey !== HOME_SCOPE_KEY && (
     THIS_COMPUTER_CAPABILITIES.has(capability)
     || capability.startsWith("plugin:dir:")

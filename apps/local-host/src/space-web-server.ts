@@ -233,16 +233,6 @@ async function handleSpaceWebRequest(
   const url = parseLocalRequestUrl(request.url);
   if (refuseForeignRequest(request, response)) return;
   if (!url) { sendLocalWebRefusal(response, hostErrors.request_path_invalid("Invalid workspace route", { key: "common.error.invalid" })); return; }
-  // Like plugin frames, the opaque board loads its modules and styles without the account cookie.
-  // Only the already-active space can satisfy these reads. The document still takes the normal signed-in route.
-  const board = request.method === "GET" && url.pathname.startsWith("/link-kit/");
-  if (board && !url.pathname.endsWith(".html")) {
-    const active = ctx.activeSurface();
-    if (active?.server.serveLinkBoardAsset && !ctx.account.preparing() && ctx.isAccountReady(active.space.spaceId)) {
-      active.server.serveLinkBoardAsset(request, response, url);
-    } else response.writeHead(404, { "cache-control": "no-store" }).end();
-    return;
-  }
   if (request.method === "GET" && url.pathname.startsWith("/projects/") && serveAccountFrameFile(request, response, url, () => {
     const active = ctx.activeSurface();
     if (!active) return undefined;
@@ -259,7 +249,6 @@ async function handleSpaceWebRequest(
   if (url.pathname === "/health") { handleSpaceHealth(ctx, request, response, url, rootMaintenance); return; }
   if (url.pathname === ACTION_GATEWAY_PATH) { await handleSpaceGateway(ctx, options, rootMaintenance, request, response, url); return; }
   const selected = ctx.selection(request);
-  if (board && !selected.session) { refuseLocalWebRequest(response); return; }
   renewOnWebSessionUse(request, connection => ctx.account.renew(request, connection));
   let token = selected.space.kind === "local" ? ctx.rootToken : ctx.tokenFor(selected);
   const callback = url.pathname === "/account/callback";

@@ -3,21 +3,21 @@ import { randomUUID } from "node:crypto";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  ActionError, isItemPartAction,
+  ActionError, actionErrorFromAvailability, findSubjectReader, isItemPartAction,
   type defineWorkEventsAction,
-  type ActionDefinition, type ActionReference, type ActionSubject, type BoundActionClient, type OpenTarget,
+  type ActionDefinition, type ActionProvider, type ActionReference, type ActionSubject, type ActionSubjectContext, type BoundActionClient, type OpenTarget, type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   mainlineActions, mainlineItemActions,
-  type MainlineContentsResult, type MainlineItemSource, type WorkItem, type WorkLineReadResult,
+  type MainlineContentsResult, type MainlineItemSource, type ObjectOpenResult, type WorkItem, type WorkLineReadResult,
 } from "@molis-ai/molis-work-contracts/services/mainline";
-import { placementActions, type PlacementDescription } from "@molis-ai/molis-work-contracts/services/placement";
+import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
-import { readPages } from "@molis-ai/molis-work-plugin-sdk";
-import { isWorkEventSource } from "@molis-ai/molis-work-service-mainline";
+import { actionReferenceOf, readPages } from "@molis-ai/molis-work-plugin-sdk";
+import { isWorkEventSource, openedObject } from "@molis-ai/molis-work-service-mainline";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
@@ -69,27 +69,31 @@ function errorState(error: unknown): "missing" | "denied" {
   return code === "actions.forbidden" || code === "placement.forbidden" ? "denied" : "missing";
 }
 
-function descriptionState(description: PlacementDescription): "ok" | "missing" | "denied" {
-  if (description.state === "ok") return "ok";
-  if (description.state === "unavailable") return "denied";
-  return "missing";
+/**
+ * What one object is called and where it opens, as its owner says. A page asks this of everything it lists, so the owner is found in the
+ * directory the request has already read (`client.discover` answers from it) and gives the first of its text only: a read of the whole
+ * directory for each object made this page wait seconds.
+ */
+async function readObject(client: BoundActionClient, subject: ActionSubject): Promise<ObjectOpenResult & { readonly provider: ActionProvider }> {
+  const lookup = findSubjectReader(await client.discover(), subject.kind);
+  if (lookup.found !== "one") {
+    const state = lookup.found === "unavailable" ? lookup.view.availability : undefined;
+    throw state && !state.available ? actionErrorFromAvailability(state)
+      : new ActionError("actions.subject_unavailable", "No single reader for this subject", { text_key: "common.error.subject-unavailable" });
+  }
+  const { view } = lookup;
+  const context = await client.invoke<SubjectContextRequest, ActionSubjectContext>({ ...view, ...actionReferenceOf(view) }, { subject_id: subject.id, page_size: 1 });
+  if (subjectKey(context.subject) !== subjectKey(subject)) throw new ActionError("actions.subject_mismatch", "Subject does not match the selection", { text_key: "common.error.subject-mismatch" });
+  return { ...openedObject(context), provider: view.provider };
 }
 
-async function resolveSourceItem(client: BoundActionClient, projectId: string, item: WorkItem): Promise<MainlineItemDisplay> {
+async function resolveSourceItem(client: BoundActionClient, item: WorkItem): Promise<MainlineItemDisplay> {
   if (!item.source) {
     return { item_id: item.item_id, state: "ok", title: item.name ?? item.item_id, light: true, source: null, plugin_title: null, open: null };
   }
   try {
-    const opened = await client.invoke(mainlineActions.open, { subject: item.source });
-    let pluginTitle: string | null = null;
-    try {
-      const desc = await client.invoke(placementActions.describe, { object: { kind: item.source.kind, id: item.source.id, project_id: projectId } });
-      if (desc.state !== "ok") {
-        return { item_id: item.item_id, state: descriptionState(desc), title: "", light: false, source: item.source, plugin_title: null, open: null };
-      }
-      pluginTitle = desc.plugin?.title ?? null;
-    } catch { /* Placement metadata is optional; objects.open already proved caller readability. */ }
-    return { item_id: item.item_id, state: "ok", title: opened.title, light: false, source: item.source, plugin_title: pluginTitle, open: opened.target };
+    const { title, target, provider } = await readObject(client, item.source);
+    return { item_id: item.item_id, state: "ok", title, light: false, source: item.source, plugin_title: provider.title, open: target };
   } catch (error) {
     return { item_id: item.item_id, state: errorState(error), title: "", light: false, source: item.source, plugin_title: null, open: null };
   }
@@ -127,25 +131,17 @@ async function creationDisplay(host: HostPersonEntry, project: LocalHostProjectR
 }
 
 async function describeEntry(client: BoundActionClient, projectId: string, subject: ActionSubject, origin: MainlineContentEntry["origin"]): Promise<MainlineContentEntry> {
-  const removable = origin === "held";
+  const entry = { subject, origin, removable: origin === "held", kind_label: subject.kind };
   try {
-    const desc = await client.invoke(placementActions.describe, { object: { kind: subject.kind, id: subject.id, project_id: projectId } });
-    const state = descriptionState(desc);
-    if (state !== "ok") {
-      return { subject, origin, removable, state, title: "", kind_label: subject.kind, plugin_title: null, open: null };
-    }
-    const open = desc.open ? { surface: desc.open.surface, id: desc.open.id, title: desc.title } : null;
-    return { subject, origin, removable, state: "ok", title: desc.title, kind_label: subject.kind, plugin_title: desc.plugin?.title ?? null, open };
+    const { title, target, provider } = await readObject(client, subject);
+    return { ...entry, state: "ok", title, plugin_title: provider.title, open: target?.id ? { surface: target.surface, id: target.id, title } : null };
   } catch (error) {
+    // Not read here: what this project no longer has may have been moved to another one, which placement follows.
     try {
-      const opened = await client.invoke(mainlineActions.open, { subject });
-      return {
-        subject, origin, removable, state: "ok", title: opened.title, kind_label: subject.kind, plugin_title: null,
-        open: opened.target && opened.target.id ? { surface: opened.target.surface, id: opened.target.id, title: opened.title } : null,
-      };
-    } catch (openError) {
-      return { subject, origin, removable, state: errorState(openError ?? error), title: "", kind_label: subject.kind, plugin_title: null, open: null };
-    }
+      const { state, title, open, plugin } = await client.invoke(placementActions.describe, { object: { kind: subject.kind, id: subject.id, project_id: projectId } });
+      if (state === "ok") return { ...entry, state, title, plugin_title: plugin?.title ?? null, open: open ? { surface: open.surface, id: open.id, title } : null };
+      return { ...entry, state: state === "unavailable" ? "denied" : "missing", title: "", plugin_title: null, open: null };
+    } catch { return { ...entry, state: errorState(error), title: "", plugin_title: null, open: null }; }
   }
 }
 
@@ -155,7 +151,7 @@ type ReadForms = (subjects: ActionSubject[]) => Promise<Map<string, ItemForm>>;
 async function handleItemsView(response: ServerResponse, host: HostPersonEntry, project: LocalHostProjectReference, client: BoundActionClient, forms: ReadForms): Promise<void> {
   const result = await client.invoke(mainlineItemActions.read, { counts: true });
   const [resolved, { sources, makes }] = await Promise.all([
-    Promise.all(result.mainline.items.map((item) => resolveSourceItem(client, project.project_id, item))),
+    Promise.all(result.mainline.items.map((item) => resolveSourceItem(client, item))),
     creationDisplay(host, project, client, result.sources),
   ]);
   const presentations = await forms(resolved.flatMap(item => item.source && item.state === "ok" ? [item.source] : []));

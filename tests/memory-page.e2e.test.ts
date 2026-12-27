@@ -43,6 +43,39 @@ async function opened(t: TestContext) {
   return { env, page, project, other, own, write, stored, at, press, until, open, row, beside, show };
 }
 
+test("Memory opens from You in both spaces and stays out of the plugin picker, its search and the new-tab list", { timeout: 120_000 }, async t => {
+  const f = await opened(t), kept = await f.write("通知先写时间", { spaces: ["*"] });
+  const plugins = "[data-bar-menu=plugins]", memory = "#mw-account-menu [data-work-surface-open=memory]";
+  for (const [space, width] of [[f.project.project_id, 1440], [PERSONAL_SPACE_PROJECT_ID, 390]] as const) {
+    const path = `/projects/${space}/`;
+    await f.page.viewport(width, 960);
+    await f.page.command("Page.navigate", { url: f.env.origin + path });
+    await f.until(`location.pathname === "${path}" && document.readyState === "complete" && ${f.at(memory)} && globalThis.molisWorkOpenPlugin`);
+    await f.page.click(plugins);
+    await f.until(`${f.at("[data-plugin-panel] [data-plugin-tile=sessions]")}?.checkVisibility()`);
+    assert.equal(await f.page.evaluate(`!!${f.at("[data-plugin-panel] [data-plugin-tile=memory]")}`), false);
+    await f.page.click("[data-plugin-find]");
+    await f.page.command("Input.insertText", { text: say("title") });
+    await f.until(`${f.at("[data-plugin-panel]")}.hasAttribute("data-finding")`);
+    assert.equal(await f.page.evaluate(`!!${f.at("[data-plugin-panel] [data-work-surface-open=memory]")}`), false);
+    await f.page.click(plugins);
+    if (width === 1440) {
+      await f.page.click("[data-titlebar-tabs] [data-tab-add]");
+      await f.until(`${f.at("[data-plus-open=sessions]")}?.checkVisibility()`);
+      assert.equal(await f.page.evaluate(`!!${f.at("[data-plus-open=memory]")}`), false);
+      await f.press("Escape");
+    }
+    await f.page.click("[data-bar-you]");
+    await f.page.click(memory);
+    await f.until(`${f.at(f.row(kept.memory_id))}?.checkVisibility()`);
+    assert.equal(await f.page.evaluate(`${f.at(f.row(kept.memory_id))}.textContent.includes("通知先写时间")`), true);
+    if (width === 1440) {
+      const tab = f.at(".tab-item[data-plugin=memory][aria-current]");
+      assert.equal(await f.page.evaluate(`${tab}?.title`), say("title"), "the active tab keeps its name without a removed-plugin warning");
+    }
+  }
+});
+
 test("one memory is changed beside the page: its words where they stand, where it is used, how long; a refused save keeps the words and says why", { timeout: 120_000 }, async t => {
   const f = await opened(t), kept = await f.write("通知先写时间"), field = '[data-side-memory] [data-memory-edit="text"]';
   const people = openCharacters(f.env.home, LOCAL_PERSON_ACTOR_ID); t.after(() => people.close());

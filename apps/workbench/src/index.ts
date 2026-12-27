@@ -7,7 +7,6 @@ export {
   renderMolisWorkCarryClientScript,
   renderMolisWorkNoteClientScript,
   renderMolisWorkMakeClientScript,
-  renderMolisWorkLinkKitClientScript,
   renderMolisWorkSetupSaveClientScript,
   platformSurfaceClientScript,
   renderMolisWorkAssistantSubtasksClientScript,
@@ -127,6 +126,7 @@ export {
   assistantCitedMaterials,
   assistantTextHtml,
   assistantTextStream,
+  assistantAskedFromHtml,
   assistantReviewHtml,
   assistantUnsettledHtml,
 } from "./scripts/client/assistant-island.js";

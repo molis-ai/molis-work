@@ -20,7 +20,6 @@ import {
   renderMolisWorkNoteClientScript,
   renderMolisWorkMakeClientScript,
   renderMolisWorkPublishingClientScript,
-  renderMolisWorkLinkKitClientScript,
   renderMolisWorkSetupSaveClientScript,
   renderMolisWorkRichTextClientScript,
   renderMolisWorkWorkRecordsClientScript,
@@ -257,7 +256,6 @@ export function createLocalWebAssets(ports: {
       : pathname === "/assets/molis-work-note.js" ? { body: renderMolisWorkNoteClientScript(), contentType: "text/javascript; charset=utf-8" }
       : pathname === "/assets/molis-work-make.js" ? { body: renderMolisWorkMakeClientScript(), contentType: "text/javascript; charset=utf-8" }
       : pathname === "/assets/molis-work-publishing.js" ? { body: renderMolisWorkPublishingClientScript(), contentType: "text/javascript; charset=utf-8" }
-      : pathname === "/assets/molis-work-link-kit.js" ? { body: renderMolisWorkLinkKitClientScript(), contentType: "text/javascript; charset=utf-8" }
       : pathname === "/assets/molis-work-setup-save.js" ? { body: renderMolisWorkSetupSaveClientScript(), contentType: "text/javascript; charset=utf-8" }
       : isSurfaceClientPath(pathname) ? { body: platformSurfaceClientScript(pathname), contentType: "text/javascript; charset=utf-8" }
       : pathname === "/assets/molis-work-arrival.css" ? { ...arrivalSheet(), negotiateEncoding: true }

@@ -353,8 +353,8 @@ function answersWithOther<Input, Output>(definition: ActionDefinition<Input, Out
 }
 
 /** These commands publish their affected subjects after the owner commits a change. */
-export function invalidateAfterCommit<Input, Output>(definition: ActionDefinition<Input, Output>): ActionDefinition<Input, Output> {
-  return { ...definition, action: { ...definition.action, invalidates: [] } };
+export function invalidateAfterCommit<Input, Output>(definition: ActionDefinition<Input, Output>, more: Pick<ActionDefinition["action"], "result_subject"> = {}): ActionDefinition<Input, Output> {
+  return { ...definition, action: { ...definition.action, invalidates: [], ...more } };
 }
 
 const stage = define<InboxStageData>()("inbox.stage.read", "读取 Inbox 舞台", "Reads current items, source summaries, and valid next-step suggestions. Keeps the item record even if its original source is gone.", "query", { type: "object", properties: { entry_keys: strings } },
@@ -396,7 +396,7 @@ export const inboxActions = {
     { type: "object", properties: pageFields }, pageSchema(judgmentSchema), ["inbox:read", "feed:read"]),
   writeJudgment: invalidateAfterCommit(define<{ function_key: string | null }>()("inbox.judgment.write", "设置下一步判断", "Bind a judgment rule or pass null to remove the binding.", "local_write", {
     type: "object", properties: { function_key: functionKey }, required: ["function_key"],
-  }, { type: "object", properties: { function_key: functionKey }, required: ["function_key"] }, ["inbox:write"])),
+  }, { type: "object", properties: { function_key: functionKey }, required: ["function_key"] }, ["inbox:write"]), { result_subject: false }), // The rule changes, no entry does.
   evaluateJudgment: invalidateAfterCommit(define<{ judgments: readonly JudgmentRecord[] }>()("inbox.judgment.evaluate", "判断下一步", "Run the bound rule for selected entries and save its suggestions without performing the suggested actions.", "local_write", {
     type: "object", properties: { entry_keys: ids }, required: ["entry_keys"],
   }, { type: "object", properties: { judgments: { type: "array", items: judgmentSchema } }, required: ["judgments"] }, ["inbox:read", "model:invoke", "feed:read", "judgments:write"],

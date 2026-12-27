@@ -3,9 +3,9 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AgentRunPhase, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { assistantChildActivity, type AssistantDiagnostics, type AssistantMemoryChange, type AssistantMethod, type AssistantMethodSelection, type AssistantPendingReview, type AssistantRelatedWork, type AssistantRound, type AssistantRoundDiagnostics, type AssistantWork, type AssistantWorkObject, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantChildActivity, type AssistantDelegatedQuestion, type AssistantDiagnostics, type AssistantMemoryChange, type AssistantMethod, type AssistantMethodSelection, type AssistantPendingReview, type AssistantRelatedWork, type AssistantRound, type AssistantRoundDiagnostics, type AssistantWork, type AssistantWorkObject, type AssistantWorkState, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillBodyReadResult, SkillCatalogEntry, SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
-import { readWorkbenchRef, readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { hostLog, readWorkbenchRef, readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { standingThere, takenState, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -25,7 +25,7 @@ import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
 import type { AssistantNotices } from "./assistant-notices.js";
 import type { AssistantOffers } from "./assistant-offers.js";
 import { roundDiagnostics, stateOf } from "./assistant-present.js";
-import { matchesWorkConversation, readAssistantPart, readExecutorPart, readRoundObjects, readWorkObjectPage, waitsForWord, workView, type WorkReadsStore } from "./assistant-round-projection.js";
+import { matchesWorkConversation, readAssistantPart, readExecutorPart, readPendingReviews, readRoundObjects, readWorkObjectPage, waitsForWord, workView, type WorkReadsStore } from "./assistant-round-projection.js";
 import type { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
 import { conversationOf, RUNTIME, sessionRef, workPartition, type AssistantServicePorts, type RelatedInput } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -94,6 +94,16 @@ export class AssistantWorkReads {
   executorPart(work: StoredWork, carried: { plugin_id: string; session_id: string }): Promise<{ rounds: AssistantRound[]; reviews: AssistantPendingReview[]; unsettled_writes?: AssistantWorkView["unsettled_writes"]; recovery: boolean; starting: boolean; unreadable?: boolean;
     mode?: string; queued_inputs?: AssistantWorkView["queued_inputs"]; problem?: { message: string; action?: string } }> {
     return readExecutorPart(this.store, this.ports, this.actorId, this.link, work, carried);
+  }
+
+  /**
+   * What a sub-task waits for the person's yes on, for the conversation that handed it out. It is decided in the sub-task, and so is a rule for
+   * the rest of that work, which is not offered here.
+   */
+  async partReviews(part: StoredWork, session_id: string): Promise<AssistantPendingReview[]> {
+    const reviews = await readPendingReviews(this.store, this.actorId, await this.ports.host(), { ...part, session_id });
+    for (const review of reviews) { delete review.permission_available; review.delegated_from = { work_id: part.work_id }; }
+    return reviews;
   }
 
   /**
@@ -344,10 +354,10 @@ export class AssistantWorkReads {
 }
 
 type WorkViewLinks = {
-  reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "publicWork" | "stateShown" | "roundObjects" | "workObjectPage">;
+  reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "partReviews" | "publicWork" | "stateShown" | "roundObjects" | "workObjectPage">;
   dispatcher: Pick<AssistantDispatch, "carried" | "settleUnsent" | "asksEachStep">;
   continuations: Pick<AssistantContinuations, "state">;
-  delegations: Pick<AssistantDelegations, "parts" | "dispatches">;
+  delegations: Pick<AssistantDelegations, "parts" | "dispatches" | "waiting">;
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
   followUps: Pick<AssistantFollowUps<StoredWork>, "shown">;
   jobs: Pick<AssistantJobs, "views">;
@@ -398,10 +408,20 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
   const sdk_subtasks = work.session_id ? await readChildList(link.sdkSubtasks, work.work_id) : undefined;
   const mayAsk = sdk_subtasks && "children" in sdk_subtasks && sdk_subtasks.children.some(child =>
     !child.queued && (child.state === "running" || child.state === "reconcile-required"));
-  if (latest?.phase === "completed" && (mayAsk || state === "waiting-input" || delegated.some(child => child.state === "waiting-input" || child.state === "needs-check"))) {
-    const questions = await link.delegations.dispatches.returns.questions(conversationOf(work));
-    if (questions.length) latest.awaiting_input = [...latest.awaiting_input, ...questions];
-  }
+  const asked = latest?.phase === "completed" && (mayAsk || state === "waiting-input" || delegated.some(child => child.state === "waiting-input" || child.state === "needs-check"))
+    ? await link.delegations.dispatches.returns.questions(conversationOf(work)) : [];
+  // What a sub-task waits for the person on is answered here as well, whatever this conversation is at meanwhile. One that cannot be read now
+  // hides nothing else: it stands in the list with the way to open it.
+  const waits = await Promise.all(delegated.filter(child => child.state === "waiting-review" || child.state === "waiting-input").map(async ({ work_id }): Promise<{ reviews?: AssistantPendingReview[]; questions?: AssistantDelegatedQuestion[] }> => {
+    try {
+      const waiting = await link.delegations.waiting(work_id);
+      if (!waiting) return {};
+      if ("approval_in" in waiting) return { reviews: await link.reads.partReviews(store.get(actorId, work_id), waiting.approval_in) };
+      const { ref: { run_id }, awaiting_input } = waiting.run;
+      return { questions: awaiting_input.flatMap(question => question.answerable === false || asked.some(({ pending_id }) => pending_id === question.pending_id) ? [] : [{ ...question, delegated_from: { work_id, run_id } }]) };
+    } catch (error) { hostLog.warn("assistant", "part_waits_unread", error, { work_id }); return {}; }
+  }));
+  const delegated_reviews = waits.flatMap(({ reviews = [] }) => reviews), delegated_questions = [...asked, ...waits.flatMap(({ questions = [] }) => questions)];
   if (sdk_subtasks && "children" in sdk_subtasks) {
     for (const round of rounds) round.activity = assistantChildActivity(round, sdk_subtasks.children);
   }
@@ -431,6 +451,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     ...(shown.handoff ? { handoff: shown.handoff.facts,
       ...(shown.handoff.checks.length ? { handoff_checks: await handoffChecks(shown, await ports.host()) } : {}),
       ...(shown.handoff.facts.some(item => item.kind === "approval") ? { handoff_source: shown.handoff.source } : {}) } : {}), work: link.reads.publicWork(shown, await link.reads.stateShown(work, state)), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, ...(assistant?.earlier_rounds ? { earlier_rounds: assistant.earlier_rounds } : {}), reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
+    ...(delegated_reviews.length ? { delegated_reviews } : {}), ...(delegated_questions.length ? { delegated_questions } : {}),
     cards: store.cards(work.work_id).map(card => cardView(card)), objects: [...objects.items], ...(objects.next_cursor ? { objects_next_cursor: objects.next_cursor } : {}), ...(delegated.length ? { delegated } : {}),
     ...(scheduled.length ? { scheduled } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),
     ...(usage?.rounds ? { usage } : {}), ...(problem ? { problem } : {}),

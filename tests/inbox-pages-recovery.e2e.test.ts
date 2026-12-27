@@ -5,6 +5,8 @@ import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host/
 import type { PagesGenerationRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { recordingTextModel, wireSystem, wireText } from "./fixtures/recording-text-model.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -160,8 +162,34 @@ async function prepareInbox(t: TestContext) {
       }
     }
   };
-  return { b, inbox, sent, uses, open, choose, checkEditor, submit, submitOriginal, resultText, checkFailure, saveToPages, later, restore, capture, checkCalls };
+  return { b, inbox, feed, source, sent, uses, open, choose, checkEditor, submit, submitOriginal, resultText, checkFailure, saveToPages, later, restore, capture, checkCalls };
 }
+
+test("Inbox paging keeps the directory and restored tab on the entry even when its title exceeds the tab limit", async t => {
+  const { b, inbox, feed, source } = await prepareInbox(t);
+  const title = "报".repeat(UI_ITEM_TITLE_LIMIT + 1);
+  const { item } = feed.ingestItem({ source, externalId: "long-title", title, summary: "核对报价", body: null, occurredAt: new Date().toISOString(), attention: false });
+  const { entry } = feed.ensureInboxEntryForFeedItem(b.projectId!, item.item_id, "manual");
+  const key = attentionEntryKey(entry);
+  const owner = builtinPluginUuid("inbox");
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${owner}` }, b.sessionId));
+  await inbox.waitFor("document.querySelectorAll('[data-inbox-row]').length === 2");
+  await b.click("[data-directory-toggle]");
+  const other = `[data-directory-plugin="${owner}"]:not([data-directory-row="${key}"])`;
+  await b.waitFor(`document.querySelector('${other}')?.checkVisibility()`);
+  await b.click(other);
+  const step = "[data-inbox-detail]:not([hidden]) [data-inbox-step]:enabled";
+  await inbox.waitFor(`document.querySelector('${step}')?.checkVisibility()`);
+  await inbox.click(step);
+  const heading = `document.querySelector('[data-inbox-detail="${key}"]:not([hidden]) h1')`;
+  await inbox.waitFor(`${heading}?.checkVisibility()`);
+  assert.equal(await inbox.evaluate(`${heading}.textContent`), title);
+  await b.waitFor(`document.querySelector('[data-directory-row="${key}"][aria-current]')`);
+  await b.reloadPage();
+  await inbox.waitFor(`${heading}?.checkVisibility()`);
+  assert.equal(await inbox.evaluate(`${heading}.textContent`), title);
+});
 
 test("Inbox opens the directory's attention entry in the page and keeps its detail after the directory closes", async t => {
   const { b, inbox } = await prepareInbox(t);

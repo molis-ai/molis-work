@@ -193,7 +193,7 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
     const buttons = [...detail.querySelectorAll('.inbox-actions > button')].filter(button => button.checkVisibility());
     const boxes = buttons.map(button => button.getBoundingClientRect());
     return {
-      primary: buttons.filter(button => button.classList.contains('mw-btn--primary')).map(button => button.dataset.inboxAction),
+      primary: [...document.querySelectorAll('.mw-btn--primary')].filter(button => button.checkVisibility()).map(button => button.dataset.inboxAction),
       order: buttons.map(button => button.dataset.inboxAction || button.dataset.contextIntake || button.getAttribute('aria-haspopup')),
       aligned: Math.abs(boxes[0].left - heading.left) < 1 && boxes.every((box, i) => box.top === boxes[0].top && (!i || box.left >= boxes[i - 1].right)),
       aboveMessage: boxes.every(box => box.top >= heading.bottom && box.bottom <= message.top),

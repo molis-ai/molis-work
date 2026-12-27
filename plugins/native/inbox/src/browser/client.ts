@@ -274,8 +274,7 @@ function createStageController(ctx: ClientContext, compose: ReturnType<typeof cr
     state.selected = id; showSelection(id);
     if (focus) {
       q("h1", detailOf(id)!)?.focus({ preventScroll: true });
-      const title = tabTitle(rowOf(id));
-      if (title) host.recordSelected?.(id, title);
+      host.recordSelected?.(id, tabTitle(rowOf(id)) ?? uiText.text("inbox.directory.name"));
     }
     compose.loadResults(() => q('[data-inbox-entry-results="' + CSS.escape(id) + '"]'));
     return true;

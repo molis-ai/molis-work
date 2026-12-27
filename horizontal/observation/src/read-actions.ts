@@ -22,12 +22,16 @@ import {
   type ObservationUse,
 } from "@molis-ai/molis-work-contracts/services/observation";
 import {
+  assertEvidenceOwner,
+  assertReachCurrent,
   authorizeObservationScope,
   authorizeObservationUse,
   authorizeRecordProject,
-  coverageProjectFilter,
+  coverageOwner,
+  coverageScopeFilter,
+  expiryScopeFilter,
   isPersonCaller,
-  recordsProjectFilter,
+  recordsScopeFilter,
 } from "./access.js";
 import { OBSERVATION_COVERAGE_PLAN, type CoveragePlanEntry } from "./coverage-plan.js";
 import { snapshotText } from "./lifecycle.js";
@@ -84,7 +88,7 @@ interface RecordFilters { readonly where: string[]; readonly params: (string | n
  * trials, replays, demonstrations and self-checks are in when the input names no source class.
  */
 export function recordFilters(input: Omit<ObservationQueryInput, "kinds" | "after_seq" | "limit" | "resolve_subjects" | "newest_first">,
-  projFilter: ReturnType<typeof recordsProjectFilter>, simulated: boolean): RecordFilters {
+  projFilter: ReturnType<typeof recordsScopeFilter>, simulated: boolean): RecordFilters {
   const { since: sinceIso, until: untilIso } = parseTimeBounds(input.since, input.until);
 
   const baseWhere: string[] = [];
@@ -151,7 +155,7 @@ export async function handleRecordsQuery(
   // Read the settings and check the use in one borrow, wait for the scope outside it, then borrow again to read the page.
   const effectiveUse = deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, input.use, readStoredSettings(db)));
   const scope = await authorizeObservationScope(deps.env, caller, input);
-  const projFilter = recordsProjectFilter(scope);
+  const projFilter = recordsScopeFilter(scope);
 
   const { where: baseWhere, params: baseParams } = recordFilters(input, projFilter, input.include_simulated === true || (input.include_simulated === undefined && effectiveUse === "lookback"));
 
@@ -196,7 +200,7 @@ export async function handleRecordsQuery(
         if (rows.length < batchSize) break;
       }
     }
-    return { collected, recording: recordingStateOf(db, stored, projFilter) };
+    return { collected, recording: recordingStateOf(db, stored, projFilter, expiryScopeFilter(scope)) };
   }, { flushPending: false });
 
   const has_more = collected.length > limit;
@@ -223,7 +227,10 @@ export async function handleRecordsQuery(
     });
   }
 
-  if (input.resolve_subjects) deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, effectiveUse, readStoredSettings(db)));
+  if (input.resolve_subjects) {
+    deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, effectiveUse, readStoredSettings(db)));
+    assertReachCurrent(deps.env, caller, scope);
+  }
   return {
     records,
     next_seq,
@@ -250,7 +257,7 @@ export async function handleEvidenceList(
   return { records: await readEvidence(deps, caller, [...new Set(input.record_ids)], input.role, input.use) };
 }
 
-type EvidenceRow = { record_id: string; project_id: string | null; source_class: ObservationSourceClass; evidence: string };
+type EvidenceRow = { record_id: string; owner_kind: string; owner_id: string | null; project_id: string | null; source_class: ObservationSourceClass; evidence: string };
 
 async function readEvidence(
   deps: ReadActionDeps,
@@ -267,13 +274,14 @@ async function readEvidence(
     if (!isPerson && caller.project_id === null) {
       throw observationErrors.forbidden("Evidence read requires a project", { key: "common.error.forbidden" });
     }
-    const found = new Map((db.prepare(`SELECT record_id, project_id, source_class, evidence FROM records WHERE record_id IN (${sqlPlaceholders(recordIds.length)})`)
+    const found = new Map((db.prepare(`SELECT record_id, owner_kind, owner_id, project_id, source_class, evidence FROM records WHERE record_id IN (${sqlPlaceholders(recordIds.length)})`)
       .all(...recordIds) as EvidenceRow[]).map(row => [row.record_id, row]));
     const rows = recordIds.map(id => {
       const row = found.get(id);
       if (!row) throw observationErrors.not_found("Observation record not found", { key: "workbench.observation.error.record-missing" });
       return row;
     });
+    assertEvidenceOwner(deps.env, caller, rows);
     return { effectiveUse, rows };
   });
   for (const projectId of new Set(rows.map(row => row.project_id))) await authorizeRecordProject(deps.env, caller, projectId, effectiveUse);
@@ -297,6 +305,7 @@ async function readEvidence(
 
   return deps.writer.withDatabaseForAction((db, keys) => {
     authorizeObservationUse(caller, effectiveUse, readStoredSettings(db));
+    assertEvidenceOwner(deps.env, caller, rows);
     return records.map(({ row, evidence }) => ({
       record_id: row.record_id,
       items: evidence.map((item): ObservationEvidenceItemView => {
@@ -385,8 +394,8 @@ export async function handleCoverageGet(
   return deps.writer.withDatabaseForAction(db => {
     const stored = readStoredSettings(db);
     authorizeObservationUse(caller, input.use, stored);
-    const covFilter = coverageProjectFilter(scope);
-    const recFilter = recordsProjectFilter(scope);
+    const covFilter = coverageScopeFilter(scope), owner = coverageOwner(scope);
+    const recFilter = recordsScopeFilter(scope);
     const { since: sinceIso, until: untilIso } = parseTimeBounds(input.since, input.until);
 
     const covWhere: string[] = [];
@@ -403,7 +412,7 @@ export async function handleCoverageGet(
       `).all(...covParams),
     );
 
-    const recording = recordingStateOf(db, stored, recFilter);
+    const recording = recordingStateOf(db, stored, recFilter, expiryScopeFilter(scope));
     const nowIso = deps.env.now().toISOString();
     const baselineSince = recording.complete_since ?? recording.earliest_record_at ?? nowIso;
     const defaultProjectId = scope.kind === "single" ? scope.project_id : "";
@@ -415,7 +424,7 @@ export async function handleCoverageGet(
       defaultProjectId,
       extraCoverage,
       flowOwners,
-    );
+    ).filter(entry => owner === undefined || entry.owner === owner);
 
     const gapWhere: string[] = [];
     const gapParams: (string | number)[] = [];
@@ -466,7 +475,7 @@ export async function handleCoverageGet(
       .get(...actParams) as { count: number } | undefined)?.count ?? 0;
 
     const recCountSql = recFilter.sql ? `WHERE ${recFilter.sql}` : "";
-    const covVersionFilter = scope.kind === "single" ? { sql: "project_id = ?", params: [scope.project_id] } : covFilter;
+    const covVersionFilter = coverageScopeFilter(scope, true);
     const covVersionRows = rowsAs<{ v: string | null }>(
       db.prepare(`SELECT DISTINCT since_version AS v FROM coverage ${covVersionFilter.sql ? `WHERE ${covVersionFilter.sql}` : ""}`).all(...covVersionFilter.params),
     );

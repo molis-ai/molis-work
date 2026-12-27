@@ -2,7 +2,7 @@ import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/mol
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import {
   ALL_PLUGINS_SUBJECT_KEY, ASSET_MANAGE_PERMISSIONS, ASSISTANT_ON_REQUEST, PERSONAL_CLIENT_PROMPT_KEY, capability as capabilities, editableAssetKindOf, isDirectHuman, isExternalRuntimeClient, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
-  type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey,
+  WORK_RECORDS_READ_PERMISSION, type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey,
   type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 
@@ -71,6 +71,8 @@ export const spaceSubjectKey = (partitionId: string) => `space:${partitionId}`;
 const SERVICE_PREFIX = capabilities.service("");
 /** One item of what the person is working on, as a plugin reads it: an ordinary read, with two switches above its own (`pluginContext`). */
 const CONTEXT_ITEM_PREFIX = `${capabilities.pluginContext}:`;
+/** The project's work records hold what the person was working on, so the context switches keep them back as well (decision 109). */
+const WORK_RECORDS = capabilities.service(WORK_RECORDS_READ_PERMISSION);
 
 const ASKS: ReadonlySet<EffectClass> = new Set(["external_send", "destructive"]);
 const HOME_SCOPE_KEY = permissionScopeKey({ kind: "home" });
@@ -295,7 +297,7 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
     THIS_COMPUTER_CAPABILITIES.has(capability) || capability.startsWith("plugin:dir:")
       ? homeGrant
       : { deny: homeGrant.deny };
-  const contextOff = capability.startsWith(CONTEXT_ITEM_PREFIX)
+  const contextOff = (capability.startsWith(CONTEXT_ITEM_PREFIX) || capability === WORK_RECORDS)
     && [subjectKey, ALL_PLUGINS_SUBJECT_KEY].some(key => grants.find(HOME_SCOPE_KEY, key, capabilities.pluginContext).deny);
   if (own.deny || held.deny || contextOff) return deny("explicit_deny", "explicit");
   // A Home-only outside MCP client (project_id: null) has no partition switch; an explicit lasting Home allow enables that action only (`C-09`).
@@ -317,6 +319,8 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
     || grants.find(HOME_SCOPE_KEY, subjectKey, capabilities.service(permission)).deny)) {
     return deny("explicit_deny", "permission_required");
   }
+  // Reading the project's work records is a read no default gives: the plugin still declares it and the person agreed to it in this scope.
+  if (capability === WORK_RECORDS && !(own.allow && host.holdsPermission(subject, request.scope, WORK_RECORDS_READ_PERMISSION))) return deny("explicit_deny", "service_not_held");
   const folder = folderOf(capability), partition = request.scope.kind === "partition" ? request.scope.partitionId : undefined;
   const folderMode: { readonly allow?: GrantView; readonly deny?: GrantView } = folder !== undefined && partition !== undefined
     ? grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};

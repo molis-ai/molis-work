@@ -93,7 +93,7 @@ async function roundStarter(localHost: MolisWorkLocalHost, reference: Parameters
   await startPlugin(localHost, reference, store, plugin, home ? { home } : {});
   const context = plugin.context(reference.project_id);
   const owner: AgentSessionOwner = { project_id: reference.project_id, plugin_id: plugin.id, install_id: context.install_id, actor_id: context.actor_id! };
-  return { actions: plugin.actions(reference.project_id), owner };
+  return { actions: plugin.actions(reference.project_id), owner, context };
 }
 
 async function startReading(item: Awaited<ReturnType<typeof fixture>>, canonical_path: string) {
@@ -212,7 +212,7 @@ test("an Agent round carries the number of the call that started it: its tool ca
   });
   const ping: ActionDefinition = { capability_id: "fixture.agent.ping", operation: "query", action: { title: "Ping", description: "Answers", kind: "query", effect: "read", scope: "project",
     audiences: ["agent", "mcp"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
-  const handled: Array<string | undefined> = [];
+  const handled: Array<string | undefined> = [], answered: unknown[] = [];
   let execution: AgentStartExecution | undefined, tools: AgentActionClient | undefined, request: AgentStartRequest | undefined, owner: AgentSessionOwner | undefined;
   composition.agentHost.register({
     descriptor: { runtime_id: "probe", display_name: "Probe", provider_version: "1", supports_action_tools: true, capabilities: { ...emptyCapabilityMatrix(), "run.start": "supported" } },
@@ -238,7 +238,7 @@ test("an Agent round carries the number of the call that started it: its tool ca
   const starter = await roundStarter(localHost, reference, starters, "numbers", home), client = starter.actions;
   owner = starter.owner;
   localHost.actionRegistry(reference).registerProvider({ provider: { provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186", kind: "plugin", title: "Fixture" }, definitions: [ping],
-    handlers: [{ ...ping, handle(context) { handled.push(context.call_id); return "pong"; } }] });
+    handlers: [{ ...ping, handle(context) { handled.push(context.call_id); answered.push(context.answers_plugins); return "pong"; } }] });
   await grantGoalsMcp(served, project, "agent:probe", [ping]);
   const action = { capability_id: ping.capability_id, provider_id: "d65bf8a5-d5cd-43f2-ad2a-010d4de22186" };
   const start: AgentStartInput = { session: { runtime_id: "probe", session_id: "s" }, task: "读取项目", role_id: "reader", directory: { canonical_path: home, realpath_verified: true }, action_tools: [action] };
@@ -254,6 +254,12 @@ test("an Agent round carries the number of the call that started it: its tool ca
   assert.equal(handled.length, 2);
   assert.equal(execution?.call_id, started, "the start the Runtime is given carries the number of the typed call that started it");
   assert.deepEqual(handled, [started, started], "every tool call of the round has the round's number");
+  // Started inside another plugin's call, for a conversation a third is given: each of them stands behind what the round reads (S-observation-records 14).
+  const { install_id, installation_generation } = starter.context, definition = { ...ping, capability_id: "fixture.agent.begin", operation: "command" as const };
+  const inside = { actor_id: owner.actor_id, project_id: project.project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "asker" }, answers_plugins: ["reader"], permissions: [], beforeEffect: async () => {} } as unknown as ActionExecutionContext;
+  await runInPluginAction({ install_id, installation_generation, definition, caller: inside }, () => client.invoke(agentHostCapabilities.startRun, ["probe", start]));
+  await tools!.invoke(action, {});
+  assert.deepEqual(answered, [undefined, undefined, ["reader", "asker"]]);
 });
 
 test("装配不带任何默认 Runtime：命令行 Runtime 已删除，没给 Prologue 时运行时列表为空", async () => {

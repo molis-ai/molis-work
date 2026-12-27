@@ -125,7 +125,7 @@ for (const fault of ["Request", "Response", "truncated JSON", "missing receipt",
   } finally { off(); await barrier.close(); }
 });
 
-for (const place of ["a new conversation", "a saved conversation"] as const) test(`a refused send displaced by newer words comes back exactly after a reload in ${place}`, { timeout: 90_000 }, async t => {
+async function displacedDraft(t: TestContext, place: "a new conversation" | "a saved conversation") {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const id = place === "a saved conversation" ? await seedWork(browser, "本周") : null;
   const open = async () => { if (id) await openWork(browser, id); await browser.waitFor(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`); };
@@ -142,6 +142,12 @@ for (const place of ["a new conversation", "a saved conversation"] as const) tes
   const reload = async () => { await browser.evaluate(flush); await browser.reloadPage(); await open(); await browser.waitFor(`document.querySelector('${restore}')?.checkVisibility()`); };
   await reload();
   assert.equal(await browser.evaluate(`${field}.value`), b);
+  return { browser, id, reload };
+}
+
+for (const place of ["a new conversation", "a saved conversation"] as const) test(`a refused send displaced by newer words comes back exactly after a reload in ${place}`, { timeout: 90_000 }, async t => {
+  const displaced = await displacedDraft(t, place); if (!displaced) return;
+  const { browser, reload } = displaced;
   await browser.click(restore);
   assert.equal(await browser.evaluate(`${field}.value`), a, "the original words, exactly");
   await reload();
@@ -152,6 +158,34 @@ for (const place of ["a new conversation", "a saved conversation"] as const) tes
   assert.deepEqual(view.work.held_drafts?.map(one => one.text), [b], "what was sent has left the store");
   await browser.click(restore);
   assert.equal(await browser.evaluate(`${field}.value`), b);
+});
+
+test("CUI-29: taking back a held message keeps its copy if that save and the next edit both fail", { timeout: 120_000 }, async t => {
+  const displaced = await displacedDraft(t, "a saved conversation"); if (!displaced) return;
+  const { browser, id } = displaced;
+  assert.ok(id);
+  const barrier = await sendBarrier(browser, [{ urlPattern: `*/api/assistant/works/${id}/draft`, requestStage: "Request" }]);
+  const edited = a + "，别漏掉退货";
+  try {
+    await browser.click(restore);
+    const first = await barrier.next();
+    assert.equal(JSON.parse(first.request.postData!).draft, a);
+    await putInput(browser, edited);
+    await browser.evaluate(`void ${flush}`);
+    await barrier.drop(first);
+    const second = await barrier.next();
+    assert.equal(JSON.parse(second.request.postData!).draft, edited);
+    await barrier.drop(second);
+    await browser.evaluate(flush);
+    await browser.waitFor(`!${field}.hasAttribute("data-draft-kept")`);
+    assert.equal(await browser.evaluate(`${field}.value`), edited);
+  } finally { await barrier.close(); }
+  await browser.reloadPage();
+  await openWork(browser, id);
+  const view = await readWork(browser, id);
+  assert.equal(view.work.draft, b);
+  assert.ok(view.work.held_drafts?.some(item => item.text === a), "the failed restore cannot delete the only durable copy");
+  assert.equal(view.rounds.length, 1);
 });
 
 test("CUI-29: a draft that did not reach storage cannot look saved on return to the conversation", { timeout: 120_000 }, async t => {

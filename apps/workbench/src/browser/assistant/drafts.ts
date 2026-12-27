@@ -287,7 +287,8 @@ function createWorkDraft(
   const path = workApiPath(id, "/draft");
   let edited = false;
   const current = () => session.works.find(row => row.work_id === id);
-  let interrupted: { text: string; conflict?: number } | undefined;
+  // A rejected draft must survive a list refresh, but only an interrupted save can resume on reconnect.
+  let unsaved: { text: string; reason: "lost" | "refused" } | { text: string; reason: "conflict"; revision: number } | undefined;
   // Keep the base through the edit timer, queued writes, a conflict and Send's prepare/restore.
   let protectedRevision: number | undefined;
   // Only receipts from this writer can advance a queued edit past the version it started from.
@@ -316,7 +317,7 @@ function createWorkDraft(
       if (!pending && work?.draft === text) return Promise.resolve(work.draft_revision);
     }
     edited = false;
-    interrupted = undefined;
+    unsaved = undefined;
     if (going.has(id)) later.set(id, text);
     if (work) work.draft = text;
     const route = workAddress(path);
@@ -343,8 +344,9 @@ function createWorkDraft(
       if (lost) protect(base);
       if (writing.get(id)?.promise !== run) return;
       if (failed) {
-        if (!edited && error instanceof DraftChanged) interrupted = { text, conflict: error.revision };
-        else if (!edited && lost && protectedRevision !== undefined) interrupted = { text };
+        if (!edited) unsaved = error instanceof DraftChanged
+          ? { text, reason: "conflict", revision: error.revision }
+          : { text, reason: lost && protectedRevision !== undefined ? "lost" : "refused" };
         edited = true;
       } else if (!edited) protectedRevision = undefined;
       writing.delete(id);
@@ -373,16 +375,16 @@ function createWorkDraft(
       // One offered here from a closed window's draft is still in the new conversation's list.
       drop: drop => inOrder(async () => { await before?.drop(drop); await changeHeld({ drop }); }),
     },
-    sent: async () => { interrupted = undefined; protectedRevision = undefined; unowned = undefined; edited = false; },
+    sent: async () => { unsaved = undefined; protectedRevision = undefined; unowned = undefined; edited = false; },
     cleared,
     retryWrite() {
-      if (interrupted === undefined || writing.has(id)) return;
+      if (!unsaved || unsaved.reason === "refused" || writing.has(id)) return;
       // Reconnect can precede our own Send receipt. Only that confirmed clear can advance the failed edit's base.
-      if (interrupted.conflict !== undefined && (protectedRevision === undefined || protectedRevision <= interrupted.conflict)) return;
-      return write(interrupted.text).then(() => undefined);
+      if (unsaved.reason === "conflict" && (protectedRevision === undefined || protectedRevision <= unsaved.revision)) return;
+      return write(unsaved.text).then(() => undefined);
     },
     read: () => later.has(id) ? Promise.resolve(later.get(id)!) : going.has(id) ? Promise.resolve("")
-      : worksIn.then(() => writing.get(id)?.text ?? interrupted?.text ?? current()?.draft ?? ""),
+      : worksIn.then(() => writing.get(id)?.text ?? unsaved?.text ?? current()?.draft ?? ""),
     async settle(revision: number) {
       const result = await api<DraftResult>("", "POST", { draft: "", expected_draft_revision: revision }, workAddress(path));
       const saved = savedDraft(result, id, host.translate);
@@ -390,7 +392,7 @@ function createWorkDraft(
       syncCached(saved, !writing.has(id));
     },
     capture() {
-      edited = true; interrupted = undefined;
+      edited = true; unsaved = undefined;
       if (globalThis.navigator?.onLine === false) protect(current()?.draft_revision);
     },
     async prepare(text) {

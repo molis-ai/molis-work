@@ -145,12 +145,15 @@ function composerEdits(document: Document, key: ReturnType<typeof owner>, state:
   // Save status belongs to this draft even if its editor is no longer mounted when the receipt arrives.
   const refused = (failed: boolean) => { state.unsaved = failed; state.saveStatus?.(failed); };
   const track = (save: Promise<void>) => {
-    const finish = (failed: boolean) => {
-      if (state.writing !== current) return;
-      state.writing = undefined;
-      refused(failed);
+    // Only the latest write owns the indicator. Each caller still needs its own receipt.
+    const finish = (saved: boolean): boolean => {
+      if (state.writing === current) {
+        state.writing = undefined;
+        refused(!saved);
+      }
+      return saved;
     };
-    const current: Promise<void> = save.then(() => finish(false), () => finish(true));
+    const current = save.then(() => finish(true), () => finish(false));
     state.writing = current;
     return current;
   };
@@ -179,7 +182,6 @@ function composerEdits(document: Document, key: ReturnType<typeof owner>, state:
   return {
     local, adapter, flush, discard, retry,
     get edited() { return edited; },
-    get unsaved() { return Boolean(state.unsaved); },
     observe(signal: AbortSignal, update: (failed: boolean) => void) {
       state.saveStatus = update;
       signal.addEventListener("abort", () => { if (state.saveStatus === update) delete state.saveStatus; }, { once: true });
@@ -205,7 +207,7 @@ export type Kept = Pick<Composer, "heldDrafts" | "recovery" | "delivery" | "item
   revision: number; submitted?: Submitted; selection?: { text: string; range: EditorSnapshot["selection"] };
   recoveredText?: string; save?: () => void;
   unsaved?: boolean; saveStatus?: (failed: boolean) => void;
-  current?: Composer; waitingFiles?: File[]; writing?: Promise<void>; heldRead?: true;
+  current?: Composer; waitingFiles?: File[]; writing?: Promise<boolean>; heldRead?: true;
 };
 const roots = new WeakMap<HTMLElement, { local: Map<string, Kept>; owned: WeakMap<ComposerDraftAdapter, Kept> }>();
 
@@ -465,7 +467,7 @@ export function composerDrafts(c: Composer, retained: ComposerRetained, edits: R
     save, keep, drop,
     takenBack(message) {
       save();
-      void Promise.resolve(edits.flush()).then(() => { if (!edits.unsaved) drop(message); });
+      void edits.flush()?.then(saved => { if (saved) drop(message); });
     },
     load() {
       if (held) retained.readHeld(held.read, () => refused(true));

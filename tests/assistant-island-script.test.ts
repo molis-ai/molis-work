@@ -970,6 +970,8 @@ test("CUI-29: a lost connection retains the original revision and a refusal is n
   assert.deepEqual(writes, [undefined, 4]);
   assert.equal(remote.draft, "另一窗口");
   await assert.rejects(draft.write("新的编辑"), /denied/);
+  Object.assign(work, { draft: "别处保存的新版", draft_revision: 6 });
+  assert.equal(await draft.read(), "新的编辑", "a later list refresh cannot displace this window's refused text");
   await draft.retryWrite();
   assert.equal(writes.length, 3);
 });

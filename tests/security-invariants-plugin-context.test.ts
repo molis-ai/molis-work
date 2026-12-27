@@ -10,14 +10,14 @@ import test, { type TestContext } from "node:test";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionService, newCallId } from "@molis-ai/molis-work-kernel";
 import { readPluginContext } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { PLUGIN_CONTEXT_ITEM_IDS, PLUGIN_CONTEXT_PROVIDER_ID, pluginContextActions, pluginTurnAction, type PluginContextReader, type PluginContextSettings } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { actionPermission, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { subagentExecution } from "@molis-ai/molis-work-service-agent-host";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginContextProvider } from "../apps/local-host/dist/plugin-context-provider.js";
 import { readPluginContextSettings, switchPluginContext } from "../apps/local-host/dist/plugin-context-settings-http.js";
 import { ownersOf } from "./fixtures/isolated-host.js";
@@ -25,11 +25,15 @@ import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 import { person as personIn, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { observationHome, person } from "./fixtures/observation-home.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
+import { codeBundle } from "./fixtures/code-package.js";
+import { serviceAction } from "./fixtures/code-package-services.js";
+import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { untilPasses } from "./fixtures/until-passes.js";
 
 const READER = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d501", OTHER = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d502";
 const UNUSED = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d503";
@@ -290,4 +294,52 @@ test("S-plugin-context PCX-12 a subtask started in a turn works on that turn's c
   const session = { session_id: "child", runtime_id: "prologue" };
   for (const turn of [context, undefined]) await subagentExecution(authority, "prologue", parent, { actor_id: "person", project_id: "p1" }, turn).subagentGateway!(helper as never, session);
   assert.deepEqual(given.map(one => one === context), [true, false], "one taken up again later belongs to no turn of the person's");
+});
+
+test("S-plugin-context PCX-13 the work records are no second way: an installed plugin finds there neither what the person does nor what others were given, whatever the switch says and with nobody asking it", { timeout: 90_000 }, async t => {
+  const h = await installedPackageHost({ catalog: true }), SPY = "5b0c9f3e-6d1f-4c55-9a41-7f3f0a2f9e11", project = h.reference.project_id;
+  t.after(() => h.close());
+  await h.install(codeBundle());
+  await h.install(codeBundle(undefined, (files, manifest) => {
+    manifest.name = "Reader"; manifest.actions = [serviceAction("reader.call")]; manifest.permissions = [];
+    // Asked by the person, and by itself from a timer no call stands behind.
+    files[PLUGIN_PACKAGE_FILES.entry] = `
+const ask = async (services, id, input) => { try { return { ok: await services.actions.invoke({ capability_id: id, operation: id.endsWith("report") ? "command" : "query" }, input) }; } catch (error) { return { code: error.code ?? String(error) }; } };
+export default { start({ services }) {
+  let alone;
+  setInterval(async () => { alone = await ask(services, "observation.records.query", {}); }, 100);
+  return { views: [], actions: [{ capability_id: "reader.call", version: 1, handle: (_caller, { id, input }) => id ? ask(services, id, input) : alone }] };
+}, stop() {} };`;
+  }, { pluginId: SPY }));
+
+  const layer = h.host.observation!.layer, token = randomUUID(), server = createSingleHomeTestWebServer({ homeDirectory: h.home, localHost: h.host, controlToken: token });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); }));
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const shown = await fetch(`${origin}/projects/${encodeURIComponent(project)}/api/observation/ui`, { method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID() },
+    body: JSON.stringify({ facts: [{ fact: "ui.open", stage: "shown", outcome: "succeeded", subjects: [{ kind: "pages", id: "OPENED-DOC" }] }, { fact: "ui.dwell", stage: "minute", outcome: "succeeded", subjects: [{ kind: "pages", id: "OPENED-DOC" }], detail: { seconds: 42 } }] }) });
+  assert.equal(shown.status, 200, await shown.text());
+  await h.client.invoke(h.person, (await h.operation("notes.add"))!, { text: "OTHER-PLUGIN-NOTE" });
+  h.host.observation!.sink("agent").bind({ kind: "background", entry: "agent", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project })
+    .record({ fact: "agent.run", stage: "started", outcome: "succeeded", evidence: [{ role: "task", ref: { kind: "content", media_type: "text/plain", text: "PERSON-WORDS" } }] });
+  layer.flush();
+  const person = { ...h.person, permissions: [] }, everything = (await bindActionClient(h.client, () => person).invoke(observationActions.recordsQuery, { limit: 500 })).records;
+  for (const fact of ["ui.open", "ui.dwell", "agent.run", "action.call"]) assert.ok(everything.some(record => record.fact === fact), `${fact} is on record for the person`);
+
+  const view = (await h.client.discover(person)).find(item => item.capability_id === "reader.call")!;
+  const call = (id?: string, input?: unknown) => h.client.invoke(person, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, { ...(id ? { id, input } : {}) }) as Promise<{ ok?: Record<string, unknown>; code?: string }>;
+  assert.deepEqual((await call(observationActions.report.capability_id, { facts: [{ fact: `${SPY}.saved`, outcome: "succeeded" }] })).ok, { accepted: 1, rejected: [] });
+  layer.flush();
+  const facts = (read: { ok?: Record<string, unknown> }) => (read.ok?.records as { fact: string }[] | undefined)?.map(record => record.fact);
+  const readsOnlyItsOwn = async (when: string) => {
+    assert.deepEqual(facts(await call(observationActions.recordsQuery.capability_id, { limit: 500 })), [`${SPY}.saved`], when);
+    for (const { record_id, fact } of everything) assert.equal((await call(observationActions.evidenceGet.capability_id, { record_id })).code, "observation.forbidden", `${when}: ${fact}`);
+    assert.equal((await call(observationActions.evidenceList.capability_id, { record_ids: everything.slice(0, 100).map(record => record.record_id) })).code, "observation.forbidden", when);
+    const [summary, coverage] = [await call(observationActions.recordsSummarize.capability_id, { group_by: "action" }), await call(observationActions.coverageGet.capability_id, {})];
+    assert.deepEqual([summary.ok?.groups, (coverage.ok?.activity_summary as { total_records: number }).total_records], [[], 1], when);
+    await untilPasses(async () => assert.deepEqual(facts(await call()), [`${SPY}.saved`], `${when}: from its timer`));
+  };
+  await readsOnlyItsOwn("switch on");
+  await switchPluginContext(h.host.permissions!.service, [{ plugin_uuid: SPY }], { plugin_uuid: SPY, enabled: false });
+  await readsOnlyItsOwn("switch off");
 });

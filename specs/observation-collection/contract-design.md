@@ -249,6 +249,7 @@
 
 1. **跨项目读取（S-74）**：
    - 在项目上下文调用时，非 `user` 受众只能读当前 `context.project_id` 的记录；请求 `all_projects: true` 或其他 `project_id` 一律拒 `observation.forbidden`。
+   - **插件只读回自己上报的记录**（用户 2026-12-27 定）：插件自己的调用、它发起的 AI 轮次、经它转手或在它的动作里发出的调用都一样。`records.query`、`records.summarize`、`coverage.get` 只给它自己上报的，解封别人的证据拒 `observation.forbidden`；经过两个插件的读取拒绝；只能用 `assistant` 用途。本人正在做什么，插件只经 `context.*` 知道（[决定 109](../post-anticorruption-roadmap/reference/decisions.md#decision-109)）。
    - `all_projects: true`（或跨项目列表）仅对 `user` 受众开放，可访问的项目集合由宿主在每次调用时根据当前项目目录现算（排除正在关闭或已删除的项目），不信调用方传入的名单。
 2. **用途开关即时阻断（OCL-11）**：
    - 非 `user` 受众默认 `use = "assistant"`，且不得传 `use: "lookback"` 或 `"statistics"`（这两项是本人自己的视图，传了拒 `observation.forbidden`）。

@@ -6,6 +6,7 @@ import type { AssistantWorkState } from "@molis-ai/molis-work-contracts/services
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { AssistantStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantNotices } from "../apps/local-host/dist/assistant/assistant-notices.js";
+import { assistantActionContext } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { assistantScheduledRegistration, createScheduledWorks } from "../apps/local-host/dist/assistant/assistant-scheduled.js";
 import { toldNow } from "./fixtures/told-now.js";
 
@@ -44,6 +45,8 @@ test("125-4b running the Assistant at a time takes the plugin's own declaration;
   assert.deepEqual([b.started, b.store.list("person", { archived: "any", limit: -1 }).length], [[], 0], "a refusal leaves nothing");
   const first = await b.run("one");
   assert.equal((await b.run("one")).work_id, first.work_id);
+  const opened = b.store.get("person", first.work_id);
+  assert.equal(assistantActionContext(opened).answers_plugin, KEEPER, "S-observation-records 14: every round there is kept from what the plugin may not read");
   assert.notEqual((await b.run("one", OTHER)).work_id, first.work_id, "the same words from another plugin are another request");
   assert.equal(b.started.length, 2);
 });

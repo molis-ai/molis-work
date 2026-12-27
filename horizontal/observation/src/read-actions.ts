@@ -23,6 +23,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/observation";
 import {
   assertEvidenceOwner,
+  assertReachCurrent,
   authorizeObservationScope,
   authorizeObservationUse,
   authorizeRecordProject,
@@ -226,7 +227,10 @@ export async function handleRecordsQuery(
     });
   }
 
-  if (input.resolve_subjects) deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, effectiveUse, readStoredSettings(db)));
+  if (input.resolve_subjects) {
+    deps.writer.withDatabaseForAction(db => authorizeObservationUse(caller, effectiveUse, readStoredSettings(db)));
+    assertReachCurrent(deps.env, caller, scope);
+  }
   return {
     records,
     next_seq,
@@ -275,9 +279,9 @@ async function readEvidence(
     const rows = recordIds.map(id => {
       const row = found.get(id);
       if (!row) throw observationErrors.not_found("Observation record not found", { key: "workbench.observation.error.record-missing" });
-      assertEvidenceOwner(caller, row);
       return row;
     });
+    assertEvidenceOwner(deps.env, caller, rows);
     return { effectiveUse, rows };
   });
   for (const projectId of new Set(rows.map(row => row.project_id))) await authorizeRecordProject(deps.env, caller, projectId, effectiveUse);
@@ -301,6 +305,7 @@ async function readEvidence(
 
   return deps.writer.withDatabaseForAction((db, keys) => {
     authorizeObservationUse(caller, effectiveUse, readStoredSettings(db));
+    assertEvidenceOwner(deps.env, caller, rows);
     return records.map(({ row, evidence }) => ({
       record_id: row.record_id,
       items: evidence.map((item): ObservationEvidenceItemView => {

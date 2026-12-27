@@ -525,7 +525,7 @@ export function enclosingPluginsOf(outer: Pick<ActionCallContext, "principal" | 
   return unique.length ? { enclosing_plugins: Object.freeze(unique) } : {};
 }
 
-/** What a call made inside another carries of whom it answers: inside one that answers a model it answers that model too, whoever it is made as. */
-export function forModelOf(outer: Pick<ActionCallContext, "audience" | "for_model"> | undefined): { readonly for_model?: true } {
-  return outer && answersModel(outer) ? { for_model: true } : {};
+/** What a call made inside another carries of whom it answers: inside one that answers a model, or a plugin, it answers that one too, whoever it is made as. */
+export function forModelOf(outer: Pick<ActionCallContext, "audience" | "for_model" | "answers_plugin"> | undefined): Pick<ActionCallContext, "for_model" | "answers_plugin"> {
+  return { ...(outer && answersModel(outer) ? { for_model: true as const } : {}), ...(outer?.answers_plugin ? { answers_plugin: outer.answers_plugin } : {}) };
 }

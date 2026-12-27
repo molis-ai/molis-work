@@ -302,8 +302,10 @@ test("S-observation-records 9: disabled or disallowed observation uses immediate
   assert.match(JSON.stringify(lookbackStillWorks.items), /real-work-body/u, "person's own lookback remains open");
 });
 
-test("S-observation-records 14: a read made by or through a plugin gives only what that plugin reported", async t => {
-  const { service, observation, host } = home(t, { catalogProjects: async () => ["proj-a"], openProjects: () => [{ project_id: "proj-a", state: "ready" } as never] });
+test("S-observation-records 14: a read made by, through or for a plugin gives only what that plugin reported, until the person agreed to more", async t => {
+  const holding = new Set<string>();
+  const { service, observation, host } = home(t, { catalogProjects: async () => ["proj-a"], openProjects: () => [{ project_id: "proj-a", state: "ready" } as never],
+    permissions: () => ({ holdsService: ({ plugin_uuid, space, permission }) => space === "proj-a" && permission === "work-records:read" && holding.has(plugin_uuid) }) });
   const NOTES = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d501", OTHER = "9a1f6c52-70de-4d0b-8f0a-31c2b7e4d502";
   const callerOf = (plugin_id: string) => ({ plugin_id, install_id: `${plugin_id}-install`, actor_id: `plugin:${plugin_id}`, project_id: "proj-a", declaration: { manifest: {} as never }, assertActive: () => {} });
   const asPlugin = (plugin_id: string, extra: Partial<ActionCallContext> = {}) => plugin(plugin_id, { project_id: "proj-a", host_plugin: callerOf(plugin_id), ...extra });
@@ -337,6 +339,7 @@ test("S-observation-records 14: a read made by or through a plugin gives only wh
     ["a call its directory handed on", handedOn({ audience: "workflow", delegated_by: NOTES, delegated_audience: "user" })],
     ["a call made inside its action", handedOn({ audience: "agent", principal: { kind: "assistant" }, enclosing_plugins: [NOTES] })],
     ["the person's call made inside its action", handedOn({ enclosing_plugins: [NOTES] })],
+    ["a round of the Assistant's whose answer it is given", handedOn({ audience: "agent", principal: { kind: "assistant" }, answers_plugin: NOTES })],
   ];
   for (const [road, caller] of throughNotes) {
     for (const input of [{}, { use: "assistant" }, { record_ids: ids }, { fact: "ui.open" }, { owner_kind: "plugin", owner_id: OTHER }] as ObservationQueryInput[]) {
@@ -360,6 +363,18 @@ test("S-observation-records 14: a read made by or through a plugin gives only wh
   const both = asPlugin(NOTES, { enclosing_plugins: [OTHER] });
   await assert.rejects(service.invoke(both, observationActions.recordsQuery, {}), refused("observation.forbidden"), "two plugins share no record");
   await assert.rejects(service.invoke(both, observationActions.evidenceGet, { record_id: own }), refused("observation.forbidden"), "nor its evidence");
+
+  // With what the person agreed to, the plugin reads the project on every road, still for no other use; taken back, it is kept back at once.
+  holding.add(NOTES);
+  for (const [road, caller] of throughNotes) {
+    assert.deepEqual((await service.invoke(caller, observationActions.recordsQuery, {})).records.map(record => record.record_id).sort(), [...ids].sort(), `${road} agreed to`);
+    assert.equal((await service.invoke(caller, observationActions.evidenceList, { record_ids: ids })).records.length, ids.length, `${road} evidence agreed to`);
+    await assert.rejects(service.invoke(caller, observationActions.recordsQuery, { use: "evaluation" }), refused("observation.forbidden"), `${road} agreed to, another use`);
+    await assert.rejects(service.invoke(caller, observationActions.recordsQuery, { all_projects: true }), refused("observation.forbidden"), `${road} agreed to, other projects`);
+  }
+  await assert.rejects(service.invoke(both, observationActions.recordsQuery, {}), refused("observation.forbidden"), "one plugin's agreement is not lent to another");
+  holding.delete(NOTES);
+  await assert.rejects(service.invoke(asPlugin(NOTES), observationActions.evidenceGet, { record_id: foreign[0]! }), refused("observation.forbidden"), "taken back");
 
   // The Assistant and the person read the project as before.
   const assistant = person({ audience: "agent", principal: { kind: "assistant" }, actor_id: "agent-a", project_id: "proj-a" });

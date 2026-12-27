@@ -15,23 +15,27 @@ export function assertPersonCaller(caller: ActionCallContext): void {
   assertDirectLocalPerson(caller, () => observationErrors.forbidden("Observation management requires the direct user", { key: "workbench.observation.error.manage-person-only" }));
 }
 
+/** The plugins a read is made by, came through or answers, whatever the audience: its own call, a round it started, one the Assistant does for it, a call handed on. */
+const readingPlugins = (caller: ActionCallContext): readonly string[] => [...new Set([
+  ...(caller.principal?.kind === "plugin" ? [caller.principal.plugin_uuid] : []),
+  ...(caller.host_plugin ? [caller.host_plugin.plugin_id] : []),
+  ...(caller.delegated_by !== undefined ? [caller.delegated_by] : []),
+  ...(caller.enclosing_plugins ?? []),
+  ...(caller.answers_plugin !== undefined ? [caller.answers_plugin] : []),
+])];
+
 /**
- * The plugin a read is made by or came through (S-observation-records ⑭, decision 109), whatever the audience: its own call, a round it
- * started, a call its directory handed on, or one made inside its running action. Such a read sees only what that plugin reported itself:
- * what the person does reaches a plugin through `context.*` alone. Two plugins have no record in common, so theirs is refused.
+ * The plugin whose own reports are all this read sees (S-observation-records ⑭, decision 109): undefined when no plugin is behind it, or
+ * when each one behind it holds `work-records:read` in this project now. Two plugins have no report in common, so theirs is refused.
  */
-function readingPlugin(caller: ActionCallContext): string | undefined {
-  const plugins = new Set([
-    ...(caller.principal?.kind === "plugin" ? [caller.principal.plugin_uuid] : []),
-    ...(caller.host_plugin ? [caller.host_plugin.plugin_id] : []),
-    ...(caller.delegated_by !== undefined ? [caller.delegated_by] : []),
-    ...(caller.enclosing_plugins ?? []),
-  ]);
-  if (plugins.size > 1) throw observationErrors.forbidden("Work records are not shared between plugins", { key: "common.error.forbidden" });
-  return [...plugins][0];
+function narrowedTo(env: ObservationEnvironment, caller: ActionCallContext): string | undefined {
+  const plugins = readingPlugins(caller), { project_id } = caller;
+  if (project_id !== null && plugins.every(plugin => env.readsProjectRecords?.(plugin, project_id))) return undefined;
+  if (plugins.length > 1) throw observationErrors.forbidden("Work records are not shared between plugins", { key: "common.error.forbidden" });
+  return plugins[0];
 }
 
-const isPersonReader = (caller: ActionCallContext): boolean => readingPlugin(caller) === undefined && isPersonCaller(caller);
+const isPersonReader = (caller: ActionCallContext): boolean => !readingPlugins(caller).length && isPersonCaller(caller);
 
 /**
  * Resolve and check `use` against the person's switches (OCL-11, contract-design §16.3.2).
@@ -47,7 +51,7 @@ export function authorizeObservationUse(caller: ActionCallContext, requested: Ob
   if (!isPerson && effective === "statistics") {
     throw observationErrors.forbidden("Usage statistics are the direct user's own view", { key: "common.error.forbidden" });
   }
-  if (effective !== "assistant" && readingPlugin(caller) !== undefined) {
+  if (effective !== "assistant" && readingPlugins(caller).length) {
     throw observationErrors.forbidden("Plugins read work records only for the assistant use", { key: "common.error.forbidden" });
   }
   const uses = usesViewOf(stored);
@@ -90,7 +94,7 @@ export async function resolveLiveReadableProjects(env: ObservationEnvironment, u
 /**
  * Enforce S-observation-records cross-project boundaries on `records.query@1` and `coverage.get@1` (contract-design §16.3.1, §16.3.6):
  * - Non-person callers never get `all_projects`; in a project they read only `caller.project_id`; in Home context (`project_id === null`)
- *   they cannot ask for any project and see Home-only (`project_id IS NULL`) rows at most. A plugin reads only its own reports there.
+ *   they cannot ask for any project and see Home-only (`project_id IS NULL`) rows at most. A plugin without `work-records:read` reads only its own reports there.
  * - The local person may read a single live project, Home-only (`project_id: null`), or across live projects (`all_projects: true`).
  */
 export async function authorizeObservationScope(
@@ -112,7 +116,7 @@ export async function authorizeObservationScope(
       throw observationErrors.forbidden("Observation read outside caller project", { key: "workbench.observation.error.outside-project" });
     }
     assertProjectReadable(readable, caller.project_id, "Current project closing or unreadable");
-    const plugin = readingPlugin(caller);
+    const plugin = narrowedTo(env, caller);
     return { kind: "single", project_id: caller.project_id, ...(plugin === undefined ? {} : { plugin }) };
   }
 
@@ -131,12 +135,17 @@ export async function authorizeObservationScope(
   return { kind: "single", project_id: caller.project_id };
 }
 
-/** A plugin opens the evidence of its own reports only (S-observation-records ⑭). */
-export function assertEvidenceOwner(caller: ActionCallContext, record: { readonly owner_kind: string; readonly owner_id: string | null }): void {
-  const plugin = readingPlugin(caller);
-  if (plugin !== undefined && (record.owner_kind !== "plugin" || record.owner_id !== plugin)) {
+/** A plugin that may not read the project's records opens the evidence of its own reports only (S-observation-records ⑭). */
+export function assertEvidenceOwner(env: ObservationEnvironment, caller: ActionCallContext, records: readonly { readonly owner_kind: string; readonly owner_id: string | null }[]): void {
+  const plugin = narrowedTo(env, caller);
+  if (plugin !== undefined && records.some(record => record.owner_kind !== "plugin" || record.owner_id !== plugin)) {
     throw observationErrors.forbidden("Evidence reported by another owner", { key: "common.error.forbidden" });
   }
+}
+
+/** Before an answer read earlier leaves: what the read may see has not narrowed since (C-09). */
+export function assertReachCurrent(env: ObservationEnvironment, caller: ActionCallContext, scope: AuthorizedProjectScope): void {
+  if (narrowedTo(env, caller) !== pluginOf(scope)) throw observationErrors.forbidden("Work record access changed during the read", { key: "common.error.forbidden" });
 }
 
 /**

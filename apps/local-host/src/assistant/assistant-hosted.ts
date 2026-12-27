@@ -63,7 +63,7 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
   let handed = false, opened: string | undefined;
   try {
     const scopeTitle = await ports.projectTitle(project.project_id).catch(() => null);
-    let work = store.create({ actor_id: actorId, title: title.trim(), scope: project.project_id, origin: { surface, plugin_id: surface }, project_ref: project, ...request.mark, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
+    let work = store.create({ actor_id: actorId, title: title.trim(), scope: project.project_id, origin: { surface, plugin_id: surface }, project_ref: project, opened_by: surface, ...request.mark, ...(scopeTitle ? { scope_title: scopeTitle } : {}) });
     opened = work.work_id;
     work = await request.prepare?.(work) ?? work;
     const result = await ports.start(work, request.text, request.materials ?? [], request.context, { ...request.intent, handed: () => { handed = true; } },

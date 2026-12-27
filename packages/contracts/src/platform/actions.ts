@@ -226,6 +226,11 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * a round's materials; whatever an Agent's or an MCP client's call goes on to read). See `answersModel`. It only narrows.
    */
   readonly for_model?: true;
+  /**
+   * Host only: the plugin that is given what this call's round answers, as in a conversation with the Assistant it opened
+   * (`assistant.scheduled.run`, `services.agents`) and the parts handed out there. What a plugin may not read is kept from such a round. It only narrows.
+   */
+  readonly answers_plugin?: string;
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**

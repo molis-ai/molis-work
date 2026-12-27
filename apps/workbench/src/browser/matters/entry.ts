@@ -178,6 +178,7 @@ function handleMatterSubmit(ctrl: MattersControls, event: SubmitEvent): void {
   }
   else if (what === "ask" && id) {
     if (id === ctrl.state.starting) ctrl.state.starting = "";
+    if (id === ctrl.state.expanded) ctrl.state.expanded = "";
     ctrl.draw(); ctrl.host.ask(name, id);
   }
   else if (what === "group" && !id) void ctrl.change("/api/mainline/groups/edit", { op: "add", name }).then(done => { if (!done) again(() => { list.adding = true; }); });
@@ -236,11 +237,14 @@ function paintMattersPage(
   if (html === state.drawn && !focus) return;
   // What is being typed is the person's: a read that lands meanwhile waits for them.
   if (!focus && holds()) return;
+  const stop = () => page.querySelector<HTMLElement>('[data-stop="now"],[data-stop="just"]')?.dataset.mtKey;
+  const previous = stop();
   const box = scroller(), top = box?.scrollTop ?? 0, at = document.activeElement instanceof HTMLElement && page.contains(document.activeElement) ? focusKey(document.activeElement) : "", from = marksOf(page), first = !state.drawn;
   state.drawn = html; keepNote(page, () => { page.innerHTML = html; });
   window.molisEnhanceDateInputs?.(page);
   const now = scroller(); if (now) now.scrollTop = first && state.face === "all" ? state.listTop : top;
-  if (state.face === "line" && !first) { park(); fly(from, page, 380); }
+  // Move the line between steps. An expanding detail must never have the next row slide over its controls.
+  if (state.face === "line" && !first && stop() !== previous) { park(); fly(from, page, 380); }
   const wanted = focus ?? at, field = wanted ? page.querySelector<HTMLElement>(wanted) : null;
   field?.focus({ preventScroll: true });
   if (focus && field instanceof HTMLInputElement && field.closest(".mt-inline")) field.select();

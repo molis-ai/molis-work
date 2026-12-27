@@ -34,6 +34,8 @@ test("a matter handed to the Assistant: what it asks stands on the line and open
   await click(`.mt-face [data-mt-start="${item.item_id}"]`);
   await waitFor(`!!document.querySelector('.mt-face [data-mt-ask="${item.item_id}"]')`);
   const start = `.mt-face [data-mt-ask="${item.item_id}"]`, edit = `[data-mt-name="ask:${item.item_id}"]`;
+  await waitFor("!document.getAnimations().some(one => one.effect?.target?.closest?.('.mt-line'))");
+  await shot("assistant-start");
   const before = await evaluate(CURRENT_WORK);
   await click(start);
   assert.equal(await evaluate(`document.querySelector('${edit} input').value`), "预订庆功宴场地");

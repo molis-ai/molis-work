@@ -473,12 +473,10 @@ function restoreWorkItemLayout(
   workspace.state = workspace.ops.create();
   workspace.sidePane?.restore();
   workspace.panes.apply();
-  if (nextId) {
-    if (detail.source) {
-      workspace.sidePane?.open("item-contents");
-      openSource(detail.source, nextId, switchNumber);
-    } else globalThis.molisWorkMatters?.open(nextId, "line");
-  } else workspace.sidePane?.restore();
+  if (nextId && detail.source) {
+    workspace.sidePane?.open("item-contents");
+    openSource(detail.source, nextId, switchNumber);
+  } else if (!nextId) workspace.sidePane?.restore();
   workspace.panes.persist();
 }
 

@@ -453,7 +453,11 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       ++readGeneration;
       take(next); hydrated = true; loadState = "ready"; loadError = null; lastCurrent = next.mainline.current;
       announceWorkItemChange(view, prev, firstEntry && next.mainline.current === itemId);
-      if (itemId && next.mainline.current === itemId) { visited.add(itemId); writeStoredSet(VISITED_KEY, visited); }
+      if (itemId && next.mainline.current === itemId) {
+        // Only the person's first switch brings this matter to the front. Restoring a window keeps its own place on the line.
+        if (firstEntry && next.resolved[itemId]?.light) globalThis.molisWorkMatters?.open(itemId, "line");
+        visited.add(itemId); writeStoredSet(VISITED_KEY, visited);
+      }
       const craft = globals.molisCraft;
       const applyVisual = () => {
         if (switchToken !== switchGeneration) return;

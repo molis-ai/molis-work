@@ -500,7 +500,7 @@ export function createConversation(options: Options) {
   const nearBottom = () => scrollOwner()?.state !== "detached";
   const sources = answerSources(thread, session, host, api, readText, () => scrollOwner()?.release());
   const showObject = (object: Pick<AssistantWorkObject, "subject" | "title" | "open">) => {
-    const origin = thread.closest("[data-max]") && sidePanelHere() ? sources.objectOrigin() : undefined;
+    const origin = thread.closest("[data-max], [data-paired]") && sidePanelHere() ? sources.objectOrigin() : undefined;
     if (sidePreview({ subject: object.subject, title: object.title, open: object.open, origin })) return;
     if (object.open && host.openItem) host.openItem(object.open.surface, object.open.id, object.title);
     else if (object.open) openOnItsPage(object.open, object.title, session.view?.work.scope.project_id || "personal");

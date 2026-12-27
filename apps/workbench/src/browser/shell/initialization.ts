@@ -170,10 +170,10 @@ function mountWorkLineAndSearch(
     readText, route, kit: materialsKit,
     openRecord(plugin, id, title) {
       openFileRecord(plugin, id, title);
-      // Browsing the side reader keeps the conversation. Only a destination now in front needs the overlay out of the way.
-      if (!document.body.hasAttribute("data-assistant-max")) return;
       const at = front();
-      if (at?.surface === plugin && (!itemTabs.includes(plugin) || at.id === id)) ai()?.dialog(false);
+      if (at?.surface !== plugin || (itemTabs.includes(plugin) && at.id !== id)) return false;
+      if (document.body.hasAttribute("data-assistant-max")) ai()?.dialog(false);
+      return true;
     },
   });
   refs.workRecords = workRecordsFactory({

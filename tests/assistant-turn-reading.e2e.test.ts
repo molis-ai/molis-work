@@ -144,10 +144,11 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await click(open);
   await waitFor(`!document.querySelector('${dialog}')`);
   await editor.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')?.innerText.includes('明早 10 点前回复客户，报复点后的准数。')");
-  const [x, y] = await editor.evaluate<[number, number]>(`(() => {
+  const linePoint = () => editor.evaluate<[number, number]>(`(() => {
     const line = document.querySelector('[data-pages-editor] .ProseMirror p').getBoundingClientRect();
     return [line.left + 24, line.top + line.height / 2];
   })()`);
+  const [x, y] = await linePoint();
   await shot(page, "opened-from-peek");
   assert.equal(await evaluate(`(() => {
     const frame = document.querySelector('${frame}'), box = frame.getBoundingClientRect();
@@ -156,26 +157,32 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await openWork(page, work);
   await waitFor(`document.querySelector('[data-round="${r2}"] [data-made-more]')?.checkVisibility()`);
 
-  // The side reader is a separate route from the peek, including when its target already has a tab.
-  await click("[data-assistant-expand]");
-  await click(`[data-round="${r2}"] [data-made-open]`);
+  // The side reader is separate from the peek. On a phone it can cover the entire page.
   const intoPlugin = "[data-side-files-action=open]";
-  await waitFor(`document.querySelector('${intoPlugin}')?.checkVisibility()`);
-  assert.equal(await evaluate("document.querySelector('[data-assistant-panel][data-max]')?.checkVisibility()"), true);
-  await shot(page, "project-material");
-  await click(intoPlugin);
-  await waitFor(`(() => {
-    const frame = document.querySelector('${frame}'), box = frame.getBoundingClientRect();
-    return document.elementFromPoint(box.left + ${x}, box.top + ${y}) === frame;
-  })()`);
-  await editor.click("[data-pages-editor] .ProseMirror > p:first-of-type");
-  await editor.waitFor("document.activeElement.matches('.ProseMirror')");
-  await shot(page, "opened-from-material");
-  if (await evaluate("document.querySelector('[data-side-block=files] [data-side-close]')?.checkVisibility()")) {
-    await click("[data-side-block=files] [data-side-close]");
+  const viaMaterials = async (name: string) => {
+    await click(`[data-round="${r2}"] [data-made-open]`);
+    await waitFor(`document.querySelector('${intoPlugin}')?.checkVisibility()`);
+    if (name !== "paired") assert.equal(await evaluate("document.querySelector('[data-assistant-panel][data-max]')?.checkVisibility()"), true);
+    await shot(page, "project-material-" + name);
+    await click(intoPlugin);
+    await shot(page, "opened-from-material-" + name);
+  };
+  for (const width of [390, 1440]) {
+    await click("[data-assistant-expand]");
+    await page.setViewport(width, width === 390 ? 844 : 900, width === 390);
+    await waitFor(`innerWidth === ${width} && document.querySelector('[data-assistant-panel][data-max]')?.checkVisibility()`);
+    await viaMaterials(String(width));
+    const [left, top] = await linePoint();
+    await waitFor(`(() => {
+      const frame = document.querySelector('${frame}'), box = frame.getBoundingClientRect();
+      return document.elementFromPoint(box.left + ${left}, box.top + ${top}) === frame;
+    })()`);
+    await editor.click("[data-pages-editor] .ProseMirror > p:first-of-type");
+    await editor.waitFor("document.activeElement.matches('.ProseMirror')");
+    await page.setViewport(1440, 900);
+    await openWork(page, work);
+    await waitFor(`document.querySelector('[data-round="${r2}"] [data-made-more]')?.checkVisibility()`);
   }
-  await openWork(page, work);
-  await waitFor(`document.querySelector('[data-round="${r2}"] [data-made-more]')?.checkVisibility()`);
 
   // CUI-30: the page keeps its real editor while the person consults the answer beside it.
   if (await evaluate("document.querySelector('[data-assistant-retract]')?.checkVisibility()")) await click("[data-assistant-retract]");
@@ -209,6 +216,8 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await click(open);
   await waitFor(`!document.querySelector('${dialog}')`);
   assert.equal(await evaluate(alongside), true, "opening an original from its preview keeps the paired answer in sight");
+  await viaMaterials("paired");
+  await waitFor(alongside);
   await click("[data-directory-toggle]");
   await waitFor(`document.querySelector('[data-workspace]').dataset.directory === 'open' && !document.querySelector('${pair}').checkVisibility()`);
   await click("[data-directory-toggle]");

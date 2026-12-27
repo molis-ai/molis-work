@@ -311,16 +311,19 @@ function bindFileEvents(rt: FilesRuntime): void {
       const surface = rt.openButton.dataset.surface,
         id = rt.openButton.dataset.id!,
         name = rt.title.textContent || "";
-      if (surface === "materials") {
-        const at = id.indexOf(":"), shown = rt.current;
-        void rt
-          .post("/api/materials/open", { workspace_id: id.slice(0, at), path: id.slice(at + 1).split("/") })
-          .then(() => {
-            if (rt.current === shown && rt.openButton.checkVisibility()) rt.host.openRecord?.(surface, id, name);
-          }, rt.reader.say);
-        return;
-      }
-      rt.host.openRecord?.(surface, id, name);
+      const open = () => {
+        if (!rt.host.openRecord?.(surface, id, name) || !rt.origin) return;
+        // Restore only the side layout. Back would also focus the conversation we just left.
+        const { restore } = rt.origin;
+        rt.stopReading();
+        restore?.();
+      };
+      if (surface !== "materials") return open();
+      const at = id.indexOf(":"), shown = rt.current;
+      const current = () => rt.current === shown && rt.openButton.checkVisibility({ visibilityProperty: true });
+      void rt
+        .post("/api/materials/open", { workspace_id: id.slice(0, at), path: id.slice(at + 1).split("/") })
+        .then(() => { if (current()) open(); }, error => { if (current()) rt.reader.say(error); });
       return;
     }
     if (action === "source") {

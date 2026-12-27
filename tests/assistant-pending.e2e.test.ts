@@ -154,6 +154,36 @@ for (const place of ["a new conversation", "a saved conversation"] as const) tes
   assert.equal(await browser.evaluate(`${field}.value`), b);
 });
 
+test("CUI-29: a work stream reconnect saves an interrupted draft while the browser stays online", { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome);
+  if (!browser) return;
+  const id = await seedWork(browser, "核对展位");
+  await openWork(browser, id);
+  await putInput(browser, a); await browser.evaluate(flush);
+  const before = await waitWork(browser, id, view => view.work.draft === a);
+  const extra = a + "，再带一卷胶带";
+  const interrupt = (socket: import("node:net").Socket) => { socket.destroy(); };
+  browser.server.prependListener("connection", interrupt);
+  try {
+    browser.server.closeAllConnections();
+    await putInput(browser, extra); await browser.evaluate(flush);
+    await browser.waitFor(`!${field}.hasAttribute("data-draft-kept")`);
+    assert.equal(await browser.evaluate("navigator.onLine"), true);
+    assert.equal(await browser.evaluate(`${field}.value`), extra);
+  } finally {
+    browser.server.off("connection", interrupt);
+  }
+  await browser.waitFor(`${field}.hasAttribute("data-draft-kept")`, 25_000);
+  const saved = await readWork(browser, id);
+  assert.equal(saved.work.draft, extra);
+  assert.equal(saved.work.draft_revision, before.work.draft_revision + 1);
+  await browser.reloadPage(); await openWork(browser, id);
+  await browser.waitFor(`${field}.value === ${JSON.stringify(extra)}`);
+  const restored = await readWork(browser, id);
+  assert.equal(restored.work.draft_revision, saved.work.draft_revision);
+  assert.deepEqual(restored.rounds.map(row => row.run_id), before.rounds.map(row => row.run_id));
+});
+
 for (const retyped of [false, true]) test(`CUI-29: reconnect keeps the newer draft of another window (same words retyped: ${retyped})`, { timeout: 120_000 }, async t => {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const id = await seedWork(browser, "核对明天的交接单");

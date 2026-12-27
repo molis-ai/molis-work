@@ -1,3 +1,4 @@
+import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import { showFailureWords } from "./fixtures/page-request.js";
 import test from "node:test";
@@ -939,6 +940,66 @@ test("91-3: handoff disconnects its layout MutationObserver on abort and followe
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.deepEqual(missing, [["w-401", 401]]);
   assert.equal(streamClosed, 1, "follower stops its subscription on 401");
+});
+
+test("CUI-29: a lost connection retains the original revision and a refusal is not replayed", async () => {
+  const work = { ...assistantWorkFixture, work_id: "work-1", draft: "已存", draft_revision: 4 };
+  const remote = { ...work, draft: "另一窗口", draft_revision: 5 };
+  const lost = Object.assign(new Error("lost"), { code: UI_HOST_CLIENT_CODES.outcomeUnknown, status: 0 });
+  const denied = Object.assign(new Error("denied"), { code: "actions.forbidden", status: 403 });
+  const writes: (number | undefined)[] = [];
+  const drafts = assistantModule("drafts", { crypto, navigator: { onLine: true }, t: { text: String } }).createDrafts({
+    input: new EventTarget(), session: { works: [work], signal: new AbortController().signal },
+    workAddress: String, host: { translate: String },
+    api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision?: number }) => {
+      writes.push(body.expected_draft_revision);
+      if (writes.length === 1) { Object.assign(work, remote); throw lost; }
+      if (writes.length === 2) {
+        const saved = body.expected_draft_revision === undefined || body.expected_draft_revision === remote.draft_revision;
+        if (saved) remote.draft = body.draft;
+        return { work: { ...remote }, saved };
+      }
+      throw denied;
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  await assert.rejects(draft.write("未存"), /lost/);
+  await assert.rejects(draft.retryWrite(), /draft-unconfirmed/);
+  await draft.retryWrite();
+  assert.deepEqual(writes, [undefined, 4]);
+  assert.equal(remote.draft, "另一窗口");
+  await assert.rejects(draft.write("新的编辑"), /denied/);
+  await draft.retryWrite();
+  assert.equal(writes.length, 3);
+});
+
+test("CUI-29: only a confirmed clear unblocks a protected edit after an early reconnect", async () => {
+  const work = { ...assistantWorkFixture, work_id: "work-1", draft: "刚发出", draft_revision: 4 };
+  const remote = { ...work, draft: "", draft_revision: 5 };
+  const navigator = { onLine: false }, attempts: number[] = [];
+  const drafts = assistantModule("drafts", { crypto, navigator, t: { text: String } }).createDrafts({
+    input: new EventTarget(), session: { works: [work], signal: new AbortController().signal },
+    workAddress: String, host: { translate: String },
+    api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision: number }) => {
+      attempts.push(body.expected_draft_revision);
+      if (!navigator.onLine) throw new Error("offline");
+      const saved = remote.draft_revision === body.expected_draft_revision;
+      if (saved) { remote.draft = body.draft; remote.draft_revision++; }
+      return { work: { ...remote }, saved };
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  await assert.rejects(draft.write("下一段"), /offline/);
+  navigator.onLine = true;
+  await assert.rejects(draft.retryWrite(), /draft-unconfirmed/);
+  await draft.retryWrite();
+  assert.deepEqual(attempts, [4, 4]);
+  draft.cleared(5);
+  await draft.retryWrite();
+  assert.deepEqual(attempts, [4, 4, 5]);
+  assert.deepEqual([remote.draft, remote.draft_revision], ["下一段", 6]);
 });
 
 test("CUI-29: a draft whose receipt was lost is acknowledged once, and a later edit retires the interrupted save", async () => {

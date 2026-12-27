@@ -258,6 +258,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const { showError, showWorkError, adoptView, removed, snapshot, handoffFlight } = lifecycle;
   const follower = followWork({
     route: host.route, session, get: getWork, live: isLive, failed: showError, api, adoptView, snapshot,
+    reconnected: id => drafts.draftAdapters.get(id)?.reconnected?.(),
     changed: (...args) => renderer.renderLive(...args),
     board: state => { session.board = state; if (!state) records.reset(); layout.paintLayout(); records.render(); receipts.redraw(thread); board.draw(); const work = session.view?.work; if (state && work) { pathPanel.renderAttention(work); pathPanel.renderPath(work); info.paintSideDot(work); } },
     subtasks: () => { const view = session.view; if (!view || view.work.work_id !== session.curId) return; for (const round of view.rounds) if (round.activity.some(item => item.child_run)) conversation.renderRound(view.work, round); records.render(); board.draw(); pathPanel.renderPath(view.work); info.paintSum(); info.paintSideDot(view.work); },

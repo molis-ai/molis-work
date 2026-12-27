@@ -1,7 +1,7 @@
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ComposerDraftAdapter, ComposerHeldMessage, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { workApiPath } from "./stage.js";
 import type { Host, Session, Api, Store, ReadText } from "./types.js";
 
@@ -43,6 +43,7 @@ export interface OpenWindows { readonly id: string; readonly tab: string; others
 
 export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   write(text: string): Promise<unknown>;
+  reconnected?(): void;
   savedEdit?: string;
   /** What the box last held for this draft: words not sent yet, without those of a send on its way. */
   left?: string;
@@ -286,7 +287,8 @@ function createWorkDraft(
   const path = workApiPath(id, "/draft");
   let edited = false;
   const current = () => session.works.find(row => row.work_id === id);
-  let interrupted: string | undefined;
+  let resume: (() => void) | undefined;
+  let interrupted: { text: string; conflict?: number } | undefined;
   // Keep the base through the edit timer, queued writes, a conflict and Send's prepare/restore.
   let offlineEdit: { revision: number } | undefined;
   let unowned: { text: string; revision: number } | undefined;
@@ -318,7 +320,7 @@ function createWorkDraft(
     const route = workAddress(path);
     const offline = globalThis.navigator?.onLine === false;
     if (offline) protect();
-    const edit = offlineEdit;
+    const edit = offlineEdit, base = work?.draft_revision;
     const save = async () => {
       const expected = edit?.revision;
       const result = await api<DraftResult>("", "POST", { draft: text, expected_draft_revision: expected }, route);
@@ -331,18 +333,23 @@ function createWorkDraft(
       return unowned?.revision ?? saved.draft_revision;
     };
     const run: Promise<number> = pending ? pending.promise.then(save, save) : save();
-    const done = (failed: boolean) => {
+    const done = (failed: boolean, error?: unknown) => {
       if (writing.get(id)?.promise !== run) return;
-      if (failed && (offlineEdit || offline || globalThis.navigator?.onLine === false)) {
-        protect(work?.draft_revision);
-        if (!edited && offlineEdit) interrupted = text;
-      }
-      if (!failed && !edited) offlineEdit = undefined;
-      if (failed) edited = true;
+      if (failed) {
+        // The socket may be gone while the OS is still online. Never replay a business refusal.
+        const lost = statusOf(error) === 0 && codeOf(error) === UI_HOST_CLIENT_CODES.outcomeUnknown;
+        if (error instanceof DraftChanged) {
+          if (!edited) interrupted = { text, conflict: error.revision };
+        } else if (lost || (!codeOf(error) && (offline || globalThis.navigator?.onLine === false))) {
+          protect(base);
+          if (!edited && offlineEdit) interrupted = { text };
+        }
+        edited = true;
+      } else if (!edited) offlineEdit = undefined;
       writing.delete(id);
     };
     writing.set(id, { text, promise: run });
-    void run.then(() => done(false), () => done(true));
+    void run.then(() => done(false), error => done(true, error));
     return run;
   };
   const changeHeld = async (held: { keep: ComposerHeldMessage } | { drop: string }) => {
@@ -367,9 +374,16 @@ function createWorkDraft(
     },
     sent: async () => { interrupted = undefined; offlineEdit = undefined; unowned = undefined; edited = false; },
     cleared,
+    onReconnect(retry, signal) {
+      resume = retry;
+      signal.addEventListener("abort", () => { if (resume === retry) resume = undefined; }, { once: true });
+    },
+    reconnected() { resume?.(); },
     retryWrite() {
       if (interrupted === undefined || writing.has(id)) return;
-      return write(interrupted).then(() => undefined);
+      // Reconnect can precede our own Send receipt. Only that confirmed clear can advance the failed edit's base.
+      if (interrupted.conflict !== undefined && (!offlineEdit || offlineEdit.revision <= interrupted.conflict)) return;
+      return write(interrupted.text).then(() => undefined);
     },
     read: () => later.has(id) ? Promise.resolve(later.get(id)!) : going.has(id) ? Promise.resolve("")
       : worksIn.then(() => writing.get(id)?.text ?? session.works.find((work) => work.work_id === id)?.draft ?? ""),

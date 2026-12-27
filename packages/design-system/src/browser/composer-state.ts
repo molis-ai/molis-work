@@ -179,7 +179,11 @@ function composerEdits(document: Document, key: ReturnType<typeof owner>, state:
     observe(signal: AbortSignal, update: (failed: boolean) => void) {
       status = update;
       window.addEventListener("pagehide", flush, { signal });
-      if (adapter?.retryWrite) window.addEventListener("online", () => void retry(signal), { signal });
+      if (adapter?.retryWrite) {
+        const resume = () => void retry(signal);
+        window.addEventListener("online", resume, { signal });
+        adapter.onReconnect?.(resume, signal);
+      }
       saveOnDraftFlush(document, flush, signal);
       if (unsaved) status(true);
     },

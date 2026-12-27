@@ -65,6 +65,7 @@ interface Reader {
   board(state?: ConversationBoardState): void;
   subtasks(): void;
   offline(lost: boolean): void;
+  reconnected(id: string): void;
   removed(id: string): void;
   handedOver(): void;
 }
@@ -83,7 +84,7 @@ export function workUrl(work: AssistantWork, session: Session, route: Host["rout
 export function followPersonalWork(work: AssistantWork, reader: Reader) {
   const { session } = reader, id = work.work_id, conversation = work.session_id!, project = work.scope.project_id;
   const url = workUrl(work, session, reader.route, "/stream");
-  let stopped = false, frame = 0, textOnly = true, version = -1;
+  let stopped = false, frame = 0, textOnly = true, version = -1, interrupted = false;
   let stable: StableReply;
   const current = () => !stopped && id === session.curId;
   let first: Promise<void>;
@@ -131,6 +132,7 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
           session.view = replaceWindow(ready ? session.view : null, next);
           reader.offline(false);
           reader.snapshot(!ready);
+          if (interrupted) { interrupted = false; reader.reconnected(id); }
           ready = true;
           received();
           return;
@@ -169,6 +171,7 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
       const disconnected = () => {
         received();
         if (!live()) return;
+        interrupted = true;
         reader.offline(true);
         done?.();
       };

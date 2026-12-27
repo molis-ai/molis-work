@@ -1,6 +1,6 @@
 {
   "revision": "1d1e882d8dbaeca7bd3dc7061bc6dd7fe1ae8fcc",
-  "generatedAt": "2026-12-27T11:34:39Z",
+  "generatedAt": "2026-12-27T11:43:22Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10158,6 +10158,10 @@
     {
       "number": 4224,
       "title": "refactor(sdk,local-host,agent-host): post-#4191 cleanup (D-02 isAbortError, B-10 homeConsentLedger, D1-F09 rounds/memory)"
+    },
+    {
+      "number": 4225,
+      "title": "隔离桌面选文件测试的授权表，修复并行模拟到期时误拒正常文件"
     }
   ]
 }

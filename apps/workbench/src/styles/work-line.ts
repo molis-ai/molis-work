@@ -521,6 +521,17 @@ dialog.mw-dialog.ml-hold-dialog::backdrop{background:var(--scrim)}
 .ml-hold-choice{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);cursor:pointer;font-size:13px}
 .ml-hold-choice:hover{background:var(--desk)}
 .ml-hold-create{display:flex;gap:6px;padding-top:8px;border-top:1px solid var(--line)}
+.ml-branch{margin:0 0 5px 9px;padding-left:9px;border-left:1px solid var(--line);min-width:0}
+.ml-branch p{color:var(--muted);font-size:13px;line-height:1.6;margin:6px 0}
+.ml-branch-row,.ml-pick-folder,.ml-branch-row>button:first-child{display:flex;align-items:center;gap:7px;min-width:0}
+.ml-branch-row>button:first-child,.ml-pick-folder{min-height:40px;padding:0 5px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.ml-branch-row>button:first-child{flex:1}.ml-pick-folder{flex:none;font-weight:500}
+.ml-pick-folder:hover,.ml-branch-row:hover{background:var(--nav-hover)}
+.ml-branch-row svg,.ml-pick-folder svg{width:15px;height:15px;color:var(--muted);flex:none}
+.ml-branch-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ml-pick-folder svg:last-child{margin-left:auto}
+.ml-pick-folder[aria-expanded=true] svg:last-child,.ml-branch-row>[aria-expanded=true] svg:first-child{transform:rotate(90deg)}
+@media (pointer:coarse){.ml-pick-folder,.ml-branch-row button{min-height:44px}}
 .ml-hold-foot{display:flex;justify-content:flex-end;gap:8px}
 
 /* Bottom helm 13th edition additions: list header scope toggle, neutral task item tag, composer 「在：事项名 ×」 pill */

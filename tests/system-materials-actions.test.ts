@@ -269,6 +269,39 @@ test("BSH-05 a file longer than one read is read whole in windows that never cut
   assert.equal(again.window!.start, 0, "reading from the start again works");
 });
 
+test("one work item link follows the readable folder, including newly added children, and unlink never removes files", async t => {
+  const { folder, f: { web }, project, output, call } = await materialsHome(t);
+  await mkdir(join(folder, "方案", "设计"), { recursive: true });
+  const prefix = `/projects/${project.project_id}/api`;
+  type Subject = { kind: string; id: string };
+  type Listing = { entries: { title: string; subject: Subject }[] };
+  const browse = (folder_id?: string) => web.post<Listing>(prefix + "/materials/browse", folder_id ? { folder_id } : {});
+  const root = (await browse()).entries.find(row => row.subject.id === workspaceFileSubjectId(output.workspace_id, []))!;
+  assert.equal(root.title, output.display_name);
+  const plans = (await browse(root.subject.id)).entries.find(row => row.title === "方案")!;
+  assert.equal(plans.subject.kind, WORKSPACE_FOLDER_SUBJECT_KIND);
+  const { item: { item_id } } = await web.post<{ item: { item_id: string } }>(prefix + "/mainline/items/create", { name: "Launch" });
+  const link = (subject: Subject) => ({ subject, target: { kind: "work_item", id: item_id } });
+  const bind = (subject: Subject) => web.post(prefix + "/mainline/holds/bind", link(subject));
+  const contents = async () => (await web.post<{ entries: { state: string; title: string; subject: Subject }[] }>(prefix + "/mainline/items/contents/view", { item_id })).entries;
+  await bind(plans.subject);
+  await writeFile(join(folder, "方案", "launch.md"), "draft");
+  assert.deepEqual((await contents()).map(entry => [entry.state, entry.title, entry.subject]), [["ok", "方案", plans.subject]]);
+  const children = await browse(plans.subject.id);
+  assert.deepEqual(children.entries.map(entry => entry.title).sort(), ["launch.md", "设计"]);
+  await web.post(prefix + "/mainline/holds/release", link(plans.subject));
+  assert.deepEqual(await contents(), []);
+  assert.deepEqual(await browse(plans.subject.id), children);
+  await bind(root.subject);
+  assert.equal((await contents())[0]?.title, output.display_name);
+  const fake = { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: workspaceFileSubjectId(output.workspace_id, [".."]) };
+  await assert.rejects(browse(fake.id), { code: "actions.subject_unavailable" });
+  await assert.rejects(bind(fake), { code: "mainline.subject_unreadable" });
+  await assert.rejects(browse("other-project:"), { code: "actions.subject_unavailable" });
+  await assert.rejects(call(materialsActions.browse, { folder_id: plans.subject.id }, person([], project.project_id)), { code: "actions.forbidden" });
+  assert.deepEqual((await contents()).map(entry => entry.subject), [root.subject]);
+});
+
 test("62-4B-1a materials.read reads a folder as its listing under the revision of that listing, and a file's whole lines by their range", { timeout: 60_000 }, async t => {
   const m = await materialsHome(t), workspace_id = m.output.workspace_id;
   const code = (expected: string) => (error: unknown) => (error as ActionError).code === expected;

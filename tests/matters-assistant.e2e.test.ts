@@ -60,6 +60,13 @@ test("a matter handed to the Assistant: what it asks stands on the line and open
   let held: { kind: string; id: string }[] = [];
   for (let i = 0; i < 50 && !held.length; i++) { held = (await mainline<{ held: typeof held }>("items/contents", { item_id: item.item_id })).held; if (!held.length) await new Promise(resolve => setTimeout(resolve, 100)); }
   assert.deepEqual(held, [{ kind: made.kind, id: made.id }]);
+  const linked = await mainline<{ entries: { subject: typeof made; made?: boolean }[] }>("items/contents/view", { item_id: item.item_id });
+  assert.deepEqual(linked.entries.filter(entry => entry.made).map(entry => entry.subject), held);
+  await click(`.mt-face [data-mt-refs="${item.item_id}"]`);
+  await waitFor("!!document.querySelector('#mt-contents[data-pinned] h3 small')");
+  assert.equal(await evaluate("document.querySelector('#mt-contents').textContent.includes('餐厅对比')"), true);
+  await shot("assistant-linked");
+  await click("[data-ref-close]");
   await click("[data-mt-face=all]");
   await click(`[data-mt-open="${item.item_id}"]`);
   await waitFor(`[...document.querySelectorAll('[data-mt-item="${item.item_id}"] .mt-thing')].length === 2`);

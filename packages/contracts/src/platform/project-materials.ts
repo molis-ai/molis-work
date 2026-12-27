@@ -6,7 +6,7 @@ import type { ActionDefinition, ActionSchema } from "./actions.js";
 import { defineFileContentAction, defineFileEntriesAction } from "./intake-file-types.js";
 import { defineSubjectContextAction } from "./action-presentation.js";
 import type { SystemOutputSource } from "./plugin-wiring.js";
-import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE, WORKSPACE_FILE_SUBJECT_KIND, workspaceReadActions, type FileSnapshot, type FileTextSelection, type WorkspaceFileResult } from "../modules/workspace-artifacts.js";
+import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND, workspaceReadActions, type FileSnapshot, type FileTextSelection, type WorkspaceFileResult } from "../modules/workspace-artifacts.js";
 import { fileResult, integer as offset, nullable, path as filePath, snapshot as snapshotShape, workspace as workspaceShape } from "../modules/workspace-action-schemas.js";
 
 // ── material-ref.ts ──
@@ -227,7 +227,19 @@ const cursorShape = { type: "string", minLength: 1 } as const;
  * The platform's materials service (Files retirement, specs/batch-06-shared-tools §3 and materials-ui-contract §1, §5): open a file of the
  * project's folders, fix what was seen as a process item, and read a reference back. Project, person and calling plugin come from the call.
  */
+export interface MaterialsFolderPage {
+  entries: { title: string; subject: ActionSubject }[];
+  truncated: boolean;
+}
+
 export const materialsActions = /* @__PURE__ */ (() => ({
+  browse: {
+    capability_id: "materials.folder.browse", operation: "query",
+    action: { title: "Browse a project folder", description: "List the project folders or one level of a linked folder for the person. No file is opened.",
+      kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], subject_kinds: [WORKSPACE_FOLDER_SUBJECT_KIND], ...materialsReading,
+      input_schema: inputSchemaFor<{ folder_id?: string }>()(closed({ folder_id: text }, [])),
+      output_schema: closed({ entries: { type: "array", items: closed({ title: text, subject }) }, truncated: { type: "boolean" } }) },
+  } as ActionDefinition<{ folder_id?: string }, MaterialsFolderPage>,
   open: {
     capability_id: "materials.open",
     operation: "command",
@@ -288,6 +300,7 @@ export const MATERIALS_SURFACE = "materials";
 const projectFileKinds = [{ kind: WORKSPACE_FILE_SUBJECT_KIND, title: "Project folder files", surface: MATERIALS_SURFACE }];
 const readingFolders = <Definition extends ActionDefinition>(definition: Definition): Definition => ({ ...definition, action: { ...definition.action, ...materialsReading } });
 export const materialsFileSource = {
+  folder: /* @__PURE__ */ readingFolders(defineSubjectContextAction("materials.folder.subject", WORKSPACE_FOLDER_SUBJECT_KIND, "project folder", [])),
   entries: /* @__PURE__ */ readingFolders(defineFileEntriesAction("materials.files.entries", projectFileKinds, "List project folder files", [])),
   content: /* @__PURE__ */ readingFolders(defineFileContentAction("materials.files.content", projectFileKinds, "Read a project folder file", [])),
   /** The one reader of a project-folder file's context (`isSubjectReader`): what Placement and the other subject readers find for `workspace_file`. */

@@ -13,15 +13,17 @@ export const EARLIER = 3;
 
 /** The step that was just answered: kept as it stood, since the line no longer has it. */
 export interface Just { readonly step: WorkPathNow; readonly title: string; readonly undo?: () => void }
-export interface SettledStep { readonly key: string; readonly title: string; readonly undo?: () => void }
+export interface SettledStep { readonly itemId?: string; readonly key: string; readonly title: string; readonly undo?: () => void }
 
 export const subjectId = (subject: ActionSubject) => `${subject.kind}:${subject.id}`;
 export const itemName = (view: MainlineViewResponse, id: string) => itemDisplayTitle(view.resolved[id], view.mainline.items.find(item => item.item_id === id)?.name);
 
+const itemOf = (view: MainlineViewResponse, subject: ActionSubject) => subject.kind === "work_item" ? subject.id : view.subject_items[subjectId(subject)] ?? view.task_items[subjectId(subject)]?.item_id;
+
 /** The line of matters from what this window has read: the same rule the service runs for the Assistant. */
 export function readPath(view: MainlineViewResponse, line: ReturnType<MattersLine["read"]>, now = new Date()): WorkPath {
   const path = workPathOf({ events: line.events, tasks: line.tasks, mainline: view.mainline,
-    itemOf: subject => subject.kind === "work_item" ? subject.id : view.subject_items[subjectId(subject)] ?? view.task_items[subjectId(subject)]?.item_id,
+    itemOf: subject => itemOf(view, subject),
     completes: new Set(view.sources.filter(source => source.complete).map(source => source.kind)), putOffs: line.putOffs, now: now.toISOString(),
     dayOf: at => localDate(new Date(at)) });
   // A matter whose own plugin says it is done has nothing left to begin.
@@ -58,7 +60,7 @@ export function sourceOf(step: Pick<WorkPathNow, "event" | "asks" | "title">, pl
 
 export function aheadRow(step: WorkPathAhead, view: MainlineViewResponse): PathRowView {
   const { way } = step, matter = step.item_id && itemName(view, step.item_id);
-  return { key: step.key, title: matter || step.title, ...(way.code === "running" ? { running: true } : {}),
+  return { key: step.key, ...(step.item_id ? { itemId: step.item_id } : {}), title: matter || step.title, ...(way.code === "running" ? { running: true } : {}),
     when: way.code === "running" ? t.text("workbench.matters.when-done") : way.code === "paused" ? t.text("workbench.matters.when-you-say") : way.at === null ? t.text("workbench.matters.when-changed") : dayWords(way.at),
     note: way.code === "running" ? t.text("workbench.matters.is-on-it", { who: way.who }) : way.code === "put_off" ? t.text("workbench.matters.you-put-off") : matter && matter !== step.title ? step.title : way.code === "dated" ? step.event?.origin.title ?? "" : step.event?.summary ?? "" };
 }
@@ -189,7 +191,7 @@ function projectNowView(step: WorkPathNow, { view, pluginTitle, questions: rende
   const there = questions ? undefined : renderButton({ variant: "primary", size: "sm", label: t.text(can ? "workbench.matters.done-next" : "workbench.matters.next-one"), attrs: { [can ? "data-mt-finish" : "data-mt-pass"]: step.key } });
   const who = step.reason.code === "asked" || step.reason.code === "chosen" && step.asks.length ? step.asks[0]!.executor.label : "";
   return {
-    key: step.key, state: "now", lead: leadOf(step.reason), why: whyOf(step, matter), title: titleOf(step), canPutOff: true,
+    key: step.key, ...(step.item_id ? { itemId: step.item_id } : {}), state: "now", lead: leadOf(step.reason), why: whyOf(step, matter), title: titleOf(step), canPutOff: true,
     ...(questions ? { body: questions } : {}), ...(source ? { source } : {}),
     actions: questions ? "" : go + pass, ...(there ? { there } : {}),
     ...(who && questions ? { after: { lead: t.text("workbench.matters.after"), rows: [t.text("workbench.matters.goes-on", { who, title: step.asks[0]!.title })] } } : {}),
@@ -205,16 +207,16 @@ function projectJustView({ step, title, undo }: Just, path: WorkPath): PathNowVi
   };
 }
 
-function projectStartView(id: string, { view, askingDay, things, pluginTitle }: PathProjectionInput): PathNowView {
+function projectStartView(id: string, { view, askingDay }: PathProjectionInput): PathNowView {
   const begun = begunBefore(view, id);
   const convert = view.resolved[id]?.light ? view.sources.filter(source => source.create).map(source => ({ key: "convert:" + source.kind, label: source.create_title ?? t.text("workbench.mainline.convert-to", { kind: source.label }), icon: "flag" as PluginIconName })) : [];
   const makes = view.makes.map(make => ({ key: "make:" + make.station, label: t.text("workbench.matters.make", { kind: make.label }), icon: make.icon as PluginIconName }));
   return {
-    key: "idle:" + id, state: "now",
+    key: "idle:" + id, itemId: id, state: "now",
     lead: t.text(begun ? "workbench.matters.carry-on" : "workbench.matters.lead-start"),
     why: t.text(begun ? "workbench.matters.why-resting" : "workbench.matters.why-start"),
     title: itemName(view, id), canPutOff: false,
-    body: (renderDayAsk(view, askingDay, id) || renderMatterStart(id, [...convert, ...makes])) + matterInside(view, things, pluginTitle, id),
+    body: renderDayAsk(view, askingDay, id) || renderMatterStart(id, [...convert, ...makes]),
     actions: "",
   };
 }
@@ -223,13 +225,16 @@ export function buildPathView(input: PathProjectionInput): PathView {
   const { view, path: read, just, starting, earlierOpen, open, settled, things, pluginTitle } = input;
   const now = just ? projectJustView(just, read) : starting ? projectStartView(starting, input) : read.now[0] ? projectNowView(read.now[0], input) : undefined;
   const rest = just || starting ? read.now : read.now.slice(1);
-  const quiet = (begun: boolean) => read.idle.filter(id => id !== starting && begunBefore(view, id) === begun).map(id => ({ key: id, title: itemName(view, id) }));
+  const quiet = (begun: boolean) => read.idle.filter(id => id !== starting && begunBefore(view, id) === begun).map(id => ({ key: id, itemId: id, title: itemName(view, id) }));
   return {
-    earlier: read.done.slice(0, earlierOpen ? undefined : EARLIER).map(event => ({ key: event.id, when: dayWords(event.occurred_at), title: event.title })).reverse(),
+    earlier: read.done.slice(0, earlierOpen ? undefined : EARLIER).map(event => {
+      const id = itemOf(view, event.subject);
+      return { key: event.id, ...(id && view.resolved[id]?.state === "ok" ? { itemId: id } : {}), when: dayWords(event.occurred_at), title: event.title };
+    }).reverse(),
     earlierMore: !earlierOpen && read.done.length > EARLIER,
-    settled: settled.map(one => ({ key: one.key, title: one.title, undo: Boolean(one.undo) })),
+    settled: settled.map(({ undo, ...row }) => ({ ...row, undo: Boolean(undo) })),
     ...(now ? { now } : {}),
-    next: rest.map(step => ({ key: step.key, title: titleOf(step) })),
+    next: rest.map(step => ({ key: step.key, ...(step.item_id ? { itemId: step.item_id } : {}), title: titleOf(step) })),
     clear: clearWords(read, view),
     ahead: read.ahead.map(step => ({ ...aheadRow(step, view), ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: matterInside(view, things, pluginTitle, step.item_id) } : {}) })),
     resting: quiet(true),

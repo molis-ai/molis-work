@@ -183,6 +183,7 @@ class FakeElement {
     this.classList = new FakeClassList(this);
     const self = this;
     this.dataset = new Proxy({} as Record<string, string>, {
+      has(_, prop) { return typeof prop === "string" && self.attributes.has(`data-${camelToKebab(prop)}`); },
       get(_, prop) {
         if (typeof prop !== "string") return undefined;
         return self.attributes.get(`data-${camelToKebab(prop)}`);
@@ -570,6 +571,7 @@ Object.assign(globalThis, {
     molisToast: () => {},
     molisCopy: async () => {},
   },
+  ResizeObserver: class { observe() {} disconnect() {} },
   Option: FakeOption,
   Element: FakeElement,
   HTMLElement: FakeElement,
@@ -1112,6 +1114,66 @@ test("work-item contents keeps last good list on refresh failure and never fakes
   assert.ok(root.textContent.includes("Roadmap"), "refresh failure must preserve existing entries");
   assert.equal(root.querySelector("[data-side-ic-empty]"), null);
   assert.ok(root.querySelector("[data-ic-error]"));
+});
+
+test("matter preview isolates slow reads and errors by item, and only accepting a suggestion binds it", async () => {
+  resetEnv();
+  const { createMatterContents } = await import("../apps/workbench/src/browser/matters/related.js");
+  const page = Object.assign(doc.createElement("main"), { clientWidth: 1100 });
+  doc.body.append(page);
+  const trigger = (id: string) => {
+    const button = doc.createElement("button");
+    button.setAttribute("data-mt-refs", id);
+    page.append(button);
+    return button;
+  };
+  const first = trigger("a"), second = trigger("b"), requests: { path: string; body: unknown }[] = [];
+  const material = (id: string, title: string) => ({ subject: { kind: "note", id }, title, state: "ok", origin: "held", removable: true });
+  let resolveFirst!: (response: unknown) => void;
+  const pending = new Promise(resolve => { resolveFirst = resolve; });
+  let offline = true;
+  const contents = createMatterContents({
+    view: {
+      read: () => ({ mainline: { items: [] }, resolved: { a: { title: "Venue", state: "ok" }, b: { title: "Tickets", state: "ok" } } }),
+      refresh: async () => null,
+    },
+    call: async (path: string, body: { item_id?: string }) => {
+      requests.push({ path, body });
+      if (!body.item_id) return {};
+      if (body.item_id === "a") return pending;
+      if (offline) throw new Error("offline");
+      return {
+        entries: [material("list", "Guest list"), { ...material("private", "Hidden title"), state: "denied" }],
+        suggestions: [{ ...material("invite", "Invitation"), removable: false, reason: "updated" }],
+      };
+    },
+    undoable() {},
+  } as unknown as Parameters<typeof createMatterContents>[0]);
+  contents.mount(page as unknown as HTMLElement);
+  first.click(); second.click();
+  await flush();
+  const panel = page.querySelector("#mt-contents")!;
+  assert.ok(panel.open && panel.hasAttribute("data-pinned"));
+  assert.ok(panel.querySelector("[data-ref-retry]"));
+  offline = false;
+  panel.querySelector("[data-ref-retry]")!.click();
+  await flush();
+  resolveFirst({ entries: [material("stale", "Venue address")] });
+  await flush();
+  assert.equal(panel.querySelector("#mt-owner")?.textContent, "Tickets");
+  assert.ok(panel.textContent.includes("Guest list") && panel.textContent.includes("Invitation"));
+  assert.ok(!panel.textContent.includes("Hidden title") && !panel.textContent.includes("Venue address"));
+  assert.ok(requests.every(one => one.path === "/api/mainline/items/contents/view"));
+  panel.querySelector("[data-ref-link]")!.click();
+  await flush();
+  assert.deepEqual(requests.at(-1), { path: "/api/mainline/holds/bind", body: { subject: { kind: "note", id: "invite" }, target: { kind: "work_item", id: "b" } } });
+  panel.querySelector("[data-ref-close]")!.click();
+  assert.equal(panel.open, false);
+  assert.equal(doc.activeElement, second);
+  first.click(); contents.mount(null);
+  await flush();
+  assert.equal(panel.isConnected, false);
+  assert.equal(panel.open, false);
 });
 
 test("project-position shows error with retry on failure and keeps last good rows on refresh failure", async () => {

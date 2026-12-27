@@ -1126,6 +1126,41 @@ test("the menu keeps the draft after a failed create and retries the same plugin
   assert.deepEqual(calls[3], { name: "Invite speakers" });
 });
 
+test("the matters asked for by a page opened with the window are not read a second time when the first attention arrives", async () => {
+  resetEnv();
+  const panel = doc.createElement("div"), slot = doc.createElement("div");
+  panel.dataset.projectPanel = ""; slot.dataset.projectMatters = "";
+  panel.append(slot); doc.body.append(panel);
+  let asked = 0, answer!: (value: unknown) => void;
+  requestHandler = () => { asked++; return new Promise(resolve => { answer = resolve; }); };
+  const read = (revision: string) => ({
+    mainline: { revision, current: null, recent: [], completed: [], completed_total: 0, items: [], groups: [{ group_id: "g1", name: "Default", items: [] }] },
+    counts: { items: {}, groups: {} }, resolved: {}, sources: [], task_items: {}, subject_items: {}, makes: [],
+  });
+  const attention = (revision: string) => doc.dispatchEvent(new (globalThis as unknown as { CustomEvent: typeof CustomEvent }).CustomEvent("molis-work:attention",
+    { detail: { mainline_summary: { revision, has_items: true, current: null } } }) as never);
+  let openMenu!: () => void;
+  const switcher = mountMainlineSwitcher({ projectId: "p-1", route: p => p, showToast: () => {}, openHome: () => {},
+    menus: { close: () => {}, open: () => {}, on: (_name: string, handlers: { opened: () => void }) => { openMenu = handlers.opened; } } as never, openObject: async () => true })!;
+
+  const first = switcher.refresh(true);
+  attention("r1");
+  await flush();
+  assert.equal(asked, 1, "the read under way answers for both");
+  openMenu();
+  await flush();
+  assert.equal(asked, 1, "opening the project menu shares the pending read with the page");
+  answer(read("r1"));
+  assert.equal((await first)?.mainline.revision, "r1", "and its answer is the one shown");
+  await flush();
+  assert.equal(asked, 1);
+  attention("r2");
+  await flush();
+  assert.equal(asked, 2, "a change after that is read");
+  answer(read("r2"));
+  await flush();
+});
+
 test("work-item contents keeps last good list on refresh failure and never fakes empty on initial failure", async () => {
   resetEnv();
   const root = doc.createElement("div");

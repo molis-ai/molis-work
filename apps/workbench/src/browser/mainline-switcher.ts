@@ -256,7 +256,7 @@ function handleSwitcherClick(
 
 function bindSwitcherGlobalEvents(
   host: MainlineSwitcherHost, openAll: () => void,
-  getView: () => MainlineViewResponse, isHydrated: () => boolean,
+  getView: () => MainlineViewResponse, isHydrated: () => boolean, underWay: () => Promise<unknown> | undefined,
   refresh: (emit?: boolean) => Promise<MainlineViewResponse | null>,
   switchTo: (id: string | null) => Promise<void>,
 ): void {
@@ -288,7 +288,10 @@ function bindSwitcherGlobalEvents(
     if (isHydrated()) { if (summary?.revision && summary.revision !== getView().mainline.revision) void refresh(true); return; }
     if (bootChecked) return;
     bootChecked = true;
-    if (!summary || summary.has_items || summary.current) void refresh(true);
+    const reading = underWay();
+    // The page of matters, opened with the window, has asked already: a second read beside it would only put the first one's answer off.
+    if (reading) void reading.then(() => { if (summary?.revision && summary.revision !== getView().mainline.revision) void refresh(true); });
+    else if (!summary || summary.has_items || summary.current) void refresh(true);
   });
 }
 
@@ -339,8 +342,13 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     if (elsewhere !== otherItemsWaitingCount(view, view.mainline.current)) announceWorkItemChange(view, view.mainline.current, false);
   });
   let readGeneration = 0, switchGeneration = 0;
+  let reading: Promise<MainlineViewResponse | null> | undefined;
+  const refresh = (emit = true): Promise<MainlineViewResponse | null> => {
+    const mine = reading = readView(emit).finally(() => { if (reading === mine) reading = undefined; });
+    return mine;
+  };
   /** This window stays with the matter in hand, so nothing moves away from under the person. */
-  const refresh = async (emit = true): Promise<MainlineViewResponse | null> => {
+  const readView = async (emit: boolean): Promise<MainlineViewResponse | null> => {
     const generation = ++readGeneration;
     if (!hydrated) { loadState = "loading"; loadError = null; paintLoad(); }
     unknown();
@@ -409,7 +417,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     else slot.querySelector<HTMLElement>("[data-ml-index-open]")?.focus();
   };
   host.menus.on("projects", {
-    opened() { panel.scrollTop = 0; matters?.menu(line); void refresh(false); },
+    opened() { panel.scrollTop = 0; matters?.menu(line); if (!reading) void refresh(false); },
     closed() {
       matters?.menu(null); line.hidden = false; index.hidden = true;
       resetQuery();
@@ -451,7 +459,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     created: async () => { resetQuery(); await refresh(true); },
     showToast: (message, error) => host.showToast(message, error),
   });
-  bindSwitcherGlobalEvents(host, openAll, () => view, () => hydrated, refresh, switchTo);
+  bindSwitcherGlobalEvents(host, openAll, () => view, () => hydrated, () => reading, refresh, switchTo);
   // Mount the stable frame synchronously (zero network requests) so opening never shifts 「项目主页」, 「项目设置」, or 「全部项目」.
   paint();
   return { refresh, switchTo, openAll, current: () => view.mainline.current };

@@ -479,7 +479,8 @@ export function createMatters(host: MattersHost) {
       if (!root.dataset.mattersBound) {
         bind(root); root.addEventListener("submit", event => handleMatterSubmit(ctrl, event)); bindDragging(ports, root);
       }
-      void host.view.refresh(); state.stood = path().now[0]; draw(); syncCalm(); park();
+      if (host.view.state() !== "loading") void host.view.refresh();
+      state.stood = path().now[0]; draw(); syncCalm(); park();
       if (document.activeElement === document.body) root.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary')?.focus({ preventScroll: true });
     },
     /** The page came to the front: the line beside another page is over. */

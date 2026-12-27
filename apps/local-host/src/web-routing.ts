@@ -43,8 +43,6 @@ export interface WebServerOptions {
   accountRegistration?: boolean;
   /** The device's own space: opening it never forces the first run. */
   localWorkbench?: boolean;
-  /** Stable account partition for saved boards in the local space, whose session scope names only this installation. */
-  localBoardOwner?: string;
   /** Trusted embedding/test port. Production uses the shared system directory chooser. */
   chooseDirectory?: DirectorySelection;
   /** Trusted embedding/test port: what records the person's dictation. Production starts the macOS voice helper. */

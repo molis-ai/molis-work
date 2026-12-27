@@ -1,7 +1,7 @@
 import { type ActionCallContext, type ActionMetadata, actionReachesAudience, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
-import { capability, type EffectClass, type PermissionRevokedEvent, type PermissionScope, permissionScopeKey, type PermissionScopeKey, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, type EffectClass, type PermissionRevokedEvent, type PermissionScope, permissionScopeKey, type PermissionScopeKey, type UnifiedPermissionService, WORK_RECORDS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { AGENT_SIDE_PANEL_PERMISSION, pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginModelResult, type PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
@@ -456,7 +456,8 @@ export const ACTIONS_DELEGATE_PERMISSION = "actions:delegate";
 /**
  * What a platform service does with the work it is asked to do (batch 113 P3): whether the Host's permission service lets a plugin through on its scope's default, or only on what the plugin holds.
  * `local_read` only looks at this computer (which of its declared command-line tools are installed) and runs nothing: it is asked as a read,
- * yet held like running a command, since what it sees is the machine rather than the space's work (12-05 review).
+ * yet held like running a command, since what it sees is the machine rather than the space's work (12-05 review). So is reading a project's
+ * whole work records, which hold what the person did there.
  */
 export type HostServiceEffect = "read" | "local_write" | "local_read" | "exec" | "external_send";
 
@@ -479,6 +480,8 @@ export const HOST_SERVICE_EFFECTS: Readonly<Record<string, HostServiceEffect>> =
   // The person's own command files in their home folder (~/.molis/commands, ~/.claude/commands): reading this computer itself, so only the
   // person's agreement lets a plugin read them (统筹 12-05 security review, 口径二十四「读这台电脑本身的不放开」).
   [PROMPT_COMMANDS_READ_PERMISSION]: "local_read",
+  // The whole project's work records (S-observation-records ⑭): kept in and read from the project it was agreed in, or the Home for a Home-wide package.
+  [WORK_RECORDS_READ_PERMISSION]: "local_read",
   "materials:fetch": "external_send", "connections:use": "external_send", "sources:read_repository": "external_send",
   "sources:pull_public_feed": "external_send", "sources:pull_query": "external_send", "sources:pull_connector": "external_send",
 };

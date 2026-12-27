@@ -31,6 +31,7 @@ import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-mo
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { hostedPlace } from "../apps/local-host/dist/assistant/assistant-hosted.js";
+import { assistantActionContext } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { endRounds, wroteInParts } from "../apps/local-host/dist/assistant/handed-conversation.js";
 import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { mailDesk } from "./fixtures/mail-desk.js";
@@ -47,6 +48,7 @@ const acts = [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "
 
 /** For whose work each call of `whose` was made, as the Host keeps it for what the call changes; the plugin is not told. */
 const asked: unknown[] = [];
+const answered: unknown[] = [];
 /** The one that has work done. `uuid`: another of the same code, as another plugin. */
 function desk(uuid = DESK, permissions = ["agent:run", "actions:delegate"], conversation: AgentConversationDeclaration = {}): PluginDefinition {
   const prompts = [agentPrompt("desk", "You work at the desk.")];
@@ -63,7 +65,7 @@ function desk(uuid = DESK, permissions = ["agent:run", "actions:delegate"], conv
         // Through the platform's directory, as whoever called it (`actions:delegate`).
         ...(permissions.includes("actions:delegate") ? [{ ...through, handle: async (_caller: ActionCallContext, input: unknown) => { const directory = context.services!.actions!.directory!, { target, given } = input as { target?: ActionReference; given?: unknown };
           return target ? directory.invoke(target, given) : { found: (await directory.discover()).filter(view => view.availability.available).map(({ capability_id, provider }) => ({ capability_id, provider_id: provider.provider_id })) }; } }] : []),
-        { ...whose, handle: async () => { asked.push(currentPluginInvocation()?.caller.pieces_of_work); return {}; } }] };
+        { ...whose, handle: async () => { const now = currentPluginInvocation()?.caller; asked.push(now?.pieces_of_work); answered.push(now?.answers_plugins); return {}; } }] };
     } };
 }
 /** The workshop's own code has a round start in a conversation of its own, in no call of anybody's. */
@@ -95,7 +97,7 @@ const person = (project_id: string): ActionCallContext => ({ actor_id: LOCAL_PER
 
 /** One project with all of them. `script`: what the rounds of each place answer their model calls with, in order. */
 async function world(t: TestContext, script: Partial<Record<Place, Reply[]>> = {}, plugins = [desk(), shop()], shipped: string[] = [], lets = true) {
-  problems.length = asked.length = 0;
+  problems.length = asked.length = answered.length = 0;
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-agent-works-"))), folder = join(home, "work"), seen: Record<Place, string[]> = { own: [], shop: [], assistant: [] }, picks: string[] = [];
   await recordingTextModel(t, home, async body => {
     if (!(body.tools as unknown[] | undefined)?.length) return "Title";
@@ -887,6 +889,40 @@ test("S-agent-works 124-8 what its rounds do is done for the piece of work it is
   await w.web.post(`/projects/${w.project.project_id}/api/assistant/send`, { work_id: open!.id, text: "And one thing of mine.", request_id: crypto.randomUUID() });
   await until("the person's to be done", () => asked.length === 6);
   assert.deepEqual(asked.slice(4), [pieces, undefined]);
+  // S-observation-records 14: what the desk may not read is kept from every round it is given the answer of, in another plugin and in the Assistant.
+  assert.deepEqual([answered.filter(one => one === undefined).length, answered.filter(one => one !== undefined)], [2, [[DESK], [DESK], [DESK], [DESK]]]);
+});
+
+test("S-agent-works S-observation-records 14 a part that a plugin's own conversation hands out, to another plugin or on from there to a role of that one, and a helper it sends off, is kept from what the plugin that is given the answer may not read", { timeout: 180_000 }, async t => {
+  const ask: Reply = () => ({ name: "read-capability", input: { capability_id: whose.capability_id, provider_id: DESK, input: {} } }), own: Reply[] = [];
+  own.push(() => ({ name: "board-open", input: { id: "figures", title: "Have the figures checked", onFailure: "block-for-human" } }), hand(`plugin:${SHOP}/maker`), () => "Handed over.", ends(own, "The figures are right."));
+  const w = await world(t, { own, shop: [ask, () => "March is right."] });
+  assert.equal((await w.over(await w.start("own"))).state, "succeeded");
+  assert.deepEqual(answered, [[DESK]], "the shop's round answers the desk, whose conversation handed the part out");
+  // The shop does a piece of the desk's work and hands a part of it to a role of its own.
+  answered.length = 0;
+  let handed = 0;
+  // The part's own conversation knows nothing of the step it was handed out for: only it asks.
+  w.script.shop = Array.from({ length: 24 }, (): Reply => (said, body) => {
+    if (!said.includes("Check the part's figures.") && !said.includes("Have the figures checked")) return { name: "board-open", input: { id: "figures", title: "Have the figures checked", onFailure: "block-for-human" } };
+    if (said.includes("Have the figures checked")) return handed++ === 0 ? hand()(said, body) : "Handed over.";
+    return answered.length ? "All right." : ask(said, body);
+  });
+  await w.start("shop", { request_id: "deeper" });
+  await until("the part to have asked", () => answered.length > 0);
+  assert.deepEqual([handed > 0, answered], [true, [[DESK]]], "two steps down it still answers the desk");
+  // A helper has no conversation of anybody's: it is the round's that sent it.
+  answered.length = 0;
+  // It works without the role's words, so the script takes it for the Assistant.
+  w.script.assistant = Array.from({ length: 24 }, (): Reply => (said, body) => said.includes("FIND_SOURCES") && !answered.length ? ask(said, body) : "Found.");
+  w.script.shop = Array.from({ length: 24 }, (): Reply => (said, body) => {
+    if (said.includes("FIND_SOURCES") && !said.includes("delegate-work")) return answered.length ? "Found." : ask(said, body);
+    if (!said.includes('"board-open"') && !said.includes("FIND_SOURCES")) return { name: "board-open", input: { id: "sources", title: "Find the sources", onFailure: "block-for-human" } };
+    return said.includes("FIND_SOURCES") ? "Sent off." : { name: "delegate-work", input: { subagent: { instruction: "FIND_SOURCES", idempotencyKey: "sources", background: true } } };
+  });
+  await w.start("shop", { request_id: "helped" });
+  await until("the helper to have asked", () => answered.length > 0);
+  assert.deepEqual(answered, [[DESK]]);
 });
 
 /** What the person goes on with in a conversation of the desk's own, once a piece of its work there is over: neither is anybody's work but theirs. */
@@ -1111,7 +1147,9 @@ test("S-agent-works S-memory-spaces a part of a plugin's work is given no more t
   back.release();
   assert.equal((await w.over(id)).reply, "All of it is right.");
   assert.deepEqual([await rounds(), offered], [3, [[], ["list-memories", "suggest-memory"], []]]);
-  assert.equal(w.host.assistantStore!()!.get(LOCAL_PERSON_ACTOR_ID, there.id).handed_by, DESK, "and so is what the part goes on with by itself");
+  const handedOut = w.host.assistantStore!()!.get(LOCAL_PERSON_ACTOR_ID, there.id);
+  assert.equal(handedOut.handed_by, DESK, "and so is what the part goes on with by itself");
+  assert.deepEqual(assistantActionContext(handedOut).answers_plugins, [DESK], "S-observation-records 14: and what the plugin may not read is kept from the part");
 });
 
 for (const [how, takeBack] of [["the plugin is closed", (_w, close) => close(DESK)], ["the memory is forgotten", async w => { const { rows } = await w.web.get<{ rows: { memory_id: string }[] }>(`/projects/${w.project.project_id}/api/memory/board`); await w.web.post("/api/memory/forget", { memory_ids: rows.map(row => row.memory_id), operation_id: crypto.randomUUID() }); }]] as [string, (w: Awaited<ReturnType<typeof world>>, close: (reader: string) => Promise<void>) => Promise<unknown>][])

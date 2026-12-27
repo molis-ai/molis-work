@@ -64,6 +64,10 @@ function renderReadFailure(target: HTMLElement, error: unknown, retry: () => voi
   target.querySelector("button")!.addEventListener("click", retry);
 }
 
+interface ListedFiles extends FilePage {
+  extraPages?: number;
+}
+
 interface FilesRuntime {
   root: HTMLElement;
   host: FilesHost;
@@ -82,7 +86,8 @@ interface FilesRuntime {
   fileIcon: string;
   reader: ReturnType<FilesHost["kit"]["materialsReader"]>;
   sources: FileSource[];
-  entries: Map<string, FilePage>;
+  sourcesFailed: boolean;
+  entries: Map<string, ListedFiles>;
   loading: Promise<void> | null;
   current: Selection | null;
   currentFileTarget: FileHandlerTarget | null;
@@ -374,7 +379,6 @@ function watchFileSources(rt: FilesRuntime): () => void {
         await rt.loading;
         if (closed) return;
         await rt.load();
-        if (!closed && rt.filter.value.trim()) rt.search();
       }, 400);
     },
   });
@@ -459,6 +463,8 @@ async function loadCardStates(
 }
 
 function paintFilesList(rt: FilesRuntime): void {
+  // A late search or card update must not replace the source error and its retry button.
+  if (rt.sourcesFailed) return;
   const query = rt.filter.value.trim();
   paintFileList(rt.list, query, {
     sources: rt.sources,
@@ -479,12 +485,39 @@ function paintFilesList(rt: FilesRuntime): void {
   }
 }
 
+async function readFilePage(rt: FilesRuntime, sourceId: string, cursor: string): Promise<FileEntriesPage> {
+  const result = await rt.get<{ page: FileEntriesPage }>(
+    "/api/side/files/entries?source=" + encodeURIComponent(sourceId) + "&cursor=" + encodeURIComponent(cursor),
+  );
+  return result.page;
+}
+
+async function refreshListedFiles(rt: FilesRuntime) {
+  const read = await readSideFileSources(rt.get);
+  // An import can move every boundary. Replay only the pages the person opened, following the new cursors.
+  for (const [id, previous] of rt.entries) {
+    const listing: ListedFiles | undefined = read.pages.get(id);
+    if (!listing || !previous.extraPages) continue;
+    try {
+      for (let i = 0; i < previous.extraPages && listing.next; i++) {
+        const page = await readFilePage(rt, id, listing.next);
+        listing.items.push(...page.entries);
+        listing.next = page.next_cursor;
+        listing.extraPages = i + 1;
+      }
+    } catch (cause) {
+      listing.error = { cause };
+    }
+  }
+  return read;
+}
+
 function loadFilesSources(rt: FilesRuntime): Promise<void> {
   if (rt.loading) return rt.loading;
   rt.loading = (async () => {
     rt.list.setAttribute("aria-busy", "true");
     try {
-      const read = await readSideFileSources(rt.get);
+      const read = await refreshListedFiles(rt);
       rt.states = await loadCardStates(
         rt,
         [...read.pages.values()].flatMap((held) => held.items),
@@ -492,15 +525,18 @@ function loadFilesSources(rt: FilesRuntime): Promise<void> {
       );
       rt.sources = read.sources;
       rt.entries = read.pages;
+      rt.sourcesFailed = false;
     } catch (error) {
-      rt.sources = [];
+      // Keep the last source identities so their next change can also retry this read.
+      rt.sourcesFailed = true;
       renderReadFailure(rt.list, error, rt.load);
       return;
     } finally {
       rt.list.setAttribute("aria-busy", "false");
       rt.loading = null;
     }
-    rt.paint();
+    if (rt.filter.value.trim()) rt.search();
+    else rt.paint();
   })();
   return rt.loading;
 }
@@ -509,15 +545,14 @@ async function loadMoreFiles(rt: FilesRuntime, sourceId: string): Promise<void> 
   const held = rt.entries.get(sourceId);
   if (!held?.next) return;
   try {
-    const page = (
-      await rt.get<{ page: FileEntriesPage }>(
-        "/api/side/files/entries?source=" + encodeURIComponent(sourceId) + "&cursor=" + encodeURIComponent(held.next),
-      )
-    ).page;
+    const page = await readFilePage(rt, sourceId, held.next);
     if (rt.entries.get(sourceId) !== held) return;
     await loadCardStates(rt, page.entries, rt.states);
     if (rt.entries.get(sourceId) !== held) return;
-    rt.entries.set(sourceId, { items: [...held.items, ...page.entries], next: page.next_cursor, error: null });
+    rt.entries.set(sourceId, {
+      items: [...held.items, ...page.entries], next: page.next_cursor, error: null,
+      extraPages: (held.extraPages ?? 0) + 1,
+    });
     rt.paint();
   } catch (error) {
     if (rt.entries.get(sourceId) !== held) return;
@@ -536,7 +571,7 @@ function createFilesSearch(rt: FilesRuntime): () => void {
     rt.found = null;
     rt.searchError = null;
     rt.paint();
-    if (!query) return;
+    if (!query || rt.sourcesFailed) return;
     searchTimer = setTimeout(async () => {
       try {
         const result = await molisWorkRequest<KnowledgeSearchResponse>(
@@ -617,6 +652,7 @@ export function mountFiles(host: FilesHost) {
     fileIcon: root.querySelector("[data-side-files-icon]")?.innerHTML || "",
     reader: null!,
     sources: [],
+    sourcesFailed: false,
     entries: new Map(),
     loading: null,
     current: null,

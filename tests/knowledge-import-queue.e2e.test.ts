@@ -426,6 +426,85 @@ test("project materials follow new imports from another entry point without repl
   assert.equal(await b.evaluate(`document.querySelectorAll('${row}').length`), 1);
 });
 
+test("a failed materials refresh survives a late empty search and retries with the current filter", { timeout: 120_000 }, async t => {
+  const b = await openImport(t); if (!b) return;
+  await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+  const list = "document.querySelector('[data-side-files-list]')";
+  await b.waitFor(`${list}.getAttribute("aria-busy") !== "true"`);
+  await b.evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    window.__refresh = { offline: true, failures: 0, searches: [] };
+    const state = window.__refresh;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const here = new URL(url, location.href);
+      if (state.offline && here.pathname.endsWith("/api/side/files/sources")) {
+        state.failures++;
+        throw Object.assign(new Error("source temporarily unavailable"), { status: 503 });
+      }
+      if (here.pathname.endsWith("/api/knowledge/search")) {
+        state.searches.push(here.searchParams.get("q"));
+        if (state.searches.length === 1) await new Promise(resolve => { state.release = resolve; });
+        return { cards: [] };
+      }
+      return request(url, init);
+    }, request);
+    const filter = document.querySelector("[data-side-files-filter]");
+    filter.value = "参展"; filter.dispatchEvent(new Event("input"));
+  })()`);
+  await b.waitFor("Boolean(window.__refresh.release)");
+  await b.web.post(`/projects/${b.projectId}/api/artifacts/import`, {
+    source: "file", source_id: "exhibition-list", filename: "参展名单.md", title: "参展名单", content: "周五布展",
+  });
+  await b.waitFor(`window.__refresh.failures > 0 && ${list}.getAttribute("aria-busy") === "false"`);
+  await b.evaluate("window.__refresh.release(); new Promise(resolve => requestAnimationFrame(() => resolve(true)))");
+  assert.ok(await b.evaluate(`Boolean(${list}.querySelector('[role="alert"]'))`), "source failure is still visible after search");
+  assert.deepEqual(await b.evaluate("window.__refresh.searches"), ["参展"]);
+  await b.evaluate("window.__refresh.offline = false");
+  await b.click("[data-side-files-list] button");
+  await b.waitFor(`${list}.querySelector('[data-side-file] span[title="参展名单"]') && window.__refresh.searches.length > 1`);
+  assert.equal(await b.evaluate(`document.querySelector('[data-side-files-filter]').value`), "参展");
+  assert.equal(await b.evaluate("window.__refresh.searches.at(-1)"), "参展");
+  assert.equal(await b.evaluate(`${list}.querySelector('[role="alert"]') === null`), true);
+});
+
+test("refreshing materials follows fresh cursors only through pages already expanded", { timeout: 120_000 }, async t => {
+  const b = await openImport(t); if (!b) return;
+  await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+  const list = "document.querySelector('[data-side-files-list]')";
+  await b.waitFor(`${list}.getAttribute("aria-busy") !== "true"`);
+  await b.evaluate(`(() => {
+    const request = window.molisWorkRequest;
+    const item = id => ({ title: id, folder: [], subject: { id, kind: "attachment" } });
+    const state = window.__pages = { version: "a", reads: [] };
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const here = new URL(url, location.href);
+      if (here.pathname.endsWith("/api/side/files/sources")) {
+        const page = { entries: [item(state.version + "1")], next_cursor: state.version + "2" };
+        return { sources: [{ id: "reports", state: "ready", title: "Reports", page }] };
+      }
+      if (here.pathname.endsWith("/api/side/files/entries")) {
+        const cursor = here.searchParams.get("cursor");
+        state.reads.push(cursor);
+        return { page: { entries: [item(cursor)], next_cursor: state.version + "3" } };
+      }
+      if (here.pathname.endsWith("/api/knowledge/states")) return { states: [] };
+      return request(url, init);
+    }, request);
+  })()`);
+  const ids = `[...${list}.querySelectorAll("[data-side-file]")].map(row => row.dataset.id)`;
+  const refresh = "[data-side-files-action=refresh]";
+  await b.click(refresh);
+  await b.waitFor(`${ids}.includes("a1")`);
+  assert.deepEqual(await b.evaluate("window.__pages.reads"), []);
+  await b.click("[data-side-files-more=reports]");
+  await b.waitFor(`${ids}.includes("a2")`);
+  await b.evaluate('window.__pages.version = "b"');
+  await b.click(refresh);
+  await b.waitFor(`${ids}.includes("b1") && ${list}.getAttribute("aria-busy") === "false"`);
+  assert.deepEqual(await b.evaluate(ids), ["b1", "b2"]);
+  assert.deepEqual(await b.evaluate("window.__pages.reads"), ["a2", "b2"]);
+});
+
 test("a one-character content search reports failure separately and can be retried", async t => {
   const b = await openImport(t); if (!b) return;
   await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");

@@ -1,8 +1,18 @@
 import { renderDirectoryChoices, type TextDirectoryControls } from "@molis-ai/molis-work-design-system/workspace-frame";
 import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
-import type { DirectoryTools } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import type { DirectoryListRow, DirectoryTools } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DirectoryListHost } from "./ports.js";
+
+/** One plugin's answer as the Host hands it on (`/api/directory/list`): its words resolved, or that it could not be read just now. */
+export type DirectoryGroup = {
+  plugin: string;
+  unreadable?: boolean;
+  sections?: { title?: string; rows: DirectoryListRow[] }[];
+  more?: number;
+  tools?: DirectoryTools<string>;
+  requestKey?: string;
+};
 
 type State = { query?: string; opened?: string; selected: Map<string, string>; timer?: ReturnType<typeof setTimeout> };
 const SEARCH_PAUSE_MS = 250;
@@ -10,7 +20,7 @@ const ownerOf = (node: Element | null) => node?.closest<HTMLElement>("[data-dir-
 
 /** The group owns the input, independently of which object is currently being read. */
 export function directoryTools(list: HTMLElement, host: DirectoryListHost,
-  result: (plugin: string) => { tools?: DirectoryTools<string>; requestKey?: string } | undefined, draw: () => void,
+  result: (plugin: string) => DirectoryGroup | undefined, draw: () => void,
   read: (plugin: string) => Promise<boolean>) {
   const states = new Map<string, State>();
   const stateOf = (plugin: string) => {
@@ -88,8 +98,10 @@ export function directoryTools(list: HTMLElement, host: DirectoryListHost,
       const { directoryPlugin, directoryRow } = button.dataset;
       if (!directoryPlugin || !directoryRow || event.metaKey || event.ctrlKey || event.altKey) return;
       const state = states.get(directoryPlugin);
-      // The visible rows can still belong to the previous filter until the next response arrives.
-      if (state?.selected.size && result(directoryPlugin)?.requestKey === queryFor(directoryPlugin).key)
+      // The previous filter's rows can remain under the pointer even after the new results arrive.
+      const group = result(directoryPlugin);
+      if (state?.selected.size && group?.requestKey === queryFor(directoryPlugin).key &&
+        group.sections?.some(section => section.rows.some(row => row.id === directoryRow && !row.retained)))
         state.opened = directoryRow;
       return;
     }

@@ -297,8 +297,7 @@ This table carries on the records generated on 2026-10-26 from the #1295 closing
 | `modules/context-ledger` | module | 3 | 534 | `replication.ts` 196 | 1 | 1 | 1 | in use | shallow | reviewed |
 | `modules/judgment-rules` | module | 9 | 1,686 | `records.ts` 387 | 1 | 4 | 1 | in use | medium | reviewed |
 | `modules/local-collab` | module | 10 | 1,500 | `im/index.ts` 507 | 1 | 3 | 2 | in use | medium | reviewed |
-| `modules/private-work-context` | module | 5 | 1,198 | `context-bindings.ts` 409 | 1 | 2 | 1 | in use | medium | reviewed |
-| `modules/projects` | module | 12 | 2,937 | `project-guidance.ts` 548 | 1 | 3 | 1 | in use | medium | reviewed |
+| `modules/projects` | module | 17 | 4,132 | `project-guidance.ts` 548 | 1 | 3 | 1 | in use | medium | reviewed |
 | `modules/shelf` | module | 50 | 9,902 | `surface/styles.ts` 598 | 4 | 2 | 3 | in use | medium | reviewed |
 | `modules/sync-replication` | module | 17 | 3,750 | `sync-cycle.ts` 640 | 2 | 5 | 1 | in use | deep | pending |
 | `packages/contracts` | foundation | 156 | 41,120 | `platform/ui.ts` 980 | 126 | 0 | 74 | in use | deep | pending |

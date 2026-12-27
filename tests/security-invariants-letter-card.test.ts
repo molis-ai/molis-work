@@ -8,6 +8,8 @@ import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { PAGE_LETTERS_HOME_TABLES } from "../apps/local-host/dist/page-letters-tables.js";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { pageText } from "./fixtures/page-text.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 // S-plugin-letter-card (docs/system/security-invariants/S-plugin-letter-card.md), the Host's half: the trusted shell reads the person's mailboxes
 // and sends the letter through `POST /api/host/plugin-page-letter` with the outer document's page header. What a plugin's own page can send
@@ -117,4 +119,177 @@ test("S-plugin-letter-card a letter is kept before it leaves: leaving the page n
   assert.equal(await codeOf(await c.card({ ...send, to: "a@b.example\r\nBcc: someone@else.example" })), "service.forbidden");
   assert.deepEqual([(await recent()).length, c.sent.length], [3, 3]);
   assert.deepEqual((await decided()).map(row => row.decision), ["send", "send", "send", "send"]);
+});
+
+// P2-13: pageLetter uses own.area.unread() as its single steady-time clock for letter-update and read() failures.
+test("P2-13: pageLetter delegates letter-update and read() error steady gating to area.unread() without a parallel clock", async () => {
+  const posted: unknown[] = [];
+  const requests: Record<string, unknown>[] = [];
+  const t = pageText("en");
+
+  class StubNode {
+    className = "";
+    innerHTML = "";
+    value = "";
+    readOnly = false;
+    textContent = "";
+    dataset: Record<string, string> = {};
+    attrs = new Map<string, string>();
+    listeners = new Map<string, Array<(event: unknown) => void>>();
+    children: StubNode[] = [];
+    parent: StubNode | null = null;
+    constructor(readonly tag: string) {}
+    setAttribute(name: string, value: string) { this.attrs.set(name, value); }
+    hasAttribute(name: string) { return this.attrs.has(name); }
+    append(...nodes: StubNode[]) { for (const n of nodes) { n.parent = this; this.children.push(n); } }
+    contains(other: unknown): boolean {
+      for (let cur = other as StubNode | null; cur; cur = cur.parent) if (cur === this) return true;
+      return false;
+    }
+    addEventListener(type: string, fn: (event: unknown) => void) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    dispatch(type: string, event: Record<string, unknown>) {
+      for (const fn of [...(this.listeners.get(type) ?? [])]) fn(event);
+    }
+    closest(selector: string): StubNode | null {
+      for (let cur: StubNode | null = this; cur; cur = cur.parent) {
+        if (selector === "[data-framed-control]" && cur.dataset.framedControl) return cur;
+      }
+      return null;
+    }
+    querySelector(selector: string): StubNode | null {
+      if (selector === "[data-letter-foot]") return foot;
+      if (selector === "[data-letter-note]") return noteEl;
+      const m = /^\[data-letter="([^"]+)"\]$/.exec(selector);
+      if (m) return fields[m[1]!] ?? null;
+      return null;
+    }
+    focus() {}
+  }
+
+  const surface = new StubNode("section");
+  const foot = new StubNode("footer");
+  const noteEl = new StubNode("p");
+  const sendBtn = new StubNode("button");
+  sendBtn.dataset.framedControl = "send";
+  const fields: Record<string, StubNode> = {
+    to: new StubNode("textarea"),
+    subject: new StubNode("input"),
+    text: new StubNode("textarea"),
+  };
+  for (const [k, el] of Object.entries(fields)) { el.dataset.letter = k; surface.append(el); }
+  foot.append(noteEl, sendBtn);
+  surface.append(foot);
+
+  let unreadCount = 0;
+  let settled = true;
+  let mountFn: ((s: StubNode) => void) | null = null;
+  const area = {
+    surface: null as StubNode | null,
+    shown: true,
+    height: 308,
+    layout() {
+      if (!area.surface && mountFn) {
+        area.surface = surface;
+        mountFn(surface);
+      }
+    },
+    redraw(html: string) { surface.innerHTML = html; },
+    unread() { unreadCount++; settled = false; },
+    gate() { return settled ? null : { reason: "moved" as const }; },
+    close() { area.surface = null; mountFn = null; },
+  };
+
+  let failNextRead = false;
+  const molisWorkRequest = Object.assign(
+    async (_url: string, init: { body: Record<string, unknown> }) => {
+      requests.push(init.body);
+      if (init.body.operation === "read") {
+        if (failNextRead) { failNextRead = false; throw new Error("network down"); }
+        return {
+          accounts: [{ capability_id: "gmail.message.send", provider_id: "gmail", service_id: "gmail", account: "acc-1", label: "Work" }],
+          recent: [],
+          services: [{ service_id: "gmail", title: "Gmail" }],
+        };
+      }
+      return { sent: true };
+    },
+    { show: (el: StubNode, _err: unknown, fallback?: string) => { el.textContent = fallback ?? ""; } },
+  );
+
+  const { pageLetter } = browserModule("plugin-frame/letter", {
+    document: { activeElement: null },
+    window: {},
+    CSS: { escape: (s: string) => s },
+    molisWorkRequest,
+    t: { text: t },
+  }) as {
+    pageLetter(
+      port: { postMessage(msg: unknown): void },
+      scope: { alive: boolean; visible: boolean; own(fn: () => void): void },
+      areas: { open(opts: { mount(s: StubNode): void }): typeof area },
+      pageId: string,
+      route: (path: string) => string,
+      translate: typeof t,
+      owner: string,
+      trip: () => void,
+    ): (msg: Record<string, unknown>) => void;
+  };
+
+  const receive = pageLetter(
+    { postMessage: msg => posted.push(msg) },
+    { alive: true, visible: true, own() {} },
+    { open(opts) { mountFn = opts.mount; area.surface = null; return area; } },
+    "page-1",
+    p => p,
+    t,
+    "Todo",
+    () => {},
+  );
+
+  // 1. Opening reads mailboxes and calls area.unread() once.
+  receive({ type: "letter-open", id: 1, draft: { to: "a@b.example", subject: "Hello", text: "v0" } });
+  receive({ type: "letter-layout", id: 1, box: { x: 0, y: 0, width: 500, height: 308 } });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(unreadCount, 1, "initial read() arms area.unread()");
+  settled = true;
+
+  // 2. letter-update delegates directly to area.unread() (no parallel clock) and refuses early Send with just-changed.
+  receive({ type: "letter-update", id: 1, draft: { subject: "Hello", text: "v1" } });
+  assert.equal(unreadCount, 2, "letter-update calls area.unread()");
+  assert.equal(fields.text!.value, "v1");
+  surface.dispatch("click", { isTrusted: true, target: sendBtn, preventDefault() {} });
+  assert.ok(foot.innerHTML.includes(t("workbench.letter-card.just-changed")), "early press after letter-update says just-changed");
+  assert.equal(requests.filter(r => r.operation === "send").length, 0, "early press sends nothing");
+
+  // 3. Layout move clears justChanged so a move refusal says just-moved-press-again.
+  receive({ type: "letter-layout", id: 1, box: { x: 10, y: 20, width: 500, height: 308 } });
+  settled = false;
+  surface.dispatch("click", { isTrusted: true, target: sendBtn, preventDefault() {} });
+  assert.ok(foot.innerHTML.includes(t("common.connection-need.just-moved-press-again")), "move refusal uses just-moved-press-again");
+
+  // 4. User editing subject/text marks written=true and ignores subsequent letter-update (no extra area.unread()).
+  fields.text!.value = "person's words";
+  surface.dispatch("input", { target: fields.text });
+  const unreadBeforeIgnored = unreadCount;
+  receive({ type: "letter-update", id: 1, draft: { subject: "Hijack", text: "hijack" } });
+  assert.equal(unreadCount, unreadBeforeIgnored, "ignored letter-update after user edit does not call area.unread()");
+  assert.equal(fields.text!.value, "person's words");
+
+  // 5. Once area settles, pressing Send delivers the letter.
+  settled = true;
+  surface.dispatch("click", { isTrusted: true, target: sendBtn, preventDefault() {} });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(requests.filter(r => r.operation === "send").length, 1, "settled press sends the letter");
+
+  // 6. A failed mailbox read() also arms area.unread() so Send-again cannot be clicked immediately.
+  failNextRead = true;
+  const unreadBeforeFail = unreadCount;
+  receive({ type: "letter-open", id: 2, draft: { to: "a@b.example", subject: "Retry", text: "body" } });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(unreadCount, unreadBeforeFail + 1, "failed read() calls area.unread()");
+  assert.equal(settled, false, "area is marked unready after failed read()");
 });

@@ -24,12 +24,22 @@ export function resolveLoginShell(configured: string | undefined = process.env.S
   return "/bin/sh";
 }
 
-function loginProbeEnvironment(shell: string): NodeJS.ProcessEnv {
-  const username = os.userInfo().username;
+function accountUsername(): string | undefined {
+  try { return os.userInfo().username || undefined; }
+  catch { return process.env.USER?.trim() || process.env.LOGNAME?.trim() || undefined; }
+}
+
+function accountHome(): string | undefined {
+  try { return os.homedir() || undefined; }
+  catch { return process.env.HOME?.trim() || undefined; }
+}
+
+export function loginProbeEnvironment(shell: string): NodeJS.ProcessEnv {
+  const username = accountUsername();
+  const home = accountHome();
   return {
-    HOME: os.homedir(),
-    USER: username,
-    LOGNAME: username,
+    ...(home ? { HOME: home } : {}),
+    ...(username ? { USER: username, LOGNAME: username } : {}),
     SHELL: shell,
     TERM: "dumb",
     PATH: UNIX_PATH,

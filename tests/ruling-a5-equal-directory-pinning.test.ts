@@ -9,10 +9,8 @@ import {
   pagePluginDirectory, defaultNavigationPinSeed, pinNavigationPlugin, readNavigationPins, readStoredNavigationPins, reorderNavigationPins,
   seedNavigationPinsIfAbsent, unpinNavigationPlugin, writeNavigationPins,
 } from "@molis-ai/molis-work-app-local-host/testing";
-import {
-  extendPluginIds, hostSurfaceDirectory, islandEntries, pluginMarketCards,
-  railEntries, renderPickerExtend, renderPluginRail, sanitizePluginDirectory,
-} from "@molis-ai/molis-work-app-workbench";
+import { renderPluginRail, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { extendPluginIds, hostSurfaceDirectory, islandEntries, pluginMarketCards, railEntries, renderPickerExtend } from "@molis-ai/molis-work-app-workbench/testing";
 import {
   directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type PluginDirectory, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-ui-host";

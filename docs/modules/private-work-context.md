@@ -21,11 +21,11 @@
 
 ## 公开入口与内部拆分
 
-所有业务调用从 `@molis-ai/molis-work-module-private-work-context` 进入：
+Runtime 工作入口绑定已并入 [`modules/projects`](../../modules/projects/README.md)（`src/runtime-bindings/`），合同仍留在 `@molis-ai/molis-work-contracts/modules/private-work-context`。所有业务调用从 `@molis-ai/molis-work-module-projects` 进入：
 
 - `createRuntimeContextModule`：在同一数据库连接里装配绑定、创建并绑定、拒绝建议与清理服务；Repository 不对包外导出。
-- `context-bindings.ts`：Runtime context binding 的身份、控制历史、mapping、Repository，以及当前工作入口到 Project 的 Ledger 适配（通过注入的 Projects Query 校验 Project，不跨 owner 查询表）。
-- `index.ts`、`project-binding-commands.ts`、`project-binding-validation.ts`、`project-resolution.ts`：入口与创建重放、绑定命令与记录、校验、解析与建议。
+- `src/runtime-bindings/context-bindings.ts`：Runtime context binding 的身份、控制历史、mapping、Repository，以及当前工作入口到 Project 的 Ledger 适配（通过注入的 Projects Query 校验 Project，不跨 owner 查询表）。
+- `src/runtime-bindings/runtime-context-module.ts`、`project-binding-commands.ts`、`project-binding-validation.ts`、`project-resolution.ts`：装配与创建重放、绑定命令与记录、校验、解析与建议。
 
 Project Catalog 编排选择 Project，不直接保存 Runtime binding SQL；Host MCP 与 Project 通过公开 Contracts 接入。
 

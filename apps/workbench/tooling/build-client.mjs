@@ -290,14 +290,10 @@ writeFileSync(richText.path, richText.text);
 // Phase 2: import compiled dist modules AFTER all browser bundles exist on disk (`readFileSync` dependencies).
 const [
   { workbenchClientSource },
-  { ACCOUNT_CLIENT_SCRIPT },
-  { capabilitiesClientSource },
-  { CAPABILITY_ASSET_LOADER, AUTOMATION_RECOMMENDATIONS_LOADER },
+  { ACCOUNT_CLIENT_SCRIPT, capabilitiesClientSource, CAPABILITY_ASSET_LOADER, AUTOMATION_RECOMMENDATIONS_LOADER },
 ] = await Promise.all([
   import("../dist/page-assets.js"),
-  import("../dist/scripts/account.js"),
-  import("../dist/scripts/capabilities-client.js"),
-  import("../dist/scripts/control.js"),
+  import("../dist/browser-assets.js"),
 ]);
 
 // Phase 3: compact client scripts and assemble dist/workbench-client.js keeping UI_REQUEST_CLIENT_SCRIPT byte-for-byte first.

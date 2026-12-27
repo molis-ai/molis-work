@@ -1,6 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
 import { isIP } from "node:net";
-import { resolve } from "node:path";
 import { type AuthResult, type OAuthClientProvider, UnauthorizedError, auth, extractWWWAuthenticateParams } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { OAuthClientInformationMixed, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import type { AnySchema, SchemaOutput } from "@modelcontextprotocol/sdk/server/zod-compat.js";
@@ -13,7 +12,7 @@ import { mcpConnectWait, type McpWaits, validMcpSignInHeader, validMcpWait } fro
 import { type CallPrincipal, capability, mcpActionReference, type PermissionRevokedEvent, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { McpClientError, type McpSession } from "@molis-ai/molis-work-contracts/services/mcp-client";
-import { assertSecretStoreWritable } from "@molis-ai/molis-work-storage";
+import { assertSecretStoreWritable, homeKey } from "@molis-ai/molis-work-storage";
 import { publicAddress, untilAborted } from "@molis-ai/molis-work-host-base";
 import { connectorHost } from "./connector-host.js";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, connectorMcpProviderId, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_PERMISSION } from "./connector-permissions.js";
@@ -307,7 +306,7 @@ async function renewMcpSignIn(env: McpHostEnv, home: string, config: McpConfigur
     const now = operation();
     if (now !== held) requireSynchronous(now.assertCurrent?.());
   } };
-  const key = JSON.stringify([resolve(home), config.connectionId]);
+  const key = JSON.stringify([homeKey(home), config.connectionId]);
   let going = renewals.get(key);
   while (going && !going.open) { await untilAborted(going.done, signal); going = renewals.get(key); }
   if (going) return untilAborted(going.join(call), signal);

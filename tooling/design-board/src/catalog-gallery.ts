@@ -4,6 +4,11 @@ import type { CatalogSay } from "./catalog-parts.js";
 
 /** Reading mode and sample stages on the development board. Expanded mode retains the reference layout. */
 export const GALLERY_STYLES = `
+  /* Specimens on the component board. */
+  .mw-arrival-demo { display: flex; align-items: center; gap: 24px; }
+  .mw-arrival-demo .mw-wordmark { font-size: 30px; }
+  .mw-arrival-bar-strip { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 32px; padding: 12px 16px; border-radius: var(--r-sheet, 14px); background: var(--desk); }
+  .mw-arrival-wide { width: min(100%, 720px); }
   .mw-catalog-page .mw-catalog {
     --gallery-quiet: color-mix(in srgb, var(--ink) 3.2%, var(--paper));
     --gallery-lift: 0 1px 3px rgb(0 0 0 / 6%), 0 14px 36px -14px rgb(0 0 0 / 17%);

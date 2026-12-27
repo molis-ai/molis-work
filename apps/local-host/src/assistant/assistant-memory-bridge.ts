@@ -220,7 +220,7 @@ interface AssistantMemoryToolsInput {
   /** The round was started by the Host itself (a continuation, a follow-up, a report, a sub-task's next step), not by the person's input. */
   hostStarted?: boolean;
   caller: MemoryCaller;
-  /** What the person typed in this work, one message each: the Runtime-owned originals and the supplements they sent them (`typedWords`), including the accepted Run before its display round exists. Words the Host, the Assistant or a page wrote are not among them. */
+  /** What the person typed in this work, one message each: the Runtime-owned originals and the supplements they sent them (`typedMemorySources`), including the accepted Run before its display round exists. Words the Host, the Assistant or a page wrote are not among them. */
   spoken(): Promise<readonly AgentMemorySourceSnapshot[]>;
 }
 

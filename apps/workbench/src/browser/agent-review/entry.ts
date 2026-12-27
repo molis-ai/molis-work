@@ -71,10 +71,12 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
   const recover = async (button: HTMLButtonElement, list: ReviewList) => {
     const row = rowOf(button), review_id = cardId(row), holder = row.querySelector<HTMLElement>("[data-review-recovery]")!;
     if (busy.has(review_id)) return;
-    const { control, current } = list.showing(), on = (name: string) => button.hasAttribute("data-review-" + name);
+    const { control, alive, current } = list.showing(), on = (name: string) => button.hasAttribute("data-review-" + name);
+    const mutating = Boolean(button.dataset.reviewSaid || on("undo-not") || on("confirm-not") || on("acknowledge"));
     const tell = (body: object) => requests.ask<ReviewRecoveryReply>("/api/agent/reviews/recovery", control, { review_id, ...body });
     busy.add(review_id); button.disabled = true;
     try {
+      if (mutating && (!await host.confirm(button.textContent + "\n" + row.textContent) || !alive())) return;
       let reply: ReviewRecoveryReply;
       if (button.hasAttribute("data-agent-review-inspect")) reply = await requests.ask("/api/agent/reviews/recovery?review_id=" + encodeURIComponent(review_id), control);
       else if (button.dataset.reviewSaid) reply = await tell({ action: button.dataset.reviewSaid });

@@ -6,11 +6,29 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
-import { inflateSync } from "node:zlib";
+import { crc32, deflateSync, inflateSync } from "node:zlib";
 import { BrowserHost, createBrowserSurfaceDriver } from "@molis-ai/molis-work-service-browser";
 import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { surfaceTarget } from "./fixtures/surface-target.js";
 import type { HostSurfaceContext } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+
+function makeSolidPng(width: number, height: number): Buffer {
+  const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const chunk = (type: string, data: Buffer) => {
+    const named = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const len = Buffer.alloc(4), sum = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(named));
+    return Buffer.concat([len, named, sum]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  const raw = Buffer.alloc(height * (1 + width * 4), 0xff);
+  for (let row = 0; row < height; row++) raw[row * (1 + width * 4)] = 0;
+  return Buffer.concat([sig, chunk("IHDR", ihdr), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
 
 function readPngPixel(png: Uint8Array, cssX: number, cssY: number, viewport: { width: number; height: number }): [number, number, number] {
   const buf = Buffer.from(png);
@@ -266,6 +284,17 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
       box('input', 20, 200, { value: '4111 1111 1111 1111' }, deeper).setAttribute('autocomplete', 'section-pay cc-number');
       box('input', 20, 260, { type: 'password', css: 'visibility:hidden' });
       box('input', 20, 320, { type: 'password', css: 'display:none' });
+      // P2-9: a visibility:hidden sensitive container with a visibility:visible descendant (light DOM or closed shadow root) must still be covered.
+      const visHost = box('div', 220, 80, { css: 'visibility:hidden;background:transparent' });
+      visHost.setAttribute('autocomplete', 'cc-number');
+      box('span', 0, 0, { textContent: '4111', css: 'visibility:visible;display:block' }, visHost);
+      const shadowVisHost = box('div', 220, 140, { css: 'visibility:hidden;background:transparent' });
+      shadowVisHost.setAttribute('autocomplete', 'cc-number');
+      const closedVis = shadowVisHost.attachShadow({ mode: 'closed' });
+      box('span', 0, 0, { textContent: '4111', css: 'visibility:visible;display:block' }, closedVis);
+      const hiddenContainer = box('div', 220, 200, { css: 'visibility:hidden;background:transparent' });
+      hiddenContainer.setAttribute('autocomplete', 'cc-number');
+      box('span', 0, 0, { textContent: '4111', css: 'display:block' }, hiddenContainer);
     }`);
     assert.deepEqual(fields(100, 40), cover, "a password");
     assert.deepEqual(fields(300, 24), green, "an ordinary field stays readable");
@@ -273,6 +302,9 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
     assert.deepEqual(fields(100, 160), cover, "a password in a closed shadow root");
     assert.deepEqual(fields(100, 220), cover, "a card number in a closed shadow root inside another");
     assert.deepEqual([fields(100, 280), fields(100, 340)], [white, white], "a field the page hides blacks nothing out");
+    assert.deepEqual(fields(300, 100), cover, "P2-9: visibility:visible light-DOM descendant inside visibility:hidden sensitive container is covered");
+    assert.deepEqual(fields(300, 160), cover, "P2-9: visibility:visible closed-shadow descendant inside visibility:hidden sensitive container is covered");
+    assert.deepEqual(fields(300, 220), white, "P2-9: visibility:hidden sensitive container with no visible descendant blacks nothing out");
 
     // The clip of a picture is counted from the top of the document: without the scroll it was of a part nobody was looking at.
     const scrolled = await picture(`({ box }) => {
@@ -352,6 +384,12 @@ test("APR-13: production browser focus reads the open shadow chain and refuses u
       }
       change = (method, answer) => method === "Page.captureScreenshot" ? { data: Buffer.from("not a picture").toString("base64") } : answer;
       await assert.rejects(surface.observe("screenshot", context, original), { code: "browser.load_failed", text_key: "workbench.browser.error.mask-failed" }, "a picture that could not be painted is not shown");
+      // P1-12: a screenshot whose PNG dimensions disagree with the CSS viewport (e.g. 0.5x or 2x DPR mismatch) fails closed.
+      for (const [label, w, h] of [["0.5x", Math.round(viewport.width / 2), Math.round(viewport.height / 2)], ["2x", viewport.width * 2, viewport.height * 2]] as const) {
+        const mismatched = makeSolidPng(w, h).toString("base64");
+        change = (method, answer) => method === "Page.captureScreenshot" ? { data: mismatched } : answer;
+        await assert.rejects(surface.observe("screenshot", context, original), { code: "browser.load_failed", text_key: "workbench.browser.error.mask-failed" }, `P1-12: ${label} PNG mismatch must fail closed`);
+      }
     } finally { page.session = realSession; }
   });
 });

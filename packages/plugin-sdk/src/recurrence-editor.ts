@@ -11,7 +11,7 @@ import { clockInstant, nextRecurrenceDates, recurrenceProblem, type RecurrenceDa
 import { renderInput, renderSelect } from "./ui/field.js";
 import { escapeHtml } from "./ui/html.js";
 import { icon } from "./ui/state-ring.js";
-import { activeUiIntlLocale, t } from "./ui/text.js";
+import { activeUiIntlLocale, t } from "#ui-text";
 import { dateArg, listArg } from "./ui/text-lookup.js";
 import { recurrenceMonth, recurrenceNth, recurrenceTimingText, recurrenceWeekday, zoneName } from "./ui/recurrence-text.js";
 

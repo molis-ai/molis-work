@@ -28,7 +28,7 @@ A recorded provider without a page appears once under `also_here` in the first r
 
 Compare execution checks with delivery scores separately. A missing call, a successful read of an empty list, and a refused read have different meanings. Check the model-facing tool response when diagnosing a refusal. The stored steps can label a provider-specific error as `unclassified` even when the Assistant received its specific code.
 
-## Reproducible evaluation commands in an isolated Home (`BL-328`)
+## Reproducible evaluation commands in an isolated Home
 
 The repository root script `pnpm eval:run` ([`scripts/run-evaluation.mts`](../../scripts/run-evaluation.mts)) provides the minimal entry for running an evaluation in an isolated Home:
 

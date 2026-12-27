@@ -4,9 +4,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { HomeConsentLedger } from "@molis-ai/molis-work-app-local-host/testing";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { existingHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, releaseHomeTables } from "@molis-ai/molis-work-host-base";
-import { activePermissionService } from "../apps/local-host/dist/permission-host.js";
+import { activePermissionService, onHomePermissionRevoked } from "../apps/local-host/dist/permission-host.js";
 import { liveObservation } from "../apps/local-host/dist/observation-live.js";
 
 async function folder(t: TestContext, name: string): Promise<string> {
@@ -83,4 +84,26 @@ test("62-4B-2d closing a Host and opening its Home again gives none of the last 
   assert.ok(reopened);
   assert.notEqual(reopened, permissions, "the Home opened again has its own services");
   assert.notEqual(liveObservation(a), undefined);
+});
+
+test("a standalone consent revocation reaches the same Home listeners as a running Host", async t => {
+  const home = await folder(t, "standalone-consent");
+  t.after(() => releaseHomeTables(home));
+  const revoked: string[] = [];
+  const off = onHomePermissionRevoked(home, event => { revoked.push(event.capability); });
+  t.after(off);
+
+  const ledger = new HomeConsentLedger(home);
+  const pluginId = "00000000-0000-4000-8000-0000000000ab";
+  const [record] = ledger.record({
+    plugin_id: pluginId,
+    manifest_digest: "a".repeat(64),
+    at: "2026-12-22T00:00:00.000Z",
+    granted_by: "user",
+    grants: [{ kind: "local_directory", subject: "/tmp/example-standalone" }],
+  });
+  assert.ok(record);
+  assert.equal(ledger.consents(pluginId).length, 1);
+  ledger.revoke(record.consent_id, "2026-12-22T00:01:00.000Z");
+  assert.ok(revoked.length > 0, "standalone consent revocation must notify onHomePermissionRevoked listeners");
 });

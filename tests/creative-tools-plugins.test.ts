@@ -14,7 +14,7 @@ import test from "node:test";
 
 import {
   pluginMarketCards, railEntries,
-} from "@molis-ai/molis-work-app-workbench";
+} from "@molis-ai/molis-work-app-workbench/testing";
 import { datasetActions, parseCsv, toCsv } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
 import { FORM_STYLES, formActions } from "@molis-ai/molis-work-plugin-form";

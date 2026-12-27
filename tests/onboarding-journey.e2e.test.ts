@@ -367,6 +367,29 @@ async function installScene({ web }: JourneyPage, scene: { uuid: string; name: s
 }
 const PICKED = (uuid: string) => `[data-pack="${uuid}"]`;
 
+test("111-3a the personal home resumes the chosen scene after the WebView loses its welcome state", { timeout: 120_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, navigate } = page;
+  const uuid = "14bc9380-ba41-495a-b87a-53a4ab9ff159";
+  await installScene(page, { uuid, name: "整理采购单", plugins: [pages], first: "检查交货日期" });
+  await go("/onboarding");
+  await waitFor(`${on("opening")} && document.querySelector('.opening')?.classList.contains('is-done')`);
+  await press("Enter"); await waitFor(on("language"));
+  await press("Enter"); await waitFor(on("appearance"));
+  await press("Enter"); await waitFor(on("ask"));
+  await click(PICKED(uuid)); await waitFor(on("plan"));
+  const journey = await evaluate("new URL(location.href).searchParams.get('journey')");
+  assert.ok(journey);
+  await evaluate("sessionStorage.clear(); localStorage.removeItem('molis-work:onboarding-intro')");
+  await go("/");
+  await waitFor("document.querySelector('[data-first-run-start]')?.checkVisibility()");
+  await navigate(() => click("[data-first-run-start]"));
+  await waitFor(on("plan"));
+  assert.deepEqual(await evaluate(`[new URL(location.href).searchParams.get('journey'), document.body.dataset.onboardingMode, ${text("#ob-first-word")}]`),
+    [journey, "first_run", "检查交货日期"]);
+});
+
 test("118-3 a ready-made scene asks its one thing without a model, keeps the answer as it was given, and goes where it says", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { model: false });
   if (!page) return;

@@ -1,7 +1,7 @@
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { type WebLocale } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
-import { renderAssistantSavedText } from "@molis-ai/molis-work-app-workbench";
+import { renderAssistantSavedText } from "@molis-ai/molis-work-app-workbench/testing";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantSavedText } from "@molis-ai/molis-work-contracts/services/assistant";
 import { say } from "@molis-ai/molis-work-plugin-sdk/ui";

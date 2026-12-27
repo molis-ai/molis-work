@@ -132,17 +132,29 @@ export function splitFields<F extends string>(value: unknown, fields: readonly F
 }
 
 /**
+ * `splitFields` where every named field must be present (a missing one goes to `invalid` with its name),
+ * while still returning unknown `rest` fields for forward-compatible sync owners (decision 105).
+ */
+export function splitRequiredFields<F extends string>(
+  value: unknown,
+  fields: readonly F[],
+  invalid: (field?: string) => never,
+): { fields: { [K in F]: unknown }; rest: Record<string, unknown> } {
+  const split = splitFields(value, fields, invalid);
+  for (const field of fields) if (!Object.hasOwn(split.fields, field)) invalid(field);
+  return split as { fields: { [K in F]: unknown }; rest: Record<string, unknown> };
+}
+
+/**
  * `splitFields` where every named field must be present: a missing one goes to `invalid` with its name. Returns only the named
- * fields; an owner that keeps the rest calls `splitFields` itself.
+ * fields; an owner that keeps the rest calls `splitRequiredFields` or `splitFields`.
  *
  * A device on a newer version reads an older copy that lacks a field it names. Where the owner can keep its local value, or the
  * column's default, it reads with `splitFields` and fills the gap (the platform's synced rows do: decision 105, recorded in
  * `docs/system/CONTRACT-CHANGES.md`); where it cannot, it reads with this and refuses.
  */
 export function readFields<F extends string>(value: unknown, fields: readonly F[], invalid: (field?: string) => never): { [K in F]: unknown } {
-  const { fields: result } = splitFields(value, fields, invalid);
-  for (const field of fields) if (!Object.hasOwn(result, field)) invalid(field);
-  return result as { [K in F]: unknown };
+  return splitRequiredFields(value, fields, invalid).fields;
 }
 
 /** A cell a synced SQL row can carry: text, a finite number or null. */

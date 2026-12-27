@@ -236,6 +236,8 @@ test("project HTTP memory routes enforce project boundaries on page, export, imp
   assert.deepEqual(exported.package.entries, []);
 
   const validPack = (await f.web.post<{ package: unknown }>("/api/memory/export", { spaces: [a.project_id] })).package;
+  assert.equal((await postRaw(`/projects/${a.project_id}/api/memory/items`, { text: "跨项目写入", kind: "convention", spaces: [b.project_id] })).status, 403);
+  assert.equal((await postRaw(`/projects/${a.project_id}/api/memory/items`, { text: "夹带乙写入", kind: "convention", spaces: [a.project_id, b.project_id] })).status, 403);
   assert.equal((await postRaw(`/projects/${a.project_id}/api/memory/import`, { spaces: [b.project_id], package: validPack, operation_id: randomUUID() })).status, 403);
   assert.equal((await postRaw(`/projects/${a.project_id}/api/memory/clear`, { spaces: [b.project_id], operation_id: randomUUID() })).status, 403);
 
@@ -252,4 +254,34 @@ test("project HTTP memory routes enforce project boundaries on page, export, imp
     ["甲乙共用", [b.project_id]],
   ].sort());
   assert.ok(remaining.some(one => one.memory_id === bOnly.memory_id));
+});
+
+test("P1-14 & P2-6 project-scoped person cannot write or re-scope into another project, nor read another project's forget receipt by operation_id", { timeout: 60_000 }, async t => {
+  const f = await memoryServiceHome(t, { projects: ["project-a", "project-b", "project-c", PERSONAL] });
+  const service = await f.open();
+  const pageA = person("project-a"), pageB = person("project-b");
+  const aOnly = (await service.write(pageA, { text: "甲私有约定", spaces: ["project-a"] })).memory!;
+  const bOnly = (await service.write(pageB, { text: "乙私有约定", spaces: ["project-b"] })).memory!;
+  const shared = (await service.write(person(), { text: "甲乙共享约定", spaces: ["project-a", "project-b"] })).memory!;
+
+  // P1-14 (newMemorySpaces): project-scoped writes allow own project, everywhere, and personal, never another project.
+  assert.equal((await service.write(pageA, { text: "到处可用", spaces: ["*"] })).outcome, "written");
+  assert.equal((await service.write(pageA, { text: "个人可用", spaces: [PERSONAL] })).outcome, "written");
+  await assert.rejects(service.write(pageA, { text: "写进乙", spaces: ["project-b"] }), { code: "memory.scope" });
+  await assert.rejects(service.write(pageA, { text: "夹带乙", spaces: ["project-a", "project-b"] }), { code: "memory.scope" });
+
+  // P1-14 (mutations spaces): project-scoped caller cannot add another project, while keeping pre-existing foreign spaces or removing itself still works.
+  await assert.rejects(service.change(pageA, { action: "spaces", memory_id: aOnly.memory_id, spaces: ["project-b"] }), { code: "memory.scope" });
+  await assert.rejects(service.change(pageA, { action: "spaces", memory_id: aOnly.memory_id, spaces: ["project-a", "project-b"] }), { code: "memory.scope" });
+  await assert.rejects(service.change(pageA, { action: "spaces", memory_id: shared.memory_id, spaces: ["project-a", "project-b", "project-c"] }), { code: "memory.scope" });
+  const toPersonal = await service.change(pageA, { action: "spaces", memory_id: aOnly.memory_id, spaces: [PERSONAL] });
+  assert.deepEqual(toPersonal.memory!.spaces, [PERSONAL]);
+  const removedSelf = await service.change(pageA, { action: "spaces", memory_id: shared.memory_id, spaces: ["project-b"] });
+  assert.deepEqual(removedSelf.memory!.spaces, ["project-b"]);
+
+  // P2-6 (forget-soon reachedFrom): retrying another project's operation_id must fail closed instead of returning its forget receipt.
+  const bReceipt = await service.forget({ ...pageB, operation_id: "shared-forget-op" }, [bOnly.memory_id]);
+  await assert.rejects(service.forget({ ...pageA, operation_id: "shared-forget-op" }, [aOnly.memory_id]), { code: "memory.not_found" });
+  const bRetry = await service.forget({ ...pageB, operation_id: "shared-forget-op" }, [bOnly.memory_id]);
+  assert.deepEqual(bRetry, bReceipt);
 });

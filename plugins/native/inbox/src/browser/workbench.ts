@@ -66,7 +66,7 @@ function compactDate(at: string): string {
   return format.date(at, moment.getFullYear() === now.getFullYear() ? "month-day" : "date");
 }
 
-export const inboxPrimitives: InboxUiPrimitives = { escape: escapeHtml, icon, text: uiText.text, formatDate: compactDate };
+export const inboxPrimitives: InboxUiPrimitives = { escape: escapeHtml, icon, get text() { return uiText.text; }, formatDate: compactDate };
 
 export function inboxStageBody(page: UiPageData<unknown>, routePrefix: string, locale: string): string {
   const data = page.data as InboxStageData | undefined;

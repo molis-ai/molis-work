@@ -66,7 +66,11 @@ test("the execution report says of the checks after a round's writes what the co
         usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" }, started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z", ...(write_checks ? { write_checks } : {}) } as never }).body_markdown;
     const checked = said([{ call_id: "w", exit_code: 0 }], [check]);
     assert.match(checked, /1 个文件的写后检查都过了/); assert.doesNotMatch(checked, /没有再跑过命令/);
+    assert.doesNotMatch(checked, /共记录 \d+ 条命令/, "P2-10: :diagnostics after-write check is never counted as a shell command");
     assert.match(said([{ call_id: "w", exit_code: 1 }], [check]), /1 个文件的写后检查没过/);
+    const zeroShell = said([{ call_id: "w", exit_code: 1 }], []);
+    assert.match(zeroShell, /1 个文件的写后检查没过/, "P2-10: write check summary renders even when 0 shell commands ran");
+    assert.doesNotMatch(zeroShell, /未记录验证命令/);
   });
 });
 

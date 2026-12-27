@@ -490,8 +490,12 @@ export function createLocalOnboardingHttp(ports: OnboardingHttpPorts) {
         "x-content-type-options": "nosniff",
         "referrer-policy": "same-origin",
       });
+      const journeyId = url.searchParams.get("journey");
+      const resuming = mode === "first_run" && !!homeDirectory && !!journeyId &&
+        withContextJourneys<boolean>(homeDirectory, store => store.latestIncomplete()?.id === journeyId);
       response.end(ports.renderOnboarding({
         mode,
+        resuming,
         ...(url.searchParams.get("project") ? { projectId: url.searchParams.get("project")! } : {}),
         currentVersion: status.current_version,
         controlToken,

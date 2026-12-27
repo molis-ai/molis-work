@@ -106,7 +106,7 @@ interface ConnectorMcpDirectoryEnv {
   readonly localHost: Omit<McpDirectoryHost, "holdAuthorizationProject">;
   readonly call: typeof callMcpConnectionTool;
   readonly read: typeof readMcpConnectionResource;
-  readonly permissions?: Pick<UnifiedPermissionService, "onRevoked" | "check">;
+  readonly permissions: Pick<UnifiedPermissionService, "onRevoked" | "check">;
   readonly registered: Map<string, ConnectorMcpRegistration>;
   withdraw(connectionId: string): void;
   remember(connectionId: string, tools: readonly ConnectorMcpTool[], resources?: readonly unknown[]): void;
@@ -156,7 +156,7 @@ function registerConnectorMcpEntry(env: ConnectorMcpDirectoryEnv, connectionId: 
   const config = withConnectorProtocols(env.homeDirectory, store => store.get<StoredMcpConfiguration>(connectionId), true);
   const identity = config && mcpConnectionIdentity(config);
   const scope = { kind: "home" } as const;
-  const trust = identity && env.permissions ? mcpReadTrust(env.permissions, scope, connectionId, identity) : undefined;
+  const trust = identity ? mcpReadTrust(env.permissions, scope, connectionId, identity) : undefined;
   const availability = connectorMcpAvailability(env.homeDirectory, connectionId, label);
   for (const tool of tools) {
     const capabilityId = connectorMcpCapabilityId(connectionId, tool.name);
@@ -226,6 +226,9 @@ export function createConnectorMcpDirectory(options: {
 }) {
   const withdrawSessions = options.withdraw ?? withdrawMcpSessions;
   const permissions = options.permissions ?? options.localHost.permissions?.service;
+  if (!permissions) {
+    throw new ActionError("actions.service_unavailable", "Connector MCP directory requires a permission service", { text_key: "common.error.unavailable" });
+  }
   const registered = new Map<string, ConnectorMcpRegistration>();
   const withdraw = (connectionId: string) => {
     registered.get(connectionId)?.set.clear();
@@ -240,7 +243,7 @@ export function createConnectorMcpDirectory(options: {
       registerConnectorMcpEntry(env, connectionId, next.tools, next.resources);
     },
   };
-  const stopRevocations = permissions?.onRevoked((event, waitUntil) => {
+  const stopRevocations = permissions.onRevoked((event, waitUntil) => {
     const closed = closeRevokedMcpSessions(options.homeDirectory, event, withdrawSessions);
     waitUntil?.(closed);
     if (event.scopeKey !== "home" || event.capability !== capability.mcpTrustAnnotations) return;
@@ -283,7 +286,7 @@ export function createConnectorMcpDirectory(options: {
       return { facts, assertCurrent };
     },
     close() {
-      stopRevocations?.();
+      stopRevocations();
       for (const id of [...registered.keys()]) withdraw(id);
     },
   };

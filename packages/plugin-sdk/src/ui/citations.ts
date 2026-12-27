@@ -1,7 +1,7 @@
 import { UI_ITEM_TITLE_LIMIT, type UiStageArtifact, type UiStageArtifactContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, safeExternalHref } from "./html.js";
 import { icon } from "./state-ring.js";
-import { format, t as uiText } from "./text.js";
+import { format, t as uiText } from "#ui-text";
 
 /** Presentation classification only; the host reader remains the security boundary. */
 export function isProjectReference(value: string): boolean {

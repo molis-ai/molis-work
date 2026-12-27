@@ -3,6 +3,7 @@ import { assertAttentionTransition, attentionErrors, isAttentionId, isAttentionN
 import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, type PluginAttentionDeclaration, type PluginAttentionEntriesWriter, type PluginAttentionEntryInput, type PluginDatabaseTransaction, type PluginSqlValue, OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_TABLE, OVERVIEW_TASK_STATUSES, type OverviewKind, type OverviewRowByKind, type PluginOverviewProjectionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isTimeZone } from "./card-values.js";
+import { isCalendarDate } from "./local-date.js";
 
 const STATUSES: readonly AttentionStatus[] = ["open", "in_progress", "done", "dismissed"];
 
@@ -276,7 +277,7 @@ export function checkOverviewRow(kind: unknown, row: unknown): OverviewRowCheck 
   const instant = (value: unknown, field: string, required = false): string | null => {
     if ((value === undefined || value === null) && !required) return null;
     if (typeof value !== "string" || !OVERVIEW_INSTANT.test(value) || Number.isNaN(Date.parse(value))
-      || new Date(value.slice(0, 10) + "T00:00:00Z").toISOString().slice(0, 10) !== value.slice(0, 10)) return fail(`Overview row ${field} must be a time with a time zone (ISO 8601)`);
+      || !isCalendarDate(value.slice(0, 10))) return fail(`Overview row ${field} must be a time with a time zone (ISO 8601)`);
     return value;
   };
   const base: Record<string, PluginSqlValue> = {

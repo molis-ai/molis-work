@@ -19,6 +19,7 @@ export function createSetups({ page, render, packs, readPacks, words }: SetupsHo
   const own = () => packs().filter(isSaved);
   const settled = async (focus?: string) => { await readPacks(); render(focus); };
   let last = Promise.resolve();
+  const savedLeft = new Map<string, Set<string>>();
   /** One change after another, in the order they were made: each reads what the one before it left, and none is dropped because another is still being saved. */
   const inTurn = (work: () => Promise<void> | void): Promise<void> => last = last.then(async () => {
     page.error = "";
@@ -55,6 +56,7 @@ export function createSetups({ page, render, packs, readPacks, words }: SetupsHo
     }),
     remove: (id: string) => inTurn(async () => {
       const gone = await api<BlueprintSetup>(at + "delete", { setup_id: id });
+      savedLeft.delete(id);
       await readPacks();
       const [next] = own();
       page.sorting = next ? { at: next.source.setup_id, trim: null } : null;
@@ -67,6 +69,7 @@ export function createSetups({ page, render, packs, readPacks, words }: SetupsHo
     }),
     trim: (id: string) => inTurn(async () => {
       const { trim } = page.sorting ?? {};
+      if (trim?.id !== id) savedLeft.set(id, new Set());
       page.sorting = { at: id, trim: trim?.id === id ? { ...trim, shown: !trim.shown } : { id, whole: (await read(id)).blueprint, left: new Set(), open: "", shown: true } };
       render();
     }),
@@ -77,10 +80,22 @@ export function createSetups({ page, render, packs, readPacks, words }: SetupsHo
       const left = toggledParts(trim.left, parts, on), next = setupWithout(trim.whole, left);
       // A setup with nothing in it is no setup: the last thing stays, and deleting is its own press.
       if (!next.parts.length) return;
+      const { id } = trim;
+      if (!savedLeft.has(id)) savedLeft.set(id, trim.left);
       trim.left = left; render();
       void inTurn(async () => {
-        // A name given while this waited is kept.
-        await save({ ...next, title: trim.whole.title }, trim.id); await settled();
+        const current = () => page.sorting?.trim?.id === id ? page.sorting.trim : null;
+        try {
+          // A name given while this waited is kept.
+          const title = current()?.whole.title ?? trim.whole.title;
+          await save({ ...next, title }, id);
+          savedLeft.set(id, left);
+          await settled();
+        } catch (error) {
+          const shown = current();
+          if (shown && shown.left === left) shown.left = savedLeft.get(id) ?? new Set();
+          throw error;
+        }
       });
     },
   };

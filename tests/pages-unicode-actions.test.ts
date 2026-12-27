@@ -2,6 +2,7 @@ import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { pagesActions as actions, pagesContentActions as content } from "@molis-ai/molis-work-plugin-pages";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { pageText } from "./fixtures/page-text.js";
 import { body, fixture, selection } from "./fixtures/pages-action-host.js";
 
@@ -10,13 +11,13 @@ const wide = (count: number) => "🟢".repeat(count);
 const longTitle = `题 ${wide(400)} 结尾`;
 
 test("RAC-1857: 存为文档 titles the document with the whole first line, and names its source whole", async () => {
-  await fixture(async ({ bound }) => {
+  await runWithLocale("zh", () => fixture(async ({ bound }) => {
     const offered = (await bound.invoke(actions.intakeOffers, selection({ object: { kind: "pages_document", id: "doc-1", version: 3, title: longTitle },
       targets: [{ kind: "text_range", role: "paragraph", text: `${longTitle}\n第二行` }] }, "req-long"))).offers[0]!.input as { title: string; body: { content: Array<{ content: Array<{ text: string }> }> } };
     assert.equal(offered.title, longTitle, "the whole first line is the title");
-    assert.deepEqual(offered.body.content.map(block => block.content[0]!.text), [`${longTitle}\n第二行`, pageText("zh", "pages")("pages.intake.source", { source: longTitle })]);
+    assert.deepEqual(offered.body.content.map(block => block.content[0]!.text), [`${longTitle}\n第二行`, `摘自「${longTitle}」`]);
     assert.equal((await bound.invoke(actions.create, offered as never)).document.title, longTitle, "Pages stores the title as given");
-  });
+  }));
 });
 
 test("RAC-1625: a document's title is stored as given, however long, by create and update", async () => {

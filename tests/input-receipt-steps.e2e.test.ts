@@ -45,7 +45,7 @@ test("120-3: the receipt names the step it brought and opens it, the step names 
   assert.equal(await evaluate(added), "已新增步骤「写上票价 60 元」 · 进行中");
   assert.equal(await evaluate("said('辛苦了').querySelector('.mw-receipt__added')"), null, "words nothing came of say only that they were read");
   assert.deepEqual(await evaluate("[...document.querySelectorAll('.assistant-attachment')].map(chip => chip.querySelector('.assistant-attachment-use')?.textContent ?? '')"),
-    ["回答中已引用", "AI 已读取", "未读取", "已提供给 AI", "仅提供了开头部分", ""]);
+    ["回答中已引用", "AI 已读取", "本轮未打开", "已提供给 AI", "仅提供了开头部分", ""]);
   assert.equal(await evaluate("document.querySelectorAll('.assistant-attachment-again').length"), 1, "only the one that was never opened can be asked for");
   await shot(page, "assistant");
 
@@ -145,7 +145,7 @@ test("120-3: a Goal lists the conversations that worked on it, how each stands, 
   await goals.click(".goal-node-back");
   await goals.click('.tree-node[data-select-goal="FIRST"]');
   await goals.waitFor(`${section}?.checkVisibility()`);
-  assert.deepEqual(await goals.evaluate(`[...${section}.querySelectorAll('[data-goal-conversation]')].map(row => row.innerText.replace(/\\s+/g, " ").trim())`), ["把入场指引和票价都写好 进行中", "周六放映会要准备什么 待你回复"], "one that only started from it did nothing to it");
+  assert.deepEqual(await goals.evaluate(`[...${section}.querySelectorAll('[data-goal-conversation]')].map(row => row.innerText.replace(/\\s+/g, " ").trim())`), ["把入场指引和票价都写好 进行中", "周六放映会要准备什么 等待回答"], "one that only started from it did nothing to it");
   await shot(b, "goal");
   // The conversation goes on beside the page: how it stands is read again, and the Goal itself, which did not change, is left as it is.
   const live = pluginPagesFor(b.homeDirectory), owner = live.refreshOwner(GOALS_PLUGIN_ID, project_id)!.owner, moved = () => live.events.invalidate(owner, { topics: ["view:stage"], subjects: [{ kind: "goal", id: "FIRST" }] });

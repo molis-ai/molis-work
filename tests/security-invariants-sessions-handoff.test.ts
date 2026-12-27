@@ -8,10 +8,11 @@ import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host/tes
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalSessionHandoffBeginInput, ExternalSessionHandoffStage } from "@molis-ai/molis-work-contracts/services/sessions";
 import { SessionsService, type SessionHandoffPort } from "@molis-ai/molis-work-service-sessions";
-import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
+import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";
 
 const PERSON: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
@@ -197,7 +198,14 @@ test("a handoff goes on in the project it was started in, keeps secrets out, and
   assert.equal((await send(f.other.project_id)).status, 403, "another project's page does not start it there");
   const sent = await send(project);
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
-  while (!f.providerRequests.some(body => body.includes(said))) await new Promise(resolve => setTimeout(resolve, 50));
+  // Receiving the model request precedes the final write. Finish the handoff before purging its project and closing the host.
+  const finished = await untilSetup(async () => {
+    const view = await f.call<AssistantWorkView>(project, `/api/assistant/works/${sent.body.work.work_id}`);
+    assert.equal(view.status, 200);
+    return view.body.work.state === "completed" ? view.body.work : undefined;
+  }, "the handed-off work completes");
+  assert.equal(finished.work_id, sent.body.work.work_id);
+  assert.ok(f.providerRequests.some(body => body.includes(said)), "the receiving model saw the conversation");
   assert.ok(!f.providerRequests.some(body => body.includes(SECRET)), "neither the title nor the conversation carries a key");
   const [round] = f.host.assistantStore!().rounds(sent.body.work.work_id);
   assert.deepEqual(round!.materials.map(({ kind, text }) => [kind, text]), [["text", undefined]], "what is stored has no words of the session");

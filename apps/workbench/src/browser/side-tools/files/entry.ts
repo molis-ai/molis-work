@@ -312,10 +312,12 @@ function bindFileEvents(rt: FilesRuntime): void {
         id = rt.openButton.dataset.id!,
         name = rt.title.textContent || "";
       if (surface === "materials") {
-        const at = id.indexOf(":");
+        const at = id.indexOf(":"), shown = rt.current;
         void rt
           .post("/api/materials/open", { workspace_id: id.slice(0, at), path: id.slice(at + 1).split("/") })
-          .then(() => rt.host.openRecord?.(surface, id, name), rt.reader.say);
+          .then(() => {
+            if (rt.current === shown && rt.openButton.checkVisibility()) rt.host.openRecord?.(surface, id, name);
+          }, rt.reader.say);
         return;
       }
       rt.host.openRecord?.(surface, id, name);

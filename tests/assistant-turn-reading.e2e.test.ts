@@ -156,6 +156,27 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await openWork(page, work);
   await waitFor(`document.querySelector('[data-round="${r2}"] [data-made-more]')?.checkVisibility()`);
 
+  // The side reader is a separate route from the peek, including when its target already has a tab.
+  await click("[data-assistant-expand]");
+  await click(`[data-round="${r2}"] [data-made-open]`);
+  const intoPlugin = "[data-side-files-action=open]";
+  await waitFor(`document.querySelector('${intoPlugin}')?.checkVisibility()`);
+  assert.equal(await evaluate("document.querySelector('[data-assistant-panel][data-max]')?.checkVisibility()"), true);
+  await shot(page, "project-material");
+  await click(intoPlugin);
+  await waitFor(`(() => {
+    const frame = document.querySelector('${frame}'), box = frame.getBoundingClientRect();
+    return document.elementFromPoint(box.left + ${x}, box.top + ${y}) === frame;
+  })()`);
+  await editor.click("[data-pages-editor] .ProseMirror > p:first-of-type");
+  await editor.waitFor("document.activeElement.matches('.ProseMirror')");
+  await shot(page, "opened-from-material");
+  if (await evaluate("document.querySelector('[data-side-block=files] [data-side-close]')?.checkVisibility()")) {
+    await click("[data-side-block=files] [data-side-close]");
+  }
+  await openWork(page, work);
+  await waitFor(`document.querySelector('[data-round="${r2}"] [data-made-more]')?.checkVisibility()`);
+
   // CUI-30: the page keeps its real editor while the person consults the answer beside it.
   if (await evaluate("document.querySelector('[data-assistant-retract]')?.checkVisibility()")) await click("[data-assistant-retract]");
   const pair = "[data-assistant-pair]";

@@ -1,17 +1,16 @@
 import { actionRefOf, repeatableRead } from "./prologue-common.js";
 import { feedbackFor, type GatewayFeedback, GATEWAY_TOOLS, FIXED_SUGGEST, SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
-import { createHash } from "node:crypto";
 import { type DynamicTool, type EffectOrigin, type ToolRegistration, type ToolRunner, SYSTEM_TOOL_NAMES, type PolicyRule } from "@prologue/sdk";
 import { compareCodeUnits, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { actionSchemaForModel, ActionError, type ActionSubject, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { knowledgeRefFromDigestHex, knowledgeSubjectHashInput } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { AgentFrozenRole, AgentTextMaterial, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { changeExecutor, changeTool, fitsContract, inputRefusal, reviewRefusal } from "./prologue-action-gateway.js";
-import { assertPinnedMaterialResult, openParameters, withPinnedKnowledgeRevision } from "./prologue-action-invocation.js";
+import { assertPinnedMaterialResult, knowledgeSubjectHashRef, openParameters, withPinnedKnowledgeRevision } from "./prologue-action-invocation.js";
 import { capabilityInput, capabilityInputSchema, actionClientFailure, currentAction, rethrowFixedFailure, runActionTool, toolFeedback, type RoundReadResults, actionReads, actionDescription, actionEffect } from "./prologue-action-invocation.js";
 import { offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { RunToolAttempt } from "./prologue-node-kit.js";
+import type { ReadFrom } from "./prologue-openings.js";
 import { AGENT_TOOLS, SURFACE_TOOLS } from "../tool-catalog.js";
 import { skillReadFacts } from "../start-materials.js";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
@@ -61,10 +60,6 @@ export function actionToolRefs(refs: readonly ExactActionReference[]): ReadonlyM
 
 /** The host tool a role grants to suggest: its tool is the round's own (below), not a Prologue system tool. */
 export const SUGGEST_HOST_TOOL = GATEWAY_TOOLS.suggest;
-
-function knowledgeSubjectHashRef(subject: ActionSubject): string {
-  return knowledgeRefFromDigestHex(createHash("sha256").update(knowledgeSubjectHashInput(subject)).digest("hex"));
-}
 
 /** Build round-pinned revisions from text materials so mid-round `knowledge.read` on the same piece cannot silently mix two revisions (C13). */
 export function pinnedMaterialRevisions(materials: readonly AgentTextMaterial[] | undefined): ReadonlyMap<string, string> {
@@ -182,14 +177,17 @@ export function bindRoundTools(
   executors: Readonly<Record<string, ToolRunner>>,
   parameterBranches?: RoundParameterBranches,
   attempt?: RunToolAttempt,
+  answerFrom?: (callId: string) => ReadFrom,
 ): readonly DynamicTool[] {
   return tools.map(tool => {
     const execute = executors[tool.executor];
     if (!execute) throw new Error(`Missing executor "${tool.executor}" for dynamic tool "${tool.registration.name}"`);
     const name = tool.registration.name;
-    const run: ToolRunner = !attempt ? execute : call => {
+    const run: ToolRunner = async call => {
       const run_id = call.origin?.run, tool_call_id = call.callId;
-      return run_id && tool_call_id ? attempt({ run_id, tool_call_id }, () => execute(call)) : execute(call);
+      const answer = await (attempt && run_id && tool_call_id ? attempt({ run_id, tool_call_id }, () => execute(call)) : execute(call));
+      const readFrom = tool_call_id === undefined ? [] : answerFrom?.(tool_call_id) ?? [];
+      return readFrom.length && typeof answer === "string" ? { text: answer, readFrom } : answer;
     };
     return { registration: tool.registration, run, ...(parameterBranches ? { parameterBranches: () => parameterBranches(name) } : {}) };
   });

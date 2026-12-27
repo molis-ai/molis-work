@@ -210,6 +210,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   const agentHost = new AgentHost({
     prompts: options.prompts,
     permissions,
+    keptFromAi: (projectId, subject) => options.localHost.search?.keptFromAi(projectId, subject) ?? false,
     // Every round's project layer, read for the round's own project whoever starts it.
     projectGuidance: async projectId => {
       let reference: LocalHostProjectReference | undefined;

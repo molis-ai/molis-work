@@ -49,7 +49,7 @@ import type {
   AgentSkillDefinition,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { ActionSkillRound } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionSkillRound, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { freezeRoundSkills, type AgentRoleSkillList, type AgentRoundSkillCatalog, type AgentSkillSource } from "./start-materials.js";
 import type {
   AgentActionClient,
@@ -96,7 +96,7 @@ export { hostSupplement, supplementMaterial, type RelayedWords } from "./materia
 export { JUDGMENT_ANSWER, JUDGMENT_UNSURE, judgmentInput, judgmentResult, judgmentStructure, type AgentJudgment, type AgentJudgmentQuestion } from "./inference.js";
 export { PARKED_ANSWER, ROLE_POINTER, TASK_POINTER, TEXT_MATERIAL_READER, RUN_PROMPTS, SKILL_BINDINGS, UNMARKED_IMAGES, READ_MATERIALS, CONTINUATION_RESUME } from "./run-prompts.js";
 export { reviewText } from "./review-decisions.js";
-export { isSkillSource, pickedTextMaterial, readPickedMaterials, skillSource, skillStands, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
+export { isSkillSource, pickedTextMaterial, readPickedMaterials, saysArchived, saysNothing, skillSource, skillStands, type AgentMaterialReaders, type AgentPickFailure, type AgentPickRead, type AgentPickText, type AgentSubjectReader } from "./start-materials.js";
 export type { AgentRoleSkillList, AgentRoundSkillCatalog, AgentSkillSource } from "./start-materials.js";
 export { roleWorksInFolder, type AgentHostWorktree } from "./run-start.js";
 export { agentActions, capabilityDirectory, ROUND_CATALOGUE, roundCapabilities, roundRoles, roundDirectory, roundMethods, spaceText, unreadDirectory, subjectReaderDirectory, type RoundDirectoryId, type SpacePlugin, type SpacePlugins } from "./rounds/catalogue.js";
@@ -352,8 +352,9 @@ export class AgentHost implements AgentHostApi {
   /** The project layer's source, read when a run starts. */
   readonly #projectGuidance: AgentProjectGuidance | undefined;
   readonly #parts: PartKeeper | undefined;
+  readonly #keptFromAi: ((projectId: string, subject: ActionSubject) => boolean) | undefined;
 
-  constructor(options: { prompts?: AgentPromptResolver; projectGuidance?: AgentProjectGuidance; /** Whom a round needs up for it (`dispatch/kept.ts`). */ parts?: PartKeeper } & (
+  constructor(options: { prompts?: AgentPromptResolver; projectGuidance?: AgentProjectGuidance; /** Whether the person keeps this object of that project from AI now (`AgentStartExecution.keptFromAi`). */ keptFromAi?(projectId: string, subject: ActionSubject): boolean; /** Whom a round needs up for it (`dispatch/kept.ts`). */ parts?: PartKeeper } & (
     | { reviews: AgentReviewQueue; permissions?: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService }
     | { reviews?: undefined; permissions: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService })) {
     if (options?.reviews) {
@@ -366,6 +367,7 @@ export class AgentHost implements AgentHostApi {
     this.#prompts = options.prompts;
     this.#projectGuidance = options.projectGuidance;
     this.#parts = options.parts;
+    this.#keptFromAi = options.keptFromAi;
   }
 
   register(adapter: AgentRuntimeAdapter & {
@@ -819,7 +821,7 @@ export class AgentHost implements AgentHostApi {
       },
     }), assertBeforeDispatch: purpose => { assertBeforeDispatch(purpose); if (purpose !== "stop-record") lookups.assertCurrent(); }, disposeDispatch, ...(pieces_of_work.length ? { pieces_of_work } : {}), ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(authority.readHeldText ? { readHeldText: authority.readHeldText } : {}),
-      goneSources: goneFor(authority, runtimeId), ...(authority.goes_on ? { goes_on: authority.goes_on } : {}), ...(saw_pick ? { saw_pick } : {}),
+      goneSources: goneFor(authority, runtimeId), keptFromAi: subject => this.#keptFromAi?.(session.owner.project_id, subject) ?? false, ...(authority.goes_on ? { goes_on: authority.goes_on } : {}), ...(saw_pick ? { saw_pick } : {}),
       ...(heard.length ? { delivered_questions: heard } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character, pieces_of_work }, request, context, memory, lookups).subagentGateway } : {}),
@@ -846,10 +848,12 @@ function ownAction<Input, Result>({ authority: { actions }, runtimeId, round: { 
 }
 
 const goneFor = (authority: Parameters<typeof goneSources>[0], runtimeId: string): import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["goneSources"] =>
-  quotes => goneSources(authority, quotes, MATERIALS_MS, runtimeId);
+  (quotes, during) => goneSources(authority, quotes, during ? REQUEST_MS : MATERIALS_MS, runtimeId, during);
 
 /** How long a plugin has to say what a round is given to read, and an owner to say that a source stands. */
 const MATERIALS_MS = 30_000;
+/** How long a request of a round that works waits for an owner to say so: a plugin that restarts is back by then. */
+const REQUEST_MS = 15_000;
 
 export { PrologueInferenceError, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason } from "./inference.js";
 export { TRANSCRIPTION_MAX_BYTES } from "./adapters/prologue-inference.js";

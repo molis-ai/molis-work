@@ -132,7 +132,6 @@ class RoleDrawerState {
     return member ? originalOf(catalog, member) : undefined;
   }
   protected title(): string {
-    if (this.target?.kind === "new") return this.values().title.trim() || say("workbench.roles.new-role");
     return this.member()?.title ?? this.originalEntry()?.title ?? "";
   }
   protected values(): CharacterRoleContent {
@@ -301,16 +300,16 @@ export class RoleDrawer extends RoleDrawerView {
     if (!this.dialog.open) this.dialog.showModal();
     this.editor.size();
     if (row) this.editor.enterFrom(row);
-    if (target.kind !== "new") await this.loadOpen(seq);
+    if (target.kind !== "new") await this.loadContent(seq, true);
     else { this.phase = target.from ? "dirty" : "clean"; this.render(); }
     requestAnimationFrame(() => {
       if (this.readSeq === seq && !this.loadFailed) this.part(target.kind === "new" ? "title" : "instructions").focus();
     });
   }
 
-  private async loadOpen(seq: number): Promise<void> {
+  private async loadContent(seq: number, restoreDraft: boolean): Promise<void> {
     this.loadingSeq = seq; this.loadFailed = false; this.clearNotice(); this.controls();
-    try { await this.read(true, seq); }
+    try { await this.read(restoreDraft, seq); }
     catch (error) {
       if (seq !== this.readSeq) return;
       this.loadFailed = true;
@@ -319,7 +318,7 @@ export class RoleDrawer extends RoleDrawerView {
       retry.type = "button"; retry.className = "mw-btn mw-btn--secondary mw-btn--sm";
       retry.textContent = say("common.control.retry");
       retry.onclick = async () => {
-        await this.loadOpen(seq);
+        await this.loadContent(seq, restoreDraft);
         if (this.readSeq === seq && !this.loadFailed) this.part("instructions").focus();
       };
       this.drawerNotice()?.append(" ", retry);
@@ -461,7 +460,7 @@ export class RoleDrawer extends RoleDrawerView {
       case "save": await this.saveNow(); return;
       case "undo":
         if (this.undoSave) await this.guard(this.undoSave);
-        if (this.dialog.open && this.phase === "clean") this.editor.resume();
+        if (this.dialog.open && this.phase === "clean" && !this.loadFailed) this.editor.resume();
         return;
       case "follow": await this.guard(() => this.follow(control.dataset.rolesSection as CharacterRoleSection)); return;
     }
@@ -531,7 +530,10 @@ export class RoleDrawer extends RoleDrawerView {
       this.host.landed("original:" + id);
     }
     this.done(async () => {
-      if (memberId) await this.host.request("POST", "/members/" + encodeURIComponent(memberId) + "/state", { state: "removed" });
+      if (memberId) {
+        await this.host.request("POST", "/members/" + encodeURIComponent(memberId) + "/state", { state: "removed" });
+        memberId = null; // A removed member cannot be removed again if disabling the original fails.
+      }
       await this.host.request("POST", "/originals/" + encodeURIComponent(id) + "/state", { state: "disabled" });
     }, true);
     this.editor.saved(data, data.skills.length ? this.host.skills.describe(data.skills) : "");
@@ -543,19 +545,24 @@ export class RoleDrawer extends RoleDrawerView {
     this.phase = "saved"; this.keep();
     const target = this.target, message = say("workbench.roles.saved");
     // The page toast can expire behind a modal. Its action and the receipt share one undo.
-    let used = false;
+    let claimed = false, undone = false;
     const reverse = async () => {
-      if (used) return;
-      used = true;
+      if (claimed) return;
+      claimed = true;
       try {
-        try { await undo(); } catch (error) { used = false; throw error; }
+        // If the catalog fails after a successful undo, retry only the read.
+        if (!undone) { await undo(); undone = true; }
         await this.host.reload();
         if (target === this.target) {
           if (created) { this.focusRow = null; this.close(); }
-          else if (!this.dirty()) { this.phase = "clean"; this.undoSave = null; await this.read(); }
+          else if (!this.dirty()) {
+            this.phase = "clean"; this.undoSave = null;
+            await this.loadContent(++this.readSeq, false);
+          }
         }
         if (created) window.molisToast?.(say("workbench.roles.creation-undone"), { tone: "success" });
       } catch (error) {
+        claimed = false;
         if (this.dialog.open && target === this.target) this.showFailure(error); else this.host.failure(error);
       }
     };

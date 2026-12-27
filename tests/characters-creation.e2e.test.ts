@@ -156,6 +156,7 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
     assert.equal(roles.service.list().length, 1);
     await page.click("[data-roles-act=add]");
     const projectRoles = "[data-character-scope=project] ";
+    const existingMembers = roles.service.roles.memberIds(project.project_id);
     await page.click(projectRoles + newRole);
     await page.fill(title, "Second role");
     await page.fill(way, "Keep a copy.");
@@ -186,10 +187,24 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
     const added = roles.service.list().find(role => role.title === "Second role")!;
     assert.deepEqual([added.host_tools, added.action_tools, added.skills ?? [], added.instructions], [[], [], [], "Keep both copies."]);
     assert.equal(await page.evaluate("document.querySelectorAll('[id^=roles-row-member-]').length"), 2);
-    await page.click("[data-roles-drawer=undo]");
+    // Undo has two writes. Resume after removing the member, then retry only the read if the catalog fails.
+    const undo = "dialog[open] [data-roles-drawer=undo]";
+    const notice = "dialog[open] [data-character-drawer-notice]:not(:empty)";
+    await page.command("Network.setBlockedURLs", { urls: ["*/api/platform/characters/originals/*/state"] });
+    await page.click(undo);
+    await waitFor(notice);
+    assert.deepEqual(roles.service.roles.memberIds(project.project_id), existingMembers);
+    assert.equal(roles.service.get(added.character_id)?.state, "active");
+    await page.command("Network.setBlockedURLs", { urls: ["*/api/platform/characters/roles"] });
+    await page.click(undo);
+    await waitFor(notice);
+    assert.equal(roles.service.get(added.character_id)?.state, "disabled");
+    await page.command("Network.setBlockedURLs", { urls: ["*/api/platform/characters/*/state"] });
+    await page.click(undo);
     await page.wait("!document.querySelector('[data-character-drawer][open]') && document.querySelectorAll('[id^=roles-row-member-]').length === 1");
     assert.equal(roles.service.get(added.character_id)?.state, "disabled");
     assert.equal(roles.service.get(record.character_id)?.state, "active");
+    await page.command("Network.setBlockedURLs", { urls: [] });
 
     // A name is sufficient. Saving does not require visiting other controls or expose their placeholder text.
     await page.click(projectRoles + "[data-roles-act=add]");
@@ -260,8 +275,15 @@ test("Preview, edit, undo and return to the same role without changing defaults 
     assert.equal(service.get(id)?.instructions, changed);
     assert.equal(service.get(id)?.title, "Edited transcript");
     assert.equal(await page.evaluate(`document.querySelector('${way}').checkVisibility()`), true);
+    await block(["*/api/platform/characters/roles/content"]);
     await page.click(undo);
+    await waitFor(retry);
+    assert.equal(service.get(id)?.instructions, original.instructions);
+    assert.equal(await page.evaluate(`document.querySelector('${way}').closest('[inert]') !== null`), true);
+    await block(["*/api/platform/characters/originals/" + id]);
+    await page.click(retry);
     await waitFor(way + ":focus");
+    await block([]);
     assert.equal(await page.evaluate(`document.querySelector('${title}').value`), original.title);
     assert.equal(service.get(id)?.instructions, original.instructions);
     await page.fill(title, "Interview notes");

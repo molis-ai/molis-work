@@ -1,6 +1,6 @@
 {
   "revision": "a567ec9ec1c0b28c926914c45ee0863fb525d4c0",
-  "generatedAt": "2026-12-27T19:10:11Z",
+  "generatedAt": "2026-12-27T19:18:50Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10300,6 +10300,10 @@
     {
       "number": 4297,
       "title": "核对空间归属，保证 SQLite 异常回滚与提交后的项目通知一致"
+    },
+    {
+      "number": 4298,
+      "title": "fix(storage): 文件移出可读项目后停止传输，保留写入时的归属和检查"
     }
   ]
 }

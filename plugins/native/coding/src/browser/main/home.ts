@@ -1,4 +1,5 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page as ListPage } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { archivedListHtml, homeListHtml, savedListHtml, welcomeHtml, type WelcomePlace } from "../../page/home-list.js";
@@ -115,8 +116,20 @@ export function drawWelcome(page: Page): void {
   holdExamples(page);
 }
 
-/** The conversations of the project: those somebody began, and what was written elsewhere and never sent. */
+/** A state read can finish between down and up on a row already shown by the directory. */
+export function bindHomeList(page: Page): void {
+  const list = page.q("[data-coding-sessions]");
+  const settled = afterPress(target => list.contains(target), page.lifetime.signal);
+  const draw = () => drawHome(page);
+  page.refs.drawHome = () => settled(draw);
+}
+
 export function renderHome(page: Page): void {
+  page.refs.drawHome();
+}
+
+/** The conversations of the project: those somebody began, and what was written elsewhere and never sent. */
+function drawHome(page: Page): void {
   const { q, s } = page, list = q("[data-coding-sessions]");
   const mine = s.state.sessions.find(item => item.unstarted)?.session_id;
   const known = s.state.sessions.filter(item => !item.unstarted || item.unstarted === "words" && item.session_id !== mine);

@@ -178,6 +178,7 @@ function directoryReader() {
   return { list, requests, visit, send, refresh: () => handle.refresh(true) };
 }
 
+// DGT-01
 test("partial directory reads keep available rows, withhold counts and retry the same filter", async () => {
   const { list, requests, send } = directoryReader();
   await requests.shift()!.reply("One", "Two");

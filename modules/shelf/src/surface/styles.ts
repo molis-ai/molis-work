@@ -622,13 +622,18 @@ export const SHELF_STYLES = `
   }
   @container shelf (width < 265px) {
     [data-shelf] .shelf-stage-chrome, [data-shelf] .shelf-stage-chrome .shelf-search { gap: 5px; }
-    [data-shelf] .shelf-side-menu { top: 100%; min-width: min(150px, 100%); max-width: 100%; }
+    [data-shelf] .shelf-side-menu { top: 100%; min-width: min(150px, 100%); max-width: 100%; max-height: calc(100vh - 56px); overflow-y: auto; }
     [data-shelf] .shelf-more-item { height: auto; min-height: 30px; overflow-wrap: anywhere; }
     [data-shelf] .shelf-side-foot { flex-wrap: wrap; gap: 4px; padding-inline: 0; }
   }
+  /* A second toolbar row would leave no room for files in a short touch panel. */
   @container shelf (width < 200px) {
-    [data-shelf] .shelf-stage-chrome { height: auto; flex-wrap: wrap; justify-content: flex-end; }
-    [data-shelf] .shelf-stage-chrome .shelf-search { flex-basis: 100%; }
+    [data-shelf-stage-shell] > [data-shelf="directory"] { padding: 6px 4px; }
+    [data-shelf] .shelf-stage-chrome { gap: 4px; margin-bottom: 4px; }
+    [data-shelf] .shelf-stage-chrome .shelf-search { padding-inline: 4px; }
+    [data-shelf] .shelf-search svg { display: none; }
+    [data-shelf] .mw-collection-fold .shelf-row:not(.is-child) { padding-left: 6px; }
+    [data-shelf] .shelf-side-foot { padding: 4px 2px 0; gap: 2px; }
   }
   [data-shelf] .shelf-drop-line {
     display: flex; align-items: center; gap: 8px; margin: 4px 8px 8px 24px; padding: 14px 12px; border: 1px dashed var(--line-strong); border-radius: 8px;

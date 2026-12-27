@@ -31,6 +31,7 @@ import {
   parseLocalePack,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectDirectoryWords, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
+import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { readCodePackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { manifestSettingsViews, renderHomePluginPage, renderPluginRail, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
@@ -1232,19 +1233,19 @@ test("S11 ui.icon packaged SVG: readCodePackage sanitizes on load, rejects missi
   assert.equal(decodeURIComponent(uri).includes("script"), false);
   assert.equal(decodeURIComponent(uri).includes("onload"), false);
 
-  // Missing SVG file is refused with plugin.declaration_invalid
-  expectDeclarationRefusal(
-    () => readCodePackage(makeCodePayload(svgManifest)),
-    /assets\/plugin-icon\.svg/,
-  );
-
-  // Script-only / XXE SVG file is refused with plugin.declaration_invalid
-  expectDeclarationRefusal(
-    () => readCodePackage(makeCodePayload(svgManifest, {
-      "assets/plugin-icon.svg": `<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg><rect x="0" y="0" width="10" height="10"/></svg>`,
-    })),
-    /C-05/,
-  );
+  // Missing and unsafe icons must both refuse the package, with a distinct problem for the declared path.
+  const rejectIcon = (files: Record<string, string>, reason: string) => {
+    assert.throws(() => runWithLocale("zh", () => readCodePackage(makeCodePayload(svgManifest, files))), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "plugin.declaration_invalid");
+      assert.deepEqual(error.details?.problems, [{ path: "assets/plugin-icon.svg", reason }]);
+      return true;
+    });
+  };
+  rejectIcon({}, "声明的 SVG 图标文件缺失或为空");
+  rejectIcon({
+    "assets/plugin-icon.svg": `<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg><rect x="0" y="0" width="10" height="10"/></svg>`,
+  }, "SVG 图标格式无效，或未包含可安全显示的矢量图形。");
 
   // Traversal svg_path is refused at manifest validation (C-03)
   expectDeclarationRefusal(

@@ -31,7 +31,8 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
     await command("DOM.setFileInputFiles", { nodeId: input.nodeId, files: [file] }, sessionId);
     await waitFor("document.querySelectorAll('[data-knowledge-import-picked] li').length === 1");
     await click("[data-knowledge-import-submit]");
-    await waitFor("/导入了 1 个/.test(document.querySelector('[data-knowledge-import-status]').textContent)", 10_000);
+    await waitFor("document.querySelector('[data-knowledge-import-status]').textContent === '已导入 1 项，正在整理。'", 10_000);
+    assert.equal(await evaluate("document.querySelectorAll('[data-knowledge-import-picked] li.is-done').length"), 1);
     assert.equal(await evaluate("document.querySelectorAll('[data-knowledge-import-picked] .is-failed').length"), 0);
     await evaluate("document.querySelector('[data-knowledge-import-dialog]').close()");
     // The same file again is the same stored version.

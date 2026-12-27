@@ -12,6 +12,8 @@ import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/
 import { createExtractablePdf, hashBytes } from "@molis-ai/molis-work-module-shelf";
 import { shelfActions as a, shelfAiPorts, shelfStorePorts, SHELF_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-shelf/surface";
 import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPack } from "./fixtures/shipped-language-file.js";
 import { shelfStoreProvider, openTestShelfStore } from "./shelf-direct-actions.js";
 import { extractMaterial, materialImageTextAvailable, materialOcrLanguages } from "@molis-ai/molis-work-service-materials";
 import { typedActionClient } from "./fixtures/typed-actions.js";
@@ -105,7 +107,8 @@ test("PDF admission cancellation after parsing leaves no saved copy", async () =
   } finally { controller.abort(); release.resolve(); await Promise.allSettled([pending, rejected]); dispose(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("Shelf preserves all selected PDF/image materials, OCR language and line-level uncertainty", async () => {
+test("Shelf preserves all selected PDF/image materials, OCR language and line-level uncertainty", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: [shippedPack("modules/shelf/locales/zh.json")] }));
   const home = await mkdtemp(join(tmpdir(), "shelf-mixed-extract-"));
   const seen: unknown[] = [];
   const store = openTestShelfStore(home, { imageTextAvailable: () => true, extract: async (source, options) => {
@@ -126,7 +129,8 @@ test("Shelf preserves all selected PDF/image materials, OCR language and line-le
     const result = await store.runJob({ recipe: "extract_text", item_ids: [first.item_id, second.item_id, third.item_id], option_id: french.id });
     assert.deepEqual(seen, [["fr-FR"]]);
     const text = store.readFile(result.result!.item_id).bytes.toString("utf8");
-    for (const expected of ["## one.pdf", "Preserve the original", "## two.pdf", "Second selected document", "## scan.png", "Uncertain（待确认）", "Unknown（待确认）", "仅提取第一张图片"]) assert.ok(text.includes(expected), expected);
+    for (const expected of ["## one.pdf", "Preserve the original", "## two.pdf", "Second selected document", "## scan.png", "仅提取第一张图片"]) assert.ok(text.includes(expected), expected);
+    assert.ok(text.includes("Clear\nUncertain（待确认）\nUnknown（待确认）"), "only the low and unknown confidence lines are marked");
     assert.doesNotMatch(text, /Clear（待确认）/);
   } finally { await rm(home, { recursive: true, force: true }); }
 });

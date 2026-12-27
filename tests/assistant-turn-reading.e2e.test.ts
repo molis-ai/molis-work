@@ -289,6 +289,27 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   await editor.click("[data-pages-editor] .ProseMirror > p:first-of-type");
   await editor.waitFor("document.activeElement.matches('.ProseMirror')");
   assert.equal(await evaluate(alongside), true, "switching rounds during loading restores the layout before the first click");
+  // A late preview failure must not take the next keystroke away from the draft.
+  const pending = await sendBarrier(page, [{ urlPattern: "*/api/side/files/sources*", requestStage: "Response" }]);
+  const draft = "[data-assistant-composer] textarea";
+  try {
+    await click(nextRound);
+    const held = await pending.next();
+    await click(draft);
+    await command("Input.insertText", { text: "再核对" }, sessionId);
+    await evaluate(`document.querySelector('${draft}').setSelectionRange(1, 3)`);
+    await pending.drop(held);
+    await waitFor(`document.querySelector('${intoPlugin}')?.checkVisibility()`);
+    await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    assert.equal(await evaluate(`document.activeElement === document.querySelector('${draft}')`), true, "the person is editing");
+    for (const type of ["keyDown", "keyUp"])
+      await command("Input.dispatchKeyEvent", { type, key: "k", code: "KeyK", windowsVirtualKeyCode: 75, ...(type === "keyDown" ? { text: "k", unmodifiedText: "k" } : {}) }, sessionId);
+    assert.equal(await evaluate(`document.querySelector('${draft}').value`), "再k", "the key replaces the selected text");
+  } finally {
+    await pending.close();
+  }
+  await click("[data-side-files-action=back]");
+  await waitFor(alongside);
   await click("[data-directory-toggle]");
   await waitFor(`document.querySelector('[data-workspace]').dataset.directory === 'open' && !document.querySelector('${pair}').checkVisibility()`);
   await click("[data-directory-toggle]");

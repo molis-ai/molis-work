@@ -235,14 +235,13 @@ function openGivenPreview(rt: FilesRuntime, given: Preview, restore?: RestoreSid
     },
     given.problem || "",
   );
-  const from = rt.origin,
-    shown = rt.current;
-  if (given.mark || from)
+  if (given.mark) {
+    const shown = rt.current;
     requestAnimationFrame(() => {
-      if (rt.origin !== from || rt.current !== shown) return;
+      if (rt.current !== shown) return;
       rt.body.querySelector("mark[data-mw-highlight]")?.scrollIntoView({ block: "center", behavior: "instant" });
-      if (from) rt.back.focus({ preventScroll: true });
     });
+  }
 }
 
 function bindFileEvents(rt: FilesRuntime): void {
@@ -363,13 +362,11 @@ function bindSideShown(rt: FilesRuntime): void {
       rt.stopReading(true);
       return;
     }
-    const target = detail.target;
+    const target = detail.target, trigger = document.activeElement;
     if (target?.preview) {
       rt.openGiven(target.preview, detail.restore);
       void rt.load();
-      return;
-    }
-    if (target?.subject) {
+    } else if (target?.subject) {
       // Another round can cancel this visit before the sources arrive. Restore its layout before the next visit starts.
       if (target.origin) {
         if (!rt.startReading(target.origin, detail.restore)) {
@@ -378,13 +375,12 @@ function bindSideShown(rt: FilesRuntime): void {
         }
         rt.show(false);
       }
-      const trigger = document.activeElement;
       const request = (rt.current = { source: target.source || "", kind: target.subject.kind, id: target.subject.id });
       await rt.load();
       if (rt.current !== request) return;
       const source =
         target.source || rt.sources.find((item) => item.kinds.some((kind) => kind.kind === request.kind))?.id;
-      if (source) {
+      if (source)
         void rt.openFile(
           source,
           target.subject.kind,
@@ -393,10 +389,7 @@ function bindSideShown(rt: FilesRuntime): void {
           target.origin,
           detail.restore,
         );
-        // The sheet can hide its opener. Give Escape to the preview unless the person has moved on.
-        if (target.origin && (document.activeElement === trigger || document.activeElement === document.body))
-          rt.back.focus({ preventScroll: true });
-      } else
+      else
         rt.openGiven(
           {
             title: target.title || globalThis.t.text("workbench.side-panel-files.content"),
@@ -406,7 +399,13 @@ function bindSideShown(rt: FilesRuntime): void {
           },
           detail.restore,
         );
-    } else await rt.load();
+    } else {
+      await rt.load();
+      return;
+    }
+    // The sheet can hide its opener. A late result, including a failed preview, must not take focus from a draft.
+    if (rt.origin && (document.activeElement === trigger || document.activeElement === document.body))
+      rt.back.focus({ preventScroll: true });
   });
 }
 

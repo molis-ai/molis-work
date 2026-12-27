@@ -112,6 +112,7 @@ export interface ModelSettingsManagedModel {
 }
 
 export interface ModelSettingsManaged {
+  readonly status_pending?: boolean;
   readonly signed_in: boolean;
   readonly space_kind: "local" | "personal" | "team";
   readonly owner_kind: "USER" | "TENANT";
@@ -293,7 +294,8 @@ function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimi
     ? uiText("workbench.settings-models.managed-billed-tenant")
     : uiText("workbench.settings-models.managed-billed-user");
   const options = managed.models.map((entry) => `<option value="${p.escape(entry.model_id)}"${entry.model_id === managed.selected_model_id ? " selected" : ""}>${p.escape(entry.display_name)}</option>`).join("");
-  const lowCredits = managed.signed_in && managed.available_credits === "0";
+  const pending = managed.status_pending === true;
+  const lowCredits = managed.signed_in && (managed.balance_insufficient || managed.available_credits === "0");
   const downgraded = managed.signed_in && managed.output_downgraded === true;
   const warning = lowCredits ? `<div class="model-managed-warning" role="status" data-managed-low-credits>
       <p>${uiText("workbench.settings-models.managed-low-credits")}</p>
@@ -306,7 +308,7 @@ function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimi
     ? `<p class="model-managed-note" role="status" data-managed-output-downgraded>${uiText("workbench.model-provider.output-downgraded")}</p>`
     : "";
   const notice = !managed.signed_in ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-signed-out")}</p>`
-    : managed.unavailable_reason === "gateway_unavailable" ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-unavailable")}</p>`
+    : !pending && managed.unavailable_reason === "gateway_unavailable" ? `<p class="model-managed-note">${uiText("workbench.settings-models.managed-unavailable")}</p>`
       : "";
   const enabled = managed.active_track === "managed";
   return renderSettingsSection({
@@ -314,14 +316,16 @@ function renderManagedTrack(managed: ModelSettingsManaged, p: ModelSettingsPrimi
     action: `<span class="model-managed-space" data-managed-space>${spaceLabel}</span>${subscribe}`,
     lead: `<p class="model-managed-subtitle">${uiText("workbench.settings-models.managed-track-subtitle")}</p>`,
     className: "model-managed-track",
-    attrs: { "data-managed-track": "" },
+    attrs: { "data-managed-track": "", "data-managed-pending": pending ? "1" : undefined },
     body: `
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-available-credits"), control: `<strong class="tabular-nums" data-managed-available>${credits}</strong>` })}
-      ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-monthly-used"), hint: usageSub, control: `<strong class="tabular-nums" data-managed-used>${used}</strong>` })}
+      ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-monthly-used"), hint: usageSub, hintAttrs: { "data-managed-usage": "" }, control: `<strong class="tabular-nums" data-managed-used>${used}</strong>` })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-billed-to"), control: billed })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-enable"), hint: uiText.text("workbench.settings-models.managed-enable-hint"), label: true, control: renderSwitch({ checked: enabled, attrs: { "data-managed-enabled": "", "aria-label": uiText.text("workbench.settings-models.managed-enable") } }) })}
       ${renderSettingRow({ name: uiText.text("workbench.settings-models.managed-default-model"), className: enabled ? undefined : "model-managed-row--dim", control: `<select class="mw-select" data-managed-model aria-label="${uiText("workbench.settings-models.managed-default-model")}">${options}</select>` })}
-      ${warning}${downgradeNote}${notice}
+      <div data-managed-warning>${warning}</div>
+      <div data-managed-downgrade>${downgradeNote}</div>
+      <div data-managed-notice>${notice}</div>
     `,
   });
 }

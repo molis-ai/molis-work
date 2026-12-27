@@ -167,6 +167,53 @@ test("ASC-61 a saved provider reads as four plain rows: its key, whether it answ
 const managed: NonNullable<ModelSettingsModel["managed"]> = { signed_in: true, space_kind: "local", owner_kind: "USER", active_track: "managed", selected_model_id: "molis/deepseek-flash", available_credits: "100", monthly_used_credits: "0", monthly_request_count: 0,
     cache_hit_ratio: null, plan_name: null, period_ends_at: null, billing_console_url: null, unavailable_reason: null, models: [] };
 
+function creditPage(overrides: Partial<typeof managed>) {
+  return render({ managed: { ...managed, ...overrides }, providers: [], health: [], selected_provider_id: null });
+}
+
+test("pending credits keep the controls and empty update positions until a real failure arrives", () => {
+  const empty = { available_credits: null, monthly_used_credits: null, monthly_request_count: null };
+  const cold = creditPage({ ...empty, status_pending: true });
+  assert.match(cold, /data-managed-track="" data-managed-pending="1"/);
+  assert.match(cold, /data-managed-available>—</);
+  assert.match(cold, /data-managed-used>—</);
+  assert.match(cold, /data-managed-usage="">—</);
+  for (const slot of ["warning", "downgrade", "notice"]) {
+    assert.ok(cold.includes(`<div data-managed-${slot}></div>`));
+  }
+  assert.match(cold, /href="\/settings\/subscription" data-managed-subscribe/);
+  assert.match(cold, /data-managed-enabled/);
+  assert.match(cold, /<select[^>]*data-managed-model/);
+
+  const failed = { ...empty, unavailable_reason: "gateway_unavailable" };
+  assert.doesNotMatch(creditPage({ ...failed, status_pending: true }), /暂时无法读取平台积分状态/);
+  const settled = creditPage({ ...failed, status_pending: false });
+  assert.doesNotMatch(settled, /data-managed-pending/);
+  assert.match(settled, /data-managed-notice><p[^>]*>暂时无法读取平台积分状态/);
+});
+
+test("pending cached credits preserve decimal precision, usage and active warnings", () => {
+  const cached = creditPage({
+    status_pending: true, available_credits: "900719925474099312000000",
+    monthly_used_credits: "125000000", monthly_request_count: 12, cache_hit_ratio: 0.375,
+  });
+  assert.match(cached, /data-managed-pending="1"/);
+  assert.match(cached, /data-managed-available>9007199254740993\.12 Credits</);
+  assert.match(cached, /data-managed-used>1\.25 Credits</);
+  assert.match(cached, /data-managed-usage="">12 次调用 · 缓存命中 38%</);
+  assert.doesNotMatch(cached, /暂时无法读取平台积分状态/);
+  const low = creditPage({ status_pending: true, available_credits: "0", output_downgraded: true });
+  assert.match(low, /data-managed-warning><div[^>]*data-managed-low-credits/);
+  assert.match(low, /data-managed-switch-byok/);
+  assert.match(low, /data-managed-downgrade><p[^>]*data-managed-output-downgraded/);
+});
+
+test("pending credits stay off provider details and drafts", () => {
+  const model = { managed: { ...managed, status_pending: true }, providers: [provider()], health: [] };
+  assert.doesNotMatch(render({ ...model, selected_provider_id: "alpha-1" }), /data-managed-track/);
+  assert.doesNotMatch(render({ ...model, selected_provider_id: null, draft_provider: provider({ credential_ref: "" }) }), /data-managed-track/);
+});
+
 test("platform credits precede both the personal model picker and saved providers", () => {
   for (const providers of [[], [provider()]]) {
     const html = render({ managed, providers, health: [], selected_provider_id: null });

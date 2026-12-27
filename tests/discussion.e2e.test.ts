@@ -705,10 +705,16 @@ test("IM-13 with a phone turned sideways the words of a conclusion stay in view,
   }
   await page.evaluate(`document.querySelector('${rail} ${noteSave}').scrollIntoView({ block: 'nearest' })`);
   await refused();
+  const errorText = `document.querySelector('${rail} ${noteForm} .mw-disc-step-status.is-error')?.textContent`;
+  const reason = await page.evaluate<string>(errorText);
+  assert.ok(reason.trim());
   await page.evaluate("globalThis.molisWorkRequest = imRequest");
   await page.evaluate("openDiscussion()");
   await pointOf(page, `${rail} ${noteText}`);
   await whole(rail, noteText);
+  await contextInView();
+  assert.deepEqual(await page.evaluate(`[document.querySelector('${rail} ${noteText}').value, ${errorText}, document.querySelector('${rail} ${noteSave}').disabled]`),
+    ["Desktop ships Friday.", reason, false], "the rejected draft and reason are still here, ready to retry");
   await page.evaluate(`document.querySelector('${rail} ${noteSave}').scrollIntoView({ block: 'nearest' })`);
   await tap(page, `${rail} ${noteSave}`);
   await page.wait(`molisWorkDiscussion.target().threadId === '${topic}' && document.querySelector('${side}').textContent.includes('Desktop ships Friday.') && !document.querySelector('${noteForm}')`);

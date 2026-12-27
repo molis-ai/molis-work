@@ -1,6 +1,6 @@
 {
-  "revision": "c37a0b7744653aafefcb95d158cb576635c7df2d",
-  "generatedAt": "2026-12-27T07:48:10Z",
+  "revision": "945122ca731284716d358acb94be82ad347170e3",
+  "generatedAt": "2026-12-27T07:57:32Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8959,7 +8959,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/c37a0b7744653aafefcb95d158cb576635c7df2d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/945122ca731284716d358acb94be82ad347170e3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10117,10 +10117,6 @@
       "title": "修复跨空间草稿回填和命令误计，明确助理的操作回执"
     },
     {
-      "number": 4180,
-      "title": "134-6 · 从项目首页「最近」回到原助理对话"
-    },
-    {
       "number": 4181,
       "title": "134-6 · 从项目资料打开文档时露出正文"
     },
@@ -10139,10 +10135,6 @@
     {
       "number": 4195,
       "title": "refactor(models,local-host,memory): eliminate C3-2 double open/read and split giant modules"
-    },
-    {
-      "number": 4196,
-      "title": "修复管理取消回归测试误等目录请求，保留真实 Host 取消检查"
     },
     {
       "number": 4197,

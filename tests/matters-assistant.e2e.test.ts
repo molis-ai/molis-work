@@ -33,11 +33,25 @@ test("a matter handed to the Assistant: what it asks stands on the line and open
   await waitFor(`!!document.querySelector('.mt-face [data-mt-start="${item.item_id}"]')`);
   await click(`.mt-face [data-mt-start="${item.item_id}"]`);
   await waitFor(`!!document.querySelector('.mt-face [data-mt-ask="${item.item_id}"]')`);
-  await click(`.mt-face [data-mt-ask="${item.item_id}"]`);
+  const start = `.mt-face [data-mt-ask="${item.item_id}"]`, edit = `[data-mt-name="ask:${item.item_id}"]`;
+  const before = await evaluate(CURRENT_WORK);
+  await click(start);
+  assert.equal(await evaluate(`document.querySelector('${edit} input').value`), "预订庆功宴场地");
+  await click(`${edit} [data-mt-cancel-edit]`);
+  assert.equal(await evaluate(CURRENT_WORK), before, "a cancelled handoff doesn't start a conversation");
+  await click(start);
+  const request = "帮我比较三家能坐 12 人的餐厅";
+  await evaluate(`{ const input = document.querySelector('${edit} input'); input.value = ${JSON.stringify(request)}; input.dispatchEvent(new Event("input", { bubbles: true })); }`);
+  await click("[data-mt-face=all]");
+  await click("[data-mt-face=line]");
+  assert.equal(await evaluate(`document.querySelector('${edit} input').value`), request, "browsing all matters preserves the draft");
+  await shot("assistant-0-handoff");
+  await click(`${edit} [type=submit]`);
   await waitFor(`!!${CURRENT_WORK}`);
   const work_id = await evaluate<string>(CURRENT_WORK);
   assert.equal((await readWork(page, work_id)).work.work_item_id, item.item_id, "a new conversation that belongs to the matter");
-  await waitWork(page, work_id, view => view.reviews.length > 0);
+  const review = await waitWork(page, work_id, view => view.reviews.length > 0);
+  assert.equal(review.rounds[0]?.text, request, "the Assistant receives exactly the edit sent by the person");
   await foldConversation(page);
   const now = ".mt-face [data-stop=now]";
   // Whose it is, and how to answer it.

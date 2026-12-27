@@ -4,7 +4,7 @@ import { format, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
 import {
-  renderMatterList, renderMatterRename, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading,
+  renderMatterList, renderMatterEdit, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading,
   renderPath, renderPathRail, renderPathStrip,
 } from "../../matters-parts.js";
 import { MATTERS_STYLES } from "../../styles/matters.js";
@@ -13,7 +13,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import { addNotificationStyles } from "../notifications/entry.js";
 import { openChoices } from "../notifications/later.js";
 import { fly, type Marks, marksOf, still } from "./fly.js";
-import { arrangedWords, bindDragging, finishMatter, type ListPorts, type ListState, moveByKey, nameMatterForObject, openArrange, openGroupMenu, openMatterMenu, tail } from "./list.js";
+import { arrangedWords, bindDragging, editMatter, finishMatter, type ListPorts, type ListState, moveByKey, nameMatterForObject, openArrange, openGroupMenu, openMatterMenu, rememberDraft, tail } from "./list.js";
 import {
   buildPathView, itemName, listGroups, matterInside, matterProgress, matterThings, placeOf, readPath, renderDayAsk, subjectId, titleOf,
   type Just, type SettledStep,
@@ -111,9 +111,9 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   else if ("mtJot" in data) {
     const empty = state.page?.querySelector<HTMLInputElement>('[data-mt-name="item"] input');
     if (empty) empty.focus();
-    else { list.jotting = !list.jotting; draw(list.jotting ? '[data-mt-name="jot"] input' : "[data-mt-jot]"); }
+    else { list.jotting = list.jotting ? undefined : { text: "" }; draw(list.jotting ? '[data-mt-name="jot"] input' : "[data-mt-jot]"); }
   }
-  else if ("mtCancelJot" in data) { list.jotting = false; draw("[data-mt-jot]"); }
+  else if ("mtCancelJot" in data) { list.jotting = undefined; draw("[data-mt-jot]"); }
   else if ("mtArrange" in data) openArrange(ports(), target);
   else if (data.mtOff) { const step = at(data.mtOff); if (step) host.line.putOff(step, target, document.body); }
   else if (data.mtGo || data.mtBack) { const step = at(data.mtGo || data.mtBack); if (step) goTo(step); }
@@ -143,10 +143,8 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
     });
   }
   else if (data.mtPut) host.putIn(data.mtPut);
-  else if (data.mtAsk) {
-    if (data.mtAsk === state.starting) state.starting = "";
-    host.ask(itemName(host.view.read(), data.mtAsk), data.mtAsk); draw();
-  }
+  else if (data.mtAsk) editMatter(ports(), { id: data.mtAsk, type: "ask" });
+  else if (data.mtCancelEdit) { list.itemForm = undefined; draw(state.face === "line" ? '[data-stop="now"] .mt-title' : tail(data.mtCancelEdit)); }
   else if (data.mtOpen) void unfold(data.mtOpen, data.mtOpen);
   else if (data.mtDone) finishMatter(ports(), data.mtDone);
   else if (data.mtMenu) openMatterMenu(ports(), target, data.mtMenu);
@@ -169,35 +167,39 @@ function handleMatterSubmit(ctrl: MattersControls, event: SubmitEvent): void {
   if (!name) return;
   const { list } = ctrl.state;
   const [what, id] = form.dataset.mtName!.split(/:(.*)/su) as [string, string | undefined];
-  (document.activeElement as HTMLElement | null)?.blur(); list.editing = list.renaming = ""; list.adding = false;
+  (document.activeElement as HTMLElement | null)?.blur(); list.editing = ""; list.itemForm = undefined; list.adding = false;
   // What could not be saved stands in its field again, as it was written.
   const field = `[data-mt-name="${CSS.escape(form.dataset.mtName!)}"] input`;
   const again = (reopen: () => void) => { reopen(); ctrl.draw(field); const input = ctrl.state.page?.querySelector<HTMLInputElement>(field); if (input) input.value = name; };
   if (what === "item" || what === "jot") {
     if (form.ariaBusy === "true") return;
     form.ariaBusy = "true";
-    void ctrl.note(name, () => again(() => { list.jotting = what === "jot"; }));
+    void ctrl.note(name, () => again(() => { list.jotting = what === "jot" ? { text: name } : undefined; }));
+  }
+  else if (what === "ask" && id) {
+    if (id === ctrl.state.starting) ctrl.state.starting = "";
+    ctrl.draw(); ctrl.host.ask(name, id);
   }
   else if (what === "group" && !id) void ctrl.change("/api/mainline/groups/edit", { op: "add", name }).then(done => { if (!done) again(() => { list.adding = true; }); });
   else if (what === "group") void ctrl.change("/api/mainline/groups/edit", { op: "rename", group_id: id, name }).then(done => { if (!done) again(() => { list.editing = id!; }); });
-  else void ctrl.change("/api/mainline/items/rename", { item_id: id, name }, tail(id!)).then(done => { if (!done) again(() => { list.renaming = id!; }); });
+  else void ctrl.change("/api/mainline/items/rename", { item_id: id, name }, tail(id!)).then(done => { if (!done) again(() => { list.itemForm = { type: "rename", id: id!, text: name }; }); });
 }
 
 function handleMatterKeys(ctrl: MattersControls, event: KeyboardEvent): void {
   const { list } = ctrl.state, row = (event.target as Element).closest<HTMLElement>("[data-mt-item]");
   if (event.altKey && row && list.by === "group" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
     event.preventDefault(); moveByKey(ctrl.ports(), row.dataset.mtItem!, event.key === "ArrowDown");
-  } else if (event.key === "Escape" && !event.isComposing && (list.jotting || list.adding || list.editing || list.renaming || list.asking || list.selected)) {
+  } else if (event.key === "Escape" && !event.isComposing && (list.jotting || list.adding || list.editing || list.itemForm || list.selected)) {
     event.preventDefault(); event.stopPropagation();
-    list.jotting = list.adding = false; list.editing = list.renaming = ""; list.asking = undefined; delete list.selected;
+    list.jotting = undefined; list.adding = false; list.editing = ""; list.itemForm = undefined; delete list.selected;
     (document.activeElement as HTMLElement | null)?.blur(); ctrl.draw();
   }
 }
 
 function detailFor(host: MattersHost, state: MattersState, id: string, hasStep: boolean, foldable: boolean): string {
-  const view = host.view.read();
-  if (state.list.renaming === id) return renderMatterRename(id, itemName(view, id));
-  return renderDayAsk(view, state.list.asking, id) || matterInside(view, state.things, host.pluginTitle, id, host.line.read().events, {
+  const view = host.view.read(), form = state.list.itemForm;
+  if (form?.id === id) return form.type === "date" ? renderDayAsk(view, form, id) : renderMatterEdit(form.type, id, form.text ?? itemName(view, id));
+  return matterInside(view, state.things, host.pluginTitle, id, host.line.read().events, {
     ...(foldable ? { expanded: state.expanded === id } : {}), failed: state.failed.has(id), hasStep,
   });
 }
@@ -221,16 +223,16 @@ function paintMattersPage(
     if (!all.mainline.items.length && !read.now.length && !read.ahead.length) return renderMattersEmpty();
     if (state.face === "line") return `<div class="mt-face">${renderPath(pathView(read))}</div>`;
     const under = (id: string) => {
-      if (state.open !== id && list.renaming !== id && list.asking?.id !== id) return undefined;
+      if (state.open !== id) return undefined;
       const step = read.now.find(one => one.item_id === id);
-      const asks = step?.asks.some(task => task.decisions.length) && list.renaming !== id && list.asking?.id !== id ? host.line.questions(step.asks) : "";
+      const asks = step?.asks.some(task => task.decisions.length) && list.itemForm?.id !== id ? host.line.questions(step.asks) : "";
       return (asks ? `<div class="mt-questions">${asks}</div>` : "") + detailFor(host, state, id, Boolean(step), false);
     };
     return `<div class="mt-face">${renderMatterList(listGroups(all, read, list.by, { open: state.open, plugin: host.pluginTitle, editing: list.editing, ...(list.selected ? { selected: list.selected } : {}), under }),
       { count: all.mainline.completed_total, open: list.doneOpen, rows: all.mainline.completed.map(id => ({ id, title: itemName(all, id) })) }, { movable: list.by === "group" && !list.selected, adding: list.adding, ...(list.selected ? { selected: list.selected.size } : {}) })}</div>`;
   };
   const loaded = Boolean(all.mainline.revision), empty = !all.mainline.items.length && !read.now.length;
-  const html = renderMattersHead(state.face, format.date(new Date().toISOString(), "date"), state.face === "all" && loaded && !empty ? arrangedWords(list.by) : null, list.jotting) + `<div class="mt-scroll">${faceHtml()}</div>`;
+  const html = renderMattersHead(state.face, format.date(new Date().toISOString(), "date"), state.face === "all" && loaded && !empty ? arrangedWords(list.by) : null, list.jotting?.text) + `<div class="mt-scroll">${faceHtml()}</div>`;
   if (html === state.drawn && !focus) return;
   // What is being typed is the person's: a read that lands meanwhile waits for them.
   if (!focus && holds()) return;
@@ -239,7 +241,9 @@ function paintMattersPage(
   window.molisEnhanceDateInputs?.(page);
   const now = scroller(); if (now) now.scrollTop = first && state.face === "all" ? state.listTop : top;
   if (state.face === "line" && !first) { park(); fly(from, page, 380); }
-  const wanted = focus ?? at; if (wanted) page.querySelector<HTMLElement>(wanted)?.focus({ preventScroll: true });
+  const wanted = focus ?? at, field = wanted ? page.querySelector<HTMLElement>(wanted) : null;
+  field?.focus({ preventScroll: true });
+  if (focus && field instanceof HTMLInputElement && field.closest(".mt-inline")) field.select();
 }
 
 async function makeInMatter(host: MattersHost, state: MattersState, id: string, station: string): Promise<void> {
@@ -301,7 +305,7 @@ export function createMatters(host: MattersHost) {
   addStyles();
   const RIDE = `molis.matters.beside:${host.projectId}`;
   const state: MattersState = {
-    list: { by: "group", editing: "", adding: false, renaming: "", doneOpen: false },
+    list: { by: "group", editing: "", adding: false, doneOpen: false },
     things: new Map(), begun: new Set(), settled: [],
     face: "line", open: "", starting: "", expanded: "", failed: new Set(), listTop: 0, earlierOpen: false,
     page: null, just: undefined, calm: 0, calmTimer: 0, beat: 0, stood: undefined, answered: "", drawn: "",
@@ -376,7 +380,7 @@ export function createMatters(host: MattersHost) {
   };
   const ports = (): ListPorts => ({
     host, state: state.list, line: state.face === "line", draw, change,
-    inside(id) { showItem(id, "all"); },
+    inside(id) { if (state.open !== id) showItem(id, "all"); },
     make: (id, station) => void makeInMatter(host, state, id, station),
   });
   const keep = () => { try { if (state.beside) sessionStorage.setItem(RIDE, JSON.stringify(state.beside)); else sessionStorage.removeItem(RIDE); } catch { /* this window only */ } };
@@ -419,7 +423,7 @@ export function createMatters(host: MattersHost) {
     void load(id);
   };
   const chooseDay = async (node: HTMLElement, date: string) => {
-    const id = node.dataset.mtOf!, kind = node.dataset.mtKind!; state.list.asking = undefined;
+    const id = node.dataset.mtOf!, kind = node.dataset.mtKind!; state.list.itemForm = undefined;
     if (await change("/api/mainline/items/convert", { item_id: id, kind, request_id: crypto.randomUUID(), ...(date ? { date } : {}) }, state.face === "all" ? tail(id) : '[data-stop="now"] .mt-title') && state.starting === id) { state.starting = ""; draw(); }
   };
   const finish = async (step: WorkPathNow, completed = true) => {
@@ -433,7 +437,7 @@ export function createMatters(host: MattersHost) {
     try {
       const { item } = await host.call<{ item: { item_id: string } }>("/api/mainline/items/create", { name });
       await host.view.refresh();
-      if (page === state.page) { state.list.jotting = false; showItem(item.item_id, state.face); }
+      if (page === state.page) { state.list.jotting = undefined; showItem(item.item_id, state.face); }
       host.toast(t.text("workbench.matters.noted", { name }));
     } catch (error) { host.toast(error, true); if (page === state.page) again(); }
   };
@@ -465,14 +469,15 @@ export function createMatters(host: MattersHost) {
       if (root === state.page) { if (came) { state.stood = path().now[0]; reloadDetails(); } draw(); return; }
       keepPosition(state); clear();
       clearTimeout(state.beat); state.just = state.stood = undefined; state.settled.length = 0; state.answered = "";
-      state.list.renaming = state.list.editing = ""; state.list.asking = undefined; state.list.adding = state.list.jotting = false; delete state.list.selected;
+      state.list.editing = ""; state.list.itemForm = undefined; state.list.adding = false; state.list.jotting = undefined; delete state.list.selected;
       state.page = root; state.drawn = "";
       Object.assign(state, readPosition(root));
       if (!root) return;
       if (!root.dataset.mattersBound) {
         root.dataset.mattersBound = "";
         root.addEventListener("click", press, true); root.addEventListener("submit", event => handleMatterSubmit(ctrl, event)); root.addEventListener("keydown", event => handleMatterKeys(ctrl, event)); bindDragging(ports, root);
-        root.addEventListener("change", event => { const input = event.target as HTMLInputElement;
+        root.addEventListener("input", event => rememberDraft(state.list, event.target));
+      root.addEventListener("change", event => { const input = event.target as HTMLInputElement;
           // While a year is typed the field already gives whole dates, of the year 2, then 20.
           if ("mtDayOther" in input.dataset && Number(input.value.slice(0, 4)) >= 1000) void chooseDay(input, input.value); });
       }

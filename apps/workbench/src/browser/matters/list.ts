@@ -6,7 +6,11 @@ import { type Arranged, asksDay, itemName } from "./model.js";
 import type { MattersHost } from "./ports.js";
 
 /** What the list of all matters keeps of itself while it shows. */
-export interface ListState { by: Arranged; jotting?: boolean; editing: string; adding: boolean; renaming: string; doneOpen: boolean; selected?: Set<string>; asking?: { id: string; kind: string } }
+export interface ListState {
+  by: Arranged; editing: string; adding: boolean; doneOpen: boolean; selected?: Set<string>;
+  jotting?: { text: string };
+  itemForm?: { id: string; type: "rename" | "ask"; text?: string } | { id: string; type: "date"; kind: string };
+}
 export interface ListPorts {
   readonly host: MattersHost;
   readonly state: ListState;
@@ -58,24 +62,39 @@ export function nameMatterForObject(from: HTMLElement, named: (name: string) => 
   from.setAttribute("aria-expanded", "true"); const input = holder.querySelector("input")!; input.focus();
 }
 
+/** Preserve unfinished words when switching between the line and the list. Drafts stay in this tab only. */
+export function rememberDraft(state: ListState, target: EventTarget | null): void {
+  if (!(target instanceof HTMLInputElement)) return;
+  const key = target.form?.dataset.mtName, form = state.itemForm;
+  if (key === "jot" && state.jotting) state.jotting.text = target.value;
+  if (form && form.type !== "date" && key === form.type + ":" + form.id) form.text = target.value;
+}
+
+export function editMatter(ports: ListPorts, form: NonNullable<ListState["itemForm"]>): void {
+  const id = CSS.escape(form.id);
+  if (!ports.line) ports.inside(form.id);
+  ports.state.itemForm = form;
+  ports.draw(form.type === "date" ? `[data-mt-day][data-mt-of="${id}"]` : `[data-mt-name="${form.type}:${id}"] input`);
+}
+
 /** Everything that can be done to one matter as a whole. */
 export function openMatterMenu(ports: ListPorts, from: HTMLElement, id: string): void {
-  const { host, state, draw, change } = ports, view = host.view.read(), item = view.resolved[id], home = view.mainline.groups.find(group => group.items.some(entry => entry.item_id === id));
+  const { host, state, change } = ports, view = host.view.read(), item = view.resolved[id], home = view.mainline.groups.find(group => group.items.some(entry => entry.item_id === id));
   if (!home) return;
   const at = home.items.findIndex(entry => entry.item_id === id), pinned = home.items[at]!.pinned, focus = ports.line ? `[data-mt-menu="${CSS.escape(id)}"]` : tail(id);
   const makes: Choice[] = view.makes.map(make => ({ label: t.text("workbench.matters.make", { kind: make.label }), note: "", pick: () => ports.make(id, make.station) }));
   const turn: Choice[] = item?.light ? view.sources.filter(source => source.create).map(source => ({ label: source.create_title ?? t.text("workbench.mainline.convert-to", { kind: source.label }), note: "", pick: () => {
-    if (asksDay(view, id, source.kind)) { state.asking = { id, kind: source.kind }; draw(`[data-mt-day][data-mt-of="${CSS.escape(id)}"]`); }
+    if (asksDay(view, id, source.kind)) editMatter(ports, { id, type: "date", kind: source.kind });
     else void change("/api/mainline/items/convert", { item_id: id, kind: source.kind, request_id: crypto.randomUUID() }, focus); } }))
     : item?.state === "ok" ? [{ label: t.text("workbench.matters.back-to-light"), note: t.text("workbench.matters.source-stays", { kind: item.open && host.pluginTitle(item.open.surface) || item.plugin_title || "" }), pick: () => void change("/api/mainline/items/detach", { item_id: id }, focus) }] : [];
   const step = (down: boolean): Choice => ({ label: t.text(down ? "workbench.mainline.move-down" : "workbench.mainline.move-up"), note: down ? "Alt ↓" : "Alt ↑", pick: () => moveByKey(ports, id, down) });
   openChoices({ from, within: document.body, title: itemName(view, id), groups: [ports.line ? [] : [
     { label: t.text("workbench.matters.look-inside"), note: "", pick: () => ports.inside(id) },
     { label: t.text("workbench.mainline.add-things"), note: "", pick: () => host.putIn(id) },
-    { label: t.text("workbench.matters.ask-assistant"), note: "", pick: () => host.ask(itemName(view, id), id) }], [...turn, ...makes],
+    { label: t.text("workbench.matters.ask-assistant"), note: "", pick: () => editMatter(ports, { id, type: "ask" }) }], [...turn, ...makes],
     !ports.line && state.by === "group" ? [step(false), step(true)] : [],
     ports.line ? [] : view.mainline.groups.filter(group => group !== home).map(group => ({ label: t.text("workbench.matters.move-to", { name: groupDisplayName(group) }), note: "", pick: () => void change("/api/mainline/items/move", { item_id: id, group_id: group.group_id, index: group.items.length }, focus) })),
-    [...(item?.light ? [{ label: t.text("workbench.mainline.rename-item"), note: "", pick: () => { state.renaming = id; draw(`[data-mt-name="rename:${CSS.escape(id)}"] input`); } }] : []),
+    [...(item?.light ? [{ label: t.text("workbench.mainline.rename-item"), note: "", pick: () => editMatter(ports, { id, type: "rename" }) }] : []),
       ...(ports.line ? [] : [{ label: t.text(pinned ? "workbench.mainline.unpin" : "workbench.mainline.pin"), note: "", pick: () => void change("/api/mainline/items/move", { item_id: id, group_id: home.group_id, index: at, pinned: !pinned }, focus) }]),
       { label: t.text("workbench.matters.done"), note: "", pick: () => finishMatter(ports, id) },
       { label: t.text("workbench.mainline.remove-item"), note: t.text("workbench.matters.things-stay"), pick: () => void change("/api/mainline/items/remove", { item_id: id }).then(done => {

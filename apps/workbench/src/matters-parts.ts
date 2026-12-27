@@ -111,7 +111,7 @@ export interface MatterProgressView {
 
 const addMaterial = (id: string) => button(t.text("workbench.matters.add-material"), { "data-mt-put": id }, "ghost", "plus");
 export const renderMatterStart = (id: string): string =>
-  `<div class="mt-ways">${button(t.text("workbench.mainline.start-with-assistant"), { "data-mt-ask": id, title: t.text("workbench.matters.ask-assistant") }, "primary", "sparkles")}${addMaterial(id)}</div>`;
+  `<div class="mt-ways">${button(t.text("workbench.mainline.start-with-assistant"), { "data-mt-ask": id }, "primary", "sparkles")}${addMaterial(id)}</div>`;
 
 function progressRow(row: MatterProgressView, id: string): string {
   const body = `<time>${e(row.when)}</time><span>${e(row.title)}</span><small>${e(row.state)}</small>`;
@@ -173,12 +173,13 @@ export function renderMatterList(groups: readonly MatterGroupView[], done: { rea
 }
 
 /** The top of the page, which stays where it is: the day, a way to note a matter, and the two faces. */
-export function renderMattersHead(view: "line" | "all", day: string, arranged: string | null, jotting = false): string {
+export function renderMattersHead(view: "line" | "all", day: string, arranged: string | null, draft?: string): string {
+  const jotting = draft !== undefined;
   const face = (key: "line" | "all", words: string) => `<button type="button" data-mt-face="${key}" aria-pressed="${view === key}">${e(words)}</button>`;
   return `<header class="mt-head"><h1>${e(t.text("workbench.matters.today"))}<span>${e(day)}</span></h1>${button(t.text("workbench.matters.add"), { "data-mt-jot": "", "aria-expanded": String(jotting) }, "ghost", "plus")}<span class="mt-gap"></span>`
     + (arranged === null ? "" : button(arranged, { "data-mt-arrange": "", "aria-haspopup": "menu", "aria-expanded": "false" }, "ghost", "chevron-down"))
     + `<div class="mw-toggle-group" role="group">${face("line", t.text("workbench.matters.in-order"))}${face("all", t.text("workbench.matters.all"))}</div></header>`
-    + (jotting ? `<form class="mt-inline" data-mt-name="jot"><input class="mw-input" type="text" autocomplete="off" aria-label="${e(t.text("workbench.matters.add"))}" placeholder="${e(t.text("workbench.matters.add-placeholder"))}" required>`
+    + (jotting ? `<form class="mt-inline" data-mt-name="jot"><input class="mw-input" type="text" autocomplete="off" value="${e(draft)}" aria-label="${e(t.text("workbench.matters.add"))}" placeholder="${e(t.text("workbench.matters.add-placeholder"))}" required>`
       + renderButton({ type: "submit", variant: "primary", size: "sm", label: t.text("common.control.save") })
       + button(t.text("common.control.cancel"), { "data-mt-cancel-jot": "" }, "ghost") + "</form>" : "");
 }
@@ -186,4 +187,9 @@ export const renderMattersLoading = (): string => `<div class="mt-wait" role="st
 export const renderMattersFailed = (): string => `<div class="mt-empty" role="alert"><p>${e(t.text("workbench.matters.failed"))}</p>${button(t.text("common.control.retry"), { "data-mt-retry": "" })}</div>`;
 export const renderMattersEmpty = (): string => `<div class="mt-empty"><p>${e(t.text("workbench.matters.empty"))}</p>${nameForm("item", "", t.text("workbench.matters.add-placeholder"))}</div>`;
 export const renderMatterJot = (): string => `<form class="mt-jot" data-mt-name="jot"><input class="mw-input" type="text" autocomplete="off" aria-label="${e(t.text("workbench.matters.add"))}" placeholder="${e(t.text("workbench.matters.add-placeholder"))}" required><p>${e(t.text("workbench.matters.add-hint"))}</p></form>`;
-export const renderMatterRename = (id: string, name: string): string => nameForm("rename:" + id, name, t.text("workbench.mainline.rename-item"));
+export function renderMatterEdit(type: "rename" | "ask", id: string, name: string): string {
+  const prompt = t.text(type === "ask" ? "workbench.matters.ask-prompt" : "workbench.mainline.rename-item");
+  return `<form class="mt-inline" data-mt-name="${type}:${e(id)}"><input class="mw-input" type="text" autocomplete="off" value="${e(name)}" aria-label="${e(prompt)}" placeholder="${e(prompt)}" required>`
+    + renderButton({ type: "submit", variant: "primary", size: "sm", label: t.text(type === "ask" ? "workbench.matters.ask-assistant" : "common.control.save") })
+    + button(t.text("common.control.cancel"), { "data-mt-cancel-edit": id }, "ghost") + "</form>";
+}

@@ -44,6 +44,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   const title = (stop: string) => `document.querySelector('.mt-face [data-stop="${stop}"] .mt-title')?.textContent`, rail = (stop: string) => `document.querySelector('[data-matters-rail] [data-stop="${stop}"] .mt-title')?.textContent`;
   const said = (selector: string) => evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(selector)})].map(one => one.textContent)`);
   const type = (selector: string, words: string) => evaluate(`{ const input = document.querySelector(${JSON.stringify(selector)}); input.value = ${JSON.stringify(words)}; input.dispatchEvent(new Event('input', { bubbles: true })); input.form.requestSubmit(); }`);
+  const en = pageText("en", "jelly");
   const choose = async (from: string, words: string) => { await click(from); await waitFor("!!document.querySelector('[data-choice]')");
     await evaluate(`[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith(${JSON.stringify(words)})).click()`); };
   const key = async (name: string) => { for (const step of ["rawKeyDown", "char", "keyUp"]) await command("Input.dispatchKeyEvent", { type: step, key: name, code: name, windowsVirtualKeyCode: 13, ...(step === "char" ? { text: "\r" } : {}) }, sessionId); };
@@ -193,6 +194,10 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   await t.test("noting a matter shows it in place, keeps the queue and asks for a day before turning it into a calendar entry", async () => {
     await click("[data-mt-jot]");
     await waitFor("!!document.querySelector('[data-mt-name=jot] input')");
+    await evaluate(`{ const input = document.querySelector("[data-mt-name=jot] input"); input.value = "A & B"; input.dispatchEvent(new Event("input", { bubbles: true })); }`);
+    await click("[data-mt-face=all]");
+    assert.equal(await evaluate("document.querySelector('[data-mt-name=jot] input').value"), "A & B");
+    await click("[data-mt-face=line]");
     await click("[data-mt-cancel-jot]");
     assert.equal(await evaluate(title("now")), "Finish the reminder");
     assert.equal(await evaluate("!!document.querySelector('[data-mt-name=jot]')"), false);
@@ -204,7 +209,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await waitFor(`!!document.querySelector('[data-mt-ask="${id}"]')`);
     assert.equal(await evaluate("document.querySelectorAll('.mt-face [data-stop=now] [data-mt-put]').length"), 1);
     await shot("5-start");
-    await choose(`[data-mt-menu="${id}"]`, "Add to calendar");
+    await choose(`[data-mt-menu="${id}"]`, en("jelly.cap.work-item-create.title"));
     await waitFor("!!document.querySelector('.mt-face [data-mt-day]')");
     const kind = async () => (await web.post<{ mainline: { items: { item_id: string; source?: { kind: string } }[] } }>(api("items/view"), {})).mainline.items.find(one => one.item_id === id)?.source?.kind;
     assert.equal(await kind(), undefined, "asked for the day first; none is made up");
@@ -219,7 +224,6 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await shot("6-all");
     const groups = () => said(".mt-group > h2 > span"), rows = (group: string) => evaluate<string[]>(`[...[...document.querySelectorAll('.mt-group')].find(one => one.querySelector('h2 > span')?.textContent === ${JSON.stringify(group)}).querySelectorAll('.mt-item-name > span:first-child')].map(one => one.textContent)`);
     const has = (group: string, names: string[]) => waitFor(`JSON.stringify([...[...document.querySelectorAll('.mt-group')].find(one => one.querySelector('h2 > span')?.textContent === ${JSON.stringify(group)})?.querySelectorAll('.mt-item-name > span:first-child') ?? []].map(one => one.textContent)) === ${JSON.stringify(JSON.stringify(names))}`);
-    const en = pageText("en");
     const waiting = en("workbench.mainline.group-waiting");
     assert.deepEqual(await groups(), ["Now", "Next", waiting]);
     await choose("[data-mt-arrange]", en("workbench.mainline.add-group"));
@@ -319,7 +323,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
       assert.equal(await evaluate("document.querySelectorAll('[data-system-owner=work-item]').length"), 0);
     };
     await oneTab();
-    await choose(`[data-mt-menu="${focus.item_id}"]`, "Rename");
+    await choose(`[data-mt-menu="${focus.item_id}"]`, en("workbench.mainline.rename-item"));
     await type(`[data-mt-name="rename:${focus.item_id}"] input`, "A clearer first screen");
     await waitFor(`${title("now")} === 'A clearer first screen'`);
     await oneTab();

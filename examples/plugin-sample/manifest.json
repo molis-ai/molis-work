@@ -852,6 +852,9 @@
               "type": "integer",
               "minimum": 0
             },
+            "partial": {
+              "type": "boolean"
+            },
             "tools": {
               "type": "object",
               "properties": {

@@ -199,6 +199,7 @@ bindDirectoryListHandler(directoryList, (_caller, { search, filters }) => {
 
 - Give each filter a stable ID and each choice a stable value. The first choice is the default and is omitted from the query. The first filter is shown directly in the menu. Later filters open one level deeper. Use plugin text keys or literal user-provided names.
 - Apply your normal read permissions. Match and order before limiting. When limiting at the store, return `more` for matches the store omitted. The SDK counts any additional rows it clips.
+- Return `{ sections, partial: true }` when you can only read some of the sources. This works with or without `tools`. The workbench keeps the rows available, offers retry and withholds the total and empty message until a complete read. For a failed read, throw the action error as usual.
 - Opening a result can itself remove a match (for example, marking a message read). When the workbench passes `input.opened` for that result, you may keep it in the same authorized query and mark the row `retained: true` to exclude it from the count. Search, other filters and access checks still apply.
 - Add opens your own view (with an optional `panel`) or your own declared intake (`target: "intake"` and its ID). The directory read never creates anything.
 - When a directory column is beside the page, the frame sets `html[data-directory-beside]`. A reader may hide its local list during reading, as [Feed](../../plugins/native/feed/src/styles.ts) does. A floating directory does not set this attribute. Keep the page usable on its own.

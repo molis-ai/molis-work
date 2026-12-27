@@ -213,8 +213,7 @@ export {
 // Test fixtures for SRB-09 and the Sessions permission boundary.
 export { readOnboardingSessions, sessionKeyOf } from "./context-onboarding-sources.js";
 // Test fixtures for A2 and the prompt command permissions.
-export { personalPromptCommands, projectPromptCommands } from "./configured-text-port.js";
-export { registerProjectCapabilities } from "./project-capabilities.js";
+export { personalPromptCommands, projectPromptCommands, registerProjectCapabilities } from "./project-capabilities.js";
 export { classifyContextModelFailure } from "./context-onboarding-documents.js";
 export { homeAgentDefinitions, homePrompts, preparePrompt, promptEditor } from "./agent-definitions/instructions.js";
 export { placementCallPorts } from "./placement-actions.js";

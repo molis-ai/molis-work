@@ -24,7 +24,7 @@ import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { homePrompts, assistantRoundActions, AssistantStore, LocalHost, stopOriginalRun, stopOriginalRunWithSettlement } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantService, presentActivity } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { reviewWordsText } from "../apps/local-host/dist/assistant/assistant-present.js";
-import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { createQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-store.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -78,7 +78,7 @@ for (const path of ["question card", "chat pending receipt", "chat disconnected"
     const sent = await service.send({ text: "帮我写一条笔记", request_id: "req-answers-1" }, { project_ref: project });
     const asking = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "waiting-input" ? view : undefined; }, "question");
     const round = asking.rounds[0]!, question = round.awaiting_input[0]!;
-    const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user" });
+    const drafts = createQuestionDrafts(store, "web-user");
     drafts.save(sent.work.work_id, question.pending_id, { text: answer });
     assert.ok(drafts.read(sent.work.work_id)[question.pending_id]?.text === answer, "the long draft is saved whole");
     const target = { run_id: round.run_id, pending_id: question.pending_id, ...(question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}) };

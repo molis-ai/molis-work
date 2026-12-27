@@ -212,17 +212,14 @@ export async function mountCustomPageBlock(options: {
 export function createCustomBlockController(
   groups: HTMLElement,
   readDisplay: (signal: AbortSignal) => Promise<SurfaceHomeDisplay>,
-  readCustomPage: ((assetId: string, signal: AbortSignal) => Promise<CustomPageBlockAsset | null>) | undefined,
   invokeCustomAction: ((reference: ActionReference, input: unknown, signal: AbortSignal) => Promise<unknown>) | undefined,
   getDisplay: () => SurfaceHomeDisplay | null,
   releaseText: (old: SurfaceHomeDisplay | null) => void,
 ) {
   type MountedSlot = [string, HTMLElement, AbortController, MountedCustomPageBlock?];
-  type PendingSlot = [string, string, string, HTMLElement, CustomPageBlockAsset?];
+  type PendingSlot = [string, string, HTMLElement, CustomPageBlockAsset];
   const mounted = new Map<string, MountedSlot>(), pending = new Map<Element, PendingSlot>();
   let observer: IntersectionObserver | null = null;
-  const sig = (asset: CustomPageBlockAsset | undefined, assetId: string) =>
-    asset ? JSON.stringify([asset.asset_id, asset.title, asset.html, asset.css, asset.js]) : `remote:${assetId}`;
   const blockHost = (): CustomPageBlockHost => ({
     async readData(query, signal) {
       if (query && typeof query === "object" && (query as { refresh?: unknown }).refresh === true) {
@@ -245,7 +242,7 @@ export function createCustomBlockController(
     if (!existing) return;
     mounted.delete(blockId); existing[2].abort(); existing[3]?.dispose();
   };
-  const activate = ([blockId, assetId, signature, slot, inlineAsset]: PendingSlot) => {
+  const activate = ([blockId, signature, slot, asset]: PendingSlot) => {
     const current = mounted.get(blockId);
     if (current && current[1] === slot && current[0] === signature) return;
     disposeOne(blockId);
@@ -253,8 +250,7 @@ export function createCustomBlockController(
     mounted.set(blockId, record);
     void (async () => {
       try {
-        const asset = inlineAsset ?? (readCustomPage ? await readCustomPage(assetId, abort.signal) : null);
-        if (!asset || abort.signal.aborted || mounted.get(blockId) !== record || !slot.isConnected) return;
+        if (abort.signal.aborted || mounted.get(blockId) !== record || !slot.isConnected) return;
         const block = await mountCustomPageBlock({ container: slot, asset, host: blockHost(), signal: abort.signal });
         if (abort.signal.aborted || mounted.get(blockId) !== record) { block.dispose(); return; }
         record[3] = block;
@@ -274,18 +270,19 @@ export function createCustomBlockController(
     return observer;
   };
   const syncBlocks = (result: SurfaceHomeDisplay) => {
-    const liveIds = new Set<string>(), assets = result.custom_pages ?? {};
+    const liveIds = new Set<string>(), pieces = result.pieces ?? {};
     for (const section of groups.querySelectorAll<HTMLElement>("[data-home-custom-block]")) {
       const blockId = section.dataset.homeCustomBlock, assetId = section.dataset.homeCustomAsset;
       const slot = section.querySelector<HTMLElement>("[data-home-custom-slot]");
       if (!blockId || !assetId || !slot) continue;
-      const asset = Object.hasOwn(assets, assetId) ? assets[assetId] : undefined;
-      if (!asset && !readCustomPage) continue;
+      const piece = Object.hasOwn(pieces, assetId) ? pieces[assetId]!.content : undefined;
+      if (piece?.kind !== "page") continue;
       liveIds.add(blockId);
-      const signature = sig(asset, assetId), existing = mounted.get(blockId);
+      // A piece never changes once written, so its id says whether the frame on the page is still the right one.
+      const signature = assetId, existing = mounted.get(blockId), asset = { asset_id: assetId, title: slot.dataset.homeCustomTitle ?? "", html: piece.html, css: piece.css, js: piece.js };
       if (existing && existing[1] === slot && existing[0] === signature) continue;
       if (existing) disposeOne(blockId);
-      const item: PendingSlot = [blockId, assetId, signature, slot, asset];
+      const item: PendingSlot = [blockId, signature, slot, asset];
       const obs = ensureObserver();
       if (obs) { pending.set(slot, item); obs.observe(slot); } else activate(item);
     }

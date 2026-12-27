@@ -344,12 +344,12 @@ test('AC-M1-06 local space, another account, and a revoked account cannot read o
 test('HOME-L5 the home layout goes between the person\'s own devices: only their row leaves and arrives (one row replacing another is HOME-L3)', { timeout: 120_000 }, async t => {
   const { source, target, owner, space } = await platformConfigPair(t);
   const ready = { beforeEffect: async () => undefined, current: noop };
-  const mine = { blocks: [{ kind: 'platform' as const, block: 'next' as const, count: 5 }] }, theirs = { blocks: [{ kind: 'platform' as const, block: 'since' as const, hidden: true as const }] };
+  const mine = { blocks: [{ id: 'a', kind: 'platform' as const, block: 'outline' as const, count: 5 }] }, theirs = { blocks: [{ id: 'b', kind: 'platform' as const, block: 'since' as const, hidden: true as const }] };
   const layouts = <T>(side: typeof source, run: (db: LocalProjectDatabase['db']) => T | Promise<T>) => {
     const store = new LocalProjectDatabase(side.project().database_path);
     return Promise.resolve(run(store.db)).finally(() => store.close());
   };
-  await layouts(source, async db => { await createHomeLayouts(db, { actor_id: owner }).save(mine, ready, now); await createHomeLayouts(db, { actor_id: 'someone-else' }).save(theirs, ready, now); });
+  await layouts(source, async db => { await createHomeLayouts(db, { actor_id: owner }).save({ layout: mine }, ready, now); await createHomeLayouts(db, { actor_id: 'someone-else' }).save({ layout: theirs }, ready, now); });
   const selections = source.sync.status().collections.filter(row => row.group === 'platform' && row.selection.collection_id === 'home_layouts').map(row => row.selection);
   assert.equal(selections.length, 1, 'the home layout is its own platform collection');
   const make = (side: typeof source) => personalConfigRegistrations({ home: side.home, actor: owner, spaceId: space.spaceId, authorize: noop,

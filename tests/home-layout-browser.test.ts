@@ -5,7 +5,8 @@ import vm from "node:vm";
 import { buildSync } from "esbuild";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { homeBlocks, editLayout, rowOverridesOf } from "../apps/workbench/src/browser/project-home-render.js";
+import { landingAt, widthAt } from "../apps/workbench/src/browser/home/arrange.js";
+import { homeBlocks, editLayout, rowOverridesOf, type LayoutEdit } from "../apps/workbench/src/browser/home/layout.js";
 import { buildCustomPageBlockSrcdoc } from "../apps/workbench/src/browser/project-home-custom-block.js";
 
 test("HOME-0B User 12-06 #13: newly installed plugins append to end and show by default, and can be hidden in Adjust", () => {
@@ -13,18 +14,38 @@ test("HOME-0B User 12-06 #13: newly installed plugins append to end and show by 
   const p2 = "22222222-2222-4222-8222-222222222222";
   const p3 = "33333333-3333-4333-8333-333333333333";
   const defaults = homeBlocks(null, [p1, p2]);
-  assert.deepEqual(defaults.slice(-2), [
-    { kind: "plugin", plugin_id: p1 },
-    { kind: "plugin", plugin_id: p2 },
-  ], "default layout appends plugins at end with hidden omitted (visible by default)");
-
-  const saved: HomeLayout = { blocks: [{ kind: "platform", block: "next" }, { kind: "plugin", plugin_id: p1, hidden: true }] };
+  assert.deepEqual(defaults.slice(-2), [{ id: "plugin:" + p1, kind: "plugin", plugin_id: p1 }, { id: "plugin:" + p2, kind: "plugin", plugin_id: p2 }]);
+  const saved: HomeLayout = { blocks: [{ id: "platform:since", kind: "platform", block: "since" }, { id: "mine", hidden: true, kind: "plugin", plugin_id: p1 }] };
   const afterInstall = homeBlocks(saved, [p1, p3]);
-  const added = afterInstall.at(-1);
-  assert.deepEqual(added, { kind: "plugin", plugin_id: p3 }, "newly installed plugin appends at end and shows by default");
-  const hidden = editLayout(afterInstall, { kind: "toggle", index: afterInstall.length - 1 });
-  assert.ok(hidden);
-  assert.deepEqual(hidden.blocks.at(-1), { kind: "plugin", plugin_id: p3, hidden: true }, "person can hide it in Adjust");
+  assert.deepEqual(afterInstall.at(-1), { id: "plugin:" + p3, kind: "plugin", plugin_id: p3 }, "newly installed plugin appends at end and shows by default");
+  assert.equal(afterInstall.filter(block => block.kind === "plugin" && block.plugin_id === p1).length, 1, "one the person put away does not come back by itself");
+  assert.deepEqual(editLayout(afterInstall, { kind: "set", id: "plugin:" + p3, change: { hidden: true } })?.blocks.at(-1), { id: "plugin:" + p3, hidden: true, kind: "plugin", plugin_id: p3 });
+});
+
+test("each change to the arrangement touches one block, and one that names nothing or does not belong to the block changes nothing", () => {
+  const blocks = homeBlocks({ blocks: [{ id: "a", kind: "text", body: "" }, { id: "b", width: 4, kind: "text", body: "" }, { id: "c", kind: "figure", plugin_id: "p", block_id: "x" }] }, []);
+  const after = (change: LayoutEdit) => editLayout(blocks, change)?.blocks.filter(block => block.id.length === 1).map(block => `${block.id}${block.width ?? 6}`).join(" ");
+  assert.equal(after({ kind: "place", id: "c", before: "a" }), "c6 a6 b4");
+  assert.equal(after({ kind: "place", id: "c", before: "a", beside: "a" }), "c3 a3 b4", "two whole rows side by side take half each");
+  assert.equal(after({ kind: "place", id: "a", before: null }), "b4 c6 a6");
+  assert.equal(after({ kind: "set", id: "b", change: { width: 2 } }), "a6 b2 c6");
+  assert.equal(after({ kind: "remove", id: "b" }), "a6 c6");
+  assert.deepEqual(editLayout(blocks, { kind: "set", id: "b", change: { width: 6, name: "本周" } })?.blocks[1], { id: "b", name: "本周", kind: "text", body: "" }, "a whole row is what a block does by itself");
+  for (const change of [{ kind: "remove", id: "platform:since" }, { kind: "set", id: "gone", change: {} }, { kind: "set", id: "a", change: { look: "share" } }, { kind: "set", id: "c", change: { body: "x" } }, { kind: "add", block: blocks[0]! }] as LayoutEdit[]) {
+    assert.equal(editLayout(blocks, change), null, JSON.stringify(change));
+  }
+  assert.ok(editLayout([...blocks, { id: "p1", kind: "plugin", plugin_id: "p" }, { id: "p2", kind: "plugin", plugin_id: "p" }], { kind: "remove", id: "p2" }), "a second copy can go");
+});
+
+test("where a carried block would stand: beside another near its sides, above or below it elsewhere, and always a row of its own on a narrow page", () => {
+  const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect;
+  const cells = [{ id: "a", box: box(0, 0, 600, 100) }, { id: "b", box: box(0, 120, 290, 100) }, { id: "c", box: box(310, 120, 290, 100) }];
+  const at = (carried: string, x: number, y: number, wide = true) => { const found = landingAt(cells, carried, x, y, wide); return found && [found.before, found.beside]; };
+  assert.deepEqual([at("c", 10, 50), at("c", 590, 50), at("c", 300, 10), at("c", 300, 90)], [["a", "a"], ["b", "a"], ["a", undefined], ["b", undefined]]);
+  assert.deepEqual(at("a", 595, 170), [null, "c"], "past the last one");
+  assert.deepEqual(at("c", 10, 20, false), ["a", undefined]);
+  assert.equal(landingAt([cells[0]!], "a", 5, 5, true), null, "the only block has nowhere else to go");
+  assert.deepEqual([190, 260, 420, 590].map(width => widthAt(width, 600)), [2, 3, 4, 6]);
 });
 
 test("HOME-CUT1B browser layout editor updates and reads row_overrides cleanly", () => {
@@ -329,18 +350,12 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
     layout: {
       can_undo: false,
       layout: {
-        blocks: [{ kind: "custom_page", block_id: "blk-1", asset_id: "sprint-board", title: "Sprint Board" }],
+        blocks: [{ id: "blk-1", name: "Sprint Board", kind: "piece", piece_id: "sprint-board" }],
       },
     },
-    custom_pages: {
-      "sprint-board": {
-        asset_id: "sprint-board",
-        title: "Sprint Board",
-        html: '<div id="board">Sprint 42</div><script>alert(1)</script>',
-        css: "#board { padding: 8px; }",
-        js: "window.molisCustomBlock.onRefresh(() => {});",
-        updated_at: "2026-12-08T00:00:00.000Z",
-      },
+    pieces: {
+      "sprint-board": { piece_id: "sprint-board", created_at: "2026-12-08T00:00:00.000Z", content: { kind: "page", asked: "",
+        html: '<div id="board">Sprint 42</div><script>alert(1)</script>', css: "#board { padding: 8px; }", js: "window.molisCustomBlock.onRefresh(() => {});" } },
     },
     display: { owners: {}, rows: [] },
   };
@@ -412,7 +427,7 @@ test("ui-04 production project-home.ts entry lazy-mounts custom_page blocks into
   await waitUntil(() => layoutReads.length === 1);
   await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal(groups.querySelector("iframe.home-custom-block__frame"), iframe, "a notice of the arrangement already shown changes nothing");
-  kept = { can_undo: true, layout: { blocks: [{ kind: "custom_page", block_id: "blk-1", asset_id: "sprint-board", title: "Sprint Board", hidden: true }] } };
+  kept = { can_undo: true, layout: { blocks: [{ id: "blk-1", name: "Sprint Board", hidden: true, kind: "piece", piece_id: "sprint-board" }] } };
   arrangedElsewhere(2);
   await waitUntil(() => groups.querySelector("[data-home-custom-slot]") === null);
   assert.deepEqual(layoutReads, ["read", "read"]);

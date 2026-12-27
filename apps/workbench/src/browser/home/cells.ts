@@ -1,0 +1,130 @@
+import type { PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { HomeBlock, SurfaceBlockOffer, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { activeUiLocale, escapeHtml as e, format, icon, renderButton, renderPresentationBlock, renderSwitch, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { HOME_WIDTHS, isRemovable, widthOf } from "./layout.js";
+
+// The home's cells: each block stands in one, on a page of six columns. While the person customizes the page every cell carries its own
+// grip, name, look and size in place; the content under them is the same as when they do not.
+
+const word = (key: string, args: Record<string, string | number> = {}): string => say.text({ owner: "workbench", key,
+  args: Object.entries(args).map(([name, value]) => typeof value === "number" ? { name, kind: "number" as const, number: value } : { name, kind: "text" as const, text: value }) });
+
+export interface CellView {
+  editing: boolean;
+  /** The block whose look and size are open. */
+  open: string | null;
+  figures: ReadonlyMap<string, SurfaceBlockResult>;
+  /** Turns a plugin's own path into one this page may load a picture from. */
+  media(pluginId: string, path: string): string;
+}
+
+const LOOK_KEYS = {
+  figure: "workbench.home.look.figure", progress: "workbench.home.look.progress", columns: "workbench.home.look.columns", trend: "workbench.home.look.trend",
+  share: "workbench.home.look.share", total: "workbench.home.look.total", list: "workbench.home.look.list", wall: "workbench.home.look.wall", single: "workbench.home.look.single",
+} as const satisfies Record<PresentationBlockLook, string>;
+export const lookName = (look: PresentationBlockLook) => word(LOOK_KEYS[look]);
+const WIDTH_WORDS = { 2: "⅓", 3: "½", 4: "⅔" } as const;
+
+const FIGURE_STATES = {
+  disabled: "workbench.home.word.disabled", unoffered: "workbench.home.figure.unoffered", reading: "workbench.home.word.reading",
+} as const;
+
+/** A plugin's figures or pictures. One that cannot be shown says why in its place, so the page keeps its shape. */
+export function figureHtml(block: Extract<HomeBlock, { kind: "figure" }>, title: string, view: CellView): string {
+  const read = view.figures.get(block.id), options = { locale: activeUiLocale(), title, titled: true, media: (path: string) => view.media(block.plugin_id, path) };
+  if (!read) return `<p class="mw-first-page__quiet">${e(word(FIGURE_STATES.reading))}</p>`;
+  if (read.state === "disabled" || read.state === "unoffered") return `<p class="mw-first-page__quiet">${e(word(FIGURE_STATES[read.state]))}</p>`;
+  if (read.state !== "ok") return renderPresentationBlock({ state: read.state }, undefined, options);
+  return renderPresentationBlock({ owner: block.plugin_id, owner_prefix: read.owner_prefix, gives: read.gives, answer: read.answer } as Parameters<typeof renderPresentationBlock>[0], block.look, options);
+}
+
+const key = (verb: string, ...parts: (string | number)[]) => ["cell", verb, ...parts.map(part => encodeURIComponent(String(part)))].join(":");
+const control = (label: string, name: string, attrs: Record<string, string> = {}) => renderButton({ label, variant: "ghost", size: "sm", attrs: { "data-home-control": name, ...attrs } });
+
+function choice(label: string, field: string, block: HomeBlock, options: readonly (readonly [value: string | number, label: string])[], chosen: string | number): string {
+  return `<div class="home-cell__field"><span>${e(label)}</span><span class="mw-toggle-group" role="group" aria-label="${e(label)}">${options.map(([value, text]) =>
+    `<button type="button" class="mw-toggle${value === chosen ? " is-current" : ""}" data-home-control="${e(key("set", block.id, field, value))}" aria-pressed="${value === chosen}">${e(text)}</button>`).join("")}</span></div>`;
+}
+const toggle = (label: string, field: string, block: HomeBlock, on: boolean) =>
+  renderSwitch({ label, checked: on, attrs: { "data-home-cell-toggle": field, "data-home-cell-of": block.id } });
+
+/** What can be changed about this block, and nothing that would change nothing. */
+function options(block: HomeBlock, blocks: readonly HomeBlock[], view: CellView, rows: number | undefined): string {
+  const read = view.figures.get(block.id), answer = read?.state === "ok" ? read : undefined;
+  const looks = block.kind === "plugin" ? choice(word("workbench.home.cell.look"), "form", block, [["", word("workbench.home.layout.style.auto")], ["row", word("workbench.home.look.list")], ["card", word("workbench.home.look.card")]], block.form ?? "")
+    : answer && answer.looks.length > 1 ? choice(word("workbench.home.cell.look"), "look", block, answer.looks.map(look => [look, lookName(look)] as const), block.kind === "figure" && block.look && answer.looks.includes(block.look) ? block.look : answer.looks[0]!) : "";
+  const variants = answer?.answer.choices ? `<label class="home-cell__field"><span>${e(word("workbench.home.cell.variant"))}</span><select class="mw-select" data-home-cell-variant="${e(block.id)}">${answer.answer.choices.map(({ id, label }) =>
+    `<option value="${e(id)}"${id === answer.answer.choice ? " selected" : ""}>${e(say.text({ ...label, ...("key" in label ? { owner: (block as { plugin_id: string }).plugin_id } : {}) } as Parameters<typeof say.text>[0]))}</option>`).join("")}</select></label>` : "";
+  const count = rows === undefined ? "" : choice(word("workbench.home.cell.count"), "count", block, [...new Set([3, rows, 8])].sort((a, b) => a - b).map(value => [value, String(value)] as const), rows);
+  const own = block.kind === "text" ? `<textarea class="mw-input home-cell__text" rows="4" data-home-cell-body="${e(block.id)}" aria-label="${e(word("workbench.home.cell.text"))}" placeholder="${e(word("workbench.home.cell.text-hint"))}">${e(block.body)}</textarea>` : "";
+  return `<div class="home-cell__options">
+    <input class="mw-input home-cell__name" data-home-cell-name="${e(block.id)}" value="${e(block.name ?? "")}" aria-label="${e(word("workbench.home.layout.text-title"))}" placeholder="${e(word("workbench.home.cell.name-hint"))}">${own}
+    <div class="home-cell__fields">${looks}${variants}${count}${choice(word("workbench.home.cell.width"), "width", block, HOME_WIDTHS.map(width => [width, width === 6 ? word("workbench.home.cell.width-full") : WIDTH_WORDS[width]] as const), widthOf(block))}
+      ${toggle(word("workbench.home.layout.text-title"), "untitled", block, !block.untitled)}${toggle(word("workbench.home.cell.tint"), "tinted", block, Boolean(block.tinted))}
+      ${isRemovable(block, blocks) ? control(word("workbench.home.layout.remove"), key("remove", block.id)) : ""}</div></div>`;
+}
+
+/** One cell. `title` is what the block is called; `rows` how many it opens with, where it has rows. */
+export function cellHtml(block: HomeBlock, blocks: readonly HomeBlock[], content: { title: string; body: string; rows?: number }, view: CellView): string {
+  const open = view.editing && view.open === block.id, state = `${block.tinted ? " is-tinted" : ""}${block.untitled ? " is-untitled" : ""}${view.editing ? " is-editing" : ""}${open ? " is-open" : ""}`;
+  const head = view.editing ? `<div class="home-cell__head">
+      <button type="button" class="home-cell__grip" data-home-grip="${e(block.id)}" aria-label="${e(word("workbench.home.cell.move", { name: content.title }))}">${icon("grip")}</button>
+      <button type="button" class="home-cell__title" data-home-control="${e(key("open", block.id))}" aria-expanded="${open}">${e(content.title)}${icon("chevron-down")}</button>
+      ${control(word("workbench.home.cell.put-away"), key("hide", block.id))}</div>${open ? options(block, blocks, view, content.rows) : ""}` : "";
+  const resize = view.editing ? `<button type="button" class="home-cell__resize" data-home-resize="${e(block.id)}" aria-label="${e(word("workbench.home.cell.resize", { name: content.title }))}"></button>` : "";
+  return `<div class="home-cell${state}" data-home-cell="${e(block.id)}" data-home-width="${widthOf(block)}">${head}<div class="home-cell__body"${view.editing ? " inert" : ""}>${content.body || (view.editing ? `<p class="mw-first-page__quiet">${e(word("workbench.home.cell.nothing-yet"))}</p>` : "")}</div>${resize}</div>`;
+}
+
+/** The line over the page while it is being customized: how to, what went wrong, and the ways back. */
+export function editBar(state: { canUndo: boolean; custom: boolean; hiddenRows: number; unsaved: boolean }): string {
+  const said = state.unsaved ? `<span role="alert">${e(word("workbench.home.edit.unsaved"))}</span>${control(word("workbench.home.edit.save-again"), "layout:save-again")}` : `<span class="home-edit__how">${e(word("workbench.home.edit.how"))}</span>`;
+  return `<div class="home-edit" data-home-cell="edit-bar" role="toolbar" aria-label="${e(word("workbench.home.layout.title"))}"><div class="home-edit__said">${said}</div><div class="home-edit__acts">${
+    state.hiddenRows ? control(word("workbench.home.layout.restore-hidden-rows", { count: state.hiddenRows }), "layout:row-reset-hidden") : ""}${
+    state.canUndo ? control(word("workbench.home.layout.undo"), "layout:undo") : ""}${state.custom ? control(word("workbench.home.layout.reset"), "layout:reset") : ""}${
+    renderButton({ label: word("workbench.home.layout.done"), variant: "primary", size: "sm", attrs: { "data-home-control": "layout:done" } })}</div></div>`;
+}
+
+/** A small likeness of the look: what the person picks looks like what they get. */
+const MINIATURES: Readonly<Record<PresentationBlockLook | "text", string>> = {
+  figure: "<b>24</b>", total: "<b>206</b>", progress: '<b>¾</b><i style="--w:75%"></i>', columns: '<q style="--h:62%"></q><q style="--h:46%"></q><q style="--h:92%"></q>',
+  trend: '<svg viewBox="0 0 80 44" preserveAspectRatio="none"><path d="M0 34C16 30 24 36 40 22S64 8 80 12"/></svg>', share: '<u style="--g:5"></u><u style="--g:3"></u><u style="--g:2"></u>',
+  list: "<s></s><s></s><s></s>", wall: "<em></em><em></em><em></em>", single: "<em></em>", text: '<s style="--w:70%"></s><s></s><s style="--w:52%"></s>',
+};
+const FIRST_LOOKS = { value: ["figure"], series: ["columns", "share", "list"], media: ["wall", "single"] } as const satisfies Record<SurfaceBlockOffer["gives"], readonly PresentationBlockLook[]>;
+const tile = (look: PresentationBlockLook | "text", label: string, name: string) =>
+  `<button type="button" class="home-add__tile" data-home-control="${e(name)}"><span class="home-add__mini" data-look="${look}" aria-hidden="true">${MINIATURES[look]}</span><span>${e(label)}</span></button>`;
+
+export interface AddView {
+  hidden: readonly { id: string; title: string }[];
+  /** What has a place on the page and nothing to show in it yet. */
+  waiting: readonly string[];
+  /** `null` while what the plugins offer is being read. */
+  offers: readonly SurfaceBlockOffer[] | null;
+  ownerName(pluginId: string): string;
+  /** A block about one object, waiting for the person to pick which. */
+  picking: { offer: SurfaceBlockOffer; look: PresentationBlockLook; found: readonly { id: string; label: string }[];
+    /** There are more than the page has read, so one can be looked for by name. */
+    more: boolean; failed?: boolean } | null;
+}
+
+/** What can be put on the page, at its foot: what was put away, the person's own, then each plugin's declared figures and pictures. */
+export function addPanel(view: AddView): string {
+  const group = (name: string, body: string) => `<section class="home-add__group"><h3>${e(name)}</h3>${body}</section>`;
+  const owners = [...new Set(view.offers?.map(offer => offer.plugin_id) ?? [])];
+  const away = view.hidden.length ? group(word("workbench.home.add.put-away"), `<div class="home-add__away">${view.hidden.map(({ id, title }) =>
+    renderButton({ label: title, variant: "secondary", size: "sm", icon: "plus", attrs: { "data-home-control": key("show", id) } })).join("")}</div>`) : "";
+  const plugins = owners.map(owner => {
+    const mine = view.offers!.filter(offer => offer.plugin_id === owner), picking = view.picking?.offer.plugin_id === owner ? view.picking : null;
+    const tiles = mine.flatMap(offer => (offer.look && !(FIRST_LOOKS[offer.gives] as readonly string[]).includes(offer.look) ? [offer.look, ...FIRST_LOOKS[offer.gives]] : FIRST_LOOKS[offer.gives]).map(look =>
+      tile(look, FIRST_LOOKS[offer.gives].length > 1 ? `${say.text(offer.title)} · ${lookName(look)}` : say.text(offer.title), ["add", "figure", ...[offer.plugin_id, offer.block_id, look].map(encodeURIComponent)].join(":")))).join("");
+    const pick = picking ? `<div class="home-add__pick" role="group" aria-label="${e(word("workbench.home.add.which", { name: say.text(picking.offer.title) }))}"><p>${e(word("workbench.home.add.which", { name: say.text(picking.offer.title) }))}</p>${
+      picking.found.map(({ id, label }) => renderButton({ label, variant: "secondary", size: "sm", attrs: { "data-home-control": "add:about:" + encodeURIComponent(id) } })).join("")}${
+      picking.found.length ? "" : `<span class="mw-first-page__quiet" role="status">${e(word(picking.failed ? "workbench.home.word.unreadable" : "workbench.home.add.none-to-show"))}</span>`}${
+      picking.more ? `<input class="mw-input" type="search" data-home-pick-query aria-label="${e(word("workbench.home.add.find"))}" placeholder="${e(word("workbench.home.add.find"))}">` : ""}</div>` : "";
+    return group(view.ownerName(owner), `<div class="home-add__tiles">${tiles}</div>${pick}`);
+  }).join("");
+  return `<section class="home-add" data-home-cell="add-panel"><h2>${e(word("workbench.home.add.title"))}</h2>${away}<div class="home-add__groups">${
+    group(word("workbench.home.add.own"), `<div class="home-add__tiles">${tile("text", word("workbench.home.add.text"), "add:text")}</div>`)}${
+    view.offers === null ? `<p class="mw-first-page__quiet">${e(word("workbench.home.word.reading"))}</p>` : plugins}</div>${
+    view.waiting.length ? `<p class="home-add__waiting">${e(word("workbench.home.add.waiting", { names: format.list.text([...view.waiting]) }))}</p>` : ""}</section>`;
+}

@@ -162,7 +162,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       bindActionHandler(surfaceCompositionActions.blocks, async (_input, caller) => ({ blocks: await listBlocks(forCall(caller)) })),
       bindActionHandler(surfaceCompositionActions.readBlocks, async ({ blocks }, caller) => ({ results: await readBlocks(blocks, forCall(caller)) })),
       bindActionHandler(homeLayoutActions.read, (_input, caller) => layout(caller).layouts.read()),
-      bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.save(input.layout, control, now)); }),
+      bindActionHandler(homeLayoutActions.save, (input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.save(input, control, now)); }),
       bindActionHandler(homeLayoutActions.undo, (_input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.undo(control, now)); }),
       bindActionHandler(homeLayoutActions.reset, (_input, caller) => { const { layouts, control, now } = layout(caller); return announced(layouts.reset(control, now)); }),
     ],

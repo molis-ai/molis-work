@@ -1,4 +1,5 @@
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { objectsOf } from "../home/objects.js";
 import { directorySurface, readClientPluginDirectory } from "../../client-directory.js";
 import type { FrameScope } from "../plugin-frame/types.js";
 import { directoryWidth } from "./directory-width.js";
@@ -406,6 +407,7 @@ function mountEditingWorkspace(
           },
           offerApi: (path, method, body, signal) => molisWorkRequest(page.route(path), { method, body, signal }),
           routePrefix: page.route(""),
+          objects: (kind, query, signal) => objectsOf(page.route, kind, query, signal),
           headers: () => molisWorkControlHeaders(),
           words: (text, signal) =>
             globalThis.molisWorkSurfaceText?.install(page.route("/api/ui/locales"), text, signal) ?? Promise.resolve(),

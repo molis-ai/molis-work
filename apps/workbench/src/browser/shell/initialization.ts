@@ -1,4 +1,5 @@
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { objectsOf } from "../home/objects.js";
 import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -255,6 +256,7 @@ function mountHomeAndDeferred(
     changed: positionChanged,
     offerApi: (path, method, body, signal) => molisWorkRequest(route(path), { method, body, signal }),
     routePrefix: route(""),
+    objects: (kind, query, signal) => objectsOf(route, kind, query, signal),
     headers: () => molisWorkControlHeaders(),
     words: (text, signal) =>
       globalThis.molisWorkSurfaceText?.install(route("/api/ui/locales"), text, signal) ?? Promise.resolve(),

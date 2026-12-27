@@ -3,14 +3,14 @@ import type { HostHomeParts, HostPersonEntry } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, actionResultSubject, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, READ_ONLY_EFFECTS, actionResultSubject, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PRESENTATION_FORM_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { SURFACES_PROVIDER_ID, homeLayoutActions, type HomeBlock, type HomeCustomPageAsset, type HomeLayout, type HomeLayoutState, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
+import { SURFACES_PROVIDER_ID, homeLayoutActions, surfaceCompositionActions, type HomeLayoutSave, type HomeLayoutState, type SurfaceBlockRequest, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeFiguresAnswer, HomeOffersAnswer, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { createHomeCustomPages, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
+import { createHomeLayouts, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { HOME_PROVIDER_ID } from "./home-actions.js";
 import { createHomeEventReader, homeEventActions, homeEventWindow, type HomeEventOpenInput } from "./home-actions.js";
 import { hasPackage } from "./installed-release.js";
@@ -24,7 +24,7 @@ import type { pluginRouteControl } from "./plugin-actions-client.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";
 import { UNSTARTED_GENERATION, type HomeDirectoryEntry, type SurfaceHomeCatalogReader } from "./surface-home-directory.js";
 import {
-  assertHomeDisplayReader, grantSurfaceHomeText, grantSurfaceRowText, homeObjectClick, homeReference as reference,
+  assertHomeDisplayReader, grantSurfaceFigureText, grantSurfaceHomeText, grantSurfaceRowText, homeObjectClick, homeReference as reference,
   openHomeObject, openProvedHomeObject, ownerReader, projectHomeDisplay, projectHomePeek, stageNavigation,
   type HomeReadSample, type SurfaceTextScope,
 } from "./surface-home-display.js";
@@ -316,7 +316,8 @@ export async function handleSurfaceSlotHttp(context: ProjectRequestContext): Pro
 type HomeTarget = NonNullable<SurfacePluginCard["open" | "enable"]> | NonNullable<SurfacePluginCard["start"]>[number];
 type HomeIntent = { kind: "read"; recent_reader?: string; slice?: string; slice_partition?: string | null; verify?: { plugin: string; partition: string | null }[] } | { kind: "click"; owner: string; target: Record<string, unknown> }
   | { kind: "correct"; correction: NonNullable<ReturnType<typeof positionCorrection>> }
-  | { kind: "layout"; change: "save"; layout: HomeLayout } | { kind: "layout"; change: "read" | "undo" | "reset" };
+  | { kind: "figures"; asked: { id: string; block: SurfaceBlockRequest }[] } | { kind: "available" }
+  | ({ kind: "layout"; change: "save" } & HomeLayoutSave) | { kind: "layout"; change: "read" | "undo" | "reset" };
 
 const invalidHome = () => new ActionError("actions.input_invalid", "Invalid home request", { text_key: "common.error.invalid" });
 const homeCardChanged = () => new ActionError("actions.provider_changed", "Home card changed", { text_key: "workbench.surfaces.error.home-changed" });
@@ -336,9 +337,19 @@ function homeIntent(body: Record<string, unknown>, click: boolean): HomeIntent {
   if (Object.hasOwn(body, "layout")) {
     const layout = body.layout;
     if (Object.keys(body).length !== 1 || !isRecord(layout)) throw invalidHome();
-    if (layout.change === "save" && Object.keys(layout).length === 2 && isRecord(layout.layout)) return { kind: "layout", change: "save", layout: layout.layout as unknown as HomeLayout };
+    if (layout.change === "save" && Object.keys(layout).every(key => key === "change" || key === "layout" || key === "pieces") && isRecord(layout.layout)) {
+      return { kind: "layout", change: "save", ...(layout as unknown as HomeLayoutSave) };
+    }
     if ((layout.change === "read" || layout.change === "undo" || layout.change === "reset") && Object.keys(layout).length === 1) return { kind: "layout", change: layout.change };
     throw invalidHome();
+  }
+  if (Object.hasOwn(body, "available")) {
+    if (Object.keys(body).length !== 1 || body.available !== true) throw invalidHome();
+    return { kind: "available" };
+  }
+  if (Object.hasOwn(body, "figures")) {
+    if (Object.keys(body).length !== 1 || !Array.isArray(body.figures) || !body.figures.every(asked => isRecord(asked) && Object.keys(asked).length === 2 && typeof asked.id === "string" && isRecord(asked.block))) throw invalidHome();
+    return { kind: "figures", asked: body.figures as { id: string; block: SurfaceBlockRequest }[] };
   }
   if (Object.keys(body).some(key => key !== "recent_reader" && key !== "correct" && key !== "slice" && key !== "slice_partition" && key !== "verify")) throw invalidHome();
   if (body.verify !== undefined && (!Array.isArray(body.verify) || !body.verify.every(value => isRecord(value) && typeof value.plugin === "string" && (value.partition === null || typeof value.partition === "string")))) throw invalidHome();
@@ -511,9 +522,22 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
         });
       };
       if (intent.kind === "layout") {
-        const state = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, { layout: intent.layout }) : layoutCall<Record<string, never>>(homeLayoutActions[intent.change], {}));
+        const state = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, { layout: intent.layout, ...(intent.pieces ? { pieces: intent.pieces } : {}) }) : layoutCall<Record<string, never>>(homeLayoutActions[intent.change], {}));
         requireSynchronous(transport.assert_authority_current?.());
         deliver(state);
+        return true;
+      }
+      if (intent.kind === "figures" || intent.kind === "available") {
+        const read = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
+        const call = <Input, Output>(action: ActionDefinition<Input, Output>, input: Input) => read.invoke({ ...action, provider_id: SURFACES_PROVIDER_ID }, input, { ...transport, signal });
+        const answer: HomeFiguresAnswer | HomeOffersAnswer = intent.kind === "available" ? await call(surfaceCompositionActions.blocks, {})
+          : { figures: Object.fromEntries((await call(surfaceCompositionActions.readBlocks, { blocks: intent.asked.map(asked => asked.block) })).results.map((result, index) => [intent.asked[index]!.id, result])) };
+        requireSynchronous(transport.assert_authority_current?.());
+        const owned = "blocks" in answer ? answer.blocks.map(block => ({ owner: block.plugin_id, shown: block }))
+          : intent.kind === "figures" ? intent.asked.map(asked => ({ owner: asked.block.plugin_id, shown: answer.figures[asked.id] })) : [];
+        const words = grantSurfaceFigureText(context.catalog.entries, owned, context.textScope);
+        try { deliver({ ...answer, ...(words.text.length ? { surface_text: words.text } : {}) }); }
+        catch (error) { words.release(); throw error; }
         return true;
       }
       const deadline = intent.kind !== "click" || intent.target.kind === "peek" ? startSurfaceRead(signal, intent.kind === "read" && webSurfaceSession() ? intent.slice ? "slice" : "home" : "bounded") : undefined;
@@ -548,22 +572,10 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
           sample.assertCurrent();
           const words = grantSurfaceHomeText(sample, display, context.textScope);
           const layout = intent.slice ? undefined : await layoutCall<Record<string, never>>(homeLayoutActions.read, {}).catch(error => { words.release(); throw error; });
-          const customBlocks = layout?.layout?.blocks.filter((block): block is Extract<HomeBlock, { kind: "custom_page" }> => block.kind === "custom_page" && !block.hidden) ?? [];
-          let customPages: Record<string, HomeCustomPageAsset> | undefined;
-          if (customBlocks.length) {
-            const hasTable = runtime.store.db.prepare<[], { ok: number }>("SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'home_custom_pages'").get();
-            if (hasTable) {
-              const store = createHomeCustomPages(runtime.store.db, caller);
-              const found: Record<string, HomeCustomPageAsset> = {};
-              for (const block of customBlocks) {
-                if (Object.hasOwn(found, block.asset_id)) continue;
-                const asset = store.read(block.asset_id);
-                if (asset) found[block.asset_id] = asset;
-              }
-              if (Object.keys(found).length) customPages = found;
-            }
-          }
-          try { deliverCurrent({ ...display, ...(words.text.length ? { surface_text: words.text } : {}), ...(layout ? { layout } : {}), ...(customPages ? { custom_pages: customPages } : {}) }); }
+          const shown = layout?.layout?.blocks.flatMap(block => block.kind === "piece" && !block.hidden ? [block.piece_id] : []) ?? [];
+          const own = shown.length ? createHomeLayouts(runtime.store.db, caller) : undefined;
+          const pieces = Object.fromEntries(shown.flatMap(id => { const piece = own!.piece(id); return piece ? [[id, piece]] : []; }));
+          try { deliverCurrent({ ...display, ...(words.text.length ? { surface_text: words.text } : {}), ...(layout ? { layout } : {}), ...(shown.length ? { pieces } : {}) }); }
           catch (error) { words.release(); throw error; }
         } else if (intent.kind === "correct") {
           deliverCurrent(await correctSurfacePosition(sample, context, { kind: "home" }, sample.description.groups, intent.correction, displayValues(sample, client, caller, transport)));

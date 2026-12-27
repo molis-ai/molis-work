@@ -361,15 +361,15 @@ test("PR-35 P1-43 S3-3-P1-14 custom-page block refresh releases surface_text gra
   setGlobal("navigator", { language: "en" });
   setGlobal("molisWorkMainline", undefined);
 
-  const blockAsset = { asset_id: "asset-1", title: "Widget", html: "<p>hi</p>", css: "", js: "" };
+  const piece = { piece_id: "asset-1", created_at: "2026-12-08T00:00:00.000Z", content: { kind: "page", html: "<p>hi</p>", css: "", js: "", asked: "" } };
   const initialDisplay = {
     groups: [],
     display: { rows: [], owners: {} },
     layout: {
       can_undo: false,
-      layout: { blocks: [{ kind: "custom_page", block_id: "b1", asset_id: "asset-1", title: "Widget", visible: true }] },
+      layout: { blocks: [{ id: "b1", name: "Widget", kind: "piece", piece_id: "asset-1" }] },
     },
-    custom_pages: { "asset-1": blockAsset },
+    pieces: { "asset-1": piece },
     surface_text: [{ ref: "grant-initial", owner: "p", key: "k" }],
   } as unknown as SurfaceHomeDisplay;
 
@@ -446,6 +446,7 @@ test("PR-35 P1-43 S3-3-P1-14 custom-page block refresh releases surface_text gra
   const mounted = mountHome({
     root: surface as unknown as HTMLElement,
     shown: () => true,
+    objects: async () => [],
     projectKey: "p1",
     translate: k => k,
     changed() {},

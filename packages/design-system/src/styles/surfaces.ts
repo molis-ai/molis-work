@@ -368,6 +368,7 @@ export const CHART_STYLES = `
   .mw-figure--block { column-gap: 6px; }
   .mw-figure--block > strong { font-size: 40px; line-height: 44px; }
   .mw-block__progress { margin: 0; font-size: 20px; line-height: 28px; font-weight: var(--weight-title, 600); }
+  .mw-block--titled .mw-columns__plot { margin-block-start: 26px; }
   .mw-block .mw-columns__label { max-inline-size: 100%; overflow: hidden; text-overflow: ellipsis; padding-inline: 2px; }
   .mw-block .mw-columns__plot > li[data-missing="true"] .mw-columns__bar { background: none; }
   .mw-block .mw-columns__plot > li[data-missing="true"] .mw-columns__value { color: var(--muted); font-weight: var(--weight-body, 400); }

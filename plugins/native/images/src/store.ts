@@ -159,6 +159,7 @@ export class ImagesStore {
     if (retained) {
       if (JSON.stringify(job) !== JSON.stringify(retained.job)) throw imagesErrors.request_conflict("Image job changed before deletion", { key: "images.error.job-changed" });
       if (!this.sync) throw imagesErrors.invalid("Image retention requires personal sync", { key: "common.error.invalid" });
+      retained.authorize();
       this.sync.retain("saved_images", this.db, JSON.stringify([job.project_id, "image", job.id]), {
         format: 1, spaceId: retained.spaceId, project: { id: job.project_id, title: job.project_id },
         record: Object.fromEntries(portableColumns.map(key => [key, job[key]])), images: retained.images,

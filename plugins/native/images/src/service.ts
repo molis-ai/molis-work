@@ -91,7 +91,8 @@ function requirePartition(expected: string, value: unknown): string {
 function readAssetFile(files: PluginOwnerFilesClient, image: GeneratedImage) {
   const bytes = files.read(`${IMAGES_ASSETS}/${image.filename}`);
   if (!bytes) throw imagesErrors.not_found("Image file not found", { key: "images.error.file-missing" });
-  return { bytes: Buffer.from(bytes), mime: image.mime_type, filename: image.filename };
+  if (bytes.byteLength !== image.byte_length) throw imagesErrors.invalid_image("Stored image length does not match the record", { key: "images.error.image-read" });
+  return { ...checkedImage(Buffer.from(bytes), image.mime_type), filename: image.filename };
 }
 
 function withInterruption(interruptions: Map<string, { projectId: string; at: string }>, job: ImageJob): ImageJob {
@@ -383,9 +384,8 @@ export class ImagesService {
     const job = this.getJob(projectId, id.split("/", 1)[0]!);
     const image = job.images.find(item => pictureId(job, item) === id);
     if (!image) throw imagesErrors.not_found("Image subject not found in job", { key: "images.error.image-not-found" });
-    const file = readAssetFile(this.options.files, image);
-    if (file.bytes.length !== image.byte_length) throw imagesErrors.invalid_image("Stored image length does not match the record", { key: "common.error.upstream" });
-    return { ...checkedImage(file.bytes, file.mime), job, image };
+    const { bytes, mime } = readAssetFile(this.options.files, image);
+    return { bytes, mime, job, image };
   }
 
   saveRecipe(id: string, recipe: Pick<ImageJob, "prompt" | "size" | "aspect_ratio">, control: ImagesControl) {

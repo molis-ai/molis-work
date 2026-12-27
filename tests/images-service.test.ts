@@ -30,7 +30,22 @@ test("Images Runtime persists bytes, isolates projects and deduplicates concurre
   assert.deepEqual(f.assets(), []);
 });
 
-test("W5-01-IMGPORT-02: two-job Home limit, cancellation and ignored late replies", async t => {
+test("Images rejects corrupt stored files on read without another provider call", async t => {
+  const f = await imageRuntimeFixture(t), client = f.client(), { model } = await f.service();
+  const { job } = await client.invoke(actions.start, { request_id: "check-file", model, prompt: "Blue leaves" });
+  const done = await imageTerminal(client, job.id);
+  const image = done.images[0]!, bytes = Buffer.from(IMAGE_PNG, "base64"), path = join(f.assetsDirectory(), image.filename);
+  const read = () => client.invoke(actions.image, { id: job.id, image_id: image.id });
+  for (const invalid of [bytes.subarray(1), Buffer.alloc(bytes.length)]) {
+    writeFileSync(path, invalid);
+    await assert.rejects(read(), { code: "images.invalid_image" });
+  }
+  writeFileSync(path, bytes);
+  assert.equal((await read()).base64, IMAGE_PNG);
+  assert.equal(f.calls.length, 1);
+});
+
+test("W5-01-IMGPORT-02: two-job partition limit, cancellation and ignored late replies", async t => {
   const replies = new Map<string, () => void>();
   const f = await imageRuntimeFixture(t, { respond: (input, response) => { replies.set(String(input.prompt), () => imageReply(response)); } });
   // Each partition's Images counts the generations in its own library (batch 108), so the cap is reached within one partition.
@@ -281,6 +296,7 @@ for (const count of [16_001, 40_000]) {
     const done = await imageTerminal(client, job.id);
     assert.equal(done.status, "succeeded", done.error);
     assert.ok(done.prompt === prompt, "the stored job keeps the whole prompt");
+    assert.equal(f.calls[0]?.prompt, prompt, "the provider sees every line of the original prompt");
     assert.equal(f.calls.length, 1, "the provider was called once");
   });
 }
@@ -333,7 +349,7 @@ test("RAC-2119 the action schema stays the outer gate for ids: a request id past
   assert.deepEqual(await client.invoke(actions.list, {}), { items: [], next_cursor: null }); assert.equal(f.calls.length, 0);
 });
 
-test("ARF-3 settled generations stop consuming Home capacity and disappear from active background tasks", async t => {
+test("ARF-3 settled generations release partition capacity and remain reportable for ten minutes", async t => {
   const held: ServerResponse[] = [];
   const f = await imageRuntimeFixture(t, { respond: (_input, response) => {
     if (f.calls.length > 2) imageReply(response); else held.push(response);

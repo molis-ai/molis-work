@@ -44,7 +44,7 @@ import {
   subjectContextPage,
   type ActionShape,
   type InferActionInput, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IMAGE_JOB_TOPICS } from "./constants.js";
 import { IMAGE_JOB_FAILURES, IMAGES_PLUGIN_ID, type GeneratedImage, type ImageJob, type ImageModel } from "./contract.js";
 import { IMAGES_FILES_READ, IMAGES_FILES_WRITE } from "./declarations.js";
@@ -106,7 +106,8 @@ function checkedRecipe(value: Recipe) {
   return value;
 }
 
-const openJob = (job: ImageJob) => ({ surface: IMAGES_PLUGIN_ID, id: job.id, title: job.prompt });
+const displayTitle = (job: ImageJob) => job.prompt || uiText.text("images.publication.picture");
+const openJob = (job: ImageJob) => ({ surface: IMAGES_PLUGIN_ID, id: job.id, title: displayTitle(job) });
 
 export function bindImagePublications(
   service: ImagesService,
@@ -216,7 +217,7 @@ const imagesSearchActions = {
 };
 
 const revisionOf = (job: ImageJob) => job.status === "saved" ? createHash("sha256").update(job.prompt).digest("hex") : `${job.status}:${job.finished_at ?? ""}:${job.images.length}`;
-const titleOf = (job: ImageJob) => searchText(job.prompt, 80) || (tryUiText("images.search.record-title") ?? "Generation record");
+const titleOf = (job: ImageJob) => searchText(displayTitle(job), 80) || uiText.text("images.search.record-title");
 const pictureInfo = (job: ImageJob, image: GeneratedImage) => ({
   revision: `${image.id}:${image.byte_length}${job.status === "saved" ? `:${revisionOf(job)}` : ""}`,
   title: `${titleOf(job)}${job.images.length > 1 ? ` (${job.images.indexOf(image) + 1})` : ""}.${imageExtensions[image.mime_type]}`,
@@ -231,7 +232,7 @@ function createImagesSearchHandlers(service: () => ImagesService): ActionHandler
     }))),
     bindFileEntriesHandler(imagesSearchActions.files, caller => service().listJobs(callerProject(caller)).flatMap(job => job.images.map(image => ({
       subject: { kind: "generated_image", id: pictureId(job, image) }, ...pictureInfo(job, image),
-      folder: [job.model || (tryUiText("images.files.default-folder") ?? "Generated images")], media_type: image.mime_type, size: image.byte_length, updated_at: job.finished_at ?? job.created_at,
+      folder: [job.model || uiText.text("images.files.default-folder")], media_type: image.mime_type, size: image.byte_length, updated_at: job.finished_at ?? job.created_at,
       open: { surface: IMAGES_PLUGIN_ID, id: job.id },
     })))),
     bindActionHandler(imagesSearchActions.fileContent, ({ subject }, caller) => {
@@ -239,12 +240,7 @@ function createImagesSearchHandlers(service: () => ImagesService): ActionHandler
       return fileContentOf({ subject, ...pictureInfo(job, image), media_type: mime, bytes });
     }),
     bindActionHandler(imagesSearchActions.subject, (input, caller) => {
-      let job: ImageJob;
-      try { job = service().getJob(callerProject(caller), input.subject_id); }
-      catch (error) {
-        if (/not_found/u.test(String((error as { code?: string })?.code ?? ""))) throw imagesErrors.not_found("Image job not found for subject", { key: "images.error.job-not-found" });
-        throw error;
-      }
+      const job = service().getJob(callerProject(caller), input.subject_id);
       return subjectContextPage({
         subject: { kind: "image_job", id: job.id }, revision: revisionOf(job), title: titleOf(job),
         content: [job.prompt, summaryOf(job)].filter(Boolean).join("\n"), open: { surface: IMAGES_PLUGIN_ID, id: job.id },
@@ -288,7 +284,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
 const role = <I, O>(definition: ActionDefinition<I, O>, name: ImageGenerationRole): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, ...IMAGE_GENERATION_PROTOCOL[name] } });
 const saveCopyInput = { type: "object", properties: { id, image_id: id, filename: text }, required: ["id", "image_id"] } as const;
 const saveCopyDef = createActionDefinition<InferActionInput<typeof saveCopyInput>, { item: Record<string, unknown>; surface?: string; subject_kind?: string }>("images.images.save_copy", "local_write", {
-  title: "保存图片副本", description: "Save a copy of a generated image through a file intake provider in the current project.",
+  title: "保存图片副本", description: "Save a copy of the selected image through a file intake provider available in this space.",
   scope: "project", audiences: ["user"], scheduling: "concurrent", subject_kinds: ["image"], result_subject: false, // The copy is the file provider's, and `id` is the job the picture came from.
   input_schema: saveCopyInput, output_schema: { type: "object", properties: { item: { type: "object" }, surface: { type: "string" }, subject_kind: { type: "string" } }, required: ["item"] },
   permissions: ["images:read"],
@@ -297,11 +293,11 @@ const saveCopyDef = createActionDefinition<InferActionInput<typeof saveCopyInput
 export const imagesActions = {
   // The person's own list: an Agent, a workflow or a client starts a job with the default model and is not shown what the person has set up.
   models: role(define<{ models: readonly ImageModel[] }>()("models.list", "生图模型列表", "List the image models saved in the model settings, whether each can be used now and which one is the default. Never an address or a key.", "query", "project", object({}), object({ models: array(modelSchema) }), ["model:read"], { audiences: ["user"] }), "models.list"),
-  list: withResultItems(define<Page<ImageJob>>()("jobs.list", "生成记录", "Page through this project's generation jobs and saved copies, newest first, with their status, prompts and image records. A saved copy is not a new generation.", "query", "project", pageRequest, historyPage, ["images:read"], { subject_kinds: ["image_job"] }), { list: "items", id: "id" }),
+  list: withResultItems(define<Page<ImageJob>>()("jobs.list", "生成记录", "Page through generation jobs and saved copies in this space, newest first, with their status, prompts and image records. A saved picture can have an empty caption.", "query", "project", pageRequest, historyPage, ["images:read"], { subject_kinds: ["image_job"] }), { list: "items", id: "id" }),
   get: role(define<{ job: ImageJob }>()("jobs.get", "读取生图任务", "Check the current status and results of a single image generation job without calling the provider again. Read-only.", "query", "project", object({ id }), changed, ["images:read"], { subject_kinds: ["image_job"] }), "generations.get"),
   start: role(define<{ job: ImageJob }>()("jobs.start", "生成图片", "Start a persistent, metered job with the original prompt. Leave out model to use the person's default image model; name one only when the person gave its ids. Generation requires authorization and does not grant access to the model settings. Reuse request_id on retry and check images.jobs.get. Disconnecting does not cancel the job.", "local_write", "project", generateInput, changed, ["images:generate", "model:invoke", IMAGES_FILES_WRITE], { external: true, execution: { cost: "metered" }, subject_kinds: ["image_job"], invalidates: [] }), "generate"),
   cancel: define<{ job: ImageJob }>()("jobs.cancel", "停止本机等待", "Stop waiting locally for the current job without restarting it. The provider may still generate the image or charge for it.", "local_write", "project", object({ id }), changed, ["images:generate"], { subject_kinds: ["image_job"], invalidates: [] }),
-  delete: define<{ deleted: true }>()("jobs.delete", "删除生成记录", "Permanently delete a terminal job and its local image files. Cancel a running job first.", "destructive", "project", object({ id }), object({ deleted: { const: true } }), ["images:delete", "images:read", IMAGES_FILES_WRITE], { subject_kinds: ["image_job"], removes_subject: true, invalidates: IMAGE_JOB_TOPICS }),
+  delete: define<{ deleted: true }>()("jobs.delete", "删除记录", "Delete a finished job or saved copy and any associated local images. Stop waiting for a running job first.", "destructive", "project", object({ id }), object({ deleted: { const: true } }), ["images:delete", "images:read", IMAGES_FILES_WRITE], { subject_kinds: ["image_job"], removes_subject: true, invalidates: IMAGE_JOB_TOPICS }),
   image: role(define<{ base64: string; mime_type: string; filename: string }>()("images.read", "读取生成图片", "Read the generated image bytes as Base64, MIME type and file name from the saved job.", "query", "project", object({ id, image_id: id }), object({ base64: text, mime_type: mime, filename: text }), ["images:read"], { subject_kinds: ["image_job"] }), "image.read"),
   editCopy: define<{ job: ImageJob }>()("jobs.edit_copy", "编辑副本", "Update the prompt or caption of a saved copy (status saved). This does not generate an image or call the provider.", "local_write", "project", object({ id, prompt: id }), changed, ["images:read", "images:write"], { subject_kinds: ["image_job", "generated_image"], invalidates: [] }),
   saveCopy: saveCopyDef,
@@ -342,6 +338,7 @@ export function createImagesActionHandlers(ports: ImagesActionPorts): ActionHand
       const target = (await ports.directory.discover()).find(view => view.availability.available && isFileCopyIntakeAction(view.action));
       if (!target) throw new ActionError("actions.unavailable", "No available action accepts an image copy", { text_key: "images.error.file-intake-unavailable" });
       const filename = input.filename?.trim() ? input.filename.trim() : img.filename;
+      await caller.beforeEffect();
       const saved = await ports.directory.invoke<{ item: Record<string, unknown> }>(
         { capability_id: target.capability_id, provider_id: target.provider.provider_id },
         { filename, mime: img.mime, bytes_base64: img.bytes.toString("base64") },
@@ -358,7 +355,7 @@ export function createImagesActionHandlers(ports: ImagesActionPorts): ActionHand
     }),
     bindDirectoryListHandler(imagesActions.directoryList, caller => [{
       rows: ports.service().listJobs(callerProject(caller)).map(job => ({
-        id: job.id, title: job.prompt, kind: "image_job", ...(job.status === "running" ? { state: job.status } : {}),
+        id: job.id, title: displayTitle(job), kind: "image_job", ...(job.status === "running" ? { state: job.status } : {}),
       })),
     }]),
     ...createImagesSearchHandlers(ports.service),

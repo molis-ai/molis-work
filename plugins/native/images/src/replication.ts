@@ -76,13 +76,16 @@ function validateImageValue(value: unknown, spaceId: string, projectId: string, 
     || typeof project.title !== "string" || !project.title.trim()) {
     throw imagesErrors.invalid("Image sync record does not match the space or project", { key: "common.error.invalid" });
   }
+  // A copy made from a published picture carries only the image. Its caption starts empty. A recipe always needs its prompt.
+  const uncaptioned = row.status === "saved" && row.prompt === "" && row.size === "" && row.aspect_ratio === ""
+    && Array.isArray(wire.images) && wire.images.length === 1;
   if (Object.keys(row).sort().join(",") !== [...portableColumns].sort().join(",")
     || row.id !== id || row.project_id !== projectId
     || !portableColumns.every(column => typeof row[column] === "string" || (column === "finished_at" && row[column] === null))
     || (row.status === "saved"
       ? row.api_format !== "" || row.model !== "" || row.connection_name !== "" || row.finished_at !== null || row.error !== ""
       : !["succeeded", "failed", "cancelled", "interrupted"].includes(String(row.status)) || !isImageModelApiFormat(row.api_format))
-    || !String(row.prompt).trim() || !isIsoTimestamp(row.created_at)
+    || (!uncaptioned && !String(row.prompt).trim()) || !isIsoTimestamp(row.created_at)
     || (row.finished_at !== null && !isIsoTimestamp(row.finished_at))
     || !Array.isArray(wire.images) || wire.images.length > (row.status === "saved" ? 1 : 100)) {
     throw imagesErrors.invalid("Invalid fields in synced image job", { key: "common.error.invalid" });

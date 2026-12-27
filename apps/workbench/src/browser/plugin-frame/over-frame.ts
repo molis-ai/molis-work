@@ -163,10 +163,10 @@ function mayMove(place: Element, { type, target, attributeName, previousSibling 
   return target.contains(place) || target.parentElement?.contains(place) && before(target);
 }
 
-export function childPlaces(scope: FrameScope, report: (id: number, box: PlaceBox | null) => void, gone: (id: number) => void, kind?: "framed") {
+export function childPlaces(scope: FrameScope, report: (id: number, box: PlaceBox | null) => void, gone: (id: number) => void, kind?: "framed" | "surface-slot") {
   const places = new Map<number, { element: HTMLElement; last?: PlaceBox | null }>();
   const visible = new WeakSet<Element>();
-  const intersection = kind === "framed" ? new IntersectionObserver(entries => {
+  const intersection = kind ? new IntersectionObserver(entries => {
     for (const entry of entries) {
       if (entry.isIntersecting && entry.intersectionRatio > 0) visible.add(entry.target);
       else visible.delete(entry.target);
@@ -189,7 +189,7 @@ export function childPlaces(scope: FrameScope, report: (id: number, box: PlaceBo
         const inView = !intersection || visible.has(place.element);
         if (!inView && place.last?.inView === false && !resized.has(place.element)) continue;
         const box = place.element.getBoundingClientRect();
-        const clip = intersection ? { left: 0, top: 0, right: innerWidth, bottom: innerHeight } : undefined;
+        const clip = kind === "surface-slot" ? { left: 0, top: 0, right: innerWidth, bottom: innerHeight } : undefined;
         const value: PlaceBox | null = covered || !place.element.checkVisibility({ visibilityProperty: true }) || !box.width ? null
           : { x: box.x, y: box.y, width: box.width, height: box.height, room: pageRoom(place.element, clip), clip,
             ...inView ? {} : { inView: false }, ...intersection && moving ? { pending: "motion" } : {} };

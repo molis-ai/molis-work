@@ -37,10 +37,12 @@ test("BL-003 opening the receipt for an Inbox task names its tab from the create
     const edge = await inbox.evaluate<{ top: number; bottom: number }>("document.querySelector('.inbox-scroll').getBoundingClientRect().toJSON()");
     await b.waitFor(`(() => {
       const frame = document.querySelector('iframe[data-plugin-frame="${inboxId}"]');
-      const holder = document.querySelector('[data-framed-area]:has(.surface-slot-body)')?.getBoundingClientRect();
-      if (!frame || !holder?.height) return false;
+      const card = document.querySelector('[data-framed-area]:has(.surface-slot-body)');
+      const holder = card?.getBoundingClientRect(), content = card?.firstElementChild?.getBoundingClientRect();
+      if (!frame || !holder?.height || !content?.height) return false;
       const start = frame.getBoundingClientRect().top + frame.clientTop;
-      return holder.top >= start + ${edge.top} - 1 && holder.bottom <= start + ${edge.bottom} + 1;
+      return Math.abs(holder.top - Math.max(start + ${edge.top}, content.top)) <= 1
+        && Math.abs(holder.bottom - Math.min(start + ${edge.bottom}, content.bottom)) <= 1;
     })()`);
   };
   await checkOriginal();
@@ -56,7 +58,7 @@ test("BL-003 opening the receipt for an Inbox task names its tab from the create
   await inbox.waitFor(`document.querySelector('${make}')?.checkVisibility()`);
   assert.equal(await b.evaluate(label), title);
   await b.setViewport(1280, 900);
-  await inbox.waitFor("innerWidth > 780");
+  await inbox.waitFor("innerHeight > 493");
   await checkOriginal();
 });
 

@@ -16,6 +16,8 @@ type FramedAreaRefusal = { reason: "silent" } | { reason: "cramped" } | { reason
 interface FramedAreaOptions {
   readonly heights: { readonly narrow: number; readonly wide: number };
   readonly whole?: boolean;
+  /** Only inline slots are clipped by a scroller inside the page. Whole sheets keep their full frame. */
+  readonly clipToPage?: boolean;
   onHeight(height: number): void;
   mount(surface: HTMLElement): void | (() => void);
   onShown?(shown: boolean): void;
@@ -113,7 +115,7 @@ function createAreaEntryApi(
     layout(box) {
       if (closed || !ctx.scope.visible) return;
       const previous = entry.box;
-      const clip = box?.clip;
+      const clip = options.clipToPage ? box?.clip : undefined;
       entry.box = box && [box.x, box.y, box.width, box.height].every(Number.isFinite) && box.width > 0
         && (clip === undefined || clip && [clip.left, clip.top, clip.right, clip.bottom].every(Number.isFinite))
         ? { x: box.x, y: box.y, width: box.width, height: box.height, inView: box.inView !== false,
@@ -240,7 +242,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
         && place.right - place.left > shown.right - shown.left - .5 && within(place, geometry.clip) && !covered(holder, surface, meet(shown, place), true); };
     if (entry.crossed || holder.hidden || holder.inert || !scope.visible || !visible() || !surface.checkVisibility({ visibilityProperty: true })
       || !frame.checkVisibility({ visibilityProperty: true }) || !within(shown, geometry.clip)
-      || !within(shown, rect(holder.getBoundingClientRect()))) return arriving() ? { reason: "moved" } : { reason: "partial", reveal: true };
+      || entry.box?.clip && !within(shown, rect(holder.getBoundingClientRect()))) return arriving() ? { reason: "moved" } : { reason: "partial", reveal: true };
     if (!geom.controlInView(surface, control)) return { reason: "partial", reveal: false };
     const over = ![control, surface.querySelector("[data-framed-area-head]"), surface.querySelector("[data-framed-area-foot]")].every(part => geom.onTop(surface, part)) || covered(holder, surface, shown, true);
     // The close look is the longest: it has only ended now.

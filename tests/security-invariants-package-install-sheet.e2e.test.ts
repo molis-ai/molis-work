@@ -121,10 +121,22 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
 
   // The sheet shows what the Host verified, at the height its rows add up to, with nothing scrolling.
   await browser.evaluate("window.isDown = []");
-  await p.ask("sheet", "left:24px;top:24px;width:720px", bundle);
+  // Like the studio below its draft list: this page scrolls, but the whole permission sheet belongs to the frame.
+  await child.evaluate(`(() => {
+    const list = document.createElement("div");
+    list.style.cssText = "position:fixed;left:24px;top:24px;width:720px;height:96px;overflow:auto";
+    list.append(Object.assign(document.createElement("div"), { id: "sheet" }));
+    document.body.append(list);
+  })()`);
+  await p.ask("sheet", "position:relative;width:100%", bundle);
   await p.staged("review");
   // The review markup arrives before the outer frame applies its new height.
   await p.ready();
+  assert.equal(await browser.evaluate(`(() => {
+    const sheet = document.querySelector(${JSON.stringify(SHEET)}), rect = sheet.getBoundingClientRect();
+    const holder = sheet.closest('[data-framed-area]').getBoundingClientRect();
+    return rect.height > 96 && holder.top <= rect.top + 1 && holder.bottom >= rect.bottom - 1;
+  })()`), true, "the page's short scroller never cuts off the install sheet");
   const bodyReads = await browser.evaluate<string>(`document.querySelector(${JSON.stringify(SHEET)}).textContent`);
   assert.ok(["example.report @2", "example.step @1"].every(type => bodyReads.includes(type)), "the real verified Manifest reaches the install confirmation");
   const drawn = await browser.evaluate<{ height: number; scrolls: number; tiles: string[]; switches: number; publisher: string; name: string }>(`(() => { const sheet = document.querySelector(${JSON.stringify(SHEET)}), main = sheet.querySelector(".install-sheet__main");

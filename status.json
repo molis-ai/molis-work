@@ -1,6 +1,6 @@
 {
   "revision": "a567ec9ec1c0b28c926914c45ee0863fb525d4c0",
-  "generatedAt": "2026-12-27T19:27:06Z",
+  "generatedAt": "2026-12-27T19:35:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -6814,8 +6814,8 @@
       "batch": "117",
       "title": "助理团按任务分工、交付与返工",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

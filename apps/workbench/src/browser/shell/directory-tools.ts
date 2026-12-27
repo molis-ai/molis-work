@@ -1,6 +1,7 @@
 import { renderDirectoryChoices, type TextDirectoryControls } from "@molis-ai/molis-work-design-system/workspace-frame";
 import { installAnchoredMenu } from "@molis-ai/molis-work-design-system/browser";
 import type { DirectoryTools } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { DirectoryListHost } from "./ports.js";
 
 type State = { query?: string; opened?: string; selected: Map<string, string>; timer?: ReturnType<typeof setTimeout> };
@@ -9,7 +10,7 @@ const ownerOf = (node: Element | null) => node?.closest<HTMLElement>("[data-dir-
 
 /** The group owns the input, independently of which object is currently being read. */
 export function directoryTools(list: HTMLElement, host: DirectoryListHost,
-  offered: (plugin: string) => DirectoryTools<string> | undefined, draw: () => void,
+  result: (plugin: string) => { tools?: DirectoryTools<string>; requestKey?: string } | undefined, draw: () => void,
   read: (plugin: string) => Promise<boolean>) {
   const states = new Map<string, State>();
   const stateOf = (plugin: string) => {
@@ -17,9 +18,10 @@ export function directoryTools(list: HTMLElement, host: DirectoryListHost,
     if (!state) states.set(plugin, state = { selected: new Map() });
     return state;
   };
-  let composing = false;
+  const ime = createImeGuard();
+  let composing: string | undefined;
   const controls = (owner: string, total?: number): TextDirectoryControls | undefined => {
-    const tools = offered(owner);
+    const tools = result(owner)?.tools;
     if (!tools) return;
     const { selected, query } = stateOf(owner);
     const t = globalThis.t;
@@ -33,7 +35,8 @@ export function directoryTools(list: HTMLElement, host: DirectoryListHost,
     const filters = Array.from(state?.selected ?? [], ([id, value]) => ({ id, value }));
     const front = host.front();
     const opened = front.plugin === plugin && front.item === state?.opened ? state.opened : undefined;
-    return { plugin, ...(search && { search }), ...(filters.length && { filters }), ...(opened && { opened }) };
+    const terms = { plugin, ...(search && { search }), ...(filters.length && { filters }) };
+    return { key: JSON.stringify(terms), input: { ...terms, ...(opened && { opened }) } };
   };
   const find = (plugin: string, selector: string) =>
     list.querySelector<HTMLElement>(`[data-dir-owner="${CSS.escape(plugin)}"] ${selector}`);
@@ -53,18 +56,25 @@ export function directoryTools(list: HTMLElement, host: DirectoryListHost,
   const typed = (event: Event) => {
     const input = event.target as HTMLInputElement;
     const plugin = ownerOf(input);
-    if (!plugin || !input.hasAttribute("data-dir-query")) return;
+    if (!plugin || !input.hasAttribute("data-dir-query") || ime.active() || (event as InputEvent).isComposing) return;
     const state = stateOf(plugin);
     state.opened = undefined;
     state.query = input.value;
     clearTimeout(state.timer);
-    if (!composing) state.timer = setTimeout(() => void run(plugin), SEARCH_PAUSE_MS);
+    state.timer = setTimeout(() => void run(plugin), SEARCH_PAUSE_MS);
   };
   list.addEventListener("compositionstart", event => {
     const plugin = ownerOf(event.target as Element);
-    if (plugin) { composing = true; clearTimeout(stateOf(plugin).timer); }
+    if (!plugin) return;
+    composing = plugin;
+    ime.start();
+    clearTimeout(stateOf(plugin).timer);
   });
-  list.addEventListener("compositionend", event => { composing = false; typed(event); });
+  list.addEventListener("compositionend", event => {
+    composing = undefined;
+    ime.ended(event.timeStamp);
+    typed(event);
+  });
   list.addEventListener("input", typed);
   // A list refresh must not remove the menu under the pointer. Show deferred changes when it closes.
   list.addEventListener("toggle", event => {
@@ -76,8 +86,10 @@ export function directoryTools(list: HTMLElement, host: DirectoryListHost,
     if (!button) return;
     if (!owner) {
       const { directoryPlugin, directoryRow } = button.dataset;
-      const state = directoryPlugin && states.get(directoryPlugin);
-      if (state && state.selected.size && directoryRow && !event.metaKey && !event.ctrlKey && !event.altKey)
+      if (!directoryPlugin || !directoryRow || event.metaKey || event.ctrlKey || event.altKey) return;
+      const state = states.get(directoryPlugin);
+      // The visible rows can still belong to the previous filter until the next response arrives.
+      if (state?.selected.size && result(directoryPlugin)?.requestKey === queryFor(directoryPlugin).key)
         state.opened = directoryRow;
       return;
     }
@@ -121,10 +133,10 @@ export function directoryTools(list: HTMLElement, host: DirectoryListHost,
     void run(owner);
   });
   list.addEventListener("keydown", event => {
-    if (event.isComposing || composing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (ime.isActive(event) || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target as HTMLElement;
     const plugin = ownerOf(target) ?? target.closest("section")?.querySelector<HTMLElement>("[data-dir-owner]")?.dataset.dirOwner;
-    if (!plugin || !offered(plugin)?.search || target.closest(".mw-menu")) return;
+    if (!plugin || !result(plugin)?.tools?.search || target.closest(".mw-menu")) return;
     if (!target.hasAttribute("data-dir-query")) {
       if (event.key === "/") { event.preventDefault(); search(plugin, true); }
       return;
@@ -143,7 +155,17 @@ export function directoryTools(list: HTMLElement, host: DirectoryListHost,
   });
   return {
     controls, queryFor,
-    busy: () => composing || Boolean(list.querySelector(".mw-anchored-menu:popover-open")),
+    busy: () => ime.active() || Boolean(list.querySelector(".mw-anchored-menu:popover-open")),
+    canRead: (plugin: string) => plugin !== composing,
+    releaseDeparted() {
+      const front = host.front();
+      for (const [plugin, state] of states) {
+        if (state.opened && (front.plugin !== plugin || front.item !== state.opened)) {
+          state.opened = undefined;
+          return plugin;
+        }
+      }
+    },
     // A dynamic choice (for example, a deleted folder) must not become an invisible, permanent filter.
     reconcile(plugin: string, tools?: DirectoryTools<string>) {
       const state = states.get(plugin);
@@ -163,6 +185,7 @@ export function directoryTools(list: HTMLElement, host: DirectoryListHost,
       return changed;
     },
     forget(plugin: string) {
+      if (plugin === composing) { composing = undefined; ime.reset(); }
       clearTimeout(states.get(plugin)?.timer);
       states.delete(plugin);
     },

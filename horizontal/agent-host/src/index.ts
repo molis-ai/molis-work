@@ -171,6 +171,8 @@ export interface AgentStartAuthority {
   sidePanel?: () => boolean;
   /** Who starts this round: the person, or a job of the plugin with nobody there, which gets the side panel only as it goes on from a round that had it. */
   startedBy?: "person" | "job" | "telling";
+  /** Nobody is there where the plugin has this round start. What the platform has go on from a wait is as the round that waited was, and what it starts for a part as the round that handed that out. */
+  nobody_there?: true;
   /** Throws once the person does not let the plugin start rounds: asked beside `assertBeforeStart` for all that has it work, and never for a stop. */
   assertMayStart?(): void;
   /** The platform starts it, in a conversation it has go on (`AgentStartExecution.goes_on`). */
@@ -668,8 +670,8 @@ export class AgentHost implements AgentHostApi {
     const caller_tells = authority.caller_tells ?? ((authority.goes_on || request.resume_answer) && request.continued_from && (await this.#roundOf(runtimeId, request.session, request.continued_from)).frozen.caller_tells);
     // So is whose work it is: what it changes was changed for that, however many rounds it takes (S-partition-wake-scope).
     const goes_with = authority.pieces_of_work?.length ? authority.pieces_of_work : handouts ? workOfRounds(handouts, session_id, authority.goes_on === "wait" ? await waitedWith(adapter, session, opens.from) : [opens.from ?? asked_in]) : [];
-    // A job of the plugin's own has nobody there; one the platform has go on is as the round it goes on from was, whatever the plugin says that is.
-    const pieces_of_work = authority.startedBy === "job" && !authority.goes_on ? setOffByItself(goes_with) : goes_with;
+    // Whatever the plugin says such a round goes on from, or answers.
+    const pieces_of_work = authority.nobody_there && authority.goes_on !== "wait" ? setOffByItself(goes_with) : goes_with;
     const { validateCharacter, assertBeforeStart: checkStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);
     const assertBeforeStart = () => { checkStart(); checkReturn?.check(); handing?.check(); };
     if (request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {

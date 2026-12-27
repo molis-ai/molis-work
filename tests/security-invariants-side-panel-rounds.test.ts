@@ -59,7 +59,7 @@ test("S-surface-round a round a plugin's own job starts gets no side panel, what
 
 test("S-agent-undo a round a plugin's own job starts is on record as one nobody was there to have done, also when it says it goes on from the person's", { timeout: 60_000 }, async t => {
   const f = await externalChecks(t, () => ({ text: "好的。" })), { ref } = await f.start("本人开始的一轮");
-  f.authority.startedBy = "job";
+  Object.assign(f.authority, { startedBy: "job", nobody_there: true });
   await f.start("插件自己的后台任务开始的一轮");
   await f.start("它说是接着本人那一轮", { continued_from: ref });
   const { rounds } = f.adapter.collaboration!.boards!.handouts.session(ref.session_id)!;

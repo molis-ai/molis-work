@@ -541,9 +541,9 @@ export class PluginDispatches {
   async #under(part: DispatchConversation, also: PartStart = {}) {
     const { starts } = this.dispatches, { owner, slots } = this.ports, { check, accepted } = await starts.guardRound(part, also.person !== undefined);
     const round = await this.#handedIn(part), { frozen } = round;
-    // What the call that handed it out carried is that call's: the person's words in it, what a schedule or an outside task told it, who made it,
+    // What the call that handed it out carried is that call's: the person's words in it, what a schedule or an outside task told it, who made it and whether anybody was there,
     // whose work that call was, and the side panel, which no part has (S-surface-round).
-    const { original_input: _words, round_instructions: _told, executor_task: _task, startedBy: _starter, sidePanel: _panel, pieces_of_work: _of, ...authority } = await this.ports.authorize(part);
+    const { original_input: _words, round_instructions: _told, executor_task: _task, startedBy: _starter, nobody_there: _alone, sidePanel: _panel, pieces_of_work: _of, ...authority } = await this.ports.authorize(part);
     const current = (purpose?: "stop-record") => { this.ports.assertActive(); check(purpose); };
     const under: AgentStartAuthority = { ...authority, ...await this.#forWork(part, also), within: frozen, ...(authority.actions ? { actions: async (runtime, round) => ({ ...withinCharacter(await authority.actions!(runtime, round), frozen.character), reader: "work" as const }) } : {}),
       ...(also.task_instruction ? { task_instruction: also.task_instruction } : {}),

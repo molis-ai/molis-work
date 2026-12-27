@@ -50,7 +50,7 @@ import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import { projectGuidanceEntries } from "./project-guidance-actions.js";
 import { capability, isDirectHuman, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { storedSandboxConsent } from "./board-permission.js";
-import { ActionError, actionErrorFromAvailability, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, exactActionView, setOffByItself, wasSetOffByItself, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type BoundActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, exactActionView, wasSetOffByItself, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type BoundActionClient, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -83,7 +83,7 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import { projectPluginRoles } from "./plugin-local-tools-service.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { actionPermission, servicePermission } from "./permission-host.js";
-import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } from "./plugin-callers.js";
+import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect, setOffByPluginPage } from "./plugin-callers.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
 import { asPresser, RoundChanges, takeBack, undoneFor } from "./plugin-changes.js";
@@ -648,11 +648,14 @@ export function startedBy(invocation: { readonly job: string } | { readonly defi
 }
 
 /**
- * Whether a round is started with nobody there to see it: on a schedule, or by a call that neither the person nor an AI makes. What an AI starts is as the
- * round behind it was: that comes with the work (`setOffByItself`). What a plugin's job starts is told apart from what the platform has go on by `AgentHost.start`.
+ * Whether nobody is there where a plugin has a round start: on a schedule, in its own job, outside every call, or in a call that neither the person nor an AI
+ * makes. What an AI starts is as the round behind it was, which comes with the work (`setOffByItself`).
  */
-const nobodyThere = (invocation: Parameters<typeof startedBy>[0], unwatched: boolean): boolean =>
-  unwatched || invocation !== undefined && !("job" in invocation) && invocation.caller.principal.kind !== "human" && invocation.caller.audience !== "agent";
+function nobodyThere(invocation: Parameters<typeof startedBy>[0], unwatched: boolean): boolean {
+  if (unwatched || !invocation || "job" in invocation) return true;
+  const { caller } = invocation;
+  return caller.principal.kind !== "human" && caller.audience !== "agent" && setOffByPluginPage(caller) === undefined;
+}
 
 /**
  * What sort of round is prepared. `conversation`: one of the plugin's own conversations (`agent.run.start`, `goOn`), the only sort that may be given the
@@ -720,10 +723,9 @@ async function startAuthority(
   // `dependencyCaller`): the plugins it came through stay in the question (C-11) and the installations whose artifacts it may read stay
   // as they were, so what the Host reads for it is never wider than the plugin's own call.
   const invocation = currentPluginInvocation(), outer = invocation && invocation.install_id === caller?.install_id ? invocation : undefined;
-  const set_off = workBehind(pieces_of_work ? { pieces_of_work } : outer?.caller), narrowed = reads !== undefined || report !== undefined;
+  const behind = workBehind(pieces_of_work ? { pieces_of_work } : outer?.caller), narrowed = reads !== undefined || report !== undefined;
   const starterContext = resolveTurnContextStarter(outer && "definition" in outer ? outer.caller.context_reader : undefined, turn_context);
   const starter = startedBy(invocation, !!handed?.scheduled);
-  const behind = nobodyThere(invocation, !!handed?.scheduled) ? { pieces_of_work: setOffByItself(set_off.pieces_of_work) } : set_off;
   const holds = servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null);
   // The installation's own call with its own grants: how a round reads as the plugin that starts it, never as the round or the person.
   const asPlugin: ActionCallContext | undefined = caller && record ? { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal,
@@ -752,7 +754,7 @@ async function startAuthority(
     // Read again before each look and act, so the person taking it back holds for a round under way.
     ...(conversation && record && starter && holds(record, AGENT_SIDE_PANEL_PERMISSION)
       ? { sidePanel: () => holds(record, AGENT_SIDE_PANEL_PERMISSION) } : {}),
-    ...(starter ? { startedBy: starter } : {}), ...behind,
+    ...(starter ? { startedBy: starter } : {}), ...(nobodyThere(invocation, !!handed?.scheduled) ? { nobody_there: true as const } : {}), ...behind,
     ...(caller && record ? { sessionInstallation: {
       generation: record.installation_generation,
       ...(localHost.assistantStore ? {

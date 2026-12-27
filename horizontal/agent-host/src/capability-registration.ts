@@ -1,4 +1,4 @@
-import { requireSynchronous, type ActionDefinition, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, setOffByItself, type ActionDefinition, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHost, AgentStartAuthority } from "./index.js";
 import { type AgentConversationAskResult, agentConversationActions as actions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -265,7 +265,7 @@ function registerSubagentActions<C extends Call>(register: Register<C>, ports: A
         throw agentErrors.capability_unavailable("Only the person starts a part again, and answers what another plugin's AI asks", { key: "common.error.invalid" });
       }
       // What the person has it do in their own words is theirs, and one done again is for what the call that asks for that is: theirs too where they press it.
-      const forWork = input.kind === "continue" ? [] : input.kind === "retry" ? authority.pieces_of_work ?? [] : undefined;
+      const forWork = input.kind === "continue" ? [] : input.kind === "retry" ? authority.nobody_there ? setOffByItself(authority.pieces_of_work) : authority.pieces_of_work ?? [] : undefined;
       const execution = sessionSubagentExecution(ports.agentHost(context), authority, view, parent, forWork);
       return port.command(run, id, input, { actor_id: caller.actor_id, by_person, original_text: original?.text,
         execution: { ...execution, beforeStart: async () => { await context.invocation.beforeEffect(); await execution.beforeStart?.(); },
@@ -676,11 +676,13 @@ const inProject = (caller: HostPluginCaller): caller is HostPluginCaller & { rea
 const working = (authority: AgentStartAuthority): AgentStartAuthority => ({ ...authority,
   assertBeforeStart: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous"); authority.assertMayStart?.(); } });
 
-function invocationAuthority(authority: AgentStartAuthority, invocation: HostCapabilityInvocation, caller?: HostPluginCaller): AgentStartAuthority {
+function invocationAuthority({ nobody_there, ...authority }: AgentStartAuthority, invocation: HostCapabilityInvocation, caller?: HostPluginCaller): AgentStartAuthority {
   // A Host whose authority carries a revocation signal decides how the caller's stop reaches the round (it already follows the caller);
   // without one, the caller's own stop ends it.
   const revocationSignal = authority.revocationSignal ?? caller?.signal;
   return { ...authority,
+    // The person has the plugin's page open, and it asks.
+    ...(nobody_there && !invocation.from_page ? { nobody_there } : {}),
     ...(revocationSignal ? { revocationSignal } : {}),
     beforeStart: async () => { await authority.beforeStart?.(); await invocation.beforeEffect(); },
     assertBeforeStart: () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous"); invocation.assertAuthorityCurrent(); },

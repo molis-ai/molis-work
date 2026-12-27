@@ -66,12 +66,14 @@ function desk(uuid = DESK, permissions = ["agent:run", "actions:delegate"], conv
         { ...whose, handle: async () => { asked.push(currentPluginInvocation()?.caller.pieces_of_work); return {}; } }] };
     } };
 }
+/** The workshop's own code has a round start in a conversation of its own, in no call of anybody's. */
+let byItself: (input: AgentStartInput) => Promise<unknown>;
 /** One that takes work, and nothing more is written; `talk` is only its page. */
 function shop(conversation: AgentConversationDeclaration = {}, permissions = ["agent:run"]): PluginDefinition {
   const prompts = [agentPrompt("maker", "You make what is asked.")];
   return { manifest: { plugin_uuid: SHOP, name: "Workshop", publisher, entrypoints, ...none, permissions: permissions.map(permission => ({ permission, reason: "Work on what it is handed" })), actions: [talk], prompts: declarationsOf(prompts),
     agent: { roles: [{ role_id: "maker", name: "Maker", execution: "operate", prompts: ["maker"], host_tools: acts }], conversation: { ...conversation, takes_work: {} } } }, prompt_bodies: bodiesOf(prompts),
-    start: async context => ({ actions: [{ ...talk, handle: async (_caller, input) => context.services!.actions!.invoke(agentHostCapabilities.startRun, ["prologue", input as AgentStartInput]) }] }) };
+    start: async context => { const go = byItself = input => context.services!.actions!.invoke(agentHostCapabilities.startRun, ["prologue", input]); return { actions: [{ ...talk, handle: async (_caller, input) => go(input as AgentStartInput) }] }; } };
 }
 
 type Call = { name: string; input: object };
@@ -997,6 +999,20 @@ test("S-agent-undo a plugin that only declares its AI has it change without aski
   const taken = await page(agentConversationActions.undo, { session, run: run.ref, undo_id: undo!.undo_id });
   assert.equal(taken.status, 200, JSON.stringify(taken.body));
   assert.deepEqual([await titles(), (await undos()).map(({ state }) => state)], [[], ["undone"]]);
+});
+
+test("S-agent-undo a round the plugin's own code has start, in no call of anybody's, asks for every change, also when it says it goes on from the person's", { timeout: 180_000 }, async t => {
+  const offered: boolean[] = [], note: Reply = (_said, body) => { offered.push(JSON.stringify(body.tools).includes("change-reversible")); return "Noted."; };
+  const w = await world(t, { shop: [() => "Made.", note, note, note] }, undefined, [builtinPluginUuid("todo")]), { open } = await w.over(await w.start("shop"));
+  const input = (task: string, more: object = {}) => ({ session: { runtime_id: "prologue", session_id: open!.id }, role_id: "maker", task, directory: { canonical_path: w.place.canonical_path, realpath_verified: true }, action_gateway: true, ...more }) as unknown as AgentStartInput;
+  const over = (count: number) => until("the round to be over", async () => { const rounds = await w.rounds(open!.id); return rounds.length === count && rounds.at(-1)!.ended_at ? rounds.at(-1) : undefined; });
+  await w.client.invoke(w.by, { ...talk, provider_id: SHOP }, input("Theirs."));
+  const { ref } = await over(2);
+  await byItself(input("By itself."));
+  await over(3);
+  await byItself(input("By itself, after theirs.", { continued_from: ref }));
+  await over(4);
+  assert.deepEqual(offered, [true, false, false]);
 });
 
 for (const lets of ["before", "on the card"] as const) for (const at of ["opened", "started"] as const) test(`S-agent-works S-agent-handover C-09 "always" given ${lets} and taken back right before the work is ${at} there: nothing more goes there`, { timeout: 120_000 }, async t => {

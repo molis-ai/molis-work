@@ -178,6 +178,31 @@ bindDirectoryListHandler(directoryList, () => [
 - Use `title` for a group name the person chose, and `title_text` for the plugin's own words. When grouping means nothing, give only one group.
 - Write actions keep writing `invalidates` as usual, or notify with `services.ui.invalidate`; an open directory reads again by itself. No polling and no separate copy.
 
+### Optional controls on a directory group
+
+A plugin may keep its own navigation and choose any subset of search, filters and add. Return sections alone for plain groups. To opt in, return `{ sections, tools }` from the same handler, including when there are no matches. The workbench draws the controls beside the group name, keeps each group's input separate and sends only that group's terms to its read action.
+
+```ts
+bindDirectoryListHandler(directoryList, (_caller, { search, filters }) => {
+  const saved = filters?.some(f => f.id === "status" && f.value === "saved") ?? false
+  const rows = store.findArticles({ search, saved }).map(item => ({ id: item.id, title: item.title }))
+  return { sections: [{ rows }], tools: {
+    search: { key: "reader.search" },
+    filters: [{ id: "status", label: { key: "reader.status" }, choices: [
+      { value: "all", label: { key: "reader.all" } },
+      { value: "saved", label: { key: "reader.saved" } },
+    ] }],
+    add: { target: "view", id: "new", label: { key: "reader.add" } },
+  } }
+})
+```
+
+- Give each filter a stable ID and each choice a stable value. The first choice is the default and is omitted from the query. The first filter is shown directly in the menu. Later filters open one level deeper. Use plugin text keys or literal user-provided names.
+- Apply your normal read permissions. Match and order before limiting. When limiting at the store, return `more` for matches the store omitted. The SDK counts any additional rows it clips.
+- Opening a result can itself remove a match (for example, marking a message read). When the workbench passes `input.opened` for that result, you may keep it in the same authorized query and mark the row `retained: true` to exclude it from the count. Search, other filters and access checks still apply.
+- Add opens your own view (with an optional `panel`) or your own declared intake (`target: "intake"` and its ID). The directory read never creates anything.
+- When a directory column is beside the page, the frame sets `html[data-directory-beside]`. A reader may hide its local list during reading, as [Feed](../../plugins/native/feed/src/styles.ts) does. A floating directory does not set this attribute. Keep the page usable on its own.
+
 If all objects the directory returns are on the page, you can declare a row selector and the object id's `id_dataset` with `ui.record_row`, as in the [note sample](../../examples/plugin-sample/client.mjs). When the same page also declares `ui.search_row`, opening a record tab looks for the record row by id first, then for the search row by the same id. If an object may be on the next page or outside the filter, listen for `molis-work:select-item` on the root node; when the target arrives, call `event.preventDefault()` and read the object by `detail.itemId`. Keep the existing filter and position when going back to the list. A row declared either way is also what the person drags as that object, by a button or beside its words; a row your page drags itself (`draggable="true"`) stays yours. With the row itself focused, M lists the same places; a key your page handles (`preventDefault`) stays yours. In a list with `aria-multiselectable="true"`, a row with `aria-selected="true"` brings the other selected rows along. A button of your page can do the same without a drag: raise `SURFACE_PUT_EVENT` (`services/contextual`) on it, bubbling, while the person's press is being handled, with the objects by id and title; leave `to` out to have the person choose where. In the desktop app a row dragged to the edge of the window raises `SURFACE_CARRY_OUT_EVENT` on it: a page with files of its own calls `preventDefault()` and `host.nativeFiles.drag(...)` at once, and the drag goes on into other apps.
 
 When the page itself opens a collection or an object, use the existing open entries.
@@ -1487,7 +1512,7 @@ requires: [{ capability_id: "com.example.notes.list", reason: "Reads your notes 
 | A is switched off or removed while B runs | B keeps running and its calls to A fail as unavailable, so handle that in B. The next time B would start, it does not; “Settings › Plugins” shows it failed because a feature it needs is unavailable. |
 | A comes back | B starts by itself. |
 
-The compact install sheet inside a page (`host.packageInstall`) does not list requirements; it only says that a feature the plugin needs is unavailable when confirming is refused.
+Both the install preview in “Settings › Plugins” and the in-place install sheet (`host.packageInstall`) share `PluginInstallDetails`: both list live requirements and declared state machines for the selected target space and recalculate when the person switches spaces (see [UI-PLATFORM.md](UI-PLATFORM.md#browser-requests) and [S-package-install-sheet](../system/security-invariants/S-package-install-sheet.md)).
 
 With `optional: true`, the preview still lists the capability, but its absence never keeps B from installing or starting. In a plugin with only declarations, `requires` never holds it back either; its Skills show as unavailable until the capability is there. To turn A on together with B when both are installed, also name A in [`dependencies`](#unified-work-partitions-and-manifest-extension-declarations).
 

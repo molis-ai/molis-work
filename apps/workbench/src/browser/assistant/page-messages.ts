@@ -22,7 +22,10 @@ export const pageRequestKey = async (id: string) => {
 
 type Incoming = Omit<AssistantPluginMessage, "executor"> & { executor?: string };
 type OpenMaterial = PageMessage["materials"][number] & { ref?: MaterialRef; subject?: Subject };
-type Open = Pick<Incoming, "source" | "object" | "work_id"> & { /** Of `work_id`: the round to show it from. */ run_id?: string; new?: boolean; open?: boolean; /** The box turns to the Assistant when a page has it. */ ask?: boolean; materials?: OpenMaterial[]; files?: File[]; /** Called with the way to take what came back out, while it is still unsent, and how much of it was new. */ placed?: (undo: () => void, added: number) => void };
+type Open = Pick<Incoming, "source" | "object" | "work_id"> & {
+  /** A workspace navigation still belongs to its focused pane after an asynchronous lookup. */
+  atOrigin?: () => boolean;
+  /** Of `work_id`: the round to show it from. */ run_id?: string; new?: boolean; open?: boolean; /** The box turns to the Assistant when a page has it. */ ask?: boolean; materials?: OpenMaterial[]; files?: File[]; /** Called with the way to take what came back out, while it is still unsent, and how much of it was new. */ placed?: (undo: () => void, added: number) => void };
 
 interface Options {
   threadReply: ReturnType<typeof createThreadReply>; display: Display; editorState: Editor;
@@ -91,7 +94,14 @@ export function createPageMessages(options: Options) {
   const showOffer = (message: PageMessage, unconfirmed: boolean) => display.stepRow?.offer(message, unconfirmed);
   const samePlace = () => { const revision = tray.materialRevision, project = session.project?.id, page = editorState.boundPage; return () => !session.signal.aborted && project === session.project?.id && page === editorState.boundPage && tray.materialRevision === revision; };
   const listed = (id: string) => session.works.some(work => work.work_id === id);
-  const findWork = async (id: string) => { const current = samePlace(); await listing.loadWorks(true); if (!current()) return false; if (listed(id)) return true; host.showToast?.(readText(listing.problem() ? "workbench.assistant-list.failed" : "workbench.assistant-stream.closed"), true); return false; };
+  const findWork = async (id: string, atOrigin?: () => boolean) => {
+    const current = samePlace();
+    await listing.loadWorks(true);
+    if (!current() || (typeof atOrigin === "function" && !atOrigin())) return false;
+    if (listed(id)) return true;
+    host.showToast?.(readText(listing.problem() ? "workbench.assistant-list.failed" : "workbench.assistant-stream.closed"), true);
+    return false;
+  };
   /** Suggestions put back because the draft they would join could not be read: it is read again when one is taken again. */
   const unread = new WeakSet<PageMessage>();
   const take = async (message: PageMessage, fill: (text: string) => void, unconfirmed = false) => {
@@ -126,7 +136,7 @@ export function createPageMessages(options: Options) {
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
     const files = Array.isArray(detail.files) ? detail.files : [];
     const hasMaterials = Array.isArray(detail.materials) && detail.materials.length > 0;
-    if (named) { if (!listed(named) && !await findWork(named)) return; composer.askAssistant(); const run = typeof detail.run_id === "string" && detail.run_id; void (named === session.curId ? reload().then(poll) : switchTo(named)).then(() => { if (run && session.curId === named) showRound(run); }); }
+    if (named) { if (!listed(named) && !await findWork(named, detail.atOrigin)) return; composer.askAssistant(); const run = typeof detail.run_id === "string" && detail.run_id; void (named === session.curId ? reload().then(poll) : switchTo(named)).then(() => { if (run && session.curId === named) showRound(run); }); }
     else { if (detail.ask || files.length > 0 || hasMaterials) composer.askAssistant(); if (detail.new === true) void heading.startNew(); }
     const source = tidySource(detail.source);
     const held = tray.files.length, count = appendOpenMaterials(tray, detail, source, tidyMessage);

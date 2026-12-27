@@ -190,14 +190,14 @@ export const pluginStudioActions = {
     { type: "object", properties: { build_uuid: idString, text: { type: "string", minLength: 1, pattern: "\\S" } }, required: ["build_uuid", "text"] },
     { type: "object", properties: { session_id: { type: "string" }, run_id: { type: "string" } }, required: ["session_id", "run_id"] }),
   sessionContinue: define<{ session_id: string; run_id: string | null }>(STARTERS, STUDIO_RUN, { scheduling: "concurrent", execution: { cost: "metered" } })("plugin_builder.session.continue", "local_write", "Go on with a draft",
-    "Take up this draft's work again after Molis Work was closed: what its team had waiting goes on, and a turn that was cut off starts from where it stopped. Until this or a message, nothing of a draft runs by itself.",
+    "Take up this draft's work again after Molis Work was closed or interrupted: cleanly interrupted turns are closed, what its team had waiting goes on, and a turn that was cut off starts from where it stopped. Until this or a message, nothing of a draft runs by itself.",
     buildUuid, { type: "object", properties: { session_id: { type: "string" }, run_id: { type: ["string", "null"] } }, required: ["session_id", "run_id"] }),
   sessionMaterials: inPersonalSpace(defineRoundMaterialsAction("plugin_builder.session.materials", [])),
   sessionGet: define<{ session: AgentSessionView | null }>(EVERY_CALLER, STUDIO_READ)("plugin_builder.session.get", "query", "View the creation conversation",
     "Read the draft's conversation with the creation assistant, including progress, questions and pending changes by round. Return null if no conversation has started.",
     buildUuid, { type: "object", properties: { session: { type: ["object", "null"] } }, required: ["session"] }),
   sessionControl: define<{ ok: true }>(STARTERS, STUDIO_RUN)("plugin_builder.session.control", "local_write", "Control the creation assistant's turn",
-    "Pause, resume, stop or cancel the current turn, or switch to another configured model for subsequent work. Only the person may answer a pending question.",
+    "Pause, resume, stop or cancel the current or interrupted turn, or switch to another configured model for subsequent work. Only the person may answer a pending question.",
     { type: "object", properties: { build_uuid: idString, run_id: idString, control: { type: "object", properties: {
       kind: { enum: ["pause", "resume", "stop", "cancel", "switch-model", "answer"] }, provider_id: idString, model_id: idString,
       pending_id: idString, pending_revision: { type: "integer" }, text: { type: "string" }, answers: { type: "array" },
@@ -428,7 +428,15 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       if (!sessionId) throw studioErrors.draft_missing("Draft has no builder session", { key: "workbench.plugin-studio.error.no-conversation" }, { build_uuid: item.build_uuid });
       const port = agent();
       await caller.beforeEffect();
-      return port.resume(workOn(item), sessionId, callOf(caller));
+      const started = await port.resume(workOn(item), sessionId, callOf(caller));
+      if (started.run_id) {
+        try { await caller.beforeEffect(); }
+        catch (error) {
+          await port.control({ session_id: started.session_id, run_id: started.run_id }, { kind: "cancel" }).catch(() => undefined);
+          throw error;
+        }
+      }
+      return started;
     })),
     defineAction(pluginStudioActions.sessionMaterials, () => {
       const speaker = agent().speaker();
@@ -436,9 +444,10 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
       return { materials: roundMaterials(drafts.get(speaker.build_uuid), stateOf(speaker.build_uuid)) };
     }),
     defineAction(pluginStudioActions.requirementsSave, async (caller, input) => {
-      const { build_uuid } = drafts.get(input.build_uuid), speaker = speakerIn(build_uuid);
-      // The team never moves its own goal: a turn it went on with by itself, or a member's, leaves the list as it is.
-      if (!speaker || speaker.member || speaker.words === null) {
+      const { build_uuid } = drafts.get(input.build_uuid);
+      const speaker = speakerIn(build_uuid) as (ReturnType<typeof speakerIn> & { readonly mayEditRequirements?: boolean }) | undefined;
+      // The team never moves its own goal: a turn it went on with by itself, a resumed turn, or a member's, leaves the list as it is.
+      if (!speaker || speaker.member || speaker.words === null || speaker.mayEditRequirements === false) {
         throw studioErrors.requirements_locked("The requirement list changes only in a turn that began with a message, by the creation assistant", { key: "workbench.plugin-studio.error.requirements-locked" });
       }
       await caller.beforeEffect();

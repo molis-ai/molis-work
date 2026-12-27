@@ -163,9 +163,23 @@ test("a todo pressed while the one ticked above it leaves the list opens, and th
   await frame.click(`[data-todo-done="${above!.id}"]`);
   await frame.waitFor("typeof window.answerTick === 'function'");
   const release = await hold(browser, frame, `[data-todo-id="${below!.id}"]`);
-  await frame.evaluate("window.answerTick()");
-  // Longer than the tick is shown before its row goes.
-  await new Promise(resolve => setTimeout(resolve, 1_000));
+  await frame.evaluate(`(() => {
+    const still = document.documentElement.hasAttribute("data-craft-still") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.stepOutReady = still;
+    if (!still) {
+      const orig = window.setTimeout;
+      window.setTimeout = function (fn, ms, ...args) {
+        if (typeof ms === "number" && ms >= 100 && ms <= 500) {
+          window.setTimeout = orig;
+          return orig.call(this, (...a) => { fn(...a); queueMicrotask(() => { window.stepOutReady = true; }); }, ms, ...args);
+        }
+        return orig.call(this, fn, ms, ...args);
+      };
+    }
+    window.answerTick();
+  })()`);
+  await frame.waitFor("window.stepOutReady === true");
+  await frame.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   const ticked = `!!document.querySelector('[data-todo-row="${above!.id}"]')`;
   assert.equal(await frame.evaluate(ticked), true, "no row moves from under the press");
   await release();

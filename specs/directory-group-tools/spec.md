@@ -1,0 +1,50 @@
+# 统一目录里的组内操作
+
+一骏已确认工作台整窗样例，首批为 Feed 和 Inbox。两者已通过目录查询提供标题，但 Feed 原来只列每来源五篇，Inbox 只列待办，目录里无法查找或换范围。Feed 在宽屏读正文时还会自画一列。
+
+## 开工前检查
+
+独立片，涉及横向能力和插件体验。按决定 86 的 Mode L 拆成三个顺序 PR，先提交工作台、Host、公开目录合同、SDK 和设计系统，再分别提交 Feed、Inbox 与各自测试。两插件共享同一查询合同，Inbox 的浏览器用例还要同时操作 Feed 验证组间隔离。由同一人集成，无需并行冻结独立的类型包。合入时重点复核工作台词典和 Inbox 浏览器测试的上游变更。
+
+已确认的整窗样例沿用总目录的组、行和正文。控件、条件分发、键盘与输入状态归平台，业务条件和写入仍归插件。沿用现有只读查询、权限和导航入口，不增加存储、后台任务、部署依赖或授权分支。可按插件独立撤下控件，保留原有目录行和自建页面。无安全边界放宽或待拍板事项。
+
+## 约定
+
+- 仍由工作台决定哪些组在前。组名打开整页列表，行打开对象。宽屏阅读保留左侧总目录与右侧正文。目录默认开关、窄屏覆盖与分屏规则不变，收起目录仍能在整页列表完成原有工作。
+- 在已有只读目录合同、SDK、Host 和文字目录上新增可选搜索、单选筛选组和新增入口。只向被查插件发送它自己的条件，按组保留输入和选择。清除或重试不改变正文。无结果、读失败和截断分别处理。中文输入中不刷新，过时响应不得覆盖新结果。
+- 插件决定可用条件、默认值、匹配、排序和数据权限，提供自己的词条。新增只能导航到本插件界面或唤起本插件已有的自然语言新建入口，不在目录请求里写入。平台无内置插件分支。
+- Feed 按来源分组，提供搜索、全部／未读／已保存、来源、时间与排序，新增打开添加来源。Inbox 提供搜索与待处理／已处理／已忽略／全部，新增使用原「说一句就建」。原完整页面仍承载来源管理、批量处理和详情动作。
+- 按样例高亮目录里命中的名称。筛选未读时，打开即标为已读的那一篇仍保留阅读位置，未读计数减一。只有在本组原结果内打开、条件未变的对象才向其插件传回 ID。由插件在本次授权查询中决定是否仍返回该行，离开或换条件即失效。
+- 不强制接入，不改变插件自建导航、列表和分栏的自由。不迁移其他插件，不动真实 Home。其他插件只盘点实际入口与用途。
+
+## 其他插件的目录盘点
+
+基于 `17135a705d`，沿 `plugins/native` 下 20 个插件的目录查询绑定和页面入口核查。19 个提供全局目录行，只有 Diff 没有绑定。是否保留自己的导航是独立选择。[官方连接器](../../plugins/official-integrations/catalog/src/index.ts)提供设置面板，[内容包](../../plugins/content/README.md)只提供声明，未发现它们自建主页面目录。下面只盘点首批之外的 18 个插件，未调整它们的页面。
+
+| 类型 | 插件和入口 | 实际用途 |
+| --- | --- | --- |
+| 与 Feed 最接近 | [Jelly 的笔记](../../plugins/native/jelly/src/browser/views.ts) | 宽屏左边可搜笔记，右边编辑。同一批笔记也有[全局目录行](../../plugins/native/jelly/src/actions.ts)。日历的当天安排栏另有用途。 |
+| 自建层级列表 | [Goals](../../plugins/native/goals/src/page/composition.ts)、[Pages](../../plugins/native/pages/src/browser/list.ts) | 目标树与列表、看板、画布切换，文档的文件夹展开收起和批量管理。进入单个对象后不常驻第二份列表。 |
+| 对象内部导航 | [PPT](../../plugins/native/ppt/src/browser/workbench.ts)、[Coding](../../plugins/native/coding/src/page/page-content.ts) | 一份演示文稿内的幻灯片，一次开发任务内的结果与变更文件。全局目录列的是文稿或任务。 |
+| 列表与详情 | Cognia、Dataset、Form、Git、Images、Issues、Lingguang、Todo、Workflows | 各自有列表、筛选或编辑操作。未发现与正文常驻并排、重复导航同一批对象的左栏。 |
+| 专用工作面 | [Schedule](../../plugins/native/schedule/src/browser/client.ts)、[Risk](../../plugins/native/risk/src/browser/views.ts)、[Work Brief](../../plugins/native/work-brief/src/browser/brief.ts) | 计划表行内展开、风险工作视图和简报版本选择。 |
+| 无全局目录行 | [Diff](../../plugins/native/diff/src/browser/page.ts) | 比较页面的本地内容，无独立全局目录查询。 |
+
+## 验证
+
+用独立 Home 和测试浏览器验证目录开关、搜索、筛选、清除、分组隔离、新增入口、点行阅读、宽窄屏与返回。按[插件开发文档](../../docs/platform/PLUGIN-DEVELOPMENT.md#optional-controls-on-a-directory-group)检查只提供列表的插件和选择接入的插件。
+
+```sh
+pnpm build
+node scripts/run-tests.mjs tests/feed-directory-list.test.ts tests/inbox-directory-list.test.ts tests/workbench-directory.test.ts tests/chrome-inner-scroll.test.ts
+node scripts/run-tests.mjs tests/plugin-css-tokens.test.mjs tests/plugin-declarative-mounting.test.ts tests/ui-request-client.test.ts
+node scripts/run-tests.mjs --test-name-pattern="Directory tools|Opening an unread result|Feed reads the directory|91B-2 Feed: the list|91B-2 Inbox:|the directory is closed until asked|a floating directory leaves just" tests/feed-source-menu-refresh.e2e.test.ts tests/inbox.e2e.test.ts tests/workbench-frame.e2e.test.ts
+pnpm health:check && pnpm boundary:check && pnpm lint:ci && pnpm typecheck:tests
+```
+
+## 本地验证记录
+
+- 基线 `17135a705d`。全仓构建后，补充未读保留逻辑并重建受影响的包和预装插件。健康、包边界、静态检查、测试类型检查通过。
+- 在独立 Home 和测试浏览器验证左侧组内查找、筛选、跨来源打开、未读数更新、清除和两个新增面板。宽屏收起目录后 Feed 保留本地列表，窄屏选中条目后浮层关闭。新增验证到打开面板为止。
+- Inbox 详情已有的处理结果依赖文稿服务。只装 Feed、Inbox 的验证项目里，该栏提示服务不可用。加上 Pages 后，原条目能打开，结果接口返回空列表且页面无报错。没有修改这项依赖或把请求失败当成空结果。
+- 其他插件以源码盘点为主。未跑全量回归、未发布，未代替本人验收。

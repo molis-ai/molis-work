@@ -1,6 +1,6 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { AgentWriteChecker, AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { writeCheckerFieldsOf, writeCheckerFromFields, writeCheckersAfter, type WriteCheckerFields } from "../scripts/write-checkers.js";
+import { writeCheckerFieldsOf, writeCheckerFromFields, writeCheckersAfter, type WriteCheckerFields } from "../scripts/settings-helpers.js";
 
 /** The page's one request helper (packages/ui-host request-client): control headers, one origin, plain Errors with `code`. */
 

@@ -127,9 +127,10 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
   try {
     const [from, before] = await places();
     const { width, height } = round.page.snapshot().viewport;
+    const pixelRatio = round.page.pixelRatio;
     // The clip is counted from the top of the document, not of the window.
     const shot = await session.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false,
-      clip: { ...from, width, height, scale: 1 / round.page.pixelRatio } });
+      clip: { ...from, width, height, scale: 1 / pixelRatio } });
     session.assertCurrent();
     if (typeof shot.data !== "string") throw browserErrors.load_failed("Browser returned no screenshot data", { key: "common.error.invalid" });
     const [to, after] = await places();
@@ -141,7 +142,7 @@ async function screenshot(round: BrowserSurfaceRound, session: BrowserSurfaceSes
       return { left: Math.min(then.left, last.left), top: Math.min(then.top, last.top), right: Math.max(then.right, last.right), bottom: Math.max(then.bottom, last.bottom) };
     });
     let bytes: Uint8Array = new Uint8Array(Buffer.from(shot.data, "base64"));
-    if (areas.length) bytes = await coverPng(bytes, areas, 1).catch(error => { throw unsafe(error); });
+    if (areas.length) bytes = await coverPng(bytes, areas, 1, { width, height }).catch(error => { throw unsafe(error); });
     session.assertCurrent();
     round.rememberScreen(bytes);
     return bytes;

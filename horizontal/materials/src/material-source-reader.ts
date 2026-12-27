@@ -93,9 +93,9 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
   const addresses = await resolveMaterialPublicAddresses(url.hostname.replace(/^\[|\]$/gu, ""), options.signal, {}, options.beforeDispatch, options.allowedHosts !== undefined, pasted);
   const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
   if (pasted && url.port && ![80, 443].includes(port) && !addresses.every(entry => isPersonalNetworkAddress(entry.address))) throw materialSourceErrors.invalid_url("Unsupported public source port", { key: "workbench.material.error.public-port" });
-  const address = addresses[0]!;
+  const resolvedAddresses = addresses.map(entry => entry.address);
   // A redirect to the public web must not expose the private URL that began this read.
-  const privateAddress = pasted && isPersonalNetworkAddress(address.address);
+  const privateAddress = pasted && resolvedAddresses.some(entry => isPersonalNetworkAddress(entry));
   const headers: Record<string, string> = { accept: "text/html,text/plain,application/xhtml+xml,application/json", "accept-encoding": "identity", "user-agent": "MolisWork-Material/1.0" };
   // Site adapters can supply public representation headers, never credentials or cookies.
   for (const [key, value] of Object.entries(options.headers ?? {})) if (["accept", "accept-language", "user-agent", "referer"].includes(key.toLowerCase())) headers[key.toLowerCase()] = value;
@@ -103,7 +103,7 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
   if (addresses.some(entry => isLoopbackHostname(entry.address, { numeric: true })) && isHostEndpointPort(port)) throw materialSourceErrors.private_address("Refusing the local service endpoint", { key: "workbench.material.error.own-address" });
   return new Promise((resolve, reject) => {
     const finish = (page: MaterialPublicResponse) => resolve(privateAddress ? { ...page, privateAddress: true } : page);
-    const route = pinnedHttpOptions(url, address.address), tunnel = holdProxyTunnel(route);
+    const route = pinnedHttpOptions(url, resolvedAddresses), tunnel = holdProxyTunnel(route);
     const send = url.protocol === "https:" ? httpsRequest : httpRequest;
     const req = send(url, { ...route, headers: { ...headers, host: url.host }, signal: options.signal }, response => {
       const status = response.statusCode;

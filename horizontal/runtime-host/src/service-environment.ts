@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { X509Certificate } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { isIP } from "node:net";
 import path from "node:path";
 import tls from "node:tls";
 import { absoluteSearchPath } from "@molis-ai/molis-work-contracts/platform/local-process";
@@ -49,8 +50,16 @@ export function systemProxyEnvironment(scutil: string): Record<string, string> {
     else if (line.includes(" : ")) values.set(key, value);
   }
   const proxy = (kind: string): string | undefined => {
-    const host = values.get(`${kind}Proxy`), port = values.get(`${kind}Port`);
-    return values.get(`${kind}Enable`) === "1" && host && /^[\w.\-:[\]]+$/u.test(host) && port && /^\d{1,5}$/u.test(port) && Number(port) < 65_536 ? `http://${host}:${port}` : undefined;
+    if (values.get(`${kind}Enable`) !== "1") return undefined;
+    const rawHost = values.get(`${kind}Proxy`), port = values.get(`${kind}Port`);
+    if (!rawHost || !/^[\w.\-:[\]]+$/u.test(rawHost) || !port || !/^\d{1,5}$/u.test(port)) return undefined;
+    const portNumber = Number(port);
+    if (portNumber < 1 || portNumber > 65_535) return undefined;
+    const unwrapped = rawHost.startsWith("[") && rawHost.endsWith("]") ? rawHost.slice(1, -1) : rawHost;
+    if (rawHost.includes(":") && isIP(unwrapped) !== 6) return undefined;
+    const host = isIP(unwrapped) === 6 ? `[${unwrapped}]` : rawHost;
+    const candidate = `http://${host}:${portNumber}`;
+    return URL.parse(candidate) ? candidate : undefined;
   };
   // A SOCKS proxy is not passed on: the Host's HTTP clients cannot use one and would refuse every fetch instead of connecting directly.
   const http = proxy("HTTP"), https = proxy("HTTPS");
@@ -78,13 +87,26 @@ function wayOut(sources: readonly Settings[]): Record<string, string> {
   return { ...proxies, ...(direct ? { NO_PROXY: direct, no_proxy: direct } : {}) };
 }
 
+const environmentListeners = new Set<() => void>();
+const trustedCertificateFiles = new Set<string>();
+
+/** Subscribes to environment updates applied to `process.env` by `completeServiceEnvironment()` (including late login-shell arrivals). */
+export function onServiceEnvironmentUpdated(listener: () => void): () => void {
+  environmentListeners.add(listener);
+  return () => { environmentListeners.delete(listener); };
+}
+
 /** Node reads `NODE_EXTRA_CA_CERTS` only as it starts. One that comes later is added to what this process trusts, as Node would have: one it cannot read is passed over. */
-async function trustExtraCertificates(file: string): Promise<void> {
+export async function trustExtraCertificates(file: string): Promise<void> {
+  if (trustedCertificateFiles.has(file)) return;
   const text = await readFile(file, "utf8").catch(() => "");
   const extra = (text.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/gu) ?? []).filter(one => {
     try { new X509Certificate(one); return true; } catch (error) { hostLog.warn("web", "extra_certificate_unreadable", error); return false; }
   });
-  if (extra.length) tls.setDefaultCACertificates([...tls.getCACertificates("default"), ...extra]);
+  if (extra.length) {
+    trustedCertificateFiles.add(file);
+    tls.setDefaultCACertificates([...tls.getCACertificates("default"), ...extra]);
+  }
 }
 
 /**
@@ -112,6 +134,11 @@ export async function completeServiceEnvironment(env: NodeJS.ProcessEnv = proces
     Object.assign(env, way);
     if (!started.NODE_EXTRA_CA_CERTS && env.NODE_EXTRA_CA_CERTS) await trustExtraCertificates(env.NODE_EXTRA_CA_CERTS);
     follow();
+    if (env === process.env) {
+      for (const listener of [...environmentListeners]) {
+        try { listener(); } catch (error) { hostLog.warn("web", "service_environment_listener_failed", error); }
+      }
+    }
   };
   const agent = env.SSH_AUTH_SOCK ? undefined : machine.session("SSH_AUTH_SOCK").then(socket => { if (present(socket) && !env.SSH_AUTH_SOCK) env.SSH_AUTH_SOCK = socket.trim(); });
   let waiting: ReturnType<typeof setTimeout> | undefined;

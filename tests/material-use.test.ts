@@ -74,14 +74,14 @@ test("Coding's roundMaterialTally and materials card drop the clipped mark when 
   const cited = clippedRun({ turns: [{ kind: "assistant", text: "见[这里](#ref-cl-1-L2)。" }] });
   assert.deepEqual(roundMaterialTally(cited), { count: 1, clipped: 0 });
   assert.match(card(cited), /回答引用了/u);
-  // File read in same round -> mayHaveRead drops clipped mark and attention badge.
+  // File read in same round -> mayHaveRead drops clipped mark and attention badge, and never renders as directory-only on-demand (P2-10).
   const readInRound = clippedRun({ activity: [{ name: "read-file", state: "completed", activity_kind: "file-read" }] });
   assert.deepEqual(roundMaterialTally(readInRound), { count: 1, clipped: 0 });
-  assert.doesNotMatch(card(readInRound), /前 12,000 字|attention/u);
-  // File read in a later round -> mayHaveReadLater drops clipped mark in tally and attention badge in card.
+  assert.doesNotMatch(card(readInRound), /前 12,000 字|attention|目录已附|要时再读|没打开过/u);
+  // File read in a later round -> mayHaveReadLater drops clipped mark in tally and attention badge in card, and never renders as on-demand.
   const laterRead: CodingRoundMaterialsRunInput = { phase: "completed", frozen: {}, activity: [{ name: "read-file", state: "completed", activity_kind: "file-read" }] };
   assert.deepEqual(roundMaterialTally(clippedRun(), [laterRead]), { count: 1, clipped: 0 });
-  assert.doesNotMatch(card(clippedRun(), [laterRead]), /前 12,000 字|attention/u);
+  assert.doesNotMatch(card(clippedRun(), [laterRead]), /前 12,000 字|attention|目录已附|要时再读|没打开过/u);
   // Unrelated later round leaves clipped intact.
   const laterOther: CodingRoundMaterialsRunInput = { phase: "completed", frozen: {}, activity: [{ name: "search", state: "completed", activity_kind: "web-search" }] };
   assert.deepEqual(roundMaterialTally(clippedRun(), [laterOther]), { count: 1, clipped: 1 });

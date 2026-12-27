@@ -273,7 +273,7 @@ test("route parameters reach the handler as declared", async () => {
 });
 
 test("the bundled catalog reproduces the shell's navigation exactly", async () => {
-  const { railEntries, islandEntries, settingsEntries } = await import("@molis-ai/molis-work-app-workbench");
+  const { railEntries, islandEntries, settingsEntries } = await import("@molis-ai/molis-work-app-workbench/testing");
   const { BUILTIN_PLUGIN_IDS } = await import("@molis-ai/molis-work-app-local-host");
   const { BUILTIN_PLUGIN_REGISTRY, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host/testing");
 
@@ -341,14 +341,14 @@ test("the bundled catalog reproduces the shell's navigation exactly", async () =
 });
 
 test("Shelf is a platform part, not a project plugin: no project lists it and nobody adds it", async () => {
-  const { pluginMarketCards } = await import("@molis-ai/molis-work-app-workbench");
+  const { pluginMarketCards } = await import("@molis-ai/molis-work-app-workbench/testing");
   const { BUILTIN_PLUGIN_IDS } = await import("@molis-ai/molis-work-app-local-host");
   assert.equal(BUILTIN_PLUGIN_IDS.includes(SHELF_PLUGIN_ID), false);
   assert.equal(pluginMarketCards(pagePluginDirectory()).some((card) => card.id === SHELF_PLUGIN_ID), false, "nobody adds a platform part");
 });
 
 test("OPEN-PLACE-01 a plugin opens where its declarations put it: the work area if it has a stage, else its side tab", async () => {
-  const { sideOpenedPlugins } = await import("@molis-ai/molis-work-app-workbench");
+  const { sideOpenedPlugins } = await import("@molis-ai/molis-work-app-workbench/testing");
   const entry = (id: string, slots: string[], views: Array<{ view_id: string; slot: string }>) => ({
     manifest: { plugin_uuid: testPluginUuid(id), ui: { views } },
     workbench: { contributions: [{ descriptor: { surfaces: slots.map((target_slot_id) => ({ target_slot_id })) } }] },
@@ -364,7 +364,8 @@ test("OPEN-PLACE-01 a plugin opens where its declarations put it: the work area 
 });
 
 test("OPEN-PLACE-01 RISK-04 a plugin installed at run time is placed by its Manifest as a built-in is: the page reads the places from the runtime directory", async () => {
-  const { CLIENT_SCRIPT, clientPluginDirectory, sanitizePluginDirectory, sideOpenedItemPlugins, sideOpenedPlugins, sidePlaces } = await import("@molis-ai/molis-work-app-workbench");
+  const { sanitizePluginDirectory } = await import("@molis-ai/molis-work-app-workbench");
+  const { CLIENT_SCRIPT, clientPluginDirectory, sideOpenedItemPlugins, sideOpenedPlugins, sidePlaces } = await import("@molis-ai/molis-work-app-workbench/testing");
   const entry = (id: string, views: Array<{ view_id: string; slot: "side" | "stage" | "navigator"; opens_items?: boolean }>) => ({ plugin_id: testPluginUuid(`io.example.${id}`), name: id,
     ui: { views: views.map(view => ({ ...view, title: id })) } });
   const installed = sanitizePluginDirectory([
@@ -400,7 +401,8 @@ test("OPEN-PLACE-01 RISK-04 a plugin installed at run time is placed by its Mani
 });
 
 test("RAC-84 PG-060 a plugin's tab opens one object when a Manifest view of it accepts objects, and is named by its views", async () => {
-  const { clientPluginDirectory, pluginTabTitles } = await import("@molis-ai/molis-work-app-workbench");
+  const { pluginTabTitles } = await import("@molis-ai/molis-work-app-workbench");
+  const { clientPluginDirectory } = await import("@molis-ai/molis-work-app-workbench/testing");
   // What the page's scripts read is the directory's `accepts_objects` per plugin; the same projection serves a plugin installed at run time.
   const objectTabs = (directory: Parameters<typeof clientPluginDirectory>[0]) => clientPluginDirectory(directory).filter(entry => entry.accepts_objects).map(entry => entry.id);
   const entry = (id: string, views: Array<{ accepts_objects?: boolean }>) => ({ plugin_id: id, name: id,
@@ -438,7 +440,7 @@ test("RAC-84 PG-060 a plugin's tab opens one object when a Manifest view of it a
 });
 
 test("PG-060 RAC-606 the side panel's 打开 opens an object-tab plugin's item as its own tab, a plugin without object tabs at its record", async () => {
-  const { CLIENT_SCRIPT, clientPluginDirectory } = await import("@molis-ai/molis-work-app-workbench");
+  const { CLIENT_SCRIPT, clientPluginDirectory } = await import("@molis-ai/molis-work-app-workbench/testing");
   // The side panel's file tab decides exactly as search does (specs/archive/side-panel P3): the initialization program reads the
   // object-tab list once from the page's plugin directory, so all three look at one list: Artifacts and every plugin declaring
   // accepts_objects. The script keeps no list by plugin.
@@ -471,7 +473,7 @@ test("PG-060 RAC-606 the side panel's 打开 opens an object-tab plugin's item a
 });
 
 test("RISK-04 an item open lands in a plugin's opens_items side view; plugins without one, and side-only plugins, keep their place", async () => {
-  const { sideOpenedItemPlugins } = await import("@molis-ai/molis-work-app-workbench");
+  const { sideOpenedItemPlugins } = await import("@molis-ai/molis-work-app-workbench/testing");
   const entry = (id: string, slots: string[], views: Array<{ view_id: string; slot: string; opens_items?: boolean }>) => ({
     manifest: { plugin_uuid: testPluginUuid(id), ui: { views } },
     workbench: { contributions: [{ descriptor: { surfaces: slots.map((target_slot_id) => ({ target_slot_id })) } }] },
@@ -485,7 +487,8 @@ test("RISK-04 an item open lands in a plugin's opens_items side view; plugins wi
 });
 
 test("UXP-17 selecting a Feed entry opens the entry even when a search toggle shares its id", async () => {
-  const { clientPluginDirectory, pluginFrameDeclarations } = await import("@molis-ai/molis-work-app-workbench");
+  const { pluginFrameDeclarations } = await import("@molis-ai/molis-work-app-workbench");
+  const { clientPluginDirectory } = await import("@molis-ai/molis-work-app-workbench/testing");
   const feed = clientPluginDirectory(pagePluginDirectory()).find(page => page.id === builtinPluginUuid("feed"));
   assert.ok(feed);
   const { recordRow, searchRow } = pluginFrameDeclarations(feed);

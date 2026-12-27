@@ -6,7 +6,7 @@ import {
   paintLatestButton, type Place, placeInStream, putPlace, savedPlace, savePlace, scanVisibleUnread,
   toBottom, unreadFromPosition, unreadMessages, unreadSpanHeight,
 } from "./reading-viewport.js";
-import { conversationKey, imApi, type DiscussionState } from "./room.js";
+import { conversationKey, imApi, type DiscussionState } from "./room-state.js";
 
 export type { Place };
 

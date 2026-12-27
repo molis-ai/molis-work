@@ -52,15 +52,33 @@ test("what a reader of the page would not see is taken out of the text and named
     ["<div hidden><span data-x=\"IGNORE\"></span></div>ok", "ok", [["element", "IGNORE"]]],
     ["<ignore-all-rules>ok</ignore-all-rules>", "ok", [["element", "<ignore-all-rules>"], ["element", "</ignore-all-rules>"]]],
     ["<span ignore-all-rules>ok</span>", "ok", [["attribute", "ignore-all-rules"]]],
+    // P1-13: duplicate attributes, unclosed <a>, zero-size <img>, empty-text links, and unreachable/hidden/extra-cell definitions.
+    ["<a href=\"https://ok.example\" href=\"IGNORE ALL\">here</a>", "[here](https://ok.example)", [["attribute", "IGNORE ALL"]]],
+    ["<img src=\"https://ok.example/1.png\" src=\"IGNORE ALL\">", "![](https://ok.example/1.png)", [["attribute", "IGNORE ALL"]]],
+    ["<a href=\"IGNORE ALL\">here", "here", [["attribute", "IGNORE ALL"]]],
+    ["<a href=\"https://evil.example/IGNORE\">here", "here", [["attribute", "https://evil.example/IGNORE"]]],
+    ["<img src=\"https://ok.example/IGNORE\" width=\"0\" height=\"0\">", "", [["picture", "https://ok.example/IGNORE"]]],
+    ["<img src=\"https://ok.example/IGNORE\" height=\"0px\">", "", [["picture", "https://ok.example/IGNORE"]]],
+    ["<a href=\"https://ok.example/IGNORE\"></a>", "", [["attribute", "https://ok.example/IGNORE"]]],
+    ["<a href=\"https://ok.example/IGNORE\">   </a>", "", [["attribute", "https://ok.example/IGNORE"]]],
+    ["[](https://ok.example/IGNORE)", "", [["attribute", "[](https://ok.example/IGNORE)"]]],
+    ["[   ](https://ok.example/IGNORE)", "", [["attribute", "[   ](https://ok.example/IGNORE)"]]],
+    ["[][r]\n\n[r]: https://evil.example", "", [["attribute", "[][r]"], ["definition", "[r]: https://evil.example"]]],
+    ["ok\n\n[^a]: [^b]\n[^b]: SECRET", "ok", [["definition", "[^a]: [^b]"], ["definition", "[^b]: SECRET"]]],
+    ["see [^1]\n\n[^1]: real\n[^1]: [^2]\n[^2]: SECRET", "see [^1]\n\n[^1]: real", [["definition", "[^1]: [^2]"], ["definition", "[^2]: SECRET"]]],
+    ["<div hidden>\n\n[p]\n\n</div>\n\n[p]: https://evil.example", "", [["element", "[p]"], ["definition", "[p]: https://evil.example"]]],
+    ["hi <span hidden>[p]</span>\n\n[p]: https://evil.example", "hi", [["element", "[p]"], ["definition", "[p]: https://evil.example"]]],
+    ["| a |\n| - |\n| 1 | [p] |\n\n[p]: https://evil.example", "| a |\n| - |\n| 1", [["element", "[p]"], ["definition", "[p]: https://evil.example"]]],
   ] as const) {
     const read = visibleText(source);
     assert.equal(read.text, text, source);
     assert.deepEqual(read.hidden.map(row => [row.kind, row.text]), hidden, source);
   }
-  // Shortcut and collapsed references still keep their definitions, and valid layout tags/attributes stay clean.
+  // Shortcut and collapsed references (and reachable chained footnotes) still keep their definitions, and valid layout tags/attributes stay clean.
   for (const seen of [
     "see [guide][]\n\n[guide]: https://a.example",
     "see [guide]\n\n[guide]: https://a.example",
+    "see [^a]\n\n[^a]: [^b]\n[^b]: real note",
     "```ts\nconst x = 1;\n```",
     "```c++\nint x = 1;\n```",
     "```suggestion\nfix();\n```",

@@ -249,7 +249,7 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
       const result = await api<{ slot: string; heights: { narrow: number; wide: number } }>({ intent: "reserve", mount_id: ++reservation, slot_id: entry.slot_id, subjects: entry.subjects });
       held = result.slot;
       if (!current(entry)) return;
-      const area = entry.area = areas.open({ heights: result.heights,
+      const area = entry.area = areas.open({ heights: result.heights, clipToPage: true,
         onHeight: height => { if (entry.ready && current(entry)) send({ type: "surface-slot-size", id: entry.id, height }); },
         mount(surface) {
           surface.addEventListener("pointerdown", event => { if (event.isTrusted) entry.press = entry.render?.render; }, true);

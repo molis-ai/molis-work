@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { forgetStoppedChild, pendingChildren } from "./assistant-sdk-children.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openThere, partSteps, stopThere, type AgentHost, type There } from "@molis-ai/molis-work-service-agent-host";
 import { agentRoundOver, type AgentActionReviewControl, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -218,18 +220,19 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     const running = latest && !agentRoundOver(latest), queued = await ports.delegations.waitsForTurn(work);
     // A round that ended on a write nobody knows the outcome of is over, but the work is not: the person may end it, which ends what it was allowed and leaves that write alone.
     const unsettled = control.kind === "stop" && !running && latest?.phase === "reconcile-required";
+    const helpers = control.kind === "stop" ? await pendingChildren(host, [work, ...assigned]) : [];
     const activeChildren = rounds.filter(item => item.queued || item.plugin || item.wait?.wait || item.run && !agentRoundOver(item.run));
     const ending = control.kind === "stop" ? assistantWorkEnding(host, work) : undefined;
     const retry = (await ending?.read())?.lifecycle === "ending";
     if (control.kind !== "stop") await assistantWorkEnding(host, work)?.read().then(state => {
       if (state?.lifecycle === "ending" || state?.lifecycle === "ended") throw assistantErrors.state("Stopped work requires new authorization", { key: "workbench.assistant.error.reauthorize" });
     });
-    if (!closeForDeletion && !ports.alone && !running && !wait?.wait && !activeChildren.length && !retry && !(control.kind === "stop" && (queued || goingOn || unsettled))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
+    if (!closeForDeletion && !ports.alone && !running && !wait?.wait && !activeChildren.length && !helpers.length && !retry && !(control.kind === "stop" && (queued || goingOn || unsettled))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
     const finish = control.kind === "stop" ? await beginAssistantWorkEnds(host, ports.store, [work, ...children], closeForDeletion ? "deleted" : "stopped", caller) : undefined;
     const effect = assistantEndControl(ports.store, work, caller);
     await effect.beforeEffect(); effect.assertCurrent();
     ports.continuations.invalidateInput(work.work_id);
-    if (running || wait?.wait || goingOn || unsettled) {
+    if (running || wait?.wait || goingOn || unsettled || helpers.length) {
       written = { before: ports.store.get(ports.actorId, work.work_id).continuation_hold, now: control.kind === "resume" ? undefined : control.kind === "pause" ? "paused" : "stopped" };
       ports.store.update(ports.actorId, work.work_id, null, { continuation_hold: written.now }, false);
     }
@@ -283,6 +286,21 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       }
       written = undefined;
       if (control.kind === "stop") host.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-stop.stopped" });
+    }
+    // Withdraw queued children first, before a running sibling frees a place.
+    for (const { work: parent, child, port } of helpers.sort((a, b) => Number(!!b.child.queued) - Number(!!a.child.queued))) {
+      const { child_run, parent_run, subagent_id } = child;
+      if (!child_run || !port.command) throw assistantErrors.unsupported("Subtask controls unavailable", { key: "common.error.invalid" });
+      const end = assistantEndControl(ports.store, parent, caller);
+      await end.beforeEffect(); end.assertCurrent();
+      written = undefined;
+      const result = await port.command(parent_run, subagent_id, { kind: "stop", child_run, request_id: randomUUID() }, {
+        actor_id: ports.actorId, execution: { beforeStart: end.beforeEffect, assertBeforeStart: end.assertCurrent },
+      });
+      if (result.state !== "applied") throw assistantErrors.state("Subtask stop not confirmed", { key: "common.conversation.unknown" });
+      forgetStoppedChild(ports.delegations.slots, port, parent_run, subagent_id, child_run);
+      host.reviews.cancelPending(child_run.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-stop.stopped" });
+      ports.store.subtasksChanged(parent.work_id);
     }
     for (const { child, queued, plugin, run, wait: childWait } of activeChildren) {
       if (plugin) {

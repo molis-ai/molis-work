@@ -5,7 +5,7 @@ import type { UiPageDrafts, UiTextTool } from "@molis-ai/molis-work-contracts/pl
 import { agentHostNoticeText, isAgentHostNotice, type AgentPeerNotice, type AgentSubagentCommand, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentSubagentView, type AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MwComposerAiLabels } from "../ui/composer.js";
 import { runStateText } from "../ui/run-state.js";
-import { t } from "../ui/text.js";
+import { t } from "#ui-text";
 import type { StateRingState } from "../ui.js";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer } from "../question-rules.js";

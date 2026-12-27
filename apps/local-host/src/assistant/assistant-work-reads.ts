@@ -707,8 +707,13 @@ type OptionalOf<T> = { [K in keyof T]-?: {} extends Pick<T, K> ? K : never }[key
  * Both halves name every field the contract has, so a field the contract gains and this leaves out does not compile.
  */
 export function workView(work: StoredWork, state: AssistantWorkState, delegated_by: AssistantWork["delegated_by"]): AssistantWork {
-  const origin = work.report && work.origin
-    ? { ...work.origin, title: readWorkbenchText("workbench.assistant-notice.report-origin") } : work.origin;
+  let origin = work.origin;
+  if (origin && work.report) origin = { ...origin, title: readWorkbenchText("workbench.assistant-notice.report-origin") };
+  else if (origin && work.delegated_by) {
+    const { origin_character, title } = work.delegated_by;
+    const source = readWorkbenchText("workbench.assistant.delegation-origin", undefined, textArgs({ title }));
+    origin = { ...origin, title: origin_character ? `${origin_character.title} · ${source}` : source };
+  }
   const view: AssistantWork = {
     work_id: work.work_id, executor: work.executor, revision: work.revision, title: work.title, scope: work.scope, origin, state,
     session_id: work.session_id, draft: work.draft, draft_revision: work.draft_revision, created_at: work.created_at, updated_at: work.updated_at, archived: work.archived,

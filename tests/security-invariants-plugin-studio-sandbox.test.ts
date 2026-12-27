@@ -21,6 +21,7 @@ import { effectiveStudioSettings, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMI
 import { ownerFilesRoot } from "../apps/local-host/dist/plugin-owner-files.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { registerEmptySkillCatalog, studioProbeRounds, studioProbeRuntime } from "./fixtures/studio-probe-runtime.js";
+import { act, finish, handTo, openStep, saidIn, studioWorld } from "./fixtures/studio-world.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -356,4 +357,54 @@ test("S-studio-sandbox-contained: preview srcdoc binds studio-sandbox-boot targe
   const duplicate = makePort();
   messageListeners[0]!({ isTrusted: true, source: parentWin, origin, data: { type: "studio-sandbox-init", challenge }, ports: [duplicate.port] });
   assert.equal(duplicate.state.started, false, "second init after port connected is ignored");
+});
+
+test("S-studio-sandbox-contained: session.continue resuming an autonomous turn never unlocks requirements.save, while a fresh send still does", { timeout: 90_000 }, async t => {
+  let draft = "";
+  const autonomousReached = Promise.withResolvers<void>(), holdAutonomous = Promise.withResolvers<void>(), qaDone = Promise.withResolvers<void>();
+  let resumedToolResult = "", freshSaved = false;
+  t.after(() => { qaDone.resolve(); holdAutonomous.resolve(); });
+  const saveReq = (statement: string) => act("plugin_builder.requirements.save", { build_uuid: draft, requirements: [{ statement, expected: "Verified" }] });
+  const leadTurns: Array<Parameters<typeof studioWorld>[1][string] extends Array<infer T> | undefined ? T : never> = [
+    () => saveReq("It counts"),
+    () => openStep("check"),
+    () => handTo("qa", "Verify"),
+    () => "Handed out.",
+    // Autonomous continuation turn after QA returns: cut off mid-turn by restart.
+    async () => { autonomousReached.resolve(); await holdAutonomous.promise; return "too late"; },
+    // Resumed turn started by `session.continue`: tries to weaken requirements, then closes open steps.
+    () => saveReq("Something easier"),
+    body => { resumedToolResult = JSON.stringify(body.messages.at(-1)!.content); return finish(body); },
+    finish,
+  ];
+  const world = await studioWorld(t, {
+    lead: leadTurns,
+    qa: [async () => { await qaDone.promise; return "Needs fix."; }],
+  });
+  draft = (await world.draft("Counter")).build_uuid;
+  await world.send(draft, "Make a counter");
+  await world.until(async () => (await world.session(draft)).latest_run?.ended_at);
+  qaDone.resolve();
+  await autonomousReached.promise;
+  await world.restart();
+  const resumed = await world.call<{ session_id: string; run_id: string | null }>("session.continue", { build_uuid: draft });
+  assert.ok(resumed.run_id, "resumed the cut-off autonomous turn");
+  await world.until(() => resumedToolResult !== "", 30_000);
+  assert.match(resumedToolResult, /requirements_locked/u, "resumed turn must not unlock requirements.save");
+  assert.deepEqual((await world.qa(draft)).requirements.map(({ statement }) => statement), ["It counts"]);
+  assert.equal((await world.goal(draft))?.description, "Make a counter");
+  await world.until(async () => {
+    const { latest_run } = await world.session(draft);
+    return latest_run?.ended_at && !world.adapter.sessionTransitionPending?.({ runtime_id: "prologue", session_id: resumed.session_id });
+  }, 30_000);
+
+  // Fresh `session.send` from the person still unlocks requirements.save.
+  leadTurns.length = 0;
+  leadTurns.push(body => {
+    if (!freshSaved && saidIn(body).includes("Also reset to zero")) { freshSaved = true; return saveReq("It counts and resets"); }
+    return "Updated on fresh message.";
+  }, () => "Updated on fresh message.");
+  await world.send(draft, "Also reset to zero");
+  await world.until(async () => (await world.qa(draft)).requirements.some(({ statement }) => statement === "It counts and resets"), 30_000);
+  assert.equal((await world.goal(draft))?.description, "Also reset to zero");
 });

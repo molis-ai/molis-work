@@ -1,7 +1,7 @@
 import type { PluginReviewCommitAs, PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsClient, PluginVcsIdentity } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { gitChanged, gitRefusal, gitText, vcsUnavailable } from "./errors.js";
-import type { SigningChoice, SigningInput, SigningView } from "./signing-schemas.js";
+import type { SigningChoice, SigningInput, SigningView } from "./schemas.js";
 import { folder, notRepository, optionalGit, runGit, type GitPlatform } from "./vcs.js";
 
 /** This project's choice, in the installation's own storage: an installation belongs to one project. */

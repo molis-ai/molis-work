@@ -31,7 +31,7 @@ export {
 } from "./connector-permissions.js";
 export {
   CONNECTOR_SETUP_CHECKER, connectorDirectory, connectorLoginReady, connectorSetupChecker, type ConnectorSetupCheckScope, homeConnectorDirectory,
-  listConnectorSettingsCards, supportsConnectorRecords,
+  listConnectorSettingsCards,
 } from "./directory.js";
 export {
   acceptsAccounts, assertConnectorText, catalogLabel, connectorWords, hasIntegrationDeclarations, HOST_CORE_CONNECTION_SERVICES,

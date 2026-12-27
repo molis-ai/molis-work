@@ -17,7 +17,7 @@ test("Coding's approval and its question stand in the Assistant's conversation, 
   const paint = { name: "run-command", input: { executable: "node", argv: ["-e", 'require("node:fs").writeFileSync("button.css", "blue")'] } };
   const steps = {
     assistant: [{ name: "delegate-work", input: { title: "登录页按钮", brief: "把登录页按钮改成蓝色", acceptance: "按钮是蓝色的", role: `plugin:${CODING_PLUGIN_ID}/builder` } }, "交给 Coding 了。", "它在等你回答颜色。", "按钮改好了，我核对过。"],
-    coding: [paint, { name: "ask-user", input: { purpose: "person", why: "悬停时要不要深一点？" } }, "按钮改成蓝色了。"],
+    coding: [paint, { ...paint, input: { executable: "node", argv: ["-e", 'require("node:fs").appendFileSync("button.css", "!")'] } }, { name: "ask-user", input: { purpose: "person", why: "悬停时要不要深一点？" } }, "按钮改成蓝色了。"],
   };
   const home = await codingProductHost(t, request => {
     if (!names(request).length) return cogniaModelResponse("{}");
@@ -52,12 +52,19 @@ test("Coding's approval and its question stand in the Assistant's conversation, 
     await page.viewport(390, 844);
     await shot("approval-narrow");
     await page.viewport(1440, 900);
+    const first = await page.evaluate<string>(`document.querySelector(${JSON.stringify(card)}).dataset.review`);
     await page.click(`${approve}:not([data-assistant-remember])`);
+
+    // The next one is decided somewhere else, as on Coding's own page: the card here goes too, without a press on it.
+    await page.wait(`(id => id && id !== ${JSON.stringify(first)})(document.querySelector(${JSON.stringify(card)})?.dataset.review)`, { timeoutMs: 60_000 });
+    const [{ review_id, version } = assert.fail("no second card")] = (await read(work_id)).delegated_reviews ?? [];
+    await home.web.post(`/projects/${project}/api/agent/reviews/decide`, { review_id, version, decision: "approve" });
+    await page.wait(`!document.querySelector(${JSON.stringify(card)})`, { timeoutMs: 60_000 });
 
     // Then its question, in the same place.
     const ask = "[data-assistant-thread] [data-question]";
     await page.wait(`document.querySelector("${ask} textarea")?.checkVisibility()`, { timeoutMs: 60_000 });
-    assert.equal(readFileSync(css, "utf8"), "blue");
+    assert.equal(readFileSync(css, "utf8"), "blue!");
     assert.deepEqual(await page.evaluate(`[document.querySelector("${ask} [data-assistant-asked-from]").textContent, document.querySelectorAll(${JSON.stringify(card)}).length]`), ["Coding 处理「登录页按钮」时需要你确认", 0]);
     // What is in front of the person is not told them a second time: it counts as seen, and no banner says it again.
     const part = (await read(work_id)).delegated![0]!.work_id;

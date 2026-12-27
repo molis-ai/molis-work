@@ -408,6 +408,9 @@ export class AssistantStore extends AssistantStoreEntries {
   readonly notices: PersonNotices;
   readonly permissionTransitions = new AssistantPermissionTransitions();
 
+  /** The work whose own conversation runs in this session. */
+  ofSession(actorId: string, sessionId: string): StoredWork | undefined { return assistantWorkForSession(this.db, actorId, sessionId); }
+
   constructor(db: DatabaseSync, now = () => new Date(), permissions?: () => LocalPermissionService | undefined) {
     super(db, now, permissions);
     this.relations = new AssistantRelations(db, now, workId => this.emitChange(workId, "objects"));

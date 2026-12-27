@@ -16,7 +16,7 @@ const define = <O>() => <const S extends ActionSchema>(suffix: string, title: st
   // An item's state also shows in its row on the project's Home, so the Home rereads Feed's slice after each item command.
   return createActionDefinition<InferActionInput<S>, O>(`feed.items.${suffix}`, "local_write", { title, description, ...extras,
     invalidates: ["self", "home"], audiences: ["user", "agent", "workflow", "mcp"], permissions,
-    subject_kinds: ["feed_item"], input_schema: input, output_schema: output });
+    subject_kinds: ["feed_item"], input_subject: { id: "item_id" }, input_schema: input, output_schema: output });
 };
 
 export interface FeedItemResult { item: FeedItemRecord }

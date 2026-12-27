@@ -99,7 +99,7 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
     // Drafts live with the platform, not with the page: another mount finds them.
     window.draftStore=window.draftStore||new Map();
     const drafts={read:async key=>draftStore.get(key)??null,write:async(key,value)=>{value===null?draftStore.delete(key):draftStore.set(key,value)},compareAndSwap:async(key,was,value)=>{if((draftStore.get(key)??null)!==was)return false;value===null?draftStore.delete(key):draftStore.set(key,value);return true}};
-    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({root:document.body,drafts,onRefresh:run=>{refreshers.push(run);return()=>{refreshers=refreshers.filter(item=>item!==run)}},${options.settings ? "scope:mountShelf(document.body),confirm:async asked=>{confirmed.push(asked.title);return true}," : ""}downloadAll:async files=>{for(const {blob,filename} of files)saved.push([filename,await blob.text()]);return saves},mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async(node,url)=>{node.src=url},translate:globalThis.t.text${options.native ? ",nativeFiles:{}" : ""}});bootShelf();window.booted=true;`;
+    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({root:document.body,drafts,onRefresh:run=>{refreshers.push(run);return()=>{refreshers=refreshers.filter(item=>item!==run)}},${options.settings ? "scope:mountShelf(document.body),confirm:async asked=>{confirmed.push(asked.title);return true}," : ""}downloadAll:async files=>{for(const {blob,filename} of files)saved.push([filename,await blob.text()]);return saves},mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async(node,url)=>{node.src=url},translate:globalThis.t.text${options.native ? ",nativeFiles:{open:async path=>window.openedFile=path,copy:async paths=>window.copiedFiles=paths}" : ""}});bootShelf();window.booted=true;`;
   const server = createServer(async (request, response) => {
     const url = new URL(request.url || "/", "http://localhost");
     requests.push(`${request.method} ${url.pathname}`);
@@ -160,6 +160,22 @@ async function openShelfBrowser(t: TestContext, options: PageOptions = {}) {
   refresh = () => evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
   return { home, shelf, requests, evaluate, waitFor, command, sessionId, delaySnapshot, delayFile, loseAnswer };
 }
+
+test("the desktop Shelf opens and copies the selected file from the narrow preview, never from the editor", async t => {
+  const page = await openShelfBrowser(t, { native: true }); if (!page) return;
+  const { evaluate, shelf, waitFor, command, sessionId } = page;
+  await command("Emulation.setDeviceMetricsOverride", { width: 320, height: 720, deviceScaleFactor: 1, mobile: false }, sessionId);
+  const file = (await shelf.snapshot()).materials[0]!;
+  await evaluate(`document.querySelector('[data-shelf-item="${file.item_id}"]').click()`);
+  const open = "document.querySelector('[data-shelf-open-file]')";
+  const copy = "document.querySelector('[data-shelf-copy-file]')";
+  await waitFor(`${open}?.checkVisibility() && ${copy}?.checkVisibility()`);
+  assert.equal(await evaluate(`${open}.getBoundingClientRect().left >= 0 && ${copy}.getBoundingClientRect().right <= innerWidth`), true);
+  await evaluate(`${open}.click();${copy}.click()`);
+  assert.deepEqual(await evaluate("[window.openedFile, window.copiedFiles]"), [file.relative_path, [file.relative_path]]);
+  await evaluate("document.querySelector('[data-shelf-edit]').click()");
+  await waitFor(`!${open}.checkVisibility() && !${copy}.checkVisibility()`);
+});
 
 test("Shelf isolated client boundaries use production UI and real file HTTP", { timeout: 90_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;

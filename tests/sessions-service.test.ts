@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { EXTERNAL_SESSION_FILE_MAX_BYTES, EXTERNAL_SESSION_LIST_MAX, EXTERNAL_SESSION_SUGGEST_MAX_GROUPS, sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -725,6 +726,19 @@ test("Decision 70: attribution suggestions keep >120-char reason, >4 evidence it
       assert.ok(!suggestion.reason.includes(syntheticKeyShape), "secrets are still redacted");
       assert.equal(suggestion.evidence.length, 6, ">4 evidence items are preserved intact");
       assert.equal(suggestion.evidence[0]!.text, longEvidenceText, ">200-char evidence text is preserved intact");
+      const list = await svc.list({ view: "unfiled" }, PERSON_CALLER);
+      const history = await svc.historyRead({ session_key: key }, PERSON_CALLER);
+      for (const session of [list.sessions[0]!, history.session]) {
+        assert.equal(session.attribution.state, "unfiled");
+        assert.equal(session.attribution.suggestion?.reason, suggestion.reason);
+      }
+      const results = [
+        [sessionsActions.attributionSuggest, result],
+        [sessionsActions.list, list],
+        [sessionsActions.historyRead, history],
+      ] as const;
+      const mismatches = results.filter(([definition, value]) => !compileActionSchema(definition.action.output_schema!)(value));
+      assert.deepEqual(mismatches.map(([definition]) => definition.capability_id), []);
     } finally {
       svc.close();
     }

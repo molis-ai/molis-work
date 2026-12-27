@@ -164,7 +164,7 @@ type ChoiceBinding = {
   sync(receipt?: Choice, origin?: HTMLSelectElement, snapshot?: Promise<Choice>): Promise<boolean>;
   redraw(): void;
   editing(): boolean;
-  retainLock(): (() => void) | undefined;
+  resetEditor(): void;
   cancelUndo(): void;
 };
 // A sent request can finish after the settings shell replaces its root. The
@@ -218,9 +218,11 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   const revision = () => Number(root.querySelector("[data-model-uses]")?.getAttribute(`data-${use}-revision`) || 0);
   const known = () => history.latest && Number(history.latest.revision) >= revision() ? history.latest : undefined;
   let preflight = 0;
-  let active: HTMLSelectElement | undefined;
+  // The operation owns the lock, even when switching to credits temporarily
+  // removes the picker. Only a full editor replacement starts a new context.
+  let active = false;
   let calibrating: HTMLSelectElement | undefined;
-  const editing = () => !!active && active === field();
+  const editing = () => active;
   const backup = () => use === "default" ? root.querySelector<HTMLElement>("[data-model-fallback]") : null;
   let retry = false;
   const invalidateAfter = (revision: number) => {
@@ -285,6 +287,11 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   const redraw = () => {
     if (!live()) return;
     showError();
+    const target = field();
+    if (active && target) {
+      target.disabled = true;
+      guardBackup();
+    }
     // A newer HTML snapshot is sufficient to revoke any obsolete undo in
     // this session. Never wait for calibration or compare only labels.
     const version = revision();
@@ -355,13 +362,7 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   view.choices[use] = {
     sync, recheck, observe, invalidateAfter, redraw,
     editing: () => editing() || calibrating === field(),
-    // Background HTML can complete between preflight and receipt, including
-    // on cache return. Transfer the live lock before redrawing the new backup.
-    // A manual page reload still starts an independent editing context.
-    retainLock: () => editing() ? () => {
-      active = field() ?? undefined;
-      if (active) active.disabled = true;
-    } : undefined,
+    resetEditor: () => { active = false; },
     resume: () => { if (retry) recheck(); else redraw(); },
     cancelUndo: () => undoing?.controller.abort(),
   };
@@ -383,7 +384,8 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       view.otherTabs?.addEventListener("message", onPeerWrite);
     }
     preflight = serial;
-    active = control;
+    active = true;
+    let restoreFocus = false;
     guardBackup();
     control.disabled = true;
     if (!undo) {
@@ -439,7 +441,7 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       const [confirmed] = await Promise.all([sync(receipt, control, snapshot), ...updates]);
       if (!confirmed || serial !== issued || !current(view) || !field() || !matches(receipt) ||
           optionId(receipt.value) !== field()?.value) return;
-      if (!judgmentKey(root) && document.activeElement === document.body) field()?.focus({ preventScroll: true });
+      restoreFocus = true;
       if (undo) return;
       const prior = overwritten ?? saved.value ?? {};
       window.molisToast?.(said(model), { undo: async () => {
@@ -473,8 +475,8 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       if (cancellation) view.otherTabs?.removeEventListener("message", onPeerWrite);
       if (undoing?.controller === cancellation) undoing = undefined;
       if (serial === issued) {
-        const held = active;
-        active = undefined;
+        const held = active ? field() : null;
+        active = false;
         for (const node of new Set([control, held])) {
           if (!node) continue;
           if (!view.busy || !root.contains(node)) node.disabled = false;
@@ -482,6 +484,12 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
         }
         if (live()) {
           if (held && held === field()) guardBackup(rollback());
+          if (restoreFocus && current(view) && !judgmentKey(root) && document.activeElement === document.body) {
+            const target = field();
+            // Mirror the unlocked state to the enhanced button before focus.
+            target?.dispatchEvent(new Event("input"));
+            target?.focus({ preventScroll: true });
+          }
           flushChoices(view);
         }
       }
@@ -929,7 +937,6 @@ function applyManagedPage(root: HTMLElement, replacement: HTMLElement) {
 
 function applyModelRows(root: HTMLElement, replacement: HTMLElement) {
   const view = bound.get(root);
-  const locks = Object.values(view?.choices ?? {}).map(binding => binding.retainLock());
   const currentUses = root.querySelector<HTMLElement>("[data-model-uses]");
   const nextUses = replacement.querySelector<HTMLElement>("[data-model-uses]");
   if (currentUses && nextUses) {
@@ -955,7 +962,6 @@ function applyModelRows(root: HTMLElement, replacement: HTMLElement) {
       bindFallback(root);
     }
   }
-  for (const lock of locks) lock?.();
   if (view) for (const binding of Object.values(view.choices)) binding.redraw();
   const judgment = replacement.querySelector("[data-judgment-settings]");
   if (judgment && !judgmentKey(root)) root.querySelector("[data-judgment-settings]")?.replaceWith(judgment);
@@ -1147,6 +1153,7 @@ function createModelView(root: HTMLElement, options: ModelOptions, otherTabs: Br
       view.edits += 1;
       if (mode === "managed") applyManagedPage(root, replacement);
       else {
+        for (const binding of Object.values(view.choices)) binding.resetEditor();
         root.replaceChildren(...replacement.childNodes);
         view.showPrices();
         bindFallback(root);

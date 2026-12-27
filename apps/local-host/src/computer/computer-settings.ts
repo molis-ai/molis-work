@@ -15,7 +15,7 @@ const HOME_SCOPE = { kind: "home" } as const;
 /** The switch covers every AI. It is kept under the key it always had, so what the person decided still holds. */
 const AI_SUBJECT = subjectKeyOf({ kind: "assistant" });
 const DESKTOP_SUBJECT_PREFIX = "desktop_app:";
-const BUNDLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]{0,199}$/u;
+export const BUNDLE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9.-]{0,199}$/u;
 
 export class ComputerSettings implements ComputerSettingsView {
   private readonly homeDirectory: string;

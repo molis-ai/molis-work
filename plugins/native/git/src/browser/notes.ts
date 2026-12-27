@@ -1,6 +1,6 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderSettingRow, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { NotesView } from "../pull-note-schemas.js";
+import type { NotesView } from "../schemas.js";
 import { request, type GitPage } from "./page.js";
 
 const uiText = globalThis.t;

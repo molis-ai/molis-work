@@ -8,7 +8,6 @@ import {
   createStepRunner,
   inputOf,
   now,
-  pause,
   problemOf,
   wholeList,
   type ActionReach,
@@ -211,45 +210,47 @@ export function createExecutor(ports: ExecutionPorts) {
     }
   }
 
-  /** Waits, unless something of this run is answered meanwhile. */
+  /** Until one of these conversations no longer waits for the person, or something of this run is answered meanwhile. */
   const waits = new Map<string, () => void>();
-  const pauseFor = (runId: string, milliseconds: number, signal?: AbortSignal) => {
-    let own: (() => void) | undefined;
-    return pause(milliseconds, signal, done => { own = done; waits.set(runId, done); }).finally(() => { if (waits.get(runId) === own) waits.delete(runId); });
+  const untilHeard = async (runId: string, conversations: readonly string[], signal?: AbortSignal): Promise<void> => {
+    let answered = () => {};
+    const answer = new Promise<void>(resolve => { answered = resolve; }), over = new AbortController(), either = signal ? AbortSignal.any([signal, over.signal]) : over.signal;
+    waits.set(runId, answered);
+    // What cannot be read here is asked for once more by its own step, which then says what is wrong with it.
+    try { await Promise.race([answer, ...conversations.map(id => ports.agents.read(id, { after: "waiting", signal: either }).then(() => undefined, () => { signal?.throwIfAborted(); }))]); }
+    finally { over.abort(); if (waits.get(runId) === answered) waits.delete(runId); }
   };
   /** Whether the conversation this place waits in has moved on; the step then takes up what came of it. */
-  const heard = async (control: PluginExecutionControl, stored: Stored, conversation: string): Promise<boolean> => {
+  const heard = async (control: PluginExecutionControl, stored: Stored, conversation: string): Promise<void> => {
     const state = await ports.agents.read(conversation).then(work => work.state, () => undefined);
-    if (state === "waiting") return false;
+    if (state === "waiting") return;
     await update(control, stored, place => { const at = currentStep(place), stands = place.steps[at]; return stands?.state === "waiting" && stands.conversation === conversation ? withStep(place, at, { state: "running" }) : place; });
-    return true;
   };
   /** Does just this step of a run, or of one thing in it, to its end: work with tools, for the person who pressed. */
   const pressed = async (control: PluginExecutionControl, runId: string, stepId: string, item?: { readonly step: EachStep; readonly id: string }): Promise<void> => {
     const reach = { ...ports.reach({ ...control, work: runId }), person: true as const }, stored: Stored = store => { const run = store.run(runId); return item ? runOf(run, item.step, store.item(runId, item.step.step_id, item.id)) : run; };
-    for (let wait = 1_000; ;) {
+    for (;;) {
       const place = await follow(control, reach, stored, stepId), stands = place.steps[currentStep(place)];
       if (stands?.step_id !== stepId || stands.state !== "waiting" || !stands.conversation) return;
-      await pause(wait, control.signal);
-      wait = await heard(control, stored, stands.conversation) ? 1_000 : Math.min(wait * 2, 15_000);
+      await untilHeard(`${runId} ${stepId}`, [stands.conversation], control.signal);
+      await heard(control, stored, stands.conversation);
     }
   };
   /** Carries a run on until nothing in it can go on without the person. */
   const advance = async (control: PluginExecutionControl, runId: string): Promise<WorkflowRun> => {
     const reach = ports.reach({ ...control, work: runId });
-    for (let wait = 1_000; ;) {
+    for (;;) {
       const run = await follow(control, reach, store => store.run(runId));
       if (ports.read((store: WorkflowsStore) => readyEachStep(ports, store, runId))) {
         await ports.write((store: WorkflowsStore) => { control.signal?.throwIfAborted(); const at = readyEachStep(ports, store, runId), stored = store.run(runId); return at === undefined ? stored : store.saveRun(stored, goesOn(stored, at)); });
-        wait = 1_000;
         continue;
       }
       const waiting = ports.read((store: WorkflowsStore) => waitingTalks(ports, store, runId));
       if (!waiting.length) return run;
-      await pauseFor(runId, wait, control.signal); wait = Math.min(wait * 2, 15_000);
+      await untilHeard(runId, waiting.map(({ steps }) => steps[currentStep({ steps })]!.conversation!), control.signal);
       for (const { outer, steps } of waiting) {
         const stored: Stored = store => { const now = store.run(runId); return outer ? runOf(now, outer.step, store.item(runId, outer.step.step_id, outer.item.id)) : now; };
-        if (await heard(control, stored, steps[currentStep({ steps })]!.conversation!)) wait = 1_000;
+        await heard(control, stored, steps[currentStep({ steps })]!.conversation!);
       }
     }
   };

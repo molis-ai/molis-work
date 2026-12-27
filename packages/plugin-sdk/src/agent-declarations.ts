@@ -11,7 +11,6 @@ import { AGENT_REASONING_EFFORTS } from "@molis-ai/molis-work-contracts/services
 import { assertJsonSchema } from "./json-schema.js";
 import { isRecord } from "./json-value.js";
 import { validToken } from "./declaration-problems.js";
-import { skillFieldProblems } from "./skill-declarations.js";
 
 // The checks a Manifest's `agent` block gets (the `methods` block's are in `skill-declarations.ts`). `parsePluginManifest` is the one caller; they return every problem, in
 // the order the checks run, so an author sees the whole contract at once. Moved here from the contracts package (W3-03): they run
@@ -27,7 +26,6 @@ interface Reviewed {
 export function inspectAgentDeclaration(
   agent: AgentManifest | undefined,
   prompts: unknown,
-  methods: unknown,
   actions: PluginManifest["actions"],
 ): Array<string | PluginDeclarationProblem> {
   const declared = reviewPrompts(prompts);
@@ -42,8 +40,6 @@ export function inspectAgentDeclaration(
     ...instructionRoleProblems(declared.instructions, roles.ids),
     ...roles.problems,
     ...conversationProblems(agent.conversation, roles.ids, promptIds, actions),
-    ...agentSkillProblems(agent),
-    ...agentSkillMethodProblems(agent, methods),
     ...agentSubagentProblems(agent, roles.ids, promptIds),
   ];
 }
@@ -219,36 +215,6 @@ function agentRoleProblems(role: AgentRoleDeclaration, promptIds: ReadonlySet<st
     problems.push(`Agent role ${role.role_id} names no prompts, and no agent prompt has its id`);
   }
   return problems;
-}
-
-function agentSkillProblems(agent: AgentManifest): Array<string | PluginDeclarationProblem> {
-  const problems: Array<string | PluginDeclarationProblem> = [];
-  const skills = new Set<string>();
-  for (const skill of agent.skills ?? []) {
-    if (!validToken(skill.skill_id)) {
-      problems.push("An Agent skill's skill_id must be lower-case letters, digits, dots and dashes");
-      continue;
-    }
-    if (skills.has(skill.skill_id)) problems.push({ skill_id: skill.skill_id, reason: `Agent skill ${skill.skill_id} is declared twice` });
-    skills.add(skill.skill_id);
-    if (!Array.isArray(skill.tools) || skill.tools.length === 0) {
-      problems.push({ skill_id: skill.skill_id, reason: `Agent skill ${skill.skill_id} must name the tools it uses` });
-    }
-    problems.push(...skillFieldProblems(skill, "agent"));
-  }
-  return problems;
-}
-
-/**
- * One `skill_id` both in `agent.skills` (the plugin's own Agent) and in `methods` (offered to other Agents through the shared catalog).
- * A plugin's own round reads its own Skills without the catalog's states, so a shared id would let it read, as its own, a method the
- * person keeps `off` or `manual` there (specs/archive/capability-pack/contract-design.md §2.2). `methods` is the Manifest's, unchecked.
- */
-function agentSkillMethodProblems(agent: AgentManifest, methods: unknown): PluginDeclarationProblem[] {
-  if (!Array.isArray(methods)) return [];
-  const offered = new Set(methods.map((method: { skill_id?: unknown } | null) => method?.skill_id).filter(validToken));
-  return [...new Set((agent.skills ?? []).map(skill => skill.skill_id))].filter(skillId => offered.has(skillId))
-    .map(skill_id => ({ skill_id, reason: `Agent skill ${skill_id} has the skill_id of one of methods: a Skill of the plugin's own Agent and one it offers to others cannot share it` }));
 }
 
 function agentSubagentProblems(

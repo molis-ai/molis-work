@@ -111,7 +111,8 @@ test("workbench-directory-http returns localized 405 without hardcoded Chinese a
 });
 
 function directoryReader() {
-  const list = Object.assign(new EventTarget(), {
+  class DirectoryElement extends EventTarget {}
+  const list = Object.assign(new DirectoryElement(), {
     innerHTML: "", dataset: {}, querySelector: () => null, querySelectorAll: () => [],
     closest: () => null, toggleAttribute() {}, contains: (node: { dataset: Record<string, string> }) => Boolean(node.dataset.directoryRow),
   });
@@ -125,7 +126,8 @@ function directoryReader() {
   const controls = { search: "Find", filters: [{ id: "status", label: "Status",
     choices: [{ value: "all", label: "All" }, { value: "unread", label: "Unread" }] }] };
   const dir = browserModule("shell/directory", {
-    window, document, Node: Object, HTMLElement: class {}, AbortController, setTimeout, clearTimeout, CSS: { escape: String },
+    window, document, Node: EventTarget, Element: DirectoryElement, HTMLElement: DirectoryElement,
+    AbortController, setTimeout, clearTimeout, CSS: { escape: String },
     addEventListener: window.addEventListener.bind(window), BroadcastChannel: class { postMessage() {} },
     navigator: { locks: { request: () => new Promise(() => {}) } },
     t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
@@ -146,8 +148,10 @@ function directoryReader() {
     openRow: (_plugin: string, row: { id: string }) => visit(row.id), chosen() {},
   }, () => null);
   const send = (type: string, dataset: Record<string, string>, value = "", keys = {}) => {
-    const target = { dataset, value, hasAttribute: (name: string) => name === "data-dir-query" && "dirQuery" in dataset,
-      closest: (s: string): unknown => s === "button" ? target : s === "[data-dir-owner]" && !dataset.directoryRow ? { dataset: { dirOwner: "notes" } } : null };
+    const target = Object.assign(new DirectoryElement(), {
+      dataset, value, hasAttribute: (name: string) => name === "data-dir-query" && "dirQuery" in dataset,
+      closest: (s: string): unknown => s === "button" ? target : s === "[data-dir-owner]" && !dataset.directoryRow ? { dataset: { dirOwner: "notes" } } : null,
+    });
     const event = Object.assign(new Event(type, { cancelable: true }), keys);
     Object.defineProperty(event, "target", { value: target });
     if (type === "click" || type.startsWith("pointer")) window.dispatchEvent(event);
@@ -162,9 +166,11 @@ test("an opened result belongs only to the displayed filter and expires on leavi
   const { list, requests, visit, send, refresh } = directoryReader();
   await requests.shift()!.reply("Already read", "New note", "Other");
   send("click", { dirFilter: "status", dirValue: "unread" });
+  assert.ok(!list.innerHTML.includes("3 results"), "the pending filter must not show the previous answer's count");
   const filtered = requests.shift()!;
   send("click", { directoryPlugin: "notes", directoryRow: "Already read" });
   await filtered.reply("New note", "Other");
+  assert.ok(list.innerHTML.includes("2 results"), "the count now belongs to the unread results");
   assert.ok(!list.innerHTML.includes("Already read"));
   send("click", { directoryPlugin: "notes", directoryRow: "New note" });
   refresh();

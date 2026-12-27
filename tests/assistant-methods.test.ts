@@ -729,8 +729,8 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
   try {
     // Case A: even this large catalog reaches the runtime as one on-demand material.
     const workA = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "超额半静态测试", origin: null });
-    store.saveUndo("web-user", {
-      undo_id: "undo-a", action: actionFor("single"), work_id: workA.work_id, title: "已撤销的改动", state: "undone",
+    store.saveUndo(workA, {
+      undo_id: "undo-a", action: actionFor("single"), title: "已撤销的改动", state: "undone",
       created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
       reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
     });
@@ -748,15 +748,15 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     assert.ok(situationIdx >= 0 && idsA.indexOf("undone") > situationIdx && idsA.indexOf("material-m1") > idsA.indexOf("undone"));
     assert.deepEqual(deliveredActions(), [actionFor("single")]);
     assert.ok(joinedParts("material-m1").endsWith("\n\n必须看到的本轮材料"));
-    assert.equal(store.undos("web-user", workA.work_id).find(u => u.undo_id === "undo-a")?.told, true, "undo is marked told when actually included");
+    assert.equal(store.undos("web-user", workA.work_id).find(u => u.undo_id === "undo-a")?.told?.length, 1, "undo is marked told when actually included");
 
     // Case B: every undo is delivered in order, including those in the last chunk.
     currentMethods = [];
     const workB = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "超额动态测试", origin: null });
     const longUndoTitle = "undo-detail-".repeat(45);
     for (let idx = 0; idx < 1100; idx++) {
-      store.saveUndo("web-user", {
-        undo_id: `undo-b-${idx}`, work_id: workB.work_id, title: `${longUndoTitle}-${idx}`, action: actionFor(idx), state: "undone",
+      store.saveUndo(workB, {
+        undo_id: `undo-b-${idx}`, title: `${longUndoTitle}-${idx}`, action: actionFor(idx), state: "undone",
         created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
         reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });
@@ -776,8 +776,8 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     // Case C: split attachments and undo notices arrive together.
     const workC = store.create({ actor_id: "web-user", scope: personalPartition.project_id, project_ref: personalPartition, title: "满额材料测试", origin: null });
     for (let idx = 0; idx < 300; idx++) {
-      store.saveUndo("web-user", {
-        undo_id: `undo-c-${idx}`, work_id: workC.work_id, title: `${longUndoTitle}-${idx}`, action: actionFor(idx), state: "undone",
+      store.saveUndo(workC, {
+        undo_id: `undo-c-${idx}`, title: `${longUndoTitle}-${idx}`, action: actionFor(idx), state: "undone",
         created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
         reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });

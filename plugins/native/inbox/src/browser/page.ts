@@ -11,7 +11,7 @@ const ROW = "[data-inbox-row]";
 const DONE = "[data-inbox-done]";
 const targetOf = (event: Event) => event.target instanceof Element ? event.target : null;
 
-export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "view" | "openItem" | "openPlugin" | "surfaceFor" | "showToast" | "invokeAction" | "onRefresh">;
+export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "view" | "openItem" | "openPlugin" | "pluginTitle" | "recordSelected" | "surfaceFor" | "showToast" | "invokeAction" | "onRefresh">;
 
 export interface InboxState {
   /** The status the list shows (the view buttons over it). */
@@ -96,7 +96,7 @@ export function installViews(page: InboxPage): void {
   };
   /** The reading page's 「1 / 6」: where the open entry is among the rows shown. An entry the list does not show has no place in it. */
   const paintPager = () => {
-    const pager = page.q("[data-inbox-pager]"), position = page.q("[data-inbox-position]");
+    const pager = page.q("[data-inbox-detail]:not([hidden]) [data-inbox-pager]"), position = pager?.querySelector("[data-inbox-position]");
     if (!pager || !position) return;
     const shown = page.shownRows().map(keyOf);
     const at = state.selected ? shown.indexOf(state.selected) : -1;

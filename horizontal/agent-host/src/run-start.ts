@@ -513,7 +513,7 @@ export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boo
     || handle.frozen.role_id !== role.role_id
     || handle.frozen.execution !== execution
     || handle.frozen.reply_locale !== replyLocale
-    || JSON.stringify(handle.frozen.skills.map(skill => [skillSelectionKey(skill.ref), skill.origin, skill.named])) !== JSON.stringify(skills.map(skill => [skillSelectionKey(skill.ref), skill.origin, skill.named]));
+    || JSON.stringify(handle.frozen.skills.map(skill => [skillSelectionKey(skill.ref), skill.named])) !== JSON.stringify(skills.map(skill => [skillSelectionKey(skill.ref), skill.named]));
 }
 
 /** Start, retry and recovery all bind to the installation and original parent session. */

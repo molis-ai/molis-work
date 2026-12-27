@@ -1,3 +1,4 @@
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -552,6 +553,7 @@ async function pluginWorld(options: { send?: () => void | Promise<void>; undo?: 
   const nested = (control: PluginExecutionControl): ActionCallContext => ({ ...person, ...(control.signal ? { signal: control.signal } : {}), audience: "workflow",
     delegated_by: WORKFLOWS_PLUGIN_ID, delegated_audience: person.audience, delegated_from_person: true });
   const database: PluginDatabase = {
+    requests: requestsOver(db),
     get: (sql, params = []) => (db.prepare(sql).get(...params) as Record<string, string | number | null> | undefined) ?? null,
     all: (sql, params = []) => db.prepare(sql).all(...params) as Record<string, string | number | null>[],
     async transaction(run, writeOptions) {
@@ -564,6 +566,7 @@ async function pluginWorld(options: { send?: () => void | Promise<void>; undo?: 
           all: (sql, params = []) => db.prepare(sql).all(...params) as Record<string, string | number | null>[],
           run: (sql, params = []) => db.prepare(sql).run(...params),
           savepoint() { throw new Error("unused"); },
+          requests: requestsOver(db),
         });
         db.exec("COMMIT");
         return result;

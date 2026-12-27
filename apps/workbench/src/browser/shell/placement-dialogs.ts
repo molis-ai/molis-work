@@ -288,7 +288,7 @@ export async function chooseConversion(
     readText("workbench.placement.convert"),
     async (data, signal) => {
       const chosen = offered.find((target) => target.kind + ":" + target.id === data.get("target"));
-      if (chosen) await convert(chosen.kind === "attach" ? { attach_kind: chosen.id } : { station: chosen.id }, signal);
+      if (chosen) await convert(chosen.to, signal);
     },
     readText("workbench.placement.couldn-t-convert"),
   );

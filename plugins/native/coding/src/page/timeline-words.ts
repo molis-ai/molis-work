@@ -179,6 +179,8 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     "find-capabilities": kind("find-capabilities", "search", "aside"),
     "read-capability": kind("read-capability", "file"),
     "change-capability": kind("change-capability", "zap"),
+    // The same to the person: this one the platform could undo, so it did not ask.
+    "change-reversible": kind("change-capability", "zap"),
     // A directory of the round or a material read on, named by its label (`stepTarget`, timeline.ts).
     [ROUND_TEXT_READER]: kind("read-text", "file", "aside"),
     "list-mcp-resources": kind("mcp-list", "list", "aside"),

@@ -39,7 +39,7 @@ export { blueprintFilePath, blueprintInWords, inspectBlueprint, inspectBlueprint
 export { defineSettingsActions, validateSettingsDeclaration, type SettingsActions, type SettingsActionsOptions, type SettingsWriteEffect } from "./settings.js";
 export { bindSettingsHandlers, resolveEffectiveSetting, type SettingSnapshot, type SettingsOwner, type SettingsFileOwner, type SettingsOwnerScope,
   type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "./settings.js";
-export { skillDeclarationFromFrontmatter, stripSkillFrontmatter, type SkillFrontmatterOptions } from "./skill-declarations.js";
+export { readSkillFrontmatter, skillDeclarationFromFrontmatter, stripSkillFrontmatter, type SkillFrontmatterOptions } from "./skill-declarations.js";
 export { contentPackageDraft, contentPackagePayload, skillFromFolder, type ContentPackageInput, type FolderSkill } from "./content-package.js";
 export { parsePluginSyncDeclaration, expandPluginSyncSelection } from "./plugin-sync.js";
 export { createSyncJsonContent, type SyncJsonContentOptions } from './sync-content.js';
@@ -136,7 +136,7 @@ export type { ActionExecutionContext, ActionExecutionPolicy, ActionResultView, A
 export type {
   PluginManifest, PluginContribution, PluginAccountReader, AccountIdentity, PluginSource, PluginLimitsDeclaration, PluginFileHandlerDeclaration, PluginDefinition, PluginStartContext, PluginArtifactClient, PluginConsumableFilter, PluginConsumableVersion, PluginPrivateStorage,
   PluginUiClient, PluginHostServices, PluginActionClient, PluginActionDirectory,
-  PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginDatabaseDeclaration, PluginSqlValue, PluginSqlRow, PluginWriteOptions,
+  PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction, PluginDatabaseDeclaration, PluginRequest, PluginRequestReader, PluginRequestWriter, PluginSqlValue, PluginSqlRow, PluginWriteOptions,
   PluginJournalReader, PluginJournalWriter, PluginJournalEvent, PluginJournalAppend,
   PluginIdempotencyRecord, PluginIdempotencyPut,
   PluginModelClient, PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput,
@@ -346,6 +346,7 @@ export {
   createPartitionStores,
   modelAvailabilityOf,
   ownPartitionStores,
+  madeOnce,
   readOnlyPluginDatabase,
   sqlPlaceholders,
   type CreationTokenConsumeOptions,

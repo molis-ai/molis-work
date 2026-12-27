@@ -20,7 +20,7 @@ test("Feed lists the five newest active articles per source, in source order, an
   const db = new LocalProjectDatabase(file);
   t.after(() => { db.close(); rmSync(home, { recursive: true, force: true }); });
   const feed = createDemoFeedApplication(db.db), project_id = DEMO_PROJECT_ID;
-  const at = (day: number) => "2026-12-0" + day + "T12:00:00Z";
+  const at = (day: number) => "2026-12-" + String(day).padStart(2, "0") + "T12:00:00Z";
   const addSource = (name: string, day: number) => feed.sources.upsert({
     project_id, source_id: "source-" + name, name, kind: "workflow", sync_kind: "manual", definition_id: null, origin: "molis_work",
     description: "", config: {}, schedule: { mode: "manual" }, enabled: true, status: "active", account_label: null, credential_ref: null,
@@ -44,6 +44,61 @@ test("Feed lists the five newest active articles per source, in source order, an
   });
   const list = (limit: number) => boundActions.invoke(feedDirectoryListAction, { limit });
   const first = { title: "Zulu", rows: [6, 5, 4, 3, 2].map(day => ({ id: ids.get(day), title: "News " + day })) };
-  assert.deepEqual(await list(10), { sections: [first, { title: "Alpha", rows: [{ id: untitled, title: "Untitled message" }] }], more: 0 });
-  assert.deepEqual(await list(5), { sections: [first], more: 1 });
+  const { tools, ...sample } = await list(10);
+  assert.deepEqual(tools?.add, { target: "view", id: "all", panel: "choose", label: { key: "feed.ui.add-source" } });
+  assert.deepEqual(tools?.filters?.map(field => [field.id, field.choices[0]?.value]),
+    [["status", "all"], ["source", "all"], ["time", "all"], ["order", "newest"]]);
+  assert.deepEqual(sample, { sections: [first, { title: "Alpha", rows: [{ id: untitled, title: "Untitled message" }] }], more: 0 });
+  assert.deepEqual(await list(5), { sections: [first], more: 1, tools });
+  const query = (search: string, filters: { id: string; value: string }[] = [], limit = 10) =>
+    boundActions.invoke(feedDirectoryListAction, { search, filters, limit });
+  const oldest = { id: ids.get(1), title: "News 1" };
+  assert.deepEqual((await query("nEws 1")).sections, [{ title: "Zulu", rows: [oldest] }]);
+  assert.deepEqual(await query("zulu", [{ id: "order", value: "oldest" }], 1),
+    { sections: [{ title: "Zulu", rows: [oldest] }], more: 5, tools });
+  assert.deepEqual((await query("News", [{ id: "source", value: alpha.source_id }])).sections, []);
+  feed.markRead(project_id, ids.get(1)!);
+  assert.deepEqual((await query("News 1", [{ id: "status", value: "unread" }])).sections, []);
+  const reading = await boundActions.invoke(feedDirectoryListAction, { limit: 10, opened: ids.get(1)!,
+    search: "News 1", filters: [{ id: "status", value: "unread" }] });
+  assert.deepEqual(reading.sections, [{ title: "Zulu", rows: [{ ...oldest, retained: true }] }]);
+  feed.setDisposition(project_id, ids.get(1)!, "saved");
+  assert.deepEqual((await query("", [{ id: "status", value: "saved" }])).sections, [{ title: "Zulu", rows: [oldest] }]);
+
+  for (const crossSource of [false, true]) {
+    await t.test(`a new article in ${crossSource ? "an earlier" : "the same"} source keeps the last opened row without counting it as unread`, async () => {
+      const search = crossSource ? "Bulletin" : "Dispatch", day = crossSource ? 13 : 10;
+      const last = add(crossSource ? alpha : zulu, day, search + " 1");
+      const first = add(zulu, day + 1, search + " 2");
+      const unread = (opened?: string) => boundActions.invoke(feedDirectoryListAction, {
+        search, limit: 2, filters: [{ id: "status", value: "unread" }], ...(opened && { opened }),
+      });
+      assert.deepEqual((await unread()).sections.flatMap(section => section.rows.map(row => row.id)), [first, last]);
+      feed.markRead(project_id, last);
+      assert.equal((await unread(last)).more, 0);
+      const incoming = add(zulu, day + 2, search + " 3");
+      const refreshed = await unread(last);
+      const latest = { id: incoming, title: search + " 3" };
+      const reading = { id: last, title: search + " 1", retained: true };
+      assert.deepEqual(refreshed.sections, crossSource
+        ? [{ title: "Zulu", rows: [latest] }, { title: "Alpha", rows: [reading] }]
+        : [{ title: "Zulu", rows: [latest, reading] }]);
+      assert.equal(refreshed.more, 1, "only the other unread article is outside the two available rows");
+      const single = await boundActions.invoke(feedDirectoryListAction, {
+        search, limit: 1, opened: last, filters: [{ id: "status", value: "unread" }],
+      });
+      assert.deepEqual(single.sections, [{ title: crossSource ? "Alpha" : "Zulu", rows: [reading] }]);
+      assert.equal(single.more, 2);
+      const narrowed = await boundActions.invoke(feedDirectoryListAction, {
+        search: search + " 3", limit: 1, opened: last, filters: [{ id: "status", value: "unread" }],
+      });
+      assert.deepEqual(narrowed.sections, [{ title: "Zulu", rows: [latest] }]);
+      assert.equal(narrowed.more, 0, "the current article cannot bypass the other filters");
+      const left = await unread();
+      assert.deepEqual(left.sections, [{ title: "Zulu", rows: [latest, { id: first, title: search + " 2" }] }]);
+      assert.equal(left.more, 0);
+      feed.setDisposition(project_id, last, "archived");
+      assert.deepEqual(await unread(last), left, "an archived article can no longer be retained");
+    });
+  }
 });

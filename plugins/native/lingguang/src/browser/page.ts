@@ -50,7 +50,6 @@ export interface Elements {
   readonly note: HTMLElement;
   readonly confirmDialog: HTMLDialogElement;
   readonly saveStatus: HTMLElement;
-  readonly todoButton: HTMLElement;
   readonly views: HTMLElement;
   readonly talk: HTMLElement;
   readonly contextEl: HTMLElement;
@@ -134,7 +133,6 @@ export interface LingguangPage {
   /** Saves before leaving the editor; on save failure asks the person whether to discard unsaved edits and leave. */
   leaveEditing(): Promise<boolean>;
   queueSave(): void;
-  syncTodo(): void;
   dropBlank(id: string | undefined): Promise<void>;
   leaveBlank(): Promise<void>;
   leaveOnFold(): void;
@@ -203,7 +201,7 @@ function elementsOf(workbench: HTMLElement): Elements {
     bodyInput: $("[data-lingguang-body]"), editorPane: $("[data-lingguang-pane=editor]"), chatPane: $("[data-lingguang-pane=chat]"),
     selectionBar: $("[data-lingguang-selection]"), selectedCountEl: $("[data-selection-count]"), note: $("[data-lingguang-note]"),
     confirmDialog: $("[data-lingguang-confirm]"), saveStatus: $("[data-lingguang-save-status]"),
-    todoButton: $("[data-lingguang-todo]"), views: $("[data-lingguang-views]"), talk: $("[data-lingguang-talk]"), contextEl: $("[data-lingguang-context]"), messagesEl: $("[data-lingguang-messages]"),
+    views: $("[data-lingguang-views]"), talk: $("[data-lingguang-talk]"), contextEl: $("[data-lingguang-context]"), messagesEl: $("[data-lingguang-messages]"),
     chatForm: $("[data-lingguang-chat]"), chatInput: $("[data-lingguang-chat-input]"), readingDialog: $("[data-lingguang-reading]"),
     linkDialog: $("[data-lingguang-link]"), fileInput: $("[data-lingguang-file]"), askForm: $("[data-lingguang-ask]"),
     askInput: $("[data-lingguang-ask-input]"),

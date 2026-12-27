@@ -1,3 +1,4 @@
+import { undoReader } from "./plugin-changes.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { renderMcpAccessRows, type CapabilitiesView, type CapabilitySection, type McpAccessEntry, type McpAccessModel, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, platformErrorKind, type ActionCallContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -84,10 +85,11 @@ export async function projectActionLocaleReaders(
   return readers;
 }
 
-/** Reads a run's views as one page's reader sees them: its capability steps with their titles in the page's language. */
-export async function runReader(host: Partial<Pick<HostProjects, "withProject">> & Pick<HostHomeParts, "shelf">, reference?: LocalHostProjectReference): Promise<(run: AgentRunView) => AgentRunView> {
+/** Reads a run's views as one page's reader sees them: its capability steps with their titles in the page's language, and what of them the person can take back. */
+export async function runReader(host: Partial<Pick<HostProjects, "withProject">> & Pick<HostHomeParts, "shelf">, home: string, reference?: LocalHostProjectReference): Promise<(run: AgentRunView) => AgentRunView> {
   const read = capabilityStepReader({ host, projectReaders: await projectActionLocaleReaders(host, reference) });
-  return run => ({ ...run, activity: [...read(run.activity)] });
+  const undos = undoReader(home);
+  return run => undos({ ...run, activity: [...read(run.activity)] });
 }
 
 function offeredIn(directory: readonly ActionView[], selected: ActionView, providers: ReadonlyMap<ActionView, string>): { provider: string; title: string }[] {

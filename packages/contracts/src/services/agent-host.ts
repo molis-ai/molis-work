@@ -119,6 +119,7 @@ export type {
   AgentRecoveredOperationOutcome,
   AgentToolActivityState,
   AgentToolActivityEnd,
+  AgentStepUndo,
   AgentToolActivity,
   AgentCapabilityWords,
   AgentActivityKind,

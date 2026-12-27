@@ -1,7 +1,8 @@
 import { inputSchemaFor } from "../platform/action-types-meta.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentConversationBoardView } from "./agent-host-runtime.js";
-import type { AgentChosenNow, AgentHandoffWrite, AgentRunRef, AgentSessionRef } from "./agent-host.js";
+import type { AgentChosenNow, AgentHandoffWrite, AgentRunRef, AgentSessionRef, AgentStepUndo } from "./agent-host.js";
+import { AGENT_STEP_UNDO_SCHEMA } from "./agent-host-run-view.js";
 import { CHOSEN_CHARACTER_PROPERTIES } from "../modules/characters.js";
 import type { AgentGoalConditions } from "../platform/plugin-agent.js";
 import type { MaterialText } from "../platform/model-prompts.js";
@@ -224,6 +225,16 @@ export const agentConversationActions = {
     action: { title: "Pick the role a conversation goes on as", description: "Keep the role the person picked for one of the caller's own conversations, or none. What the platform has go on there works as that role from then on. Only the person may pick it. It starts no round.",
       ...write, input_schema: inputSchemaFor<OfSession & AgentChosenNow>()({ type: "object", required: ["session", "character"], properties: { session, ...CHOSEN_CHARACTER_PROPERTIES } }), output_schema: state },
   } as ActionDefinition<OfSession & AgentChosenNow, AgentConversationState>,
+  /**
+   * Take back a change the AI made there without asking (`AgentToolActivity.undos`): the owner's own undo, run once as the person's choice. Kept only as the
+   * person's own act, as `setCharacter` is. `run`: the round whose step names it.
+   */
+  undo: {
+    capability_id: "agent.conversation.undo", operation: "command",
+    action: { title: "Take back a change", description: "Undo one change the AI made in a round of the caller's own conversation without asking the person first, named by that round's step. Only the person takes it back, from an open page or by their own action.",
+      ...write, input_schema: inputSchemaFor<OfSession & { run: AgentRunRef; undo_id: string }>()({ type: "object", required: ["session", "run", "undo_id"], properties: { session, run: { type: "object", required: ["session_id", "run_id"], properties: { session_id: id, run_id: id } }, undo_id: id } }),
+      output_schema: { type: "object", required: ["undo"], properties: { undo: AGENT_STEP_UNDO_SCHEMA } } },
+  } as ActionDefinition<OfSession & { run: AgentRunRef; undo_id: string }, { undo: AgentStepUndo }>,
   continue: {
     capability_id: "agent.conversation.continue", operation: "command",
     action: { title: "Continue in a fresh session", description: "Move one of the caller's own idle conversations to a fresh session with its task board, open goal and waiting inputs. The earlier session is archived and stays readable.",

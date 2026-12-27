@@ -49,7 +49,8 @@ export const withdrawInput = objectSchema({ review_id: id });
 /** What the person can have fixed from a pull request of theirs: a check that failed, a thread on a line, a plain comment, or what they wrote there themselves for Molis to do (`note`, by the comment it is in). */
 const fixKind = { enum: ["check", "thread", "comment", "note"] } as const;
 
-export const pullFixInput = objectSchema({ workspace_id: id, number, kind: fixKind, target: id }, ["number", "kind", "target"]);
+/** `plugin_id`: who the person picked, where several can. */
+export const pullFixInput = objectSchema({ workspace_id: id, number, kind: fixKind, target: id, plugin_id: id }, ["number", "kind", "target"]);
 export const pullFixesInput = objectSchema({ workspace_id: id, number }, ["number"]);
 export const pullFixStopInput = objectSchema({ id });
 
@@ -64,15 +65,15 @@ const fix = objectSchema({
   doing: nullableSchema(objectSchema({ kind: { enum: ["read", "change", "command", "other"] }, file: nullableSchema(text) })),
   files: arraySchema(text), mixed: arraySchema(text), beside: arraySchema(text), left: arraySchema(text),
   commit: nullableSchema(objectSchema({ id: text, pushed: flag })),
-  session: nullableSchema(objectSchema({ kind: text, id: text })),
+  open: nullableSchema(objectSchema({ surface: text, id: text })),
 });
-/** Who would do it, or `null` when no plugin here can; and the folder as it is, for `fixBlock`. `remote`: where a push for the pull request goes. */
-const taker = nullableSchema(objectSchema({ title: text, problem: nullableSchema(text), here: flag }));
+/** Who can do it, those that can now first; and the folder as it is, for `fixBlock`. `remote`: where a push for the pull request goes. */
+const taker = objectSchema({ plugin_id: id, title: text, problem: nullableSchema(text), here: flag });
 const local = objectSchema({ head: nullableSchema(text), upstream: nullableSchema(text), behind: flag, merging: flag, remote: nullableSchema(text) });
 /** Whether the person's own notes are gone by without a press here, those written since when, and which were: `refused` says why nothing was begun for one. */
 const notes = objectSchema({ on: flag, since: nullableSchema(text), taken: arraySchema(objectSchema({ id, refused: nullableSchema(text) })) });
 export const pullFixOutput = objectSchema({ fix });
-export const pullFixesOutput = objectSchema({ taker, local, fixes: arraySchema(fix), notes });
+export const pullFixesOutput = objectSchema({ takers: arraySchema(taker), local, fixes: arraySchema(fix), notes });
 export const pullFixStopOutput = objectSchema({ stopped: { const: true } });
 export type PullFixes = InferActionInput<typeof pullFixesOutput>;
 export type PullFix = PullFixes["fixes"][number];
@@ -123,7 +124,7 @@ const found = objectSchema({
 });
 export const notesFindOutput = objectSchema({ found: nullableSchema(found) });
 export type NotesFound = NonNullable<InferActionInput<typeof notesFindOutput>["found"]>;
-export const notesOpenInput = objectSchema({ id, title: text, version: id, uses: { type: "array", items: { type: "object" } }, account: id, executor: id, executor_title: text });
+export const notesOpenInput = objectSchema({ id, title: text, version: id, uses: { type: "array", items: { type: "object" } }, account: id, executor: id, executor_role: id, executor_title: text });
 export const notesOpenOutput = objectSchema({ on: { const: true } });
 export const notesCloseOutput = objectSchema({ on: { const: false } });
 export const notesLookOutput = objectSchema({ looked: { const: true } });

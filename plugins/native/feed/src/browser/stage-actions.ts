@@ -1,0 +1,314 @@
+import { composing, INTERACTION_CREDENTIAL_TTL_MS, isCraftStill, reflow, waitForMotion } from "@molis-ai/molis-work-plugin-sdk/browser";
+import type { FeedPage } from "./factory.js";
+
+const uiText = globalThis.t;
+
+export const ENTRY = "[data-feed-entry-id]";
+
+/** How long after a press a file can still be handed to the computer's program: what the shell allows, less the time the press and the call take. */
+const OPENS_WITHIN_MS = INTERACTION_CREDENTIAL_TTL_MS - 1_000;
+
+/** What a reader button's write is said to have done once the person is no longer looking at the message. */
+const ACTION_DONE: Readonly<Record<string, string>> = Object.freeze({
+  save: "feed.ui.saved-material",
+  inbox: "feed.ui.added-inbox",
+});
+
+export interface FeedScrollState {
+  readonly list: number;
+  readonly id: string;
+  readonly detail: HTMLElement | null;
+  readonly top: number;
+  readonly materialsOpen?: boolean;
+}
+
+export interface FeedStageState {
+  depth: number;
+  materialDepth: number;
+  focusedItem: string;
+  selected: string;
+  quick: string;
+  detailRequest: AbortController | null;
+  // An opened item is marked read once its detail is shown. A refresh that takes its reading over keeps that promise.
+  readOwed: string;
+}
+
+type StageSelect = (id: string, read?: boolean, kept?: FeedScrollState, reloadDetail?: boolean, signal?: AbortSignal, more?: string) => Promise<void>;
+
+export const shownFeedRow = (row: HTMLElement) => !row.hidden && !row.closest<HTMLElement>("[data-feed-item-wrap]")?.hidden;
+const rowOf = (page: FeedPage, itemId: string) => page.all(ENTRY).find(node => (node.dataset.feedItemId || node.dataset.feedEntryId) === itemId);
+
+/** The row leaves the list in place: its neighbours close up and the keyboard moves to the row that took its place. */
+async function stepOutRow(page: FeedPage, collapse: () => boolean, filter: () => void, row: HTMLElement): Promise<void> {
+  const rows = page.all(ENTRY).filter(shownFeedRow);
+  const at = rows.indexOf(row);
+  const following = rows[at + 1] ?? rows[at - 1];
+  const list = page.q("[data-feed-rows]");
+  // The reader closes instead of opening the next row, which would mark that one read; a narrow pane shows the list again.
+  collapse();
+  const change = () => {
+    (row.closest("[data-feed-item-wrap]") ?? row).remove();
+    filter();
+    if (following) {
+      following.tabIndex = 0;
+      following.focus({ preventScroll: true });
+    } else {
+      page.q<HTMLElement>('[data-feed-quick][aria-pressed="true"]')?.focus({ preventScroll: true });
+    }
+  };
+  if (list) reflow(list, change);
+  else change();
+  if (list) await waitForMotion(list);
+}
+
+/** Undo puts the message back where it was (in Feed, saved, made a Goal, waiting in the Inbox), and the keyboard back on it. */
+async function unignoreItem(page: FeedPage, unignoring: Set<string>, itemId: string): Promise<void> {
+  const { host } = page;
+  if (!host.scope.alive || unignoring.has(itemId)) return;
+  // The toast that offers this outlives the view: pressed from anywhere, it brings the message back.
+  const check = page.guard();
+  unignoring.add(itemId);
+  try {
+    await page.api("/items/" + encodeURIComponent(itemId) + "/undo-ignore", "POST", {});
+    if (!host.scope.alive) return;
+    await page.reread(check, page.refreshSubject("feed_item", itemId));
+    if (!host.scope.alive || !page.holds(check)) return;
+    const back = rowOf(page, itemId);
+    if (back && shownFeedRow(back) && page.panel === "messages") {
+      back.tabIndex = 0;
+      back.focus({ preventScroll: true });
+      back.scrollIntoView({ block: "nearest" });
+      if (!isCraftStill()) window.molisCraft?.land(back);
+    }
+  } catch (error) {
+    if (host.scope.alive) page.failed(check, error, () => page.error(error));
+  } finally {
+    unignoring.delete(itemId);
+  }
+}
+
+/**
+ * 「忽略」 (UXP-09): it takes effect at once and is undone from the workbench's toast, with no confirmation first. Where the list
+ * leaves ignored messages out, the row steps out in place. Feed keeps where the message was, so undo gives back exactly that,
+ * whatever it was: kept in Feed, saved, made a Goal, or waiting in the Inbox.
+ */
+async function ignoreItem(
+  page: FeedPage,
+  state: FeedStageState,
+  value: (name: string, fallback: string) => string,
+  collapse: () => boolean,
+  filter: () => void,
+  unignoring: Set<string>,
+  action: HTMLButtonElement,
+): Promise<void> {
+  const { host, q } = page;
+  if (!host.scope.alive) return;
+  const itemId = action.dataset.feedItemId!;
+  const detail = action.closest<HTMLElement>("[data-feed-detail]");
+  const title = action.dataset.feedItemTitle ?? "";
+  const panel = page.panel, selection = page.selection;
+  const check = page.guard();
+  try { check(); } catch { return; }
+  action.disabled = true;
+  const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
+  try {
+    await page.api("/items/" + encodeURIComponent(itemId) + "/archive", "POST", {});
+  } catch (error) {
+    if (host.scope.alive) page.failed(check, error, () => { release(); page.error(error, q("[data-feed-action-status]", detail || host.root)); });
+    return;
+  }
+  if (!host.scope.alive) return;
+  const stayed = (view: () => void) => page.holds(view) && page.panel === panel && page.selection === selection;
+  let view = check;
+  if (!stayed(check)) {
+    release();
+  } else {
+    // A read of the list begun before Feed had the change (the article's read mark, say) would draw the row back: it is let go,
+    // and the list is read again below.
+    page.change();
+    view = page.guard();
+    // The list may have been drawn again while Feed answered: the row is the one on the page now.
+    const status = state.quick === "saved" ? "saved" : value("status-filter", "active");
+    const current = rowOf(page, itemId);
+    if (current && shownFeedRow(current) && !state.focusedItem && status !== "all" && status !== "archived") await stepOutRow(page, collapse, filter, current);
+    if (!host.scope.alive) return;
+    if (stayed(view)) release();
+  }
+  // The message is ignored: the person is told wherever they are by now, with the way back.
+  host.showToast(uiText.text("feed.stage.ignored-title", { title }), { undo: () => void unignoreItem(page, unignoring, itemId) });
+  await page.reread(view, page.refreshSubject("feed_item", itemId));
+}
+
+/**
+ * 「问」 puts the file in the message box at once, and nothing of it is read before the person sends; the original is fetched meanwhile when it
+ * is not here yet. 「打开」 fetches it first, then shows it beside the page or in the computer's own program. The shell opens a program only
+ * within a few seconds of a press, so after a longer download the person is told that the file is here and presses once more.
+ */
+async function useAttachment(page: FeedPage, button: HTMLButtonElement): Promise<void> {
+  const { host, q } = page;
+  const row = button.closest<HTMLElement>("[data-feed-attachment]");
+  if (!row || button.disabled) return;
+  const { feedAttachment, feedItemId, feedSubject, feedName, feedFile, feedOpens, feedState } = row.dataset as Record<string, string>;
+  const pressed = performance.now();
+  const asks = button.dataset.feedAttachmentAction === "ask";
+  const check = page.guard();
+  const subject = { kind: "feed_attachment", id: feedSubject! };
+  if (asks) document.dispatchEvent(new CustomEvent("molis:assistant-open", { cancelable: true, detail: { materials: [{ title: feedName, subject }], open: false, ask: true } }));
+  const status = q("[data-feed-action-status]", row.closest("[data-feed-detail]") || host.root);
+  button.disabled = true;
+  row.setAttribute("aria-busy", "true");
+  try {
+    if (feedState !== "here") {
+      const note = q("[data-feed-attachment-note]", row);
+      if (note) note.textContent = uiText.text("feed.attachment.coming");
+    }
+    // Asked every time: it answers at once when the file is here, and fetches one that was taken away meanwhile.
+    await host.invokeAction({ capability_id: "feed.attachments.save" }, { item_id: feedItemId, attachment_id: feedAttachment });
+    row.dataset.feedState = "here";
+    if (asks || !page.holds(check)) return;
+    const native = host.nativeFiles;
+    if (feedOpens === "beside") document.dispatchEvent(new CustomEvent("molis:side-open", { cancelable: true, detail: { tab: "files", target: { subject, title: feedName }, focus: false } }));
+    else if (native && performance.now() - pressed < OPENS_WITHIN_MS) await native.open(feedFile!);
+    else if (native) host.showToast(uiText.text("feed.attachment.open-again", { name: feedName! }));
+    else page.error(new Error(uiText.text("feed.attachment.open-in-desktop")), status);
+  } catch (error) {
+    page.failed(check, error, () => page.error(error, status));
+  } finally {
+    if (button.isConnected) { button.disabled = false; row.removeAttribute("aria-busy"); }
+    if (feedState !== "here" && page.holds(check)) await page.reread(check, page.refreshSubject("feed_item", feedItemId!));
+  }
+}
+
+async function runItemAction(
+  page: FeedPage,
+  state: FeedStageState,
+  value: (name: string, fallback: string) => string,
+  collapse: () => boolean,
+  filter: () => void,
+  unignoring: Set<string>,
+  action: HTMLButtonElement,
+): Promise<void> {
+  const { host, q } = page;
+  if (action.disabled) return;
+  if (action.dataset.feedAction === "archive") { await ignoreItem(page, state, value, collapse, filter, unignoring, action); return; }
+  const check = page.guard();
+  action.disabled = true;
+  const release = page.pending(() => { if (action.isConnected) action.disabled = false; });
+  const itemId = action.dataset.feedItemId!, name = action.dataset.feedAction!;
+  try {
+    const result = await page.api<{ goal_id?: string; created?: boolean }>("/items/" + encodeURIComponent(itemId) + "/" + name, "POST", { ...(action.dataset.feedRestoreTarget ? { restore_target: action.dataset.feedRestoreTarget } : {}) });
+    // A new goal is told on the workbench's card, which opens it; one the message already has opens at once, only over that message.
+    const surface = result.goal_id && !result.created && page.holds(check) ? host.surfaceFor("goal") : null;
+    if (result.created) window.dispatchEvent(new CustomEvent("molis:placement-result", { detail: { verb: "converted", object: { kind: "goal", id: result.goal_id } } }));
+    if (surface) {
+      host.openItem(surface, result.goal_id!);
+      void page.refreshSubject("feed_item", itemId).catch(page.error);
+    } else {
+      await page.reread(check, page.refreshSubject("feed_item", itemId));
+      const done = ACTION_DONE[name];
+      if (done && !page.holds(check)) host.showToast(uiText.text(done));
+    }
+  } catch (error) {
+    page.failed(check, error, () => page.error(error, q("[data-feed-action-status]", action.closest("[data-feed-detail]") || host.root)));
+  } finally {
+    if (page.holds(check)) release();
+  }
+}
+
+function bindStageKeys(page: FeedPage, setFilterOpen: (open: boolean, scrollTop?: number) => void, select: StageSelect): void {
+  const { host, q, all } = page;
+  page.listen("keydown", event => {
+    const target = event.target instanceof Element ? event.target : null;
+    if (event.key === "Escape" && !composing(event)) {
+      const panel = q("[data-feed-filter-panel]");
+      if (panel && !panel.hidden) { setFilterOpen(false); q("[data-feed-filter-trigger]")?.focus(); event.preventDefault(); return; }
+      const sourcesDialog = q("[data-feed-sources-dialog]");
+      if (sourcesDialog && !sourcesDialog.hidden && !sourcesDialog.hasAttribute("aria-busy")) {
+        q<HTMLButtonElement>("[data-feed-sources-close]")?.click();
+        event.preventDefault();
+        return;
+      }
+      const openMenu = host.root.querySelector<HTMLDetailsElement>("details[open]");
+      if (openMenu) { openMenu.open = false; openMenu.querySelector("summary")?.focus(); event.preventDefault(); }
+      return;
+    }
+    const row = target?.closest<HTMLElement>(ENTRY);
+    if (!row || !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const rows = all(ENTRY).filter(shownFeedRow), index = rows.indexOf(row);
+    const next = event.key === "Home" ? rows[0] : event.key === "End" ? rows.at(-1) : rows[index + (event.key === "ArrowDown" ? 1 : -1)];
+    if (next) { event.preventDefault(); next.focus(); void select(next.dataset.feedEntryId!, true).catch(error => page.error(error)); }
+  });
+}
+
+/** Write workflows, reader actions, and click/keyboard routing for the Feed stage. */
+export function createStageActions(
+  page: FeedPage,
+  state: FeedStageState,
+  value: (name: string, fallback: string) => string,
+  setFilters: (saved?: { quick?: string; fields?: Record<string, string> }) => void,
+  setFilterOpen: (open: boolean, scrollTop?: number) => void,
+  collapse: () => boolean,
+  filter: () => void,
+  reload: () => void,
+  scroll: () => FeedScrollState,
+  select: StageSelect,
+): (target: Element, event: MouseEvent) => Promise<void> {
+  const { q } = page;
+  const unignoring = new Set<string>();
+  const click = async (target: Element, event: MouseEvent): Promise<void> => {
+    const materialPager = target.closest<HTMLButtonElement>("[data-feed-material-page]");
+    if (materialPager) {
+      if (materialPager.disabled || !state.selected) return;
+      materialPager.disabled = true;
+      try { await select(state.selected, false, scroll(), true, page.signal(), materialPager.dataset.feedMaterialPage); }
+      finally { if (materialPager.isConnected) materialPager.disabled = false; }
+      return;
+    }
+    const attachment = target.closest<HTMLButtonElement>("[data-feed-attachment-action]");
+    if (attachment) { await useAttachment(page, attachment); return; }
+    const pager = target.closest<HTMLButtonElement>("[data-feed-page]");
+    if (pager) {
+      if (pager.disabled || !pager.dataset.feedPage) return;
+      pager.disabled = true;
+      try { await page.refresh("more"); } finally { if (pager.isConnected) pager.disabled = false; }
+      return;
+    }
+    if (target.closest("[data-feed-collapse]")) { if (collapse()) await page.refresh(); return; }
+    if (target.closest("[data-retry-feed-detail]")) { if (state.selected) await select(state.selected, true); return; }
+    const quickButton = target.closest<HTMLElement>("[data-feed-quick]");
+    if (quickButton) { state.quick = quickButton.dataset.feedQuick || "all"; reload(); return; }
+    const option = target.closest<HTMLElement>("[data-feed-filter-option]");
+    if (option) {
+      const control = q<HTMLSelectElement>("[data-feed-" + (option.dataset.feedFilterOption === "sort" ? "sort" : option.dataset.feedFilterOption + "-filter") + "]");
+      if (control) control.value = option.dataset.feedFilterValue || "";
+      reload();
+      return;
+    }
+    if (target.closest("[data-feed-filter-trigger]")) { setFilterOpen(!!q("[data-feed-filter-panel]")?.hidden); return; }
+    if (target.closest("[data-feed-filter-reset],[data-feed-clear-filters]")) {
+      const inside = target.closest("[data-feed-filter-panel]");
+      setFilters();
+      reload();
+      // The reset button disables itself. Keep Escape and Tab inside the open panel.
+      if (inside) q('[data-feed-filter-option][aria-checked="true"]')?.focus();
+      return;
+    }
+    const convert = target.closest<HTMLElement>("[data-feed-convert]");
+    if (convert) {
+      event.preventDefault();
+      window.dispatchEvent(new CustomEvent("molis:placement-convert", { detail: { source: { kind: "feed_item", id: convert.dataset.feedConvert }, except: ["feed", "goal", "inbox"] } }));
+      return;
+    }
+    const action = target.closest<HTMLButtonElement>("[data-feed-action]");
+    if (action) {
+      event.preventDefault();
+      await runItemAction(page, state, value, collapse, filter, unignoring, action);
+      return;
+    }
+    const row = target.closest<HTMLElement>(ENTRY);
+    if (!row) return;
+    await select(row.dataset.feedEntryId!, true);
+  };
+  bindStageKeys(page, setFilterOpen, select);
+  return click;
+}

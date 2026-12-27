@@ -32,14 +32,14 @@ test("W5-01-PPT-STORE-02: a failed copy or receive leaves no half deck or receip
   t.after(async () => { db.close(); targetDb.close(); store.close(); target.close(); await rm(home, { recursive: true, force: true }); });
   const source = store.create({ title: "Source" });
   // A copy into another partition is put there from the source's export: a put whose receipt fails leaves the target as it was.
-  targetDb.exec("CREATE TRIGGER fail_copy BEFORE INSERT ON presentation_copies WHEN NEW.request_id = 'copy:copy-fail' BEGIN SELECT RAISE(ABORT, 'fixture copy failure'); END");
+  targetDb.exec("CREATE TRIGGER fail_copy BEFORE INSERT ON idempotency_records WHEN NEW.idempotency_key = 'copy-fail' BEGIN SELECT RAISE(ABORT, 'fixture copy failure'); END");
   assert.throws(() => target.putRecord(store.exportRecord(source.id).record, "copy-fail"), /fixture copy failure/u);
   assert.deepEqual(target.list(), []);
-  assert.equal(Number((targetDb.prepare("SELECT COUNT(*) AS n FROM presentation_copies").get() as { n: number }).n), 0);
-  db.exec("CREATE TRIGGER fail_receive BEFORE INSERT ON presentation_copies WHEN NEW.request_id LIKE 'receive:%' BEGIN SELECT RAISE(ABORT, 'fixture receive failure'); END");
+  assert.equal(Number((targetDb.prepare("SELECT COUNT(*) AS n FROM idempotency_records").get() as { n: number }).n), 0);
+  db.exec("CREATE TRIGGER fail_receive BEFORE INSERT ON idempotency_records WHEN NEW.operation LIKE '%:receive' BEGIN SELECT RAISE(ABORT, 'fixture receive failure'); END");
   assert.throws(() => store.receive("r1", "From workflow", [{ title: "Slide", bullets: ["point"], notes: "" }]), /fixture receive failure/u);
   assert.deepEqual(store.list().map(item => item.id), [source.id]);
-  const receipts = db.prepare("SELECT COUNT(*) AS n FROM presentation_copies").get() as { n: number };
+  const receipts = db.prepare("SELECT COUNT(*) AS n FROM idempotency_records").get() as { n: number };
   assert.equal(Number(receipts.n), 0);
 });
 

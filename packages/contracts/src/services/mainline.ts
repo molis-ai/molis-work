@@ -6,7 +6,7 @@ import type { StateRingState } from "../platform/ui-core-types.js";
 import { defineSubjectContextAction } from "../platform/action-presentation.js";
 import { SELF_RUNNING_SCHEMA, WORK_ITEM_NEXT_STEP_SCHEMA, type SelfRunning, type WorkItemDate, type WorkItemNextStep } from "../platform/work-schedule-types.js";
 
-export { WAITING_ASKED, WORK_LINE_ASKING, WORK_LINE_FAILED, WORK_LINE_TO_CHECK, WORK_LINE_UNDER_WAY_STATES, eventSaid, placedWorkLineEvent, rankWorkLineEvents, toldOnce, waitingMark, workLineTasksBySubject, workPathOf, type WorkPath, type WorkPathAhead, type WorkPathInput, type WorkPathNow, type WorkPathReason, type WorkPathStep } from "./work-line.js";
+export { stoppedForPerson, taskStopped, WAITING_ASKED, WORK_LINE_ASKING, WORK_LINE_FAILED, WORK_LINE_TO_CHECK, WORK_LINE_UNDER_WAY_STATES, eventSaid, placedWorkLineEvent, rankWorkLineEvents, toldOnce, waitingMark, workLineTasksBySubject, workPathOf, type WorkPath, type WorkPathAhead, type WorkPathInput, type WorkPathNow, type WorkPathReason, type WorkPathStep } from "./work-line.js";
 
 /**
  * The mainline service (specs/work-line §5–§6, `horizontal/mainline`): system actions that read, for one project, what its
@@ -32,6 +32,11 @@ export interface BackgroundTaskHeldReview extends Omit<BackgroundTaskDecision, "
 /** A task as a reader gets it, with its source and any reviews resolved by the Host. */
 export interface BackgroundTaskRow extends Omit<BackgroundTask, "decisions" | "held_reviews"> {
   decisions: Array<BackgroundTaskDecision | BackgroundTaskHeldReview>;
+  /**
+   * The approvals it waits for that are still open, by id, for whoever reads it: what they propose is in `decisions`, for the person at their page alone.
+   * Something put off is known again by them (`waitingMark`), wherever it is counted.
+   */
+  asks?: string[];
   /** The same for a provider's task across reads. */
   id: string;
   /** The provider that answered; each command's action is its own. */
@@ -102,14 +107,17 @@ export interface BackgroundTaskDecideRequest {
 export interface BackgroundTaskDecideResult { role: BackgroundTaskAnswer["role"]; output: unknown }
 
 /**
- * One thing that waits on the person in this project (specs/work-line §6, WLN-39): an event of the line that waits, by itself or
- * because a task behind it does, or a waiting task that serves no event of the line. Each object is counted once. The number at
- * the head of the line, the mark on an event and the task panel read this one answer.
+ * One thing that has stopped for the person in this project (specs/work-line §6, WLN-39; `stoppedForPerson`): an event of the line, by itself or
+ * because a task behind it waits, or a waiting task that serves no event of the line. Each object is counted once. The number at the head of the
+ * line, the one beside the project's name, the mark on an event and the task panel read this one answer.
  */
 export interface WaitingItem {
   /** The event, or the task when it serves no event of the line. */
   subject: ActionSubject;
-  /** `task`: a task waits (behind the event, or on its own); `event`: the event's owner says it waits. */
+  title: string;
+  /** What its owner says of it, else whose it is. */
+  summary: string;
+  /** `task`: a task waits (behind the event, or on its own); `event`: the event itself has stopped. */
   source: "event" | "task";
   /** The line's id of the event, when the item is an event. */
   event_id?: string;
@@ -264,7 +272,7 @@ const heldReview = { ...BACKGROUND_TASK_DECISION_SCHEMA, properties: { ...BACKGR
   answers: { type: "array", maxItems: 2, minItems: 1, items: { type: "object", properties: { role: { enum: ["approve", "reject"] } }, required: ["role"] } },
 }, required: [...BACKGROUND_TASK_DECISION_SCHEMA.required, "reference", "review_html"] };
 export const BACKGROUND_TASK_ROW_SCHEMA = { ...BACKGROUND_TASK_SCHEMA, properties: { ...taskRowProperties,
-  decisions: { type: "array", items: { anyOf: [BACKGROUND_TASK_DECISION_SCHEMA, heldReview] } },
+  decisions: { type: "array", items: { anyOf: [BACKGROUND_TASK_DECISION_SCHEMA, heldReview] } }, asks: { type: "array", items: id },
   id: { type: "string", minLength: 1, maxLength: 1000 }, source, origin: WORK_EVENT_SOURCE_SCHEMA },
   required: [...BACKGROUND_TASK_SCHEMA.required, "id", "source", "origin"] };
 const ISSUE_SCHEMA = { type: "object", properties: { source, title: { ...id, maxLength: 500 }, code: id }, required: ["source", "title", "code"] } as const;
@@ -310,12 +318,12 @@ export const mainlineActions = {
    * Attention entries and missed runs say reaches it through their registrants and task providers, not through a read of its own.
    */
   waiting: { capability_id: "attention.waiting.read", operation: "query", action: { ...metadata,
-    title: "View items awaiting you", description: "List events and background tasks awaiting the person in this project. Count each object once across timeline counts, event indicators and the background panel.",
+    title: "View items awaiting you", description: "List what has stopped in this project until the person acts: a question, an approval, a sign-in, a failure or an unknown outcome. Each object is listed once. Due dates, reminders and messages are not here, nor is anything the person put off.",
     kind: "query", effect: "read", audiences: ["user", "agent", "workflow", "mcp"], permissions: [MAINLINE_READ_PERMISSION],
     input_schema: inputSchemaFor<WorkEventWindow>()(WORK_EVENT_WINDOW_SCHEMA),
-    output_schema: { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, source: { enum: ["event", "task"] },
+    output_schema: { type: "object", properties: { items: { type: "array", items: { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA, title: { type: "string" }, summary: { type: "string" }, source: { enum: ["event", "task"] },
       event_id: { type: "string", minLength: 1, maxLength: 1000 }, task: ACTION_SUBJECT_SCHEMA, since: { type: "string", minLength: 1, maxLength: 64 }, open: { anyOf: [{ type: "null" }, OPEN_TARGET_SCHEMA] } },
-      required: ["subject", "source", "since", "open"] } }, counts: { type: "object", properties: { total: count }, required: ["total"] },
+      required: ["subject", "title", "summary", "source", "since", "open"] } }, counts: { type: "object", properties: { total: count }, required: ["total"] },
       issues: { type: "array", items: ISSUE_SCHEMA } }, required: ["items", "counts", "issues"] } } } as ActionDefinition<WorkEventWindow, WaitingReadResult>,
   /**
    * Placement and its later change: the owner of the task is found by its `serves` declaration and asked as the caller. Nothing of

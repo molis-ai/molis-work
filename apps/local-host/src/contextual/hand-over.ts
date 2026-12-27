@@ -3,7 +3,7 @@ import {
   type ActionSubject, type ActionView, type FileContent, type FragmentOffersInput, type PersonIntake,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { directEligible } from "../assistant/assistant-round-actions.js";
+import { directEligible } from "../change-undos.js";
 import { contextualErrors, invalid, offerFor, prepareQuery, readEntry, readString, unavailableChoice, type ContextualDirectory } from "./contextual-service.js";
 
 /**

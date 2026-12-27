@@ -89,7 +89,7 @@ function mentionRole(prefix: string, id: string, mentions: Set<string>) {
 
 export function mentionManifest(manifest: Pick<PluginManifest, "plugin_uuid" | "methods" | "agent">, prefix: string, mentions: Set<string>) {
   mentionReferences(manifest, mentions);
-  for (const skill of [...(manifest.methods ?? []), ...(manifest.agent?.skills ?? [])])
+  for (const skill of manifest.methods ?? [])
     mentionSkill(prefix, skill.skill_id, field => skill[field] !== undefined, mentions);
   for (const role of [...(manifest.agent?.roles ?? []), ...(manifest.agent?.subagents?.roles ?? [])])
     mentionRole(prefix, role.role_id, mentions);

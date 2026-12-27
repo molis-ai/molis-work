@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { CONTEXT_RELATION_TYPES, type ContextAccess, type ContextEdge, type ContextLedgerApi, type ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import {
-  ActionError, defineErrorCodes, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, isSharedRefusalTextKey, isSubjectReader, receivesText,
-  type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView,
+  ActionError, actionResultSubject, defineErrorCodes, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, isSharedRefusalTextKey, isSubjectReader, receivesText, takesSelectedText,
+  type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type FragmentOffersInput,
   type PlacementExport, type PlacementRelationCandidates, type PlacementRelationRole, type PlacementRelationResult, type PlacementResult, type WorkflowItemRef,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -33,6 +33,14 @@ async function matching({ client, caller }: PlacementScope, select: ActionSelect
   return client.discoverMatching ? client.discoverMatching(caller, select) : (await client.discover(caller)).filter(select);
 }
 
+/** How the Host has a plugin's entry (`intake`) filled in from text by its own `prepare`, without a model. */
+export interface PlacementEntries {
+  /** The entry has such a query and it can be asked now. */
+  ready(entry: ActionView, views: readonly ActionView[]): boolean;
+  /** The entry's whole input; nothing when it makes nothing of this, or would have to ask the person first. */
+  input(entry: ActionView, views: readonly ActionView[], scope: PlacementScope, from: FragmentOffersInput): Promise<unknown>;
+}
+
 export interface PlacementPorts {
   /** This service's own partition of a Home-level Context Ledger. */
   ledger: ContextLedgerApi;
@@ -53,6 +61,8 @@ export interface PlacementPorts {
   surfaceSource?: PlacedObject;
   /** Whether a plugin here publishes this kind (`push.kinds`). */
   publishes?(kind: string): boolean;
+  /** Absent: only stations and attach kinds take content here. */
+  entries?: PlacementEntries;
   /** Reads a Workbench key in the caller's language. */
   text?(key: string, vars?: TextArgs): string;
   /** What a relation's owner calls its other end in the caller's language, by the relation's `list` part. */
@@ -514,19 +524,32 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
     if (!made || made.kind !== relation.target_kind) throw new ActionError("placement.result_mismatch", "Attachment creation returned an unexpected target", { text_key: "workbench.placement.error.result-mismatch" });
     created = { kind: made.kind, id: made.id, project_id: request.to_project_id };
     noun = relation.noun;
+  } else if ("intake" in request.to) {
+    const { provider_id, intake_id } = request.to.intake;
+    const entry = views.find(view => view.provider.provider_id === provider_id && view.action.intake?.intake_id === intake_id && takesText(ports.entries, view, views));
+    if (!entry) throw new ActionError("placement.target_unavailable", "No receiver for this content at the target", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
+    // Where it came from is told only of a source its owner has verified (S-placement-conversion-source); else the words are the space's own.
+    const verified = read.state === "ok" && read.context?.subject.kind === source.kind && read.context.subject.id === source.id;
+    const address = verified ? undefined : callersAddress(request);
+    const whole = body.trim(), named = whole.split("\n", 1)[0]!.trim() === title;
+    const input = await ports.entries!.input(entry, views, scope, { request_id: `placement:${request.request_id}`, fragment: {
+      object: verified ? { kind: source.kind, id: source.id, title: sourceTitle, ...(read.context?.revision ? { version: read.context.revision } : {}) } : { kind: "project", id: request.to_project_id },
+      granularity: "range", targets: [...(named ? [] : [{ kind: "text_range" as const, role: "heading" as const, text: title }]), ...(whole ? [{ kind: "text_range" as const, text: body }] : []),
+        // An address its owner did not verify is told as words, where the person can read it.
+        ...(address ? [{ kind: "text_range" as const, text: address }] : [])] } });
+    if (input === undefined) throw new ActionError("placement.target_unavailable", "The entry makes nothing from this content", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
+    const made = actionResultSubject(entry.action, input, await scope.client.invoke(scope.caller, ref(entry), input))?.subject;
+    if (!made) throw new ActionError("placement.result_mismatch", "The entry did not say what it made", { text_key: "workbench.placement.error.result-mismatch" });
+    created = { kind: made.kind, id: made.id, project_id: request.to_project_id };
   } else {
     const station = request.to.station;
     // What a reader gives is text. Only a caller that hands over the content itself can have a table for a station that takes nothing else.
     const receive = views.find(view => view.action.workflow_content?.id === station && view.action.workflow_content.role === "receive" && (request.payload || receivesText(view.action.workflow_content)) && view.availability.available);
     if (!receive) throw new ActionError("placement.target_unavailable", "No receiver for this content at the target", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
-    let url = request.payload?.url;
     // Only a source verified by its owner can supply a binding in the reserved namespace (S-placement-conversion-source).
-    if (read.state === "ok" && read.context?.subject.kind === source.kind && read.context.subject.id === source.id) {
-      url = "molis-source://" + encodeURIComponent(source.kind) + "/" + encodeURIComponent(source.id);
-    } else if (url?.trimStart().toLowerCase().startsWith("molis-source://")) {
-      url = undefined;
-    }
-    const item = await scope.client.invoke(scope.caller, ref(receive), { title, body, source: from, ...(url != null ? { url } : {}), request_id: `placement:${request.request_id}` }) as WorkflowItemRef;
+    const url = read.state === "ok" && read.context?.subject.kind === source.kind && read.context.subject.id === source.id
+      ? "molis-source://" + encodeURIComponent(source.kind) + "/" + encodeURIComponent(source.id) : callersAddress(request);
+    const item = await scope.client.invoke(scope.caller, ref(receive), { title, body, source: from, ...(url === undefined ? {} : { url }), request_id: `placement:${request.request_id}` }) as WorkflowItemRef;
     // The station's object is of the kind it declares (Jelly's is a note, not a calendar entry).
     if (!receive.action.subject_kinds.includes(item.subject.kind)) throw new ActionError("placement.result_mismatch", "Receiver returned an undeclared subject kind", { text_key: "workbench.placement.error.result-mismatch" });
     created = { kind: item.subject.kind, id: item.subject.id, project_id: request.to_project_id };
@@ -540,27 +563,46 @@ export async function convertPlacement(ports: PlacementPorts, access: PlacementI
   access.remember(source);
   access.remember(created);
   ports.ledger.commands.put(ACCESS, { key: key("derived_from", created.kind, created.id), type: TYPES.derived,
-    source: identity(created.kind, created.id), target: identity(source.kind, source.id), cause: `placement.convert:${"attach_kind" in request.to ? request.to.attach_kind : request.to.station}` });
+    source: identity(created.kind, created.id), target: identity(source.kind, source.id), cause: `placement.convert:${"attach_kind" in request.to ? request.to.attach_kind : "intake" in request.to ? request.to.intake.intake_id : request.to.station}` });
   const createdRead = actual ?? await access.read(created);
   const open = actual ? actual.context?.open && { ...actual.context.open, project_id: created.project_id } || null : await access.openOf(created);
   return { object: created, title: createdRead.context?.title ?? title, location: placementLocation(ports, created.project_id, spaces), open, ...(noun ? { noun } : {}),
     ...(request.payload?.body === undefined && read.context?.truncated ? { partial: true as const } : {}) };
 }
 
+/** The address a caller says its content is from, unless it claims the namespace that only a verified source is bound in. */
+const callersAddress = ({ payload }: Pick<PlacementConvertRequest, "payload">) =>
+  payload?.url && !payload.url.trimStart().toLowerCase().startsWith("molis-source://") ? payload.url : undefined;
+
+/** An entry that makes something new from text by itself: it fills in what it needs (`prepare`), and what it makes is there at once, not proposed. */
+const takesText = (entries: PlacementEntries | undefined, view: ActionView, views: readonly ActionView[]): boolean => {
+  const { intake } = view.action;
+  return !!entries && !!intake && takesSelectedText(intake) && intake.effect !== "proposes" && view.availability.available && entries.ready(view, views);
+};
+
 /**
  * Discovers convert destinations from an already-authorized catalog view list: available `workflow_content` receivers of text
- * (deduplicated by station id) followed by unambiguous `placement_relation` target kinds that offer both `list` and `create` in the shape
+ * (deduplicated by station id), then the entries that take text of plugins whose stations do not already make that kind of object, then unambiguous `placement_relation` target kinds that offer both `list` and `create` in the shape
  * placement calls (a background task's own relation is not one). `words` names each as its owner does in the reader's language.
  */
-export function discoverConvertTargets(views: readonly ActionView[], words: { station?(receive: ActionView): string; noun?(list: ActionView): string | undefined } = {}): PlacementConvertTargetView[] {
+export function discoverConvertTargets(views: readonly ActionView[], words: { station?(receive: ActionView): string; intake?(entry: ActionView): string | undefined; noun?(list: ActionView): string | undefined } = {},
+  entries?: PlacementEntries): PlacementConvertTargetView[] {
   const targets: PlacementConvertTargetView[] = [];
-  const seenStations = new Set<string>();
+  const seenStations = new Set<string>(), made = new Set<string>(), makes = (view: ActionView, kind: string) => key(view.provider.provider_id, kind);
   for (const view of views) {
     const station = view.action.workflow_content;
     if (station && receivesText(station) && view.availability.available && !seenStations.has(station.id)) {
       seenStations.add(station.id);
-      targets.push({ kind: "station", id: station.id, title: words.station?.(view) ?? station.title, icon: station.icon });
+      for (const kind of view.action.subject_kinds) made.add(makes(view, kind));
+      targets.push({ kind: "station", id: station.id, to: { station: station.id }, title: words.station?.(view) ?? station.title, icon: station.icon });
     }
+  }
+  for (const view of views) {
+    const { intake } = view.action;
+    if (!intake || !takesSelectedText(intake) || !takesText(entries, view, views) || made.has(makes(view, intake.item_kind))) continue;
+    made.add(makes(view, intake.item_kind));
+    const { provider_id } = view.provider, { intake_id } = intake;
+    targets.push({ kind: "intake", id: `${provider_id}/${intake_id}`, to: { intake: { provider_id, intake_id } }, title: words.intake?.(view) ?? intake.title });
   }
   const byRelation = new Map<string, { providerId: string; listTarget?: { kind: string; noun: string }; hasCreate: boolean; ambiguous: boolean }>();
   for (const view of views) {
@@ -580,7 +622,7 @@ export function discoverConvertTargets(views: readonly ActionView[], words: { st
   }
   for (const entry of byRelation.values()) {
     if (!entry.ambiguous && entry.hasCreate && entry.listTarget && attachCounts.get(entry.listTarget.kind) === 1) {
-      targets.push({ kind: "attach", id: entry.listTarget.kind, title: entry.listTarget.noun });
+      targets.push({ kind: "attach", id: entry.listTarget.kind, to: { attach_kind: entry.listTarget.kind }, title: entry.listTarget.noun });
     }
   }
   return targets;

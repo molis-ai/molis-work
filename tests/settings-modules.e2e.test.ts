@@ -704,7 +704,14 @@ test("settings keep the latest preference, draft and unique billing rows across 
             ++state.pages;
             try {
               if (state.offline) { state.missed = true; throw Error('offline'); }
-              return await send(path, init);
+              const html = await send(path, init);
+              if (state.holdPage) {
+                state.holdPage = false;
+                state.taken = true;
+                await state.html.promise;
+                if (state.drop) throw Error('failed refresh');
+              }
+              return html;
             } finally { ++state.finished; }
           }
           if (path === '/api/settings/model-preferences' && !init?.body) {
@@ -721,13 +728,18 @@ test("settings keep the latest preference, draft and unique billing rows across 
           }
           if (init?.body?.key !== '${key}') return send(path, init);
           const n = state.writes.push(init.body.change.set);
-          if (state.block === n) { state.sending = true; await state.send.promise; }
+          if (state.block === n) {
+            state.sending = true;
+            state.signal = init.signal;
+            await state.send.promise;
+          }
           if (state.refuse) {
             if (state.pauseRefusal) state.stopRead('recovery');
             if (state.failRecovery) state.unreadable = true;
             throw Object.assign(Error('refused'),{status:400,code:'settings.invalid'});
           }
           const result = await send(path,init);
+          if (state.dropCalibration) state.unreadable = true;
           if (state.pauseSuccess) state.stopRead('calibration');
           if (state.hold === n) { state.committed = true; await state.gate.promise; state.released = true; }
           return result;
@@ -955,7 +967,7 @@ test("settings keep the latest preference, draft and unique billing rows across 
       });
       const check = async (id: string, stored = id) => {
         assert.deepEqual(await page.evaluate(`[race.value(), JSON.parse([...race.field().options].find(o=>o.defaultSelected).value)[1]]`), [id, id]);
-        assert.deepEqual(await saved(), value(stored));
+        assert.deepEqual(await saved(), stored ? value(stored) : {});
         assert.equal(await page.evaluate("race.writes.length"), count);
       };
       const choose = async (id: string) => {
@@ -1031,6 +1043,128 @@ test("settings keep the latest preference, draft and unique billing rows across 
       await choose("two");
       await page.evaluate("race.send.resolve(); race.checking");
       await check("two");
+
+      // A separate window can restore an identical value under a newer revision.
+      for (const manual of [true, false]) {
+        await choose("one");
+        await choose("two");
+        await page.evaluate("race.pause(); race.hold = 0; race.checking = race.undo(); void 0");
+        await page.wait("race.sending");
+        count++;
+        await writeOther("three");
+        await writeOther("two");
+        if (manual) await refresh(++version);
+        else await page.evaluate(`(() => {
+          const peer = new BroadcastChannel('molis-work:model-ready');
+          peer.postMessage('${key}');
+          peer.close();
+        })()`);
+        await page.wait("race.signal.aborted");
+        await page.evaluate("race.send.resolve(); race.checking");
+        await check("two");
+      }
+      const holdHtml = "race.taken = race.drop = false; race.html = Promise.withResolvers(); race.holdPage = true";
+      const detail = async () => {
+        await open("models?provider=timing");
+        await page.wait("!race.oldField.isConnected && document.querySelector('[data-model-detail]')");
+      };
+      // The deep link's replacement markup is read before the old write settles,
+      // but its root is not mounted until after that write has been reconciled.
+      await page.evaluate("race.pause(); race.oldField = race.field(); race.pick('one')");
+      await page.wait("race.sending");
+      count++;
+      await detail();
+      await page.evaluate(holdHtml);
+      await open("models");
+      await page.wait("race.taken");
+      await page.evaluate("race.send.resolve(); race.release()");
+      await page.wait("race.released && !race.oldField.disabled");
+      await page.evaluate("race.html.resolve()");
+      await page.wait("race.field()?.value && race.value() === 'one'");
+      await check("one");
+
+      for (const previous of ["removed", ""]) {
+        if (previous) await writeOther(previous);
+        else await home.web.post("/api/settings/model-preferences", {
+          key, layer: "personal", change: { set: {} }, request_id: crypto.randomUUID(),
+        });
+        await refresh(++version);
+        await check("one", previous);
+        await choose("two");
+        await page.evaluate("race.pause(); race.oldField = race.field(); race.hold = 0; race.checking = race.undo(); void 0");
+        await page.wait("race.sending");
+        count++;
+        await detail();
+        await open("models");
+        await page.wait("race.field()?.value && race.value() === 'two'");
+        await page.evaluate("race.offline = true; race.send.resolve(); race.checking");
+        await page.wait("race.missed");
+        await check("one", previous);
+        await page.evaluate("race.refuse = true; race.pick('three')");
+        await page.wait(refusal);
+        count++;
+        await check("one", previous);
+        await page.evaluate("race.offline = race.refuse = false");
+      }
+
+      await writeOther("one");
+      await refresh(++version);
+      for (const drop of [true, false]) {
+        await choose("two");
+        await page.evaluate("race.pause(); race.oldField = race.field(); race.hold = 0; race.checking = race.undo(); void 0");
+        await page.wait("race.sending");
+        count++;
+        await page.evaluate(holdHtml);
+        await page.click(modelRoot + " [data-model-refresh]");
+        await page.wait("race.taken");
+        await page.evaluate("race.send.resolve(); race.checking");
+        await page.evaluate(`race.offline = true; race.drop = ${drop}; race.html.resolve()`);
+        await wait("status", managed + "?fresh=1");
+        finish("status", payload(++version).status);
+        await page.wait("race.value() === 'one' && !race.field().disabled");
+        await check("one");
+        await page.evaluate("race.offline = race.drop = false");
+      }
+
+      // A successful save supersedes the refresh already holding the old list.
+      await page.evaluate("race.pause(); race.hold = 0; race.pick('two')");
+      await page.wait("race.sending");
+      count++;
+      await page.evaluate(holdHtml);
+      await page.click(modelRoot + " [data-model-refresh]");
+      await page.wait("race.taken");
+      await page.evaluate("race.send.resolve()");
+      await page.wait("race.notices.length > race.startNotices");
+      await page.evaluate("race.offline = true; race.html.resolve()");
+      await wait("status", managed + "?fresh=1");
+      finish("status", payload(++version).status);
+      await page.wait("race.missed && !race.field().disabled");
+      await check("two");
+      await page.evaluate("race.offline = false; race.dropCalibration = true");
+      await choose("one");
+      await page.evaluate("race.dropCalibration = race.unreadable = false; race.checking = race.undo(); void 0");
+      await page.evaluate("race.checking");
+      count++;
+      await check("two");
+
+      // A late response cannot roll back the user's successful refresh when
+      // both recovery paths subsequently fail.
+      for (const reject of [false, true]) {
+        await choose("one");
+        await page.evaluate("race.pause(); race.oldField = race.field(); race.pick('two')");
+        await page.wait("race.sending");
+        count++;
+        if (!reject) {
+          await page.evaluate("race.send.resolve()");
+          await page.wait("race.committed");
+        }
+        await writeOther("three");
+        await refresh(++version);
+        await page.evaluate(`race.offline = race.unreadable = true; race.refuse = ${reject}; race.send.resolve(); race.release()`);
+        await page.wait("!race.oldField.disabled");
+        await check("three");
+        await page.evaluate("race.offline = race.unreadable = race.refuse = false");
+      }
 
       // Exercise the real shared toast, including restoration of a removed preference.
       await writeOther("removed");

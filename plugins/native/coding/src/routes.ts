@@ -259,18 +259,28 @@ export function startCodingObservation(a: CodingActivation): void {
   const watch = (job: string, unseen: () => string | null, look: (beforeWrite: CodingBeforeWrite, unread: () => void) => Promise<unknown>) => context.services!.background!.keep(job, async control => {
     const beforeWrite = Object.assign(control.beforeEffect, { assert_current: control.assert_authority_current, signal: control.signal });
     let seen: string | null = null;
+    let retry: { snapshot: string; interval: number; remaining: number } | undefined;
     while (!control.signal.aborted) {
       await setTimeout(5_000, undefined, { signal: control.signal, ref: false });
+      let now: string | null = null, whole = true;
       try {
-        const now = unseen();
+        now = unseen();
         if (now !== null && now === seen) continue;
-        let whole = true;
+        if (retry?.snapshot !== now) retry = undefined;
+        if (retry && retry.remaining > 0) { retry.remaining--; continue; }
         await look(beforeWrite, () => { whole = false; });
-        // What could not be read is looked at again, though nothing of Coding's own changes meanwhile.
-        seen = whole ? unseen() : null;
       } catch {
         // Leave the last recorded facts intact; a later observation can recover without a page reopening.
         if (control.signal.aborted) return;
+        whole = false;
+      }
+      // Only the starting snapshot was read. A wait can end after its status was read and before the open waits are read.
+      seen = whole ? now : null;
+      if (whole || now === null) retry = undefined;
+      else {
+        // Retry once on the next tick. A persistently unreadable idle project backs off to once a minute (12 ticks).
+        const interval: number = retry ? Math.min(12, retry.interval * 2) : 1;
+        retry = { snapshot: now, interval, remaining: interval - 1 };
       }
     }
   });

@@ -1,6 +1,6 @@
 {
-  "revision": "6786084c24af11117392560f71eb78cd9d7e2173",
-  "generatedAt": "2026-12-27T21:59:52Z",
+  "revision": "3b50cd4cc16a24d960e1c2363398ebc4671d3100",
+  "generatedAt": "2026-12-27T22:18:11Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -6783,12 +6783,10 @@
         "4022",
         "4314"
       ],
-      "openPrs": [
-        "4314"
-      ],
+      "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "插件申报记忆、范围三选一、卡片、记忆页与对话旁边一块、无痕、自动记，六个小 PR；剩本人验收，触屏真机与读屏未试。 另有对应的开放 PR。",
+      "note": "插件申报记忆、范围三选一、卡片、记忆页与对话旁边一块、无痕、自动记，六个小 PR；剩本人验收，触屏真机与读屏未试。；#4314 保留个人菜单的记忆，移除插件面板、面板搜索和新建页签插件列表的重复入口。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8966,7 +8964,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/6786084c24af11117392560f71eb78cd9d7e2173/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/3b50cd4cc16a24d960e1c2363398ebc4671d3100/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10410,6 +10408,18 @@
     {
       "number": 4333,
       "title": "test(skills): 按 Methods 表头和本轮句柄核对 SKL-17 技能读取"
+    },
+    {
+      "number": 4334,
+      "title": "审批记录区分待处理、已批准和执行结果，读取不完整时可重试"
+    },
+    {
+      "number": 4335,
+      "title": "修复无描述图片副本同步和草稿覆盖，说明停止等待与计费范围"
+    },
+    {
+      "number": 4336,
+      "title": "fix(placement): 跨空间移动重试时逐字核对六个插件的原文"
     }
   ]
 }

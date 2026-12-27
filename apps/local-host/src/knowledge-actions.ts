@@ -18,7 +18,7 @@ import { searchSourceKey, type SearchIndexPort } from "@molis-ai/molis-work-cont
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { localizeActionErrorResponse, outsideWebSessionRequest } from "@molis-ai/molis-work-host-base";
 import {
-  aiReadingAuthority, KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCardSource, knowledgeCatalog,
+  aiReadingAuthority, isKept, KnowledgeCards, KnowledgeOrganizer, KnowledgeService, knowledgeCardSource, knowledgeCatalog,
   knowledgeCutPieces, knowledgeErrors, knowledgeLocateData, knowledgeReader, locateSections, openKnowledgeCards,
   type KnowledgeAccess, type KnowledgeCatalogSnapshot, type KnowledgeDraft, type KnowledgeLocateDraft, type KnowledgeOrganizerOptions,
   type KnowledgeLocator, type KnowledgeSource, type KnowledgeSourceState, type KnowledgeWriter,
@@ -373,7 +373,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
       } catch (error) { dispatch.dispose(); throw error; }
     },
     aiReading: (caller, definition, input) => aiReadingAuthority(store, caller, definition, input),
-    keptFromAi: (projectId, subject) => store.get(projectId, subject)?.excluded === true,
+    keptFromAi: (projectId, subject) => isKept(store.excluded(projectId), subject),
     close: async () => {
       service.close();
       closed = true;

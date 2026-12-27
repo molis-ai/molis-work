@@ -13818,7 +13818,7 @@
     "workbench.agent-review.error.remember-unsupported": "常に許可できるのは、許可範囲内のコマンドと対象のデスクトップアプリ、外部ツールだけです。",
     "workbench.agent-review.error.remember-tool": "このツールは使うたびに確認が必要です。",
     "workbench.agent-review.error.remember-command": "このコマンドは常に許可できる範囲を超えています。今回の実行について個別に判断してください。",
-    "workbench.agent-network.error.off": "この会話ではネットワーク接続がオフのため、今回の操作は実行されませんでした。",
+    "workbench.agent-network.error.off": "この操作にはネットワークへのアクセスが許可されていません。プロジェクトと会話のネットワーク設定を確認してください。",
     "workbench.agent-network.error.follows": "このタスクを開始した会話でネットワーク接続がオフになっています。先に元の会話でオンにしてください。",
     "workbench.agent-network.online": "オンライン",
     "workbench.agent-network.offline": "オフライン",

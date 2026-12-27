@@ -80,17 +80,17 @@ function sessionAt(state: Pick<RoundState, "runRoots" | "runSessions">, rootId: 
 /** Follow the commands that can reach the network: those granted it or this Mac's ports, and every one on a computer whose sandbox cannot keep them off it. */
 export function followNetworkCommands(node: NodeHost, sandboxed: () => boolean, state: Pick<RoundState, "runRoots" | "runSessions">): NetworkCommands {
   const held = new Map<string, Running>();
-  const hold = (commandId: string, rootId: string) => { held.set(commandId, { root: rootId, session: sessionAt(state, rootId), stop: () => node.cancelCommand(commandId) }); };
+  const hold = (commandId: string, rootId: string) => {
+    // A second start is rejected by the Host. Neither its grant nor a later port notification changes the original owner.
+    if (!held.has(commandId)) held.set(commandId, { root: rootId, session: sessionAt(state, rootId), stop: () => node.cancelCommand(commandId) });
+  };
   const reaches = (grants: { readonly network?: boolean } | undefined) => grants?.network === true || !sandboxed();
   return {
     host: {
       async runCommand(request, onProgress) {
-        const { commandId } = request;
-        if (!commandId) return node.runCommand(request, onProgress);
-        // A start refused for reusing the id of a command under way must not drop that one.
-        const running = held.has(commandId);
+        const commandId = request.commandId ?? `fg-${randomUUID()}`, running = held.has(commandId);
         if (reaches(request.grants)) hold(commandId, request.rootRef.id);
-        try { return await node.runCommand(request, onProgress); } finally { if (!running) held.delete(commandId); }
+        try { return await node.runCommand({ ...request, commandId }, onProgress); } finally { if (!running) held.delete(commandId); }
       },
       async startBackgroundCommand(request) {
         // Named here, so it is followed, and can be stopped, from before it starts.
@@ -98,7 +98,7 @@ export function followNetworkCommands(node: NodeHost, sandboxed: () => boolean, 
         if (reaches(request.grants)) hold(commandId, request.rootRef.id);
         try {
           const started = await node.startBackgroundCommand({ ...request, commandId });
-          if (held.has(commandId)) void node.waitBackgroundCommand(commandId).catch(() => undefined).finally(() => { held.delete(commandId); });
+          if (!running && held.has(commandId)) void node.waitBackgroundCommand(commandId).catch(() => undefined).finally(() => { held.delete(commandId); });
           return started;
         } catch (error) { if (!running) held.delete(commandId); throw error; }
       },
@@ -138,8 +138,10 @@ export const worksFor = ({ parent_run, handed_from }: Pick<SessionIndex, "parent
 
 /** The conversations of the person's a session answers to (`AgentHandoutsPort.answersTo`). */
 export function answersTo(index: Pick<SessionIndexStore, "peek">, conversationOf: (board: string) => string | null | undefined, sessionId: string): string[][] {
-  const found: string[][] = [];
+  const found: string[][] = [], seen = new Set<string>();
   for (let at: string | null | undefined = sessionId; at; ) {
+    if (seen.has(at)) throw agentErrors.history_invalid("Circular parent chain", { key: "workbench.prologue.error.history-damaged" });
+    seen.add(at);
     const held = index.peek(at), up = held ? worksFor(held, conversationOf) : null, from = held?.handed_from, gone = from?.answers_to ?? [];
     if (!up || from?.taken_as) found.push([held?.conversation ?? at, ...held?.branch_of ?? [], ...up === null ? gone : []]);
     // There, and not to be told of now: by what it answered to as this was handed over.
@@ -162,27 +164,24 @@ export function createRoundNetwork(deps: {
   const { permissions, index, state } = deps;
   const askedBy = new AsyncLocalStorage<{ readonly session: string | undefined }>();
   const above = (at: Pick<SessionIndex, "parent_run" | "handed_from">) => worksFor(at, deps.conversationOf);
-  /** The session the person sees: a sub-task and a part answer to the conversation they work for. One that cannot be told is none. */
-  const conversationOf = (sessionId: string) => {
-    for (let at = index.peek(sessionId); at; ) {
+  // Resolve the owning project and every applicable conversation switch in the same walk. A broken or circular
+  // link cannot establish network access. A part without a switch of its own follows the conversation it works for.
+  const networkProject = (sessionId: string) => {
+    const seen = new Set<string>();
+    for (let id: string | null | undefined = sessionId; id && !seen.has(id); ) {
+      seen.add(id);
+      const at = index.peek(id);
+      if (!at) break;
       const up = above(at);
-      if (up === null) return at;
-      at = up === undefined ? undefined : index.peek(up);
+      if (at.network_off && (up === null || at.handed_from?.taken_as)) break;
+      if (up === null) return at.owner.project_id;
+      id = up;
     }
     return undefined;
   };
-  /** Off at one of the conversations this session answers to: the one it works for, and on the way one another plugin took, which has a page and a switch of its own there. */
-  const closed = (sessionId: string): boolean => {
-    for (let at = index.peek(sessionId), up; at; at = up ? index.peek(up) : undefined) {
-      up = above(at);
-      if (at.network_off && (up === null || at.handed_from?.taken_as)) return true;
-    }
-    return false;
-  };
-  // A session the Host has no record of is no conversation a person could have opened the network for.
   const open = (sessionId: string) => {
-    const conversation = conversationOf(sessionId);
-    return conversation !== undefined && !closed(sessionId) && permissions.agentNetworkOpen(conversation.owner.project_id);
+    const project = networkProject(sessionId);
+    return project !== undefined && permissions.agentNetworkOpen(project);
   };
   // A command kept running past its turn still answers to the conversation that started it.
   const sessionForRoot = (rootId: string) =>
@@ -201,8 +200,14 @@ export function createRoundNetwork(deps: {
     if (waitUntil) waitUntil(stopped); else void stopped.catch(() => undefined);
   });
   const switchedOff = async (sessionId: string) => {
-    for (let at = await index.read(sessionId), up; at && (up = above(at)); ) at = await index.read(up);
-    return closed(sessionId);
+    const seen = new Set<string>();
+    for (let id: string | null | undefined = sessionId; id && !seen.has(id); ) {
+      seen.add(id);
+      const at = await index.read(id) ?? index.peek(id);
+      if (!at) break;
+      id = above(at);
+    }
+    return networkProject(sessionId) === undefined;
   };
   const needsNetwork = (name: string, input: unknown): boolean => {
     if (!COMMAND_TOOLS.has(name)) return name.startsWith("mcp:") || MCP_RESOURCE_TOOLS.has(name);

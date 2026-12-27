@@ -49,7 +49,7 @@ function listToMarkdown(node: Node, indent: number, writing: Writing): string {
     lines.push(`${"  ".repeat(indent)}${marker}${first}`);
     for (let child = 1; child < item.childCount; child += 1) {
       const nested = blockToMarkdown(item.child(child), indent + 1, writing);
-      if (nested) lines.push(nested);
+      if (writing.draft || nested) lines.push(nested);
     }
   });
   return lines.join("\n");

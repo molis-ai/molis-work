@@ -1,6 +1,6 @@
 {
-  "revision": "27248a66e7e4a04db381d7afe196ce6ecd6ff144",
-  "generatedAt": "2026-12-27T14:17:28Z",
+  "revision": "28a3f92479bb56a6b7b5544e6e3c7683af2664a5",
+  "generatedAt": "2026-12-27T14:20:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8958,7 +8958,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/27248a66e7e4a04db381d7afe196ce6ecd6ff144/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/28a3f92479bb56a6b7b5544e6e3c7683af2664a5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10148,10 +10148,6 @@
       "title": "Inbox · 让 AI 操作只处理当前消息，返回列表时同步工作台并保留刷新中的菜单焦点"
     },
     {
-      "number": 4233,
-      "title": "统一目录保留搜索选区与阅读位置，部分结果可单独重试"
-    },
-    {
       "number": 4234,
       "title": "Feed 目录找回移除来源后保留的消息"
     },
@@ -10162,6 +10158,10 @@
     {
       "number": 4236,
       "title": "按实际三语回执验证插件与宿主，修复 macOS 混合材料 OCR 回归"
+    },
+    {
+      "number": 4237,
+      "title": "对齐设计与无障碍技能包的默认摘要与英文目录"
     }
   ]
 }

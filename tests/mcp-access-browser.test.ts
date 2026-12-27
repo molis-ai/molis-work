@@ -1,4 +1,4 @@
-import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";

@@ -496,6 +496,7 @@ export async function moveOrCopy(env: PlacementCtx, view: PlacementDescription, 
     ),
   );
   const body: HTMLElement[] = [...rows];
+  if (mode === "move" && view.associations_partial) body.push(domNode("p", readText("workbench.placement.links-unread"), "placement-dialog-note"));
   if (mode === "move" && links)
     body.push(
       domNode(

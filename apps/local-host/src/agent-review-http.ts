@@ -22,7 +22,7 @@ import { reviewProposalVersion, type AgentHost } from "@molis-ai/molis-work-serv
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { localizeActionErrorResponse, runWithRegisteredText, webManagementAuthenticated } from "@molis-ai/molis-work-host-base";
-import { attentionChanged } from "./attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { authorizationOwnerTitles, invokeAuthorizationManagement, type AuthorizationManagementPorts } from "./authorization-management.js";
 import { authorizationSettingsControl, webEffectControl } from "./authorization-settings-control.js";
 import { commandSandbox, commandSandboxConsent, commandTierCall, storedCommandTier, type CommandTier } from "./board-permission.js";

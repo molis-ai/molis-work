@@ -6,7 +6,7 @@
 
 ## Provides
 
-- `Notifications`: `post` says something happened, `close` says it was seen, put away or is over, `told` answers whether an occurrence was ever told, `current` lists what counts now and `earlier` the rest, `later` and `putOff` put something off, `claimBanners` gives each banner to one window. `choose` keeps the level of a kind, `saveQuietRule` a quiet time. The tables are `notifications` and `notification_settings` in the Home block `home` ([HOME-DATA.md](../system/HOME-DATA.md)).
+- `Notifications`: `post` says something happened, `close` says it was seen, put away or is over, `told` answers whether an occurrence was ever told, `current` lists what counts now and `earlier` the rest, `later` and `putOff` put something off, `claimBanners` gives each banner to one window. `choose` keeps the level of a kind, `changeQuiet` checks a quiet time and keeps it. The tables are `notifications` and `notification_settings` in the Home block `home` ([HOME-DATA.md](../system/HOME-DATA.md)).
 - A plugin declares its kinds in the Manifest (`notifications.channels`) and says things through `services.notifications` ([how](../platform/PLUGIN-DEVELOPMENT.md#telling-the-person-something-notifications)).
 - The kinds the platform has, and who says what, are the Host's: [`apps/local-host/src/notifications`](../../apps/local-host/src/notifications).
 

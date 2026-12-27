@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
+import { molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host/testing';
 import { feedQueryActions, feedSourceActions } from '@molis-ai/molis-work-plugin-feed';
 import { inboxActions } from '@molis-ai/molis-work-plugin-inbox';
 import { openGoalBrowser } from './fixtures/goal-browser.js';

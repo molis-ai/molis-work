@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { pageText } from "./fixtures/page-text.js";
 import { writeFile } from "node:fs/promises";
 import test from "node:test";
-import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pullShop } from "./fixtures/git-pull-shop.js";

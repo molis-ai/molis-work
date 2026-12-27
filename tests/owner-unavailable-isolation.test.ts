@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { describePluginTablesRefusal, describeUnavailable, diagnosticId, homeStores, storeRefusal } from "@molis-ai/molis-work-app-local-host";
+import { describePluginTablesRefusal, describeUnavailable, diagnosticId, homeStores, storeRefusal } from "@molis-ai/molis-work-app-local-host/testing";
 import { hostSettingsSectionLabel, renderOwnerUnavailableCard, type OwnerUnavailableReason } from "@molis-ai/molis-work-app-workbench";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { sqliteVersionRefusal } from "@molis-ai/molis-work-storage";

@@ -9,7 +9,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { catalogProblems, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { catalogProblems, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 
 // specs/archive/repository-anti-corruption/slices/platform-local-tools-home-scope.md, PG-011: where a plugin runs is its Manifest's `runtime`,
 // and only code the Host's build owns runs in the Home with the Host's powers. BL-628 (S-80, the person decided 2026-10-26) opens one more

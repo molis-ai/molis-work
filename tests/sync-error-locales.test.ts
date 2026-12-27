@@ -11,7 +11,7 @@ import { expandPluginSyncSelection } from '@molis-ai/molis-work-plugin-sdk';
 import { parseSpaceSyncPolicy, parseSyncRound, PersonalSync, syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
 import { pagesSyncSelection } from './fixtures/personal-sync-coordinator.js';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
-import { LocalPersonalSync, serveSpaceSync } from '@molis-ai/molis-work-app-local-host';
+import { LocalPersonalSync, serveSpaceSync } from '@molis-ai/molis-work-app-local-host/testing';
 import { runWithLocale, syncErrorKey } from '@molis-ai/molis-work-host-base';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { syncActionError, syncError as syncJournalError } from '@molis-ai/molis-work-sync-journal';

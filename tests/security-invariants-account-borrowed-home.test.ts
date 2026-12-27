@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
-import { createMolisWorkLocalHost, PersonalAuth } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost, PersonalAuth } from "@molis-ai/molis-work-app-local-host/testing";
 import type { AccountCallControl } from "@molis-ai/molis-work-contracts/services/account";
 import { parseAccountEnvironment } from "@molis-ai/molis-work-service-account";
 import { createTrialAuthPeer, trialAccountConfig } from "../examples/personal-trial-tools/mock-auth.mjs";

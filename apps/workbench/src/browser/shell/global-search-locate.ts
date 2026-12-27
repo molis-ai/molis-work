@@ -12,9 +12,12 @@ export type PaletteItem = { id: string; title: string; plugin: string } & (
   | { kind: "action"; selector: string }
   | { kind: "work_item" }
   | { kind: "plugin" }
+  | { kind: "memory" }
 );
 export type PaletteGroup = { label: string; items: PaletteItem[] };
 export interface SearchResults extends Pick<SearchQueryResponse, "hits" | "sources"> {
+  /** The person's memories with these words in them, asked of their owner each time: the search index keeps no copy of a memory. */
+  memories: readonly PaletteItem[] | "failed";
   projects: NonNullable<SearchQueryResponse["projects"]>;
   next: string | null;
   query: string;
@@ -27,6 +30,7 @@ export const emptyResults = (query = ""): SearchResults => ({
   query,
   status: query ? "loading" : "idle",
   hits: [],
+  memories: [],
   sources: [],
   projects: [],
   next: null,
@@ -40,7 +44,10 @@ export function buildRemoteGroups(remote: SearchResults): PaletteGroup[] {
     if (!byPlugin.has(label)) byPlugin.set(label, []);
     byPlugin.get(label)!.push({ kind: "hit", id: hit.subject.id, title: hit.title, plugin: label, hit });
   }
-  return [...byPlugin.entries()].map(([label, items]) => ({ label, items }));
+  const groups = [...byPlugin.entries()].map(([label, items]) => ({ label, items }));
+  return remote.memories.length && remote.memories !== "failed"
+    ? [...groups, { label: globalThis.t.text("workbench.memory-page.title"), items: [...remote.memories] }]
+    : groups;
 }
 
 export function formatSearchStatus(
@@ -71,7 +78,7 @@ export function formatSearchStatus(
               : "workbench.global-search.search-personal-content-jump-tool-name",
       ),
     ];
-  if (remote.status === "loading" && !remote.hits.length)
+  if (remote.status === "loading" && !remote.hits.length && !remote.memories.length)
     return ["running", globalThis.t.text("workbench.global-search.searching")];
   const indexing = remote.sources.filter((source) => source.state === "indexing").map((source) => source.title);
   if (indexing.length)
@@ -80,19 +87,22 @@ export function formatSearchStatus(
       globalThis.t.text("workbench.global-search.building-search-index-list", { list: globalThis.listArg(indexing) }),
     ];
   const failing = remote.sources.filter((source) => ["failed", "stale", "unavailable"].includes(source.state));
-  if (failing.length)
+  const unread = remote.memories === "failed" ? [globalThis.t.text("workbench.memory-page.title")] : [];
+  if (failing.length || unread.length)
     return [
       "partial",
       globalThis.t.text("workbench.global-search.some-content-can-t-be-searched-right-now-list", {
         list: globalThis.listArg(
-          failing.map((source) =>
-            source.reason
-              ? globalThis.t.text("workbench.global-search.unsearchable-source", {
-                  title: source.title,
-                  reason: source.reason,
-                })
-              : source.title,
-          ),
+          failing
+            .map((source) =>
+              source.reason
+                ? globalThis.t.text("workbench.global-search.unsearchable-source", {
+                    title: source.title,
+                    reason: source.reason,
+                  })
+                : source.title,
+            )
+            .concat(unread),
         ),
       }),
     ];

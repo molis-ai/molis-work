@@ -6,12 +6,12 @@ import type { createComposer } from "./composer.js";
 import type { createHead } from "./head.js";
 import type { createMaterials } from "./materials.js";
 import { attr, el, moveFocusByArrow, typeableOrCap } from "./stage.js";
-import type { Display, Editor, Host, Problem, ReadText, Session } from "./types.js";
+import type { Editor, Host, Problem, ReadText, Session } from "./types.js";
 
 interface Options {
   island: HTMLElement; compose: HTMLElement; host: Host; choices: ReturnType<typeof createChoosers>;
   WORK_KIND: string; heading: ReturnType<typeof createHead>; switchTo: (id: string | null) => Promise<void>;
-  setPanel: (open: boolean) => void; editorState: Editor; display: Display; session: Session;
+  setPanel: (open: boolean) => void; editorState: Editor; session: Session;
   readText: ReadText; composer: ReturnType<typeof createComposer>; materials: ReturnType<typeof createMaterials>;
   input: HTMLTextAreaElement; carries: () => boolean; carryTo: (id: string) => void;
 }
@@ -39,15 +39,13 @@ const formatAgo = (iso: string) => {
 };
 
 function createRecipientMenuHelpers(opts: Options, closeSendTo: (back?: boolean) => void) {
-  const { session, display, readText, choices, composer, input } = opts;
-  const sendToGlyphs = { sparkles: icon("sparkles"), check: icon("check"), message: icon("message") };
-  const sendToItem = (mark: Element | null, label: string, detail: string, on: boolean, pick: () => void, unread: boolean | number = false) => {
+  const { session, readText, choices, input } = opts;
+  const sendToGlyphs = { sparkles: icon("sparkles"), check: icon("check") };
+  const sendToItem = (mark: Element | null, label: string, detail: string, on: boolean, pick: () => void) => {
     const item = el("button", "mw-menu__item mw-menu__item--described"); item.type = "button";
     attr(item, "role", "menuitemradio"); attr(item, "aria-checked", String(on));
     const named = el("span"); named.dataset.slot = "menu-item-label"; named.append(el("span", "", label), ...(detail ? [el("small", "mw-menu__desc", detail)] : []));
     item.append(...(mark ? [mark.cloneNode(true)] : []), named);
-    if (typeof unread === "number" && unread > 0) { const badge = el("span", "mw-disc-unread-badge", String(unread)); badge.dataset.discussionUnreadCount = String(unread); item.append(badge); }
-    else if (unread) { const dot = el("i", "mw-disc-unread-dot"); attr(dot, "aria-hidden", "true"); item.append(dot, el("span", "mw-sr-only", readText("common.presentation.state.unread"))); }
     if (on) { const tick = el("span", "mw-menu__shortcut"); attr(tick, "aria-hidden", "true"); tick.append(glyphOf(sendToGlyphs.check)); item.append(tick); }
     item.addEventListener("click", () => { closeSendTo(false); pick(); typeableOrCap(input, session.signal); });
     return item;
@@ -70,22 +68,11 @@ function createRecipientMenuHelpers(opts: Options, closeSendTo: (back?: boolean)
     };
     void read();
   };
-  const discussionSendToGroup = () => {
-    if (!session.project) return [];
-    const disc = globalThis.molisWorkDiscussion, topics = disc?.topics?.() || [], unread = disc?.unread?.() || {}, msgMark = glyphOf(sendToGlyphs.message);
-    const items = [
-      sendToItem(msgMark, readText("workbench.discussion.main-title"), "", display.discussionMode && !display.discussionThreadId, () => composer.enterDiscussion(""), unread[""]),
-      ...topics.map((topic) => sendToItem(msgMark, topic.label, formatAgo(topic.updated_at), display.discussionMode && display.discussionThreadId === topic.id, () => composer.enterDiscussion(topic.id), unread[topic.id])),
-    ];
-    items.forEach((item, index) => { item.dataset.discussionTarget = index ? topics[index - 1]!.id : ""; });
-    const group = sendToGroup(readText("workbench.discussion.group-in", { space: disc?.space() || session.project.title || readText("workbench.assistant-island.project") }), items); group.dataset.discussions = "";
-    return [group];
-  };
-  return { sendToGlyphs, sendToItem, addRoles, discussionSendToGroup };
+  return { sendToGlyphs, sendToItem, addRoles };
 }
 
 export function createRecipients(options: Options) {
-  const { island, compose, host, choices, WORK_KIND, heading, switchTo, setPanel, editorState, display, session, readText, composer, materials, input } = options;
+  const { island, compose, host, choices, WORK_KIND, heading, switchTo, setPanel, editorState, session, readText, composer, materials, input } = options;
   const glyphSprite = island.querySelector<HTMLTemplateElement>("[data-assistant-glyphs]");
   const sendTo = el("div", "mw-menu assistant-send-to"); sendTo.dataset.assistantSendTo = ""; attr(sendTo, "role", "menu"); attr(sendTo, "aria-label", readText("workbench.assistant-composer.send-to"));
   if (typeof sendTo.showPopover === "function") sendTo.popover = "manual";
@@ -99,18 +86,10 @@ export function createRecipients(options: Options) {
     roles?.abort(); roles = undefined; sendTo.hidePopover(); sendTo.replaceChildren(); attr(sendToTag(), "aria-expanded", "false");
     if (back) (materials.visible(sendToTag()) ? sendToTag() : input)?.focus();
   };
-  const { sendToGlyphs, sendToItem, addRoles, discussionSendToGroup } = createRecipientMenuHelpers(options, closeSendTo);
-  const refreshDiscussion = () => {
-    if (!sendToOpen()) return;
-    const previous = sendTo.querySelector<HTMLElement>("[data-discussions]"), [next] = discussionSendToGroup();
-    if (!previous || !next) return;
-    const focused = previous.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.discussionTarget : undefined;
-    previous.replaceWith(next);
-    if (focused !== undefined) { const topics = [...next.querySelectorAll<HTMLButtonElement>("[data-discussion-target]")]; (topics.find(button => button.dataset.discussionTarget === focused) ?? topics[0])?.focus({ preventScroll: true }); }
-  };
+  const { sendToGlyphs, sendToItem, addRoles } = createRecipientMenuHelpers(options, closeSendTo);
   const paintSendTo = () => {
     const page = globalThis.molisBarReceivers?.front() || null, named = (page?.options as Extract<ComposerOptions, { kind: "ai" }> | undefined)?.receiver?.() || null;
-    const line = session.project && host.lineEvents ? host.lineEvents() : null, discGroup = discussionSendToGroup();
+    const line = session.project && host.lineEvents ? host.lineEvents() : null;
     // The project list: the tag that names the space the words are about leads to the other spaces and nothing else; from ＋ they follow who takes the words.
     const folder = pageGlyph(glyphSprite, "folder"), spaces = host.spaces?.();
     // What is attached was given to the space it was attached for, so words that would go along without it stay there too, and the menu says why.
@@ -119,25 +98,25 @@ export function createRecipients(options: Options) {
       const item = sendToItem(folder, one.label, "", one.current, () => { if (!one.current) options.carryTo(one.id); });
       item.dataset.space = one.id; return item;
     }))];
-    const bySpace = Boolean(spaces && receiverTag()) && !display.discussionMode && !session.curId && !session.curEvent;
-    if (bySpace || (!named && !line && !discGroup.length)) { sendTo.replaceChildren(...spaceGroup); return spaceGroup.length > 0; }
-    const onPage = Boolean(named) && !display.discussionMode && editorState.boundPage === page, mark = named ? pageGlyph(glyphSprite, named.icon) : null, spark = glyphOf(sendToGlyphs.sparkles);
-    const pageGroup = named ? [sendToGroup(readText("workbench.assistant-composer.this-page"), [sendToItem(mark, named.label, named.detail || "", onPage, () => { composer.leaveDiscussion(); editorState.declined = null; composer.syncComposer(); })])] : [];
-    const othersGroup = named?.others?.length ? [sendToGroup(readText("workbench.assistant-composer.other-sessions"), named.others.map((one) => sendToItem(mark, one.label, one.detail || "", false, () => { composer.leaveDiscussion(); named.choose?.(one.id); })))] : [];
+    const bySpace = Boolean(spaces && receiverTag()) && !session.curId && !session.curEvent;
+    if (bySpace || (!named && !line && !session.project)) { sendTo.replaceChildren(...spaceGroup); return spaceGroup.length > 0; }
+    const onPage = Boolean(named) && editorState.boundPage === page, mark = named ? pageGlyph(glyphSprite, named.icon) : null, spark = glyphOf(sendToGlyphs.sparkles);
+    const pageGroup = named ? [sendToGroup(readText("workbench.assistant-composer.this-page"), [sendToItem(mark, named.label, named.detail || "", onPage, () => { editorState.declined = null; composer.syncComposer(); })])] : [];
+    const othersGroup = named?.others?.length ? [sendToGroup(readText("workbench.assistant-composer.other-sessions"), named.others.map((one) => sendToItem(mark, one.label, one.detail || "", false, () => named.choose?.(one.id))))] : [];
     if (line) {
-      const leave = () => { composer.leaveDiscussion(); if (page) editorState.declined = page; };
-      const now = !onPage && !display.discussionMode && !session.curEvent, to = now ? choices.chosenCharacter() : null;
+      const leave = () => { if (page) editorState.declined = page; };
+      const now = !onPage && !session.curEvent, to = now ? choices.chosenCharacter() : null;
       const talk = (ref: AssistantCharacter | null) => () => { leave(); void heading.talkTo(ref).then(composer.syncComposer); };
       const assistants = sendToGroup(readText("workbench.work-line.now"), [sendToItem(spark, readText("workbench.common.assistant"), "", now && !to && choices.allowsCharacter(), talk(null))]);
       roles = new AbortController(); addRoles(assistants, to ?? null, talk, roles.signal);
-      sendTo.replaceChildren(...pageGroup, assistants, ...discGroup,
-        ...(line.length ? [sendToGroup(readText("workbench.work-line.events-on-line"), line.map((event) => sendToItem(glyphOf(event.mark), event.title, "", !onPage && !display.discussionMode && (session.curEvent ? session.curEvent === heading.eventKey(event.subject) : event.subject.kind === WORK_KIND && event.subject.id === session.curId), () => { leave(); void heading.openEvent(event); composer.syncComposer(); })))] : []),
+      sendTo.replaceChildren(...pageGroup, assistants,
+        ...(line.length ? [sendToGroup(readText("workbench.work-line.events-on-line"), line.map((event) => sendToItem(glyphOf(event.mark), event.title, "", !onPage && (session.curEvent ? session.curEvent === heading.eventKey(event.subject) : event.subject.kind === WORK_KIND && event.subject.id === session.curId), () => { leave(); void heading.openEvent(event); composer.syncComposer(); })))] : []),
         ...othersGroup);
       return true;
     }
     const recent = session.works.filter((work) => !work.reply_target).sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || ""))).slice(0, 3);
-    const assistant = (id: string | null) => () => { composer.leaveDiscussion(); editorState.declined = page; if (id && id === session.curId) composer.openConversation(); else { void switchTo(id); if (id) setPanel(true); } composer.syncComposer(); };
-    sendTo.replaceChildren(...pageGroup, sendToGroup(readText("workbench.common.assistant"), [sendToItem(spark, readText("workbench.assistant-composer.new-conversation"), readText("workbench.assistant-composer.ask-outside-session"), !onPage && !display.discussionMode && !session.curId, assistant(null)), ...recent.map((work) => sendToItem(spark, work.title, formatAgo(work.updated_at), !onPage && !display.discussionMode && session.curId === work.work_id, assistant(work.work_id)))]), ...discGroup, ...othersGroup, ...spaceGroup);
+    const assistant = (id: string | null) => () => { editorState.declined = page; if (id && id === session.curId) composer.openConversation(); else { void switchTo(id); if (id) setPanel(true); } composer.syncComposer(); };
+    sendTo.replaceChildren(...pageGroup, sendToGroup(readText("workbench.common.assistant"), [sendToItem(spark, readText("workbench.assistant-composer.new-conversation"), readText("workbench.assistant-composer.ask-outside-session"), !onPage && !session.curId, assistant(null)), ...recent.map((work) => sendToItem(spark, work.title, formatAgo(work.updated_at), !onPage && session.curId === work.work_id, assistant(work.work_id)))]), ...othersGroup, ...spaceGroup);
     return true;
   };
   const openSendTo = () => {
@@ -155,5 +134,5 @@ export function createRecipients(options: Options) {
   document.addEventListener("pointerdown", (event) => { if (sendToOpen() && event.target instanceof Element && !sendTo.contains(event.target) && !receiverTag()?.contains(event.target)) closeSendTo(false); }, { capture: true, signal: session.signal });
   window.addEventListener("resize", () => closeSendTo(false), { signal: session.signal });
   document.addEventListener("molis-work:plugins-changed", () => closeSendTo(true), { signal: session.signal });
-  return { refreshDiscussion, openSendTo, closeSendTo };
+  return { openSendTo, closeSendTo };
 }

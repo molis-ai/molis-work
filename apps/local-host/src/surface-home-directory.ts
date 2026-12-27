@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolve } from "node:path";
 import type { AttentionSurfaceEntry } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -58,7 +58,7 @@ export function objectStageLocation(stage: HomeDirectoryEntry, open: ActionSubje
 
 const projectEnable = { kind: "project_installation", action: { capability_id: pluginControlActions.enable.capability_id,
   provider_id: PLUGIN_INSTALL_PROVIDER_ID } } as const;
-const MEMBERSHIP_ENABLE = { capability_id: projectPluginActions.set.capability_id,
+const MEMBERSHIP_ENABLE = { capability_id: partitionPluginActions.set.capability_id,
   provider_id: PROJECT_WORKSPACE_PROVIDER_ID } as const;
 
 function homeMembership(ports: DirectoryPorts) {

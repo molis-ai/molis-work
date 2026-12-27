@@ -14,6 +14,8 @@
     "workflows.actions.auto-review.description": "自動実行をオンにした場合に自動で実行される操作を一覧表示します",
     "workflows.actions.auto-review.title": "自動実行の範囲を確認",
     "workflows.actions.auto-wake.description": "予定時刻にワークフローを起動します",
+    "workflows.actions.auto-running.title": "自動実行中のワークフローを一覧表示",
+    "workflows.actions.auto-running.description": "自動実行が有効なワークフローを、実行タイミング、前回結果、対応待ちの有無とともに一覧表示します。",
     "workflows.actions.auto-wake.title": "指定時刻にワークフローを起動",
     "workflows.actions.carried-adopt.description": "ほかのスペースのワークフローをこのスペースに取り込むか再利用します。自動実行はオンにしません。",
     "workflows.actions.carried-adopt.title": "ワークフローを取り込む",
@@ -305,9 +307,6 @@
     "workflows.ready.value-later": "この結果を出すステップが後ろにあります。今のステップより前に移すか、別の結果を選んでください。",
     "workflows.result.cut": "出力の長さ上限に達したため、末尾が途切れている可能性があります。",
     "workflows.result.did": "完了",
-    "workflows.result.item-ended": "条件に合わないため、この項目の後続のステップは実行していません。",
-    "workflows.result.item-unsure": "結果を判断できなかったため、この項目の後続のステップは実行していません。",
-    "workflows.result.item-path-ended": "結果が「{choice}」のため、この項目の後続のステップは実行していません。",
     "workflows.result.ended": "条件に合わないため、ここで終了しました。後続のステップは実行していません。",
     "workflows.result.got": "読み込み完了",
     "workflows.result.more-rows": "ほか {count} 件",
@@ -463,6 +462,9 @@
     "workflows.work.open": "会話を開く",
     "workflows.work.press": "ツールを使用するステップは、本人が手動で開始する必要があります。",
     "workflows.work.running": "会話の中で処理しています。いつでも開いて進捗を確認できます。",
-    "workflows.work.waiting": "会話で返信を待っています。返信すると続行します。"
+    "workflows.work.waiting": "会話で返信を待っています。返信すると続行します。",
+    "workflows.result.item-ended": "条件に合わないため、この項目の後続のステップは実行していません。",
+    "workflows.result.item-unsure": "結果を判断できなかったため、この項目の後続のステップは実行していません。",
+    "workflows.result.item-path-ended": "結果が「{choice}」のため、この項目の後続のステップは実行していません。"
   }
 }

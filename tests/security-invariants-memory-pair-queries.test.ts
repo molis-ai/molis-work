@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, type MemoryWriteResult, type MemoryChangeResult, type MemoryRecallResponse, type MemoryPageResponse } from "@molis-ai/molis-work-contracts/services/memory";

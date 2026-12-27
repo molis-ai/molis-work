@@ -62,10 +62,8 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
   if (request.execution_plan && (!runtime.readStepBoard || STEP_TOOLS.some(tool => !role.host_tools.includes(tool)))) {
     throw agentErrors.capability_unavailable("Plan progress reporting unavailable", { key: "common.error.invalid" });
   }
-  // Only Host-frozen workspace grants open the SDK write envelope for children.
-  // The coordinator's Character still restricts its own tools to read/dispatch.
   if (role.subagents?.length && !runtime.subagents) throw agentErrors.capability_unavailable("Subagent controls unavailable", { key: "common.error.invalid" });
-  const mode = role.execution === "read-only" && !role.subagent_workspaces?.length ? "plan" as const : "build" as const;
+  const mode = role.execution === "read-only" ? "plan" as const : "build" as const;
   if (mode === "build" && descriptor.capabilities["text-edit"] === "unsupported") {
     throw agentErrors.capability_unavailable("Writable roles require effect approval support", { key: "common.error.invalid" });
   }
@@ -126,7 +124,6 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     task: request.task,
     ...(role.memory ? { memory: structuredClone(role.memory) } : {}),
     ...(role.subagents ? { subagents: structuredClone(role.subagents) } : {}),
-    ...(role.subagent_workspaces ? { subagent_workspaces: structuredClone(role.subagent_workspaces) } : {}),
     ...(role.instructions_trusted === true && request.directory ? { project_trusted: true as const } : {}),
     text_materials: materials.text_materials,
     ...(materials.image_materials?.length ? { image_materials: materials.image_materials } : {}),

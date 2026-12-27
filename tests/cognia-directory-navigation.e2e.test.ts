@@ -5,6 +5,7 @@ import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-brows
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { captureIndex } from "./fixtures/reading-index.js";
 
 const chrome = sharedGoalChrome();
 const row = (item: Material) => `[data-cognia-id="${item.id}"]`;
@@ -144,11 +145,74 @@ test("Cognia reads a material with the platform's Markdown and opens the one its
   await frame.waitFor(shown(map));
 });
 
+test("PTOC-05 Cognia indexes the rendered article and its links, without carrying chapters into raw text or editing", { timeout: 90_000 }, async t => {
+  const { browser, library, create, enter } = await libraryPage(t);
+  await create("场地平面图");
+  const maps = Array.from({ length: 30 }, (_, i) => `摊位布置图 ${i + 1}`);
+  for (const map of maps) await create(map);
+  const title = "冬日市集筹备手记";
+  const notes = "早上先让餐车从北门进场，靠近河边的小路留给行人。下午风大，试吃桌移到长廊下。";
+  const { material: guide } = await browser.web.post<{ material: Material }>(library + "/materials", { title, body: [
+    "# " + title, "## 摊位和动线", "在 [[场地平面图]] 里标出餐车的进出口。", notes,
+    "### 北门入口", ...Array(8).fill(notes), "## 雨天安排", ...Array(18).fill(notes), "## 闭市清点", notes, maps.map(map => `[[${map}]]`).join("、"),
+  ].join("\n\n") });
+  await browser.web.post(library + "/materials", { title: "志愿者交接", body: "明天先核对 [[" + title + "]]。" });
+  const frame = await enter();
+  await frame.waitFor(visible(row(guide)));
+  await frame.click(row(guide));
+  await frame.waitFor(shown(guide));
+  const toggle = ".mw-reading-index__toggle", list = ".mw-reading-index__list";
+  const reader = "document.querySelector('[data-cognia-reading]')";
+  const current = `document.querySelector('${list} [aria-current]')?.textContent`;
+  await frame.waitFor(`${current} === '摊位和动线'`);
+  await frame.click(toggle);
+  const links = await frame.evaluate<string[]>("[...document.querySelectorAll('.cognia-aside h2')].map(node => node.textContent)");
+  assert.equal(links.length, 2);
+  assert.deepEqual(await frame.evaluate(`[...document.querySelectorAll('${list} button')].map(node => node.textContent)`),
+    ["摊位和动线", "北门入口", "雨天安排", "闭市清点", ...links]);
+  await captureIndex(browser, "cognia");
+  await frame.click(list + " button:nth-child(3)");
+  await frame.waitFor(`${current} === '雨天安排' && ${reader}.scrollTop > 0 && document.activeElement.textContent === '雨天安排'`);
+  await frame.evaluate(`${reader}.scrollBy(0, 50)`);
+  await frame.waitFor("getComputedStyle(document.querySelector('.cognia-aside')).position === 'sticky'");
+  const lastLink = "document.querySelector('.cognia-aside section:last-child h2')";
+  const articleTop = await frame.evaluate(`${reader}.scrollTop`);
+  assert.ok(await frame.evaluate(`${lastLink}.getBoundingClientRect().top > ${reader}.getBoundingClientRect().bottom`));
+  await frame.click(toggle);
+  await frame.click(list + " button:last-child");
+  await frame.waitFor(`document.activeElement === ${lastLink} && ${current} === ${JSON.stringify(links[1])} && (() => {
+    const title = ${lastLink}.getBoundingClientRect(), side = document.querySelector('.cognia-aside').getBoundingClientRect();
+    return title.top >= side.top && title.bottom <= Math.min(side.bottom, ${reader}.getBoundingClientRect().bottom);
+  })()`);
+  assert.equal(await frame.evaluate(`${reader}.scrollTop`), articleTop, "reading the links leaves the article in place");
+  await frame.evaluate(`${reader}.scrollBy(0, 20)`);
+  await frame.waitFor(`${current} === '雨天安排'`);
+  await browser.setViewport(390, 844);
+  await frame.waitFor(`${visible(".mw-reading-index__chapter")} && ${current} === '雨天安排'`);
+  await frame.click(toggle);
+  await frame.click(list + " button:last-child");
+  await frame.waitFor(`document.activeElement.textContent === ${JSON.stringify(links[1])} && document.activeElement.getBoundingClientRect().bottom <= ${reader}.getBoundingClientRect().bottom`);
+  assert.ok(await frame.evaluate(`${reader}.scrollWidth <= ${reader}.clientWidth`));
+  await captureIndex(browser, "cognia-narrow");
+  await browser.setViewport(1440, 900);
+  const raw = async () => {
+    await frame.click("[data-cognia-more] summary");
+    await frame.click("[data-cognia-action=raw]");
+  };
+  await raw();
+  await frame.waitFor(`!${visible(toggle)} && ${reading}.includes('## 雨天安排')`);
+  await raw();
+  await frame.waitFor(visible(toggle));
+  await frame.click(edit);
+  await frame.waitFor(visible(body));
+  assert.equal(await frame.evaluate(visible(toggle)), false);
+});
+
 test("Cognia opens the editable current version from the directory while reading a fixed citation of the same material", { timeout: 90_000 }, async t => {
   const { browser, library, create, enter } = await libraryPage(t, async (_data, options) => {
     if (options?.structured?.name === "knowledge_card") return organizedCard;
     assert.equal(options?.structured?.name, "cognia_answer");
-    return JSON.stringify({ title: "River report", body: "Survey snapshot [S1]", cited: ["S1"] });
+    return JSON.stringify({ title: "River report", body: "## Survey details\n\nSurvey snapshot [S1]", cited: ["S1"] });
   });
   const original = await create("Survey");
   const { draft } = await browser.web.post<{ draft: Draft }>(library + "/ai", { mode: "synthesize", material_ids: [original.id] });
@@ -163,8 +227,13 @@ test("Cognia opens the editable current version from the directory while reading
   await frame.click(row(report));
   const citation = `[data-cognia-reading] aside [data-cognia-action=reference][data-id="${original.id}"][data-revision="${original.revision}"]`;
   await frame.waitFor(visible(citation));
+  await frame.waitFor(visible(".mw-reading-index__toggle"));
+  await frame.click(".mw-reading-index__toggle");
+  await frame.click(".mw-reading-index__list button:last-child");
+  await frame.waitFor("document.activeElement.matches('.cognia-aside h2')");
   await frame.click(citation);
   await frame.waitFor(shown(original));
+  assert.equal(await frame.evaluate(visible(".mw-reading-index__toggle")), false);
   assert.equal(await frame.evaluate("document.hasFocus() && document.activeElement.matches('[data-cognia-heading]')"), true);
   assert.ok((await frame.evaluate<string>(reading)).includes(original.body));
   assert.equal(await frame.evaluate(visible(edit)), false);
@@ -342,6 +411,7 @@ test("a sheet being written on is never taken by a read under way, saves once ho
   await hold(`/materials/${slow.id}`);
   await frame.click(row(slow));
   await frame.waitFor(released);
+  await frame.click("#cognia-page-more-button");
   await frame.click("[data-cognia-action=add]");
   await frame.waitFor(visible(title));
   await type(title, "Ferry times");
@@ -371,6 +441,7 @@ test("a sheet being written on is never taken by a read under way, saves once ho
   await browser.click(entry(slow));
   await frame.waitFor(shown(slow));
   await frame.click(back);
+  await frame.click("#cognia-page-more-button");
   await frame.click("[data-cognia-action=add]");
   await frame.waitFor(visible(body));
   await new Promise(resolve => setTimeout(resolve, 200));

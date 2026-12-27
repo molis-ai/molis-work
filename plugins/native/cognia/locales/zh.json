@@ -3,6 +3,7 @@
   "owner": "1057ecf4-58a6-4c70-9d49-8f55c16483f6",
   "locale": "zh",
   "messages": {
+    "cognia.reading.outline": "资料目录",
     "cognia.source.artifact": "来源",
     "cognia.source.artifact.pin.title": "保存来源的固定版本",
     "cognia.source.artifact.pin.description": "将来源名称与类型保存为只读固定版本，不包含其中的资料。",

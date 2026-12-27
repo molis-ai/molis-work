@@ -1,6 +1,6 @@
 import { toldNow } from "./fixtures/told-now.js";
 import { runBackgroundWork, runWithLocale } from "@molis-ai/molis-work-host-base";
-import { attentionChanged, onAttentionChangeOf } from "../apps/local-host/dist/attention-reader.js";
+import { attentionChanged, onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { currentPluginTextCall, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineBackgroundTasksAction } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -20,7 +20,8 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStart
 import { backgroundTaskRow } from "@molis-ai/molis-work-service-mainline";
 import { reply } from "./fixtures/fixture-replies.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
-import { homePrompts, ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, installHostUiText, reportOnlyAuthority, reportTurn, roundGetsSidePanel, type TaskReport } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, AssistantReportRounds, AssistantService, AssistantStore, AssistantTaskReports, LocalHost, REPORT_SURFACE, assistantRoundActions, reportOnlyAuthority, reportTurn, roundGetsSidePanel, type TaskReport } from "@molis-ai/molis-work-app-local-host/testing";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -384,6 +385,7 @@ for (const [race, name] of [
     let view = await service.read(work.work_id);
     for (let i = 0; i < 300 && view.work.state !== "completed"; i++) { await new Promise(resolve => setTimeout(resolve, 20)); view = await service.read(work.work_id); }
     assert.deepEqual(store.rounds(work.work_id).map(round => [round.written_by, round.report_only]), [["host", true]], "the one round is the Host's and stored as a report");
+    assert.equal(await adapter.collaboration!.lastStarted(store.get("user", work.work_id).session_id!), undefined, "RRC-01 the runtime keeps it as one nobody started, so it neither counts as going on by itself nor begins that count again");
     assert.equal(work.origin?.surface, REPORT_SURFACE);
     assert.deepEqual(systems.map(system => system.split(instruction).length - 1), [1]);
     assert.ok(systems.every(system => !system.includes("整理周报")));

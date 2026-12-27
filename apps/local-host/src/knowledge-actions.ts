@@ -162,7 +162,7 @@ async function querySubjectState(access: KnowledgeAccess, subject: ActionSubject
   } catch { return "unknown"; }
 }
 
-const allowedForPlugin = (view: ActionView) =>
+const allowedForPlugin = (view: Pick<ActionView, "action">) =>
   !(isSubjectReader(view.action) || isSearchEntriesSource(view.action)) || actionReachesAudience(view.action, "agent");
 
 function pluginKnowledgeClient(client: HostActionClient): HostActionClient {
@@ -181,6 +181,7 @@ function pluginKnowledgeClient(client: HostActionClient): HostActionClient {
   };
 }
 
+/** What an AI may look things up in, as the local person has it: a search source only the person finds things in (their conversations) lists nothing here. */
 async function buildKnowledgeCatalogSnapshot(
   ports: KnowledgeHostPorts,
   store: ReturnType<typeof openKnowledgeCards>,
@@ -189,7 +190,7 @@ async function buildKnowledgeCatalogSnapshot(
 ): Promise<KnowledgeCatalogSnapshot | null> {
   if (!ports.ownerContext || isClosed()) return null;
   const caller = await ports.ownerContext(projectId), client = ports.clientFor(caller);
-  const current = await ports.search.indexedCatalog({ caller, client: selectedActionClient(client, isKnowledgeSourceAction) });
+  const current = await ports.search.indexedCatalog({ caller, client: selectedActionClient(client, view => isKnowledgeSourceAction(view) && (!isSearchEntriesSource(view.action) || allowedForPlugin(view))) });
   if (isClosed()) return null;
   const unsettled = new Set(current.unsettled());
   const pieces = knowledgeCatalog(current, projectId).map(piece => { piece.assertCurrent = current.assertCurrent; return piece; });

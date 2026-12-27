@@ -9,7 +9,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join, resolve, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createMolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
+import { createMolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host/testing';
 import { createDesktopWebCore } from '@molis-ai/molis-work-app-desktop';
 import { ChromeHarness } from '@molis-ai/molis-work-test-kit/browser';
 const source = process.env.MOLIS_AUTH_SOURCE; assert.ok(source && isAbsolute(source));

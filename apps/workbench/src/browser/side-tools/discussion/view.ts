@@ -1,11 +1,12 @@
-import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderButton, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { DISCUSSION_MESSAGE_KIND, type ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { openChoices, type Choice } from "../../notifications/later.js";
 import type { DiscussionObjectBridge } from "../../project-position.js";
 import { createAttachedCheck, subjectKey, type Drafts } from "./drafts.js";
 import { paintNotices as drawNotices } from "./notices.js";
 import type { ConclusionList } from "./conclusions.js";
-import { canCite, conclusionParts, paintNext, type Notes } from "./notes.js";
+import { canCite, conclusionParts, isNewest, paintNext, type Notes } from "./notes.js";
 import type { Sender } from "./outgoing.js";
 import type { Reading } from "./reading.js";
 import {
@@ -16,7 +17,6 @@ import {
   saidIn,
   sharedLine,
   emptyWords,
-  headOf,
   showError,
   smallButton,
   writeHint,
@@ -25,7 +25,8 @@ import {
   wordsOf,
   type DiscussionState,
 } from "./room.js";
-import { focusBox, type Steps } from "./steps.js";
+import type { Own } from "./own.js";
+import { focusBox, inView, pane, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";
 import type { Trail } from "./trail.js";
 
@@ -33,6 +34,9 @@ export type DiscussionObjects = (container: HTMLElement) => DiscussionObjectBrid
 
 type MessageAction = (message: ImMessage) => void;
 interface StreamActions {
+  own: Own;
+  /** Hands someone's words to the person's own assistant, below; nothing of it is sent by itself. */
+  ask(message: ImMessage): void;
   paintAll(): void;
   saveAttached(): void;
   steps: Steps;
@@ -57,44 +61,71 @@ function dateRow(row: HTMLElement, { author, created_at }: ImMessage): void {
   row.setAttribute("aria-label", [author?.display_name, time].filter(Boolean).join(" · "));
 }
 
-function renderMessageRow(
-  state: DiscussionState,
-  msg: ImMessage,
-  onQuote: MessageAction,
-  onTopic: MessageAction,
-  onShare: MessageAction,
-  onNote: MessageAction | null,
-  onFollow: (threadId: string, messageId: string, act: string) => void,
-): HTMLElement {
+/** One of the few people here, by the first letter of their name. */
+export function avatar({ display_name }: Pick<ImMessage["author"], "display_name">): HTMLElement {
+  const mark = el("span", "mw-avatar", Array.from(display_name.trim())[0]?.toUpperCase() ?? "");
+  mark.setAttribute("aria-hidden", "true");
+  return mark;
+}
+
+interface RowActions {
+  quote: MessageAction;
+  topic: MessageAction;
+  share: MessageAction;
+  note: MessageAction | null;
+  /** Its own author goes on with a conclusion, from what it says now. */
+  revise: MessageAction | null;
+  ask: MessageAction;
+  own: Own;
+  newest(message: ImMessage): boolean;
+  follow(threadId: string, messageId: string, act: string): void;
+}
+
+/** What else can be done with a message: the person's own can also be changed or taken back. */
+function moreChoices(msg: ImMessage, mine: boolean, from: HTMLElement, { topic, share, revise, ask, own }: RowActions): Choice[][] {
+  const { t } = globalThis,
+    choice = (glyph: PluginIconName, label: string, pick: () => void): Choice => ({ glyph, label, pick });
+  return [
+    [
+      choice("sparkles", t.text("workbench.discussion.ask-assistant"), () => ask(msg)),
+      msg.thread_id
+        ? choice("send", t.text("workbench.discussion.share-main"), () => share(msg))
+        : choice("message", t.text("workbench.discussion.start-topic"), () => topic(msg)),
+      ...(globalThis.molisWorkMatters
+        ? [choice("bookmark", t.text("workbench.discussion.put-in-matter"), () => globalThis.molisWorkMatters?.choose({ kind: DISCUSSION_MESSAGE_KIND, id: msg.id }, from))]
+        : []),
+      choice("copy", t.text("common.control.copy"), () => void navigator.clipboard?.writeText(wordsOf(msg))),
+    ],
+    mine
+      ? [
+          ...(revise ? [choice("edit", t.text("workbench.discussion.conclusion-revise"), () => revise(msg))] : []),
+          ...(msg.conclusion || msg.shared_reply ? [] : [choice("edit", t.text("workbench.discussion.edit"), () => own.edit(msg))]),
+          choice("trash", t.text("common.control.delete"), () => void own.remove(msg)),
+        ]
+      : [],
+  ];
+}
+
+function renderMessageRow(state: DiscussionState, msg: ImMessage, mine: boolean, actions: RowActions): HTMLElement {
+  const { quote: onQuote, note: onNote, follow: onFollow } = actions;
   const row = el("article", "mw-disc-msg");
   row.dataset.message = msg.id;
+  row.append(avatar(msg.author));
   const head = el("div", "mw-disc-msg-head");
   head.append(el("span", "mw-disc-msg-author", msg.author?.display_name || ""), el("span", "mw-disc-msg-time"));
   const acts = el("span", "mw-disc-msg-acts");
-  const act = (name: string, label: string, run: MessageAction) => {
-    const button = smallButton(label, () => run(msg));
-    button.dataset.discussionAct = name;
-    acts.append(button);
+  const act = (name: string, glyph: PluginIconName, label: string, run: (button: HTMLButtonElement) => void) => {
+    acts.insertAdjacentHTML("beforeend", renderButton({ variant: "ghost", size: "sm", icon: glyph, iconOnly: true, label, attrs: { "data-discussion-act": name } }));
+    const button = acts.lastElementChild as HTMLButtonElement;
+    button.addEventListener("click", () => run(button));
+    return button;
   };
-  const glyph = (name: string, icon: "flag" | "bookmark", label: string) => {
-    acts.insertAdjacentHTML(
-      "beforeend",
-      renderButton({ variant: "ghost", size: "sm", icon, iconOnly: true, label, attrs: { "data-discussion-act": name } }),
-    );
-    return acts.lastElementChild as HTMLElement;
-  };
-  act("quote", globalThis.t.text("workbench.discussion.reply-quote"), onQuote);
-  if (!msg.thread_id) act("topic", globalThis.t.text("workbench.discussion.start-topic"), onTopic);
-  // A conclusion is shared from below its words, beside the way to revise it.
-  else if (!msg.conclusion) act("share", globalThis.t.text("workbench.discussion.share-main"), onShare);
-  if (onNote && canCite(msg)) {
-    glyph("note", "flag", globalThis.t.text("workbench.discussion.record-conclusion")).addEventListener("click", () => onNote(msg));
-  }
-  if (globalThis.molisWorkMatters) {
-    const button = glyph("matter", "bookmark", globalThis.t.text("workbench.discussion.put-in-matter"));
-    button.addEventListener("click", () => globalThis.molisWorkMatters?.choose({ kind: DISCUSSION_MESSAGE_KIND, id: msg.id }, button));
-  }
-  head.append(acts);
+  act("quote", "undo", globalThis.t.text("workbench.discussion.reply-quote"), () => onQuote(msg));
+  if (onNote && canCite(msg)) act("note", "flag", globalThis.t.text("workbench.discussion.record-conclusion"), () => onNote(msg));
+  act("more", "more", globalThis.t.text("workbench.discussion.more"), (button) =>
+    void openChoices({ from: button, within: row, title: globalThis.t.text("workbench.discussion.more"), groups: moreChoices(msg, mine, button, { ...actions, revise: actions.revise && actions.newest(msg) ? actions.revise : null }) }),
+  ).setAttribute("aria-haspopup", "menu");
+  row.append(acts);
   row.append(head);
   dateRow(row, msg);
   /** Someone's words from elsewhere: pressing them leads to the message itself. */
@@ -110,7 +141,8 @@ function renderMessageRow(
   };
   const quoted = msg.quoted_message,
     shared = msg.shared_reply;
-  if (quoted) {
+  if (quoted?.deleted) row.append(el("p", "mw-disc-msg-quote mw-disc-gone", globalThis.t.text("workbench.discussion.message-deleted")));
+  else if (quoted) {
     row.append(
       reference(
         "mw-disc-msg-quote",
@@ -133,8 +165,10 @@ function renderMessageRow(
   row.append(...conclusion.above);
   const bodyEl = el("p", "mw-disc-msg-body", msg.body || "");
   if (!msg.body) bodyEl.classList.add("mw-disc-msg-body--empty");
+  if (msg.edited_at) bodyEl.append(" ", el("small", "mw-disc-edited", globalThis.t.text("workbench.discussion.edited")));
   row.append(bodyEl);
-  if (shared) {
+  if (shared?.deleted) row.append(el("p", "mw-disc-msg-share mw-disc-gone", globalThis.t.text("workbench.discussion.message-deleted")));
+  else if (shared) {
     row.append(
       reference(
         "mw-disc-msg-share",
@@ -148,6 +182,9 @@ function renderMessageRow(
   row.append(...conclusion.below);
   return row;
 }
+
+/** As many faces as the title bar has room for. */
+const FACES = 3;
 
 let watchingMatters = false;
 /** Which matter a message is in changes elsewhere too. They are read once messages are first shown, not before. */
@@ -176,9 +213,17 @@ function paintMatter(row: HTMLElement, id: string): void {
 
 /** The day on which what a stream shows was drawn. */
 const days = new WeakMap<HTMLElement, string>();
+/** What a row was drawn from: words that were changed since are drawn again. */
+const looks = new WeakMap<HTMLElement, string>();
+const lookOf = ({ body, edited_at, quoted_message, shared_reply, conclusion }: ImMessage) =>
+  JSON.stringify([body, edited_at, quoted_message && [quoted_message.body, quoted_message.deleted], shared_reply && [shared_reply.body, shared_reply.deleted], conclusion?.sources.map((source) => [source.body, source.deleted])]);
+/** Close enough to be the same person going on. */
+const SAME_MS = 10 * 60_000;
+const goesOn = (before: ImMessage | undefined, { author, created_at, conclusion }: ImMessage) =>
+  before !== undefined && before.author.id === author.id && !conclusion && !before.conclusion && Date.parse(created_at) - Date.parse(before.created_at) < SAME_MS;
 function paintStream(
   state: DiscussionState,
-  { paintAll, saveAttached, steps, trail, notes, hold }: StreamActions,
+  { paintAll, saveAttached, steps, trail, notes, hold, own, ask }: StreamActions,
   scrollEl: HTMLElement | null,
   emptyEl: HTMLElement | null,
 ) {
@@ -203,7 +248,7 @@ function paintStream(
     };
     saveAttached();
     paintAll();
-    focusBox(state);
+    focusBox();
   };
   const keep = new Set(state.messages.map((msg) => msg.id));
   // Yesterday's page is still open today: what it shows then needs its date, so it is drawn anew.
@@ -221,21 +266,32 @@ function paintStream(
     existing.delete(id);
   }
   let prev = emptyEl?.parentElement === scrollEl ? emptyEl : null;
+  let before: ImMessage | undefined;
+  const mine = (msg: ImMessage) => msg.author.id === state.member?.id;
   const followFrom = (from: string) => (threadId: string, messageId: string, act: string) =>
     trail.follow(threadId, messageId, { message: from, act });
   for (const msg of state.messages) {
-    const old = existing.get(msg.id);
-    const node = old || renderMessageRow(
-      state,
-      msg,
-      onQuote,
-      (source) => void steps.topic(source),
-      steps.share,
-      state.conclusions && notes.record,
-      followFrom(msg.id),
-    );
-    paintNext(node, msg, state, { follow: followFrom(msg.id), revise: notes.revise, share: steps.share });
-    paintMatter(node, msg.id);
+    const drawn = existing.get(msg.id),
+      look = lookOf(msg);
+    // Its words being changed right now stay under the person's hands.
+    const old = drawn && (looks.get(drawn) === look || own.editing(msg.id)) ? drawn : undefined;
+    if (drawn && !old) drawn.remove();
+    const node = old || renderMessageRow(state, msg, mine(msg), {
+      quote: onQuote,
+      topic: (source) => void steps.topic(source),
+      share: steps.share,
+      note: state.conclusions && notes.record,
+      revise: state.conclusions && notes.revise,
+      newest: (message) => isNewest(message, state),
+      ask,
+      own,
+      follow: followFrom(msg.id),
+    });
+    if (!old) looks.set(node, look);
+    node.toggleAttribute("data-same", goesOn(before, msg));
+    before = msg;
+    paintNext(node, msg, state, followFrom(msg.id));
+      paintMatter(node, msg.id);
     // Earlier messages go in above; the rows already here, and the unread line between them, are not moved.
     const above = node.previousElementSibling;
     if (!old || (above?.matches("[data-discussion-unread]") ? above.previousElementSibling : above) !== prev) {
@@ -247,22 +303,18 @@ function paintStream(
   keepPlace();
 }
 
-function paintStatusBars(state: DiscussionState): void {
-  const isErr = Boolean(state.error);
-  for (const status of document.querySelectorAll<HTMLElement>(
-    "[data-discussion-dock-status], [data-discussion-status]",
-  )) {
-    showError(status, state.error, globalThis.t.text("workbench.discussion.read-failed"));
-    status.classList.toggle("is-error", isErr);
-    if (status.hasAttribute("data-discussion-status")) status.hidden = !isErr;
-    if (state.retryRefresh && isErr)
-      status.prepend(
-        smallButton(globalThis.t.text("common.control.retry"), (retry) => {
-          retry.disabled = true;
-          state.retryRefresh?.();
-        }),
-      );
-  }
+function paintStatus(state: DiscussionState): void {
+  const status = document.querySelector<HTMLElement>("[data-discussion-status]");
+  if (!status) return;
+  showError(status, state.error, globalThis.t.text("workbench.discussion.read-failed"));
+  status.classList.toggle("is-error", Boolean(state.error));
+  if (state.retryRefresh && state.error)
+    status.prepend(
+      smallButton(globalThis.t.text("common.control.retry"), (retry) => {
+        retry.disabled = true;
+        state.retryRefresh?.();
+      }),
+    );
 }
 
 function paintTopicsList(
@@ -324,9 +376,9 @@ function watchHand(list: HTMLElement, left: () => void): void {
   });
 }
 
-function paintSourceAndQuote(state: DiscussionState, prefix: "" | "dock-"): void {
-  const sourceBar = document.querySelector<HTMLElement>("[data-discussion-" + prefix + "source]");
-  const sourceCopy = document.querySelector<HTMLElement>("[data-discussion-" + prefix + "source-copy]");
+function paintSourceAndQuote(state: DiscussionState): void {
+  const sourceBar = document.querySelector<HTMLElement>("[data-discussion-source]");
+  const sourceCopy = document.querySelector<HTMLElement>("[data-discussion-source-copy]");
   if (sourceBar && sourceCopy) {
     sourceBar.hidden = !state.sourceMessage;
     if (state.sourceMessage)
@@ -334,8 +386,8 @@ function paintSourceAndQuote(state: DiscussionState, prefix: "" | "dock-"): void
         text: (state.sourceMessage.author?.display_name || "") + ": " + wordsOf(state.sourceMessage),
       });
   }
-  const quoteBar = document.querySelector<HTMLElement>("[data-discussion-" + prefix + "quote]");
-  const quoteCopy = document.querySelector<HTMLButtonElement>("[data-discussion-" + prefix + "quote-copy]");
+  const quoteBar = document.querySelector<HTMLElement>("[data-discussion-quote]");
+  const quoteCopy = document.querySelector<HTMLButtonElement>("[data-discussion-quote-copy]");
   if (quoteBar && quoteCopy) {
     quoteBar.hidden = !state.quote;
     quoteCopy.disabled = state.quote?.state !== "read";
@@ -367,7 +419,7 @@ function paintExcerpts(state: DiscussionState, saveAttached: () => void, paintAl
         origins.delete(key);
         ask();
         paintAll();
-        focusBox(state);
+        focusBox();
       });
       from.append(again);
       return from;
@@ -389,7 +441,7 @@ function paintExcerpts(state: DiscussionState, saveAttached: () => void, paintAl
           paintAll();
           const next = bar.querySelectorAll<HTMLElement>("[data-remove]")[Math.min(index, state.excerpts.length - 1)];
           if (next) next.focus();
-          else focusBox(state);
+          else focusBox();
         });
         // Two with the same words are two: the one that is removed is the one that was pressed.
         box.dataset.excerpt = excerpt.id;
@@ -403,14 +455,14 @@ function paintExcerpts(state: DiscussionState, saveAttached: () => void, paintAl
 /** The objects that go with the next message, in the order they are sent. */
 function paintSubjectChips(state: DiscussionState, saveAttached: () => void, paintAll: () => void): void {
   const { t } = globalThis;
-  for (const bar of document.querySelectorAll<HTMLElement>("[data-discussion-subjects], [data-im-draft-objects]")) {
+  for (const bar of document.querySelectorAll<HTMLElement>("[data-im-draft-objects]")) {
     const change = (draw: () => void, next: () => string) => {
       draw();
       saveAttached();
       paintAll();
       const button = bar.querySelector<HTMLElement>(next());
       if (button) button.focus();
-      else focusBox(state);
+      else focusBox();
     };
     const move = (index: number, by: -1 | 1) =>
       change(
@@ -465,19 +517,12 @@ function syncPrimaryYield(): void {
   const yieldPrimary = Boolean(
     document.querySelector<HTMLElement>("[data-work-stack] .work-stack-card .mw-btn--primary")?.checkVisibility(),
   );
-  for (const which of ["[data-discussion-dock-send]", "[data-discussion-note-save]"]) {
+  for (const which of ["[data-discussion-send]", "[data-discussion-note-save]"]) {
     const send = document.querySelector<HTMLButtonElement>(which);
     if (!send) continue;
     send.dataset.primaryYielded = String(yieldPrimary);
     send.classList.toggle("mw-btn--primary", !yieldPrimary);
     send.classList.toggle("mw-btn--secondary", yieldPrimary);
-  }
-  const island = document.querySelector<HTMLElement>("[data-assistant-island]");
-  const bottomSend = island?.querySelector<HTMLButtonElement>("[data-assistant-composer] [data-composer-send]");
-  if (bottomSend && island?.dataset.receiver === "discussion") {
-    bottomSend.dataset.primaryYielded = String(yieldPrimary);
-    bottomSend.classList.toggle("mw-btn--primary", !yieldPrimary);
-    bottomSend.classList.toggle("mw-btn--secondary", yieldPrimary);
   }
 }
 
@@ -488,13 +533,15 @@ interface ViewActions {
   trail(): Trail;
   notes(): Notes;
   conclusions(): ConclusionList;
+  own(): Own;
+  ask(message: ImMessage): void;
 }
 
-/** The bottom and the right side render one conversation. `reading.ts` keeps the one place the person is at in it. */
+/** Draws the open conversation. `reading.ts` keeps the one place the person is at in it. */
 export function createView(
   state: DiscussionState,
   drafts: Drafts,
-  { roomPath, settle, steps, trail, notes, conclusions }: ViewActions,
+  { roomPath, settle, steps, trail, notes, conclusions, own, ask }: ViewActions,
   reading: Reading,
   discussionObjects?: DiscussionObjects,
 ) {
@@ -504,7 +551,7 @@ export function createView(
     if (state.error !== state.waiting) state.waiting = "";
     const failed = Boolean(state.retryRefresh);
     state.retryRefresh = retryRefresh;
-    paintStatusBars(state);
+    paintStatus(state);
     // Whether a conclusion can be saved goes with whether the discussion can be read.
     if (failed !== Boolean(retryRefresh)) notes().paint();
   };
@@ -513,58 +560,25 @@ export function createView(
       (sum, val) => sum + (typeof val === "number" ? val : val ? 1 : 0),
       0,
     );
-  const visibleInSide = () =>
-    Boolean(
-      state.dockedRight &&
-        document.querySelector<HTMLElement>("[data-discussion-dock]")?.checkVisibility({ visibilityProperty: true }),
-    );
-  /** While the lists of topics are folded, the button that opens them says that another conversation has something new. */
+  /** While the topics are folded, the button that opens them says that another conversation has something new. */
   const markLists = () => {
-    const elsewhere = Object.entries(state.unread || {}).some(([id, count]) => id !== state.target.threadId && Boolean(count));
-    for (const [buttons, here] of [
-      ["[data-discussion-dock-topics-toggle]", state.dockedRight],
-      ["[data-assistant-side-toggle], [data-assistant-info-toggle]", state.bottomActive],
-    ] as const)
-      for (const button of document.querySelectorAll<HTMLElement>(buttons)) {
-        button.toggleAttribute("data-discussion-elsewhere", here && elsewhere);
-        if (here && elsewhere) button.setAttribute("aria-describedby", "discussion-unread-elsewhere");
-        else button.removeAttribute("aria-describedby");
-      }
-  };
-  const emitState = () => {
-    markLists();
-    document.dispatchEvent(
-      new CustomEvent("molis:discussion-state", {
-        detail: {
-          room: state.room,
-          threads: sortTopics(state.threads, state.unread),
-          unread: state.unread,
-          unreadCount: totalUnreadCount(),
-          target: state.target,
-          dockedRight: state.dockedRight,
-          bottomActive: state.bottomActive,
-        },
-      }),
-    );
+    const button = document.querySelector<HTMLElement>("[data-discussion-topics-toggle]"),
+      elsewhere = Object.entries(state.unread || {}).some(([id, count]) => id !== state.target.threadId && Boolean(count));
+    button?.toggleAttribute("data-discussion-elsewhere", elsewhere);
+    if (elsewhere) button?.setAttribute("aria-describedby", "discussion-unread-elsewhere");
+    else button?.removeAttribute("aria-describedby");
   };
   const stackRoot = document.querySelector<HTMLElement>("[data-work-pop]");
   if (stackRoot)
     new MutationObserver(syncPrimaryYield).observe(stackRoot, { childList: true, subtree: true, attributes: true });
 
-  const bridges = new Map<HTMLElement, DiscussionObjectBridge>();
-  const bridgeFor = (container: HTMLElement | null) => {
-    if (!container || !discussionObjects) return null;
-    let bridge = bridges.get(container);
-    if (!bridge) {
-      bridge = discussionObjects(container);
-      if (bridge) bridges.set(container, bridge);
-    }
-    return bridge;
+  let mounted: DiscussionObjectBridge | undefined;
+  /** What the workbench tells of the objects behind messages and drafts. */
+  const bridge = () => {
+    const container = pane();
+    return (mounted ??= container ? discussionObjects?.(container) : undefined) ?? null;
   };
-  const anyBridge = () =>
-    bridgeFor(document.querySelector<HTMLElement>("[data-discussion-dock]")) ||
-    bridgeFor(document.querySelector<HTMLElement>("[data-discussion-bottom]"));
-  const topicLists = "[data-discussion-topics], [data-discussion-dock-topics]";
+  const topicLists = "[data-discussion-topics]";
   // A finger is over the list only while it presses: the list is drawn once that press has done what it was for.
   const oncePressed = afterPress((target) => target instanceof Element && Boolean(target.closest(topicLists)));
   const drawTopics = () => {
@@ -578,97 +592,81 @@ export function createView(
 
   const paintNotices = () => drawNotices(state, drafts, settle(), notes().resume);
   const paintAttached = () => {
-    paintSourceAndQuote(state, "");
-    paintSourceAndQuote(state, "dock-");
-    const changed = () => {
-      paintAttached();
-      // The bottom's box can be sent for these alone, so it follows what is left of them.
-      emitState();
-    };
-    paintExcerpts(state, drafts.saveAttached, changed, () => checkAttached());
-    paintSubjectChips(state, drafts.saveAttached, changed);
+    paintSourceAndQuote(state);
+    paintExcerpts(state, drafts.saveAttached, paintAttached, () => checkAttached());
+    paintSubjectChips(state, drafts.saveAttached, paintAttached);
   };
   const checkAttached = createAttachedCheck(
     state,
     roomPath,
     {
-      named: (subjects) => (state.room ? anyBridge()?.named(state.room.id, subjects, new AbortController().signal) : undefined),
-      sources: (subjects) => (state.room ? anyBridge()?.sources(state.room.id, subjects, new AbortController().signal) : undefined),
+      named: (subjects) => (state.room ? bridge()?.named(state.room.id, subjects, new AbortController().signal) : undefined),
+      sources: (subjects) => (state.room ? bridge()?.sources(state.room.id, subjects, new AbortController().signal) : undefined),
     },
     paintAttached,
   );
   const paintDraft = () => {
-    drafts.showInDock();
+    drafts.showDraft();
     paintAttached();
     paintNotices();
   };
-  /** What the right side is headed with, and the words that stand where nothing is written yet. The bottom's head is the assistant panel's (`head.ts`). */
+  /** Which conversation is open, who is in it, and the words that stand where nothing is written yet. */
   const paintPlace = () => {
-    const { title, note } = headOf(state),
-      hint = writeHint(state);
-    for (const [selector, words] of [["title", title], ["meta", note]] as const) {
-      const node = document.querySelector<HTMLElement>("[data-discussion-dock-" + selector + "]");
-      if (node) node.title = node.textContent = words;
+    const title = document.querySelector<HTMLElement>("[data-discussion-title]"),
+      toggle = document.querySelector<HTMLElement>("[data-discussion-topics-toggle]"),
+      people = document.querySelector<HTMLElement>("[data-discussion-people-toggle]"),
+      members = document.querySelector<HTMLElement>("[data-discussion-members]"),
+      input = document.querySelector<HTMLTextAreaElement>("[data-discussion-input]"),
+      empty = document.querySelector<HTMLElement>("[data-discussion-empty]"),
+      name = titleOf(state, state.target.threadId),
+      // While there is only this person, the discussion is their own notes: who else is there says nothing.
+      together = state.members.length > 1,
+      who = JSON.stringify(state.members);
+    if (title && title.textContent !== name) title.textContent = toggle!.title = name;
+    if (people && people.dataset.members !== who) {
+      people.dataset.members = who;
+      people.hidden = !together;
+      people.replaceChildren(...(together ? state.members.slice(0, FACES).map(avatar) : []));
+      people.ariaLabel = people.title = globalThis.t.text("workbench.discussion.member-count", { count: state.members.length });
+      members?.replaceChildren(
+        ...state.members.map((member) => {
+          const row = el("li", "");
+          row.append(avatar(member), el("span", "", member.display_name));
+          return row;
+        }),
+      );
+      if (!together && members) members.hidden = true;
     }
-    const input = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
+    const hint = writeHint(state);
     if (input) {
       input.ariaLabel = hint;
       input.placeholder = state.target.threadId ? globalThis.t.text("workbench.discussion.write-reply") : hint;
     }
-    for (const empty of document.querySelectorAll<HTMLElement>("[data-discussion-empty], [data-discussion-dock-empty]"))
-      empty.textContent = emptyWords();
+    empty?.replaceChildren(el("strong", "", globalThis.t.text("workbench.discussion.empty-title")), el("span", "", emptyWords(state)));
   };
   const paintAll = () => {
-    const needsName = Boolean(state.booted && !state.member);
-    for (const gate of document.querySelectorAll<HTMLElement>(
-      "[data-discussion-name-gate], [data-discussion-dock-name-gate]",
-    ))
-      gate.hidden = !needsName;
-    const actions: StreamActions = {
-      paintAll,
-      saveAttached: drafts.saveAttached,
-      steps: steps(),
-      trail: trail(),
-      notes: notes(),
-      hold: reading.hold,
-    };
-    paintStream(
-      state,
-      actions,
-      document.querySelector<HTMLElement>("[data-discussion-messages]"),
-      document.querySelector<HTMLElement>("[data-discussion-empty]"),
-    );
+    const container = pane(),
+      scroll = document.querySelector<HTMLElement>("[data-discussion-messages]"),
+      gate = document.querySelector<HTMLElement>("[data-discussion-name-gate]");
+    if (gate) gate.hidden = !(state.booted && !state.member);
     paintTopics();
-    const membersEl = document.querySelector<HTMLElement>("[data-discussion-members]");
-    if (membersEl) membersEl.replaceChildren(...state.members.map((m) => el("li", "", m.display_name)));
     paintPlace();
     paintStream(
       state,
-      actions,
-      document.querySelector<HTMLElement>("[data-discussion-dock-messages]"),
-      document.querySelector<HTMLElement>("[data-discussion-dock-empty]"),
+      { paintAll, saveAttached: drafts.saveAttached, steps: steps(), trail: trail(), notes: notes(), hold: reading.hold, own: own(), ask },
+      scroll,
+      document.querySelector<HTMLElement>("[data-discussion-empty]"),
     );
     paintDraft();
-    paintStatusBars(state);
+    paintStatus(state);
     steps().paint();
     notes().paint();
     conclusions().paint();
     trail().paint();
-    const bottomContainer = document.querySelector<HTMLElement>("[data-discussion-bottom]"),
-      bottomScroll = document.querySelector<HTMLElement>("[data-discussion-messages]");
-    if (bottomContainer && bottomScroll)
-      bridgeFor(bottomContainer)?.update(
-        state.room?.id || "",
-        bottomScroll,
-        Boolean(state.room && !bottomContainer.closest("[hidden]")),
-      );
-    const dockContainer = document.querySelector<HTMLElement>("[data-discussion-dock]"),
-      dockScroll = document.querySelector<HTMLElement>("[data-discussion-dock-messages]");
-    if (dockContainer && dockScroll)
-      bridgeFor(dockContainer)?.update(state.room?.id || "", dockScroll, Boolean(state.room && visibleInSide()));
+    if (container && scroll) bridge()?.update(state.room?.id || "", scroll, Boolean(state.room && inView()));
     syncPrimaryYield();
     reading.settle();
-    emitState();
+    markLists();
   };
   /** Come back to on another day, what is on the page is dated anew. */
   const turnDay = () => {
@@ -684,13 +682,12 @@ export function createView(
     paintNotices,
     checkAttached,
     paintTopics,
-    emitState,
     markLists,
     setError,
     syncPrimaryYield,
     activeTitle,
     totalUnreadCount,
-    anyBridge,
+    bridge,
   };
 }
 export type DiscussionView = ReturnType<typeof createView>;

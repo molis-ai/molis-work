@@ -101,8 +101,25 @@ test("the workbench account modal styles reveal, phone prefix, and tenant messag
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.account-dialog .account-reveal')).borderTopColor === 'rgba(0, 0, 0, 0)'"), true, "password reveal keeps transparent border inside modal");
   await click(".account-dialog .account-modes button:not([hidden])[aria-pressed=false]");
   await waitFor("document.querySelector('.account-dialog .account-prefix')?.checkVisibility()");
-  assert.equal(await evaluate(inside(".account-prefix")), true, "+86 prefix sits inside the workbench modal phone input");
+  await click("dialog input[type=tel]");
+  await command("Input.insertText", { text: "13800000000" }, sessionId);
+  for (const theme of ["light", "dark"]) for (const width of [1440, 1024, 390]) {
+    await setViewport(width, 800, width === 390);
+    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
+    await waitFor(`document.documentElement.dataset.resolvedTheme === "${theme}"`);
+    assert.equal(await evaluate(inside(".account-prefix")), true, "+86 prefix sits inside the workbench modal phone input");
+    const phone = await evaluate<{ size: string; gap: number; value: string; hit: boolean }>(`(() => {
+      const input = document.querySelector('dialog input[type=tel]'), prefix = document.querySelector('.account-dialog .account-prefix');
+      const at = prefix.getBoundingClientRect(), start = input.getBoundingClientRect().left + input.clientLeft + parseFloat(getComputedStyle(input).paddingLeft);
+      return { size: getComputedStyle(prefix).fontSize, gap: start - at.right, value: input.value,
+        hit: document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2) === input };
+    })()`);
+    assert.equal(phone.size, "13px", `the fixed dialing code uses the field text scale at ${width}px`);
+    assert.ok(phone.gap > 0 && phone.hit, `the dialing code leaves the first digit and click target clear: ${JSON.stringify(phone)}`);
+    assert.equal(phone.value, "13800000000");
+  }
   await evaluate("document.querySelector('dialog.account-dialog').close()");
+  await setViewport(1280, 800);
 
   await evaluate("window.__accountSignedIn = true");
   await click("[data-bar-you]");

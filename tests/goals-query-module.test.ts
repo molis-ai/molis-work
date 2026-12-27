@@ -10,7 +10,7 @@ import {
   createGoalReadServices,
 } from "./fixtures/goals-modules.js";
 
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { insertHistoricalPolicy } from "./historical-sql-fixture.js";
 import { pluginLegalSql } from "./fixtures/plugin-legal-sql.js";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";

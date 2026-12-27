@@ -9,10 +9,11 @@ import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-ho
 import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, switchesOf, type MemoryCaller,
   openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
-import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
-import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
+import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
+import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { savePrefs } from "./fixtures/memory-prefs.js";
 
 const caller = (operation_id: string, extra: Partial<MemoryCaller> = {}): MemoryCaller => ({
   actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true,
@@ -25,7 +26,7 @@ async function fixture(t: TestContext) {
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   storageOwner.release();
   let ledger = openMemoryLedger({ homeDirectory: home });
-  for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, defaultPrefs("reviewed"));
+  for (const key of ["personal", "project-default"]) ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, key, { ...defaultPrefs(), auto: false });
   let service!: MemoryService, projectCheck: (() => Promise<boolean>) | undefined;
   const owner: MemoryRuntimePolicyOwner = { alive: () => true,
     prefsIn: space => { const { scope, project_id } = switchesOf(space); return service.prefsFor(LOCAL_PERSON_ACTOR_ID, scope, project_id); },
@@ -99,7 +100,7 @@ test("new classification grants no permission when current preferences are revok
   f.projectCheck(async () => { enter(); await gate; return true; });
   const saving = f.service.write(caller("revoked"), { kind: "convention", text: "Keep concise notes" });
   await entered;
-  f.service.savePrefs(caller("off"), "project", "off");
+  savePrefs(f.service, caller("off"), "project", "off");
   release(); await assert.rejects(saving, { code: "memory.off" });
   f.projectCheck(); await f.reopen();
   assert.deepEqual(await f.raw().list(), []);

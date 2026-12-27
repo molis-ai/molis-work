@@ -24,7 +24,7 @@ import { feedManifest, FEED_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-
 import { renderFeedWorkbench } from "../plugins/native/feed/dist/browser/workbench.js";
 import {
   DEMO_PROJECT_ID, liveHostJudgmentRuleAuthoringCatalog, LocalProjectDatabase, pagePluginDirectory, pluginPackageText, PREINSTALLED_LIST, seedDemoBoard,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorDirectory, listConnectorSettingsCards, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { connectorAccountActions, readConnectorAccount } from "@molis-ai/molis-work-service-connectors/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
@@ -184,7 +184,7 @@ test("Connectors settings cards distinguish account states and never echo the se
         token_placeholder: "ww…:secret",
         auth_help: "微信个人号没有稳定官方接口。这里连的是企业微信自建应用，格式 corpid:corpsecret。",
         capabilities: [
-          { label: "Feed 拉企业微信通讯录", fulfillment: "live" as const },
+          { label: "订阅拉企业微信通讯录", fulfillment: "live" as const },
           { label: "Functions 可勾查看当前账号", fulfillment: "live" as const },
         ],
       },
@@ -480,7 +480,7 @@ test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors"
 test("Functions and judgment sources do not talk to GitHub", async () => {
   const files = [
     "modules/judgment-rules/src/service.ts",
-    "apps/local-host/src/judgment-rules-http/routes.ts",
+    "apps/local-host/src/judgment-rules-http.ts",
     "apps/workbench/src/judgment-rules/client.ts",
     ...["entry", "bootstrap", "context", "view"]
       .map(name => `apps/workbench/src/browser/settings/judgment/${name}.ts`),

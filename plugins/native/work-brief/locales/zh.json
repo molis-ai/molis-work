@@ -3,6 +3,7 @@
   "owner": "1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8",
   "locale": "zh",
   "messages": {
+    "work-brief.page.outline": "简报目录",
     "work-brief.artifacts.pin.title": "保存简报的固定版本",
     "work-brief.artifacts.pin.description": "保存当前只读版本，原简报仍可继续编辑。",
     "work-brief.artifacts.compare.title": "比较简报版本",
@@ -31,10 +32,6 @@
     "work-brief.change.summary": "概况已更新",
     "work-brief.cite.from": "{owner} · 读取于 {time}",
     "work-brief.cite.gone": "引用的内容已不存在。",
-    "work-brief.fixed.heading": "截至 {time} · 第 {version} 版",
-    "work-brief.fixed.source-read": "{name} · {status} · 读取于 {time}",
-    "work-brief.fixed.source": "{name} · {status}",
-    "work-brief.fixed.citation": "{title}（修订版 {revision}）",
     "work-brief.cite.label": "依据 {index}",
     "work-brief.cite.unreadable": "暂时无法读取这条依据。",
     "work-brief.claim.add": "补充一句说明",
@@ -59,7 +56,7 @@
     "work-brief.delta.none": "与上一版相比没有变化，未生成新版本。",
     "work-brief.delta.some": "检测到 {count} 处变化，已保存为第 {version} 版，旧版本保持不变。",
     "work-brief.delta.title": "刷新完成",
-    "work-brief.directory.name": "Work Brief",
+    "work-brief.directory.name": "简报",
     "work-brief.directory.summary": "查看当前空间的进展、每条结论的依据或缺口、待处理事项和下一步建议。",
     "work-brief.empty.ask": "请助理撰写简报",
     "work-brief.empty.body": "「读取各来源」会汇总当前状态并保存简报，不调用模型。需要文字总结时，可请助理撰写。",
@@ -92,7 +89,7 @@
     "work-brief.help.example-1": "回到首页，查看上次更新以来的变化和待处理事项。",
     "work-brief.help.example-2": "从简报中的链接打开原插件，继续处理相应事项。",
     "work-brief.help.scope": "按你的权限读取当前空间的插件概况和引用内容，并保存简报版本及引用信息。点击「执行」会调用对应插件，可能修改原数据。",
-    "work-brief.help.title": "工作简报",
+    "work-brief.help.title": "简报",
     "work-brief.help.what": "简报汇总当前空间的近期变化、待处理事项与下一步建议，便于快速跟进。",
     "work-brief.next.clear": "已核对，清除记录",
     "work-brief.next.do": "执行",
@@ -137,7 +134,7 @@
     "work-brief.page.refresh": "刷新",
     "work-brief.page.refreshing": "正在刷新",
     "work-brief.page.retry": "重试",
-    "work-brief.page.title": "首页简报",
+    "work-brief.page.title": "简报",
     "work-brief.presentation.empty": "还没有简报",
     "work-brief.presentation.home-title": "首页简报",
     "work-brief.presentation.invite": "简报还没有正文。可请助理汇总当前空间的进展并撰写总结。",
@@ -227,6 +224,10 @@
     "work-brief.actions.subject-read.title": "读取简报正文与关联",
     "work-brief.actions.subject-read.description": "读取简报当前正文、版本和可读取的引用标题，供其他地方引用。",
     "work-brief.actions.artifacts-preview.title": "预览简报",
-    "work-brief.actions.artifacts-preview.description": "将指定版本的简报整理为可读文档，供成果预览、侧栏查看或工作流继续使用；不修改数据。"
+    "work-brief.actions.artifacts-preview.description": "将指定版本的简报整理为可读文档，供成果预览、侧栏查看或工作流继续使用；不修改数据。",
+    "work-brief.fixed.heading": "截至 {time} · 第 {version} 版",
+    "work-brief.fixed.source-read": "{name} · {status} · 读取于 {time}",
+    "work-brief.fixed.source": "{name} · {status}",
+    "work-brief.fixed.citation": "{title}（修订版 {revision}）"
   }
 }

@@ -3,7 +3,6 @@ import fs from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { MolisWorkWebView, WebInstallationDiagnostics, WebProjectNavigation, WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
-import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inLanguagePreview, type UpgradeHandler, type WebSessions } from "@molis-ai/molis-work-host-base";
 import { expectingRefusal } from "@molis-ai/molis-work-kernel";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -139,19 +138,15 @@ export function projectNavigation(project: MolisWorkProjectRecord): WebProjectNa
   return {
     project_id: project.project_id,
     display_name: isPersonalSpace(project) ? uiText.text("workbench.project-presentation.personal-space") : project.display_name,
-    data_class: project.data_class,
     database_path: project.database_path,
-    source: project.source,
   };
 }
 
 export function settingsProject(project: MolisWorkProjectRecord): WebSettingsProject {
   return {
     project_id: project.project_id,
-    display_name: project.display_name,
+    display_name: isPersonalSpace(project) ? uiText.text("workbench.project-presentation.personal-space") : project.display_name,
     database_path: project.database_path,
-    source: project.source,
-    data_class: project.data_class,
     created_at: project.created_at,
   };
 }
@@ -210,15 +205,6 @@ type PluginProjection = Pick<MolisWorkWebView, "stage_data">;
 
 /** "Not enabled" or no registered action is expected when probing optional plugin areas, so keep the call log quiet. */
 export const lookingForArea = <T>(run: () => Promise<T>): Promise<T> => expectingRefusal(["actions.plugin_disabled", "actions.missing"], run);
-
-/** Optional areas disappear when their owner refuses access; unexpected failures must remain visible. */
-export async function optionalPluginQuery<I, O>(actions: BoundActionClient, definition: ActionDefinition<I, O>, input: I): Promise<O | undefined> {
-  try { return await lookingForArea(() => actions.invoke(definition, input)); }
-  catch (error) {
-    if (error instanceof ActionError && ["actions.forbidden", "actions.plugin_disabled", "actions.missing"].includes(error.code)) return undefined;
-    throw error;
-  }
-}
 
 export function buildMolisWorkWebView(options: WebViewOptions, projection: PluginProjection = {}): MolisWorkWebView {
   return {

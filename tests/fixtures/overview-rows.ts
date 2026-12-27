@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import type { TestContext } from "node:test";
-import { openPartitionPluginDatabase, partitionPluginScope, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { openPartitionPluginDatabase, partitionPluginScope, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import type { OverviewKind, PluginManifest, PluginOverviewRows } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";

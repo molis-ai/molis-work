@@ -35,6 +35,9 @@ export class OoxmlExtractionError extends Error {
   }
 }
 
+/** The archive holds more than is read, as opposed to not being one. */
+export const archiveOverLimit = ({ reason }: OoxmlExtractionError): boolean => reason === "compression_bomb" || reason === "expanded_too_large" || reason === "too_many_entries";
+
 export interface ZipEntry {
   name: string;
   flags: number;

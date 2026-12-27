@@ -3,6 +3,7 @@
   "owner": "1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8",
   "locale": "ja",
   "messages": {
+    "work-brief.page.outline": "ブリーフの目次",
     "work-brief.artifacts.pin.title": "ブリーフの固定版を保存",
     "work-brief.artifacts.pin.description": "元のブリーフを編集できる状態で、現在の内容を読み取り専用の固定版として保存します。",
     "work-brief.artifacts.compare.title": "ブリーフの版を比較",
@@ -31,10 +32,6 @@
     "work-brief.change.summary": "概要が更新されました",
     "work-brief.cite.from": "{owner} · {time} に読み取り",
     "work-brief.cite.gone": "引用元の項目はすでに存在しません。",
-    "work-brief.fixed.heading": "{time} 時点・第 {version} 版",
-    "work-brief.fixed.source-read": "{name}・{status}・{time} に読み取り",
-    "work-brief.fixed.source": "{name}・{status}",
-    "work-brief.fixed.citation": "{title}（リビジョン {revision}）",
     "work-brief.cite.label": "根拠 {index}",
     "work-brief.cite.unreadable": "この根拠は現在読み取れません。",
     "work-brief.claim.add": "自分の文を追加",
@@ -142,7 +139,7 @@
     "work-brief.page.refresh": "更新",
     "work-brief.page.refreshing": "更新中",
     "work-brief.page.retry": "再試行",
-    "work-brief.page.title": "ホームのブリーフ",
+    "work-brief.page.title": "ワークブリーフ",
     "work-brief.presentation.empty": "まだブリーフがありません",
     "work-brief.presentation.home-title": "ホームのブリーフ",
     "work-brief.presentation.invite": "ブリーフに本文がありません。アシスタントにこのスペースの進捗をまとめてもらえます。",
@@ -252,6 +249,10 @@
     "work-brief.actions.subject-read.title": "ブリーフの本文と関連を読み取る",
     "work-brief.actions.subject-read.description": "他の場所から参照できるように、ブリーフの現在の本文、版、読み取れる引用元のタイトルを取得します。",
     "work-brief.actions.artifacts-preview.title": "ブリーフをプレビュー",
-    "work-brief.actions.artifacts-preview.description": "ブリーフの版を読みやすい文書形式に整え、成果物やサイドパネルのプレビュー、ワークフローの起点として使います。データは変更しません。"
+    "work-brief.actions.artifacts-preview.description": "ブリーフの版を読みやすい文書形式に整え、成果物やサイドパネルのプレビュー、ワークフローの起点として使います。データは変更しません。",
+    "work-brief.fixed.heading": "{time} 時点・第 {version} 版",
+    "work-brief.fixed.source-read": "{name}・{status}・{time} に読み取り",
+    "work-brief.fixed.source": "{name}・{status}",
+    "work-brief.fixed.citation": "{title}（リビジョン {revision}）"
   }
 }

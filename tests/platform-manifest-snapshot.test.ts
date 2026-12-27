@@ -6,7 +6,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MemoryPluginRuntimeRepository, PluginRuntime, PluginSupervisor, SqlitePluginRuntimeRepository,
   definitionOrigin, isFrozenRegisteredManifest, platformDefinition, pluginManifestDigest, readInstalledManifest } from "@molis-ai/molis-work-plugin-runtime";
-import { captureRuntimeStageOwner } from "@molis-ai/molis-work-app-local-host";
+import { captureRuntimeStageOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { openInstallTestDatabase } from "./fixtures/plugin-test-database.js";
 
 /**

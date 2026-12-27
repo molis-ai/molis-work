@@ -88,7 +88,7 @@
     "lingguang.error.discarded-chat": "所选内容包含已移出列表的想法，请重新选择要讨论的想法。",
     "lingguang.error.empty-reply": "模型未返回内容。你输入的文字已保留，可重新发送。",
     "lingguang.error.reading-unavailable": "当前暂不支持读取该文件或链接。你可以将文字直接粘贴到想法中。",
-    "lingguang.fate.into": "已转为 {plugin}",
+    "lingguang.fate.into": "已转为「{plugin}」",
     "lingguang.fate.other": "已转换",
     "lingguang.handover.line": "{who}：{text}",
     "lingguang.handover.material": "灵光「{title}」",

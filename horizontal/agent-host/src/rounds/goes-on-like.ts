@@ -12,8 +12,11 @@ import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skil
 /** What a plugin's declaration fills in where nobody chose (`agent.conversation`). */
 type Declared = Pick<NonNullable<import("@molis-ai/molis-work-contracts/platform/plugin-agent").AgentConversationDeclaration>, "effort" | "max_output_tokens" | "max_total_tokens">;
 
-/** What the wait was for and how each part of it stands, as data. What it brought (a command's output, a reply) the runtime puts into the turn itself. */
-const waitFacts = ({ reason, mode, until, state, conditions, continued }: AgentCollaborationWait) => fencedMaterialText({ source: "wait", reason, mode, until, state, ...(continued ? { continued_by_person: true } : {}),
+/**
+ * What the wait was for and how each part of it stands, as data. What it brought (a command's output, a reply) the runtime puts into the turn itself. Gone on from with
+ * nothing back, as the person pressed or one asks, it is still waited for: one that was given up is not gone on from.
+ */
+const waitFacts = ({ reason, mode, until, state, conditions, continued }: AgentCollaborationWait) => fencedMaterialText({ source: "wait", reason, mode, until, state: state === "cancelled" ? "waiting" : state, ...(continued ? { continued_by_person: true } : {}),
   conditions: conditions.map(({ kind, ref, last }) => ({ kind, ref, status: last.status, ...(kind !== "external" && last.note ? { note: last.note } : {}) })) });
 
 /** The model the person left the round on, when they switched it; else the one it was started with, if anyone chose one. A switch of the person's always names its provider. */
@@ -45,7 +48,6 @@ export function startedLike(round: AgentRunView, rules: Declared) {
 export function goesOnLike(round: AgentRunView, rules: Declared) {
   const { frozen } = round, actions = frozen.action_tools?.filter((ref: ExactActionReference) => ref.provider_id !== SKILLS_PROVIDER_ID);
   return { ...startedLike(round, rules),
-    ...(frozen.subagent_workspaces ? { subagent_workspaces: frozen.subagent_workspaces } : {}),
     ...(frozen.character ? { character: stableRefOf(frozen.character.ref) } : {}),
     ...(frozen.character_skill_ids ? { character_skill_ids: frozen.character_skill_ids } : {}),
     skills: frozen.skills.filter(skill => !skill.named).map(skill => skill.ref),

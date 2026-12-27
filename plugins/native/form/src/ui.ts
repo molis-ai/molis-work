@@ -15,7 +15,6 @@ export const FORM_STYLES = `
   }
   [data-form-rows]:not([data-has-fixed]) .mw-entry-status[aria-hidden] { display: none; }
   [data-form-rows] .mw-stage-entry .mw-entry-status { justify-self: start; }
-  .form-stage-chrome { pointer-events: auto; }
   .form-placement-line { margin: 2px 0 10px; }
   [data-form-empty]:not([hidden]) ~ .form-placement-line { display: none; }
 

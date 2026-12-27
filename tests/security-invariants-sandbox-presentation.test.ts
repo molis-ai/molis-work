@@ -1,7 +1,7 @@
 import { declarationIssues } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readKeptPackage } from "@molis-ai/molis-work-app-local-host";
+import { readKeptPackage } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, bindActionClient, defineSubjectContextAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";

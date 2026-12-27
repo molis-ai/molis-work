@@ -43,6 +43,7 @@ const ACTION_TEXT = {
   "workflows.auto.review": ["workflows.actions.auto-review.title", "workflows.actions.auto-review.description"],
   "workflows.auto.open": ["workflows.actions.auto-open.title", "workflows.actions.auto-open.description"],
   "workflows.auto.close": ["workflows.actions.auto-close.title", "workflows.actions.auto-close.description"],
+  "workflows.auto.running": ["workflows.actions.auto-running.title", "workflows.actions.auto-running.description"],
   "workflows.auto.wake": ["workflows.actions.auto-wake.title", "workflows.actions.auto-wake.description"],
   "workflows.runs.begin": ["workflows.actions.runs-begin.title", "workflows.actions.runs-begin.description"],
   "workflows.runs.carry-on": ["workflows.actions.runs-carry-on.title", "workflows.actions.runs-carry-on.description"],
@@ -81,7 +82,7 @@ export const workflowsManifest: PluginManifest = {
     { permission: "actions:delegate", reason: "按本次运行获得的权限执行步骤和判断规则；自动运行仅限你已授权的范围", reason_text: { key: "workflows.permission.actions-delegate.reason" } },
     // Decision 87 A2 / U-01: Feed items may come from connected private external accounts, so reading Feed stations requires an explicit
     // `feed:read` declaration on any delegating plugin rather than passing via `scope_default`.
-    { permission: "feed:read", reason: "在工作流读取 Feed 内容时访问相关消息", reason_text: { key: "workflows.permission.feed-read.reason" } },
+    { permission: "feed:read", reason: "在工作流读取「订阅」内容时访问相关消息", reason_text: { key: "workflows.permission.feed-read.reason" } },
     { permission: "model:invoke", reason: "在 AI 处理步骤中调用已配置的文字模型生成内容", reason_text: { key: "workflows.permission.model-invoke.reason" } },
     { permission: "agent:run", reason: "让助理或所选角色在对话中使用工具执行步骤", reason_text: { key: "workflows.permission.agent-run.reason" } },
     { permission: "notifications:write", reason: "当自动运行的工作流等待处理、意外中断或自动运行关闭时发送通知", reason_text: { key: "workflows.permission.notifications-write.reason" } },
@@ -120,8 +121,6 @@ export const workflowsManifest: PluginManifest = {
     { channel_id: "cut", name: "运行中断", name_text: { key: "workflows.auto.kind.cut" }, description: "自动运行的工作流在执行过程中意外中断", description_text: { key: "workflows.auto.kind.cut-about" }, recommended: "gentle" },
     { channel_id: "off", name: "自动运行已关闭", name_text: { key: "workflows.auto.kind.off" }, description: "工作流无法继续自动运行，系统已将其关闭", description_text: { key: "workflows.auto.kind.off-about" }, recommended: "gentle" },
   ] },
-  // When each workflow that starts by itself starts next, beside everything else that is to come.
-  overview_projection: { kinds: ["scheduled_run"] },
   presentation: workflowsPresentation,
   background: { jobs: [{ job_id: WORKFLOWS_RECHECK_JOB, reason: "启动时检查已开启自动运行的工作流和上次中断的运行", permissions: ["storage:private", "workflows:read", "workflows:write", "notifications:write"] }] },
   observation: {

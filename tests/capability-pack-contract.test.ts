@@ -1,4 +1,4 @@
-// The capability pack's contract (specs/capability-pack/contract-design.md §2.1, §2.3, §4.2, §4.4–§4.7, §4.11; batch 09, b09/contract):
+// The capability pack's contract (specs/archive/capability-pack/contract-design.md §2.1, §2.3, §4.2, §4.4–§4.7, §4.11; batch 09, b09/contract):
 // the shapes alone. The gatherer that stamps, packs and checks reporters is `horizontal/kit` (b09/kit); the Host's binding of the named
 // list is b09/freeze and b09/delegation. Every refusal here is the schema's own, asserted as a refusal: `actions.input_invalid` before the
 // stand-in provider is reached, `actions.output_invalid` for an answer of the wrong shape, `actions.forbidden` for a caller it is not offered to.

@@ -78,7 +78,7 @@ test("WLN-37 (as specs/work-line §16 rewrote it), POLISH-16: the work state ope
   const lines = part(html, "wl-line").split('<div class="work-line" data-work-line').slice(1);
   assert.equal(lines.length, 4);
   // The page specimen gets the same history/expand keys. Its mounted state is exercised in the gallery browser test.
-  assert.match(lines[3]!, /data-receiver="page"[^]*data-composer-control="way"/u);
+  assert.match(lines[3]!, /data-receiver="page"[^]*data-composer-control="look"/u);
   const popovers = new Set<string>();
   for (const line of lines) {
     assert.match(line, /^ role="region" aria-label="底栏"/u);

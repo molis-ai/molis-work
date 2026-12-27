@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { watchSelfRefresh, homeProbe, partitionInstallation, serveHomeRuntime } from "./fixtures/home-runtime.js";

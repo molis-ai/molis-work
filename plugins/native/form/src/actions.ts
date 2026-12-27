@@ -24,7 +24,7 @@ import {
 import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PLUGIN_ID, formContent, type FormQuestionInput, type FormQuestionType, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
 import { formMarkdown } from "./content-actions.js";
 import { formFillPageFilename, formFillPageHtml, formResultsCsv, formResultsCsvFilename, formResultsTable } from "./fillpage.js";
-import { createFormTables, type FormTable, type FormTableStatus } from "./tables.js";
+import { createFormTables, type FormTable, type FormTableNotices, type FormTableStatus } from "./tables.js";
 import { pageFields, pageResult, QUESTION_TYPES, SUBMISSION_SOURCES, usesOptions, type ResultAnalysis } from "./pagination.js";
 import { afterWrite, appendFormQuestion, formErrors, formTitle, indexedTopics, notify, notifyingWrite, readFixedForm, readSubmissionPage, refreshMetadata, type FormStores } from "./store.js";
 
@@ -307,6 +307,8 @@ export interface FormActionPorts extends FormStores {
   fixed?: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "latest">;
   /** The other plugins in this space, asked as the caller; absent when this one may not. */
   directory?: PluginActionDirectory;
+  /** Tells the person that answers stopped going into the table by themselves; absent when this one may not. */
+  notices?: FormTableNotices;
 }
 /**
  * Where an answer came from is the call's, not the caller's word: the fill page and the trial fill are a person at the
@@ -342,7 +344,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
   const changedWrite = notifyingWrite(ports), answerWrite = notifyingWrite(ports, ["self"]);
   const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "form.unavailable", kind: "conflict" as const,
     reason: "Cannot pin a form without the fixed version service", text_key: "form.error.fixed-unavailable" };
-  const tables = createFormTables(ports, ports.directory);
+  const tables = createFormTables(ports, ports.directory, ports.notices);
   const answering = new Set<string>();
   const drafting = ports.complete ? createFormDrafting(ports.complete) : null;
   return [
@@ -363,7 +365,11 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     bindActionHandler(formActions.create, (input) => write(store => ({ form: store.create(input) }))),
     bindActionHandler(formActions.update, (input) => changedWrite(store => ({ form: store.update(input.id, input) }))),
     bindActionHandler(formActions.publish, (input) => changedWrite(store => ({ form: store.publish(input.id) }))),
-    bindActionHandler(formActions.delete, (input) => changedWrite(store => { store.delete(input.id); return { ok: true }; })),
+    bindActionHandler(formActions.delete, async (input) => {
+      const deleted = await changedWrite(store => { store.delete(input.id); return { ok: true as const }; });
+      await ports.notices?.over(input.id);
+      return deleted;
+    }),
     bindActionHandler(formActions.generate, (input) => write(store => ({ form: appendFormQuestion(store, input.id, input.prompt) }))),
     bindActionHandler(formActions.draft, async (input, caller) => {
       const current = read(store => store.get(input.id));

@@ -6,7 +6,8 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LocalProjectDatabase, PluginHostExecutor, type MolisWorkLocalHost, type PluginReviewsHostPorts, hostDependencyCheck, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, PluginHostExecutor, type PluginReviewsHostPorts, hostDependencyCheck, servicePermission } from "@molis-ai/molis-work-app-local-host/testing";
 import { runsOutsideSupervisors } from "./outside-supervisors.js";
 import { holdServicesAsGranted } from "./home-runtime.js";
 import { pluginHomeFor } from "../../apps/local-host/dist/home-side.js";

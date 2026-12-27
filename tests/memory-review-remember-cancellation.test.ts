@@ -3,13 +3,15 @@ import assert from "node:assert/strict";
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { testProjectReference, openTestHome } from "./fixtures/test-home.js";
 import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { STORE } from "./fixtures/memory-service-home.js";
+import { changeMemoryPrefsByPage } from "./fixtures/memory-prefs.js";
 
 // Real protected HTTP -> Assistant remember -> Node SDK/SQLite. Hooks only hold
 // existing calls and then delegate: no memory result, permission or receipt is fabricated.
@@ -158,7 +160,7 @@ for (const { boundary, action } of scenarios) {
       // 谁能用: the Assistant may no longer use the person's own memories.
       await home.web.post("/api/memory/readers", { scope: "personal", reader: "assistant", allowed: false });
     } else if (action === "form-off") {
-      await home.web.post("/api/memory/prefs", { scope: "personal", prefs: { form: false } });
+      await changeMemoryPrefsByPage((path, body) => body ? home.web.post(path, body) : home.web.get(path), "personal", { form: false });
     } else if (action === "latest-input") {
       // Keep the actual newer Send preparation open while the old real tool returns from its held boundary.
       const latest = current.service.continuations.begin(current.store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id), "先不要记住，等我补充");

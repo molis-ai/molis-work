@@ -202,7 +202,8 @@ import {
   renderMolisWorkWorkbenchClientScript,
   type MolisWorkWebView,
 } from "./workbench-renderer-fixture.js";
-import { BUILTIN_PLUGIN_IDS, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 
@@ -508,7 +509,7 @@ test("Pages 是分区插件（第 107 批起），按分区启用，不再是个
   assert.equal(BUILTIN_PLUGIN_IDS.includes(builtinPluginUuid("pages")), true);
   const rail = railEntries([builtinPluginUuid("goals"), builtinPluginUuid("pages"), "artifacts"], pagePluginDirectory());
   const entry = rail.find((item) => item.id === pagesManifest.plugin_uuid);
-  assert.equal(entry?.label, "Pages");
+  assert.equal(entry?.label, "文档");
   assert.equal(entry?.glyph, "note");
   const market = runWithLocale("zh", () => pluginMarketCards(pagePluginDirectory()).find((card) => card.surface === builtinPluginUuid("pages")));
   assert.equal(market?.id, pagesManifest.plugin_uuid);

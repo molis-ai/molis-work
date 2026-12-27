@@ -6,7 +6,7 @@ import type { OwnedTextRef, ReviewDecisionReference, ReviewEvidence, ReviewRequi
 import type { ApprovalRuleOwner, ProjectReviewCoverage, ProjectTrustedDecision, ReviewPresentation, TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { canonicalJsonText, isIsoTimestamp, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { PLATFORM_TEXT_OWNER, storedTextRefOf, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 
 // --- Review coverage and presentation validation ---
 
@@ -201,7 +201,7 @@ const fingerprint = (input: TrustedReviewCommand, actorId: string, frozenChoice:
 const isValidPersonSource = (actorId: string, source: ProjectTrustedDecision["source"]) =>
   source.kind === "person" && actorId === source.actor_id && Boolean(actorId.trim())
   && Boolean(source.entry.conversation_ref.trim()) && Boolean(source.entry.message_ref.trim())
-  && ["web", "management"].includes(source.entry.source);
+  && source.entry.source === "web";
 
 const buildDecisionRecord = (input: TrustedReviewCommand, person: Person, frozenChoice: unknown,
   review: Pick<ProjectTrustedDecision, "review" | "presentation">, at: string, originalId: string): ProjectTrustedDecision => ({
@@ -431,5 +431,32 @@ export function assertApprovalOutcomeHistory(collection: PluginSyncCollection, p
     const subjects = present.get(outcome.kind);
     if (!subjects) throw invalidOutcome();
     if (subjects.has(outcome.id) && !incoming.has(decision)) throw invalidOutcome();
+  }
+}
+
+// --- One-time decisions in a plugin's own library ---
+
+/**
+ * Own-library one-time decision consumption table (`S-17`, s-own-library-decisions-1206 #3 Option A):
+ * lives inside a partition plugin's own WAL library (`molis_consumed_decisions`), hidden from plugin SQL by
+ * `nativeSqliteOwnerBoundary`, and commits atomically with the plugin's business write so a decision can never be reused.
+ */
+export const PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS molis_consumed_decisions (
+    decision_id TEXT PRIMARY KEY,
+    request_id TEXT NOT NULL UNIQUE,
+    request_key TEXT NOT NULL UNIQUE,
+    consumed_at TEXT NOT NULL
+  );
+`;
+
+/** Records one-time decision consumption inside the plugin's own WAL transaction; duplicate decision/request/request_key throws `actions.conflict`. */
+export function recordConsumedDecision(pluginDb: { prepare(sql: string): { run(...params: unknown[]): unknown } }, record: ProjectTrustedDecision): void {
+  try {
+    pluginDb.prepare(`INSERT INTO molis_consumed_decisions (decision_id, request_id, request_key, consumed_at) VALUES (?, ?, ?, ?)`)
+      .run(record.decision_id, record.reference.id, record.request_key, record.decided_at);
+  } catch (error) {
+    if (sqliteErrorName(error) === "SQLITE_CONSTRAINT") throw new ActionError("actions.conflict", "Decision already committed", { text_key: "workbench.project.error.decided" });
+    throw error;
   }
 }

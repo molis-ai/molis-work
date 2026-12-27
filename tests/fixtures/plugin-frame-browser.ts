@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import type { TestContext } from "node:test";
 import type { Server } from "node:http";
 import { renderPluginFrameClientScript } from "@molis-ai/molis-work-app-workbench";

@@ -22,6 +22,7 @@ import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { MolisWorkLocalHost, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import {
   ASSISTANT_RULES_PROVIDER,
   COMPUTER_RECORD_SOURCE_ID,
@@ -31,10 +32,8 @@ import {
   handleComputerHttp,
   handleUnscopedAgentReviews,
   handleUnscopedComputerFiles,
-  MolisWorkLocalHost,
-  installHostUiText,
   type ComputerShelf,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { SIDE_COMPUTER_SCRIPT } from "../apps/workbench/dist/side-panel.js";

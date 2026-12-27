@@ -47,7 +47,7 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
     querySelectorAll: (selector: string) => selector.startsWith(".plugin-rail-item[") ? [tile] : selector === "[data-side-tool]" ? [discussion] : selector.startsWith("[data-agent-review-item]") ? [card] : [],
   });
   const location = options.location ?? new URL("http://localhost/projects/p/");
-  const session = { signal: lifetime.signal, project: { id: options.projectId ?? "p" }, curId: null as string | null, urgentWorks: new Set<string>(), unreadWorks: new Set<string>() }, display = { discussionMode: false };
+  const session = { signal: lifetime.signal, project: { id: options.projectId ?? "p" }, curId: null as string | null, urgentWorks: new Set<string>(), unreadWorks: new Set<string>() };
   let refreshes = 0;
   document.addEventListener("molis-work:attention-refresh", () => refreshes++);
   const { createNotifications, settingsPathOf } = browserModule("notifications/state", {
@@ -59,10 +59,10 @@ function openPage(t: { after(run: () => void): void }, options: { front?: string
     ...(options.system ? { molisWorkSystemNotices: { state: async () => "on", pressed: async () => null, onPressed: async () => () => {}, ...options.system } } : {}),
     molisWorkRequest: async (_path: string, { body }: { body: Record<string, unknown> }) => { if (body) sent.push(structuredClone(body)); return options.answer?.(body) ?? {}; },
   });
-  const page = createNotifications({ host: { openItem: (...to: unknown[]) => { opened.push(to); } }, session, display, panel, openWork() {}, openDiscussion: options.openDiscussion ?? (() => {}), standsOpen: (id: string) => id === place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
+  const page = createNotifications({ host: { openItem: (...to: unknown[]) => { opened.push(to); } }, session, panel, openWork() {}, openDiscussion: options.openDiscussion ?? (() => {}), standsOpen: (id: string) => id === place.object, openOnItsPage() {}, changed() {}, putAway: () => undefined });
   t.after(() => lifetime.abort());
   const read = (items: PersonNotification[] | null, started = performance.now()) => document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { started, notifications: items && { items, put_off: [] } } }));
-  return { page, read, you, count, tile, plugins, discussion, settings, card, key, display, panel, session, sent, opened, place, document, lifetime, settingsPathOf,
+  return { page, read, you, count, tile, plugins, discussion, settings, card, key, panel, session, sent, opened, place, document, lifetime, settingsPathOf,
     /** Another app comes in front of the desktop's window, or it is in front again. */
     windowActive(active: boolean) { root.dataset.windowActive = String(active); rootChanged(); }, asked: 0, get refreshes() { return refreshes; } };
 }
@@ -140,16 +140,6 @@ test("what only marks its place lights the discussion's tool, or the settings be
   assert.deepEqual([home.settings.dataset.dot, home.you.dataset.dot], [undefined, undefined]);
   assert.deepEqual(home.sent, [{ state: "seen", notification_id: upkeep.notification_id }]);
   await settled();
-});
-
-test("the key that opens the conversation tells of the assistant's only while that is what it opens", t => {
-  const home = openPage(t);
-  home.read([notice({ level: "silent", work_id: "w1" })]);
-  assert.equal(home.key.dataset.dot, "news");
-  home.display.discussionMode = true; home.page.look();
-  assert.equal(home.key.dataset.dot, undefined, "the bar is set to the discussion");
-  home.display.discussionMode = false; home.page.look();
-  assert.equal(home.key.dataset.dot, "news", "and back");
 });
 
 test("the conversations' own marks tell what waits from what is only new", t => {

@@ -1,4 +1,4 @@
-import { AssistantInputs } from "../apps/local-host/dist/assistant/assistant-inputs.js";
+import { deliverAssistantInput } from "../apps/local-host/dist/assistant/assistant-inputs.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 // specs/unified-input-voice/implementation-plan.md K0b (UIC-03, UIC-12), UIV-17: the Assistant's Send carries how a supplement
@@ -14,7 +14,8 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { homePrompts, installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import type { AgentInputSend } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 
@@ -111,8 +112,8 @@ test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused whe
   assert.ok(["做完再加一页总结", "打断它", "排到下一轮"].every(text => waiting.includes(text)), `UIV-17 all three wait for the next round: ${JSON.stringify(waiting)}`);
   // Redelivery after a lost response crosses the actual SDK boundary, bypassing the page request cache.
   const run = await adapter.read({ session_id: store.get("web-user", workId).session_id!, run_id: started.run_id! });
-  const key = id("fixed"), inputs = new AssistantInputs();
-  const replay = (text: string) => inputs.deliver(run, "use this reference", [
+  const key = id("fixed");
+  const replay = (text: string) => deliverAssistantInput(run, "use this reference", [
     { material_id: "page", kind: "object", title: "Original source", explicit: true, object: { kind: "note", id: "n1" }, text },
   ], null, { send: input => send(run.ref, input) }, { id: key, delivery: "after-run" });
   const original = "evidence 🟢 END_MATERIALS_" + key;

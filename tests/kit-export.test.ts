@@ -5,12 +5,12 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
-import { homeAgentDefinitions, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { kitHost } from "./fixtures/kit-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 
-// 「导出这个包」 (specs/capability-pack/contract-design.md §4.9, CPK-06): a content package exactly as kept, installed again elsewhere with the
+// 「导出这个包」 (specs/archive/capability-pack/contract-design.md §4.9, CPK-06): a content package exactly as kept, installed again elsewhere with the
 // same UUID and package contents; the person's prompt edits out to a file and back row by row.
 
 const rejects = (code: string) => (error: unknown) => (error as { code?: string }).code === code;

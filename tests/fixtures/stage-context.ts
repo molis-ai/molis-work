@@ -1,5 +1,6 @@
 import { build } from "esbuild";
-import { pluginInstallActions, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ARTIFACT_PRODUCER, DOCUMENT_ARTIFACT_TYPE } from "@molis-ai/molis-work-module-artifacts";
@@ -72,7 +73,7 @@ export async function installStageContext(host: MolisWorkLocalHost, reference: L
     try {
       const pin = async (id: string) => {
         const { artifact } = await keepLibraryVersion(home, artifacts, { project_id, actor_id: "owner", artifact_id: id, version: 1,
-          artifact_type_id, schema_version: 1, producer: { plugin_id, binding_signature: "fixture" }, ...pinnedArtifact("Report " + id),
+          artifact_type_id, schema_version: 1, producer: { plugin_id }, ...pinnedArtifact("Report " + id),
           payload: { private: "not part of the card" } });
         return link(id, artifact.version_uuid);
       };

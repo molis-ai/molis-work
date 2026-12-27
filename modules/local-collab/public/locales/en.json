@@ -33,7 +33,6 @@
   "expired": "Project access ended. Content shown here and pending updates were cleared from this device.",
   "export": "Download work assets",
   "export-bundle-full": "The package reached its size limit, so the content of “{title}” (fixed version {version}) wasn’t included. After restoring, this version will appear as unavailable.",
-  "export-scope": "The package contains shared versions only (some may not include body content). Project history, permissions, and acceptance records aren’t included. External references omit local paths and credentials; reconnect their sources on another device.",
   "export-saved": "Download started. Check your browser to confirm the file was saved.",
   "export-too-large": "“{title}” (fixed version {version}) exceeds the per-version size limit, so its content wasn’t included in the package. After restoring, this version will appear as unavailable.",
   "export-unavailable": "The content of “{title}” (fixed version {version}) can’t be read right now, so it wasn’t included in the package. After restoring, this version will appear as unavailable.",
@@ -77,7 +76,7 @@
   "permission": "Invitee access",
   "plugin-required": "Preview isn’t available here. Open this version on your desktop.",
   "preview": "Interactive preview · sample data",
-  "private-artifact": "Some results are private. Share them from your desktop first.",
+  "private-artifact": "This project includes results that belong only to its owner, so it can’t be shared with other members.",
   "progress": "Progress update",
   "progress-hint": "Describe what you completed and what is still open",
   "progress-unavailable": "No plugin is available to record progress for this project.",
@@ -109,5 +108,6 @@
   "viewer": "Viewer",
   "waiting": "Waiting to continue",
   "waiting-project": "Waiting for shared work",
-  "your-name": "Your name"
+  "your-name": "Your name",
+  "export-scope": "The package contains shared versions only (some may not include body content). Project history, permissions, and acceptance records aren’t included. External references omit local paths and credentials; reconnect their sources on another device."
 }

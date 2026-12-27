@@ -377,7 +377,7 @@ function revisedFields(fields: SkillFieldReply, before: SkillAuthoredFields, aud
 
 // ── Skill Catalog provider & host wiring ─────────────────────────────────────
 
-/** The catalog's Skills as AI kit entries (specs/capability-pack/contract-design.md §4.8): only this provider reports Skills. */
+/** The catalog's Skills as AI kit entries (specs/archive/capability-pack/contract-design.md §4.8): only this provider reports Skills. */
 const skillsKitReport = defineKitReportAction("skills.kit.report", "技能的能力包条目", [SKILLS_READ_PERMISSION], { title_text: { key: "workbench.kit-report.skills.title" } });
 
 export function skillCatalogProvider(ports: SkillCatalogPorts, workshop?: SkillWorkshop): ActionProviderRegistration {

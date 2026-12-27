@@ -85,7 +85,7 @@ export interface ShelfTextMaterial {
 
 /**
  * `shelf.items.admit`, defined once: Shelf registers its handler for this definition, and another plugin that puts a
- * file it made into the person's Shelf (Images' 放进 Shelf) invokes it through the action directory, never reaching
+ * file it made into the person's Shelf (Images' 放进置物架) invokes it through the action directory, never reaching
  * Shelf's implementation. Admitting reads the shelf and writes the copy, and reads a PDF's text for its preview (`materials:read`).
  * It fetches nothing and names no original file: those are `shelf.items.capture` and `shelf.items.original`.
  */

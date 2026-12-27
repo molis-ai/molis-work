@@ -38,7 +38,7 @@ const clock = (value: unknown): string | null | undefined => {
   const given = typeof value === "string" ? /^(\d{1,2}):(\d{2})(?::\d{2})?$/u.exec(value.trim()) : null, time = given && `${given[1]!.padStart(2, "0")}:${given[2]}`;
   return isTodoTime(time) ? time : undefined;
 };
-const note = (value: unknown): string | null => typeof value === "string" && value.trim() ? [...value.trim()].slice(0, 200).join("") : null;
+const note = (value: unknown): string | null => typeof value === "string" && value.trim() ? value.trim() : null;
 
 /** The model's expression checked for shape; anything else is no expression. Nor is one whose time cannot be read: the day alone would pass for all of it. */
 export function todoDateExpression(value: unknown): TodoDateExpression | null {

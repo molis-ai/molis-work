@@ -14,6 +14,8 @@
     "workflows.actions.auto-review.description": "列出工作流开启自动运行后将自动执行的全部操作",
     "workflows.actions.auto-review.title": "核对自动运行范围",
     "workflows.actions.auto-wake.description": "按预定计划唤醒工作流执行定时运行",
+    "workflows.actions.auto-running.title": "列出自动运行的工作流",
+    "workflows.actions.auto-running.description": "列出已开启自动运行的工作流，包含触发时机、上次结果及是否等待你处理。",
     "workflows.actions.auto-wake.title": "定时唤醒工作流",
     "workflows.actions.carried-adopt.description": "在当前空间导入或复用来自其他空间的工作流，默认不开启自动运行。",
     "workflows.actions.carried-adopt.title": "导入工作流",
@@ -253,7 +255,7 @@
     "workflows.permission.agent-run.reason": "让助理或所选角色在对话中使用工具执行步骤",
     "workflows.permission.artifact-write.reason": "将所选内容保存为「成果」中的固定版本",
     "workflows.permission.connections-use.reason": "读取你已连接账号中的内容（例如查找邮件）",
-    "workflows.permission.feed-read.reason": "在工作流读取 Feed 内容时访问相关消息",
+    "workflows.permission.feed-read.reason": "在工作流读取订阅内容时访问相关消息",
     "workflows.permission.model-invoke.reason": "在 AI 处理步骤中调用已配置的文字模型生成内容",
     "workflows.permission.notifications-write.reason": "当自动运行的工作流等待处理、意外中断或自动运行关闭时发送通知",
     "workflows.permission.storage-private.reason": "在这台电脑上保存工作流及历次运行记录",
@@ -305,9 +307,6 @@
     "workflows.ready.value-later": "提供这个结果的步骤排在后面。请把它移到当前步骤前，或改用其他结果。",
     "workflows.result.cut": "输出已达到长度上限，末尾内容可能不完整。",
     "workflows.result.did": "已完成",
-    "workflows.result.item-ended": "条件不符，此项的后续步骤未执行。",
-    "workflows.result.item-unsure": "无法确定结果，此项的后续步骤未执行。",
-    "workflows.result.item-path-ended": "结果为「{choice}」，此项的后续步骤未执行。",
     "workflows.result.ended": "条件不符，运行到此结束，后续步骤未执行。",
     "workflows.result.got": "已读取",
     "workflows.result.more-rows": "还有 {count} 条",
@@ -463,6 +462,9 @@
     "workflows.work.open": "打开对话",
     "workflows.work.press": "使用工具的步骤需由你手动点击启动。",
     "workflows.work.running": "正在对话中处理，可随时打开查看过程。",
-    "workflows.work.waiting": "对话正在等待你的回复，回复后将继续执行。"
+    "workflows.work.waiting": "对话正在等待你的回复，回复后将继续执行。",
+    "workflows.result.item-ended": "条件不符，此项的后续步骤未执行。",
+    "workflows.result.item-unsure": "无法确定结果，此项的后续步骤未执行。",
+    "workflows.result.item-path-ended": "结果为「{choice}」，此项的后续步骤未执行。"
   }
 }

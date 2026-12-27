@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { InteractionRequestResult } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { renderInteractionQuestion } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { withPluginInteraction } from "@molis-ai/molis-work-app-local-host";
+import { withPluginInteraction } from "@molis-ai/molis-work-app-local-host/testing";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 
 // specs/ai-interaction-experience S1: whichever plugin asks the person first, its route answer gets the shared question card,

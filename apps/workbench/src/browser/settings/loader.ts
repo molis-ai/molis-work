@@ -32,6 +32,8 @@ globalThis.molisWorkBindStorageSettings = Object.assign((container: SettingsCont
   if (root) load("storage", root, (client) => client.mount(root));
 }, { prepare: () => prepare("storage") });
 function bindUsage(container: SettingsContainer = document) {
+  const subscription = findPage(container, "[data-subscription-settings]");
+  if (subscription) load("subscription", subscription, (client) => client.mount(subscription));
   const root = findPage(container, "[data-usage-settings]");
   if (root) load("usage", root, (client) => client.mount(root));
 }

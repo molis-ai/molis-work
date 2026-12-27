@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentBoardCell, AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
@@ -162,6 +162,20 @@ test("a work that waits for what ends by itself goes on, and nobody is asked any
   assert.deepEqual([await look(file, { auto: false }), await look({ kind: "pending", ref: "q" }), await look({ kind: "external", ref: "molis.connector-setup" })], [theirs, theirs, theirs]);
 });
 
+test("ending an interrupted round ends the helpers cut off with it, and leaves the one that only waits for an answer", async t => {
+  const store = new AssistantStore(new DatabaseSync(":memory:")), work = store.create({ actor_id: "web-user", title: "收尾", scope: "board", origin: null, project_ref: { project_id: "board", storage_key: "memory:project" } });
+  store.update("web-user", work.work_id, null, { session_id: "s" }, false);
+  store.addRound(work.work_id, { run_id: "r", text: "收尾", materials: [], context: null, started_at: work.created_at });
+  const closed: string[] = [], run = { version: 1, live: false, waiting: 0, can_close: true, blockers: [], operations: [] };
+  const recovery = { close: async (_session: object, id: string) => { closed.push(id); }, inspect: async () => ({ session_id: "s", blockers: [], runs: [{ ...run, run_id: "r" },
+    { ...run, run_id: "cut-off", subagent: { subagent_id: "a" } }, { ...run, run_id: "asks", can_answer: true, subagent: { subagent_id: "b", asks_parent: true } }] }) };
+  const service = new AssistantService(store, { personalSpace, host: async () => ({ adapter: () => ({ recovery }) }) as never, authority: async () => { throw new Error("not reached"); } }, "web-user");
+  t.after(() => service.close());
+  service.read = (async () => undefined) as never;
+  await service.closeInterrupted(work.work_id, { run_id: "r", version: 1 });
+  assert.deepEqual(closed, ["cut-off", "r"]);
+});
+
 test("PWA-134: a final answer delivered before Pause reaches the executor leaves no round to resume", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const system = ensureSystemAgentService(home.host, home.home);
@@ -202,6 +216,54 @@ test("PWA-134: an open round still awaiting input or review has not paused, but 
   const shown = service.reads.publicWork(held, await service.continuations.state(held, "completed"));
   assert.equal(shown.state, "paused");
   assert.equal(shown.pending_control, undefined);
+});
+
+test("PWA-134: failed pause or pre-dispatch stop rolls back continuation_hold unless concurrently changed", async t => {
+  const { service, store } = await scheduledAssistant(t);
+  const work = store.create({ actor_id: "user", title: "Live pause retry", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const host = await (Reflect.get(service, "ports") as { host(): Promise<AgentHost> }).host();
+  const adapter = host.adapter("prologue");
+  const session = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant", title: work.title });
+  const run = { session_id: session.session_id, run_id: "live-run" };
+  store.update("user", work.work_id, null, { session_id: run.session_id });
+  t.mock.method(service.reads, "latestRun", async () => ({ ref: run, phase: "running" }));
+
+  // 1. Transient pause failure while the run is still open must clear continuation_hold so Pause can be retried.
+  let pauseAttempts = 0;
+  t.mock.method(adapter, "read", async () => ({ ref: run, phase: "running" }));
+  t.mock.method(adapter, "control", async (_ref: unknown, action: { kind: string }) => {
+    if (action.kind === "pause") {
+      pauseAttempts += 1;
+      if (pauseAttempts === 1) throw new Error("transient runtime error");
+    }
+  });
+  await assert.rejects(service.control(work.work_id, { kind: "pause" }), { message: "transient runtime error" });
+  const afterFailedPause = store.get("user", work.work_id);
+  assert.equal(afterFailedPause.continuation_hold, undefined);
+  assert.equal(service.reads.publicWork(afterFailedPause, "running").pending_control, undefined);
+
+  // Retrying Pause now succeeds and records the pause hold.
+  await service.control(work.work_id, { kind: "pause" });
+  assert.equal(store.get("user", work.work_id).continuation_hold, "paused");
+  assert.equal(service.reads.publicWork(store.get("user", work.work_id), "running").pending_control, "pausing");
+
+  // 2. Pre-dispatch stop failure rolls back continuation_hold to its previous value ("paused").
+  t.mock.method(service.delegations, "hold", async () => { throw new Error("hold failed before dispatch"); });
+  await assert.rejects(service.control(work.work_id, { kind: "stop" }), { message: "hold failed before dispatch" });
+  assert.equal(store.get("user", work.work_id).continuation_hold, "paused");
+
+  // 3. If continuation_hold changed concurrently during a failed pause, rollback must not clobber the newer hold.
+  const work2 = store.create({ actor_id: "user", title: "Concurrent hold change", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
+  const session2 = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant", title: work2.title });
+  const run2 = { session_id: session2.session_id, run_id: "live-run-2" };
+  store.update("user", work2.work_id, null, { session_id: run2.session_id });
+  t.mock.method(service.reads, "latestRun", async () => ({ ref: run2, phase: "running" }));
+  t.mock.method(adapter, "control", async () => {
+    store.update("user", work2.work_id, null, { continuation_hold: "stopped" }, false);
+    throw new Error("pause lost race");
+  });
+  await assert.rejects(service.control(work2.work_id, { kind: "pause" }), { message: "pause lost race" });
+  assert.equal(store.get("user", work2.work_id).continuation_hold, "stopped");
 });
 
 test("ASC-18: rejecting controls on an idle work changes neither its stored choice nor its setup requests", async () => {

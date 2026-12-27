@@ -306,7 +306,7 @@ function versionRecord({ version, published_at }: Pick<PushPublication, "version
   const { snapshot, asset_uuid, owner } = version, sha256 = snapshot.sha256 ?? "";
   return {
     version_uuid: asset_uuid, artifact_id: at.artifact_id, version: snapshot.ordinal ?? 1, project_id: at.partition_id,
-    artifact_type_id: snapshot.type, schema_version: snapshot.schema_version ?? 1, producer_plugin_id: owner, producer_binding_signature: owner, owner_actor_id: LOCAL_PERSON_ACTOR_ID,
+    artifact_type_id: snapshot.type, schema_version: snapshot.schema_version ?? 1, producer_plugin_id: owner, owner_actor_id: LOCAL_PERSON_ACTOR_ID,
     content_kind: "reference", payload: null, content_ref: asset_uuid, content_digest: `sha256:${sha256}`, size_bytes: snapshot.size ?? 0, metadata: {}, scope: "personal",
     availability: "available", unavailable_reason: null, lifecycle_state: "active", supersedes_version: null, created_by: LOCAL_PERSON_ACTOR_ID, created_at: published_at,
     archived_at: null, archived_by: null, origin: { kind: "pinned", subject: { ...at.subject }, revision: sha256 },

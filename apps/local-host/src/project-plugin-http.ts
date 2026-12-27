@@ -204,10 +204,6 @@ function installedPageFile(release: InstalledRelease, file: PageFile, address: {
 /** The `client.mjs` a code package was installed with, at the address its Host handed out (`installedPageFile`). */
 export const installedCodeClient = (release: InstalledRelease, address: { version: string | null; key: string | null }): Buffer | null =>
   installedPageFile(release, PLUGIN_PACKAGE_FILES.client, address);
-/** The `client.css` a code package was installed with, at the address its Host handed out (`installedPageFile`). */
-export const installedCodeStyle = (release: InstalledRelease, address: { version: string | null; key: string | null }): Buffer | null =>
-  installedPageFile(release, PLUGIN_PACKAGE_FILES.style, address);
-
 /** A kept release's directory words, read from its own package (not the Host's `installedPluginWords`, which finds an installation by UUID). */
 function releaseDirectoryWords(release: InstalledRelease) {
   return projectDirectoryWords(release.packaged.manifest, directoryWordResolver(release.packaged.localePacks ?? null), release.packaged.iconDataUris);

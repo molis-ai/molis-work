@@ -204,10 +204,10 @@ test("placement protocol: shipped plugins declare their carry parts (export, put
     for (const definition of placement) assert.deepEqual(definition.action.audiences, ["user"]);
   }
   // Letting an agent move things would change who can read them without the person deciding.
-  assert.match(inspectActionDeclarations([{ ...mover, action: { ...mover.action, audiences: ["user", "agent"] } }], undefined).join(), /放置协议/);
+  assert.match(inspectActionDeclarations([{ ...mover, action: { ...mover.action, audiences: ["user", "agent"] } }], undefined).join(), /placement protocol/);
   // Placed objects live in partitions only, so neither carry part may be Home-scoped.
-  assert.match(inspectActionDeclarations([{ ...copier, action: { ...copier.action, scope: "home" } }], undefined).join(), /放置协议/);
-  assert.match(inspectActionDeclarations([{ ...mover, action: { ...mover.action, scope: "home" } }], undefined).join(), /放置协议/);
+  assert.match(inspectActionDeclarations([{ ...copier, action: { ...copier.action, scope: "home" } }], undefined).join(), /placement protocol/);
+  assert.match(inspectActionDeclarations([{ ...mover, action: { ...mover.action, scope: "home" } }], undefined).join(), /placement protocol/);
 });
 
 test("IUI-08: preparing a surface's own object for placement does not record its title", async () => {
@@ -630,7 +630,8 @@ test("a form collects on this computer and through answer files, honestly", asyn
 });
 
 test("F-hc2-17: closing MolisWorkLocalHost while placement carry settling is in flight drains cleanly with zero unhandled rejections", async t => {
-  const { LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost } = await import("@molis-ai/molis-work-app-local-host");
+  const { MolisWorkLocalHost } = await import("@molis-ai/molis-work-app-local-host");
+  const { LOCAL_OWNER_PERMISSIONS } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { placementActions } = await import("@molis-ai/molis-work-contracts/services/placement");
   const home = await mkdtemp(join(tmpdir(), "placement-close-"));
   t.after(() => rm(home, { recursive: true, force: true }));

@@ -8,7 +8,7 @@ import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { openTestHome, type TestHome } from "./fixtures/test-home.js";

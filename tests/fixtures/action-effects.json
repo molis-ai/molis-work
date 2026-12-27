@@ -131,7 +131,6 @@
     "evaluation.samples.remove",
     "feed.sources.delete",
     "form.delete",
-    "images.connections.delete",
     "images.jobs.delete",
     "issues.delete",
     "memory.batch.change",

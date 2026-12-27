@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
-import { existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";

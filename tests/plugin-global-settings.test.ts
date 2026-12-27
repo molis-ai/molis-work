@@ -1,6 +1,7 @@
 import { settingsEditor, settingsFrameInitial } from "./fixtures/plugin-settings-frame.js";
 import { directorySettingsNavItems } from "../apps/workbench/dist/plugin-settings-catalog.js";
-import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { renderSettingsOverview } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
@@ -25,7 +26,8 @@ import {
   defaultShelfHotKeys,
   parseSettingsWriteBody,
 } from "@molis-ai/molis-work-module-shelf";
-import { MolisWorkLocalHost, pluginInstallActions, pluginPagesFor, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions, pluginPagesFor, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { captureHostLog, type HostLogEntry, runWithLocale, runWithRegisteredText, WebSessions } from "@molis-ai/molis-work-host-base";
 import { handlePluginSettingsPage } from "../apps/local-host/dist/web-catalog-settings.js";
 import { defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";
@@ -447,17 +449,15 @@ test("workbench settings directory and standalone settings list the same grouped
   assert.doesNotMatch(directory, /data-settings-section="mcp"/);
   assert.doesNotMatch(directory, /data-settings-section="connectors"/);
   assert.doesNotMatch(directory, /data-settings-section="planning"/);
-  assert.match(directory, /data-settings-section="diagnostics"/);
+  assert.doesNotMatch(directory, /data-settings-section="diagnostics"/);
   assert.match(directory, new RegExp(`data-settings-section="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.doesNotMatch(directory, /data-settings-section="functions"/);
   const withGoals = renderSettingsDirectorySection(directoryPrimitives, [builtinPluginUuid("goals")]);
   const sectionOrder = [...withGoals.matchAll(/data-settings-section="([^"]+)"/g)].map((match) => match[1]);
-  // One list for the cover and the independent page (specs/archive/page-interaction-flow), in the six groups of the batch 113 settings
-  // directory: 本机 (运行与更新 holds the desktop's 运行 switches; 诊断 links 调用记录, 存储占用), 个人 (通知 first), AI (能力包 opens 提示词, 全部能力 and the
-  // judgment rules), 工具与接入 (服务连接 holds 网页搜索; 外部 AI 工具 holds what clients may use), 权限 (权限与放行 holds 本机目录), plugin pages last.
-  assert.deepEqual(sectionOrder, ["appearance", "update", "diagnostics", "storage", "notifications", "sync", "memory", "work-records", "usage", "models", "assistant", "characters", "kit", "evaluation", "connections", "runtimes", "authorizations", SHELF_PLUGIN_ID]);
+  // One list for the cover and the independent page: what the person comes for most first, and what is for looking into problems last (decision 126 ④).
+  assert.deepEqual(sectionOrder, ["models", "subscription", "notifications", "appearance", "assistant", "characters", "kit", "memory", "connections", "runtimes", "authorizations", "update", SHELF_PLUGIN_ID, "developer"]);
   assert.doesNotMatch(withGoals, /data-settings-cover/);
-  assert.deepEqual([...withGoals.matchAll(/class="settings-directory-group"[^>]*>([^<]+)</g)].map((match) => match[1]), ["本机", "个人", "AI", "工具与接入", "权限", "插件"]);
+  assert.deepEqual([...withGoals.matchAll(/class="settings-directory-group"[^>]*>([^<]+)</g)].map((match) => match[1]), ["个人", "AI", "连接与权限", "本机", "插件", "平时用不到"]);
   assert.doesNotMatch(directory, /Gmail|Inbox/);
   const html = renderMolisWorkSettings({
     section: SHELF_PLUGIN_ID,
@@ -488,7 +488,7 @@ test("workbench settings directory and standalone settings list the same grouped
   assert.match(appearance, new RegExp(String.raw`href="\/settings\/${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
   assert.doesNotMatch(appearance, /href="\/capabilities/, "every platform page lives under /settings");
   const standaloneOrder = [...appearance.matchAll(/href="\/settings\/([a-z0-9.~-]+)"/g)].map((match) => match[1]);
-  assert.deepEqual(standaloneOrder, ["appearance", "update", "diagnostics", "storage", "notifications", "sync", "memory", "work-records", "usage", "models", "assistant", "characters", "kit", "evaluation", "connections", "runtimes", "authorizations", SHELF_PLUGIN_ID]);
+  assert.deepEqual(standaloneOrder, ["models", "subscription", "notifications", "appearance", "assistant", "characters", "kit", "memory", "connections", "runtimes", "authorizations", "update", SHELF_PLUGIN_ID, "developer"]);
   assert.doesNotMatch(appearance, /href="\/settings\/connectors"/);
   assert.match(appearance, /class="settings-document appearance-document"/);
   assert.doesNotMatch(appearance, new RegExp(String.raw`data-settings-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"|name="drop_wheel_enabled"|class="shelf-settings-document"`));

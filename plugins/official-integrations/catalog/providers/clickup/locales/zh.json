@@ -22,11 +22,11 @@
     "clickup.task.create.help": "在指定列表中新建任务。到期时间用 Unix 毫秒时间戳填写。",
     "clickup.task.update": "ClickUp · 修改任务",
     "clickup.task.update.help": "修改标题、状态、负责人或到期时间。时间用 Unix 毫秒时间戳填写。",
-    "clickup.task.notify-author": "同时通知评论发布者",
     "clickup.task.comment": "ClickUp · 评论任务",
     "clickup.task.comment.help": "发布纯文本评论。任务的其他负责人和关注者会收到通知，你可以选择是否也通知评论发布者。",
     "clickup.does.things": "任务",
     "clickup.does.writes": "新建、修改和评论任务",
-    "clickup.does.watches": "首个工作区的任务更新"
+    "clickup.does.watches": "首个工作区的任务更新",
+    "clickup.task.notify-author": "同时通知评论发布者"
   }
 }

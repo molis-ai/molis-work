@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { ActionError, JUDGMENT_RESULT_TYPE, type ActionCallContext, type ActionDefinition, type ExactActionReference, type JudgmentUse } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration, PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, HOME_DATABASE_TABLES, LocalProjectDatabase, partitionPluginScope, seedDemoBoard, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, HOME_DATABASE_TABLES, LocalProjectDatabase, partitionPluginScope, seedDemoBoard, withFunctionsService } from "@molis-ai/molis-work-app-local-host/testing";
 import { ensureStorageSpace, forgetHomeProject } from "@molis-ai/molis-work-storage";
 import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";

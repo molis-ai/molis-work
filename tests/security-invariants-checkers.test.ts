@@ -10,7 +10,8 @@ import { join } from "node:path";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentWriteCheckerActions, type AgentWriteChecker } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { afterWriteRound, say, write } from "./fixtures/after-write-round.ts";
 import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
 

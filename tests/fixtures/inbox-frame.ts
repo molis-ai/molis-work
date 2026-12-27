@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { inboxStageBody } from "../../plugins/native/inbox/dist/browser/workbench.js";
 import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
-import { pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { ownerStageFacts, type MolisWorkWebView } from "../workbench-renderer-fixture.js";

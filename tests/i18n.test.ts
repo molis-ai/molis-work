@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { htmlLang, installHostUiText, localeSetCookie, pluginPackageText, resolveWebLocale, safeNextPath } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, resolveWebLocale } from "@molis-ai/molis-work-app-local-host";
+import { htmlLang, localeSetCookie, pluginPackageText, safeNextPath } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { createWorkbenchLocale } from "@molis-ai/molis-work-app-workbench";
 import { createGoalStateExplainer, type GoalPresentationState } from "@molis-ai/molis-work-plugin-goals";
@@ -231,7 +232,7 @@ test("VUX-40 the Pause control is a verb and the paused state is a state in the 
   for (const [locale, verb, state] of [["en", "Pause", "Paused"], ["zh", "暂停", "已暂停"], ["ja", "一時停止", "一時停止中"]] as const) runWithLocale(locale, () => {
     for (const read of [t.text, browserWords(locale)]) {
       assert.equal(read("workbench.assistant-dock.pause"), verb);
-      assert.equal(read("workbench.assistant-island.paused"), state);
+      assert.equal(read("common.run-state.paused"), state);
     }
   });
 });

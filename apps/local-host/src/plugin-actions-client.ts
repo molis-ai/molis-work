@@ -16,7 +16,7 @@ import { checkedReference, invokePluginQuery, pluginActionDependencies, pluginAc
 import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, notePageCommand, routedPluginCaller } from "./plugin-callers.js";
 import { requestHost } from "./web-http.js";
 
-type CommandPage = { readonly plugin_id: string; readonly origin_page?: string };
+type CommandPage = { readonly plugin_id: string; readonly origin_page?: string; readonly pressed?: boolean };
 const pageCommands = new WeakMap<NonNullable<ActionCallContext["validate_authority"]>, CommandPage>();
 
 /** Only the direct invocation through this routed client owns the page echo. Nested calls get their own control. */
@@ -100,7 +100,7 @@ export function projectRouteControl(control: Omit<PluginExecutionControl, "proje
   const state = { client: page ? pageCommandClient(client, page) : client, caller: caller && { ...caller, ...(context_reader ? { context_reader } : {}), user_action: entryUserAction("web", projectId ?? "home", message) },
     ...(context_reader ? { context_reader } : {}), ended: false };
   const asked = page && state.caller?.user_action?.message_ref;
-  const unnote = asked ? notePageCommand(asked, page.plugin_id) : undefined;
+  const unnote = asked ? notePageCommand(asked, page.plugin_id, page.pressed === true) : undefined;
   const routed: PluginExecutionControl = Object.freeze({ ...control, ...(projectId ? { project_id: projectId } : {}),
     beforeEffect: async () => {
       if (state.ended) throw ended();

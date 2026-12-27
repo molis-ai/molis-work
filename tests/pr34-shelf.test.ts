@@ -948,7 +948,8 @@ test("P1-40 settings action list supports drag reorder, cancel rollback, and fai
 
 test("P1-40 S-34 renderHomePluginPage omits lifecycle buttons and formats unavailable heading with {plugin}", async () => {
   const { HOST_FRAMED_SURFACES, renderHomePluginPage } = await import("@molis-ai/molis-work-app-workbench");
-  const { htmlLang, installHostUiText } = await import("@molis-ai/molis-work-app-local-host");
+  const { installHostUiText } = await import("@molis-ai/molis-work-app-local-host");
+  const { htmlLang } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { readText, runWithLocale } = await import("@molis-ai/molis-work-host-base");
   const { SHELF_PLUGIN_ID } = await import("./fixtures/builtin-plugin-uuids.js");
   installHostUiText();
@@ -971,7 +972,7 @@ test("P1-40 S-34 renderHomePluginPage omits lifecycle buttons and formats unavai
     accountRegistration: false,
   }, true));
   assert.equal(zhHtml.includes("data-home-lifecycle"), false);
-  assert.match(zhHtml, /<h1 data-mw-state="unavailable">示例工具 暂不可用<\/h1>/u);
+  assert.match(zhHtml, /<h1 data-mw-state="unavailable">「示例工具」暂不可用<\/h1>/u);
 
   const enHtml = runWithLocale("en", () => renderHomePluginPage(entry, null, null, randomUUID(), { readText, htmlLang, accountRegistration: false }, true));
   assert.equal(enHtml.includes("data-home-lifecycle"), false);

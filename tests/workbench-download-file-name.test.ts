@@ -85,20 +85,44 @@ test("RAC-2162 the limit is 200 characters, not 200 UTF-16 units: a name that fi
   await t.test("link: no Content-Disposition, the name is download", async () => assert.equal(await shell().byLink(null), "download"));
 });
 
-test("PUB-2 UI-1 the actual host.download port refuses a signed-package Blob that resolves after its page scope closes", async () => {
-  const started = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>(), messages: unknown[] = [];
+/** The page's end of its port: `answer` hands it what the shell says back. */
+const pagePort = () => {
+  const messages: Array<{ type: string; id: number }> = [], heard: Array<(event: { data: unknown }) => void> = [];
   let alive = true;
-  const scope = { signal: undefined, assertCurrent() { if (!alive) throw new Error("Page closed"); }, own() {}, observe() {} };
+  const scope = { signal: undefined, get alive() { return alive; }, assertCurrent() { if (!alive) throw new Error("Page closed"); }, own() {}, observe() {},
+    listen(_target: unknown, _type: string, listener: (event: { data: unknown }) => void) { heard.push(listener); } };
   const context = vm.createContext({ URL, Blob, document: { body: {} }, MutationObserver: class {} });
   vm.runInContext(FILES, context);
-  const files = vm.runInContext("Files", context) as { pageFiles(port: object, scope: object, request: object, copy: object): { download(blob: Blob, name: string): Promise<void> } };
-  const download = files.pageFiles({ postMessage: (message: unknown) => messages.push(message) }, scope, {}, {});
+  const files = (vm.runInContext("Files", context) as { pageFiles(port: object, scope: object, request: object, copy: object): { download(blob: Blob, name: string): Promise<boolean>; printDocument(html: string): Promise<boolean> } })
+    .pageFiles({ postMessage: (message: { type: string; id: number }) => messages.push(message) }, scope, {}, {});
+  return { files, messages, close() { alive = false; }, answer(message: object) { for (const listener of heard) listener({ data: message }); } };
+};
+const settled = () => new Promise(resolve => setImmediate(resolve));
+
+test("PUB-2 UI-1 the actual host.download port refuses a signed-package Blob that resolves after its page scope closes", async () => {
+  const started = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>(), page = pagePort();
   const blob = new Blob(['{"payload":{},"signature":"fixture"}'], { type: "application/json" }), read = blob.arrayBuffer.bind(blob);
   Object.defineProperty(blob, "arrayBuffer", { value: async () => { started.resolve(); await resume.promise; return read(); } });
-  const pending = download.download(blob, "signed-package.json"); await started.promise;
-  alive = false; resume.resolve();
+  const pending = page.files.download(blob, "signed-package.json"); await started.promise;
+  page.close(); resume.resolve();
   await assert.rejects(pending, /Page closed/);
-  assert.deepEqual(messages, [], "no download bytes reach the owner after the real port's await");
+  assert.deepEqual(page.messages, [], "no download bytes reach the owner after the real port's await");
+});
+
+test("R-03 a download and a print answer what became of them: saved, left by the person, or refused", async () => {
+  for (const [name, start] of [["download", "download"], ["print", "print"]] as const) {
+    const page = pagePort(), run = () => start === "download" ? page.files.download(new Blob(["x"]), "a.csv") : page.files.printDocument("<p>x</p>");
+    const outcomes: unknown[] = [];
+    for (const said of [{ done: true }, { done: false }, { done: false, error: "Press again." }]) {
+      const pending = run().then(done => done, (error: Error) => error.message);
+      await settled(); await settled();
+      const sent = page.messages.at(-1)!;
+      assert.equal(sent.type, name);
+      page.answer({ type: "output-done", id: sent.id, ...said });
+      outcomes.push(await pending);
+    }
+    assert.deepEqual(outcomes, [true, false, "Press again."], name);
+  }
 });
 
 test("PUB-2 UI-1 the actual owner download releases its Blob URL when the page scope releases owned resources", () => {
@@ -175,6 +199,7 @@ test("pageFiles.loadMedia preserves server refusal copy on 403 JSON, falls back 
     assertCurrent(signal?: AbortSignal) { if (signal?.aborted) throw new DOMException("Aborted", "AbortError"); },
     own(release: () => void) { owned.push(release); },
     observe() {},
+    listen() {},
   };
   const context = vm.createContext({
     URL, Blob, Response, Event, AbortController, DOMException,

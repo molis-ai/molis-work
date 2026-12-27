@@ -161,7 +161,7 @@ test("AC-07 an answer to a round parked at a restart has the platform open the n
     const zh = pageTextForPacks("zh", chinesePagePacks("coding"));
     assert.deepEqual([(await call()).next_round, asked], [{ started: true }, [{ kind: "take-up", pending_id: "asked" }]], "the platform knows as which role, and nobody is named");
     for (const [locale, accepted, unverified, view, queue] of [
-      ["zh", "回答已接受", "无法确认", "查看会话", "排队"],
+      ["zh", "回答已接受", "无法确认", "查看对话", "排队"],
       ["en", "answer was accepted", "couldn’t confirm", "Check the session", "queue"],
       ["ja", "回答を受け付けました", "確認できません", "会話をご確認", "待機列"],
     ] as const) {

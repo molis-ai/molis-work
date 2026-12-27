@@ -49,7 +49,7 @@ test("words let go on the Shelf or on a plugin are there at once, and taken back
   assert.equal(documents(), before);
 
   // The plugin's own tab is the same place.
-  const again = await take(title.slice(0, -2)), ear = await evaluate<{ x: number; y: number }>("(() => { const r = [...document.querySelectorAll('.tab-item[data-tab-kind=\"plugin\"]')].find(tab => tab.innerText.includes('Pages')).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
+  const again = await take(title.slice(0, -2)), ear = await evaluate<{ x: number; y: number }>("(() => { const r = [...document.querySelectorAll('.tab-item[data-tab-kind=\"plugin\"]')].find(tab => tab.innerText.includes('文档')).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()");
   await carry(again, ear);
   await waitFor("document.querySelector('.mw-carry')?.textContent.includes('存为文档')");
   await mouse("mouseReleased", ear.x, ear.y);
@@ -340,7 +340,7 @@ test("files from another app go where the bar says, each for itself, and a page 
   };
   const kept = await shelf(), had = documents();
 
-  await letGo([route], "Shelf");
+  await letGo([route], "置物架");
   await said("已添加到置物架");
   assert.deepEqual(await shelf(), ["路线.md", ...kept]);
   await back();
@@ -349,7 +349,7 @@ test("files from another app go where the bar says, each for itself, and a page 
   // One is made, one stays on the Shelf because the plugin has no use for it, and one could not be read at all.
   await letGo([route, zip, empty], "文档");
   await said("放进「文档」了");
-  await said("先留在 Shelf 里", "压缩.zip");
+  await said("先留在置物架里", "压缩.zip");
   await said("没能放进「文档」：空的.md", "文件为空");
   assert.deepEqual([documents(), await shelf()], [had + 1, ["压缩.zip", "路线.md", ...kept]]);
   await back();
@@ -361,7 +361,7 @@ test("files from another app go where the bar says, each for itself, and a page 
   await said("放进「待办」了");
   assert.deepEqual([todos(), await shelf()], [["资料"], ["资料", "压缩.zip", ...kept]]);
   await letGo([join(from, "密钥")], "待办");
-  await said("先留在 Shelf 里", "密钥");
+  await said("先留在置物架里", "密钥");
   assert.deepEqual([todos(), await shelf()], [["资料"], ["密钥", "资料", "压缩.zip", ...kept]]);
 
   // Between two of the places, or where there is nothing at all, it goes nowhere and stays the workbench's: left to the browser, the file would be opened instead of it.

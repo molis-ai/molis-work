@@ -9,7 +9,7 @@ import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { AssistantStore, homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorRecordActions, homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { SKILLS_PROVIDER_ID, SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";

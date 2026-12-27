@@ -19,7 +19,8 @@ import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/serv
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { artifactsActions, libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { createLocalArtifactHttp, installHostUiText, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { createLocalArtifactHttp, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host/testing";
 import { artifactHandoffExecutors, invalidateExecutorOffers, knownExecutors, offerExecutors } from "../apps/local-host/dist/work-executor.js";
 import { consentsChanged } from "../apps/local-host/dist/entry-user-action.js";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
@@ -71,7 +72,6 @@ function sampleVersion(): ArtifactVersionRecord {
     },
     metadata: { source: "file" },
     trace: [],
-    producer_binding_signature: "artifacts",
     owner_actor_id: "local-person",
     created_by: "local-person",
     created_at: "2026-12-14T00:00:00.000Z",
@@ -664,7 +664,7 @@ test("BL-1034 client handoff and assistant delegation align on status failures a
       startNew: async () => { session.curId = null; startNewCalls++; existingWork = null; },
     },
     setPanel: (open: boolean) => { panelOpened = open; }, input: { focus: noop }, threadReply: { tidyThread: () => null },
-    materials: { paintMats: noop }, composer: { toAssistant: noop, say: async () => {} },
+    materials: { paintMats: noop }, composer: { say: async () => {} },
   });
   const showHandoff = new Function("document", "window", "globalThis", "crypto", "CustomEvent", "detail", "host",
     `return ${ARTIFACT_HANDOFF_CLIENT_SCRIPT}(detail, host);`)(documentMock, windowMock, globals, globals.crypto, CustomEvent, fakeDetail, host);

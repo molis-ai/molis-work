@@ -286,16 +286,9 @@ function subagentConversation(
 
 export const SUBAGENT_DEFAULT_MAX_ATTEMPTS = 2;
 
-export interface PrologueSubagentRoot {
-  id: string;
-  rootRef: ExactRef<"authorized-root">;
-  path: string;
-}
-
 interface PrologueSubagentProvenance {
   path: string | null;
   roles: Array<[string, AgentFrozenSubagentRole]>;
-  roots?: PrologueSubagentRoot[];
   errors?: Record<string, string>;
   child_openings?: ChildOpeningFact[];
   /** The parent round's plan revision: a child's cell id is shown as the plan's own step id. */
@@ -331,7 +324,6 @@ export interface PrologueSubagentHooks {
   }): Promise<AgentRunRef>;
 }
 
-const sameRoot = (a: ExactRef<"authorized-root">, b: ExactRef<"authorized-root">) => a.id === b.id && a.revision === b.revision;
 
 interface PrologueSubagentProjection {
   session: Session;
@@ -397,8 +389,8 @@ function childView(
 
   const role = childGrant(roles, child.character);
   if (!role) throw agentErrors.role_not_declared("Original subtask role provenance unavailable", { key: "common.error.invalid" });
-  const root = child.workspace && provenance.roots?.find(entry => entry.id === child.workspace!.id && sameRoot(entry.rootRef, child.workspace!.rootRef));
-  if (child.workspace && !root || provenance.roots?.length && !root) throw agentErrors.directory_unauthorized("Original subtask directory provenance unavailable", { key: "workbench.prologue.error.subtask-folder" });
+  // The Host gives no child a directory of its own: it works in its parent's, and one bound to another is not the Host's.
+  if (child.workspace) throw agentErrors.directory_unauthorized("Original subtask directory provenance unavailable", { key: "workbench.prologue.error.subtask-folder" });
   const task = childGeneration(provenance.child_openings ?? [], run.run_id, child.session, attempts[0]!.ref) ? opening : undefined;
   const maxAttempts = Math.max(1, provenance.budgets?.[child.ref.id]?.max_attempts ?? SUBAGENT_DEFAULT_MAX_ATTEMPTS);
   const usedAttempts = attemptSummaries.length;
@@ -432,7 +424,7 @@ function childView(
     ...(queued && { queued: true as const }),
     ...(blocked && { queue_unconfirmed: true as const }),
     result: latest.result,
-    workspace_path: root?.path ?? provenance.path,
+    workspace_path: provenance.path,
     // Each view gets its own copies: the facts behind it may be shared by every later list.
     activity: structuredClone(latest.activity),
     usage: latest.usage && structuredClone(latest.usage),
@@ -523,13 +515,13 @@ export function createPrologueSubagents(
 }
 
 /** Install the observer before dispatch, so unknown role references never reach a provider. */
-export function verifySubagentStart(runtime: Runtime, roles: ReadonlyMap<string, AgentFrozenSubagentRole>, roots: readonly PrologueSubagentRoot[] = []): (observed: Parameters<SubagentStartedObserver>[0]) => void {
+export function verifySubagentStart(runtime: Runtime, roles: ReadonlyMap<string, AgentFrozenSubagentRole>): (observed: Parameters<SubagentStartedObserver>[0]) => void {
   return ({ parentSession, parentRun, childSession, run, workspace }) => {
     const child = runtime.subagents.list().find(child => child.parentSession.id === parentSession.id && child.parentRun.id === parentRun.id
       && child.session.id === childSession.ref.id && child.run.id === run.ref.id);
     const role = child && childGrant(roles, child.character);
     if (!role) throw agentErrors.role_not_declared("Run does not authorize this subagent role", { key: "common.error.invalid" });
-    if (roots.length && (!workspace || !roots.some(root => root.id === workspace.id && sameRoot(root.rootRef, workspace.rootRef)))) throw agentErrors.directory_unauthorized("Run does not authorize this subdirectory", { key: "workbench.prologue.error.subtask-folder" });
+    if (workspace) throw agentErrors.directory_unauthorized("Run does not authorize this subdirectory", { key: "workbench.prologue.error.subtask-folder" });
   };
 }
 

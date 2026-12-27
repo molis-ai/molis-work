@@ -21,9 +21,9 @@ import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contrac
 export interface BridgedMention { title: string; hint?: string }
 
 export type BridgedControl =
-  | { kind: "select"; id: string; label: string; icon?: import("@molis-ai/molis-work-plugin-sdk/ui").PluginIconName; options: { value: string; label: string; disabled?: boolean }[]; value: string; disabled?: boolean }
-  | { kind: "toggle"; id: string; label: string; on: boolean; disabled?: boolean }
-  | { kind: "button"; id: string; label: string; title?: string; disabled?: boolean };
+  | { kind: "select"; id: string; label: string; options: { value: string; label: string; disabled?: boolean }[]; value: string; disabled?: boolean }
+  | { kind: "toggle"; id: string; label: string; icon?: import("@molis-ai/molis-work-plugin-sdk/ui").PluginIconName; on: boolean; disabled?: boolean }
+  | { kind: "button"; id: string; label: string; icon?: import("@molis-ai/molis-work-plugin-sdk/ui").PluginIconName; title?: string; disabled?: boolean };
 export interface BridgedCommand { slash: string; label: string; hint?: string; keywords?: string[]; icon?: string; add?: false; group?: string; warning?: string }
 
 export interface ComposerSnapshot {

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { CATALOG_CONNECTORS } from "@molis-ai/molis-work-integration-catalog";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
 import { fixtureIntegrations } from "./fixtures/integration-plugins.js";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { browserBundle } from "./fixtures/workbench-browser-module.js";
@@ -79,7 +79,7 @@ test("restricted or preview methods retain their real availability limits", () =
   hasNote("gmail", "mcp", /开发者预览/);
   hasNote("figma", "mcp", /获准/);
   hasNote("loom", "mcp", /Rovo|Atlassian/);
-  hasNote("bitbucket", "token", /App Password 已停用/);
+  hasNote("bitbucket", "token", /Bitbucket API 令牌/);
 });
 
 test("all current Connector cards expose a method directory with safe official links", async () => {
@@ -126,7 +126,7 @@ test("ASC-28: MCP method facts distinguish authentication from OAuth client regi
   const github = mcp("github");
   assert.equal(github.mcp?.client_registration, "manual");
   assert.match(github.mcp?.note ?? "", /认证方式：OAuth 或 Bearer/);
-  assert.match(github.mcp?.note ?? "", /仅描述 OAuth 客户端注册要求/);
+  assert.match(github.mcp?.note ?? "", /OAuth 客户端注册要求仅供参考/);
   assert.match(mcp("notion").mcp?.note ?? "", /认证方式：OAuth。/);
   assert.match(mcp("figma").mcp?.note ?? "", /认证方式：无需鉴权。/);
 });
@@ -158,7 +158,7 @@ test("onboarding prefers ready account login and keeps developer configuration o
     // ASC-75: the one click asks for nothing; an own app is under 高级, with its fields.
     assert.doesNotMatch(html, /<input[^>]* required/);
     const ways = waysOf(ready);
-    assert.match(ways, /data-method-choice="oauth"><summary>用自己的应用/);
+    assert.match(ways, /data-method-choice="oauth"><summary>使用自有应用/);
     assert.match(ways, /data-protocol-field="client_id"[^>]*required/);
   }
   const gmailEntry = HOST_CONNECTOR_DIRECTORY.find(c => c.connector_id === "gmail")!;

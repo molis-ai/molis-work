@@ -7,7 +7,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
-import { existingPartitionPluginHost, MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { installIdentity, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";

@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import test, { type TestContext } from "node:test";
-import { changeMcpClientCredential, LocalMcpServer, createMcpResidentStarter, type EnsureMcpResidentHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, createMcpResidentStarter, type EnsureMcpResidentHost } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential } from "@molis-ai/molis-work-app-local-host/testing";
 import { serveMcpStdio } from "@molis-ai/molis-work-app-mcp";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 

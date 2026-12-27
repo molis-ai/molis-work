@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { createFeedItemHandlers, feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { feedContentReplicationDefinition, FeedModule, fromProjectConnection, type FeedAttentionPort } from "@molis-ai/molis-work-plugin-feed/store";
@@ -177,7 +177,7 @@ test("ignoring keeps the Inbox entries as the person saw them there: one they fi
   assert.deepEqual([status(finished), status(waiting)], ["dismissed", "open"], "the finished one stays closed; the waiting one waits again");
 });
 
-test("恢复到 Feed still brings an ignored message back to Feed, and undo leaves a message that is not ignored as it is", async () => {
+test("恢复到订阅 still brings an ignored message back to Feed, and undo leaves a message that is not ignored as it is", async () => {
   await withFeed(async (feed, undo) => {
     const item = ingest(feed, "restore");
     feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "saved");

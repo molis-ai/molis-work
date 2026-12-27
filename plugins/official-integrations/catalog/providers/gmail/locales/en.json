@@ -28,6 +28,7 @@
     "gmail.source.endpoint": "gmail.googleapis.com · gmail.readonly",
     "gmail.permission.secret.reason": "Use your Gmail connection credentials stored separately per account",
     "gmail.mail.no-body": "No readable message body. Attachments weren’t read.",
+    "gmail.mail.incomplete": "Part of this message couldn’t be read. Check the original email.",
     "gmail.mail.no-subject": "No subject",
     "gmail.mail.from": "From: {from}",
     "gmail.mail.date": "Date: {date}",

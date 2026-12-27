@@ -60,16 +60,16 @@ test("S-57 the SDK reads connection slots only with the permission and valid ser
   // 统筹 12-05 ruling (not the user's words), decision 70: connections:use alone, with no slots, loads; it gives no services.connections
   // (below). Was: refused with plugin.declaration_invalid.
   assert.equal(parsePluginManifest(manifest({})).connections, undefined);
-  refused(manifest({ connections: { slots: [] } }), /至少要声明一项/);
+  refused(manifest({ connections: { slots: [] } }), /must declare at least one entry/);
   // Wave B2 (Decision 70): closed CONNECTOR_REQUEST_SERVICES table retired; open valid service_id syntax is accepted statically while
   // runtime `createPluginConnectionsPort` enforces Manifest-declared origins + C-04 and refuses malformed ids statically.
   assert.equal(parsePluginManifest(manifest({ connections: { slots: [{ ...slot, service_id: "example-mail" }] } })).connections?.slots[0]?.service_id, "example-mail");
   refused(manifest({ connections: { slots: [{ ...slot, service_id: "Example_Mail" }] } }), /service_id/);
   refused(manifest({ connections: { slots: [{ ...slot, slot_id: "GitHub" }] } }), /slot_id/);
-  refused(manifest({ connections: { slots: [slot, slot] } }), /重复/);
-  refused(manifest({ connections: { slots: [{ ...slot, origin: "https://evil.example" } as never] } }), /不认这些字段/);
+  refused(manifest({ connections: { slots: [slot, slot] } }), /repeated/);
+  refused(manifest({ connections: { slots: [{ ...slot, origin: "https://evil.example" } as never] } }), /does not accept these fields/);
   refused(manifest({ connections: { slots: [{ ...slot, reason: " " }] } }), /reason/);
-  refused(manifest({ connections: { slots: [slot], origins: ["https://evil.example"] } as never }), /不认这些字段/);
+  refused(manifest({ connections: { slots: [slot], origins: ["https://evil.example"] } as never }), /does not accept these fields/);
 });
 
 test("S-57 the Host gives the service only to a plugin whose Manifest declares connections:use with its slots", async t => {

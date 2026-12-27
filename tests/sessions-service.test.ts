@@ -10,7 +10,8 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { EXTERNAL_SESSION_FILE_MAX_BYTES, EXTERNAL_SESSION_LIST_MAX, EXTERNAL_SESSION_SUGGEST_MAX_GROUPS, sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
-import { MolisWorkLocalHost, createHostPermissions, createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import {
   SessionsService,

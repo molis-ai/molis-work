@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { BackgroundTasksReadResult, WaitingReadResult, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
@@ -40,7 +40,7 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
   } finally { store.close(); }
   const { artifact } = await home.host.withProject(project.reference, runtime => keepLibraryVersion(home.home, runtime.artifacts, {
     project_id: project.project_id, actor_id: "web-user", artifact_id: "coding-report:s-done:r1", version: 1,
-    artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: codingManifest.plugin_uuid, binding_signature: codingManifest.plugin_uuid },
+    artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: codingManifest.plugin_uuid },
     payload: { title: "交付报告", body_markdown: "结果", run_id: "r1", source: { session_id: "s-done" } },
     title: "交付报告", media_type: "text/markdown", origin: { kind: "pinned", subject: { kind: "coding_session", id: "s-done" }, revision: "1" } }));
   const window = { from: at(-12 * 60), to: at(12 * 60), now: at(0) }, base = `/projects/${encodeURIComponent(project.project_id)}/api/mainline`;
@@ -61,7 +61,7 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
   assert.ok(!line.events.some(event => event.subject.id === "s-old"), "a session that ended before the window is not on the line");
   const run = sessions.find(event => event.subject.id === "s-run")!;
   assert.deepEqual(run.tasks.refs, [{ kind: "coding_session", id: "s-run" }]);
-  assert.deepEqual(run.open, { kind: "item", surface: builtinPluginUuid("coding"), id: "s-run", title: "s-run 的会话", label: "打开会话" });
+  assert.deepEqual(run.open, { kind: "item", surface: builtinPluginUuid("coding"), id: "s-run", title: "s-run 的会话", label: "打开对话" });
   assert.deepEqual(run.origin, { surface: builtinPluginUuid("coding"), title: "Coding", icon: "code" });
 
   // The number at the head of the line and the panel's rows come from the same facts.
@@ -75,7 +75,7 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
 test("Recent uses persisted rounds: starting again and editing a session preserve the first ending and its window", { timeout: 60_000 }, async t => {
   const { codingSdkRuntime } = await import("./fixtures/coding-sdk-runtime.js");
   const { cogniaModelResponse } = await import("./fixtures/cognia-model-response.js");
-  const { DEMO_PROJECT_ID } = await import("@molis-ai/molis-work-app-local-host");
+  const { DEMO_PROJECT_ID } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { codingWorkEventsAction } = await import("../plugins/native/coding/dist/work-events.js");
   const f = await codingSdkRuntime(t); await f.create("history");
   const opened = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();

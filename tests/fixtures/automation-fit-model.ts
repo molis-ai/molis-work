@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { assistantServiceFor, offerProjectAutomation } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, offerProjectAutomation } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AutomationReport, AutomationSuggestion } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";

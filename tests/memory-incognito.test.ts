@@ -7,7 +7,7 @@ import type { AssistantHandoffPreview, AssistantSendResult, AssistantWorkView } 
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryBoard, type MemoryConversation, type MemoryRound, type MemorySignalResult, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { isMemoryExtract } from "./fixtures/memory-extract.js";

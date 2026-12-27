@@ -14,6 +14,8 @@
     "workflows.actions.auto-review.description": "List all actions this workflow will perform automatically once enabled",
     "workflows.actions.auto-review.title": "Review automatic run scope",
     "workflows.actions.auto-wake.description": "Wake the workflow at its scheduled time",
+    "workflows.actions.auto-running.title": "List automatic workflows",
+    "workflows.actions.auto-running.description": "Lists workflows enabled to run automatically, including trigger timing, last outcome, and whether one needs your attention.",
     "workflows.actions.auto-wake.title": "Wake a scheduled workflow",
     "workflows.actions.carried-adopt.description": "Import or reuse a workflow from another space without enabling automatic runs.",
     "workflows.actions.carried-adopt.title": "Import workflow",
@@ -323,9 +325,6 @@
     "workflows.ready.value-later": "It uses a result that now comes after this step. Move that step earlier or pick another result.",
     "workflows.result.cut": "Reached the output length limit; the end may be incomplete.",
     "workflows.result.did": "Completed",
-    "workflows.result.item-ended": "The condition wasn’t met. Later steps for this item didn’t run.",
-    "workflows.result.item-unsure": "The result was uncertain. Later steps for this item didn’t run.",
-    "workflows.result.item-path-ended": "The result was “{choice}”. Later steps for this item didn’t run.",
     "workflows.result.ended": "The condition wasn’t met. The run ended here without running later steps.",
     "workflows.result.got": "Loaded",
     "workflows.result.more-rows": "{count} more",
@@ -487,6 +486,9 @@
     "workflows.work.open": "Open conversation",
     "workflows.work.press": "Steps that use tools must be started manually by you.",
     "workflows.work.running": "Running in a conversation you can open anytime.",
-    "workflows.work.waiting": "The conversation is waiting for your reply before continuing."
+    "workflows.work.waiting": "The conversation is waiting for your reply before continuing.",
+    "workflows.result.item-ended": "The condition wasn’t met. Later steps for this item didn’t run.",
+    "workflows.result.item-unsure": "The result was uncertain. Later steps for this item didn’t run.",
+    "workflows.result.item-path-ended": "The result was “{choice}”. Later steps for this item didn’t run."
   }
 }

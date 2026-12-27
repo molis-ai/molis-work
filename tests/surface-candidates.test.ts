@@ -5,7 +5,7 @@ import test from "node:test";
 import { actionReachesAudience, PERSONAL_SPACE_PROJECT_ID, SEARCH_ENTRIES_INPUT_TYPE, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { surfaceCompositionActions, type SurfaceCandidate } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { ensureSystemAgentService, LOCAL_OWNER_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, LOCAL_OWNER_PERMISSIONS, pluginControlActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { surfaceCandidates } from "@molis-ai/molis-work-service-surfaces";
 import { EXTERNAL_MCP_PERMISSION } from "@molis-ai/molis-work-service-connectors";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";

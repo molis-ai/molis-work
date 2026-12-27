@@ -70,6 +70,8 @@
     "notes.permission.agent-run.reason": "Let the sample’s note helper process your requests",
     "notes.action.notes-from-file.title": "Create a note from a file",
     "notes.action.notes-from-file.description": "Extract text from a PDF, Word, Excel, web page, or text file and save it as a sample note.",
+    "notes.action.notes-remind.title": "Remind me about a note",
+    "notes.action.notes-remind.description": "Be told about a sample note at the time you set",
     "notes.permission.materials-read.reason": "Read text from a file you turn into a note",
     "notes.permission.notifications-write.reason": "Notify you when a scheduled sample reminder is due",
     "notes.notification.time-came": "Scheduled reminder",

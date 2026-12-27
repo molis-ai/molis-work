@@ -3,6 +3,7 @@
   "owner": "1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8",
   "locale": "en",
   "messages": {
+    "work-brief.page.outline": "Brief outline",
     "work-brief.artifacts.pin.title": "Save fixed version of brief",
     "work-brief.artifacts.pin.description": "Save a read-only fixed version while the original stays editable.",
     "work-brief.artifacts.compare.title": "Compare brief versions",
@@ -31,10 +32,6 @@
     "work-brief.change.summary": "Summary changed",
     "work-brief.cite.from": "{owner} · read {time}",
     "work-brief.cite.gone": "The cited item no longer exists.",
-    "work-brief.fixed.heading": "As of {time} · Version {version}",
-    "work-brief.fixed.source-read": "{name} · {status} · Read at {time}",
-    "work-brief.fixed.source": "{name} · {status}",
-    "work-brief.fixed.citation": "{title} (revision {revision})",
     "work-brief.cite.label": "Source {index}",
     "work-brief.cite.unreadable": "This source is currently unavailable.",
     "work-brief.claim.add": "Add your own note",
@@ -143,7 +140,7 @@
     "work-brief.page.refresh": "Refresh",
     "work-brief.page.refreshing": "Refreshing",
     "work-brief.page.retry": "Retry",
-    "work-brief.page.title": "Home brief",
+    "work-brief.page.title": "Work Brief",
     "work-brief.presentation.empty": "No brief yet",
     "work-brief.presentation.home-title": "Home brief",
     "work-brief.presentation.invite": "This brief has no text yet. Ask the Assistant to summarize progress in this space.",
@@ -263,6 +260,10 @@
     "work-brief.actions.subject-read.title": "Read brief content and links",
     "work-brief.actions.subject-read.description": "Reads the brief’s current text, version, and titles of accessible citations for reference.",
     "work-brief.actions.artifacts-preview.title": "Preview brief",
-    "work-brief.actions.artifacts-preview.description": "Renders a brief version as a readable document for Artifacts preview, side panels, or workflows without modifying data."
+    "work-brief.actions.artifacts-preview.description": "Renders a brief version as a readable document for Artifacts preview, side panels, or workflows without modifying data.",
+    "work-brief.fixed.heading": "As of {time} · Version {version}",
+    "work-brief.fixed.source-read": "{name} · {status} · Read at {time}",
+    "work-brief.fixed.source": "{name} · {status}",
+    "work-brief.fixed.citation": "{title} (revision {revision})"
   }
 }

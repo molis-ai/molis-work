@@ -20,13 +20,13 @@ test("a passage dragged out of one plugin's page goes into the message box unsen
 
   // S-30: what a page's own scripts make up is no drag, however it is put together. Only the pointer of the person is.
   await left.evaluate(`(() => {
-    const text = document.createTreeWalker(document.querySelector('[data-assistant-context] h1'), NodeFilter.SHOW_TEXT).nextNode(), from = text.data.search(/\\S/);
+    const text = document.createTreeWalker(document.querySelector('[data-assistant-context] [id^=goal-title-]'), NodeFilter.SHOW_TEXT).nextNode(), from = text.data.search(/\\S/);
     getSelection().setBaseAndExtent(text, from, text, from + 2);
   })()`);
   await waitFor(handy);
   const [away, made] = [await frameAt(goals), await left.evaluate<{ x: number; y: number }>("(() => { const box = getSelection().getRangeAt(0).getBoundingClientRect(); return { x: box.left + 20, y: box.top + box.height / 2 }; })()")];
   await left.evaluate(`(() => {
-    const on = document.querySelector('[data-assistant-context] h1'), kind = { bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, pointerType: 'mouse' };
+    const on = document.querySelector('[data-assistant-context] [id^=goal-title-]'), kind = { bubbles: true, cancelable: true, isPrimary: true, pointerId: 1, pointerType: 'mouse' };
     const point = (type, target, x, y, buttons) => target.dispatchEvent(new PointerEvent(type, { ...kind, button: 0, buttons, clientX: x, clientY: y }));
     point('pointerdown', on, ${made.x}, ${made.y}, 1);
     on.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer(), clientX: ${made.x}, clientY: ${made.y} }));
@@ -112,7 +112,7 @@ test("words left selected while the person turned to another part of the workben
   await evaluate(`(() => { const page = document.createElement('section'); page.id = 'beside'; page.style.cssText = 'position:fixed;left:40px;top:420px;z-index:2147482000;padding:12px;background:#fff;color:#000';
     page.dataset.assistantContext = JSON.stringify({ plugin_id: '${goals}', object: { kind: 'goal', id: 'g1', title: '旁边的一页' } });
     page.innerHTML = '<p>东门十七点半开放</p>'; document.body.append(page); })()`);
-  const goal = await inside(left, goals, "document.querySelector('[data-assistant-context] h1')"), line = await inside(right, pages, "document.querySelectorAll('.ProseMirror p')[0]");
+  const goal = await inside(left, goals, "document.querySelector('[data-assistant-context] [id^=goal-title-]')"), line = await inside(right, pages, "document.querySelectorAll('.ProseMirror p')[0]");
   const own = await evaluate<Point>("(() => { const r = document.querySelector('#beside p').getBoundingClientRect(); return { x: r.left + 30, y: r.top + r.height / 2 }; })()");
   for (const { at, away, chosen } of [
     { at: goal, away: line, chosen: () => left.evaluate<string>("getSelection().toString().trim()") },
@@ -254,7 +254,7 @@ test("a drag that only passed over a document does not stand in the way of putti
   // By the keyboard: M on the bar beside what is in hand lists the places.
   await left.evaluate("getSelection().removeAllRanges()");
   await waitFor(`!${handy}`);
-  await left.evaluate("(() => { const heading = document.querySelector('[data-assistant-context] h1'), text = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode(), from = text.data.search(/\\S/); getSelection().removeAllRanges(); getSelection().setBaseAndExtent(text, from, text, from + 2); })()");
+  await left.evaluate("(() => { const heading = document.querySelector('[data-assistant-context] [id^=goal-title-]'), text = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT).nextNode(), from = text.data.search(/\\S/); getSelection().removeAllRanges(); getSelection().setBaseAndExtent(text, from, text, from + 2); })()");
   await waitFor(handy);
   await evaluate("document.querySelector('.mw-ctx:not([hidden]) button[data-key]').focus()");
   await command("Input.dispatchKeyEvent", { type: "keyDown", key: "m", code: "KeyM", windowsVirtualKeyCode: 77 }, sessionId);

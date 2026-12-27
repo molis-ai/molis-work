@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { groupByGoal, type CodingSessionEntry, type CodingSessionState } from "./projection.js";
-import { renderCodingSessionGroup } from "./page/session-rows.js";
+import type { CodingSessionEntry, CodingSessionState } from "./projection.js";
+import { homeListHtml } from "./page/home-list.js";
 
 export interface CodingBoardSpecimen {
   readonly id: string;
@@ -19,7 +19,7 @@ export interface CodingBoardSpecimenPorts {
 
 /**
  * Coding's rows on the component board (specs/visual-ui-experience VUX-39): sessions in each state that waits on the person,
- * runs or ended, under a Goal and with none, drawn by the directory's own renderer. Sample words, never a real session.
+ * runs or ended, for a goal and for none, drawn by the front page's own renderer. Sample words, never a real session.
  */
 type Sample = readonly [zh: string, en: string, mixed: string];
 const GOAL: Sample = ["让首次导入不再卡住", "Unblock the first import", "让首次 import 不再卡住"];
@@ -40,6 +40,5 @@ export function codingBoardSpecimens(p: CodingBoardSpecimenPorts): readonly Codi
     session_id: "board-" + state, title: say(title), state, updated_at: new Date(Date.UTC(2026, 9, 23, 9, 40 - index * 7)).toISOString(),
     ...(goal ? { goal_id: "board-goal", goal_title: say(GOAL) } : {}),
   }));
-  const groups = groupByGoal(entries).map((group) => renderCodingSessionGroup(group.goal_id, group.goal_id === null ? uiText.text("coding.directory.no-goal") : group.title, group.entries, p));
-  return [{ id: "coding-sessions", place: "column", title: uiText.text("coding.board.sessions"), html: `<div class="coding-session-list">${groups.join("")}</div>` }];
+  return [{ id: "coding-sessions", place: "page", title: uiText.text("coding.board.sessions"), html: homeListHtml(entries) }];
 }

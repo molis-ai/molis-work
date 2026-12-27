@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { createPeriodicTasks, handleLocalConnectorsSettingsHttp, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { createPeriodicTasks, handleLocalConnectorsSettingsHttp, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   connectorAuthorizationStatus, type ConnectorProtocolConfiguration, listConnectorConnectionViews, pollDeviceOAuth, registerConnectorDevicePolling,
   resolveApiConnection, startApiOAuth, startDeviceOAuth, withConnectorConnections, withConnectorProtocols,

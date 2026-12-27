@@ -14,7 +14,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, pluginPagesFor, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, molisWorkHostProjectReference, pluginPagesFor, projectActionAvailability } from "@molis-ai/molis-work-app-local-host/testing";
 import { feedDatabaseOf, ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -30,7 +31,7 @@ test("W3-02-G1-05 Inbox refuses a Goal decision handover without changing the at
   const unexpected = (): never => { effects.push("unexpected write or Feed access"); throw new Error("a Goal decision has no Feed handover body"); };
   const handlers = createInboxContentHandlers({ entries: () => [entry], entry: () => entry, briefs: async () => ({ items: new Map(), sources: new Map() }),
     readFeed: async () => unexpected(), receiveFeed: async () => unexpected(), receiveAvailability: () => withoutFeed, admit: async () => unexpected() });
-  // 119-2: what is put in is kept by Feed; without it 「放进 Inbox」 says so before anyone chooses it.
+  // 119-2: what is put in is kept by Feed; without it 「放进收件箱」 says so before anyone chooses it.
   assert.deepEqual(handlers.find(handler => handler.capability_id === "inbox.capture")!.availability!({} as ActionCallContext), withoutFeed);
   const definitions = Object.values(inboxContentActions), service = new ActionService();
   const dispose = service.registerProvider({ provider: { provider_id: inboxManifest.plugin_uuid, plugin_id: inboxManifest.plugin_uuid,
@@ -132,7 +133,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.match(inboxDirectory, /data-inbox-row/);
   assert.match(inboxDirectory, new RegExp(`data-inbox-entry-key="${entryKey}"`));
   assert.match(page, /class="inbox-facts"/);
-  assert.match(inboxDirectory, /你手动加入|Inbox · 手动加入/);
+  assert.match(inboxDirectory, /你手动加入|收件箱 · 手动加入/);
   assert.doesNotMatch(inboxDirectory, /正文里包含需要核对的事实/);
   assert.doesNotMatch(inboxDirectory, /data-feed-directory|data-feed-list|data-feed-entry-id/);
   assert.match(page, /data-inbox-open-feed="inbox-plugin-item"/);

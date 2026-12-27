@@ -8,7 +8,7 @@ import test from "node:test";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
-import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, readKeptPackage } from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, readKeptPackage } from "@molis-ai/molis-work-app-local-host/testing";
 import { packPluginProject, runPluginCli, validatePluginLocaleFiles, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
 import { assertPluginLocales, inspectPluginLocales, loadDevelopmentLocalePacks, parsePluginPackage, pluginLocaleFilePaths, pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -43,7 +43,7 @@ test("FSS-35 FSS-38 Artifact title words require a default short line and use th
     { artifact_type_id: "035522cd-33c9-4d5f-ae3e-8fc03e5baf87", schema_version: 1, title: "Original note", title_text: { key }, preview: { capability_id: action.capability_id } },
   ], consumes: [] } }));
   assert.ok(inspectPluginLocales(manifest, reader(GOOD)).some(issue => issue.blocking && issue.file === "locales/en.json"
-    && issue.key === key && issue.code === "ui.locale_directory_word" && issue.reason.includes("默认语言不能缺词")));
+    && issue.key === key && issue.code === "ui.locale_directory_word" && issue.reason.includes("the default language cannot lack it")));
   assert.throws(() => validateAuthorLocales(manifest, reader(GOOD)), {
     code: "plugin.package_invalid", text_key: "common.error.invalid", message: /locales\/en\.json notes\.artifacts\.type-title.*ui\.locale_directory_word/u,
   });

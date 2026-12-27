@@ -76,8 +76,6 @@
     "pages.agent-prompt.pages-generate-from-materials.purpose": "Organize selected materials from Inbox into an editable document.",
     "pages.agent-prompt.pages-generate-from-materials.title": "Draft from materials",
     "pages.agent-prompt.pages-generate-from-materials.used-by-1": "Draft documents from Inbox materials",
-    "pages.agent-prompt.pages-translate.title": "Translate into reply language",
-    "pages.agent-prompt.pages-translate.purpose": "Translate the selected text or whole document into the current reply language when no target language is specified.",
     "pages.agent-prompt.pages-writing-assistant.purpose": "Rewrite, expand, summarize, or organize selected text in the editor using the chosen command.",
     "pages.agent-prompt.pages-writing-assistant.title": "Writing assistant",
     "pages.agent-prompt.pages-writing-assistant.used-by-1": "Pages writing assistant",
@@ -351,8 +349,6 @@
     "pages.error.position-outside": "The selected position is outside the document. Choose a new position.",
     "pages.error.publish-unavailable": "You can’t save a fixed version of this document in this space right now.",
     "pages.error.quote-source": "Add a source for the quote.",
-    "pages.error.translation-only": "Only translation commands accept a target language.",
-    "pages.error.translation-language": "Enter a valid target language code, such as ja.",
     "pages.error.reply-target-missing": "The message you’re replying to isn’t in this thread. Choose a message again.",
     "pages.error.revert-changed": "“{title}” has newer edits and is now at version {version}. Nothing was undone—edit the document directly to restore the earlier text.",
     "pages.error.save-conflict": "The document changed in another window. Reload it before saving.",
@@ -369,7 +365,6 @@
     "pages.export.print": "Print or save as PDF",
     "pages.export.word": "Export Word",
     "pages.export.web": "Web page",
-    "pages.export.press-again": "Images are ready. Click Export again to finish.",
     "pages.export.pictures-left-out": {
       "plural_arg": "count",
       "forms": {
@@ -462,6 +457,7 @@
     "pages.leave.deleted": "This document was deleted elsewhere",
     "pages.leave.deleted-hint": "Your current edits aren’t saved. You can save them as a new document.",
     "pages.leave.keep-new": "Save as new document",
+    "pages.leave.not-taken": "The file hasn’t been saved to your computer yet, so this page stayed open.",
     "pages.leave.pictures-missing": {
       "plural_arg": "count",
       "forms": {
@@ -502,6 +498,7 @@
         "other": "Compare {count} documents ({names}) side by side for similarities, differences, and conflicts"
       }
     },
+    "pages.offer.item-name": "“{title}”",
     "pages.offer.concise": "Make more concise",
     "pages.offer.continue": "Continue writing",
     "pages.offer.counter": "Challenge this",
@@ -509,7 +506,6 @@
     "pages.offer.expand": "Expand",
     "pages.offer.explain": "Explain",
     "pages.offer.formal": "Make more formal",
-    "pages.offer.item-name": "“{title}”",
     "pages.offer.merge": "Combine into one passage",
     "pages.offer.outline": "Create outline",
     "pages.offer.proofread": "Proofread document",
@@ -517,7 +513,6 @@
     "pages.offer.summarize": "Summarize",
     "pages.offer.synthesize": "Combine into a new document",
     "pages.offer.synthesize-instructions": "Distill shared conclusions, disagreements, and actionable recommendations into one clear new document, citing each source.",
-    "pages.offer.synthesize-subset": "Use only {count} of the {total} selected documents ({names}) to create a new document. The originals stay unchanged.",
     "pages.offer.synthesize-summary": {
       "plural_arg": "count",
       "forms": {
@@ -538,9 +533,6 @@
     "pages.star.add": "Favorite",
     "pages.star.remove": "Unfavorite",
     "pages.realtime.ai-unavailable": "Your team access doesn’t allow AI co-editing.",
-    "pages.realtime.save-read-only": "This document is read-only. You can’t save changes.",
-    "pages.realtime.save-offline": "Connection lost. We couldn’t confirm whether your changes synced. Check the document after reconnecting.",
-    "pages.realtime.invalid": "The collaboration service couldn’t apply this change. Check the document.",
     "pages.realtime.waiting": "We couldn’t confirm whether your changes synced. Check the document status first.",
     "pages.realtime.id": "Team document ID",
     "pages.realtime.join": "Open team document",
@@ -613,8 +605,6 @@
       }
     },
     "pages.word.preview": "Version preview",
-    "pages.word.ready": "The file is ready. Click again to save it to your computer.",
-    "pages.word.save": "Save file",
     "pages.word.version": "Version to export",
     "pages.word.writing": "Generating Word file…",
     "pages.version.added": "Added",
@@ -894,6 +884,14 @@
     "pages.template.competitor.h-opportunities": "Opportunities",
     "pages.template.competitor.opportunity-item": "Opportunities we can pursue",
     "pages.template.competitor.h-threats": "Threats",
-    "pages.template.competitor.threat-item": "Potential threats and obstacles"
+    "pages.template.competitor.threat-item": "Potential threats and obstacles",
+    "pages.agent-prompt.pages-translate.title": "Translate into reply language",
+    "pages.agent-prompt.pages-translate.purpose": "Translate the selected text or whole document into the current reply language when no target language is specified.",
+    "pages.error.translation-only": "Only translation commands accept a target language.",
+    "pages.error.translation-language": "Enter a valid target language code, such as ja.",
+    "pages.offer.synthesize-subset": "Use only {count} of the {total} selected documents ({names}) to create a new document. The originals stay unchanged.",
+    "pages.realtime.save-read-only": "This document is read-only. You can’t save changes.",
+    "pages.realtime.save-offline": "Connection lost. We couldn’t confirm whether your changes synced. Check the document after reconnecting.",
+    "pages.realtime.invalid": "The collaboration service couldn’t apply this change. Check the document."
   }
 }

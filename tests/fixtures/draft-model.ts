@@ -1,4 +1,5 @@
-import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { requestEnvelope } from "../coding-request-data.js";
 import { seedConfiguredModels } from "./configured-models.js";

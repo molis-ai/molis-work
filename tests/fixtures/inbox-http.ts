@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createInboxRouteHandlers, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
-import { readLocalWebBody, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
+import { readLocalWebBody, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host/testing";
 
 const match = pluginRouteMatcher(inboxManifest);
 

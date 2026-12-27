@@ -3,7 +3,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import type { TestContext } from "node:test";
-import { pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host";
+import { pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";

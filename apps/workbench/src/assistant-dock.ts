@@ -2,7 +2,6 @@ import { renderDialog } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, renderButton, renderComposer, renderMenu, renderMenuItem, renderRadioGroup, renderSelect, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantComposerLabels } from "./assistant-composer-labels.js";
 import { renderContextCard, renderInfoLists, renderInfoTabs } from "./work-line-parts.js";
-import { renderDiscussionBottomStream, renderDiscussionCarried, renderDiscussionSidePane } from "./discussion-unified.js";
 
 const MODE_WORD = {
   "read-only": "workbench.authorization.read-only",
@@ -112,6 +111,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
                 ${key("data-assistant-terminal", "terminal", uiText.text("workbench.assistant-terminal.title"), ` aria-pressed="false" hidden`)}
                 <button class="dock-window-action assistant-library-key" type="button" data-assistant-library-key aria-haspopup="dialog" aria-expanded="false" hidden>${icon("paperclip")}<span>${uiText("workbench.assistant-reading.library-short")}</span> <span class="mw-num" data-assistant-library-count></span></button>
                 ${key("data-assistant-side-toggle", "list", uiText.text("workbench.assistant-dock.information"), ` aria-expanded="false" aria-controls="assistant-side"`, `<span class="assistant-side-dot" data-assistant-side-dot hidden></span>`)}
+                ${key("data-assistant-pair", "columns", uiText.text("workbench.assistant-dock.pair"), ' aria-pressed="false" hidden')}
                 ${key("data-assistant-expand", "maximize", uiText.text("workbench.assistant-dock.maximize"))}
                 ${key("data-assistant-retract", "minus", uiText.text("workbench.assistant-dock.restore"), " hidden")}
                 ${key("data-assistant-more", "more", uiText.text("workbench.assistant-dock.more"), ` aria-haspopup="menu" aria-expanded="false" aria-controls="assistant-more"`)}
@@ -124,8 +124,7 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
                   + renderMenuItem({ label: uiText.text("workbench.assistant-reading.library-short"), iconName: "paperclip", attrs: { "data-assistant-library-item": "", hidden: "" } })
                   + renderMenuItem({ label: uiText.text("workbench.handoff.open"), iconName: "arrow", attrs: { "data-assistant-handoff": "", hidden: "" } })
                   + renderMenuItem({ label: uiText.text("workbench.assistant-dock.pause"), iconName: "pause", attrs: { "data-assistant-control": "pause", hidden: "" } })
-                  + renderMenuItem({ label: uiText.text("workbench.assistant-dock.details"), iconName: "info", attrs: { "data-info-details-open": "", "aria-controls": "info-details" } })
-                  + renderMenuItem({ label: uiText.text("workbench.discussion.dock-right"), iconName: "panel", attrs: { "data-discussion-dock-right": "", hidden: "" } }) })}
+                  + renderMenuItem({ label: uiText.text("workbench.assistant-dock.details"), iconName: "info", attrs: { "data-info-details-open": "", "aria-controls": "info-details" } }) })}
             </header>
             <nav class="assistant-works" id="assistant-works" data-assistant-works aria-label="${uiText("workbench.assistant-dock.all-work")}" hidden></nav>
             <div class="assistant-page-takes" data-assistant-page-takes hidden>${icon("message")}<p><b>${uiText("workbench.assistant-dock.page-takes-title")}</b>${uiText("workbench.assistant-dock.page-takes-words")}</p>${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.assistant-dock.ask-assistant-instead"), attrs: { "data-assistant-ask-assistant": "" } })}</div>
@@ -141,7 +140,6 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
               <p class="assistant-empty" data-assistant-empty></p>
               <p class="assistant-event-hint" data-assistant-event-hint hidden></p>
             </div>
-            ${renderDiscussionBottomStream()}
             <button class="assistant-jump" type="button" data-assistant-jump hidden></button>
           </div>
           <aside class="assistant-side" id="assistant-side" data-assistant-side data-info="info" aria-label="${uiText("workbench.assistant-dock.information")}">
@@ -184,13 +182,11 @@ export function renderAssistantDock(primitives: { readText(value: string): strin
             </div>
             </section>
             ${renderInfoLists()}
-            ${renderDiscussionSidePane()}
           </aside>
         </div>
       </section>${renderAssistantPermissions()}${renderReviewPermission()}${renderAutomationRecommendations()}
       <p class="settings-form-error" data-automation-load-error role="alert" hidden></p>
       <div class="assistant-context-strip" data-assistant-context-strip role="group" hidden></div>
-      ${renderDiscussionCarried()}
       <div class="assistant-next-row" data-assistant-next-row hidden></div>
       <div class="assistant-popover assistant-notices" data-assistant-look role="group" aria-label="${uiText("workbench.assistant-notice.to-look-at")}" hidden></div>
       <div class="assistant-composer" data-assistant-composer data-composer-tools-in-add data-composer-next="${escapeHtml(add)}">

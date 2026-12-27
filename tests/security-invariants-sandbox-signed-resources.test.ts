@@ -17,7 +17,7 @@ import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { pluginPackageDigest, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
-import { createConnectorSourcePort, homeIntegrationRegistry, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host";
+import { createConnectorSourcePort, homeIntegrationRegistry, pluginInstallActions, PluginPackageStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { CONNECTOR_MANAGEMENT_WRITE, connectorPluginSlotActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { packageAuthor, packageFiles, payloadOf, codeBundle } from "./fixtures/code-package.js";

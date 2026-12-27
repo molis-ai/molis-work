@@ -94,7 +94,7 @@ export function goalReplicationDefinition(): ProjectReplicaDefinition {
       {"name":"acceptance_criteria","columns":["criterion_id","goal_id","statement","decision_method","pass_condition","target_json","required_evidence_json"],"keys":["criterion_id"]},
       {"name":"goal_relations","columns":["relation_id","from_goal_id","to_goal_id","type","state","reason","created_by","created_at","deactivated_at"],"keys":["relation_id"]},
       {"name":"goal_trash_records","columns":["trash_record_id","goal_id","trashed_at","trashed_by","trash_reason","restored_at","restored_by","restore_reason"],"keys":["trash_record_id"]},
-      {"name":"goal_trash_relation_records","columns":["trash_record_id","relation_id","prior_state","deactivated_at","restored_at"],"keys":["trash_record_id","relation_id"]},
+      {"name":"goal_trash_relation_records","columns":["trash_record_id","relation_id","deactivated_at","restored_at"],"keys":["trash_record_id","relation_id"]},
       {"name":"goal_event_configs","columns":["goal_id","current_version","updated_at","updated_by"],"keys":["goal_id"]},
       {"name":"goal_event_config_versions","columns":["goal_id","version","actor_id","created_at","config_event_id"],"keys":["goal_id","version"]},
       {"name":"goal_event_types","columns":["goal_id","type_id","type_version","name","purpose","semantic_family","source_json","fields_json","created_at","created_in_config_version","actor_id"],"keys":["goal_id","type_id","type_version"]},

@@ -2,7 +2,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, defineBackgroundTasksAction, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";

@@ -3,7 +3,8 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { HomeConsentLedger, MolisWorkLocalHost, readHomePluginInstallations, SHELF_INSTALLATION_GENERATION } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { HomeConsentLedger, readHomePluginInstallations, SHELF_INSTALLATION_GENERATION } from "@molis-ai/molis-work-app-local-host/testing";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { assertReleaseInstallations } from "./fixtures/plugin-installations.js";
 

@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { NOTIFICATION_LEVELS, type NotificationLevel } from "@molis-ai/molis-work-contracts/platform/notifications";
 import {
   NOTIFICATION_LATER_CHANGED, type NotificationChoice, type NotificationKindRef, type NotificationLater, type NotificationOccurrence, type NotificationPage, type NotificationPutOff,
-  type NotificationQuietRule, type NotificationReceipt, type NotificationRecord, type NotificationState, type NotificationTarget,
+  type NotificationQuietInput, type NotificationQuietRule, type NotificationReceipt, type NotificationRecord, type NotificationState, type NotificationTarget,
 } from "@molis-ai/molis-work-contracts/services/notifications";
 import { pageCursor, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import type { HomeTables, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
+import { checkedQuiet, quietNow, refuseQuiet, type QuietChoices } from "./quiet.js";
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS notifications (
@@ -89,7 +90,8 @@ export class Notifications<Content extends object> {
   /**
    * Says something happened. The same key with the same words changes nothing, whatever the person did with it; with other words it has
    * arrived again: unseen, at the level its kind has now, also when it was put off, and without another banner. So has one that waits for the
-   * person when its owner had said it was over: it still waits. One that waits brings back what they put off about the same thing.
+   * person when its owner had said it was over: it still waits. So has one whose owner
+   * says each time all that stands (`stands`): it stands again. One that waits brings back what they put off about the same thing.
    */
   post(input: NotificationOccurrence<Content>): NotificationReceipt {
     const id = randomUUID(), partition = input.partition_id ?? NOWHERE;
@@ -99,10 +101,10 @@ export class Notifications<Content extends object> {
       ON CONFLICT (owner_id, partition_id, key) DO UPDATE SET install_id = excluded.install_id, channel_id = excluded.channel_id, level = excluded.level,
         waits = excluded.waits, work_id = excluded.work_id, object_id = excluded.object_id, state = 'new', content_json = excluded.content_json,
         words = excluded.words, arrived_at = excluded.arrived_at, later_until = NULL, banner_at = excluded.arrived_at
-      WHERE notifications.words <> excluded.words OR excluded.waits = 1 AND notifications.state = 'over'
+      WHERE notifications.words <> excluded.words OR (excluded.waits = 1 OR ?) AND notifications.state = 'over'
       RETURNING notification_id`)
       .get(id, input.owner_id, input.install_id ?? null, partition, input.channel_id, input.key, this.#chosen().get(kindId(input)) ?? input.recommended,
-        input.waits ? 1 : 0, input.work_id ?? null, input.object_id ?? null, JSON.stringify(input.content), sha256Json(input.content), this.#now().toISOString());
+        input.waits ? 1 : 0, input.work_id ?? null, input.object_id ?? null, JSON.stringify(input.content), sha256Json(input.content), this.#now().toISOString(), input.stands ? 1 : 0);
     if (written) {
       // Something else about it waits for the person now: it does not stay where they put it before.
       if (input.waits && input.object_id !== undefined) this.takeBack(input, input.object_id);
@@ -226,6 +228,17 @@ export class Notifications<Content extends object> {
   /** The person's quiet times, in the order they were made. */
   quietRules(): NotificationQuietRule[] { return this.#settings<NotificationQuietRule>("quiet"); }
 
+  /**
+   * Adds a quiet time, or changes one (`ruleId`). A page it names has to be one there is now and a kind it lets through has to exist,
+   * except those the one being changed names already, so that turning it on or off still works after a plugin was taken out.
+   */
+  changeQuiet(input: NotificationQuietInput, known: QuietChoices, ruleId?: string): NotificationQuietRule[] {
+    const existing = ruleId === undefined ? undefined : this.quietRules().find(rule => rule.rule_id === ruleId);
+    if (ruleId !== undefined && !existing) throw refuseQuiet("actions.missing", "Quiet time not found", "workbench.notification.error-quiet-gone");
+    this.saveQuietRule(checkedQuiet(input, known, existing, this.#now()));
+    return this.quietRules();
+  }
+
   /** A pause that has ended goes when the next quiet time is kept: nothing shows it any more. */
   saveQuietRule(rule: NotificationQuietRule): void {
     const now = this.#now().toISOString();
@@ -293,14 +306,6 @@ const spaceOf = ({ partition_id }: Row): string | null => partition_id === NOWHE
 const putOffIds = ({ object_id, content_json }: Row): string => JSON.stringify([object_id, ...content_json === null ? [] : (JSON.parse(String(content_json)) as PutOffContent).also]);
 
 const kindId = (kind: NotificationKindRef): string => JSON.stringify([kind.owner_id, kind.channel_id]);
-
-function quietNow(rule: NotificationQuietRule, surface: string | null, now: Date): boolean {
-  if (!rule.enabled || rule.until !== undefined && rule.until <= now.toISOString()) return false;
-  if (rule.kind === "pause") return true;
-  if (rule.kind === "places") return !rule.surfaces?.length || surface !== null && rule.surfaces.includes(surface);
-  const { from = "", to = "" } = rule, clock = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
-  return from <= to ? from <= clock && clock < to : from <= clock || clock < to;
-}
 
 function condition(target: NotificationTarget): [where: string, values: string[]] {
   if ("notification_id" in target) return ["notification_id = ?", [target.notification_id]];

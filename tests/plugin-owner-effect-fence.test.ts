@@ -11,7 +11,7 @@ import { bindOwnerPluginAction } from "@molis-ai/molis-work-plugin-sdk";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
-import { PluginHostExecutor, LocalProjectDatabase, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, LocalProjectDatabase, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host/testing";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 test("W3-09-AUTH-03 the SDK owner binder retains the real old invocation instead of adopting a replacement directory entry", { timeout: 15_000 }, async t => {

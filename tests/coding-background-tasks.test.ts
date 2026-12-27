@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
-import { homeBackgroundTaskOf, LOCALE_COOKIE, LocalProjectDatabase, REPORTED_ENDED_SHOWN_MS } from "@molis-ai/molis-work-app-local-host";
+import { homeBackgroundTaskOf, LOCALE_COOKIE, LocalProjectDatabase, REPORTED_ENDED_SHOWN_MS } from "@molis-ai/molis-work-app-local-host/testing";
 import { BACKGROUND_TASKS_OUTPUT_TYPE, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionClient, type BackgroundTaskCollection } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OverviewIndexRow, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";

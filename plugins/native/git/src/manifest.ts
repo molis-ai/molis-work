@@ -12,8 +12,6 @@ export const GIT_PLUGIN_ID = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
 /** Named, not imported: subscribing to a Plugin is not depending on its code. */
 const CODING_PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const CODING_RUN_UPDATED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.run-updated";
-const CODING_FILE_CHANGED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.file-changed";
-const CODING_WORKSPACE_INVALIDATED_EVENT = "4195638c-0ef3-4d89-9f95-e97baad5e8c8.workspace-invalidated";
 
 /** The one thing Git tells the person by itself; what waits for their approval is told by the platform. */
 export const PUSH_FAILED_CHANNEL = "push-failed";
@@ -61,13 +59,13 @@ export const gitManifest: PluginManifest = {
     { permission: "storage:private", reason: "在本地保存当前选中的差异、提交说明草稿和冲突解决草稿", reason_text: { key: "git.permission.storage-private.reason" } },
     { permission: "workspace:read", reason: "只读查看项目关联文件夹的 Git 状态、分支摘要、差异和冲突文件", reason_text: { key: "git.permission.workspace-read.reason" } },
     // Starting a review only: whether the stage or the Git operation happens is a person's to approve, every time (PG-009).
-    { permission: "review:git-index", reason: "发起暂存或取消暂存审批，经你批准后才修改暂存区", reason_text: { key: "git.permission.review-git-index.reason" } },
-    { permission: "review:git-operation", reason: "发起提交、分支、推送、合并、拉取与解决冲突审批，经你批准后才执行", reason_text: { key: "git.permission.review-git-operation.reason" } },
-    // A writer's worktree and bringing a child's result back, for a plugin that runs turns (Coding), moved here with the Host's service (109-2).
+    { permission: "review:git-index", reason: "暂存或取消暂存：在 Git 页面点击时立即执行；由 AI 或其他插件发起时会先征求你的批准", reason_text: { key: "git.permission.review-git-index.reason" } },
+    { permission: "review:git-operation", reason: "本地提交：在 Git 页面点击时立即执行且可撤回；分支、推送、合并、拉取、解决冲突，以及由 AI 发起的操作会先征求你的批准", reason_text: { key: "git.permission.review-git-operation.reason" } },
+    // A writer's worktree and bringing a child's result back, for a plugin that runs rounds (Coding), moved here with the Host's service (109-2).
     { permission: "review:git-commit-push", reason: "逐一列出所选文件供你核对，经你批准后才提交并推送", reason_text: { key: "git.permission.review-git-commit-push.reason" } },
     { permission: "review:git-worktree-remove", reason: "发起移除独立工作树审批，经你批准后才删除文件夹", reason_text: { key: "git.permission.review-git-worktree-remove.reason" } },
-    { permission: "review:git-worktree", reason: "发起创建独立工作树审批，经你批准后才创建文件夹并授权", reason_text: { key: "git.permission.review-git-worktree.reason" } },
-    { permission: "review:git-integration", reason: "发起将子任务或独立工作树会话的文件改动写回主工作区的审批，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
+    { permission: "review:git-worktree", reason: "发起创建独立工作树审批，经你批准后才创建文件夹", reason_text: { key: "git.permission.review-git-worktree.reason" } },
+    { permission: "review:git-integration", reason: "发起将独立工作树对话的文件改动应用回主工作区的审批，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
     // The platform's restricted executor: Git runs git only through it, never a process of its own (S-git-plugin-command-scope).
     // Pull requests: Git asks the GitHub plugin, as itself, with the account the person chose below. The credential never reaches Git.
     { permission: "connections:use", reason: "使用你选择的 GitHub 账号读取此仓库的 PR", reason_text: { key: "git.permission.connections-use.reason" } },
@@ -137,16 +135,6 @@ export const gitManifest: PluginManifest = {
     publishes: [{ event_type_id: GIT_FILE_CHANGED_EVENT, type_version: 1 }, { event_type_id: GIT_OPERATION_UPDATED_EVENT, type_version: 1 }],
     subscribes: [
       { event_type_id: CODING_RUN_UPDATED_EVENT, type_version: 1, from_plugin_ids: [CODING_PLUGIN_ID] },
-      {
-        event_type_id: CODING_FILE_CHANGED_EVENT,
-        type_version: 1,
-        from_plugin_ids: [CODING_PLUGIN_ID],
-      },
-      {
-        event_type_id: CODING_WORKSPACE_INVALIDATED_EVENT,
-        type_version: 1,
-        from_plugin_ids: [CODING_PLUGIN_ID],
-      },
       // Operations Git asked for, once a person approved and the Host ran them. Only the Host sends it, so no source is named.
       { event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: 1 },
       // Every person-approved workspace operation of this project, whoever asked: a Coding worktree or integration too (BL-379).
@@ -161,6 +149,7 @@ export const gitManifest: PluginManifest = {
     { route_id: "git.select-diff", method: "POST", path: "/diff" },
     { route_id: "git.prepare-index", method: "POST", path: "/prepare-index" },
     { route_id: "git.summary", method: "GET", path: "/summary" },
+    { route_id: "git.commits.take", method: "POST", path: "/commits/taken" },
     { route_id: "git.signing.read", method: "GET", path: "/signing" },
     { route_id: "git.signing.set", method: "POST", path: "/signing" },
     { route_id: "git.signing.known", method: "GET", path: "/signing/known" },

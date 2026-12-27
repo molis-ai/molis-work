@@ -5,7 +5,7 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { roundSourceTexts } from "./fixtures/round-parts.js";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { assistantStepRow } from "@molis-ai/molis-work-app-local-host";
+import { assistantStepRow } from "@molis-ai/molis-work-app-local-host/testing";
 import { assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
 import { pageText } from "./fixtures/page-text.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";

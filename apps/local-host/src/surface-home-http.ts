@@ -2,7 +2,7 @@ import { webSurfaceSession } from "@molis-ai/molis-work-host-base";
 import type { HostHomeParts, HostPersonEntry } from "./project-host-ports.js";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, actionResultSubject, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PRESENTATION_FORM_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -405,8 +405,8 @@ async function enableMembership({ owner, project, runtime, transport, deliver }:
     if (now.state !== "disabled" && now.state !== "installed") throw homeCardChanged();
   };
   await transport.beforeEffect();
-  await invokeLocalWebCatalogAction(owner, async () => project, { ...projectPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID },
-    { plugin_id: member, enabled: true, expected_revision: target.expected_revision }, { signal: transport.signal!, sessionCurrent: assertCurrent });
+  await invokeLocalWebCatalogAction(owner, async () => project, { ...partitionPluginActions.set, provider_id: PROJECT_WORKSPACE_PROVIDER_ID },
+    { changes: [{ plugin_id: member, enabled: true }], expected_revision: target.expected_revision }, { signal: transport.signal!, sessionCurrent: assertCurrent });
   requireSynchronous(transport.assert_authority_current?.());
   deliver({ kind: "enabled" });
 }

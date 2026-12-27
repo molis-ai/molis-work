@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { describeSqliteSchema, homeSqlitePath, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { openHomePluginStore, projectActionAvailability, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
+import { openHomePluginStore, projectActionAvailability, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host/testing";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { grantHomeProbe, homeProbe, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -31,7 +31,7 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   t.after(async () => { releaseHeldHomeSqlite(home); await rm(home, { recursive: true, force: true }); });
   const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   const one = await project("A broken Home has a recovery page");
-  const { db } = openHomePluginStore(home);
+  const { db } = openHomePluginStore(home), own = db.prepare("SELECT space_id, descriptor FROM molis_storage_space WHERE singleton=1").get() as { space_id: string; descriptor: string };
   try {
     db.prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?,?)").run("original-install", JSON.stringify({ plugin_id: "5bca2afd-da80-4ccf-b6e9-fa3414079f23", install_id: "original-install",
       installation_generation: "original-generation", grants: ["storage:private", "retained:read"], state: "installed" }));
@@ -43,9 +43,12 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   const before = readStore(runtimePath(home)), beforeBytes = await readFile(runtimePath(home));
   const refusal = { code: "actions.forbidden", text_key: "common.error.forbidden" };
   assert.throws(() => openHomePluginStore(home), refusal);
+  // Whichever store is opened first says so: by its code, the project's own in its message, the Home's plugin store as it refuses above.
+  const foreignSpace = (error: { code?: unknown; message?: string }) => error.code === "storage.space_ownership_mismatch" || error.message === "SPACE_OWNERSHIP_MISMATCH"
+    || error.code === refusal.code && error.message === "Plugin store belongs to a different space";
   const client = host.actionClient(one.reference, false), caller = person(["goals:read"], one.project_id);
-  await assert.rejects(client.invoke(caller, goalsActions.snapshot, {}), /SPACE_OWNERSHIP_MISMATCH|storage\.space_ownership_mismatch/u);
-  await assert.rejects(async () => client.discover(caller), /SPACE_OWNERSHIP_MISMATCH|storage\.space_ownership_mismatch/u);
+  await assert.rejects(client.invoke(caller, goalsActions.snapshot, {}), foreignSpace);
+  await assert.rejects(async () => client.discover(caller), foreignSpace);
   const page = await request(`/projects/${one.project_id}`, { headers: { accept: "text/html" } });
   assert.equal(page.status, 200, await page.clone().text());
   assert.match(page.headers.get("content-type") ?? "", /^text\/html\b/iu);
@@ -77,6 +80,10 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   assert.throws(() => openHomePluginStore(home), refusal);
   assert.deepEqual(readStore(runtimePath(home)), before);
   assert.deepEqual(await readFile(runtimePath(home)), beforeBytes, "rechecking the refusal also leaves the ledger bytes intact");
+  // The Host had already begun some of its own parts here, and closing them reads the store: it has its owner back for that.
+  releaseHeldHomeSqlite(home);
+  const back = new DatabaseSync(runtimePath(home));
+  try { back.prepare("UPDATE molis_storage_space SET space_id=?, descriptor=? WHERE singleton=1").run(own.space_id, own.descriptor); } finally { back.close(); }
 });
 
 test("W3-06-F-04 SLIM-14 a failed candidate startup marks the install crashed while keeping partition private KV intact", { timeout: 60_000 }, async t => {

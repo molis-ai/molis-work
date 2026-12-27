@@ -4,7 +4,7 @@
   "locale": "zh",
   "messages": {
     "diff.board.files": "单轮改动文件列表 · 增删行数与长路径",
-    "diff.directory.name": "Diff",
+    "diff.directory.name": "差异对比",
     "diff.directory.summary": "逐行对比文件版本与改动，清晰核对每一处变化。",
     "diff.error.unreadable": "无法加载差异内容",
     "diff.error.choose-change": "无法读取该差异，请重新选择要对比的改动。",

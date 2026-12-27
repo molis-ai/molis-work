@@ -3,6 +3,7 @@
   "owner": "1057ecf4-58a6-4c70-9d49-8f55c16483f6",
   "locale": "ja",
   "messages": {
+    "cognia.reading.outline": "資料の目次",
     "cognia.source.artifact": "取り込み元",
     "cognia.source.artifact.pin.title": "取り込み元の固定版を保存",
     "cognia.source.artifact.pin.description": "取り込み元の名前と種類を読み取り専用の固定版として保存します。資料は含まれません。",

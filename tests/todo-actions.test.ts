@@ -876,7 +876,7 @@ function todoOnHome(t: { after(fn: () => void): void }) {
     } };
 }
 
-test("118-3 the home gets today's to-dos, then those due within a week, then undated ones, five in all, with the page's own counts", async t => {
+test("118-3 the home gets today's to-dos, then those due within a week, then undated ones, with the page's own counts", async t => {
   const f = todoOnHome(t);
   assert.deepEqual(validatePresentationDeclaration(todoManifest), []);
   await f.add("undated"); await f.add("undated, important", { important: true });
@@ -890,7 +890,7 @@ test("118-3 the home gets today's to-dos, then those due within a week, then und
   // Under way and due soon answers two views and is listed once.
   const both = await f.add("under way", { status: "doing", due_date: "2026-09-30" });
   const { answer, titles: shown } = await f.home();
-  assert.deepEqual(shown, ["overdue", "due today", "under way", "due Thursday", "undated, important"]);
+  assert.deepEqual(shown, ["overdue", "due today", "under way", "due Thursday", "undated, important", "undated"]);
   const { counts } = await f.change.invoke(actions.list, { view: "today" });
   assert.deepEqual(answer.summary, { key: "todo.presentation.summary", args: [["today", counts.today], ["overdue", 1], ["upcoming", counts.upcoming]].map(([name, number]) => ({ name, kind: "number", number })) });
   assert.deepEqual(answer.start, [], "a to-do needs its title, so nothing starts from empty input");
@@ -898,7 +898,7 @@ test("118-3 the home gets today's to-dos, then those due within a week, then und
   assert.equal((await f.home()).titles.includes("under way"), false);
   // The page draws its overdue group first, so however many important ones are planned for today, the home does not hide what is late.
   for (const n of [1, 2, 3, 4, 5]) await f.add(`important ${n}`, { important: true, planned_date: TODAY });
-  assert.deepEqual((await f.home()).titles, ["overdue", "important 1", "important 2", "important 3", "important 4"]);
+  assert.deepEqual((await f.home()).titles.slice(0, 6), ["overdue", "important 1", "important 2", "important 3", "important 4", "important 5"]);
 });
 
 test("118-3 a space that sets no dates still shows its to-dos; with none to do now the home gets nothing", async t => {

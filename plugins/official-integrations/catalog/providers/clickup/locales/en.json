@@ -22,11 +22,11 @@
     "clickup.task.create.help": "Create a task in a list. Supply due_date in Unix milliseconds.",
     "clickup.task.update": "ClickUp · Update a task",
     "clickup.task.update.help": "Change the task name, status, assignees, or due date. Enter the due date in Unix milliseconds.",
-    "clickup.task.notify-author": "Also notify the comment author",
     "clickup.task.comment": "ClickUp · Comment on a task",
     "clickup.task.comment.help": "Post a plain-text comment. Other assignees and watchers are notified. Choose whether to notify the comment author too.",
     "clickup.does.things": "tasks",
     "clickup.does.writes": "creating, editing, or commenting on tasks",
-    "clickup.does.watches": "task updates in the first workspace"
+    "clickup.does.watches": "task updates in the first workspace",
+    "clickup.task.notify-author": "Also notify the comment author"
   }
 }

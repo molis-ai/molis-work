@@ -8,27 +8,24 @@ import vm from "node:vm";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { imagesActions as actions, imagesErrors, type ImageGeneration, type ImageProviderRequest } from "@molis-ai/molis-work-plugin-images";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import { type PluginImageModel } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { imageRuntimeFixture } from "./fixtures/images-runtime.js";
 
 // W5-01-IMGPORT-01: protocol requests contain no credentials and validate actual returned images.
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
 const request: ImageProviderRequest = {
-  protocol: "openai-images", base_url: "https://images.example/v1", model: "gpt-image-1.5",
-  slot_id: "fef3481e-b8f4-4987-8017-799a490c9003", expected_revision: "fixed-revision",
+  model: { provider_id: "studio", model_id: "gpt-image-1.5" }, expected_revision: "fixed-revision",
   prompt: "一只纸雕狐狸\n  白い背景  🦊\n  Orange paper.", size: "1024x1024",
 };
-const inProcessProvider = { inference: false as const, provider: { origin: new URL(request.base_url).origin } };
+const inProcessProvider = { inference: false as const, provider: { origin: "https://images.example" } };
 
-test("images: Host receives the original model, prompt, opaque connection revision and cancellation signal", async t => {
+test("images: Host receives the original model, prompt, opaque revision and cancellation signal", async t => {
   const send = t.mock.fn<ImageGeneration>(async () => [{ bytes: PNG, mime: "image/png" }]);
   const f = await providerFixture(t, send);
   const done = await f.finish((await f.start()).id);
   assert.equal(send.mock.callCount(), 1);
   const [input, signal] = send.mock.calls[0]!.arguments;
   assert.deepEqual(input, request);
-  assert.equal(input.expected_revision, "fixed-revision");
-  assert.equal(Object.hasOwn(input, "credential_ref"), false);
-  assert.equal(Object.hasOwn(input, "resolveCredential"), false);
   assert.ok(signal instanceof AbortSignal);
   assert.equal(done.status, "succeeded");
   assert.equal(done.prompt, request.prompt, "the saved job keeps the exact prompt sent to the provider");
@@ -38,24 +35,11 @@ test("images: Host receives the original model, prompt, opaque connection revisi
 
 test("images: Gemini selection and aspect ratio pass through without text emulation", async t => {
   const { size: _size, ...target } = request;
-  const input = { ...target, protocol: "gemini-images" as const, model: "gemini-image", aspect_ratio: "16:9" };
+  const input = { ...target, model: { provider_id: "studio", model_id: "gemini-image" }, aspect_ratio: "16:9" };
   const send = t.mock.fn<ImageGeneration>(async () => [{ bytes: PNG }]);
   const f = await providerFixture(t, send);
   assert.equal((await f.finish((await f.start(input)).id)).status, "succeeded");
   assert.deepEqual(send.mock.calls[0]!.arguments[0], input);
-});
-
-test("images: only HTTPS endpoints are accepted, with no credentials or secret-bearing query parameters; plain-HTTP loopback is refused too (decision 98)", async t => {
-  const f = await imageRuntimeFixture(t, inProcessProvider);
-  const client = f.client();
-  const save = (base_url: string) => client.invoke(actions.saveConnection, { ...f.input, base_url });
-  const { connection } = await save("https://example.com/v1/");
-  assert.equal(connection.base_url, "https://example.com/v1");
-  const before = await client.invoke(actions.connections, {});
-  for (const [url, code] of [["http://localhost:8787/v1", "images.invalid_url"], ["http://127.0.0.1:8787/v1", "images.invalid_url"], ["http://[::1]:8787/v1", "images.invalid_url"], ["http://example.com/v1", "images.invalid_url"], ["https://user:pass@example.com/v1", "images.invalid_url"], ["https://example.com?key=secret", "images.invalid"], ["https://example.com/#fragment", "images.invalid"], ["file:///tmp/image.png", "images.invalid_url"]]) {
-    await assert.rejects(save(url), { code });
-  }
-  assert.deepEqual(await client.invoke(actions.connections, {}), before);
 });
 
 // The public job stores the provider failure's reason code, never its words. Observe the real error factory as well to retain the exact code check.
@@ -115,7 +99,7 @@ test("images: cancellation stops local waiting even if an injected execution por
   assert.equal((await f.finish(job.id)).status, "interrupted");
   assert.equal(cancelled.mock.calls[0]?.result?.code, "images.cancelled");
   const cancelledClient = f.runtime.client("project-a", { signal: controller.signal });
-  await assert.rejects(cancelledClient.invoke(actions.start, { connection_id: job.connection_id, request_id: randomUUID(), prompt: request.prompt }), { name: "AbortError" });
+  await assert.rejects(cancelledClient.invoke(actions.start, { model: { provider_id: job.connection_id, model_id: job.model }, request_id: randomUUID(), prompt: request.prompt }), { name: "AbortError" });
   assert.equal(send.mock.callCount(), 1, "an already-aborted call never reaches the provider");
 });
 
@@ -125,9 +109,10 @@ async function providerFixture(t: TestContext, generate: ImageGeneration, hooks:
   beforeEffect?(): void;
   beforeFile?(binding: { authorization_id: string; revision: string }): void;
 } = {}) {
-  const binding = { connection_id: "account", available: true, has_key: true, revision: request.expected_revision, authorization_id: "original-grant" };
+  const binding = { available: true, revision: request.expected_revision, authorization_id: "original-grant" };
+  const models = (["gpt-image-1.5", "gemini-image"] as const).map((model_id, index): PluginImageModel => ({ provider_id: "studio", model_id, provider_name: "Studio", model_name: model_id,
+    api_format: index ? "gemini-images" : "openai-images", available: true, is_default: !index }));
   let writes = 0, finished: Promise<unknown> | undefined;
-  const unexpected = () => assert.fail("a generation does not change its binding or write through the read handle");
   const runtime = await imageRuntimeFixture(t, { ...inProcessProvider, context(context) {
     if (context.project_id !== "project-a") return context;
     const services = context.services;
@@ -135,9 +120,8 @@ async function providerFixture(t: TestContext, generate: ImageGeneration, hooks:
     const { background, database, ownerFiles } = services;
     return { ...context, services: { ...services,
       imageGeneration: {
-        templates: () => [],
-        connections: () => [], inspect: () => ({ ...binding }), bind: unexpected, unbind: unexpected,
-        async generate(input, options) { return { revision: input.expected_revision, images: await generate(input, options!.signal!) }; },
+        models: () => models, inspect: () => ({ ...binding }),
+        async generate(input, options) { return { images: await generate(input, options!.signal!) }; },
       },
       background: { ...background!, async start(work, options) {
         const execution = await background!.start(control => work({ ...control,
@@ -156,10 +140,7 @@ async function providerFixture(t: TestContext, generate: ImageGeneration, hooks:
   return { runtime, binding, files: ports.ownerFiles!, db: { committed: () => writes },
     storedJob: (id: string) => ports.database!.get("SELECT * FROM jobs WHERE id = ?", [id]),
     async start(input = request) {
-      const { connection } = await client.invoke(actions.saveConnection, {
-        create_id: input.slot_id, name: "Studio", api_format: input.protocol, base_url: input.base_url, model: input.model,
-      });
-      const { job } = await client.invoke(actions.start, { request_id: randomUUID(), connection_id: connection.id, prompt: input.prompt,
+      const { job } = await client.invoke(actions.start, { request_id: randomUUID(), model: input.model, prompt: input.prompt,
         ...(input.size ? { size: input.size } : {}), ...(input.aspect_ratio ? { aspect_ratio: input.aspect_ratio } : {}) });
       return job;
     },
@@ -171,7 +152,7 @@ async function providerFixture(t: TestContext, generate: ImageGeneration, hooks:
   };
 }
 
-for (const change of ["rename", "cancel", "revoke", "rebind-before-file"] as const) {
+for (const change of ["rename", "cancel", "revoke", "rekey-before-file"] as const) {
   test(`B-I1 C-09: paid image storage after ${change} during generation`, async t => {
     const controller = new AbortController(), sent = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
     let permitted = true;
@@ -183,9 +164,9 @@ for (const change of ["rename", "cancel", "revoke", "rebind-before-file"] as con
       signal: controller.signal,
       beforeEffect() { if (!permitted) throw new Error("grant revoked"); },
       beforeFile(binding) {
-        if (change === "rebind-before-file") {
+        if (change === "rekey-before-file") {
           binding.authorization_id = "new-grant";
-          binding.revision = "rebound";
+          binding.revision = "rekeyed";
         }
       },
     });
@@ -207,7 +188,7 @@ for (const change of ["rename", "cancel", "revoke", "rebind-before-file"] as con
     } else {
       const outcome = result.status, authorizationId = f.binding.authorization_id, stored = f.storedJob(accepted.id);
       assert.equal(outcome, "interrupted");
-      if (change === "rebind-before-file") assert.equal(authorizationId, "new-grant");
+      if (change === "rekey-before-file") assert.equal(authorizationId, "new-grant");
       assert.deepEqual(stored, job);
       assert.equal(db.committed(), admittedWrites);
       assert.deepEqual(files.list("assets"), []);
@@ -223,9 +204,6 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   const send = t.mock.fn<ImageGeneration>(async () => [{ bytes: PNG, mime: "image/png" }]);
   const f = await providerFixture(t, send);
   const client = f.runtime.client();
-  const { connection } = await client.invoke(actions.saveConnection, {
-    create_id: request.slot_id, name: "坏答复验证", api_format: request.protocol, base_url: request.base_url, model: request.model,
-  });
 
   const storage = new Map<string, string>();
   const draftKey = "molis-work-images-draft:project-a";
@@ -286,8 +264,8 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   const postKeys: (string | null)[] = [];
   const mockFetch = async (input: string, init?: { method?: string; body?: string; headers?: HeadersInit }) => {
     const url = String(input), method = init?.method ?? "GET";
-    if (method === "GET" && url.endsWith("/connections")) {
-      const data = await client.invoke(actions.connections, {});
+    if (method === "GET" && url.endsWith("/models")) {
+      const data = await client.invoke(actions.models, {});
       return new Response(JSON.stringify(data), { status: 200, headers: { "content-type": "application/json" } });
     }
     if (method === "GET" && url.includes("/jobs")) {
@@ -366,7 +344,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
     loadMedia() {},
   });
   for (const cb of visibleCallbacks) cb(new AbortController().signal);
-  // Wait for initial connection + job reads to populate s.conns and select connection.id.
+  // Wait for the first reads of the models and the jobs: the default model is picked.
   for (let tick = 0; tick < 20; tick++) await new Promise(resolve => setImmediate(resolve));
   getNode("[data-images-prompt]").value = "同一个请求只生成一次";
   getNode("[data-images-size]").value = "1024x1024";
@@ -392,7 +370,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   assert.deepEqual(posts[1], posts[0], "the retry keeps the exact original body and request_id");
   assert.equal(posts[0]!.request_id, storedAfterFirst.pending!.request_id);
   assert.deepEqual(postKeys, [posts[0]!.request_id, posts[0]!.request_id], "an explicit retry reuses the write key");
-  assert.equal(posts[0]!.connection_id, connection.id);
+  assert.deepEqual(posts[0]!.model, request.model);
   assert.equal(JSON.stringify(Object.fromEntries(Object.entries(posts[0]!).filter(([k]) => k !== "request_id"))), storedAfterFirst.pending!.fingerprint);
   assert.equal(accepted[0]!.status, 202);
   assert.deepEqual(accepted[1], accepted[0], "both accepted POSTs identify the same persisted job");

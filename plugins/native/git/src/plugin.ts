@@ -49,6 +49,7 @@ function gitRoutes(context: PluginStartContext): PluginRouteBinding[] {
     route(gitActions.saveResult, request => request.body),
     // Source control: the repository's state, the operations asked for, and a new one.
     route(gitActions.summary, named),
+    route(gitActions.commitsTake, request => request.body),
     route(gitActions.signingRead, named),
     route(gitActions.signingSet, request => request.body),
     route(gitActions.signingKnown, request => ({ public_key: String(request.query?.public_key ?? "") })),
@@ -131,7 +132,7 @@ export function createGitPlugin(ports: GitPluginPorts = {}): PluginDefinition {
           readAgain();
         },
         onEvent: async (event, delivery) => {
-          // A Run wrote, or invalidated what it had prepared; a person-approved operation ran in the workspace, whoever asked
+          // A Run stopped or waits to be checked; a person-approved operation ran in the workspace, whoever asked
           // (`host.workspace.changed@1`, BL-379); or one Git asked for has run (`host.review.settled@1`, sent only to this
           // installation, S-54). Either way the working tree on screen may no longer be the one on disk.
           delivery.beforeEffect();

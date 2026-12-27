@@ -2,7 +2,7 @@ import { objectLink, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-cont
 import { escapeHtml, icon, renderBadge, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { TEMPLATE_CARDS } from "../template-cards.js";
 import type { PagesTemplateChoice, PagesTemplateChoices } from "../templates.js";
-import { PRESS_HOLDS_MS, readAllPages, required } from "./dom.js";
+import { readAllPages, required } from "./dom.js";
 import type { DocumentAnswer } from "./dom.js";
 import { createPage, openDocument, persist, placed } from "./document.js";
 import { pageTail } from "./page.js";
@@ -10,6 +10,9 @@ import { showNote } from "./notes.js";
 import type { PagesPage } from "./page.js";
 
 const uiText = globalThis.t;
+
+/** The workbench carries an object elsewhere only for a press of the last five seconds, and says nothing when it is later than that. */
+const PRESS_HOLDS_MS = 3_500;
 
 export function renderTemplateDialogs(): string {
   return `<dialog class="mw-dialog mw-dialog--form pages-template-dialog" data-pages-template-dialog aria-labelledby="pages-template-title">

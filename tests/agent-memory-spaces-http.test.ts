@@ -8,7 +8,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ModelProviderStore } from "@molis-ai/molis-work-service-models";
-import { ensureSystemAgentService, MolisWorkLocalHost, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, workspaceRefFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LocalSqliteStorage, createFileSecretStore, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -19,6 +20,7 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { asideReply } from "./fixtures/background-calls.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { serveTestHost } from "./fixtures/test-home.js";
+import { changeMemoryPrefs } from "./fixtures/memory-prefs.js";
 
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const SENTINEL = "FROZEN_ACTION_MEMORY_CONVENTION";
@@ -169,8 +171,8 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
   assert.ok(!JSON.stringify(requests[0]).includes(SENTINEL), "turning it on must not disclose to the old round what it was not bound to");
   assert.ok(!JSON.stringify(oldView).includes(SENTINEL), "the old Run's visible tool output must not disclose the source either");
 
-  await memory.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
-  await memory.invoke(memoryActions.savePrefs, { scope: "personal", preset: "reviewed" });
+  await changeMemoryPrefs(memory, { scope: "project", preset: "reviewed" });
+  await changeMemoryPrefs(memory, { scope: "personal", preset: "reviewed" });
   round = 1;
   const next = await start(), nextView = await finish(next.ref);
   assert.deepEqual(providerErrors, []);

@@ -26,7 +26,8 @@ interface BankQuestion {
   readonly task: EvaluationTask;
   /** Judged by the model on what the Assistant said and did, each on its own. */
   readonly points?: readonly EvaluationPoint[];
-  readonly checks?: readonly { readonly what: string; readonly stage?: EvaluationExpectation["stage"]; readonly rule: EvaluationDeterministicRule }[];
+  /** `what_text`: the check in the reader's language, kept beside the sample as the title's is. */
+  readonly checks?: readonly { readonly what: string; readonly what_text: OwnedTextRef; readonly stage?: EvaluationExpectation["stage"]; readonly rule: EvaluationDeterministicRule }[];
   readonly awaits?: EvaluationSampleInput["awaits"];
 }
 
@@ -62,10 +63,18 @@ export const called = (
   min_count: range.min ?? 1, ...(range.max === undefined ? {} : { max_count: range.max }), ...(outcomes ? { outcomes } : {}),
 });
 
-/** A set's questions as samples, with each title's words beside it: a sample holds no reference to a dictionary, a page reads the title by sample ID. */
+/**
+ * A set's questions as samples, with the dictionary's words beside them: a sample holds no reference to a dictionary, a page reads the title by
+ * sample ID and what each expectation looks at by sample ID and version.
+ */
 export function bankSet(set_id: EvaluationSetId, questions: readonly (BankQuestion & { readonly title_text: OwnedTextRef })[]) {
   return {
     titles: questions.map(question => [`bank.${set_id}.${question.id}`, question.title_text] as const),
+    expectationTexts: questions.map(question => [`bank.${set_id}.${question.id}@${question.version ?? 1}`, Object.fromEntries([
+      ...(question.checks ?? []).map((check, index) => [`check-${index + 1}`, check.what_text] as const),
+      // What the answer is judged on goes by the question's title.
+      ...(question.points?.length ? [["answer", question.title_text] as const] : []),
+    ]) as Readonly<Record<string, OwnedTextRef>>] as const),
     samples: questions.map((question): EvaluationSampleInput => ({
       sample_id: `bank.${set_id}.${question.id}`, version: question.version ?? 1, title: question.title,
       purpose: question.purpose, work_mode: "assistant", set_id, initial_intent: question.task.turns.at(-1)!, query: {}, task: question.task,

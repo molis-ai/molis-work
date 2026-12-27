@@ -116,7 +116,8 @@ export function acceptanceView(subject: AcceptanceSubject, rows: SubjectRows, vo
       awaiting_voucher: awaiting, satisfied: person === "accepted" || (!row.requires_person && !overturned && verified && person !== "returned"), history };
   });
   const count = (test: (item: AcceptanceRequirementState) => boolean) => requirements.filter(test).length;
-  return { subject, version: current?.version ?? null, round: current?.round ?? 0, requirements,
+  const asked = rows.requirements.at(-1);
+  return { subject, version: current?.version ?? null, round: current?.round ?? 0, requirements, asked: asked ? { at: asked.created_at, by_person: asked.by_person } : null,
     counts: { total: requirements.length, verified: count(item => item.verified), needs_person: count(item => item.person !== "not_needed"), accepted: count(item => item.person === "accepted"), satisfied: count(item => item.satisfied) },
     complete: requirements.length > 0 && requirements.every(item => item.satisfied),
     changes: current && current.round > 1 ? { summary: current.summary, touched: requirements.filter(item => touched(current, item.id)).map(item => item.id) } : null };

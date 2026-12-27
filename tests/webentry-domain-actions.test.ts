@@ -15,18 +15,17 @@ import {
   type ActionCallContext,
   type ActionProviderRegistration,
 } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MolisWorkLocalHost, installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import {
   BrowserSiteDecisions,
   ComputerSettings,
   LOCAL_OWNER_PERMISSIONS,
-  MolisWorkLocalHost,
   bindLocalWebActions,
   handleBrowserHttp,
   handleComputerHttp,
   homeAgentDefinitions,
-  installHostUiText,
   type ComputerShelf,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { ComputerRecords } from "@molis-ai/molis-work-service-computer";
 import { withConnectorConnections, type StoredMcpConfiguration } from "@molis-ai/molis-work-service-connectors";
 import {

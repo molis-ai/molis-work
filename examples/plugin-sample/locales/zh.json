@@ -64,6 +64,8 @@
     "notes.permission.agent-run.reason": "运行示例便笺助手处理你的请求",
     "notes.action.notes-from-file.title": "从文件创建便笺",
     "notes.action.notes-from-file.description": "提取 PDF、Word、Excel、网页或文本文件中的文字，保存为示例便笺。",
+    "notes.action.notes-remind.title": "提醒我看一张便笺",
+    "notes.action.notes-remind.description": "到你定的时间，通知你看这张示例便笺",
     "notes.permission.materials-read.reason": "读取要导入为便笺的文件内容",
     "notes.permission.notifications-write.reason": "在示例设定的提醒时间到达时发送通知",
     "notes.notification.time-came": "定时提醒",

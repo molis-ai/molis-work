@@ -37,7 +37,6 @@
     "dataset.dialog.discard": "Discard and leave",
     "dataset.dialog.discard-confirm": "You have unsaved edits. Leaving now will discard them.",
     "dataset.dialog.reload-confirm": "Reloading will discard unsaved edits. Continue?",
-    "dataset.dialog.rollback-confirm": "Restore this version? It will replace the table’s current contents. To keep what you have now, choose “Save version” first.",
     "dataset.directory.name": "Dataset",
     "dataset.directory.summary": "Create and edit tables, import or export CSV, and restore earlier versions.",
     "dataset.editor.back": "Back to table list",
@@ -80,12 +79,10 @@
     "dataset.help.advanced-summary": "Fixed versions and version history",
     "dataset.help.example-1": "Import a CSV file, add columns and filter rows by text",
     "dataset.help.example-2": "Save a fixed version to Artifacts so other plugins can use it",
-    "dataset.help.scope": "You’ll be asked before a CSV import replaces a table. Restore a saved version to revert changes, or create a new table from a fixed version.",
+    "dataset.help.scope": "Importing a CSV replaces the current table and can be undone immediately. Restore a saved version to revert changes, or create a new table from a fixed version.",
     "dataset.help.title": "Dataset",
     "dataset.help.what": "Create tables in Personal Space or a project, import or export CSV files, filter rows by text, and save fixed versions.",
-    "dataset.import.action": "Import",
     "dataset.import.choose-file": "Choose CSV file…",
-    "dataset.import.confirm": "Importing this CSV will replace all current columns and rows in this table. Continue?",
     "dataset.import.done": {
       "plural_arg": "count",
       "forms": {
@@ -93,11 +90,12 @@
         "other": "Imported {count} rows"
       }
     },
+    "dataset.import.encoding": "Couldn’t detect this file’s text encoding, so the table wasn’t changed. Save it as UTF-8 and import again.",
     "dataset.import.failed": "Couldn’t confirm whether the CSV was imported. Check the table first; if the data wasn’t imported, review the CSV and try again.",
     "dataset.import.paste": "Paste CSV",
     "dataset.import.pasted": "Import pasted content",
     "dataset.import.placeholder": "Name,Score",
-    "dataset.import.summary": "Import CSV (replaces all rows and columns)",
+    "dataset.import.summary": "Import CSV (replaces the current table; undoable)",
     "dataset.list.more": "Load more",
     "dataset.list.empty-table": "Empty table",
     "dataset.list.failed-hint": "Try again in a moment",

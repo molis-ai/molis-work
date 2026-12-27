@@ -40,7 +40,7 @@ const historyRow = (page: ImagesPage, job: ImageJob): HTMLButtonElement => {
   return node;
 };
 
-/** A reading of the history or the services that failed, said where the list is; without one, that line goes. */
+/** A reading of the history or the image models that failed, said where the list is; without one, that line goes. */
 export function listFailure(page: ImagesPage, failure?: { readonly error: unknown; readonly fallback: string; retry(): void }): void {
   const note = "[data-images-list-note]", box = page.field("history-failed");
   if (failure) page.showFailure(failure.error, failure.fallback, note, { retry: failure.retry });
@@ -51,13 +51,13 @@ export function listFailure(page: ImagesPage, failure?: { readonly error: unknow
   paintEmpty(page);
 }
 
-/** What an empty list says: connect a service first, or that nothing was generated yet. Nothing until the history and the services are read. */
+/** What an empty list says: set up an image model first, or that nothing was generated yet. Nothing until the history and the models are read. */
 export function paintEmpty(page: ImagesPage): void {
   const { s } = page;
   const empty = s.olderPage === null && !s.jobs.length && page.field("history-failed").hidden;
-  const none = s.services === "read" && !s.conns.length;
-  page.field("directory-connection-empty").hidden = !empty || !none;
-  page.field("history-empty").hidden = !empty || none || !s.services;
+  const none = s.modelsRead === "read" && !s.models.length;
+  page.field("directory-model-empty").hidden = !empty || !none;
+  page.field("history-empty").hidden = !empty || none || !s.modelsRead;
 }
 
 export function paintList(page: ImagesPage): void {
@@ -131,7 +131,6 @@ const failureText = (reason: string): string => {
     case "timeout": return uiText.text("images.failure.timeout");
     case "no_image": return uiText.text("images.failure.no_image");
     case "invalid_image": return uiText.text("images.failure.invalid_image");
-    case "invalid_url": return uiText.text("images.failure.invalid_url");
     case "connection_changed": return uiText.text("images.failure.connection_changed");
     case "provider_failed": return uiText.text("images.failure.provider_failed");
     case "runtime_unavailable": return uiText.text("images.failure.runtime_unavailable");

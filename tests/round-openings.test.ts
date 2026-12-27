@@ -3,7 +3,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
 import { materialOpening, roundOpenings, toldBefore, withdrawTold, type SessionIndex } from "@molis-ai/molis-work-service-agent-host/testing";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { at, conversation, finish, goesOn, holds, list, look, read } from "./fixtures/ai-conversation.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";

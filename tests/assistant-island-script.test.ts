@@ -82,7 +82,7 @@ test("a page handover sends directly with stable keys without touching the perso
   const sent: Array<[string, { named: string; written_by: string }]> = [];
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
     session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, choices: { ensureExecutors: async () => {} }, heading: { aboutObject: async () => {} },
-    composer: { toAssistant: noop, checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
+    composer: { checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
   });
   const text = "from the page", long = "page-message-".repeat(8);
   for (const message_id of ["handover", long + "a", long + "a", long + "b"]) {
@@ -107,7 +107,7 @@ test("a late handover cannot send or attach to the next draft, even on returning
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
     session: { signal: new AbortController().signal }, tray, editorState: { sending: 0 },
     choices: { ensureExecutors: async () => {} }, heading: { aboutObject: () => { tray.materialRevision++; return opened.promise; } },
-    composer: { toAssistant: noop, checkingReceipt: () => false, say: (text: string) => sent.push(text) }, materials: { paintMats: noop }, targeting: {},
+    composer: { checkingReceipt: () => false, say: (text: string) => sent.push(text) }, materials: { paintMats: noop }, targeting: {},
   });
   const first = delegate({ message_id:"handover", text:"from the page", materials:[{ title:"first", text:"original" }] });
   tray.materialRevision += 2; // Leave and reopen the original conversation.
@@ -117,16 +117,17 @@ test("a late handover cannot send or attach to the next draft, even on returning
   assert.deepEqual(tray.files, []);
 });
 
-test("a suggestion taken from the discussion waits for a draft that could not be read, and then joins it", async () => {
+test("a suggestion for another conversation waits for its draft when that could not be read, and then joins it", async () => {
   const notes: string[] = [], offers: Array<[{ message_id: string }, boolean]> = [], filled: string[] = [];
-  let discussing = true, reads = 0;
+  let reads = 0;
   const { take } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
-    session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, readText: t.text,
+    session: { signal: new AbortController().signal, works: [{ work_id: "work-2" }], curId: null }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, readText: t.text,
     display: { stepRow: { offer: (...args: typeof offers[number]) => offers.push(args) } }, host: { showToast: (text: string) => notes.push(text) },
-    composer: { toAssistant: () => { const left = discussing; discussing = false; return left; }, checkingReceipt: () => false, unsent: async () => ++reads === 1 ? null : "my own words" },
+    listing: { loadWorks: async () => {} }, switchTo: async () => {}, heading: {},
+    composer: { askAssistant: noop, checkingReceipt: () => false, unsent: async () => ++reads === 1 ? null : "my own words" },
     materials: { paintMats: noop }, setPanel: noop, input: { value: "", focus: noop },
   });
-  const suggestion = { message_id: "suggested", text: "from the page", materials: [] };
+  const suggestion = { message_id: "suggested", work_id: "work-2", text: "from the page", materials: [] };
   await take(suggestion, (text: string) => filled.push(text), true);
   assert.deepEqual([filled, notes], [[], [t.text("workbench.assistant-send.draft-unread")]]);
   assert.deepEqual(offers, [[suggestion, true]], "it is offered again as it was");
@@ -361,9 +362,9 @@ test("slash catalogs follow the new work selection or saved work and discard rep
     choices, compose: listener, session, input: { value: "" }, readText: t.text, starters: { startersFor: () => [] },
   });
   const checkRequests = (partition: string) => {
-    const pair = pending.splice(0);
-    assert.deepEqual(pair.map(request => request.route), ["capabilities", "methods"].map(name => `/projects/${partition}/api/assistant/${name}`));
-    return () => { pair[0]!.resolve({ capabilities: [{ title: partition, enabled: true }] }); pair[1]!.resolve({ methods: [{ name: partition }] }); };
+    const asked = pending.splice(0);
+    assert.deepEqual(asked.map(request => request.route), [`/projects/${partition}/api/assistant/methods`]);
+    return () => asked[0]!.resolve({ methods: [{ name: partition }] });
   };
   const home = menu.readCatalog(); checkRequests("personal")(); await home;
   session.project = { id: "board" };
@@ -376,7 +377,7 @@ test("slash catalogs follow the new work selection or saved work and discard rep
   const saved = menu.readCatalog(); checkRequests("saved")(); await saved;
   finishBoard(); await board;
   const commands = menu.commands();
-  assert.equal(commands.length, 2);
+  assert.equal(commands.length, 1);
   assert.ok(commands.every((row: { label: string }) => row.label.includes("saved")));
 });
 
@@ -940,6 +941,121 @@ test("91-3: handoff disconnects its layout MutationObserver on abort and followe
   assert.equal(streamClosed, 1, "follower stops its subscription on 401");
 });
 
+test("CUI-29: a draft whose receipt was lost is acknowledged once, and a later edit retires the interrupted save", async () => {
+  const navigator = { onLine: true }, work = { ...assistantWorkFixture, work_id: "work-1", draft: "", draft_revision: 4 };
+  const input = Object.assign(new EventTarget(), { value: "" }), writes: string[] = [];
+  const received = "先核对 **北门**\n  再点样书";
+  const drafts = assistantModule("drafts", { crypto, navigator }).createDrafts({
+    input, session: { works: [work], signal: new AbortController().signal }, getDraft: () => draft,
+    workAddress: String, host: { translate: String },
+    api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision?: number }) => {
+      writes.push(body.draft);
+      if (writes.length === 1) { navigator.onLine = false; throw new Error("receipt lost"); }
+      if (!navigator.onLine) throw new Error("offline");
+      assert.equal(body.expected_draft_revision, 4);
+      return { work: { ...work, draft_revision: 5, draft: received }, saved: false };
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  await assert.rejects(draft.write(received), /receipt lost/);
+  navigator.onLine = true;
+  await draft.retryWrite();
+  assert.equal(work.draft_revision, 5);
+  assert.equal(await draft.read(), received);
+  assert.equal(await draft.prepare(received), 4, "an equal draft is safe to read but cannot be claimed by Send");
+  await draft.retryWrite();
+  navigator.onLine = false;
+  await assert.rejects(draft.write("没写完"), /offline/);
+  input.value = "新的文字，尚未到保存时间";
+  input.dispatchEvent(new Event("input"));
+  navigator.onLine = true;
+  await draft.retryWrite();
+  assert.deepEqual(writes, [received, received, "没写完"]);
+});
+
+test("CUI-29: reconnecting before the edit timer fires protects a change, a deletion and an explicit send", async () => {
+  const navigator = { onLine: false }, work = { ...assistantWorkFixture, work_id: "work-1", draft: "原来的文字", draft_revision: 4 };
+  const input = Object.assign(new EventTarget(), { value: "" });
+  const remote = { ...work, draft: "另一窗口已保存", draft_revision: 5 };
+  const drafts = assistantModule("drafts", { crypto, navigator, t: { text: String } }).createDrafts({
+    input, session: { works: [work], signal: new AbortController().signal }, getDraft: () => draft,
+    workAddress: String, host: { translate: String },
+    api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision?: number }) => {
+      if (!navigator.onLine) throw new Error("offline");
+      const saved = body.expected_draft_revision === undefined || remote.draft_revision === body.expected_draft_revision;
+      if (saved) {
+        remote.draft = body.draft; remote.draft_revision++;
+      }
+      return { work: { ...remote }, saved };
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  for (const text of ["原来的文字，加一个字", ""]) {
+    navigator.onLine = false;
+    input.value = text; input.dispatchEvent(new Event("input"));
+    navigator.onLine = true;
+    await draft.retryWrite();
+    await assert.rejects(draft.write(text), /draft-unconfirmed/);
+    if (text) assert.equal(await draft.prepare(text), 4);
+    assert.equal(remote.draft, "另一窗口已保存");
+    assert.equal(remote.draft_revision, 5);
+  }
+});
+
+test("CUI-29: the last offline edit queued behind a slow acknowledgement uses that window's confirmed revision", async () => {
+  const navigator = { onLine: true }, work = { ...assistantWorkFixture, work_id: "work-1", draft: "", draft_revision: 1 };
+  const ack = Promise.withResolvers<void>(), remote = { ...work };
+  const drafts = assistantModule("drafts", { crypto, navigator, t: { text: String } }).createDrafts({
+    input: new EventTarget(), session: { works: [work], signal: new AbortController().signal },
+    workAddress: String, host: { translate: String },
+    api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision?: number }) => {
+      if (!navigator.onLine) throw new Error("offline");
+      const saved = body.expected_draft_revision === undefined || remote.draft_revision === body.expected_draft_revision;
+      if (saved) {
+        remote.draft = body.draft; remote.draft_revision++;
+      }
+      await ack.promise;
+      return { work: { ...remote }, saved };
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  const first = draft.write("慢回执");
+  navigator.onLine = false;
+  const mid = assert.rejects(draft.write("第二版"), /offline/), final = assert.rejects(draft.write("第三版"), /offline/);
+  ack.resolve();
+  await Promise.all([first, mid, final]);
+  navigator.onLine = true;
+  await draft.retryWrite();
+  assert.deepEqual([remote.draft, remote.draft_revision], ["第三版", 3]);
+});
+
+for (const elsewhere of [false, true]) test(`CUI-29: project Send advances the next edit only for its own clear (cleared elsewhere: ${elsewhere})`, async () => {
+  const navigator = { onLine: false }, work = { ...assistantWorkFixture, work_id: "work-1", draft: "发给项目", draft_revision: 7 };
+  const remote = { ...work }, next = "留在事项里";
+  const drafts = assistantModule("drafts", { crypto, navigator, t: { text: String } }).createDrafts({
+    input: new EventTarget(), session: { works: [work], signal: new AbortController().signal },
+    workAddress: String, host: { translate: String },
+    api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision: number }) => {
+      if (!navigator.onLine) throw new Error("offline");
+      const saved = body.expected_draft_revision === remote.draft_revision;
+      if (saved) { remote.draft = body.draft; remote.draft_revision++; }
+      return { work: { ...remote }, saved };
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  await assert.rejects(draft.write(next), /offline/);
+  if (elsewhere) { remote.draft = ""; remote.draft_revision++; }
+  navigator.onLine = true;
+  await draft.settle(7);
+  if (elsewhere) await assert.rejects(draft.retryWrite(), /draft-unconfirmed/);
+  else await draft.retryWrite();
+  assert.deepEqual([remote.draft, remote.draft_revision], elsewhere ? ["", 8] : [next, 9]);
+});
+
 test("messages displaced from a new conversation's draft stay whole beside it, and move with it to the work it becomes", async () => {
   const kept = new Map<string, string>(), input = Object.assign(new EventTarget(), { value: "" });
   const store = { get: (key: string) => kept.get(key) ?? null, set: (key: string, value: string | null) => { if (value === null) kept.delete(key); else kept.set(key, value); } };
@@ -1341,7 +1457,7 @@ test("P1-14: Edge Wheel handoff and molis:assistant-open with files or materials
     __TAURI__: { core: { invoke: async () => ({}) }, window: { getCurrentWindow: () => ({ isFullscreen: async () => false, onResized: async () => noop }) } },
   };
   const composer = assistantModule("composer", globals).createComposer({
-    api: async () => ({}), permissions: { needsPermission: () => false, requirement: () => "" }, refreshDiscussion: noop,
+    api: async () => ({}), permissions: { needsPermission: () => false, requirement: () => "" },
     switchTo: async () => {}, scopeLabel: () => "", info: { paintSum: noop }, targeting: { nextScope: "personal", nextExec: "assistant", nextMode: "" },
     choices: { executorChoices: () => [], modeOffer: () => null, allowsCharacter: () => false, selectedPartition: () => "personal" },
     openSendTo: noop, newDraftKey: () => "new-draft", heading: { drawHead: noop, eventOf: () => null, startNew: async () => {} },
@@ -1353,7 +1469,7 @@ test("P1-14: Edge Wheel handoff and molis:assistant-open with files or materials
     compose: new MiniElement("div"), workNav: null, setWorks: noop, worksToggle: null,
     materials: { paintMats: noop, bindDraft: noop, pageToAdd: () => null, pageObject: () => null, includedSelection: () => null, sendMaterials: () => [], hasPicks: () => false, visible: () => false },
     attention: { pop: null, close: noop, trigger: null }, layout: { spacious: () => true, setSide: noop }, sideToggle: null,
-    panel: null, display: { discussionMode: false }, island: new MiniElement("div"), setPanel: (open: boolean) => { panelOpen = open; },
+    panel: null, display: {}, island: new MiniElement("div"), setPanel: (open: boolean) => { panelOpen = open; },
     input: Object.assign(new MiniElement("textarea"), { value: "", readOnly: false, placeholder: "" }),
   });
   assistantModule("page-messages", globals).createPageMessages({

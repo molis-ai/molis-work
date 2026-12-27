@@ -6,7 +6,7 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { openArtifactProjectReference } from "@molis-ai/molis-work-module-artifacts";
-import { readProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { readProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 
 test("project result references are read from the project's workspace through the bounded reader", async () => {
   const directory = await mkdtemp(join(tmpdir(), "molis-work-artifact-reference-"));

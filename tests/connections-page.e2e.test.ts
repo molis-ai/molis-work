@@ -154,7 +154,7 @@ const words = (id: string) => `document.querySelector('${line(id)} [data-line-wo
 test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the page and an account's four rows read who uses it once; 换账号 moves those uses and keeps the account", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, next, answer, reads, usages, exceptions } = browser;
-  usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "Feed 来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }, { usage_id: "slot:1", title: "Coding 仓库", source: { provider_id: "system.connectors" } }], issues: [] });
+  usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "订阅来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }, { usage_id: "slot:1", title: "Coding 仓库", source: { provider_id: "system.connectors" } }], issues: [] });
   await open("gitlab");
   // ASC-73: a line for each account, the service's own part in one dialog, and the services with no account waiting under the box.
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connection-line]')].map(item => item.dataset.connectionLine)"), [WORK, HOME]);
@@ -188,7 +188,7 @@ test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the p
   const request = await next();
   // What the service now reports: the moved uses are the other account's.
   usages.set(WORK, { usages: [{ usage_id: "slot:1", title: "Coding 仓库", source: { provider_id: "system.connectors" } }], issues: [] });
-  usages.set(HOME, { usages: [{ usage_id: "feed:1", title: "Feed 来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }], issues: [] });
+  usages.set(HOME, { usages: [{ usage_id: "feed:1", title: "订阅来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }], issues: [] });
   assert.equal(request.url, `/api/settings/connectors/connections/${HOME}/switch`);
   assert.deepEqual(JSON.parse(request.body), { from_connection_id: WORK });
   assert.ok(reads.slice(before).includes(WORK), "the uses are read again right before the switch");
@@ -200,7 +200,7 @@ test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the p
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(WORK)}'))`), true, "the account switched from stays");
   // After the switch every account of the service reads who uses it again, and focus is back on this account's 换账号, not in the
   // hidden chooser.
-  await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === 'Coding 仓库' && document.querySelector('[data-connection-usages="${HOME}"]')?.textContent === 'Feed 来源 · molis、助理'`);
+  await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === 'Coding 仓库' && document.querySelector('[data-connection-usages="${HOME}"]')?.textContent === '订阅来源 · molis、助理'`);
   assert.equal(await page.evaluate(`document.activeElement === document.querySelector('[data-connection-switch="${WORK}"]')`), true);
   assert.equal(await page.evaluate(`document.activeElement.getAttribute('aria-expanded')`), "false");
   // N6: what an action answered is in a box of its own.
@@ -236,12 +236,12 @@ test("ASC-74 ASC-77: a switch with places it could not check or plugins that fai
   assert.ok(!said.includes(word("zh", ORIGINAL_STAYS)), "with places unchecked or a plugin failed, it never says the account keeps working");
 
   // A switch that fails (it may have timed out after the service moved some uses) reads the service's uses again.
-  usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "Feed 来源 · molis", source: { provider_id: "system.connectors" } }], issues: [] });
+  usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "订阅来源 · molis", source: { provider_id: "system.connectors" } }], issues: [] });
   await page.click(`[data-connection-switch="${WORK}"]`);
   const before = reads.length;
   await page.click(`${row(WORK)} [data-connection-switch-go]`);
   answer(await next(), { error: { code: "connector.switch.timeout", message: "timed out" } }, 504);
-  await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === 'Feed 来源 · molis'`);
+  await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === '订阅来源 · molis'`);
   const after = reads.slice(before);
   assert.ok(after.filter(id => id === WORK).length >= 2 && after.includes(HOME), `the switch's own read, then both accounts again: ${after}`);
   assert.deepEqual(exceptions, []);
@@ -250,7 +250,7 @@ test("ASC-74 ASC-77: a switch with places it could not check or plugins that fai
 test("ASC-74 ASC-77: after a new login takes over the old account's uses, both accounts read who uses them again", { timeout: 120_000 }, async t => {
   const browser = await openPage(t); if (!browser) return;
   const { page, open, next, answer, usages, exceptions } = browser;
-  const three = [{ usage_id: "feed:1", title: "Feed 来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }, { usage_id: "slot:1", title: "Coding 仓库", source: { provider_id: "system.connectors" } }];
+  const three = [{ usage_id: "feed:1", title: "订阅来源 · molis", source: { provider_id: "system.connectors" } }, { usage_id: "assistant:1", title: "助理", source: { provider_id: "system.connectors" } }, { usage_id: "slot:1", title: "Coding 仓库", source: { provider_id: "system.connectors" } }];
   usages.set(WORK, { usages: three, issues: [] });
   await open("gitlab");
   // Back from the login of one more account, added to take over 工作 GitLab's uses.
@@ -274,14 +274,14 @@ test("ASC-74: a connection whose service left the catalog reads who uses it when
   const browser = await openPage(t); if (!browser) return;
   const { page, open, rows, usages, reads, exceptions } = browser;
   rows.push(account(ORPHAN, "retired-service", "旧服务", "yijun-old", "oauth"));
-  usages.set(ORPHAN, { usages: [{ usage_id: "feed:9", title: "Feed 来源 · 旧", source: { provider_id: "system.connectors" } }], issues: [] });
+  usages.set(ORPHAN, { usages: [{ usage_id: "feed:9", title: "订阅来源 · 旧", source: { provider_id: "system.connectors" } }], issues: [] });
   await open("notion");
   assert.equal(await text(page, words(ORPHAN)), word("zh", "workbench.connection-lines.plugin-gone"));
   assert.equal(reads.includes(ORPHAN), false, "not read while closed");
   await page.click(`${line(ORPHAN)} .connection-line__more`);
-  await page.wait(`document.querySelector('${line(ORPHAN)} [data-line-usages]').textContent === 'Feed 来源 · 旧'`);
+  await page.wait(`document.querySelector('${line(ORPHAN)} [data-line-usages]').textContent === '订阅来源 · 旧'`);
   await page.click(`${line(ORPHAN)} [data-line-act="detail"]`);
-  await page.wait(`document.querySelector('[data-connector-orphan="${ORPHAN}"]').open && document.querySelector('[data-connection-usages="${ORPHAN}"]')?.textContent === 'Feed 来源 · 旧'`);
+  await page.wait(`document.querySelector('[data-connector-orphan="${ORPHAN}"]').open && document.querySelector('[data-connection-usages="${ORPHAN}"]')?.textContent === '订阅来源 · 旧'`);
   assert.equal(reads.filter(id => id === ORPHAN).length, 1);
   assert.deepEqual(exceptions, []);
 });

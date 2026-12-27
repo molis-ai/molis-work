@@ -3,7 +3,7 @@ import { goalsRenderers, testGoalUi as test, withGoalLocale } from "./goals-page
 import { type GoalsMomentumItem, type GoalsMomentumBoardView } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { currentLocale } from "@molis-ai/molis-work-app-local-host";
+import { currentLocale } from "@molis-ai/molis-work-app-local-host/testing";
 
 const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 const renderer = goalsRenderers.momentum({ translate: t.text, escapeHtml, icon, currentLocale,

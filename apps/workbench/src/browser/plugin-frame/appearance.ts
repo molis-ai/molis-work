@@ -128,7 +128,6 @@ interface BatchResult {
   readonly owners: readonly { owner: string; pages: readonly string[]; packs: readonly UiLocalePack[] }[];
 }
 interface Mounted { readonly id: string; readonly owner: string }
-export interface FrameStageWords { readonly title: string; readonly description: string }
 interface PendingLanguage {
   grant: { page_id: string };
   owner: string;
@@ -139,14 +138,6 @@ interface PendingLanguage {
 const pendingLanguages = new Map<string, PendingLanguage[]>();
 export const pageLanguage = () => document.documentElement.dataset.uiLanguageTag;
 const sameLanguage = (a: UiFrameLanguage, b: UiFrameLanguage) => a.tag === b.tag && a.html_lang === b.html_lang && a.intl === b.intl && a.direction === b.direction;
-
-/** Only this surface's already projected title and description go to the child. */
-export function frameStageWords(root: HTMLElement, fallback = root.dataset.workSurface ?? root.dataset.directoryPanel ?? ""): FrameStageWords {
-  const title = root.dataset.workSurfaceLabel ?? fallback;
-  const frame = root.querySelector<HTMLIFrameElement>(":scope > iframe[data-plugin-frame]");
-  if (frame && frame.title !== title) frame.title = title;
-  return { title: JSON.stringify(title), description: JSON.stringify(root.dataset.workSurfaceDescription ?? "") };
-}
 
 export function displayedLanguage(): UiFrameLanguage {
   const language = globalThis.molisWorkLanguageCatalog?.().languages.find(row => row.tag === pageLanguage());

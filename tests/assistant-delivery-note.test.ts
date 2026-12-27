@@ -5,12 +5,14 @@ import type { AgentTurnView } from "@molis-ai/molis-work-contracts/services/agen
 import type { AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantActivity, AssistantWorkObject, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { pagePack, pageText } from "./fixtures/page-text.js";
-import { assistantOutcomeSteps, assistantStepRow, deliveryNote, deliveryNoteHtml, deliverySteps, drawAssistantReply, isOpenable } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { assistantOutcomeSteps, assistantStepRow, deliveryNote, deliveryNoteHtml, deliverySteps, drawAssistantReply, isOpenable } from "@molis-ai/molis-work-app-local-host/testing";
 
 // specs/ai-input-receipts §9.2, stage 3e-2a: the work's delivery note. The Host draws it from the records the view already
 // carries: the runtime's ledger for the person's supplements, the AI's own statement kept apart, the round's activity, the
 // sub-tasks, the `result` edges and the session's queue. `say` stands in for the request's translation.
 const say = pageText("zh");
+installHostUiText();
 
 const steer = (id: string, state: AgentTurnSteer["state"], extra: Partial<AgentTurnSteer> = {}): AgentTurnSteer => ({ id, state, ...extra });
 const turn = (id: string, text: string, steered?: AgentTurnSteer, kind: AgentTurnView["kind"] = "user"): AgentTurnView => ({ turn_id: id, kind, text, at: null, ...(steered ? { steer: steered } : {}) });
@@ -120,7 +122,7 @@ test("RCPT-370: a correction points back to its original, a notice is not listed
   const queue = groups(whole)["待处理事项"]!;
   assert.match(queue, /排队中：「顺便发给团队」<\/li>/, "the person's own: no mark");
   assert.match(queue, /排队中：「Molis 补的一句」 · 由 Molis 生成/);
-  assert.match(queue, /<li>排队中：来自其他会话的更新<\/li>/);
+  assert.match(queue, /<li>排队中：来自其他对话的更新<\/li>/);
 });
 
 test("RCPT-371: the results are the work's result edges only, in their place in the view, and openable by the test the round outcome uses", () => {
@@ -170,7 +172,7 @@ test("RCPT-372: what is still missing lists every open item, and a queue that wa
   assert.match(text, /<li>结果：纪要 · 已不存在<\/li>/); assert.match(text, /<li>结果：草稿 · 暂时无法读取<\/li>/); assert.doesNotMatch(text, /成稿/);
   assert.doesNotMatch(text, /排队中|没有排队中的消息/, "a queue that was not read says nothing");
   const done = groups(html(base))["操作和子任务"]!;
-  assert.match(done, /<li>改动：预算表 · 已修改<\/li>/); assert.match(done, /<li>子任务：查数据 · 已结束<\/li>/); assert.doesNotMatch(done, /周报|排版/);
+  assert.match(done, /<li>改动：预算表 · 已修改<\/li>/); assert.match(done, /<li>子任务：查数据 · 本轮结束<\/li>/); assert.doesNotMatch(done, /周报|排版/);
   assert.equal(base.queued_inputs, undefined);
   const none = lacks({ ...base, queued_inputs: [] });
   assert.match(none, /<li>没有排队中的消息<\/li>/, "read, and nothing waits");

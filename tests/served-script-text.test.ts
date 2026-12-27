@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
 import { transformSync } from "esbuild";
-import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host";
+import { createLocalWebAssets } from "@molis-ai/molis-work-app-local-host/testing";
 
 // What the workbench script says to people is sent as written. The asset is UTF-8, so an escape would only double the bytes.
 const script = `

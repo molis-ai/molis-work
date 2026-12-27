@@ -118,6 +118,7 @@ export const CATALOG_DIRECTORY: Readonly<Record<string, Readonly<Record<string, 
     "context-toolbar": "workbench.catalog-board.ex.sec-context-toolbar",
     "input-receipts": "workbench.catalog-board.ex.sec-input-receipts",
     "conversation-reading": "workbench.catalog-reading.title",
+    "reading-index": "workbench.catalog-reading.index",
     "generated-connection": "common.component-connection-need.name",
   },
   workspace: {

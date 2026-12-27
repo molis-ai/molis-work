@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { checkCandidateKey, resolveApiConnection, withAccount, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { startService } from "./fixtures/integration-plugins.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";

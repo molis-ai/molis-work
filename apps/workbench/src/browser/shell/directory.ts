@@ -202,7 +202,7 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
         .join("");
     const scope = at?.closest<HTMLElement>("[data-dir-owner]")?.dataset.dirOwner;
     const input = at?.matches("[data-dir-query]") ? at as HTMLInputElement : null;
-    const range = input && [input.selectionStart, input.selectionEnd, input.selectionDirection] as const;
+    const range = input && [input.selectionStart, input.selectionEnd, input.selectionDirection ?? undefined] as const;
     const scroll = list.scrollTop;
     // Where it floats over the page its lines come clear one after another, in this order (workbench-frame.ts); a redraw while
     // it floats (the rows' read answering) stands still instead of playing that again, while the synchronous draw on opening keeps the stagger.

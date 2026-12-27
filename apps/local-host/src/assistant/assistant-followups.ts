@@ -23,7 +23,7 @@ async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: Ag
  * The Assistant's reminders and follow-ups (W4-05, the first collaborator split out of `AssistantService` along a
  * package-shaped boundary): the reminders the person set in Plugins, told once each as they come due; and the timed rounds
  * the person asked for on a work (kept in the platform's one due registry, which also works out when each comes next). It reaches the rest
- * of the Assistant only through `AssistantFollowUpPorts` and owns its own table (`AssistantFollowUpRecords`), so moving the
+ * of the Assistant only through `AssistantFollowUpPorts` and owns its own table (`FollowUpRecords`), so moving the
  * Assistant into its own package moves this file as it is.
  */
 
@@ -40,30 +40,36 @@ const HELD_UP = {
   busy: "workbench.assistant-followup.busy", "needs-check": "workbench.assistant-followup.needs-check", unreadable: "workbench.assistant-followup.unreadable",
 } as const;
 
-/** The rows of `assistant_followups`: one standing request each, read and written only here. */
-export class AssistantFollowUpRecords {
-  constructor(private readonly db: DatabaseSync, private readonly changed: (workId: string) => void) {}
-
-  list(actorId: string, workId?: string): AssistantFollowUp[] {
-    const rows = workId ? this.db.prepare("SELECT body FROM assistant_followups WHERE actor_id=? AND work_id=?").all(actorId, workId)
-      : this.db.prepare("SELECT body FROM assistant_followups WHERE actor_id=?").all(actorId);
-    return rows.map(row => JSON.parse(String(row.body)) as AssistantFollowUp).sort((a, b) => a.created_at.localeCompare(b.created_at));
-  }
-
+export interface FollowUpRecords {
+  list(actorId: string, workId?: string): AssistantFollowUp[];
   /** With `expected`, a running callback updates the row it read and never inserts a removed or changed standing request. */
-  save(actorId: string, followUp: AssistantFollowUp, expected?: AssistantFollowUp): boolean {
-    const saved = expected
-      ? Number(this.db.prepare("UPDATE assistant_followups SET body=? WHERE actor_id=? AND followup_id=? AND body=?")
-        .run(JSON.stringify(followUp), actorId, followUp.followup_id, JSON.stringify(expected)).changes) > 0
-      : (this.db.prepare("INSERT INTO assistant_followups(followup_id,actor_id,work_id,body) VALUES (?,?,?,?) ON CONFLICT(followup_id) DO UPDATE SET body=excluded.body")
-        .run(followUp.followup_id, actorId, followUp.work_id, JSON.stringify(followUp)), true);
-    if (saved) this.changed(followUp.work_id);
-    return saved;
-  }
+  save(actorId: string, followUp: AssistantFollowUp, expected?: AssistantFollowUp): boolean;
+  remove(actorId: string, followupId: string): boolean;
+}
 
-  remove(actorId: string, followupId: string): boolean {
-    return Number(this.db.prepare("DELETE FROM assistant_followups WHERE actor_id=? AND followup_id=?").run(actorId, followupId).changes) > 0;
-  }
+/** The rows of `assistant_followups`: one standing request each, read and written only here. */
+export function createFollowUpRecords(db: DatabaseSync, changed: (workId: string) => void): FollowUpRecords {
+  return {
+    list(actorId: string, workId?: string): AssistantFollowUp[] {
+      const rows = workId ? db.prepare("SELECT body FROM assistant_followups WHERE actor_id=? AND work_id=?").all(actorId, workId)
+        : db.prepare("SELECT body FROM assistant_followups WHERE actor_id=?").all(actorId);
+      return rows.map(row => JSON.parse(String(row.body)) as AssistantFollowUp).sort((a, b) => a.created_at.localeCompare(b.created_at));
+    },
+
+    save(actorId: string, followUp: AssistantFollowUp, expected?: AssistantFollowUp): boolean {
+      const saved = expected
+        ? Number(db.prepare("UPDATE assistant_followups SET body=? WHERE actor_id=? AND followup_id=? AND body=?")
+          .run(JSON.stringify(followUp), actorId, followUp.followup_id, JSON.stringify(expected)).changes) > 0
+        : (db.prepare("INSERT INTO assistant_followups(followup_id,actor_id,work_id,body) VALUES (?,?,?,?) ON CONFLICT(followup_id) DO UPDATE SET body=excluded.body")
+          .run(followUp.followup_id, actorId, followUp.work_id, JSON.stringify(followUp)), true);
+      if (saved) changed(followUp.work_id);
+      return saved;
+    },
+
+    remove(actorId: string, followupId: string): boolean {
+      return Number(db.prepare("DELETE FROM assistant_followups WHERE actor_id=? AND followup_id=?").run(actorId, followupId).changes) > 0;
+    },
+  };
 }
 
 /** A work as the follow-ups see it. */
@@ -79,7 +85,7 @@ interface FollowUpWork {
 /** Everything the follow-ups need from the Assistant, for one person. Nothing else of the service. */
 export interface AssistantFollowUpPorts<W extends FollowUpWork> {
   readonly actorId: string;
-  readonly records: AssistantFollowUpRecords;
+  readonly records: FollowUpRecords;
   now(): Date;
   /** The longest a Send's words may be: a timed round's words longer than that are refused when it is set, never cut. */
   readonly textLimit?: number;

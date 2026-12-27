@@ -425,7 +425,9 @@ export class DueRegistry {
   }
 
   expired(query: PageRequest & { readonly partition_id?: string; readonly install_id?: string; readonly source?: DueEntrySource; readonly entry_key?: string } = {}, reader = "scheduler"): Page<DueExpiredRecord> {
-    const filters = ["outcome = 'expired'"], values: string[] = [];
+    // A quiet Home may have had no writes to prune the previous month's plugin receipts.
+    const filters = ["outcome = 'expired'", "(source <> 'plugin' OR due_at >= ?)"];
+    const values = [new Date(this.now().getTime() - MISSED_KEPT_MS).toISOString()];
     for (const column of ["partition_id", "install_id", "source", "entry_key"] as const) {
       if (query[column] === undefined) continue;
       filters.push(`${column} = ?`);
@@ -462,12 +464,19 @@ export class DueRegistry {
           expired.push({ ...row, expired_at: at });
           continue;
         }
+        // The initial occurrence may predate a hold and still be in the registry when the Host returns.
+        const hold = this.db.prepare("SELECT since, until FROM due_holds WHERE partition_id = ?").get(row.partition_id) as { since: string; until: string } | undefined;
         let missed: string | null = row.due_at;
         while (missed !== null && Date.parse(missed) < oldest) {
           this.note({ ...row, due_at: missed }, "expired", at);
           expired.push({ ...row, due_at: missed, expired_at: at });
           // A Home closed for years is not walked day by day: only the times still kept are noted, and an interval's gap is noted once.
-          missed = nextTime(row.repeat, isInterval(row.repeat) ? oldest : Math.max(Date.parse(missed), now.getTime() - MISSED_KEPT_MS));
+          // nextTime is exclusive. For intervals take the latest eligible tick, including the exact grace boundary.
+          const after = isInterval(row.repeat)
+            ? Math.max(oldest - 1, now.getTime() - row.repeat.every_minutes * 60_000)
+            : Math.max(Date.parse(missed), now.getTime() - MISSED_KEPT_MS);
+          missed = nextTime(row.repeat, after);
+          if (hold && missed && missed > hold.since && missed < hold.until) missed = nextTime(row.repeat, Date.parse(hold.until) - 1);
         }
         this.advance(row, missed);
         if (missed !== null && Date.parse(missed) <= now.getTime()) due.push({ ...row, due_at: missed });

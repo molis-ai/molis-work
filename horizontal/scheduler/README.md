@@ -6,7 +6,7 @@ Package name: `@molis-ai/molis-work-service-scheduler`. It is an internal worksp
 
 ## A typical call
 
-A plugin registers a due entry in the Home's `due-registry` database with `services.due.register(entryKey, dueAt)` (batch 113, `113-4 ②` deleted the old shared project database `ScheduleService` / `services.scheduler` / `background.wakeups`). At the due time, `DueTimer` wakes only the matching (plugin, partition) instance through per-partition assembly and calls its `due` callback. It does not wake other partitions that are asleep (`S-partition-wake-scope`). An entry that is missed beyond the grace period (`RUN_MISSED_GRACE_MS`) is never run late; it is recorded as expired (user decision 2026-12-06 §5.3).
+A plugin registers a due entry in the Home database with `services.due.register({ entry_key, due_at })` (batch 113, `113-4 ②` deleted the old shared project database `ScheduleService` / `services.scheduler` / `background.wakeups`). At the due time, `DueTimer` wakes only the matching (plugin, partition) instance through per-partition assembly and calls the instance’s `onDue` handler. It does not wake other partitions that are asleep (`S-partition-wake-scope`). An entry that is missed beyond the grace period (`RUN_MISSED_GRACE_MS`) is never run late; it is recorded as expired (user decision 2026-12-06 §5.3).
 
 An entry that repeats is registered with `services.due.repeat(entryKey, timing)`. The registry keeps the rule or interval, works out the next time with the SDK's one calendar arithmetic, and advances the entry after each wake and past each missed time. Platform services register in the same way under their own owner: the assistant's follow-ups are entries of `system.assistant`.
 
@@ -32,7 +32,7 @@ Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-
 
 ## Local development
 
-Run the commands below in the **repository root**, with Node.js 24+ and the pnpm the repository configures. For first-time setup, run `pnpm install --frozen-lockfile` and `pnpm build`; after that you can check this package alone.
+Run the commands below in the **repository root**, with Node.js 24.15.x and pnpm 11.9.0. For first-time setup, run `pnpm install --frozen-lockfile --offline` and `pnpm build`; after that you can check this package alone.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-service-scheduler typecheck
@@ -54,7 +54,7 @@ The due list pages stably by time, install, partition, entry key and source. The
 - Public entry: `@molis-ai/molis-work-service-scheduler` (`src/index.ts`, exported through `dist`; do not import into `src/`); contract `@molis-ai/molis-work-contracts/services/scheduler`.
 - Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-storage`. Direction: contracts, shared utilities and storage adapter ports; it decides no business state ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
 - Invariants:
-  - The due registry (`src/index.ts`, unified work partition §6.1): one `due-registry` database per Home registers plugins' own due entries and the reminders read from the overview table's reminder column, by (install, partition, key). One `DueTimer` wakes, at the due time, only that one (plugin, partition) through per-partition assembly and starts no other partition. Different owners are woken side by side, so a slow one holds up only itself, whenever the others fall due (`S-partition-wake-scope`); an entry waits for the one before it of its own owner, at most five minutes. An entry missed while the machine was off or asleep (beyond the grace period `RUN_MISSED_GRACE_MS`) is never run late; it is recorded as expired directly and nothing wakes (ruled by the user, 2026-12-06 §5.3). An overview reminder fires once per key and time. When a partition is deleted, or a plugin is disabled in a partition or uninstalled, its entries here are cleared with it (`tests/partition-platform-services.test.ts`).
+  - The due registry (`src/index.ts`, unified work partition §6.1): one registry in the Home database registers plugins' own due entries and the reminders read from the overview table's reminder column, by (install, partition, key). One `DueTimer` wakes, at the due time, only that one (plugin, partition) through per-partition assembly and starts no other partition. Different owners are woken side by side, so a slow one holds up only itself, whenever the others fall due (`S-partition-wake-scope`); an entry waits for the one before it of its own owner, at most five minutes. An entry missed while the machine was off or asleep (beyond the grace period `RUN_MISSED_GRACE_MS`) is never run late; it is recorded as expired directly and nothing wakes (ruled by the user, 2026-12-06 §5.3). An overview reminder fires once per key and time. When a partition is deleted, or a plugin is disabled in a partition or uninstalled, its entries here are cleared with it (`tests/partition-platform-services.test.ts`).
   - An entry that waits for a change (`due_watches`, `due_watch_changes`, and `due_watch_change_works` for the pieces of work behind each) is due only while there is a change to hand over; one whose version was heard before is none. It is handed over however late, and only what it carried is let go of afterwards.
   - It runs no business logic; it only wakes the matching plugin instance as registered.
 - Run after a change: `node scripts/run-tests.mjs tests/scheduler.test.ts tests/recurrence.test.ts tests/partition-platform-services.test.ts`
@@ -64,7 +64,6 @@ The due list pages stably by time, install, partition, entry key and source. The
 
 - [Architecture and current implementation index](../../docs/SSOT-MATRIX.md)
 - [Scheduler service notes](../../docs/horizontal/scheduler.md)
-- [Architecture and current implementation index](../../docs/SSOT-MATRIX.md)
 
 - SSOT: `docs/SSOT-MATRIX.md`
 - Contract: `@molis-ai/molis-work-contracts/services/scheduler`

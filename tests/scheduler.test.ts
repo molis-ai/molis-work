@@ -463,3 +463,47 @@ test("a slow failed wake waits a full minute after failure, then twice that afte
   }
   assert.equal(due.next(), null);
 });
+
+test("a gap in an interval keeps the latest occurrence within the grace, including its exact boundary", t => {
+  const home = mkdtempSync(join(tmpdir(), "due-grace-edge-"));
+  let now = new Date("2026-12-14T00:00:00.000Z");
+  const owner = { install_id: "planner", plugin_id: "planner", partition_id: "p" }, due = openDueRegistry(home, { now: () => now });
+  t.after(() => { due.close(); rmSync(home, { recursive: true, force: true }); });
+  for (const every_minutes of [30, 2]) due.repeat(owner, String(every_minutes), { every_minutes, from: "2026-12-14T00:10:00.000Z" });
+  now = new Date("2026-12-14T00:50:00.000Z");
+  const ready = due.dueNow();
+  assert.deepEqual(ready.due.map(row => row.due_at).sort(), ["2026-12-14T00:40:00.000Z", now.toISOString()]);
+  assert.equal(ready.expired.length, 2);
+});
+
+test("catching up with an overdue interval does not run it inside a project hold", t => {
+  const home = mkdtempSync(join(tmpdir(), "due-hold-gap-"));
+  let now = new Date("2026-12-14T00:00:00.000Z");
+  const owner = { install_id: "planner", plugin_id: "planner", partition_id: "p" }, due = openDueRegistry(home, { now: () => now });
+  t.after(() => { due.close(); rmSync(home, { recursive: true, force: true }); });
+  const until = "2026-12-14T03:10:00.000Z";
+  for (const partition_id of ["p", "q"]) {
+    due.repeat({ ...owner, partition_id }, "news", { every_minutes: 30, from: "2026-12-14T00:10:00.000Z" });
+  }
+  now = new Date("2026-12-14T00:12:00.000Z");
+  due.hold("p", until);
+  now = new Date("2026-12-14T00:43:00.000Z");
+  const ready = due.dueNow();
+  assert.deepEqual(ready.due.map(row => row.partition_id), ["q"]);
+  assert.deepEqual(ready.expired.map(row => row.due_at), Array(2).fill("2026-12-14T00:10:00.000Z"));
+  assert.equal(due.readyAt(owner, "news"), until);
+});
+
+test("the missed list stops showing old plugin entries even without another write", t => {
+  const home = mkdtempSync(join(tmpdir(), "due-missed-retention-"));
+  let now = new Date("2026-12-14T01:00:00.000Z");
+  const owner = { install_id: "planner", plugin_id: "planner", partition_id: "p" }, due = openDueRegistry(home, { now: () => now });
+  t.after(() => { due.close(); rmSync(home, { recursive: true, force: true }); });
+  due.register(owner, { entry_key: "old", due_at: "2026-12-14T00:00:00.000Z" });
+  due.register(owner, { entry_key: "later", due_at: "2026-12-14T00:10:00.000Z" });
+  due.dueNow();
+  now = new Date("2027-01-13T00:00:00.000Z");
+  assert.equal(due.expired({ source: "plugin" }).items.length, 2);
+  now = new Date("2027-01-13T00:00:00.001Z");
+  assert.deepEqual(due.expired({ source: "plugin" }).items.map(row => row.entry_key), ["later"]);
+});

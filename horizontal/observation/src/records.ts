@@ -98,6 +98,8 @@ export interface ObservationEnvironment {
     subject: { readonly kind: string; readonly id: string; readonly version?: string | number },
     caller?: ActionCallContext,
   ): Promise<ObservationSubjectResolutionStatus> | ObservationSubjectResolutionStatus;
+  /** Whether this plugin may read the whole project's work records now (`WORK_RECORDS_READ_PERMISSION`); absent: none may. */
+  readsProjectRecords?(pluginUuid: string, projectId: string): boolean;
   /**
    * The person's model prices as they stand now (75-A): a lookup from one read of the Host's one price table, by a request's protocol and
    * model name. Absent: every model's billing is `unknown` in a summary.

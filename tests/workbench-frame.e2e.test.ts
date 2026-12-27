@@ -400,7 +400,7 @@ test("narrow tools leave the browser address and discussion controls reachable",
   for (const width of [1180, 800]) {
     await b.setViewport(width, 900);
     await b.evaluate(settled);
-    const clipped = await b.evaluate<string[]>(`${JSON.stringify(controls)}.filter(selector => {
+    const clipped: string[] = await b.evaluate(`${JSON.stringify(controls)}.filter(selector => {
       const node = document.querySelector(selector), r = node.getBoundingClientRect();
       return r.width < (node.matches("input") ? 44 : 24) || !node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     })`);

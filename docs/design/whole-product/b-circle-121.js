@@ -1,7 +1,7 @@
 /* 121-2c 「在办」圆钮的第一层：输入框左边那个圆，点一次就看懂发生了什么、和我有什么关系、现在能做什么。
    沿用 121-1 已定的外壳、输入框和圆的位置，只换点开以后的那一层。改了什么、为什么写在 README「121-2 圆钮怎么做」。全部是模拟数据。 */
 {
-  const on = () => S.bat !== null && TOPICS()[S.bat]?.n === "121-2", c = () => (F().c2 ||= { has: [], got: {}, open: "", later: null, n: 2 });
+  const on = () => S.bat !== null && (TOPICS()[S.bat]?.n === "121-2" || !!F().relring), c = () => (F().c2 ||= { has: [], got: {}, open: "", later: null, n: 2 });
   const GROUPS = () => [["you", L("等你", "Needs you", "あなた待ち")], ["run", L("在办", "Under way", "進行中")], ["next", L("接下来", "Next", "このあと")], ["done", L("办完", "Done", "完了")]];
 
   /* 同一层里四种不同的内容：批准看清后果，别人的话看原话，在做的看成果，建议看依据。字和按钮来自各自的主人，批准由平台画 */
@@ -30,6 +30,10 @@
     pr: { g: "you", i: "branch", t: () => L("开 PR 时断线了，不知道建成没有", "Connection dropped while opening the PR", "PR作成中に切断。作成済みか不明です"), r: () => "Git", open: "diff:signup",
       h: () => `<p class="low sm">${L("再来一次可能会多出一个。核对只是去看，不改任何东西。", "Trying again could create a second one. Checking only looks.", "再実行すると重複の可能性があります。確認は読み取りだけです。")}</p>`,
       go: () => [bt(L("先去核对", "Check first", "先に確認") + "<kbd>1</kbd>", "c2do", "pr|" + L("核对过了，PR #42 已经建成", "Checked: PR #42 exists", "確認済み：PR #42 は作成済み"), "p s")] },
+    /* 122-3：事项页那一条原样列在这里，字和按钮都一样 */
+    rel: { g: "next", i: "flag", t: () => L("报名页加场次选择", "Add sessions to signup", "申込時に回を選べるようにする"), r: () => L("撞上了", "Clash", "重なり"),
+      h: () => `<p class="low sm">${L("和「更新入场指引」都在改《周六入场指引》。", "This and “Update the entry guide” are both editing the Saturday entry guide.", "「入場案内を更新」と同じ『土曜の入場案内』を編集しています。")}</p>`,
+      go: () => [bt(L("等它做完再接着", "Wait until it’s done", "終わってから続ける"), "relRing", "link", "s"), bt(L("不用", "No", "不要"), "relRing", "no", "q s")] },
     bare: { g: "run", i: "plug", t: () => L("周会签到", "Weekly check-in", "週次チェックイン"), r: () => L("签到 · 还在进行", "Check-in · under way", "チェックイン · 進行中"),
       h: () => `<p class="low sm">${L("这个插件只说了名字和状态，详细的在它自己的页面里。", "This plugin only gives a name and a state. The rest is on its own page.", "このプラグインは名前と状態だけを提供しています。詳細は専用ページにあります。")}</p>`,
       go: () => [bt(L("打开", "Open", "開く"), "toast", L("打开签到插件的页面", "Opens the plugin's page", "プラグインのページを開きます"), "s")] }
@@ -70,7 +74,7 @@
     c2: () => { const o = S.pop === "at|c2"; S.pop = o ? null : "at|c2"; Object.values(c().got).forEach(g => { g.old = 1; g.undo = ""; }); /* 刚答的留在原处能撤销，关掉再开才归到办完 */ if (!o && !live().includes(c().open)) next(); pops(); foot(); if (!o) $("#pop .c2i.open .c2h, #pop .c2h")?.focus({ preventScroll: true }); },
     c2see: k => { c().open = c().open === k ? "" : k; c().ask = ""; paint(`[data-k="${k}"] .c2h`); },
     c2do: v => { const [k, t, u] = v.split("|"); c().got[k] = { t, undo: u }; next(); paint(c().open ? `[data-k="${c().open}"] .c2h` : ".c2h"); },
-    c2un: k => { delete c().got[k]; c().open = k; paint(`[data-k="${k}"] .c2h`); },
+    c2un: k => { if (k === "rel") A.relRingBack(); delete c().got[k]; c().open = k; paint(`[data-k="${k}"] .c2h`); },
     c2late: k => { c().ask = c().ask === k ? "" : k; paint(c().ask ? ".c2w .bt" : `[data-k="${k}"] .c2h`); },
     c2put: v => { const [k, t] = v.split("|"); c().later = k; c().at = t; next(); paint(".c2h"); },
     c2back: () => { const k = c().later; c().later = null; c().open = k; paint(`[data-k="${k}"] .c2h`); },

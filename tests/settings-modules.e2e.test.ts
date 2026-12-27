@@ -675,6 +675,15 @@ test("settings keep the latest preference, draft and unique billing rows across 
         const field = () => document.querySelector('[data-model-${use}-choice]');
         const state = window.race = {
           field, value: () => JSON.parse(field().value)[1], writes: [], notices: [], gate: Promise.withResolvers(),
+          pages: 0, finished: 0,
+          pause() {
+            this.gate = Promise.withResolvers();
+            this.send = Promise.withResolvers();
+            this.block = this.hold = this.writes.length + 1;
+            this.startNotices = this.notices.length;
+            this.refuse = this.offline = this.missed = this.sending = this.released = this.committed = false;
+          },
+          release() { this.atRelease = this.pages; this.gate.resolve(); },
           pick(id) {
             const node = field();
             node.value = JSON.stringify(['${provider}',id]);
@@ -686,12 +695,16 @@ test("settings keep the latest preference, draft and unique billing rows across 
           if (options?.undo) { state.notices.push(message); state.undo = options.undo; }
         };
         window.molisWorkRequest = Object.assign(async (path, init) => {
-          if (path.startsWith('/settings/models?') && state.offline) {
-            state.missed = true;
-            throw Error('offline');
+          if (path.startsWith('/settings/models?')) {
+            ++state.pages;
+            try {
+              if (state.offline) { state.missed = true; throw Error('offline'); }
+              return await send(path, init);
+            } finally { ++state.finished; }
           }
           if (init?.body?.key !== '${key}') return send(path, init);
           const n = state.writes.push(init.body.change.set);
+          if (state.block === n) { state.sending = true; await state.send.promise; }
           if (state.refuse) throw Object.assign(Error('refused'),{status:400,code:'settings.invalid'});
           const result = await send(path,init);
           if (state.hold === n) { state.committed = true; await state.gate.promise; state.released = true; }
@@ -716,15 +729,83 @@ test("settings keep the latest preference, draft and unique billing rows across 
       await page.wait("race.value() === 'two' && !race.field().disabled");
       await page.evaluate("race.pick('three')");
       await page.wait("race.notices.length === 2 && race.value() === 'three'");
-      await page.evaluate(`race.offline = ${use === "image"}; race.gate.resolve()`);
-      await page.wait("race.released");
-      await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+      await page.evaluate(`race.offline = ${use === "image"}; race.release()`);
+      await page.wait("race.released && race.pages > race.atRelease && (race.missed || race.finished >= race.pages)");
       assert.deepEqual(await page.evaluate("[race.value(),race.notices.length]"), ["three", 2]);
       assert.deepEqual(await saved(), value("three"));
       await page.evaluate("race.offline = false; race.undo()");
       await page.wait("race.writes.length === 6 && race.value() === 'two' && !race.field().disabled");
       assert.deepEqual(await saved(), value("two"));
       assert.deepEqual(await page.evaluate("race.writes"), [value("three"), before, value("two"), value("two"), value("three"), value("two")]);
+      // A rejected change does not supersede a successful write's undo.
+      await page.evaluate("race.pick('three')");
+      await page.wait("race.notices.length === 3 && !race.field().disabled");
+      const refusal = `!document.querySelector('[data-model-${use}-error]').hidden && !race.field().disabled`;
+      await page.evaluate("race.refuse = true; race.pick('one')");
+      await page.wait(refusal);
+      await page.evaluate("race.refuse = false; race.undo()");
+      await page.wait("race.writes.length === 9 && race.value() === 'two' && !race.field().disabled");
+      assert.deepEqual(await saved(), value("two"));
+
+      const refresh = async (number: number) => {
+        await page.click(modelRoot + " [data-model-refresh]");
+        await wait("status", managed + "?fresh=1");
+        finish("status", payload(number).status);
+        await page.wait(`document.querySelector('[data-managed-available]').textContent.includes('${number}.25') && !race.field().disabled`);
+      };
+      // The manual refresh reads two before the POST starts. The only successful
+      // receipt arrives last. Neither the refused choice nor an offline HTML read may hide it.
+      await page.evaluate("race.pause(); race.pick('one')");
+      await page.wait("race.sending");
+      await refresh(3);
+      await page.evaluate("race.send.resolve()");
+      await page.wait("race.committed");
+      await page.evaluate("race.offline = race.refuse = true; race.pick('three')");
+      await page.wait(refusal);
+      await page.evaluate("race.release()");
+      await page.wait("race.released && race.pages > race.atRelease && race.missed");
+      await page.wait(refusal);
+      assert.deepEqual(await saved(), value("one"));
+      assert.equal(await page.evaluate("race.value()"), "one");
+      await page.evaluate("race.pick('two')");
+      await page.wait(refusal);
+      assert.equal(await page.evaluate("race.value()"), "one");
+
+      // Reverse persistence: let the second POST and its UI complete first.
+      await page.evaluate("race.pause(); race.pick('two')");
+      await page.wait("race.sending");
+      await refresh(4);
+      await page.evaluate("race.pick('three')");
+      await page.wait("race.notices.length > race.startNotices && race.value() === 'three' && !race.field().disabled");
+      await page.evaluate("race.stale = race.undo; race.send.resolve()");
+      await page.wait("race.committed");
+      assert.deepEqual(await saved(), value("two"));
+      await page.evaluate(`race.offline = ${use === "image"}; race.release()`);
+      await page.wait("race.released && race.pages > race.atRelease && (race.missed || race.finished >= race.pages)");
+      await page.wait("race.value() === 'two' && !race.field().disabled");
+      await page.evaluate("race.stale()");
+      assert.deepEqual(await saved(), value("two"));
+      await page.evaluate("race.refuse = true; race.pick('one')");
+      await page.wait(refusal);
+      assert.equal(await page.evaluate("race.value()"), "two");
+      assert.equal(await page.evaluate("race.writes.length"), 15);
+
+      // A deep link disposes the old instance. Its toast cannot mutate the new one.
+      await page.evaluate("race.refuse = race.offline = false; race.startNotices = race.notices.length; race.pick('one')");
+      await page.wait("race.notices.length > race.startNotices && !race.field().disabled");
+      await page.evaluate("race.oldUndo = race.undo; race.oldField = race.field(); void 0");
+      await open("models?provider=timing");
+      await page.wait("!race.oldField.isConnected && document.querySelector('[data-model-detail]')");
+      await open("models");
+      await page.wait("race.field()?.disabled === false && race.value() === 'one'");
+      await page.evaluate("race.pause(); race.pick('three')");
+      await page.wait("race.sending");
+      await page.evaluate("race.send.resolve()");
+      await page.wait("race.committed");
+      await page.evaluate("race.oldUndo(); race.release()");
+      await page.wait("race.notices.length > race.startNotices && !race.field().disabled");
+      assert.deepEqual(await saved(), value("three"));
+      assert.equal(await page.evaluate("race.writes.length"), 17);
     });
   }
   await t.test("retries overlapping cursor pages once, retaining unique ledger and order rows", async child => {

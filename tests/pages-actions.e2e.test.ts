@@ -1063,10 +1063,12 @@ test("the open page never saves over what it cannot show or has not seen: change
   // A body the editor cannot show opens read-only with a note, and nothing is saved over it.
   await open(unreadable.id);
   await waitFor(`["仍可读", "原来的要点"].every(word => document.querySelector("[data-pages-editor] .ProseMirror").textContent.includes(word))`);
-  await waitFor("/暂时不能在编辑器里显示/.test(document.querySelector('[data-pages=workbench]').textContent) && document.querySelector('[data-pages-editor] .ProseMirror').getAttribute('contenteditable') === 'false'");
+  const words = pageText("zh", "pages");
+  await waitFor(`document.querySelector('[data-pages-note].is-error')?.checkVisibility() && document.querySelector('[data-pages-editor] .ProseMirror').getAttribute('contenteditable') === 'false'`);
+  assert.equal(await evaluate("document.querySelector('[data-pages-note]').textContent"), words("pages.note.unshowable"));
   assert.equal(await evaluate("document.querySelector('[data-pages-goal]').disabled"), true);
   await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-  assert.notEqual(await evaluate<string>("document.querySelector('[data-pages-editor-status]')?.textContent?.trim() ?? ''"), "正在保存");
+  assert.notEqual(await evaluate<string>("document.querySelector('[data-pages-editor-status]')?.textContent?.trim() ?? ''"), words("pages.status.saving"));
   const serverRow = await browser.web.get<{ document: { version: number; body: unknown } }>(
     `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${unreadable.id}`);
   assert.equal(serverRow.document.version, unreadable.version, "opening an unreadable document sends no save request");

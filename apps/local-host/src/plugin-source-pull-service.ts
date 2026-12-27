@@ -111,7 +111,7 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
         if (error instanceof ActionError && error.code !== "storage.evidence_content.content_damaged"
           && error.code !== "storage.secret_entry_invalid" && error.code !== "storage.secret_entry_decryption_failed") throw error;
         if (error instanceof Error && error.name === "AbortError") throw error;
-        throw sourcePullErrors.evidence_unavailable("Stored evidence unreadable", { key: "workbench.source-pull.error.evidence-unavailable" });
+        throw sourcePullErrors.evidence_unavailable("Stored evidence unreadable", { key: "workbench.storage.error.saved-text-unavailable" });
       }
     },
   };

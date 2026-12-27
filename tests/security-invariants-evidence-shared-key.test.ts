@@ -148,6 +148,6 @@ test("evidence reads preserve refusals from storage and distinguish damage from 
   assert.throws(() => readWithError(new DOMException("Stopped", "AbortError")), { name: "AbortError" });
   h.secrets.put(KEY_REF, Buffer.alloc(32, 17).toString("base64"));
   assert.throws(() => createSourcePullPort({ home: h.home, content }).readEvidence(ref), {
-    code: "host.source_pull.evidence_unavailable", text_key: "workbench.source-pull.error.evidence-unavailable",
+    code: "host.source_pull.evidence_unavailable", text_key: "workbench.storage.error.saved-text-unavailable",
   });
 });

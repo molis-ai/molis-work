@@ -38,7 +38,10 @@ const creating = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I,
   return { ...definition, action: { ...action, result_subject: { id: "goal.goal_id" } } };
 };
 
-/** It is asked about a proposal, a link or the store and answers with that: no id here is a goal's. */
+/**
+ * It is asked about a proposal, a link or the store and answers with that, not with a goal. A link that ends changes the goals at both its ends:
+ * naming the one it went out from would refresh that goal's page alone and leave the other's as it was.
+ */
 export const answersNoGoal = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, result_subject: false } });
 
 export type InitializeBoardOutput = { project_id: string; replayed: boolean; observed_event_cursor: number };

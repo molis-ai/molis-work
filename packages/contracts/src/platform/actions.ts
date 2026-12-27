@@ -610,7 +610,8 @@ export interface ActionMetadata {
    * in this action's `output_schema` (checked at registration). Callers that keep relations to results (the Assistant's work) use it;
    * undeclared, `actionResultSubject` reads the result by the rule written in its comment. `false`: what it answers with, and an `id` it is
    * given, are of something else than its subject kind (a draft from a material, a conversation about an idea), so no caller keeps a relation
-   * or offers to open it.
+   * or offers to open it. With an `input_subject` beside it, the command is still about that
+   * object and only its answer is none to keep: a delete leaves nothing to open.
    */
   readonly result_subject?: { readonly id: string; readonly revision?: string } | false;
   /**

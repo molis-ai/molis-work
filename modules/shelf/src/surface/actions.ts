@@ -54,13 +54,13 @@ const ACTION_TEXT = {
 
 /** What a command makes is a new item; one made out of another also names that one, which stays as it is. */
 const MAKES = { result_subject: { id: "item.item_id" } } as const, OF_ONE = { input_subject: { id: "item_id" } } as const;
-/** Clipboard entries and jobs are no items. */
+/** What it answers with is no item: a clipboard entry, a job, or nothing, since the item it names is out of the Shelf. */
 const NO_ITEM = { result_subject: false } as const;
 type ShelfNamed = Pick<ActionDefinition["action"], "input_subject" | "result_subject">;
 /** Which item each command makes or acts on. No version is told, so an item's own edits are not taken for somebody else's. */
 const NAMED: Partial<Record<keyof typeof ACTION_TEXT, ShelfNamed>> = {
   "items.admit-folder": MAKES, "items.capture": MAKES, "sample.seed": MAKES, "clipboard.material": MAKES, "items.use-material": { ...MAKES, ...OF_ONE },
-  "items.original": OF_ONE, "items.hide": OF_ONE, "items.delete": OF_ONE, "items.edit": OF_ONE,
+  "items.original": OF_ONE, "items.edit": OF_ONE, "items.hide": { ...OF_ONE, ...NO_ITEM }, "items.delete": { ...OF_ONE, ...NO_ITEM },
   "jobs.generate": { ...OF_ONE, result_subject: { id: "result.item_id" } }, "jobs.extract": { ...OF_ONE, result_subject: { id: "result.item_id" } },
   "jobs.cancel": NO_ITEM, "clipboard.add": NO_ITEM, "clipboard.delete": NO_ITEM, "material.save": { ...OF_ONE, ...NO_ITEM },
 };

@@ -29,7 +29,7 @@ test("122-3 a command on one object says which, also where its answer names none
   assert.deepEqual(feed("feed.items.admit", { item_id: "i1" }, { entry_id: "e1", status: "open", revision: 1, created: true }), same("feed_item:i1"));
   assert.deepEqual(feed("feed.sources.stop", { source_id: "s1" }, { stopped: true }), same("source:s1"));
   assert.deepEqual(feed("feed.sources.schedule", { source_id: "s1", mode: "manual" }, { source: { source_id: "s1" } }), same("source:s1"));
-  assert.deepEqual(coding("coding.runs.start", { session_id: "c1", task: "Fix it" }, { run_id: "r1" }), same("coding_session:c1"));
+  assert.deepEqual(coding("coding.runs.start", { session_id: "c1", task: "Fix it" }, { run: { ref: { session_id: "x1", run_id: "r1" } }, cleared_input_revision: 2 }), same("coding_session:c1"));
   assert.deepEqual(coding("coding.runs.control", { session_id: "c1", run_id: "r1", kind: "stop" }, { accepted: true }), same("coding_session:c1"));
   assert.deepEqual(coding("coding.executor.run.control", { session_id: "c1", run_id: "r1", kind: "stop" }, { accepted: true }), same("coding_session:c1"));
   assert.deepEqual(goals("goals.relations.add", { from_goal_id: "g1", to_goal_id: "g2", type: "depends_on" }, { relation_id: "l1" }), same("goal:g1"));
@@ -57,5 +57,14 @@ test("122-3 an id of something else is not taken for the kind the action is list
   assert.deepEqual(of(issuesManifest)("issues.cancel_capture", { draft_id: "x1" }, { saved_id: "n1" }), NONE, "the record it had become stays as it was");
   assert.deepEqual(of(inboxManifest)("inbox.judgment.slots.change", { use_id: "u", slot_id: "k", enabled: false }, { use_id: "u", slots: [] }), NONE, "a rule is no entry");
   assert.deepEqual(of(gitManifest)("git.pulls.send", { id: "n1", version: 1 }, { send: { id: "n1" } }), same("git_send:n1"), "a send stays an object of its own");
+  assert.deepEqual(of(gitManifest)("git.pulls.ask", { workspace_id: "w1" }, { send: { id: "n1" } }), ["git_send:n1", null], "what is asked for is one");
   assert.deepEqual(of(gitManifest)("git.prepare-operation", { workspace_id: "w1" }, { review_id: "v1" }), NONE);
+});
+
+// A work's "done" notice goes quiet once a result of it is gone, taken for the person's own doing: what the command itself took away is none.
+test("122-3 a command that takes its object away names it and keeps no result to open", () => {
+  const shelf = of({ actions: Object.values(shelfActions) as ActionDefinition[] });
+  assert.deepEqual(of(feedManifest)("feed.sources.delete", { source_id: "s1", history_decision: "retain_history" }, { source: { source_id: "s1" }, history_decision: "retain_history" }), [null, "source:s1"]);
+  assert.deepEqual(shelf("shelf.items.delete", { item_id: "m1" }, { deleted: true }), [null, "shelf_item:m1"]);
+  assert.deepEqual(shelf("shelf.items.hide", { item_id: "m1" }, { hidden: true }), [null, "shelf_item:m1"]);
 });

@@ -379,7 +379,7 @@ const define = <O>() => <const S extends ActionSchema>(
       audiences,
       permissions,
       subject_kinds: ["workspace", "git"],
-      // What a command answers with is a review, a send, a fix or a setting: records of Git's own that nothing opens as an object.
+      // What a command answers with is a review, a fix or a setting: records of Git's own that nothing opens as an object. A send and a note are, and say so (`ofKind`).
       ...(kind === "query" ? {} : { result_subject: false as const }),
       input_schema,
       output_schema,
@@ -462,13 +462,13 @@ const gitActionDefinitions = {
   summary: readingRepository(define<{ workspace: Workspace; summary: WorkspaceGitSummary | null; draft?: string; message?: string }>()("git.summary", "读取提交与分支状态", "Read branch, upstream, ahead and behind counts, and staged files for the selected or default project folder, plus a draft commit message based on staged changes. Leave the repository untouched.", "query", read, named, object({ workspace, summary: nullable(summary), draft: text, message: text }, ["workspace", "summary"]))),
   conflict: readingRepository(define<WorkspaceGitResult>()("git.conflict", "读取冲突文件", "Read the current contents of one file left in conflict after a merge or pull, including conflict markers, in the selected or default project folder.", "query", read, conflictInput, { oneOf: [conflictFile, failureResult] })),
   // Writing to GitHub: Git keeps what waits, the platform's card shows it, and the person's press there sends it, once (S-plugin-send-card).
-  pullsAsk: forPerson(readingRepository(define<{ send: PullSend }>()("git.pulls.ask", "准备向 GitHub 发送 PR 操作请求", "Stage what the person is about to send to a GitHub pull request until they approve it on the confirmation card. Nothing is sent yet.", "operation", ["storage:private"], sendAskInput, sendOutput))),
+  pullsAsk: aboutSend(forPerson(readingRepository(define<{ send: PullSend }>()("git.pulls.ask", "准备向 GitHub 发送 PR 操作请求", "Stage what the person is about to send to a GitHub pull request until they approve it on the confirmation card. Nothing is sent yet.", "operation", ["storage:private"], sendAskInput, sendOutput)))),
   pullsSends: forPerson(readingRepository(define<{ sends: PullSend[]; now: string }>()("git.pulls.sends", "读取 PR 发送记录", "Read pull request actions awaiting confirmation, in progress, or unconfirmed, along with submitted reviews.", "query", ["storage:private"], sendsInput, sendsOutput))),
   pullsSendOffer,
   pullsSend: aboutSend(forPerson(define<{ send: PullSend }>()("git.pulls.send", "发送", "Send what the person just reviewed and approved on the confirmation card to GitHub, once.", "operation", ["storage:private"], sendInput, sendOutput)),
     { requires_trusted_decision: true, trusted_decision_request: { capability_id: pullsSendOffer.capability_id }, trusted_send: { action: "action", input: "input" }, scheduling: "concurrent" }),
   // Both wait on GitHub, for as long as it takes; the folder's own commands go on meanwhile.
-  pullsCheckSend: concurrent(readingGithub(define<{ send: PullSend }>()("git.pulls.check-send", "核对发送结果", "Check GitHub after an interrupted send to see whether the request arrived. Never resends automatically.", "operation", ["storage:private"], sendCheckInput, sendOutput))),
+  pullsCheckSend: aboutSend(concurrent(readingGithub(define<{ send: PullSend }>()("git.pulls.check-send", "核对发送结果", "Check GitHub after an interrupted send to see whether the request arrived. Never resends automatically.", "operation", ["storage:private"], sendCheckInput, sendOutput)))),
   // Having it fixed: handed to a plugin that changes the project's files, on the person's press, and told only how it goes (S-git-pull-fix).
   pullsFix: concurrent(forPerson(readingPulls(define<{ fix: PullFix }>()("git.pulls.fix", "委派 PR 修复", "Delegate a failed check, open thread, or comment on the person's own pull request to a plugin that can edit project files.", "operation", ["storage:private"], pullFixInput, pullFixOutput)))),
   pullsFixes: concurrent(forPerson(readingPulls(define<PullFixes>()("git.pulls.fixes", "读取 PR 修复进度", "Read the progress of fixes started from a pull request and whether another can start from this folder.", "query", ["storage:private"], pullFixesInput, pullFixesOutput)))),

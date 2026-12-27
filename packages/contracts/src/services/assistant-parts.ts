@@ -119,7 +119,7 @@ export interface AssistantPreparedCard {
   /** Selected passages stay whole and can be read by the work in later rounds. */
   materials?: Array<{ title: string; text: string }>;
   /**
-   * Choices the preparer gives an editable field (at most 8 fields, 12 choices each): the person picks among them, several for a
+   * Choices the preparer gives an editable top-level field: the person picks among them, several for a
    * field whose schema is an array (its prepared value is what starts picked), one otherwise. Only these values can run.
    */
   choices?: Record<string, AssistantCardChoice[]>;

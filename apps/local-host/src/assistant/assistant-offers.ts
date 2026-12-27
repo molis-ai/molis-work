@@ -220,7 +220,7 @@ export class AssistantOffers {
     const work = this.ports.store.get(this.ports.actorId, workId);
     const card = this.ports.store.card(work.work_id, cardId);
     // What the card's controls hold (a pick, a day, a moment in the person's zone), as the strings the input takes.
-    const values = cardInputValues(input.values, this.ports.timeZone);
+    const values = cardInputValues(input.values, this.ports.timeZone, card);
     // Only the SDK decides whether to refuse. Explain a missing answer with the card's own questions, never the SDK's message.
     const refuse = (reason: ActionCardRefusal) => {
       if (reason !== "invalid") return REFUSALS[reason]();

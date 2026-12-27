@@ -207,11 +207,22 @@ function outdated(card: ActionCard, input: unknown, ports: Pick<ActionCardPorts,
   const day = (at: Date) => new Intl.DateTimeFormat("en-CA", { ...(zone ? { timeZone: zone } : {}), year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
   const now = ports.now(), today = day(now), prepared = day(new Date(card.created_at));
   const properties = ((card.input_schema as Schema).properties ?? {}) as Record<string, Schema>;
-  for (const [key, value] of Object.entries(plainObject(input) ? input : {})) {
-    if (typeof value !== "string" || !value) continue;
-    const kind = actionFieldInput(properties[key]);
+  const expired = (schema: Schema | undefined, value: unknown) => {
+    if (typeof value !== "string" || !value) return null;
+    const kind = actionFieldInput(schema);
     if (kind === "datetime" && Date.parse(value) < now.getTime()) return said("common.action-card.time-passed", dateArg("time", value, "datetime", zone));
     if (kind === "date" && value < today && value >= prepared) return said("common.action-card.date-passed", dateArg("date", value, "date"));
+    return null;
+  };
+  for (const [key, value] of Object.entries(plainObject(input) ? input : {})) {
+    const reason = expired(properties[key], value);
+    if (reason) return reason;
+    if (plainObject(value)) {
+      for (const [child, item] of Object.entries(value)) {
+        const nested = expired(actionFieldChild(properties[key], child), item);
+        if (nested) return nested;
+      }
+    }
   }
   return null;
 }
@@ -264,6 +275,7 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
     if (raw === "" && actionFieldInput(schema) && allowsNull(schema)) value = null;
     else if (!isTextField(schema) ) { try { value = JSON.parse(raw); } catch { value = raw; } }
     if (child) {
+      if (prepared[head] === undefined && schema && card.missing.some(item => item.field === key)) prepared[head] = {};
       const parent = prepared[head];
       if (!plainObject(parent)) throw refuse("invalid", `Missing parent for card field ${key}`);
       parent[child] = value;
@@ -344,8 +356,12 @@ export async function runActionCard<Card extends ActionCard>(card: Card, input: 
   const prepared = preparedInput(card, input.values, ports.refuse);
   const moved = outdated(card, prepared, ports) ?? await targetMoved(card, ports, ports.refuse);
   if (moved) return ports.store.update(card, card.revision, { status: "stale", outcome: moved, failure_code: undefined });
-  const stillMissing = card.missing.filter(item => { const value = plainObject(prepared) ? prepared[item.field] : undefined; return value === undefined || value === null || value === ""; });
-  if (stillMissing.length) throw ports.refuse("invalid", "Required card answers are missing");
+  for (const { field } of card.missing) {
+    const [key, child] = field.split(".");
+    const parent = plainObject(prepared) && key && Object.hasOwn(prepared, key) ? prepared[key] : undefined;
+    const value = child === undefined ? parent : plainObject(parent) && Object.hasOwn(parent, child) ? parent[child] : undefined;
+    if (value === undefined || value === null || value === "") throw ports.refuse("invalid", "Required card answers are missing");
+  }
   const authority = await ports.authority();
   const view = await exactBoundActionView(authority, card.reference);
   // The card runs what it shows or not at all: never another capability, version or provider.
@@ -440,7 +456,8 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
   const missingField = (key: string) => card.missing.some(item => item.field === key);
   const fields: AssistantCard["fields"] = [];
   if (input || card.missing.length) {
-    for (const key of [...new Set([...(input ? Object.keys(input) : []), ...card.missing.map(item => item.field)])]) {
+    const missing = card.missing.map(item => item.field.split("."));
+    for (const key of new Set([...(input ? Object.keys(input) : []), ...missing.map(([head]) => head!)])) {
       const value = input?.[key];
       const target = isTargetField(card, key, value) ? card.target : undefined;
       if (target) { fields.push({ key, label: labelOf(key, properties[key]), value: target.title, editable: false }); continue; }
@@ -448,11 +465,15 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
       // One level of nesting is shown field by field, the way the person reads it; the parent's permission carries down. A repeat rule is one thing.
       const repeats = recurrenceValueText(properties[key], value);
       if (repeats !== null) { fields.push({ key, label: labelOf(key, properties[key]), value: repeats, editable: false }); continue; }
-      if (plainObject(value)) {
-        for (const [child, inner] of Object.entries(value)) {
-          if (inner === undefined || inner === null || inner === "") continue;
+      const needed = missing.flatMap(([head, child]) => head === key && child ? [child] : []);
+      if (plainObject(value) || needed.length) {
+        const parent = plainObject(value) ? value : {};
+        for (const child of new Set([...Object.keys(parent), ...needed])) {
+          const inner = parent[child], empty = inner === undefined || inner === null || inner === "";
+          if (empty && !needed.includes(child)) continue;
           const declared = actionFieldChild(properties[key], child);
-          fields.push({ key: `${key}.${child}`, label: labelOf(child, declared), value: recurrenceValueText(declared, inner) ?? valueOf(child, inner, declared), editable: editable || card.editable.includes(`${key}.${child}`),
+          fields.push({ key: `${key}.${child}`, label: labelOf(child, declared), value: empty ? "" : recurrenceValueText(declared, inner) ?? valueOf(child, inner, declared),
+            editable: editable || needed.includes(child) || card.editable.includes(`${key}.${child}`),
             ...choices(declared, inner, readText, readTitle) });
         }
         continue;

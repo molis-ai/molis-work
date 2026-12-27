@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionCardStatus, actionCardView, actionErrorFromResponse, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCard, type ActionCardPorts, type CardAuthority } from "@molis-ai/molis-work-plugin-sdk";
+import { actionCardStatus, actionCardView, cardInputValues, actionErrorFromResponse, dismissActionCard, draftActionCard, runActionCard, sweepActionCard, type ActionCard, type ActionCardPorts, type CardAuthority } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { offerWords } from "../horizontal/agent-host/dist/adapters/prologue-gateway-review.js";
@@ -372,4 +372,71 @@ test("C-09: a retry cancelled after the claim is no longer linked to the previou
   const current = k.cards.get(failed.card_id)!;
   assert.equal(current.started_work, undefined);
   assert.equal(actionCardStatus(current), "unknown");
+});
+
+test("unchanged card fields keep the displayed occurrence of a repeated time and the exact stored seconds", async () => {
+  const k = keeper(), datetime = { type: "string", format: "date-time" }, zone = "America/New_York";
+  k.view = view({ action: { ...view().action, input_schema: { type: "object", properties: {
+    title: { type: "string" }, at: datetime, details: { type: "object", properties: { at: datetime } },
+  } } } });
+  const input = { title: "Stand-up", at: "2026-11-01T01:30:17.452-05:00", details: { at: "2026-11-02T12:45:21.000Z" } };
+  const controls = { at: { date: "2026-11-01", time: "01:30" }, "details.at": { date: "2026-11-02", time: "07:45" } };
+  for (const edit of [false, true]) {
+    const card = await k.draft(input, { editable: ["at", "details"] });
+    const values = cardInputValues(edit ? { ...controls, at: { ...controls.at, time: "02:30" } } : controls, zone, card);
+    await runActionCard(card, { revision: 1, values }, { ...k.ports, timeZone: zone });
+    assert.deepEqual(k.invoked.at(-1), edit ? { ...input, at: "2026-11-01T07:30:00.000Z" } : input);
+  }
+});
+
+test("one multiple-choice value that looks like a list never silently selects other choices", async () => {
+  const k = keeper(), literal = '["first","second"]';
+  k.view = view({ action: { ...view().action, input_schema: { type: "object", properties: {
+    title: { type: "string" }, many: { type: "array", items: { type: "string" } }, one: { type: "string" },
+  } } } });
+  const options = [literal, "first", "second"].map(value => ({ label: value, value }));
+  for (const many of [[literal], ["first", "second"], []]) {
+    const card = await k.draft({ title: "Keep choices", many: [], one: "first" }, { editable: ["many", "one"], choices: { one: options, many: options } });
+    const values = cardInputValues({ many, one: [literal] }, "UTC", card);
+    await runActionCard(card, { revision: 1, values }, k.ports);
+    assert.deepEqual(k.invoked.at(-1), { title: "Keep choices", many, one: literal });
+  }
+});
+
+test("a missing child asks once, reads the declared control and runs with its siblings intact", async () => {
+  const k = keeper();
+  k.view = view({ action: { ...view().action, input_schema: { type: "object", properties: {
+    title: { type: "string" }, meta: { type: "object", properties: { due: { type: "string", format: "date" }, note: { type: "string" } } },
+  } } } });
+  const card = await k.draft({ title: "Report", meta: { note: "keep" } }, { missing: [{ field: "meta.due", question: "When is it due?" }] });
+  const shown = actionCardView(card).fields.filter(item => item.editable);
+  assert.deepEqual(shown.map(item => [item.key, item.input]), [["meta.due", "date"]]);
+  await assert.rejects(runActionCard(card, { revision: 1, values: {} }, k.ports), refused("invalid"));
+  await runActionCard(card, { revision: 1, values: { "meta.due": "2026-10-18" } }, k.ports);
+  assert.deepEqual(k.invoked, [{ title: "Report", meta: { note: "keep", due: "2026-10-18" } }]);
+});
+
+test("a single-choice control rejects multiple or non-text picks even if they resemble a listed value", async () => {
+  const k = keeper();
+  const card = await k.draft({ title: "first" }, { editable: ["title"], choices: {
+    title: ["first", "second", '["first","second"]', "7"].map(value => ({ label: value, value })),
+  } });
+  for (const title of [["first", "second"], { picked: ["first", "second"] }, [7]]) {
+    assert.throws(() => cardInputValues({ title }, "UTC", card), { code: "actions.input_invalid" });
+  }
+});
+
+test("an elapsed nested date or moment makes the card stale on refresh and at confirmation", async () => {
+  const k = keeper();
+  const dates = { due: { type: "string", format: "date" }, at: { type: "string", format: "date-time" } };
+  k.view = view({ action: { ...view().action, input_schema: { type: "object", properties: {
+    title: { type: "string" }, meta: { type: "object", properties: dates },
+  } } } });
+  const later = { ...k.ports, now: () => new Date("2026-10-16T00:00:00Z") };
+  for (const meta of [{ due: "2026-10-15" }, { at: "2026-10-15T14:30:00Z" }]) {
+    const draft = () => k.draft({ title: "Meeting", meta });
+    assert.equal((await sweepActionCard(await draft(), later)).status, "stale");
+    assert.equal((await runActionCard(await draft(), { revision: 1, values: {} }, later)).status, "stale");
+  }
+  assert.deepEqual(k.invoked, []);
 });

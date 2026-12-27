@@ -96,6 +96,11 @@ test("D25 the person runs a card once, exactly as its suggestion named, with the
   const f = await codingCards();
   try {
     await f.call("coding.read-runs", { sessionId: "app" });
+    for (const body of [{ revision: [1] }, { revision: true }, { revision: "1" }, { revision: 1.1 }, { revision: 1, values: [] }]) {
+      const malformed = await f.call("coding.card-run", { sessionId: "app", cardId: "card-offer-1" }, { body });
+      assert.equal(malformed.status, 400);
+      assert.deepEqual([f.ran.length, f.cards().length], [0, 0]);
+    }
     const [ranOnce, second] = await Promise.all([
       f.call("coding.card-run", { sessionId: "app", cardId: "card-offer-1" }, { body: { revision: 1, values: { text: "会后发纪要，抄送小林" } } }),
       f.call("coding.card-run", { sessionId: "app", cardId: "card-offer-1" }, { body: { revision: 1, values: {} } }),

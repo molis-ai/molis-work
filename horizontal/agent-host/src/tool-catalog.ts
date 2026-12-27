@@ -3,7 +3,7 @@ import { agentErrors } from "./errors.js";
 import { isValidStoryPoints, type AgentExecutionPlan, type AgentStartRequest, type AgentActivityKind, type AgentRuntimeCapability, type AgentRuntimeCapabilityMatrix, AGENT_RUNTIME_CAPABILITIES } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AGENT_HOST_TOOLS, CONVERSATION_HOST_TOOLS, executionWithin, SUBMIT_RESULT_TOOL, type AgentHostTool, type AgentRoleExecution, CONVERSATION_CHILD_HOST_TOOLS, SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { RESULT_READERS } from "@molis-ai/molis-work-contracts/text-range";
+import { RESULT_READERS, ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./gateway-prompts.js";
 import { FIND_SYMBOL_TOOL, SYMBOL_TOOL_PREFIX } from "./adapters/prologue-symbol-tools.js";
 
@@ -205,7 +205,7 @@ export function mayWriteFiles(name: string): boolean {
 /** Whether a role that is given this tool changes files of the round's directory with it, and does not only run commands there. */
 export const changesFiles = (name: string): boolean => BY_NAME.get(name)?.activity === "file-change";
 
-const READING_TOOLS: ReadonlySet<string> = new Set(AGENT_TOOLS.filter(entry => !entry.writes).flatMap(entry => [entry.name, entry.runtime_name ?? entry.name]));
+const READING_TOOLS: ReadonlySet<string> = new Set([ROUND_TEXT_READER, ...RESULT_READERS, ...AGENT_TOOLS.filter(entry => !entry.writes).flatMap(entry => [entry.name, entry.runtime_name ?? entry.name])]);
 
 /** Whether a call of this tool, by the name its step carries, changes nothing. False for one the catalog does not know. */
 export function onlyReads(name: string): boolean {

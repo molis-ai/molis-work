@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -53,7 +54,8 @@ const WAIT_MS = 30_000;
 
 /** `script` runs in the outer document before anything else in it, beside OBSERVE. */
 async function open(t: TestContext, script = "") {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, requireChrome: true });
+  // Only Feed is added, through its normal project route below. No demo goals or unrelated plugin runtimes.
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { chrome, requireChrome: true });
   assert.ok(browser, "Chrome is required for security-invariants connection-card E2E");
   await browser.setViewport(1440, 960);
   // A slower CI runner takes well over the shared 10 s for a card or a page to come up (the merge queue timed out at different steps

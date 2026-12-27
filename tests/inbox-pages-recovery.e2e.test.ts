@@ -327,6 +327,7 @@ test("Inbox presets use only the current message, with a separate way back to ed
   await inbox.waitFor(field);
   assert.deepEqual(await checked(), [second]);
   assert.equal(await inbox.evaluate(field + ".value"), zh(verify));
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-compose-submit]').textContent"), "生成核查清单");
   const request = await submit(1);
   assert.equal(request.mode, "verify");
   assert.deepEqual(request.inputs.map(input => input.entry_id), [second]);
@@ -348,10 +349,12 @@ test("Inbox presets use only the current message, with a separate way back to ed
   await inbox.waitFor(field);
   assert.deepEqual(await checked(), [second]);
   assert.equal(await inbox.evaluate(field + ".value"), zh(verify));
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-drafts] button').textContent"), "继续编辑含 2 条材料的草稿");
   await capture("separate-presets");
   await inbox.click("[data-inbox-drafts] button");
   assert.deepEqual(await checked(), [first, second].sort());
   assert.equal(await inbox.evaluate(field + ".value"), words);
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-compose-submit]').textContent"), "生成文稿");
   await later();
   await restore(request.request_id);
   assert.deepEqual(await checked(), [second]);

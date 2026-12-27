@@ -92,6 +92,9 @@ function createComposeController(ctx: ClientContext) {
   const setDisabled = (disabled: boolean, within: ParentNode = q("[data-inbox-compose]") ?? ctx.root) => {
     all<HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement>(COMPOSE_CONTROLS, within).forEach(control => { control.disabled = disabled; });
   };
+  const labelSubmit = (form: HTMLFormElement) => {
+    q("[data-inbox-compose-submit]", form)!.textContent = uiText.text(draft.mode === "verify" ? "inbox.ui.verify-first" : "inbox.ui.generate-document");
+  };
   const remember = (editedRequirements = false) => {
     const form = q<HTMLFormElement>("[data-inbox-compose] form");
     if (!form) return;
@@ -103,6 +106,7 @@ function createComposeController(ctx: ClientContext) {
     if (draft.mode !== mode || draft.instructions !== instructions || draft.title !== title ||
         draft.entry_keys.length !== entry_keys.length || entry_keys.some((key, index) => draft.entry_keys[index] !== key)) {
       draft = { mode, instructions, title, entry_keys, request_id: "" };
+      if (editedRequirements) labelSubmit(form);
     }
     saveDraft();
   };
@@ -132,8 +136,10 @@ function createComposeController(ctx: ClientContext) {
     const area = q("[data-inbox-drafts]")!;
     area.replaceChildren(...others.map(other => {
       const row = makeEl("div", "inbox-compose-result");
-      const title = other.title || titleOf(ctx.rowOf(other.entry_keys[0] ?? "")) || uiText.text("inbox.client.research-draft");
-      const resume = makeEl("button", "mw-btn mw-btn--secondary", uiText.text("inbox.client.resume-draft", { title }));
+      const count = other.entry_keys.length;
+      const label = count > 1 && !other.title ? uiText.text("inbox.client.resume-materials", { count })
+        : uiText.text("inbox.client.resume-draft", { title: other.title || titleOf(ctx.rowOf(other.entry_keys[0] ?? "")) || uiText.text("inbox.client.research-draft") });
+      const resume = makeEl("button", "mw-btn mw-btn--secondary", label);
       resume.type = "button"; resume.disabled = busy;
       resume.onclick = () => showComposer(other);
       row.append(resume);
@@ -212,7 +218,7 @@ function createComposeController(ctx: ClientContext) {
       draft = next;
       if (busy) { busy = false; setDisabled(false, form); }
     }
-    updateMaterials(); renderDrafts();
+    updateMaterials(); renderDrafts(); labelSubmit(form);
     const title = q<HTMLInputElement>('[name="title"]', form), instructions = q<HTMLTextAreaElement>('[name="instructions"]', form);
     if (title) title.value = draft.title;
     if (instructions) instructions.value = draftRequirements(draft);

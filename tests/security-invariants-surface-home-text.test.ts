@@ -5,7 +5,7 @@ import { bindActionHandler, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-c
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
-import { replaceHomeSlice } from "@molis-ai/molis-work-app-workbench";
+import { replaceHomeSlice } from "@molis-ai/molis-work-app-workbench/testing";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { withContextJourneys } from "../apps/local-host/dist/context-onboarding-store.js";
 import { probePlugin } from "./fixtures/probe-plugin.js";

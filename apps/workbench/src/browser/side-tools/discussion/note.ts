@@ -4,7 +4,7 @@ import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage, ImMessagePage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Drafts, NoteDraft, NoteSource } from "./drafts.js";
 import { canCite, sourceLine, sourceOf, type NoteActions, type Recorder } from "./notes.js";
-import { conversationKey, el, imApi, showError, type DiscussionState } from "./room.js";
+import { conversationKey, el, imApi, showError, type DiscussionState } from "./room-state.js";
 import { atRest, drawerFor, focusBox, pane, uncover } from "./steps.js";
 
 /** Below this height the messages would keep hardly a line, so what is ticked is one line until it is asked for. */

@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { buildSync } from "esbuild";
-import { pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench";
+import { pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench/testing";
 
 const root = new URL("../", import.meta.url);
 const at = (path: string) => fileURLToPath(new URL(path, root));

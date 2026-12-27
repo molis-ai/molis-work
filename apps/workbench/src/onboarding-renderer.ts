@@ -3,9 +3,7 @@ import { renderRadioGroup, t as uiText, type PluginIconName } from "@molis-ai/mo
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ANCHORED_MENU_CLIENT_SCRIPT, ARRIVAL_MOTION_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
-import { ONBOARDING_DISMISS_CLIENT_SCRIPT } from "./browser-assets.js";
-import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
-import { CONTEXT_ONBOARDING_CLIENT } from "./scripts/context-onboarding.js";
+import { CONTEXT_ONBOARDING_CLIENT, CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT, ONBOARDING_DISMISS_CLIENT_SCRIPT } from "./browser-assets.js";
 import { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 import { ARRIVAL_CLIENT_TAGS, createArrivalShell } from "./arrival/shell.js";
 import type { WorkbenchAppearancePorts } from "./settings-appearance.js";

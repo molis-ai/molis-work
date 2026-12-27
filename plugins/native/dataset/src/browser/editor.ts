@@ -1,10 +1,10 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { itemsAfterSave, itemsForSave } from "@molis-ai/molis-work-plugin-sdk/merge";
-import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { DraftStore, keepDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createSaveWatcher, fieldAfterSave } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import type { DatasetEditedCell, DatasetTable } from "../contract.js";
 import type { DatasetTaken } from "../actions.js";
-import { appendMoreButton, datasetUrl, uiText } from "./page.js";
+import { appendMoreButton, datasetUrl, required, uiText } from "./page.js";
 import type { Column, Dataset, DatasetPage, Draft, Row, Version } from "./types.js";
 
 const sameColumn = (a: Column, b: Column) => a.name === b.name && a.type === b.type;
@@ -205,11 +205,56 @@ const drawn = (table: Table) => JSON.stringify([
   table.rows.map(row => [row.id, table.columns.map(column => cellOf(row, column.id))]),
 ]);
 
+/** Unsubmitted text belongs to one table in this view. It is never part of the table autosave or a model request. */
+function installToolDrafts(page: DatasetPage) {
+  const { host, el, s, scope } = page;
+  const fields = ["aiPrompt", "csvInput", "versionNote"] as const;
+  const key = (id: string, field: string) => JSON.stringify([host.projectId(), host.placeKey, id, field]);
+  const error = required(el.workspace, "[data-dataset-draft-error]");
+  const retry = required<HTMLButtonElement>(error, "[data-dataset-draft-retry]");
+  const drafts = new DraftStore(host.drafts, { changed: state => {
+    if (!scope.alive) return;
+    error.hidden = state !== "failed";
+    keepDraft(fields.map(field => el[field]), state === "ready");
+  } });
+  for (const field of fields) el[field].addEventListener("input", () => {
+    if (s.selected) drafts.edit(key(s.selected.id, field), el[field].value || null);
+  }, { signal: scope.signal });
+  page.submitted = (id, field, text) => {
+    if (s.selected?.id === id && el[field].value === text) el[field].value = "";
+    const entry = drafts.entry<string>(key(id, field));
+    if (entry.value === text) drafts.edit(entry.key, null);
+  };
+  const restore = async (id: string) => {
+    await Promise.all(fields.map(async field => {
+      const entry = await drafts.read<string>(key(id, field));
+      if (scope.alive && s.selected?.id === id && typeof entry.value === "string" && !el[field].value) el[field].value = entry.value;
+    }));
+  };
+  retry.addEventListener("click", () => {
+    retry.disabled = true;
+    void drafts.retry().then(() => s.selected && restore(s.selected.id)).catch(() => {
+      // The store keeps the failure visible until the retry has succeeded.
+    }).finally(() => { retry.disabled = false; });
+  }, { signal: scope.signal });
+  return {
+    clear(discard = false) {
+      for (const field of fields) {
+        el[field].value = "";
+        if (discard && s.selected) drafts.edit(key(s.selected.id, field), null);
+      }
+      if (el.importInput) el.importInput.value = "";
+    },
+    restore: (id: string) => restore(id).catch(() => { /* The store exposes the read failure and retry. */ }),
+  };
+}
+
 /** The open table: opening and closing the editor, and saving what has been typed. */
 export function installEditor(page: DatasetPage): void {
   const { el, s, scope } = page;
   const fit = () => { for (const field of [el.titleInput, el.descInput]) window.molisFit?.(field); };
   const versions = createVersionLoader(page);
+  const tools = installToolDrafts(page);
   const saver = createSaver(page);
   scope.own(() => { clearTimeout(s.saveTimer); saveWatcher.dispose(); });
 
@@ -263,8 +308,13 @@ export function installEditor(page: DatasetPage): void {
     s.saveRun = null;
     page.showNote("", false);
     s.editorSeq++;
-    if (s.selected?.id !== record.id) {
+    const switching = s.selected?.id !== record.id;
+    if (switching) {
+      tools.clear();
       versions.reset();
+      el.versionsEl.replaceChildren();
+      el.groupBy.replaceChildren();
+      el.groupsEl.replaceChildren();
       s.totals = null;
       s.grouped = false;
     }
@@ -280,16 +330,17 @@ export function installEditor(page: DatasetPage): void {
     page.remember(record, true);
     fit();
     void page.loadTotals();
-    await versions.load(record.id);
+    await Promise.all([versions.load(record.id), switching && tools.restore(record.id)]);
   };
 
-  page.closeEditor = () => {
+  page.closeEditor = discardDrafts => {
     if (!scope.alive) return;
     clearTimeout(s.saveTimer);
     s.editRev = s.savedRev = 0;
     s.saveError = null;
     s.saveRun = null;
     s.editorSeq += 1;
+    tools.clear(discardDrafts);
     s.selected = s.read = null;
     saveWatcher.dispose();
     s.autosave = null;

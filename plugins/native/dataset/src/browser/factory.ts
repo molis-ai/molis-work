@@ -10,7 +10,7 @@ import type { DatasetHost } from "./types.js";
 
 function mountDatasetWorkbench(root: HTMLElement): void {
   mountPluginStage(root, {
-    label: "Dataset",
+    label: uiText.text("dataset.directory.name"),
     dataset: "dataset",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-dataset="directory">
@@ -46,6 +46,10 @@ function mountDatasetWorkbench(root: HTMLElement): void {
         </details>
       </div>
       <p class="dataset-note dataset-status-note" data-dataset-note role="status" aria-live="polite" hidden></p>
+      <p class="dataset-note dataset-status-note is-error" data-dataset-draft-error role="alert" hidden>
+        ${uiText("dataset.draft.failed")}
+        <button type="button" class="mw-btn mw-btn--link" data-dataset-draft-retry>${uiText("dataset.save.retry")}</button>
+      </p>
       <div class="dataset-workspace">
         <div class="dataset-identity" data-dataset-kept data-draft-kept>
           <textarea class="mw-input dataset-title" rows="1" data-fit data-dataset-title autocomplete="off" aria-label="${uiText("dataset.field.title")}" placeholder="${uiText("dataset.table.untitled")}"></textarea>

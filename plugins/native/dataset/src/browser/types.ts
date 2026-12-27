@@ -21,7 +21,7 @@ export type Version = DatasetVersionRecord;
 
 /** What the workbench hands Dataset's client: the shared host fields it uses. */
 export interface DatasetHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "onRefresh" | "download" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal" | "confirmBox" | "showToast"> {
+  "root" | "onRefresh" | "download" | "drafts" | "placeKey" | "pluginId" | "projectId" | "pluginRoute" | "readRefusal" | "confirmBox" | "showToast"> {
   mountPluginClient(root: HTMLElement): Scope | null;
 }
 
@@ -175,7 +175,9 @@ export interface DatasetPage {
   loadTotals(more?: boolean): Promise<void>;
   // Installed by the editor part.
   fillEditor(record: Dataset): Promise<void>;
-  closeEditor(): void;
+  closeEditor(discardDrafts?: boolean): void;
+  /** Clear only the submitted text, even if the person has switched tables or typed more since. */
+  submitted(id: string, field: "aiPrompt" | "csvInput" | "versionNote", text: string): void;
   /** Brings a newer table into the open editor in place: what the person typed since `read` stays. `sent` is what the Host then held. */
   bringIn(record: Dataset, read?: Dataset, sent?: Pick<Draft, "title" | "description"> & { readonly columns: readonly Column[]; readonly rows: readonly Row[] }): void;
   unsaved(): boolean;

@@ -49,6 +49,11 @@ export function installRows(page: DatasetPage): void {
     if (!table?.columns.length) { s.totals = null; return; }
     const search = new URLSearchParams();
     const by = s.grouped ? el.groupBy.value : "";
+    if (!more && s.totals) {
+      // A new grouping must not show the previous column's figures, even when the request fails.
+      s.totals = null;
+      page.renderTotals();
+    }
     if (by) search.set("group_by", by);
     const shown = s.totals?.groups;
     if (by && more && shown?.next_cursor) search.set("cursor", shown.next_cursor);

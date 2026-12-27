@@ -36,17 +36,18 @@ function cellInput(column: Column, value: string, number: number): CellInput {
   return input;
 }
 
-function headCell(column: Column): HTMLTableCellElement {
+function headCell(column: Column, position: number): HTMLTableCellElement {
   const th = document.createElement("th");
+  const args = { n: numberArg(position, "decimal") };
   th.dataset.datasetColumn = "true";
   th.dataset.columnId = column.id;
   th.dataset.kind = column.type;
-  th.innerHTML = '<div class="dataset-col-head"><textarea class="mw-input" rows="1" data-fit data-column-name autocomplete="off"></textarea><div class="dataset-col-tools">'
-    + '<select class="mw-select" data-column-type>'
+  th.innerHTML = '<div class="dataset-col-head"><textarea class="mw-input" rows="1" data-fit data-column-name autocomplete="off" aria-label="' + uiText("dataset.column.name-label", args) + '"></textarea><div class="dataset-col-tools">'
+    + '<select class="mw-select" data-column-type aria-label="' + uiText("dataset.column.type-label", args) + '">'
     + '<option value="text">' + uiText("dataset.column.type-text") + '</option>'
     + '<option value="number">' + uiText("dataset.column.type-number") + '</option>'
     + '<option value="date">' + uiText("dataset.column.type-date") + '</option>'
-    + '</select><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-column-remove aria-label="' + uiText("dataset.column.remove") + '">' + svgIcon("x") + '</button></div></div>';
+    + '</select><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-column-remove aria-label="' + uiText("dataset.column.remove", args) + '">' + svgIcon("x") + '</button></div></div>';
   required<HTMLTextAreaElement>(th, "[data-column-name]").value = column.name || "";
   required<HTMLSelectElement>(th, "[data-column-type]").value = column.type || "text";
   return th;
@@ -55,7 +56,7 @@ function headCell(column: Column): HTMLTableCellElement {
 function tableHead(columns: readonly Column[]): HTMLTableSectionElement {
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
-  columns.forEach((column) => headRow.append(headCell(column)));
+  columns.forEach((column, index) => headRow.append(headCell(column, index + 1)));
   const addColumnCell = document.createElement("th");
   addColumnCell.className = "dataset-add-column-cell";
   addColumnCell.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-dataset-add-column aria-label="' + uiText("dataset.column.add") + '" title="' + uiText("dataset.column.add") + '">' + svgIcon("plus") + '</button>';
@@ -75,7 +76,7 @@ function bodyRow(columns: readonly Column[], row: Row, number: number): HTMLTabl
     tr.append(td);
   });
   const remove = document.createElement("td");
-  remove.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-row-remove aria-label="' + uiText("dataset.row.remove") + '">' + svgIcon("x") + '</button>';
+  remove.innerHTML = '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-row-remove aria-label="' + uiText("dataset.row.remove", { row: numberArg(number, "decimal") }) + '">' + svgIcon("x") + '</button>';
   tr.append(remove);
   return tr;
 }
@@ -194,7 +195,7 @@ export function installTable(page: DatasetPage): void {
     if (!table || !foot) return;
     const { columns } = table, { totals = [], row_count = table.row_count, groups = null } = s.totals ?? {};
     foot.replaceChildren(...row_count ? [totalsRow(columns, row_count, totals, Boolean(s.query))] : []);
-    if (!s.grouped || !groups) return;
+    if (!s.grouped || !groups) { el.groupsEl.replaceChildren(); return; }
     const by = columns.find(column => column.id === el.groupBy.value), numbers = columns.filter(column => column.type === "number" && column !== by);
     const head = document.createElement("tr");
     for (const [index, name] of [by?.name ?? "", uiText.text("dataset.group.count"), ...numbers.map(column => column.name)].entries()) {

@@ -1,6 +1,6 @@
 {
-  "revision": "bdc15ed9d7c4e425b4e4b83573cbc9964bd02af4",
-  "generatedAt": "2026-12-27T17:24:01Z",
+  "revision": "e4fe50fd928bbbbc8608f95f4bc99a2fc1a9acc2",
+  "generatedAt": "2026-12-27T17:25:58Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8955,7 +8955,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/bdc15ed9d7c4e425b4e4b83573cbc9964bd02af4/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e4fe50fd928bbbbc8608f95f4bc99a2fc1a9acc2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10169,10 +10169,6 @@
       "title": "接入外部工具时保留其他服务的配置，按实际凭据和当前语言显示变更"
     },
     {
-      "number": 4257,
-      "title": "refactor(local-host,workbench,docs): flatten AssistantFollowUpRecords, unify caller/abort helpers, refresh package inventory (Wave 8 Capstone)"
-    },
-    {
       "number": 4258,
       "title": "校验安装入口和技能的文件类型，修复被目录或链接替换的程序文件"
     },
@@ -10195,10 +10191,6 @@
     {
       "number": 4266,
       "title": "修正安装回执中的自动记忆说明，并按命令行语言显示服务状态"
-    },
-    {
-      "number": 4267,
-      "title": "refactor(agent-host,models,docs): fold rounds/openings, unify isAbortError, sync PROLOGUE-AI paths"
     },
     {
       "number": 4268,
@@ -10227,6 +10219,10 @@
     {
       "number": 4274,
       "title": "等待者和 Coding 按待答问题及修订识别同数量换题"
+    },
+    {
+      "number": 4275,
+      "title": "fix(backup): 将团队密钥留在本机，拒绝缺少项目库的快照并保护恢复原件"
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
-  "revision": "e4fe50fd928bbbbc8608f95f4bc99a2fc1a9acc2",
-  "generatedAt": "2026-12-27T17:34:05Z",
+  "revision": "32fca2c7886a8636b03f0f0ca1e0080acde8bf0f",
+  "generatedAt": "2026-12-27T17:35:16Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -8955,7 +8955,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/e4fe50fd928bbbbc8608f95f4bc99a2fc1a9acc2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/32fca2c7886a8636b03f0f0ca1e0080acde8bf0f/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10227,6 +10227,10 @@
     {
       "number": 4277,
       "title": "统一编写代码场景的首条任务和可选连接说明"
+    },
+    {
+      "number": 4278,
+      "title": "修复灵光切换想法后误附上一条对话，保留未发送的要求与多行原文"
     }
   ]
 }

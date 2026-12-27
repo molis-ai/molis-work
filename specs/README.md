@@ -16,7 +16,6 @@
 
 ## 在做的
 
-- [统一目录里的组内操作](directory-group-tools/spec.md) 覆盖可选的搜索、筛选和新增，首批为 Feed 和 Inbox。
 - [三语用户文案与模型指令治理](language-quality/spec.md)
 - [角色设置里的侧影与编辑](character-creation/spec.md) 覆盖名单预览、新建、编辑原件与项目角色、保存和撤销。
 
@@ -174,6 +173,8 @@
 **现行规范** 不归档。规则变了就改原文；一份规范被新 spec 整体取代时，新 spec 成为现行规范，旧的按上面的规则归档。
 
 ## 梳理记录
+
+- 2026-12-27 归档[统一目录里的组内操作](archive/directory-group-tools/spec.md)，保留插件盘点和复验记录。[Feed 和 Inbox 待本人试用](backlog/BL-directory-group-tools-acceptance.md)。
 
 - 2026-12-24（全仓审查对账）：归档 11 份已完成的 spec——[studio-icon-connection](archive/studio-icon-connection/spec.md)、[hardcoding-remediation](archive/hardcoding-remediation/spec.md)、[taskboard-refactor](archive/taskboard-refactor/spec.md)、[architecture-review-fixes](archive/architecture-review-fixes/spec.md)、[quality-experience-audit](archive/quality-experience-audit/spec.md)、[bl-next-1212](archive/bl-next-1212/spec.md)、[bl-next-1214](archive/bl-next-1214/spec.md)、[capability-pack](archive/capability-pack/spec.md)、[component-board-refresh](archive/component-board-refresh/spec.md)、[subagent-interaction](archive/subagent-interaction/spec.md)、[spatial-transfer](archive/spatial-transfer/spec.md)。其中 [capability-pack 的合同设计稿](archive/capability-pack/contract-design.md)与 spatial-transfer 仍是现行合同，代码注释与 `DESIGN.md` 引用它们。
 - 2026-12-14（全仓评审收口 Wave 3-N）：归档 5 份已实现工作单——[bl-five-1212](archive/bl-five-1212/spec.md)（`#3130`）、[login-arrival](archive/login-arrival/spec.md)（`#3141`）、[audit-3047-resolution](archive/audit-3047-resolution/spec.md)（`#3142`）、[desktop-startup-mark](archive/desktop-startup-mark/spec.md)（`#3151`）与 [bl-next-1213](archive/bl-next-1213/spec.md)（`#3178`），并按用户裁定 #3 整目录归档 [architecture-convergence](archive/architecture-convergence/spec.md)（判定为已被取代／部分实现，`ARCV-01..24` 已分批提交，现行包边界与依赖图以 `docs/SSOT-MATRIX.md`、`docs/system/PACKAGE-BOUNDARIES.md` 与 `pnpm boundary:check` 为准）；全仓活文档与待办入链已同步改指 `specs/archive/`。

@@ -206,6 +206,12 @@ function bindChildMessages(ctx: {
   const { port, scope, root, config, focus, refresh, updateAppearance } = ctx;
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     const message = event.data;
+    if (message.type === "page-column-edge") {
+      // Both the old and new viewport share this right edge. CSS tracks the resize in the same paint.
+      document.documentElement.style.setProperty("--mw-page-center", `calc(100vw - ${message.end}px)`);
+      port.postMessage({ type: "page-column-ready", id: message.id } satisfies FrameUp);
+      return;
+    }
     if (message.type === "page-column") {
       const page = document.documentElement;
       page.style.setProperty("--mw-page-center", message.center === null ? null : message.center + "px");

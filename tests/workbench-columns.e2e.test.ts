@@ -207,6 +207,16 @@ test("workbench columns in platform pages keep their axis with and without the d
         await selectMatter(b, item.item_id, name);
       } else await show(b, id);
       await b.waitFor(`document.querySelector('${target}')?.checkVisibility()`);
+      if (id === "work-item") {
+        // A fresh item brings its own contents panel. Closing only Shelf would leave the right rail open.
+        await b.waitFor(
+          "document.querySelector('[data-side-block=item-contents] [data-side-close]')?.checkVisibility()",
+        );
+        await b.evaluate(settle);
+        checkColumn("item with contents", await b.evaluate<Edges>(measure(target)), 560, 1240);
+        await b.click("[data-side-block=item-contents] [data-side-close]");
+        await b.waitFor("document.body.dataset.sideOpen !== 'true'");
+      }
       await checkSides(b, async () => {
         const box = await b.evaluate<Edges>(measure(target));
         // The market may fill the remaining margin with its secondary column.
@@ -318,6 +328,62 @@ test("workbench columns in a split use each pane's own middle, including after r
       checkColumn("split", await frame.evaluate<Edges>(measure(".plugin-stage-list")), inset, width - inset);
     }
   });
+});
+
+test("a document list stays at the window center on every frame of directory and side panel changes", {
+  timeout: 120_000,
+}, async (t) => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, {
+    chrome,
+    projectPlugins: ["pages"],
+  });
+  if (!b) return;
+  await b.setViewport(1800, 990);
+  const id = builtinPluginUuid("pages");
+  await show(b, id);
+  const doc = await pluginFrameBrowser(t, b, id);
+  await doc.clientReady();
+  await doc.waitFor("document.querySelector('.plugin-stage-list')?.checkVisibility()");
+  await b.evaluate("document.documentElement.removeAttribute('data-craft-still'); true");
+  await b.evaluate(settle);
+  const stage = () => b.evaluate<Edges>(measure("[data-plugin-stage]"));
+  for (const control of [directory, side, side, directory]) {
+    const before = await stage();
+    // The edge opposite the control stays still. This also measures frames between the click and the next host message.
+    const origin = control === directory ? `${before.right} - innerWidth` : String(before.left);
+    await doc.evaluate(`window.offsets = [];
+      window.sampleFrame = requestAnimationFrame(function sample(){
+        const box = ${measure(".plugin-stage-list")};
+        window.offsets.push(${origin} + (box.left + box.right) / 2 - 900);
+        window.sampleFrame = requestAnimationFrame(sample);
+      }); true`);
+    await b.click(control);
+    await b.evaluate(settle);
+    const after = await stage();
+    const edge = control === directory ? "left" : "right";
+    assert.notEqual(after[edge], before[edge], control);
+    await doc.waitFor(`innerWidth === ${after.right - after.left}`);
+    await doc.evaluate("new Promise(done => requestAnimationFrame(() => done(true)))");
+    const offsets = await doc.evaluate<number[]>("cancelAnimationFrame(window.sampleFrame); window.offsets");
+    assert.ok(
+      offsets.length > 1 && offsets.every((dx) => Math.abs(dx) <= 1),
+      `${control} offsets ${offsets.join(", ")}`,
+    );
+  }
+  await b.setViewport(1200, 860);
+  for (const control of [side, directory, directory, side]) {
+    await b.click(control);
+    await b.evaluate(settle);
+    const { left, right } = await stage();
+    await doc.waitFor(`innerWidth === ${right - left}`);
+    const start = Math.max(left + 12, Math.min(260, right - 692));
+    checkColumn(
+      "narrow document list",
+      await doc.evaluate<Edges>(measure(".plugin-stage-list")),
+      start - left,
+      Math.min(start + 680, right - 12) - left,
+    );
+  }
 });
 
 // Each entry measures the visible content, in the plugin's own document.

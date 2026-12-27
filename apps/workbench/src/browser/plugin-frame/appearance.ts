@@ -10,7 +10,7 @@ function projectedAppearance(): AppearanceProjection | undefined {
 }
 
 /** The trusted parent supplies the initial and current appearance over the existing port. */
-export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement) {
+export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTMLElement, frame: HTMLIFrameElement, page = false) {
   let sentRevision: string | undefined;
   // The pages around this document report whether it is shown through the scope; only this page's own elements are measured here.
   const visible = () => !frame.hidden && root.checkVisibility({ visibilityProperty: true }) && scope.visible;
@@ -30,15 +30,38 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
   const list = directory?.querySelector<HTMLElement>("[data-directory-list]");
   const input = document.querySelector<HTMLElement>("[data-work-line-slot]");
   let sentColumn: string | undefined;
+  let last: { left: number; right: number; axis: number } | undefined;
+  let sequence = 0, pending = 0;
+  const release = () => {
+    if (pending) {
+      frame.style.left = "0";
+      frame.style.width = "100%";
+      pending = 0;
+    }
+    last = undefined;
+    sentColumn = undefined;
+  };
   const align = () => {
-    if (!input || !visible()) return;
+    if (!input || !visible() || pending) return;
     const pane = frame.closest(".tab-pane");
     if (!pane) return;
     const at = input.getBoundingClientRect(), sheet = frame.getBoundingClientRect();
     if (!at.width || !sheet.width) return;
     const split = document.body.hasAttribute("data-assistant-paired") ||
       pane.closest(".tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only])");
-    const center = split ? null : at.left + at.width / 2 - sheet.left;
+    const axis = at.left + at.width / 2;
+    const single = page && !split && innerWidth > 760;
+    // The directory moves the iframe before an ordinary message can move its contents.
+    // Keep its previous width against the unchanged right edge until the child uses that edge.
+    if (single && last && last.axis === axis && last.right === sheet.right && last.left !== sheet.left) {
+      frame.style.left = "auto";
+      frame.style.width = `${last.right - last.left}px`;
+      pending = ++sequence;
+      port.postMessage({ type: "page-column-edge", id: pending, end: sheet.right - axis });
+      return;
+    }
+    last = single ? { left: sheet.left, right: sheet.right, axis } : undefined;
+    const center = split ? null : axis - sheet.left;
     const gap = innerWidth <= 760 ? Math.max(0, at.left - sheet.left) : 12;
     const key = `${center},${at.width},${gap}`;
     if (key === sentColumn) return;
@@ -47,16 +70,21 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
   };
   if (input) scope.whenVisible(signal => {
     const sizes = new ResizeObserver(align);
-    sizes.observe(frame);
+    sizes.observe(page ? root : frame);
     sizes.observe(input);
     window.addEventListener("resize", align, { signal, passive: true });
-    return () => sizes.disconnect();
+    return () => { sizes.disconnect(); release(); };
   });
 
   return {
     initial: projectedAppearance(),
     visible,
-    reset() { sentRevision = undefined; sentColumn = undefined; },
+    reset() { sentRevision = undefined; release(); },
+    columnReady(id: number) {
+      if (!pending || id !== pending) return;
+      release();
+      align();
+    },
     publishState(shown: boolean) {
       const theme = Object.fromEntries(["theme", "resolvedTheme", "density", "terminalTheme", "resolvedTerminalTheme", "windowActive"]
         .map(key => [key, document.documentElement.dataset[key] ?? ""]));

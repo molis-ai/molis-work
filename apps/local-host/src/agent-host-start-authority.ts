@@ -277,10 +277,10 @@ interface RoundActionPortInput {
 
 /** Builds the round's action gateway port: scoped discovery, undo tracking, review preparation and live re-authorization. */
 function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, given, answered, narrowed, reads, report }: RoundActionPortInput): NonNullable<AgentStartAuthority["actions"]> {
-  return async (runtimeId, { validate, session, skillRound, memory, context, pieces_of_work } = {}) => {
+  return async (runtimeId, { validate, session, skillRound, memory, context, pieces_of_work, sent_from } = {}) => {
     // A round says whose work it is itself; a look outside of any goes by the call it is made in.
     // Whoever is given what comes of this conversation, in every round there, whoever began the round.
-    const answers = new Set([...given, ...(session ? await answered?.(runtimeId, session.session_id) ?? [] : [])]);
+    const answers = new Set([...given, ...(session ? await answered?.(runtimeId, sent_from ?? session.session_id) ?? [] : [])]);
     answers.delete(pluginId);
     const forWork = { ...(pieces_of_work ? pieces_of_work.length ? { pieces_of_work } : {} : behind), ...(answers.size ? { answers_plugins: [...answers] } : {}) };
     const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, spaces: [...memory.spaces] } : undefined;

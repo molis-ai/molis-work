@@ -219,8 +219,8 @@ export async function workOfSession(ports: Pick<AgentWorkReadPorts, "homeDirecto
 }
 
 /**
- * The plugins given what comes of a conversation (S-observation-records ⑭): whoever had it taken up as a piece of work, and, for a part, the
- * conversation it was handed out in and whoever that one answers, up to the first. The Assistant is the person's and is none of them; a
+ * The plugins given what comes of a conversation (S-observation-records ⑭): whoever had it taken up as a piece of work, and, for a part or a
+ * helper, the conversation it was sent out from and whoever that one answers, up to the first. The Assistant is the person's and is none of them; a
  * plugin that opened a conversation there is carried by the work itself (`StoredWork.opened_by`).
  */
 export async function answeredPlugins({ homeDirectory, agentHost }: Pick<AgentWorkReadPorts, "homeDirectory" | "agentHost">, runtime_id: string, session_id: string): Promise<ReadonlySet<string>> {
@@ -229,7 +229,7 @@ export async function answeredPlugins({ homeDirectory, agentHost }: Pick<AgentWo
     seen.add(at);
     // A plugin that was removed is given nothing any more (`forgetAgentWorks`).
     for (const { plugin_id } of agentWorkRows(homeDirectory, "session_id = ? AND plugin_id <> ''", at)) found.add(plugin_id);
-    at = boards && await givenIn(boards, at);
+    at = adapter.subagents?.parentSession?.(at) ?? (boards && await givenIn(boards, at));
     if (at !== undefined) found.add((await adapter.readSession({ runtime_id, session_id: at })).owner.plugin_id);
   }
   found.delete(ASSISTANT_PLUGIN_ID);

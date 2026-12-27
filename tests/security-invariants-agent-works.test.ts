@@ -893,7 +893,7 @@ test("S-agent-works 124-8 what its rounds do is done for the piece of work it is
   assert.deepEqual([answered.filter(one => one === undefined).length, answered.filter(one => one !== undefined)], [2, [[DESK], [DESK], [DESK], [DESK]]]);
 });
 
-test("S-agent-works S-observation-records 14 a part that a plugin's own conversation hands out, to another plugin or on from there to a role of that one, is kept from what the plugin that is given the answer may not read", { timeout: 180_000 }, async t => {
+test("S-agent-works S-observation-records 14 a part that a plugin's own conversation hands out, to another plugin or on from there to a role of that one, and a helper it sends off, is kept from what the plugin that is given the answer may not read", { timeout: 180_000 }, async t => {
   const ask: Reply = () => ({ name: "read-capability", input: { capability_id: whose.capability_id, provider_id: DESK, input: {} } }), own: Reply[] = [];
   own.push(() => ({ name: "board-open", input: { id: "figures", title: "Have the figures checked", onFailure: "block-for-human" } }), hand(`plugin:${SHOP}/maker`), () => "Handed over.", ends(own, "The figures are right."));
   const w = await world(t, { own, shop: [ask, () => "March is right."] });
@@ -911,6 +911,18 @@ test("S-agent-works S-observation-records 14 a part that a plugin's own conversa
   await w.start("shop", { request_id: "deeper" });
   await until("the part to have asked", () => answered.length > 0);
   assert.deepEqual([handed > 0, answered], [true, [[DESK]]], "two steps down it still answers the desk");
+  // A helper has no conversation of anybody's: it is the round's that sent it.
+  answered.length = 0;
+  // It works without the role's words, so the script takes it for the Assistant.
+  w.script.assistant = Array.from({ length: 24 }, (): Reply => (said, body) => said.includes("FIND_SOURCES") && !answered.length ? ask(said, body) : "Found.");
+  w.script.shop = Array.from({ length: 24 }, (): Reply => (said, body) => {
+    if (said.includes("FIND_SOURCES") && !said.includes("delegate-work")) return answered.length ? "Found." : ask(said, body);
+    if (!said.includes('"board-open"') && !said.includes("FIND_SOURCES")) return { name: "board-open", input: { id: "sources", title: "Find the sources", onFailure: "block-for-human" } };
+    return said.includes("FIND_SOURCES") ? "Sent off." : { name: "delegate-work", input: { subagent: { instruction: "FIND_SOURCES", idempotencyKey: "sources", background: true } } };
+  });
+  await w.start("shop", { request_id: "helped" });
+  await until("the helper to have asked", () => answered.length > 0);
+  assert.deepEqual(answered, [[DESK]]);
 });
 
 /** What the person goes on with in a conversation of the desk's own, once a piece of its work there is over: neither is anybody's work but theirs. */

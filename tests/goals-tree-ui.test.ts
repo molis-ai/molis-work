@@ -67,7 +67,7 @@ test("collection selection preserves requested/active precedence without default
   );
   const current = select();
   // SYS-09: cancellation has its own count and cannot inflate the blocked count.
-  assert.equal(current.collectionNote, `需要你决定 1 · 正在推进 2 · ${t.text("goals.state-execution-blocked.label")} 2 · 已取消 6`);
+  assert.equal(current.collectionNote, `需要你决定 1 · 进行中 2 · ${t.text("goals.state-execution-blocked.label")} 2 · 已取消 6`);
   withGoalLocale("en", () => assert.ok(select().collectionNote.endsWith(`${t.text("goals.state-execution-blocked.label")} 2 · Canceled 6`)));
   const compact = renderer.renderGoalRefreshDirectory(model, current);
   const stage = renderer.renderGoalStageList(model, current);
@@ -164,7 +164,7 @@ test("tree dependencies preserve outgoing direction, archived results, missing t
   assert.match(html, /tree-relations-copy/);
   assert.doesNotMatch(html, /tree-relations-mark|tree-meta-line/);
   assert.match(html, /data-select-goal="archived"/);
-  assert.match(html, /已完成，不再挡住/);
+  assert.match(html, /已完成，不再阻塞/);
   assert.match(html, /data-select-goal="missing"/);
   assert.match(html, /dependency &quot;reason&quot; &lt;safe&gt;/);
   assert.doesNotMatch(html, /data-select-goal="upstream"|data-select-goal="inactive"/);
@@ -185,7 +185,7 @@ test("tree chrome keeps status counts, localized copy, and empty states", () => 
   assert.match(html, /data-open-create/);
   assert.doesNotMatch(html, /data-collapse-all|折叠全部|Collapse all/);
   const english = withGoalLocale("en", () => renderer.renderTreeChrome(model));
-  assert.match(english, /New Goal/);
+  assert.match(english, /New goal/);
   assert.doesNotMatch(english, /value="archived" data-status-filter/);
   assert.doesNotMatch(english, /data-collapse-all|折叠全部|Collapse all/);
   assert.match(renderer.renderTreeChrome(view([])), /当前还没有可筛选的目标/);
@@ -225,7 +225,7 @@ test("stage list keeps current, archive and trash collection folds", () => {
     ...view([]), active_goal_id: null, counts: { waiting_for_human: 0, executing: 0, execution_pending: 0, execution_blocked: 0, invalidated: 0 },
   }, undefined, false, false, t.text)));
   assert.match(english, />Current<\/strong>/);
-  assert.match(english, /No Goals yet/);
+  assert.match(english, /No goals yet/);
 });
 
 test("list rows show created date and creator avatar instead of Goal id", () => {

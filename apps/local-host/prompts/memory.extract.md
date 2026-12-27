@@ -40,6 +40,6 @@ In English only to show the shape; write yours in the language of the message.
 - "Let me see the outline before you write, this time" → nothing
 - "Send drafts to Lena until Friday, Omar is away", said on 2026-03-03 Tuesday → "Drafts go to Lena through March 6, 2026, because Omar is away." explicit, until 2026-03-06
 - "The staging server only takes ten connections right now", said on 2026-03-03 → "As of March 3, 2026, the staging server takes only ten connections." explicit, check_first
-- "I never answer mail before ten, mornings are for the kids" → "The person does not answer mail before ten because mornings are for the kids." explicit
+- "I never answer mail before ten, mornings are for the kids" → "Does not answer mail before ten because mornings are for the kids." explicit
 
 At most three drafts. Write each text in the same language as its quote: a Chinese message gives a Chinese sentence.

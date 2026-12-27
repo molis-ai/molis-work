@@ -4,16 +4,16 @@
   "locale": "en",
   "messages": {
     "daily-work.directory.name": "Reports and resuming work",
-    "daily-work.directory.summary": "Write daily, weekly and milestone reports. See where open work stands and what to pick up first. Reports cover verified changes and flag anything that couldn’t be read.",
+    "daily-work.directory.summary": "Write daily, weekly, and milestone reports. Review where open work stands and what to resume first. Reports cover verified changes and note anything that couldn’t be read.",
     "daily-work.skill.work-report.name": "Daily and weekly reports",
-    "daily-work.skill.work-report.description": "Turn what really changed over a period into a short report: results, decisions, what is still open or waiting, and what you could do next. Covers daily, weekly, monthly and stage reports and recaps of recent days, for one project or your personal space.",
-    "daily-work.skill.work-report.when-to-use": "For daily or weekly reports, briefs, recaps of the last few hours or days, milestone reviews or comparisons with an earlier period.",
-    "daily-work.skill.work-report.when-not-to-use": "When you only want the status of one item, meeting minutes, a plan for new work, or help choosing what to do now.",
-    "daily-work.skill.work-report.argument-hint": "Period, scope or reader, all optional",
-    "daily-work.skill.resume-work.name": "Pick up where you left off",
-    "daily-work.skill.resume-work.description": "Check the status of unfinished work and get a recommendation on what to resume first and why. Say “continue” to pick up from the latest version.",
-    "daily-work.skill.resume-work.when-to-use": "When you ask where you were or what to do first, want to continue yesterday’s work, come back after a break, or have several open matters competing for attention.",
-    "daily-work.skill.resume-work.when-not-to-use": "When you want a report on a period, need a new goal broken down, or have said exactly what to do and it does not continue earlier work.",
-    "daily-work.skill.resume-work.argument-hint": "The matter to continue or the time you have, optional"
+    "daily-work.skill.work-report.description": "Turn verified changes over a period into a concise report covering results, decisions, open or blocked items, and suggested next steps. Supports daily, weekly, monthly, and milestone reports or recent recaps for a project or Personal Space.",
+    "daily-work.skill.work-report.when-to-use": "For daily or weekly reports, briefs, recaps of the past few hours or days, milestone reviews, or comparisons with an earlier period.",
+    "daily-work.skill.work-report.when-not-to-use": "When you only need the status of one item, meeting minutes, a plan for new work, or help deciding what to work on next.",
+    "daily-work.skill.work-report.argument-hint": "Period, scope, or audience (all optional)",
+    "daily-work.skill.resume-work.name": "Resume unfinished work",
+    "daily-work.skill.resume-work.description": "Review the current status of unfinished work and recommend what to resume first with clear reasons. Once you confirm, work continues from the latest version.",
+    "daily-work.skill.resume-work.when-to-use": "When you ask where you left off or what to do first, resume yesterday’s work, return after a break, or have several open items competing for attention.",
+    "daily-work.skill.resume-work.when-not-to-use": "When you need a periodic report, want to break down a new goal, or already know the exact new task to run.",
+    "daily-work.skill.resume-work.argument-hint": "Item to resume or available time (optional)"
   }
 }

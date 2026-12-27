@@ -13,8 +13,8 @@ const said = (more?: Partial<Pull>) => drawn(more).replaceAll(/<svg[\s\S]*?<\/sv
 test("the strip says which pull request the branch is and what is left, and nothing it does not know", () => {
   const cases: [Partial<Pull>, string, boolean][] = [
     [{}, "#18 可以合并", true],
-    [{ state: "failed", checks: { failed: 2 }, open_threads: 1 }, "#18 2 项检查没过 1 条讨论没处理", false],
-    [{ state: "threads", open_threads: 3 }, "#18 3 条讨论没处理", false],
+    [{ state: "failed", checks: { failed: 2 }, open_threads: 1 }, "#18 2 项检查未通过 1 条未处理讨论", false],
+    [{ state: "threads", open_threads: 3 }, "#18 3 条未处理讨论", false],
     [{ state: "running" }, "#18 检查进行中", false],
     // The checks passed, and it is not done all the same.
     [{ state: "changes" }, "#18 有人要求修改", false],
@@ -24,7 +24,7 @@ test("the strip says which pull request the branch is and what is left, and noth
     [{ state: "draft" }, "#18 草稿", false],
     [{ state: "waiting", checks: null, checks_unreadable: true }, "#18 等待中 无法读取检查结果", false],
     [{ checks: null, checks_unreadable: true }, "#18 可以合并 无法读取检查结果", false],
-    [{ state: "failed", checks: { failed: 2 }, open_threads: 1, moved: true }, "#18 有新提交，打开看看", false],
+    [{ state: "failed", checks: { failed: 2 }, open_threads: 1, moved: true }, "#18 有新提交，点击查看", false],
   ];
   const done = (html: string) => html.includes(withPageText("zh", ["coding"], () => renderStateRing({ state: "done", size: 14 })));
   for (const [more, words, finished] of cases) assert.deepEqual([said(more), done(drawn(more))], [words, finished], JSON.stringify(more));

@@ -70,14 +70,14 @@ test("2A-2 the round's directories are not counted among its materials", () => {
 test("28 steps are one line: what is happening now beside what already did not pass, and at the end what was done", () => {
   const run = round(LONG), running = readRound(run);
   assert.equal(LONG.length, 28);
-  assert.deepEqual([running.process!.text, running.process!.amiss], ["正在运行 pnpm test", "2 条没通过"], "apart, so a long command line never hides it");
+  assert.deepEqual([running.process!.text, running.process!.amiss], ["正在运行 pnpm test", "2 项未通过"], "apart, so a long command line never hides it");
   assert.deepEqual([running.process!.state, running.process!.steps.length, running.results.length], ["live", 28, 0]);
   // The same events read again (a reconnect, a poll) add nothing to it.
   assert.deepEqual(readRound(round(LONG)), running);
   assert.match(line(round([step("child", "subagent", "Review", "started"), step("test", "run-command", "pnpm test", "started")])), /pnpm test$/, "the newest step that runs");
   const over = ended([...LONG.slice(0, -1), command("test", "pnpm test", 0)]);
   assert.equal(line(over), "读取 12 个文件，运行 3 条命令，搜索内容 3 次", "12 files read and 3 commands; the files it wrote have a row of their own");
-  assert.deepEqual(rows(over).results, ["pnpm lint · 没通过 · 退出码 2", "pnpm publish-docs · 没通过 · 收到信号后终止", "pnpm test · 通过"]);
+  assert.deepEqual(rows(over).results, ["pnpm lint · 未通过 · 退出码 2", "pnpm publish-docs · 未通过 · 收到信号后终止", "pnpm test · 通过"]);
 });
 
 test("a finished reply can still have a queued or live child, but only its original attempt can settle the step", () => {
@@ -102,7 +102,7 @@ test("a step done again with success is said as that; a step left without a resu
   const twice = [command("a", "node check.mjs", 1), step("b", "write", "a.ts"), command("c", "node check.mjs", 0)];
   assert.deepEqual(rows(ended(twice)).marks, ["done"]); assert.equal(steps(ended(twice))[0]!.note, "退出码 1", "what the first run came to stays with it");
   assert.equal(line(ended(twice)), "运行 2 条命令");
-  assert.equal(line(ended([twice[0]!, command("c", "node other.mjs", 0)])), "运行 2 条命令，1 条没通过", "another command's success says nothing about this one");
+  assert.equal(line(ended([twice[0]!, command("c", "node other.mjs", 0)])), "运行 2 条命令，1 项未通过", "another command's success says nothing about this one");
   const cut = rows(ended([step("a", "run-command", "pnpm deploy", "started")], { phase: "failed" }));
   assert.equal(cut.unsettled.length, 1); assert.match(cut.unsettled[0]!, /pnpm deploy/);
 });
@@ -114,7 +114,7 @@ test("a failure is made good only by the same file or command line; another call
   assert.equal(again("edit", "src/a.ts", "src/b.ts"), 1);
   assert.equal(again("session-send", ""), 1, "a call that names no object");
   assert.equal(again("change-capability", "todo.create"), 1, "the action it called is not what it was called on");
-  assert.equal(line(ended([command("a", "node build.mjs …", 1), command("b", "node build.mjs …", 0)])), "运行 2 条命令，1 条没通过", "a command line that was cut");
+  assert.equal(line(ended([command("a", "node build.mjs …", 1), command("b", "node build.mjs …", 0)])), "运行 2 条命令，1 项未通过", "a command line that was cut");
 });
 
 test("the AI's own housekeeping is not counted as work, however it went", () => {
@@ -124,8 +124,8 @@ test("the AI's own housekeeping is not counted as work, however it went", () => 
 });
 
 test("CUI-10: while one step still runs, one that already failed is said without opening the line", () => {
-  assert.equal(line(round([step("r", "read", "gone.ts", "failed"), step("t", "run-command", "pnpm test", "started")])), "正在运行 pnpm test · 1 项没读到");
-  assert.equal(line(round([step("w", "write", "a.ts", "failed"), step("t", "read", "b.ts", "started")])), "正在读取 b.ts · 1 项没做成");
+  assert.equal(line(round([step("r", "read", "gone.ts", "failed"), step("t", "run-command", "pnpm test", "started")])), "正在运行 pnpm test · 1 项未能读取");
+  assert.equal(line(round([step("w", "write", "a.ts", "failed"), step("t", "read", "b.ts", "started")])), "正在读取 b.ts · 1 项未完成");
 });
 
 test("between two steps the line says what the round really does: writing out a call, or waiting to try the model again", () => {
@@ -190,7 +190,7 @@ test("what a round could not do is on its line of preparation, the newest round'
   const missing = prepared({ code_intelligence: { languages } });
   assert.equal(missing.limited, true); assert.match(missing.text, /1 种语言/); assert.match(missing.text, /Python/);
   const unread = prepared({ code_intelligence: { languages: [], problem: "Unexpected token" } });
-  assert.equal(unread.limited, true); assert.match(unread.text, /读不了/); assert.doesNotMatch(unread.text, /\b0\b/, "settings that could not be read are not an empty list");
+  assert.equal(unread.limited, true); assert.match(unread.text, /无法读取/); assert.doesNotMatch(unread.text, /\b0\b/, "settings that could not be read are not an empty list");
   // A material of which only the beginning was read is said once the round can no longer read on.
   const text_materials = [{ material_id: "long", delivery: "clipped" }, { material_id: "short", delivery: "inline" }], clipped = /只提供了部分内容/;
   assert.match(prepared({ text_materials, code_intelligence: { languages } }, { skill_picks: ["a", "b", "c"].map(name => ({ ref: { skill_id: name }, name, picked: "auto" })) }).text, /2 份材料.*3 个技能.*Python.*只提供了部分内容/);

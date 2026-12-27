@@ -12,7 +12,7 @@
     "salesforce.record.update": "修改记录",
     "salesforce.record.update.description": "按 ID 修改一条 Salesforce 记录中的指定字段。",
     "salesforce.connection.auth-help": "在实例地址栏填写完整的 Salesforce 地址（如 https://yourorg.my.salesforce.com），在访问令牌栏单独粘贴令牌。",
-    "salesforce.connection.inbound": "Feed 获取 Salesforce 任务更新",
+    "salesforce.connection.inbound": "订阅读取 Salesforce 任务更新",
     "salesforce.connection.summary": "CRM 对象与记录。",
     "salesforce.connection.token-label": "Salesforce 实例与访问令牌",
     "salesforce.credential.instance-url": "实例地址",

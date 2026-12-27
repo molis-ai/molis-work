@@ -725,7 +725,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.match(page, /<select class="mw-select" data-source-config-field="scope">[\s\S]*value="in:inbox is:unread" selected[\s\S]*value="is:starred"/);
     assert.match(await readFeedFrame(await stage(), prefix, renderSourceWorkbench), /首次和后续同步都按所选范围收信，不会导入整个邮箱的历史邮件。/);
     assert.match(page, /打开外部连接/);
-    assert.match(page, /在「设置 › 外部连接」授权 Gmail 后创建来源，再在来源设置里为它选邮箱账号。/);
+    assert.match(page, /请先在「设置 › 外部连接」中授权 Gmail，创建来源后在来源设置中选择对应邮箱账号。/);
     // RAC-2667 (T-121): an account source's settings name the plugin, the slot and the record, never an account or an installation; the
     // page script reads and binds through the Host's record-slot path, and an account already chosen is changed by disconnecting first.
     assert.match(page, /data-plugin-record-slot="\{&quot;plugin_id&quot;:&quot;04e96c4f-993a-405f-8b01-d65d1b47ef51&quot;,&quot;slot_id&quot;:&quot;gmail&quot;,&quot;service_id&quot;:&quot;gmail&quot;,&quot;record_key&quot;:&quot;[^&]+&quot;\}"/);
@@ -789,7 +789,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.match(feedPage, new RegExp(`data-source-runtime-action="resume" data-source-id="${registeredBody.source.source_id}"`));
     const realPage = await readFeedFrame(await stage(), prefix, renderSourceWorkbench);
     assert.match(realPage, new RegExp(`data-real-source-id="${registeredBody.source.source_id}"`));
-    assert.match(realPage, /首次拉取后检查是否支持/);
+    assert.match(realPage, /首次拉取后自动检测/);
     assert.match(realPage, /data-source-runtime-action="pause"/);
     // 91B-2: the details and the schedule save with one 「保存来源设置」, and the schedule is a frequency said in words.
     assert.match(realPage, new RegExp(`data-source-config-save data-source-id="${registeredBody.source.source_id}"`));

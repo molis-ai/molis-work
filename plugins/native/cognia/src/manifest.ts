@@ -66,12 +66,12 @@ const ACTION_TEXT = {
 } as const;
 
 const PERMISSION_REASONS = {
-  "artifact:write": { reason: "将所选内容固定为可发布的版本", key: "cognia.permission.artifact-write.reason" },
-  "cognia:read": { reason: "读取和搜索你已导入的 Cognia 知识库资料、固定版本与审阅草稿", key: "cognia.permission.cognia-read.reason" },
-  "cognia:write": { reason: "导入、新建、修改或删除 Cognia 知识库中的领域、来源、资料和草稿", key: "cognia.permission.cognia-write.reason" },
-  "directory:read": { reason: "只读扫描你明确授权的本地文件夹，用于预览和导入知识资料", key: "cognia.permission.directory-read.reason" },
-  "model:invoke": { reason: "调用已配置的文字模型，根据选定资料整理知识或回答问题", key: "cognia.permission.model-invoke.reason" },
-  "storage:private": { reason: "在本地保存你的 Cognia 知识库资料、固定版本和审阅草稿", key: "cognia.permission.storage-private.reason" },
+  "artifact:write": { reason: "将所选内容保存为可供发布的只读固定版本", key: "cognia.permission.artifact-write.reason" },
+  "cognia:read": { reason: "读取和搜索 Cognia 资料库中的资料、已保存版本和审阅草稿", key: "cognia.permission.cognia-read.reason" },
+  "cognia:write": { reason: "导入、新建、编辑或删除 Cognia 资料库中的领域、来源、资料和草稿", key: "cognia.permission.cognia-write.reason" },
+  "directory:read": { reason: "只读扫描你明确授权的本地文件夹，用于预览和导入资料", key: "cognia.permission.directory-read.reason" },
+  "model:invoke": { reason: "调用文字模型整理资料或回答问题。提问时发送问题和允许 AI 读取的文本资料目录（标题、路径、标签和别名），整理或回答时发送所选资料的正文", key: "cognia.permission.model-invoke.reason" },
+  "storage:private": { reason: "在本机保存你的 Cognia 资料库、固定版本和审阅草稿", key: "cognia.permission.storage-private.reason" },
 } as const;
 
 const routes: PluginRouteDeclaration[] = [

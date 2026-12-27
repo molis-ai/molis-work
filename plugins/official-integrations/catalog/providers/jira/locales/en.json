@@ -26,7 +26,7 @@
     "jira.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "jira.permission.secret.reason": "Use your securely stored Jira connection credentials",
     "jira.task.update": "Jira · Edit an issue",
-    "jira.task.update.help": "Change a Jira issue's summary, assignee or due date.",
+    "jira.task.update.help": "Change a Jira issue’s summary, assignee, or due date.",
     "jira.task.transition": "Jira · Change issue status",
     "jira.task.transition.help": "Apply a workflow transition to one Jira issue by transition ID.",
     "jira.task.comment": "Jira · Comment on an issue",

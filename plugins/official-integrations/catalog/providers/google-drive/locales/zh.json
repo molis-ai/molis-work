@@ -30,15 +30,15 @@
     "google-drive.import.error.source-mismatch": "所选来源无法导入这个链接。请核对来源，直接粘贴文档链接。",
     "google-drive.import.error.read-permission": "无法读取文档。请检查当前 Google 账号能否打开该文档，并确认已授权应用读取正文。",
     "google-drive.import.error.not-found": "找不到这份文档，或当前账号无权读取。请核对链接和共享设置。",
-    "google-drive.import.document-tool-not-connected-yet-connect-capabilities-connections": "还没连接这个文档工具。先到「设置 › 外部连接」完成连接，再回来导入。",
-    "google-drive.import.error.app-credentials": "应用连接失败。请在外部连接里核对所选服务和应用凭据，再重新连接。",
+    "google-drive.import.document-tool-not-connected-yet-connect-capabilities-connections": "还没有连接该文档服务。请先前往「设置 › 外部连接」完成连接，再回来导入。",
+    "google-drive.import.error.app-credentials": "应用连接失败。请在「外部连接」中核对所选服务和应用凭据，再重新连接。",
     "google-drive.import.error.too-large": "文档超过了 {limit} MB 的导入上限。请拆分后分别导入。",
-    "google-drive.import.error.network": "没能连上文档服务，请检查网络后重试。",
-    "google-drive.import.error.empty": "没有读到可导入的正文，请检查文档内容和读取权限。",
+    "google-drive.import.error.network": "无法连接文档服务，请检查网络后重试。",
+    "google-drive.import.error.empty": "未读取到可导入的正文，请检查文档内容和读取权限。",
     "google-drive.import.error.unsupported": "暂时无法直接导入这类文档。请先导出为 Markdown、纯文本或 HTML 文件，再导入。",
     "google-drive.import.error.download-disabled": "当前账号无法下载这份文档，因此不能导入正文。请检查下载权限。",
     "google-drive.does.things": "文件",
-    "google-drive.does.writes": "上传、改名",
+    "google-drive.does.writes": "上传或重命名文件",
     "google-drive.does.watches": "最近更新的文件"
   }
 }

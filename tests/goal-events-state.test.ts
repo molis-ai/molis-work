@@ -839,9 +839,9 @@ test("plugins-10 Goals' own records keep no sentence of Goals': they are named w
       "a record Goals wrote is a heading code and the author's words it quotes");
     const titles = (locale: string) => read(locale, () => mergeGoalHistoryItems({ work: { items: timeline, observed_event_cursor: 0 }, journal: [] })
       .sort((a, b) => a.journal_seq - b.journal_seq).map(item => item.title));
-    assert.deepEqual(titles("zh"), ["保存原始意图", "新增记录方式：交付", "取消当前 Goal"]);
-    assert.deepEqual(titles("en"), ["Saved the original intent", "Added a record type: 交付", "Cancelled this Goal"]);
-    assert.deepEqual(titles("ja"), ["元の意図を保存", "記録方式を追加：交付", "この Goal をキャンセル"]);
+    assert.deepEqual(titles("zh"), ["保存目标初始说明", "新增记录模板：交付", "已取消当前目标"]);
+    assert.deepEqual(titles("en"), ["Saved initial goal details", "Added record template: 交付", "Canceled this goal"]);
+    assert.deepEqual(titles("ja"), ["目標の初期説明を保存", "記録テンプレートを追加：交付", "この目標をキャンセル"]);
 
     const resumed = attempt(() => data.app.goalEvents.resumeWork({
       project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "resume-cancelled", reason: "",

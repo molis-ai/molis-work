@@ -113,7 +113,7 @@ test("91B-3 Git stages every change under one review, leaves out what it cannot 
   // Two of them first, picked in the list.
   // A row shows its box once the pointer is on it.
   for (const name of ["one.txt", "two.txt"]) await frame.evaluate(`document.querySelector('[data-git-group=changes] [title="${name}"] .mw-check').click()`);
-  assert.equal(await frame.evaluate("document.querySelector('[data-git-all=stage]').textContent"), "暂存这 2 个");
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-all=stage]').textContent"), "暂存已选的 2 个");
   await frame.click("[data-git-all=stage]");
   await browser.waitFor("document.querySelectorAll('[data-host-review-slot] .agent-review-changed').length === 2");
   assert.match(await browser.evaluate<string>("document.querySelector('[data-host-review-slot] .agent-review-changed').textContent"), /one\.txt.*\+1.*−1.*base one\.txt.*changed one/su);
@@ -133,7 +133,7 @@ test("91B-3 Git stages every change under one review, leaves out what it cannot 
 
   // Then everything that is left; the card names the picture it leaves alone.
   await frame.click("[data-git-all=stage]");
-  await browser.waitFor("document.querySelector('[data-host-review-slot]')?.textContent.includes('没有包括') && document.querySelector('[data-host-review-slot]').textContent.includes('logo.png')");
+  await browser.waitFor("document.querySelector('[data-host-review-slot]')?.textContent.includes('未包含的文件') && document.querySelector('[data-host-review-slot]').textContent.includes('logo.png')");
   await decide(ctx, "approve");
   await frame.waitFor("document.querySelector('[data-git-group=staged] [data-git-count]').textContent === '3'", 30_000);
   assert.deepEqual(staged(), ["new.txt", "one.txt", "two.txt"]);

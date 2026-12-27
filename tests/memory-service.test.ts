@@ -114,7 +114,7 @@ test("the write gate keeps explicit requests, a password included, holds instruc
   const mine = assistant(null);
   const kept = await keep(memory, mine, { text: "以后回答都用要点列表，每条一句", said: "以后回答都用要点列表，每条一句" });
   assert.equal(kept.outcome, "written");
-  assert.equal(kept.applies_text, "Only in the personal space");
+  assert.equal(kept.applies_text, "Only in the Personal Space");
   assert.equal(kept.memory!.source, "said");
   assert.match(kept.memory!.origin, /You said: "以后回答都用要点列表，每条一句"$/);
   assert.deepEqual(kept.memory!.evidence.map(item => item.text), ["以后回答都用要点列表，每条一句"]);

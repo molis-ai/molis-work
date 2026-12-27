@@ -12,7 +12,7 @@
     "airtable.connection.auth-help": "Use an Airtable personal access token. Table schemas require schema.bases:read. Reading records requires data.records:read and writing them requires data.records:write.",
     "airtable.connection.inbound": "Feed reads the base list",
     "airtable.connection.summary": "Tables and records.",
-    "airtable.connection.token-label": "Airtable Personal Access Token",
+    "airtable.connection.token-label": "Airtable personal access token",
     "airtable.guide.mcp-link": "View the official Airtable MCP",
     "airtable.guide.oauth-link": "View Airtable OAuth",
     "airtable.setup.create-airtable-personal-access-token": "Create Airtable personal access token",

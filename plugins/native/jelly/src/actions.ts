@@ -150,8 +150,8 @@ export function createJellyContentHandlers(stores: JellyStores, ui: JellyRefresh
       if (existing) return { note: existing, created: false };
       const now = new Date().toISOString();
       // Only an address a person can open: the platform's own marks which object it came from, for a station that keeps one record per source.
-      const sourceLine = safeExternalHref(url) ? (tryUiText("jelly.content.source-url", { value: url! }) ?? `来源：${url}`) : "";
-      const fromLine = source ? (tryUiText("jelly.content.from-source", { value: source }) ?? `来自：${source}`) : "";
+      const sourceLine = safeExternalHref(url) ? (tryUiText("jelly.content.source-url", { value: url! }) ?? `Source: ${url}`) : "";
+      const fromLine = source ? (tryUiText("jelly.content.from-source", { value: source }) ?? `From: ${source}`) : "";
       const bodyText = [body, sourceLine, fromLine].filter(part => part?.trim()).join("\n\n");
       const note = store.insert("note", { id: noteId, title: noteTitle, body: bodyText, day: null, revision: 1, created_at: now, updated_at: now, other_title: null, body_marks: [] });
       return { note, created: true };
@@ -217,7 +217,7 @@ export const jellyActions = {
   deleteSeries: define<{ series: JellySeries | null; restore: JellyRestoreReceipt }>()("series.delete", "删除重复日程",
     "Delete one occurrence, this and following occurrences, or the entire series. Returns the remaining series or null if none remains. Keep the restore receipt for jelly.restore.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id, original_date: date, scope }), object({ series: nullable(seriesSchema), restore: restoreInput }), { effect: "local_write", undo: restoreUndo, invalidates: calendarTopics }),
-  changeEntries: define<{ changed: number; restore: JellyRestoreReceipt }>()("entries.change", "一起处理几件日程",
+  changeEntries: define<{ changed: number; restore: JellyRestoreReceipt }>()("entries.change", "批量处理日程",
     "Complete, reopen, delete or move several entries together, all or none. Name a one-off item by its ID and a recurring occurrence as series_id@original_date. scope applies to deleting recurring occurrences: onlyThis (the default) or thisAndFuture. move puts each entry on start_date and keeps its times and length. Keep the restore receipt for jelly.restore.", "local_write", JELLY_ITEM_SUBJECT_KIND,
     changeEntriesInput,
     object({ changed: { type: "integer", minimum: 0 }, restore: restoreInput }), { effect: "local_write", undo: restoreUndo, invalidates: calendarTopics }),
@@ -227,7 +227,7 @@ export const jellyActions = {
   deleteCategory: define<{ restore: JellyRestoreReceipt }>()("category.delete", "删除分类",
     "Delete the category and move its events to Uncategorized. Keep the restore receipt for jelly.restore.", "local_write", JELLY_CATEGORY_SUBJECT_KIND,
     object({ id }), object({ restore: restoreInput }), { effect: "local_write", undo: restoreUndo, invalidates: [] }),
-  saveNote: define<{ note: JellyNote }>()("note.save", "写随手记",
+  saveNote: define<{ note: JellyNote }>()("note.save", "保存随手记",
     "Create or edit plain text or Markdown, optionally attached to a day. For edits, pass read_revision, read_title and read_body as read. Concurrent edits merge by line. Conflicting lines follow the submitted lines and are marked in body_marks. A conflicting title is kept in other_title until the next title edit. Without read_body, deleted lines can reappear. Without read_revision, submitted text replaces existing text without merging. A missing ID creates a note unless read_revision was supplied, in which case a deleted note returns jelly.not_found.", "local_write", JELLY_NOTE_SUBJECT_KIND,
     object({ id, title: text, body: text, day: nullable(date), ...readRev, read_title: text, read_body: text }, []), object({ note: noteSchema }), { ...changed("note"), ...readSubject, invalidates: noteTopics }),
   deleteNote: define<{ restore: JellyRestoreRows }>()("note.delete", "删除随手记", "Delete a note and keep its restore receipt for jelly.restore.", "local_write", JELLY_NOTE_SUBJECT_KIND,

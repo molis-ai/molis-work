@@ -92,10 +92,10 @@ const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: keyof ty
 });
 
 const entries = defineSearchEntriesAction("shelf.search.entries",
-  [{ kind: "shelf_item", title: "置物架材料", surface: SHELF_PLUGIN_ID }], "Shelf materials", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
+  [{ kind: "shelf_item", title: "Shelf materials", surface: SHELF_PLUGIN_ID }], "Shelf materials", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
 export const shelfSearchEntriesAction = withActionText({ ...entries, action: { ...entries.action, space: "home" as const } }, "search-entries");
 export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.clipboard.search.entries",
-  [{ kind: "shelf_clip", title: "剪贴板", surface: SHELF_PLUGIN_ID }], "clipboard history", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
+  [{ kind: "shelf_clip", title: "Clipboard", surface: SHELF_PLUGIN_ID }], "clipboard history", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
 
 const sharedRead = { execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"], space: "home" } as const;
 const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "Shelf material", ["shelf:read"], "home");
@@ -104,7 +104,7 @@ export const shelfSubjectAction = withActionText({ ...reader, action: { ...reade
 // Reuse the page schemas without registering a second default subject reader for shelf_item.
 export const shelfDocumentsReadAction = withActionText(createActionDefinition<InferActionInput<typeof SUBJECT_CONTEXT_INPUT_SCHEMA>, ActionSubjectContext>("shelf.documents.read", "query", {
   ...sharedRead, scope: "home", scheduling: "concurrent", subject_kinds: ["shelf_item"], permissions: ["shelf:read", "materials:read"],
-  title: "读取置物架文档正文", description: "Extract text from a PDF, Office file or other document saved on the Shelf, with optional paging.",
+  title: "Read Shelf document text", description: "Extract text from a PDF, Office file or other document saved on the Shelf, with optional paging.",
   input_schema: SUBJECT_CONTEXT_INPUT_SCHEMA, output_schema: SUBJECT_CONTEXT_OUTPUT_SCHEMA,
 }), "documents-read");
 
@@ -127,10 +127,10 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
   if (item.reference_only || item.kind === "folder" || image) return { text: item.preview_text ?? "" };
   if (!item.relative_path && item.status === "failed") return { text: "" };
   if (!plain && item.kind !== "pdf" && !format?.extractor && !format?.office) {
-    return { text: tryUiText("shelf.subject.unsupported") ?? "无法读取文字：不支持这种文件格式。" };
+    return { text: tryUiText("shelf.subject.unsupported") ?? "Unable to read text: this file format is not supported." };
   }
   if (!plain && !documents) {
-    return { text: tryUiText("shelf.subject.document") ?? "这是一份文档。请用 shelf.documents.read 读取正文。" };
+    return { text: tryUiText("shelf.subject.document") ?? "This is a document. Use shelf.documents.read to read its full text." };
   }
   let copy: ReturnType<ReadShelfFile> | undefined;
   try {
@@ -139,13 +139,13 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
     if (!isShelfFailure(error) || error.code !== "shelf.missing_output") throw error;
   }
   if (!copy) {
-    if (!plain) return { text: tryUiText("shelf.subject.document-missing") ?? "无法读取文字：置物架副本已丢失。" };
-    const missing = tryUiText("shelf.subject.copy-missing") ?? "副本文件已丢失，以下是保存的预览。";
+    if (!plain) return { text: tryUiText("shelf.subject.document-missing") ?? "Unable to read text: the Shelf copy is missing." };
+    const missing = tryUiText("shelf.subject.copy-missing") ?? "The copy file is missing. Showing the saved preview instead.";
     return { text: [missing, item.preview_text].filter(Boolean).join("\n"), truncated: true };
   }
   if (copy.item.sensitive || copy.item.reference_only) return { text: "" };
   if (plain) return { text: copy.bytes.toString("utf8") };
-  if (!documents?.extract) return { text: tryUiText("shelf.subject.unavailable") ?? "无法读取文字：提取服务不可用。" };
+  if (!documents?.extract) return { text: tryUiText("shelf.subject.unavailable") ?? "Unable to read text: extraction service is unavailable." };
   const { extract, signal } = documents;
   signal?.throwIfAborted();
   try {
@@ -153,21 +153,21 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
     signal?.throwIfAborted();
     const { text, coverage } = extracted;
     const truncated = coverage.truncated === true || coverage.processed_pages < coverage.total_pages || (coverage.status === "partial" && partialReason(extracted) !== undefined);
-    return { text: text.trim() ? text : tryUiText("shelf.subject.no-text") ?? "无法读取文字：文件中没有可提取的文字。", truncated };
+    return { text: text.trim() ? text : tryUiText("shelf.subject.no-text") ?? "Unable to read text: no extractable text found in this file.", truncated };
   } catch (error) {
     signal?.throwIfAborted();
     // S-39: cancellation and lost authority must escape the reader. Never expose raw parser diagnostics or paths.
     if (error instanceof ActionError && !error.code.startsWith("material.")) throw error;
     if (error instanceof ActionError && error.code === "material.locked_pdf") {
-      return { text: tryUiText("shelf.subject.locked-pdf") ?? "无法读取文字：PDF 已加密。" };
+      return { text: tryUiText("shelf.subject.locked-pdf") ?? "Unable to read text: this PDF is password-protected." };
     }
     if (error instanceof ActionError && error.code === "material.locked_office") {
-      return { text: tryUiText("shelf.subject.locked-office") ?? "无法读取文字：文件设了密码或保护。" };
+      return { text: tryUiText("shelf.subject.locked-office") ?? "Unable to read text: this file is password-protected or locked." };
     }
     if (error instanceof ActionError && error.code === "material.office_too_old") {
-      return { text: tryUiText("shelf.subject.office-too-old") ?? "无法读取文字：文件是 Office 97 以前的格式。" };
+      return { text: tryUiText("shelf.subject.office-too-old") ?? "Unable to read text: this file uses an older pre-Office 97 format." };
     }
-    return { text: tryUiText("shelf.subject.extraction-failed") ?? "无法读取文字：提取器未能解析这份副本。" };
+    return { text: tryUiText("shelf.subject.extraction-failed") ?? "Unable to read text: failed to parse this copy." };
   }
 }
 

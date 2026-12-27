@@ -123,7 +123,7 @@ test("FSS-36 RAC-1725 RAC-1728 the built-in names, market summaries and tab name
       if (pluginMarketCards(directory).some(card => card.surface === key)) assert.ok(market.includes(`<h3>${name}</h3>`), id);
     }
     assert.equal(pluginMarketCards(directory).find(entry => entry.id === builtinPluginUuid("todo"))?.copy, locale === "en"
-      ? "Write down what needs doing, what’s for today, and who you’re waiting on." : "记下要做的事，分清今天、在等谁。");
+      ? "Track your to-dos, plan what’s due today, and follow up on items waiting on others." : "管理待办事项，查看今日安排、即将到期事项与等待他人回复的进展。");
     assert.equal(t.text("workbench.settings-navigation.expand-directory"), locale === "en" ? "Expand directory" : "展开目录");
   });
 });

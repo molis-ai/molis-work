@@ -306,18 +306,18 @@ test("BL-skill-import-followups ① re-import dynamically updates the will-be-re
   assert.equal(ui.removedBox().hidden, false);
   assert.deepEqual(ui.removedIds(), ["broken", "legacy"]);
   assert.deepEqual(ui.removedNames(), ["Broken Skill", "Legacy Skill"]);
-  assert.match(ui.removedBox().allText(), /Confirming will remove 2 installed skills/);
+  assert.match(ui.removedBox().allText(), /Confirming will remove 2 installed Skills/);
 
   // Unchecking `notes` IMMEDIATELY adds `notes` to the removal list before confirm is clicked.
   await ui.checkboxOf("notes").toggle(false);
   assert.equal(ui.removedBox().hidden, false);
   assert.deepEqual(ui.removedIds(), ["notes", "broken", "legacy"]);
-  assert.match(ui.removedBox().allText(), /Confirming will remove 3 installed skills/);
+  assert.match(ui.removedBox().allText(), /Confirming will remove 3 installed Skills/);
 
   // Re-checking `notes` IMMEDIATELY removes it from the removal list.
   await ui.checkboxOf("notes").toggle(true);
   assert.deepEqual(ui.removedIds(), ["broken", "legacy"]);
-  assert.match(ui.removedBox().allText(), /Confirming will remove 2 installed skills/);
+  assert.match(ui.removedBox().allText(), /Confirming will remove 2 installed Skills/);
 
   // Unchecking `fresh` (a `new` candidate) does NOT add it to the removal list.
   await ui.checkboxOf("fresh").toggle(false);
@@ -392,7 +392,7 @@ test("BL-skill-import-followups ① cancel closes preview without confirming or 
   await cancelled.findButton().click();
   assert.equal(cancelled.rows()[0]!.querySelector("[data-sk-import-change]")!.textContent, "新規");
   assert.equal(cancelled.rows()[0]!.querySelector("[data-sk-import-meta]")!.textContent, "1 件のファイル · 200 B");
-  assert.match(cancelled.removedBox().allText(), /確定すると 1 件のインストール済みスキルが削除されます/);
+  assert.match(cancelled.removedBox().allText(), /確定すると 1 件のインストール済みスキルが取り外されます/);
   await cancelled.cancelButton().click();
   assert.equal(cancelled.panel.hidden, true);
   assert.equal(cancelled.requests.some(r => r.url.endsWith("/skills/import/confirm")), false);

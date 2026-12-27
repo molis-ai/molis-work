@@ -617,7 +617,7 @@ async function startFreshAssistantRound(deps: DispatchBaseDeps & {
   const clearPending = () => { chosenMemory.delete(work.work_id); starting.delete(work.work_id); };
   // Before the wait is withdrawn: what the person says now may take up what it was for.
   const waiting = intent?.byHost ? intent.goes_on_from ?? [] : await link.continuations.waiting(work);
-  const previousWaitWithdrawn = !intent?.byHost && await link.continuations.withdraw(work, "用户更新了任务，接下来按最新要求处理", inputEffect);
+  const previousWaitWithdrawn = !intent?.byHost && await link.continuations.withdraw(work, "The user updated the task; proceed with the latest instructions", inputEffect);
   if (writtenBy) starting.delete(work.work_id); else starting.set(work.work_id, text);
   chosenMemory.delete(work.work_id);
   let prepared: RoundMaterials | undefined, dispatchHanded = false, handle: Awaited<ReturnType<AgentHost["start"]>>;

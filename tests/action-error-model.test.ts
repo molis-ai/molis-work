@@ -799,10 +799,10 @@ test("B-14 an input that does not fit its contract says which field and why in z
   });
   try {
     const expected = {
-      zh: { "/missing": "请填写「title」。", "/type": "「count」填的内容类型不对。", "/enum": "「kind」不是可选的值，请从给出的选项里选。", "/long": "「title」太长了，最多 20 个字符。" },
-      en: { "/missing": "Please fill in “title”.", "/type": "“count” has the wrong kind of value.", "/enum": "“kind” isn’t one of the allowed choices.",
+      zh: { "/missing": "请填写「title」。", "/type": "「count」的值类型不符。", "/enum": "请为「kind」选择列表中的值。", "/long": "「title」过长，最多 20 个字符。" },
+      en: { "/missing": "Please fill in “title”.", "/type": "“count” has the wrong value type.", "/enum": "Choose a listed option for “kind”.",
         "/long": "“title” is too long. Keep it to 20 characters or fewer." },
-      ja: { "/missing": "「title」を入力してください。", "/type": "「count」の値の種類が違います。", "/enum": "「kind」は選べる値ではありません。用意された選択肢から選んでください。",
+      ja: { "/missing": "「title」を入力してください。", "/type": "「count」の値の種類が違います。", "/enum": "「kind」は一覧の選択肢から選んでください。",
         "/long": "「title」が長すぎます。20 文字以内にしてください。" },
     } as const;
     for (const [locale, words] of Object.entries(expected)) {
@@ -1145,7 +1145,7 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
       text_key: "workbench.material-native.issue.pdf-page-limit", text_args: { limit: 10 } });
     assert.deepEqual(actionErrorBody(plain), { error: "找不到", code: "actions.missing" }, "a failure without its own words adds nothing");
     const routedEn = await server.post("/routed?locale=en", "{}");
-    assert.equal(routedEn.body.error, "“归档” isn’t available right now", "a routed body naming shared words reads them like a thrown failure");
+    assert.equal(routedEn.body.error, "“归档” isn’t available right now.", "a routed body naming shared words reads them like a thrown failure");
     const back = actionErrorFromResponse(400, routedEn.body);
     assert.equal(back.text_key, "common.judgment-mismatch.choice_unavailable");
     assert.deepEqual(back.text_args, { choice: "归档" });
@@ -1171,7 +1171,7 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     const markup = "<img src=x onerror=alert(1)>{other}";
     const escaped = await routed({ error: "x", code: "actions.binding_invalid", text_key: "common.judgment-mismatch.choice_unavailable",
       text_args: { choice: markup, other: { kind: "html", html: "<b>" } } });
-    assert.equal(escaped.body.error, `“${markup}” isn’t available right now`, "an argument is set in as literal text, a non-plain argument is dropped");
+    assert.equal(escaped.body.error, `“${markup}” isn’t available right now.`, "an argument is set in as literal text, a non-plain argument is dropped");
 
     const fallbackEn = await server.post("/unknown?locale=en", "{}");
     assert.equal(fallbackEn.status, 404);

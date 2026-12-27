@@ -186,7 +186,7 @@ test("an English reader sees where each prompt is used and each platform source'
   assert.equal(new Set(roleLinks.map(row => row.manage!.label)).size, 1, "one name for the place");
   assert.doesNotMatch(roleLinks[0]!.manage!.label, /\p{Script=Han}/u);
   assert.ok(prompts.some(row => row.where.includes("Coding commit message")), "a plugin's place, in its own words");
-  assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "External sessions" && row.where.includes("Adding external sessions to a project")),
+  assert.ok(prompts.some(row => row.source.kind === "system" && row.source.title === "External AI sessions" && row.where.includes("“Organize sessions” in External AI sessions")),
     "a platform source's name and place");
   assert.equal(prompts.some(row => row.ref.owner_id === "system.shelf"), false, "what a Shelf recipe does is changed in Settings > Shelf, not here");
   assert.ok(prompts.filter(row => row.reporter.provider_id === "system.agent-definitions").every(row => row.reporter.title === "Prompts and roles"),

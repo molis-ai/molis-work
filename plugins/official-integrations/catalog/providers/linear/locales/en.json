@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "linear.task.read.help": "Read a Linear issue and its comments by ID or identifier.",
-    "linear.task.read": "Read a Linear issue",
+    "linear.task.read": "Linear · Read an issue",
     "linear.task.create": "Linear · Create an issue",
     "linear.task.create.help": "Create an issue for a Linear team.",
     "linear.task.update": "Linear · Edit an issue",
@@ -14,7 +14,7 @@
     "linear.connection.auth-help": "Use a Linear personal API key to connect your account.",
     "linear.connection.inbound": "Feed reads issues",
     "linear.connection.summary": "Issues and comments.",
-    "linear.connection.token-label": "Linear API Key",
+    "linear.connection.token-label": "Linear API key",
     "linear.guide.mcp-link": "View the official Linear MCP",
     "linear.guide.oauth-link": "View Linear OAuth app",
     "linear.setup.open-linear-api-settings": "Open Linear API settings",

@@ -98,8 +98,8 @@ test("the line says what is in play and what waits, leads to each, and escapes w
   const progress = [goal("g1", "completed", 50), goal("g2", "open", 2, { title: "整理 <b>发布</b> 清单", next_hint: "先核对版本号" })];
   const events = [event("e1", "today", 1, { title: "周五前回复 <i>邮件</i>", needs_attention: true, summary: "等了两天", open: { surface: builtinPluginUuid("inbox"), id: "m 1", title: "邮件" } })];
   const html = drawn({ progress, events });
-  assert.match(html, /<p class="credits-say"><span>在做「整理 &lt;b&gt;发布&lt;\/b&gt; 清单」：先核对版本号<\/span><\/p>/, "the item's own next hint, when nothing more is known");
-  assert.match(html, /等你确认/, "what the mark means is read out");
+  assert.match(html, /<p class="credits-say"><span>正在进行「整理 &lt;b&gt;发布&lt;\/b&gt; 清单」：先核对版本号<\/span><\/p>/, "the item's own next hint, when nothing more is known");
+  assert.match(html, /待你确认/, "what the mark means is read out");
   assert.match(html, /<strong>周五前回复 &lt;i&gt;邮件&lt;\/i&gt;<\/strong><small>等了两天<\/small>/);
   assert.doesNotMatch(html, /<b>发布<\/b>|<i>邮件<\/i>/);
   // BCC-09: the old brief link carries its plugin and item; opening it after that owner is removed is exercised by
@@ -113,17 +113,17 @@ test("the line says what is in play and what waits, leads to each, and escapes w
 }));
 
 test("with nothing to tell, the line says how to begin and claims nothing; the personal space says what it is for", () => inChinese(() => {
-  assert.match(drawn(), /还没有近况。在下面说一句想做什么，或者直接进去。/);
+  assert.match(drawn(), /还没有近况。可在下方输入任务开始，或直接进入项目。/);
   const personal = drawn({ project_id: "personal", personal: true, progress: [goal("a", "open", 1)] });
-  assert.match(personal, /不属于任何项目的资料和工作/);
+  assert.match(personal, /不属于任何项目的资料与临时工作/);
   assert.doesNotMatch(personal, /目标 a/, "the personal space has no project's progress");
 }));
 
 test("a brief that could not be read says so once, with the way to read it again; while it is read, a reader is told", () => inChinese(() => {
-  assert.match(renderer.renderProjectBriefError(), /近况没读到，照样能打开。[\s\S]*data-act="retry-brief"[\s\S]*重试/);
+  assert.match(renderer.renderProjectBriefError(), /未能读取项目近况，仍可直接打开项目。[\s\S]*data-act="retry-brief"[\s\S]*重试/);
   const part = drawn({ progress: [goal("a", "open", 1)], events: null });
-  assert.match(part, /在做「目标 a」[\s\S]*data-aside><span>有一部分没读到。<\/span>[\s\S]*data-act="retry-brief"/, "what was read is said, and that there may be more");
-  assert.doesNotMatch(drawn(), /有一部分没读到/);
+  assert.match(part, /正在进行「目标 a」[\s\S]*data-aside><span>部分内容未能读取。<\/span>[\s\S]*data-act="retry-brief"/, "what was read is said, and that there may be more");
+  assert.doesNotMatch(drawn(), /部分内容未能读取/);
   assert.match(renderer.renderProjectBriefLoading(), /aria-busy="true"/);
 }));
 

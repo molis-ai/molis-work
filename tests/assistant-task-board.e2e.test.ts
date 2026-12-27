@@ -43,12 +43,12 @@ test("CUI-20–23: 30 tasks with three layers, local tabs, late snapshots and st
   assert.equal(await evaluate("sample.work.state"), "completed");
   assert.equal(await evaluate("one('[data-assistant-head-note]').innerText"), "", "the answer is there and says itself; the heading does not claim the pending tasks are done (decision 120)");
   const notes = await evaluate<string[]>("['build','group','c','d','e','f'].map(id=>row(id).querySelector('.mw-task-line__note')?.innerText)");
-  assert.deepEqual(notes, ["4/8", "1/5", "1 分", "等你", "没成", "在核对"]);
+  assert.deepEqual(notes, ["4/8", "1/5", "1 分", "待处理", "失败", "核对中"]);
   const counts = await evaluate<string>("one('.assistant-board-ring').getAttribute('aria-label')");
   const ringState = "['.assistant-board-ring', '.assistant-board-ring .mw-task-mark'].map(selector => one(selector).dataset.state)";
   assert.deepEqual(await evaluate(ringState), ["wait", "waiting"], "a decision takes precedence over the running task");
-  for (const [state, number] of Object.entries({ "办完": 12, "在办": 1, "等你": 1, "没成": 1, "在核对": 1, "未开始": 9, "跳过": 1 })) {
-    assert.ok(counts.includes(`${state} ${number} 件`), counts);
+  for (const [state, number] of Object.entries({ "已完成": 12, "进行中": 1, "待处理": 1, "失败": 1, "核对中": 1, "未开始": 9, "跳过": 1 })) {
+    assert.ok(counts.includes(`${state} ${number} 项`), counts);
   }
   const layout = await evaluate<number[]>("size()");
   assert.equal(layout[2], 400);
@@ -66,7 +66,7 @@ test("CUI-20–23: 30 tasks with three layers, local tabs, late snapshots and st
   await click('[data-task="group"]');
   await waitFor("!row('c')");
   const folded = await evaluate<string>("row('group').innerText");
-  for (const alert of ["等你", "没成", "在核对"]) assert.ok(folded.includes(alert), folded);
+  for (const alert of ["待处理", "失败", "核对中"]) assert.ok(folded.includes(alert), folded);
   await evaluate(`row('group').focus()`);
   await command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }, sessionId);
   await waitFor("row('c')");

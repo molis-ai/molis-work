@@ -28,7 +28,7 @@ test("words let go on the Shelf or on a plugin are there at once, and taken back
   const kept = await shelf();
 
   await letGo(await take(title), "shelf");
-  await said("放上 Shelf 了");
+  await said("已添加到置物架");
   await waitFor(clean);
   assert.equal((await shelf()).length, kept.length + 1);
   await back();
@@ -118,14 +118,14 @@ test("a whole document goes into a work item and out again, and the Shelf says i
   await mouse("mousePressed", from.x, from.y);
   await carry(from, box);
   const refusing = await place("shelf");
-  assert.deepEqual(await evaluate(cells), ["放入助理输入框", "Shelf 只收文字", "放进事项"]);
+  assert.deepEqual(await evaluate(cells), ["放入助理输入框", "置物架 仅支持文本", "添加到事项"]);
   await carry(box, refusing);
-  await waitFor("document.querySelector('.mw-carry[data-refused]')?.textContent.includes('只收文字')");
+  await waitFor("document.querySelector('.mw-carry[data-refused]')?.textContent.includes('仅支持文本')");
   const to = await place("work-item");
   await carry(refusing, to);
   await waitFor("!document.querySelector('.mw-carry[data-refused]')");
   await mouse("mouseReleased", to.x, to.y);
-  await waitFor(`[...document.querySelectorAll('.placement-toast')].some(card => card.innerText.includes('已放进这件事项')) && ${clean}`);
+  await waitFor(`[...document.querySelectorAll('.placement-toast')].some(card => card.innerText.includes('已添加到此事项')) && ${clean}`);
   assert.equal(await held(), 1);
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
   for (let turn = 0; turn < 50 && await held(); turn++) await new Promise(resolve => setTimeout(resolve, 40));
@@ -341,7 +341,7 @@ test("files from another app go where the bar says, each for itself, and a page 
   const kept = await shelf(), had = documents();
 
   await letGo([route], "Shelf");
-  await said("放上 Shelf 了");
+  await said("已添加到置物架");
   assert.deepEqual(await shelf(), ["路线.md", ...kept]);
   await back();
   await settled(shelf, kept);

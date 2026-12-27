@@ -29,15 +29,24 @@ export function recordsOwnedBy(records: readonly ComputerRecord[], projectId: st
   return records.filter(record => record.project_id === projectId);
 }
 
-const recordKinds = [{ kind: COMPUTER_RECORD_KIND, title: "电脑操作记录", surface: "computer" }];
+const recordKinds = [{ kind: COMPUTER_RECORD_KIND, title: "Computer records", surface: "computer" }];
 
 export const computerRecordActions = {
-  entries: defineFileEntriesAction("computer.records.entries", recordKinds, "电脑操作记录", [], "home"),
-  content: defineFileContentAction("computer.records.content", recordKinds, "电脑操作记录", [], "home"),
+  entries: defineFileEntriesAction("computer.records.entries", recordKinds, "Computer records", [], "home"),
+  content: defineFileContentAction("computer.records.content", recordKinds, "Computer records", [], "home"),
 } as const;
 
 const STEP_LABEL: Record<string, string> = { look: "workbench.computer-record.look", act: "workbench.computer-record.act", asked: "workbench.computer-record.ask", allowed: "workbench.computer-record.allowed", declined: "workbench.computer-record.declined", refused: "workbench.computer-record.refused", failed: "workbench.computer-record.failed", note: "workbench.computer-record.note" };
 const OUTCOME_LABEL: Record<string, string> = { completed: "workbench.computer-record.completed", failed: "workbench.computer-record.failed", stopped: "workbench.computer-record.stopped" };
+const RECEIPT_STATE_LABEL: Record<string, string> = {
+  completed: "workbench.computer-record.completed",
+  failed: "workbench.computer-record.failed",
+  stopped: "workbench.computer-record.stopped",
+  refused: "workbench.computer-record.refused",
+  declined: "workbench.computer-record.declined",
+  allowed: "workbench.computer-record.allowed",
+  "in-progress": "workbench.computer-record.in-progress",
+};
 const date = (iso: string) => dateArg(iso, "datetime");
 
 function titleOf(record: ComputerRecord): string {
@@ -47,7 +56,8 @@ function titleOf(record: ComputerRecord): string {
 }
 
 function receiptOf(receipt: NonNullable<ComputerRecord["steps"][number]["receipt"]>): string {
-  const args = { state: receipt.state, count: receipt.actions };
+  const state = RECEIPT_STATE_LABEL[receipt.state] ? uiText.text(RECEIPT_STATE_LABEL[receipt.state]!) : receipt.state;
+  const args = { state, count: receipt.actions };
   return receipt.refusal ? uiText.text("workbench.computer-record.receipt-refused", { ...args, reason: receipt.refusal })
     : uiText.text("workbench.computer-record.receipt", args);
 }
@@ -63,7 +73,7 @@ function renderMarkdown(source: ComputerRecord): string {
     "\n## " + uiText.text("workbench.computer-record.steps"),
   ];
   for (const [index, step] of record.steps.entries()) {
-    const app = step.app ? `［${step.app.name}］` : "";
+    const app = step.app ? uiText.text("workbench.side-panel-computer.app-quote", { name: step.app.name }) + " " : "";
     const receipt = step.receipt ? " " + receiptOf(step.receipt) : "";
     const shot = step.shot ? " " + uiText.text("workbench.computer-record.screenshot", { shot: step.shot }) : "";
     const label = STEP_LABEL[step.kind] ? uiText.text(STEP_LABEL[step.kind]!) : step.kind;

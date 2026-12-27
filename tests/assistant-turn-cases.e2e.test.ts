@@ -106,7 +106,7 @@ test("CUI-27: two of one name differ in the list, one that is gone or cannot be 
   })()`);
   await waitFor("document.querySelectorAll('[data-assistant-thread] .mw-made__item').length === 3");
   assert.equal(await evaluate("!!one('[data-round=case-5] :is(.mw-process,.mw-made,.mw-unsettled)')"), false, "the last round did nothing and says nothing of what earlier ones made");
-  assert.deepEqual(await evaluate(`["gone", "shut"].map(id => { const row = [...document.querySelectorAll("[data-assistant-thread] .mw-made__item")].find(item => item.innerText.includes(id === "gone" ? "临时清单" : "内部说明")); return [!!row.querySelector("[data-made-open]"), row.innerText.includes(id === "gone" ? "已不存在" : "暂时读不到")]; })`), [[false, true], [false, true]]);
+  assert.deepEqual(await evaluate(`["gone", "shut"].map(id => { const row = [...document.querySelectorAll("[data-assistant-thread] .mw-made__item")].find(item => item.innerText.includes(id === "gone" ? "临时清单" : "内部说明")); return [!!row.querySelector("[data-made-open]"), row.innerText.includes(id === "gone" ? "已不存在" : "暂时无法读取")]; })`), [[false, true], [false, true]]);
   await click("[data-assistant-expand]");
   await waitFor("document.querySelector('[data-assistant-library-key]')?.checkVisibility()");
   await click("[data-assistant-library-key]");

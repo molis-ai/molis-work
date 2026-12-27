@@ -28,7 +28,7 @@
     "hubspot.deal.update": "取引を更新",
     "hubspot.deal.update.description": "HubSpot の取引を ID で指定し、選んだプロパティを更新します。",
     "hubspot.connection.auth-help": "HubSpot Service Key または既存の Private App Token を使います。コンタクトの取得には crm.objects.contacts.read が必要です。会社や取引の取得、レコードの書き込みには対応する権限が別途必要です。",
-    "hubspot.connection.inbound": "Feed でコンタクトを取得",
+    "hubspot.connection.inbound": "フィードでコンタクトを取得",
     "hubspot.connection.summary": "コンタクト、会社、取引。",
     "hubspot.connection.token-label": "HubSpot Service Key / 既存の Private App Token",
     "hubspot.connection.token-placeholder": "Service Key または pat-na1-…",

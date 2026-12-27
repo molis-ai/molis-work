@@ -95,7 +95,7 @@ test("Workbench registers the Inbox UI Contribution through the generic UI Host"
   assert.deepEqual(host.list()[0]!.surfaces!.map(surface => surface.target_slot_id), ["workbench.main"]);
   const workbench = renderInboxWorkbench(model());
   assert.match(workbench, /data-inbox-list/);
-  assert.match(workbench, /现在没有需要你介入的事项/);
+  assert.match(workbench, /目前没有需要你处理的事项/);
   assert.doesNotMatch(workbench, /data-inbox-judgment/);
   assert.doesNotMatch(workbench, /inbox-scene-bind/);
   assert.doesNotMatch(workbench, /Goal 待判断、来源故障|会出现在这里/);
@@ -222,7 +222,7 @@ test("Inbox separates preparation, verification and uncertain judgment without c
   assert.match(html, /data-inbox-compose-mode="verify"/);
   assert.match(html, /data-inbox-compose-mode="compose"/);
   assert.match(html, /data-inbox-action="dismissed"/);
-  assert.match(render("needs_review"), /判断未完成，请人工复核或重试/);
+  assert.match(render("needs_review"), /未能完成自动判断，请手动查看或重试/);
   const english = runWithLocale("en", () => runWithRegisteredText(owner, () => render("ok")));
   const verify = runWithLocale("en", () => runWithRegisteredText(owner, () => readText("inbox.ui.verify-first")));
   assert.ok(english.includes(`data-inbox-compose-mode="verify">${verify}</button>`));

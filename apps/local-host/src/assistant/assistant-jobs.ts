@@ -142,7 +142,7 @@ export class AssistantJobs {
     const step = (await boards.read(graph)).find(one => one.node_id === nodeId);
     if (!step?.job) throw assistantErrors.invalid("Job not followed by this work", { key: "workbench.assistant.error.job-not-followed" });
     if (!step.job.ended) await inAssistantWorkEffect(adapter, assistantEndControl(this.ports.store, work, caller),
-      () => boards.end({ taskboard_id: graph, node_id: nodeId, actor_id: this.ports.actorId, note: "用户停止跟进这个后台任务" }));
+      () => boards.end({ taskboard_id: graph, node_id: nodeId, actor_id: this.ports.actorId, note: "The user stopped following this background task" }));
   }
 
   /** The jobs a work follows, as its view lists them. */

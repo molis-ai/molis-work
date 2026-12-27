@@ -269,14 +269,14 @@ test("FSS-20 FSS-37 the Workbench and its Goals frame load again together in the
   const stationKeys = await b.evaluate("JSON.parse(document.querySelector('script[data-ui-page-text]').textContent).find(row => row.slot === 'mainline:receive').packs.flatMap(pack => Object.keys(pack.messages))");
   assert.deepEqual(stationKeys, ["shelf.directory.name"], "the placement menu receives only the station title");
   assert.equal(await b.goals.evaluate("t.text('goals.tree-ui.new-goal')"), "新建目标");
-  assert.equal(await b.evaluate("t.text('goals.tree-ui.new-goal')"), "这句话暂时显示不了", "Goals' opaque client words do not enter the shell");
-  assert.equal(await b.evaluate("t.text('git.commit.label')"), "这句话暂时显示不了", "an opaque client's words do not enter the shell");
+  assert.equal(await b.evaluate("t.text('goals.tree-ui.new-goal')"), "暂时无法显示此内容", "Goals' opaque client words do not enter the shell");
+  assert.equal(await b.evaluate("t.text('git.commit.label')"), "暂时无法显示此内容", "an opaque client's words do not enter the shell");
   await chooseEnglishInSettings(t, b);
   await b.waitFor("document.documentElement?.lang === 'en' && typeof t === 'function'", 25000);
   await b.goals.waitFor("document.documentElement?.lang === 'en' && typeof t === 'function' && document.querySelector('[data-open-create] span')", 25000);
   await b.goals.clientReady(25000);
   assert.equal(await b.evaluate<string>("document.body.dataset.desktopSurface"), builtinPluginUuid("goals"), "the Workbench loads again where it was");
-  assert.deepEqual(await b.goals.evaluate("[t.text('goals.tree-ui.new-goal'), document.querySelector('[data-open-create] span').textContent.trim()]"), ["New Goal", "New Goal"]);
+  assert.deepEqual(await b.goals.evaluate("[t.text('goals.tree-ui.new-goal'), document.querySelector('[data-open-create] span').textContent.trim()]"), ["New goal", "New goal"]);
   assert.deepEqual([...new Set(hostTextProblems().filter(problem => !problemsBefore.has(problem)).map(problem => problem.key ?? problem.code))], [], "the real Host rendered every visible owner without missing text");
 });
 
@@ -432,7 +432,7 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   assert.equal(await child.evaluate("document.querySelector('[data-detail-open] h2').textContent"), "保存摘记");
   assert.deepEqual(await b.evaluate(`[document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3').textContent, document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3').nextElementSibling.textContent,
     JSON.parse(document.querySelector('#workbench-plugin-titles').textContent)[${JSON.stringify(surface)}]]`),
-  ["Todo", "Write down what needs doing, what’s for today, and who you’re waiting on.", "Reading notes"]);
+  ["Todo", "Track your to-dos, plan what’s due today, and follow up on items waiting on others.", "Reading notes"]);
   const deletionLabel = () => b.evaluate<string>(`molisWorkRequest(${JSON.stringify("/api/settings/projects/" + b.projectId + "/delete-scope")}, {control:true})
     .then(scope => scope.owners.find(owner => owner.owner_id === ${JSON.stringify(plugin)})?.label)`);
   assert.ok((await deletionLabel()).includes("Reading notes"), "the project's deletion list uses the installed release's words");

@@ -11,7 +11,7 @@
     "sentry.connection.auth-help": "Use a Sentry user or organization token with event:read and org:read. Changing issue status also requires event:write.",
     "sentry.connection.inbound": "Feed lists issues for the connected Sentry organization",
     "sentry.connection.summary": "Issues and stack traces.",
-    "sentry.connection.token-label": "Sentry Auth Token",
+    "sentry.connection.token-label": "Sentry auth token",
     "sentry.guide.cli-link": "Sentry CLI",
     "sentry.guide.mcp-link": "View the official Sentry MCP",
     "sentry.guide.oauth-link": "View Sentry OAuth app",

@@ -146,7 +146,7 @@ test("Pages: a meeting template opens in the editor, pins a version and shares i
   await page.waitFor("document.querySelector('[data-pages-template-dialog][open] [data-pages-template=meeting-notes] strong')?.textContent === '会议纪要'");
   await page.click("[data-pages-template=meeting-notes]");
   await page.waitFor("document.querySelector('[data-pages-editor] .ProseMirror')?.textContent.trim().length > 0");
-  assert.equal(await page.evaluate("document.querySelector('[data-pages-artifact-bar]').textContent"), "存为固定版本");
+  assert.equal(await page.evaluate("document.querySelector('[data-pages-artifact-bar]').textContent"), "保存为固定版本");
   await page.click("[data-pages-artifact-bar]");
   await page.waitFor("document.querySelector('[data-pages-rows] [data-mw-state=saved]')?.textContent === '固定版本 v1'");
   const { items: [doc] } = await browser.web.get<{ items: { title: string; fixed_ordinal: number }[] }>(

@@ -189,7 +189,7 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     assert.deepEqual(seen.receipts.map((receipt: { event: string; recorded_only?: boolean }) => receipt.event + (receipt.recorded_only ? "*" : "")),
       ["submitted", "delivered", "accepted", "started", "delivery-sent", "delivery-rejected", "delivery-sent", "delivery-rejected", "delivery-sent", "delivery-accepted", "cancelled*"]);
     const related = (await call(`/sessions/A/delegations`)).body.related;
-    assert.ok(related.some((item: { session_id: string; relation: string[] }) => item.session_id === C && JSON.stringify(item.relation) === JSON.stringify(["你委派给它", "你引用了它的成果"])));
+    assert.ok(related.some((item: { session_id: string; relation: string[] }) => item.session_id === C && JSON.stringify(item.relation) === JSON.stringify(["已委派给该会话", "引用了该会话的成果"])));
     // What the delivery was is on the reply: the fixed report it carried, and why the first was returned.
     const replies = box.list({ from: session(sdkSessions[1]!) });
     assert.deepEqual(replies.map((reply: any) => [reply.kind, reply.inReplyTo.id, reply.state, reply.attachments[0].id]),

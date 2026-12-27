@@ -75,19 +75,19 @@ function buildLocalGroups(query: string): PaletteGroup[] {
     [
       "home",
       globalThis.t.text("workbench.global-search.project-home"),
-      "项目主页 home",
+      "home",
       "[data-tab-home] .tab-item-trigger",
     ],
     [
       "settings",
       globalThis.t.text("workbench.global-search.settings"),
-      "设置 settings",
+      "settings",
       '[data-directory-open="settings"]',
     ],
     [
       "market",
       globalThis.t.text("workbench.global-search.plugin-market"),
-      "插件市场 market",
+      "market",
       '[data-plugin-id="market"]',
     ],
   ]

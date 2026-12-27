@@ -22,12 +22,12 @@ export interface TodoNudged { readonly items: TodoItem[]; readonly batch_id: str
 
 export const todoNudgeActions = {
   draft: createActionDefinition<InferActionInput<typeof draftInput>, TodoNudgeDraft>("todo.nudge.draft", "query", {
-    title: "起草一封催办", description: "Draft one short follow-up covering the selected items awaiting a response from the same person. This metered model call neither sends nor saves the message.",
+    title: "起草跟进消息", description: "Draft one short follow-up covering the selected items awaiting a response from the same person. This metered model call neither sends nor saves the message.",
     scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "model:invoke"], subject_kinds: [TODO_SUBJECT_KIND], scheduling: "concurrent", execution: { cost: "metered" },
     input_schema: draftInput, output_schema: draftOutput,
   }),
   record: createActionDefinition<InferActionInput<typeof recordInput>, TodoNudged>("todo.nudge.record", "local_write", {
-    title: "记下催过了", description: "Record that someone was just nudged about these waiting to-dos and when to follow up. Use only after the message was really sent. It sends nothing itself. To-dos that stopped waiting meanwhile are left as they are; batch_id is null when none was waiting.",
+    title: "记录跟进", description: "Record that someone was just followed up with about these waiting to-dos and when to follow up next. Use only after the message was really sent. It sends nothing itself. To-dos that stopped waiting meanwhile are left as they are; batch_id is null when none was waiting.",
     scope: "project", audiences: ["user", "agent"], permissions: ["todo:read", "todo:write"], subject_kinds: [TODO_SUBJECT_KIND], result_subject: false,
     input_schema: recordInput, output_schema: object({ items: array(itemSchema), batch_id: nullable(id) }), invalidates: [], undo: { capability_id: "todo.changes.revert", input: { batch_id: "batch_id" } },
   }),

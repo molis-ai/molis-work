@@ -10,7 +10,7 @@
     "cloudflare.connection.auth-help": "Enter a Cloudflare API token. Global API Keys aren’t supported here. Listing domains also requires Zone.Read.",
     "cloudflare.connection.inbound": "Feed lists Cloudflare zones",
     "cloudflare.connection.summary": "Zones, Workers, and cache purging.",
-    "cloudflare.connection.token-label": "Cloudflare API Token",
+    "cloudflare.connection.token-label": "Cloudflare API token",
     "cloudflare.guide.cli-link": "View Wrangler CLI",
     "cloudflare.guide.mcp-link": "View the official Cloudflare MCP",
     "cloudflare.guide.oauth-link": "View Cloudflare OAuth",

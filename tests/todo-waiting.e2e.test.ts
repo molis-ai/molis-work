@@ -35,7 +35,7 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
   await page.waitFor("document.querySelectorAll('.todo-person').length === 2", 30_000);
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('.todo-person')].map(head => head.innerText.replace(/\\s+/gu, ' ').trim())"),
-    ["场 等场地方 邮件 2 件 最久 3 天 几件一起催", "陈 等陈默 1 件 最久 1 天 催一下"]);
+    ["场 等待 场地方 邮件 2 项 最长等待 3 天 合并跟进", "陈 等待 陈默 1 项 最长等待 1 天 发送跟进"]);
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-todo-row]')].map(row => row.querySelector('.todo-title').textContent + ' ' + row.querySelector('.todo-days').textContent)"),
     ["露台借用时间 3 天", "电源在哪一侧 2 天", "片尾名单 1 天"]);
 
@@ -78,7 +78,7 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   await until(() => sent.length, count => count === 1, "one letter goes out");
   assert.match(sent[0]!, /To: terrace@venue\.example/u);
   assert.equal(Buffer.from(sent[0]!.split("\r\n\r\n")[1]!, "base64").toString(), "您好，露台周六几点能进？电源在哪一侧？");
-  await page.waitFor("document.querySelector('[data-todo-side]').hidden && document.querySelector('[data-todo-note-text]').textContent === '记下了，催过场地方'");
+  await page.waitFor("document.querySelector('[data-todo-side]').hidden && document.querySelector('[data-todo-note-text]').textContent === '已记录对 场地方 的跟进'");
   for (const id of [hours, power]) assert.deepEqual([item(id).waiting!.follow_up_on, Boolean(item(id).waiting!.nudged_at), item(id).waiting!.contact, item(id).remind_at], [day(2), true, contact, null]);
   assert.equal(item(credits).waiting!.nudged_at, null);
   const nudged = await page.evaluate<string>("document.querySelector('.todo-person-nudged').textContent");
@@ -126,7 +126,7 @@ test("125-2 a to-do repeats by the shared editor; done, it says when the next on
   await page.waitFor("document.querySelector('[data-todo-side]').hidden && document.querySelector('[data-todo-repeat-value]').textContent === '每天'");
   await page.click("[data-todo-back]");
   await page.click(`[data-todo-row="${id}"] [data-todo-done]`);
-  await page.waitFor("/^已完成「周报」，下一次/u.test(document.querySelector('[data-todo-note-text]').textContent) && document.querySelectorAll('[data-todo-row]').length === 1");
+  await page.waitFor("/^已完成「周报」，已创建下一次待办/u.test(document.querySelector('[data-todo-note-text]').textContent) && document.querySelectorAll('[data-todo-row]').length === 1");
   const next = store(value => value.list(access).find(entry => entry.status === "open")!);
   assert.deepEqual([next.due_date, next.repeat?.rule.unit, next.id === id], [day(1), "day", false]);
   await page.click("[data-todo-closed-fold]");

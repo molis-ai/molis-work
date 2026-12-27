@@ -55,7 +55,7 @@ export const shelfUiContribution: UiContribution<ShelfUiModel> = {
 
 export function renderShelfWorkbench(model: ShelfListModel): string {
   const { primitives: p } = model;
-  return `<section data-work-surface="${SHELF_PLUGIN_ID}" data-work-surface-label="Shelf" hidden data-shelf="workbench" data-shelf-stage-shell data-expanded="false">
+  return `<section data-work-surface="${SHELF_PLUGIN_ID}" data-work-surface-label="${uiText("shelf.directory.name")}" hidden data-shelf="workbench" data-shelf-stage-shell data-expanded="false">
     <div class="shelf-admissions" data-shelf-admissions aria-live="polite"></div>
     <div class="plugin-stage-list" data-shelf="directory">
       <header class="shelf-side-head shelf-stage-chrome">

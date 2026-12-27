@@ -192,16 +192,16 @@ export function createDialogsRenderer(primitives: GoalsDialogPrimitives) {
         <section class="create-more-group">
           <label class="mw-field"><span class="mw-field__label">${uiText("goals.dialogs-ui.why-do")}</span><textarea class="mw-textarea" name="why" rows="2" placeholder="${uiText("goals.dialogs-ui.why-problem-worth-solving-now")}"></textarea></label>
           <label class="mw-field"><span class="mw-field__label">${uiText("goals.dialogs-ui.how-works")}</span><textarea class="mw-textarea" name="business_logic" rows="3" placeholder="${uiText("goals.dialogs-ui.explain-practical-flow-boundaries-plain-language")}"></textarea></label>
-          <label class="mw-field"><span class="mw-field__label">${uiText("goals.dialogs-ui.acceptance-criteria")}<small>${uiText("goals.dialogs-ui.one-per-line-can-be-filled-later")}</small></span><textarea class="mw-textarea" name="acceptance_criteria" rows="3" placeholder="${uiText("goals.dialogs-ui.example-goal-can-be-created-appears-left-tree")}"></textarea></label>
+          <label class="mw-field"><span class="mw-field__label">${uiText("goals.dialogs-ui.acceptance-criteria")} <small>${uiText("goals.dialogs-ui.one-per-line-can-be-filled-later")}</small></span><textarea class="mw-textarea" name="acceptance_criteria" rows="3" placeholder="${uiText("goals.dialogs-ui.example-goal-can-be-created-appears-left-tree")}"></textarea></label>
         </section>
         <section class="create-more-group" aria-labelledby="parent-relation-title">
-          <h3 id="parent-relation-title">${uiText("goals.dialogs-ui.which-larger-goal-does-belong")}<small>${uiText("goals.dialogs-ui.optional")}</small></h3>
+          <h3 id="parent-relation-title">${uiText("goals.dialogs-ui.which-larger-goal-does-belong")} <small>${uiText("goals.dialogs-ui.optional")}</small></h3>
           <p id="parent-relation-hint">${uiText("goals.dialogs-ui.means-part-that-goal-only-decides-tree-placement")}</p>
           <label class="mw-field"><select class="mw-select" name="parent_goal_id" aria-label="${uiText("goals.dialogs-ui.parent-goal")}" aria-describedby="parent-relation-hint parent-relation-preview"><option value="">${uiText("goals.dialogs-ui.stand-alone-goal-no-parent")}</option>${options}</select></label>
           <p class="relation-preview" id="parent-relation-preview" data-parent-preview>${uiText("goals.dialogs-ui.preview-new-goal-will-appear-tree-its-own")}</p>
         </section>
         <fieldset class="create-more-group relation-field mw-fieldset" aria-describedby="dependency-relation-hint dependency-relation-preview">
-          <legend>${uiText("goals.dialogs-ui.which-goals-must-finish-before-one-can-close")}<small>${uiText("goals.dialogs-ui.optional")}</small></legend>
+          <legend>${uiText("goals.dialogs-ui.which-goals-must-finish-before-one-can-close")} <small>${uiText("goals.dialogs-ui.optional")}</small></legend>
           <p id="dependency-relation-hint">${uiText("goals.dialogs-ui.choose-only-when-other-result-actually-required-before")}</p>
           <div class="goal-choice-list">${dependencyOptions}</div>
           <p class="relation-preview" id="dependency-relation-preview" data-dependency-preview>${uiText("goals.dialogs-ui.preview-there-no-execution-prerequisite-goal-can-move")}</p>

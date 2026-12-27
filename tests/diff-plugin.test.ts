@@ -163,7 +163,7 @@ test("读不了的快照报 unavailable，并给出下一步", () => {
     snapshotInput("a\n"),
   ]);
   assert.equal(view.phase, "unavailable");
-  assert.match(view.recovery ?? "", /重新固定对比前和对比后/);
+  assert.match(view.recovery ?? "", /重新指定对比前后的两个文件版本/);
 });
 
 test("新建与删除各自标出来，缺的一侧文本被当成空", () => {
@@ -239,7 +239,7 @@ test("SCC-04: 多文件固定变更保留每次写入，按索引或路径读取
 
   const empty = compareRunChangeSet({ ...input, content: { ...change, files: [] } }, "c.ts");
   assert.equal(empty.phase, "ready");
-  assert.equal(empty.message, "这一轮没有可读取的文本改动审查；命令及外部操作请查看执行记录");
+  assert.equal(empty.message, "本轮没有可查看的文本差异；命令及外部操作请查看执行记录。");
   assert.deepEqual(empty.files, []);
   assert.deepEqual(empty.rows, []);
 });
@@ -349,13 +349,13 @@ test("VUX-33 行的几何共用一份：行号列按最长的行号定宽；并�
 test("没有可比的内容时是共用的空态块：标记、说了什么、下一步，而不是一行小字", () => {
   const primitives = { escape: (value: unknown) => String(value), text: diffPageText("zh"), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
   const waiting = renderDiff({ labels: DIFF_LABELS, view: emptyDiff("snapshots"), primitives });
-  assert.match(waiting, /^<div class="mw-empty" data-phase="waiting" data-group="snapshots"><span class="mw-empty__mark"><svg data-icon="git-compare"><\/svg><\/span><strong>先在侧栏「资料」阅读器里分别固定「对比前」和「对比后」，这里就会显示两者的差异<\/strong><\/div>/);
+  assert.match(waiting, /^<div class="mw-empty" data-phase="waiting" data-group="snapshots"><span class="mw-empty__mark"><svg data-icon="git-compare"><\/svg><\/span><strong>在侧栏「项目资料」中分别指定「对比前」和「对比后」的文件版本，即可在此查看差异。<\/strong><\/div>/);
   const gone = renderDiff({ labels: DIFF_LABELS, view: emptyDiff("snapshots", "读不了这两份快照", "unavailable", recoveryMessage("snapshots")), primitives });
-  assert.match(gone, /<strong>读不了这两份快照<\/strong><p>回到文件阅读区，重新固定对比前和对比后<\/p>/);
+  assert.match(gone, /<strong>读不了这两份快照<\/strong><p>返回「项目资料」重新指定对比前后的两个文件版本。<\/p>/);
   assert.match(gone, /data-phase="unavailable"/);
   // With context before it (here, two sides from different workspaces) the block stays under that context.
   const mismatch = renderDiff({ labels: DIFF_LABELS, view: { ...emptyDiff("snapshots", "这两份快照来自不同的工作目录，没法比", "unavailable"), mismatch: true }, primitives });
-  assert.match(mismatch, /^<section class="mw-diff" data-phase="unavailable" data-group="snapshots"><ul class="mw-diff-notices"><li>两侧来自不同的工作目录<\/li><\/ul><div class="mw-empty">/);
+  assert.match(mismatch, /^<section class="mw-diff" data-phase="unavailable" data-group="snapshots"><ul class="mw-diff-notices"><li>两侧来自不同的项目文件夹<\/li><\/ul><div class="mw-empty">/);
   assert.doesNotMatch(waiting + gone + mismatch, /diff-empty|diff-recovery/);
 });
 

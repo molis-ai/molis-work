@@ -4,7 +4,7 @@
   "locale": "ja",
   "messages": {
     "canva.connection.auth-help": "ご自身の Canva Connect アプリで OAuth 認証するか、取得済みのアクセストークンを貼り付けてください。期限が切れたら更新が必要です。",
-    "canva.connection.inbound": "Feed でデザイン一覧を取得",
+    "canva.connection.inbound": "フィードでデザイン一覧を取得",
     "canva.connection.summary": "デザインの詳細とコメント。",
     "canva.connection.token-label": "Canva アクセストークン",
     "canva.guide.mcp-link": "Canva 公式 MCP を見る",

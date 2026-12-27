@@ -137,7 +137,7 @@ test("a push that landed as the connection was lost: the card says where the rem
   for (const end = Date.now() + 30_000; await s.told() !== 1;) { assert.ok(Date.now() < end, "told once"); await new Promise(resolve => setTimeout(resolve, 100)); }
   const { view, text } = await s.goOn(push);
   assert.deepEqual([view.observation!.matches_before, view.observation!.matches_after, view.can_confirm_not_happened], [false, true, false]);
-  assert.match(text, new RegExp(`origin 上的「main」 在 ${s.git("rev-parse", "HEAD").slice(0, 8)}，就是这次要推的提交`, "u"));
+  assert.match(text, new RegExp(`origin 上的「main」 位于 ${s.git("rev-parse", "HEAD").slice(0, 8)}（即本次要推送的提交）`, "u"));
   for (const end = Date.now() + 30_000; await s.told() !== 0;) { assert.ok(Date.now() < end, "taken down"); await new Promise(resolve => setTimeout(resolve, 100)); }
 });
 
@@ -149,7 +149,7 @@ test("a push that never left: the remote is where it was, so it can be settled a
   await s.restart();
   const { view, text } = await s.look(push.review_id);
   assert.deepEqual([view.observation!.matches_before, view.can_confirm_not_happened, view.can_acknowledge], [true, true, true]);
-  assert.match(text, /和推送前本机记下的一样/u);
+  assert.match(text, /与推送前本机记录一致/u);
   assert.match(await s.askDirectly(push.review_id), /git\.standing\.remote\.unread/u, "a remote is asked only by the platform's own check");
   await s.settle(push.review_id, "not-happened", view);
   assert.equal((await push.now()).outcome, "failed");
@@ -195,7 +195,7 @@ test("a merge cut off before its commit, and a pull cut off after it, are shown 
 
   await s.hook("commit-msg", DIES);
   const merge = await s.goOn(await s.run({ action: "merge", branch: "side" }), { action: "merge-abort" });
-  assert.equal(merge.view.observation!.matches_after, false); assert.match(merge.text, /合并还没完成，剩 0 个冲突文件/u);
+  assert.equal(merge.view.observation!.matches_after, false); assert.match(merge.text, /合并进行中，剩余 0 个冲突文件/u);
   await rm(join(s.root, ".git", "hooks", "commit-msg"));
 
   s.git("push", "-q", "origin", "main"); await s.elsewhere("theirs.txt"); await s.hook("post-merge", DIES);
@@ -230,7 +230,7 @@ test("a large resolution stopped between the staging area and the file still has
   const resolve = await s.run({ action: "resolve", path: "docs/long.txt", content: long("both") });
   assert.equal(resolve.outcome, "unknown");
   const { view, text } = await s.look(resolve.review_id);
-  assert.equal(view.can_acknowledge, true, JSON.stringify(view)); assert.match(text, /合并还没完成/u);
+  assert.equal(view.can_acknowledge, true, JSON.stringify(view)); assert.match(text, /合并进行中/u);
   await s.settle(resolve.review_id, "acknowledge", view);
   assert.equal((await resolve.now()).outcome, "unconfirmed");
 
@@ -239,6 +239,6 @@ test("a large resolution stopped between the staging area and the file still has
   const staging = await s.stage();
   await writeFile(join(s.root, ".git", "index.lock"), "");
   const locked = await s.look(staging);
-  assert.ok(locked.view.observation, "how the folder stands is said although nothing can be compared"); assert.match(locked.text, /暂存区正被锁着/u);
+  assert.ok(locked.view.observation, "how the folder stands is said although nothing can be compared"); assert.match(locked.text, /暂存区处于锁定状态/u);
   await rm(join(s.root, ".git", "index.lock"));
 });

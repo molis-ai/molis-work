@@ -147,7 +147,7 @@ export const goalEntryActions = {
       review: { kind: "goal-steps", title: "Propose steps with AI? Goals are created only after you approve the proposal.",
         title_text: { key: "goals.split.review-title" }, fields: [{ field: "summary", label: "Request", label_text: { key: "goals.split.review-request" } }] } },
     permissions: [...split.action.permissions, "model:invoke", "attention:write"], execution: { cost: "metered" as const },
-    intake: GOALS_TREE_INTAKE, result_view: { summary: "Split result", text_pointer: "/text", truncated_pointer: "/truncated", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
+    intake: GOALS_TREE_INTAKE, result_view: { summary: "Goal step breakdown", text_pointer: "/text", truncated_pointer: "/truncated", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
   treeRead: goalAction<GoalTreeProposalListResult>()("goals.tree.read", "读取结构提案",
     "Reads goal structure proposals in this project, optionally filtered by proposal or root goal.", "query", treeReadInputSchema, treeReadResultSchema),
   treeCheck: goalAction<GoalTreeProposalCheckResult>()("goals.tree.check", "检查结构提案",

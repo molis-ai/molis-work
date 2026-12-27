@@ -35,9 +35,9 @@ const installSheetBoard = (lang: "zh" | "en" | "ja") => runWithLocale(lang, () =
 test("UUID-10 a replacement sheet shows the named author change, inherited access and uninstall option", () => {
   installHostUiText();
   for (const [lang, change, access] of [
-    ["zh", "包里写的作者由Calendar Studio变为molis-samples", "包括已登录的外部账号"],
+    ["zh", "安装包声明的作者由 Calendar Studio 变为 molis-samples", "包括已登录的外部账号"],
     ["en", "from Calendar Studio to molis-samples", "data, permissions and connections, including signed-in external accounts"],
-    ["ja", "作者がCalendar Studioからmolis-samplesに変わります", "ログイン済みの外部アカウントも含まれます"],
+    ["ja", "作者が Calendar Studio から molis-samples に変わります", "ログイン済みの外部アカウントも含まれます"],
   ] as const) {
     const words = workbenchText(lang);
     const uninstall = words["workbench.settings-plugins.uninstall-first"]!;
@@ -58,9 +58,9 @@ test("UUID-10 a replacement sheet shows the named author change, inherited acces
 test("UUID-10 other content for an uninstalled UUID says it takes over the kept data and agreements; the same bytes elsewhere join without asking", () => {
   installHostUiText();
   for (const [lang, data, joined] of [
-    ["zh", "它会接手这些数据", "已装过，直接加入本项目"],
-    ["en", "this package takes over that data", "joins this project as is"],
-    ["ja", "そのデータを引き継ぎます", "そのままこのプロジェクトに追加します"],
+    ["zh", "将接管原有数据", "此插件已安装，可直接加入本项目"],
+    ["en", "this package takes over that data", "Already installed, so it can be added to this project right away"],
+    ["ja", "そのデータを引き継ぎます", "インストール済みのため、そのままこのプロジェクトに追加できます"],
   ] as const) {
     const words = workbenchText(lang);
     const agreements = words["workbench.settings-plugins.takes-over-agreements"]!;
@@ -103,10 +103,10 @@ test("RAC-405 the platform names a platform permission and what it lets a plugin
   // (`sessions:` and `local:` are reserved prefixes no Manifest declares, so the table does not list them: security review 12-05 item 4.)
   assert.deepEqual(say(zh, "workspace:read"), { name: "查看项目工作区文件夹", meaning: null, own: false }, "workspace:read");
   for (const platform of ["mcp:external", "memory:export", "acceptance:decide", "knowledge:manage"]) {
-    assert.deepEqual(say(zh, platform), { name: "用平台的一项能力", meaning: `平台权限：${platform}`, own: false }, platform);
+    assert.deepEqual(say(zh, platform), { name: "使用平台能力", meaning: `平台权限：${platform}`, own: false }, platform);
   }
   // Any package may use Git (user decision 130): it is its own line on the install sheet, in plain words.
-  assert.deepEqual(say(zh, "vcs:run"), { name: "会在项目文件夹里使用 Git", meaning: "在项目文件夹里运行 git，用来查看、保存和提交改动", own: false });
+  assert.deepEqual(say(zh, "vcs:run"), { name: "在项目文件夹中使用 Git", meaning: "在项目文件夹中运行 git，用于查看、保存和提交改动", own: false });
   for (const permission of ["schedule:read", "schedule:write"]) {
     assert.deepEqual(say(zh, permission), { name: "插件自己的权限", meaning: null, own: true }, permission);
   }

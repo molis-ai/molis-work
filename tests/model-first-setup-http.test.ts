@@ -398,7 +398,7 @@ test("模板的名字也是界面文字：中文界面给中文名，英文界�
     }
     assert.match(await html("?new=1&template=anthropic-compatible"), /Anthropic 兼容 的格式已经选好，还差 Base URL、API Key 和模型 ID。/);
     assert.match(await html("?new=1&template=anthropic-compatible", "en"), /Anthropic-compatible: the format is chosen\. Still needed: Base URL, API key and model ID\./);
-    assert.match(await html("?new=1"), /data-model-name value="新供应商"/);
+    assert.match(await html("?new=1"), /data-model-name value="新服务商"/);
     assert.match(await html("?new=1", "en"), /data-model-name value="New provider"/);
   });
 });

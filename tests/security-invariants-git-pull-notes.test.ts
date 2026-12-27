@@ -57,7 +57,7 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   assert.deepEqual([(await s.view()).on, s.due(), s.grants()], [false, [], []], "off until they turn it on");
   const asked = await s.asks(), { body: shown } = await s.card({ operation: "read", ...asked });
   assert.ok(shown.lines, JSON.stringify(shown));
-  assert.deepEqual(shown.lines.map((line: { group: string; about?: string }) => [line.group, line.about]), [["reads", "linwan 写的、以 /molis 开头的评论"], ["changes", "Coder"], ["reads", "Coder"], ["asks", "提交和推送，还有平时要你批准的每一步"]]);
+  assert.deepEqual(shown.lines.map((line: { group: string; about?: string }) => [line.group, line.about]), [["reads", "你在自己的 PR 中用 linwan 发表的以 /molis 开头的评论"], ["changes", "Coder"], ["reads", "Coder"], ["asks", "提交、推送以及平时需要你审批的每一步操作"]]);
   // Nothing but that card: not the page itself, nor the action called straight.
   for (const headers of [{ "x-molis-plugin-page": "x" }, {}] as Record<string, string>[]) assert.equal((await s.card({ operation: "allow", ...asked, shown: shown.shown, request_key: "press" }, headers)).status, 403);
   await assert.rejects(s.actions.invoke(gitActions.notesOpen, { id: WORK, title: "x", version: shown.shown.version, uses: shown.shown.uses, account: "linwan", executor: CODER, executor_title: "Coder" }), { code: "actions.forbidden" });
@@ -65,7 +65,7 @@ test("S-git-pull-notes the person's own words are handed over once, in their nam
   await s.open();
   const [grant] = s.grants();
   assert.deepEqual([(await s.view()).on, s.due().length, grant!.subjectKey, (grant!.coverage as { asks: unknown[] }).asks], [true, 1, `workflow:${GIT}:${WORK}`, []]);
-  assert.deepEqual((await s.allowed()).scope, ["读你在自己 PR 里的留话", "委派给可修改项目文件的插件", "查看委派任务进度"], "in Settings as on the card");
+  assert.deepEqual((await s.allowed()).scope, ["读取自己在 PR 中的评论", "委派给可修改项目文件的插件", "查看委派任务进度"], "in Settings as on the card");
   await s.look(); await s.look();
   assert.deepEqual([s.coding.given.length, s.log()], [0, []], "what was written before is not, and looking for nothing leaves no line in their record of calls");
 

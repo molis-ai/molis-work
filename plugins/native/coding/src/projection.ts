@@ -1,5 +1,6 @@
 import { isTerminalAgentPhase, type AgentRunView, type AgentRuntimeCapabilityMatrix, type AgentSessionStatus, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPromptLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * Pure projections behind Coding's three regions.
@@ -169,10 +170,10 @@ export function toolAvailability(input: CodingToolInput): CodingToolAvailability
     { page: "result", available: true },
     input.embedded_browser
       ? { page: "browser", available: true }
-      : { page: "browser", available: false, reason: "这个版本没有内嵌浏览器，桌面版才有" },
+      : { page: "browser", available: false, reason: tryUiText("coding.tool.browser-desktop-only") ?? "当前版本不含内嵌浏览器，仅桌面版支持" },
     receiptsReadable
       ? { page: "terminal", available: true }
-      : { page: "terminal", available: false, reason: "当前环境不提供命令记录" },
+      : { page: "terminal", available: false, reason: tryUiText("coding.tool.terminal-unavailable") ?? "当前环境不提供命令记录" },
     { page: "canvas", available: true },
   ];
 }

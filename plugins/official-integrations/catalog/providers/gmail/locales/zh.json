@@ -9,10 +9,10 @@
     "gmail.thread.read.description": "按会话 ID 读取 Gmail 邮件正文，不含附件。",
     "gmail.draft.create": "保存 Gmail 草稿",
     "gmail.draft.create.description": "将选中的 .eml 邮件保存到 Gmail 草稿箱，不发送。",
-    "gmail.connection.inbound": "Feed 以只读方式获取邮件",
+    "gmail.connection.inbound": "以只读方式订阅读取邮件",
     "gmail.connection.outbound": "授权后可以保存草稿、发送和回复纯文本邮件。",
     "gmail.connection.send-mail": "发送邮件",
-    "gmail.connection.summary": "连接这台电脑上的账号。Feed 只读取邮件，不会修改邮件。",
+    "gmail.connection.summary": "连接这台电脑上的账号。订阅同步仅读取邮件，不会修改邮件。",
     "gmail.connection.purpose": "用 Gmail 邮件整理工作往来和待办。",
     "gmail.error.enable-mail": "请在 Google Cloud 控制台启用 Gmail API，然后重新同步。",
     "gmail.error.resync": "上次的同步进度已失效，需要按所选范围重新同步 Gmail 邮件。",
@@ -46,7 +46,7 @@
     "gmail.message.reply.description": "用原主题和 threadId 发送纯文本回复。将原邮件的 Message-ID（读取结果中的 message_id）填入 in_reply_to。",
     "gmail.oauth.note": "首次连接仅可读取邮件，保存草稿或发送需另行授权。若使用自己的应用，请配置 Google Cloud 客户端和本机回调地址。",
     "gmail.does.things": "邮件",
-    "gmail.does.writes": "存草稿、发信、回复",
+    "gmail.does.writes": "保存草稿、发送或回复邮件",
     "gmail.does.watches": "符合所选条件的邮件"
   }
 }

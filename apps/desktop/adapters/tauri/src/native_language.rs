@@ -904,7 +904,7 @@ mod tests {
         assert_eq!(zh.wheel_words(&Destination::Shelf).0, "置物架");
         assert_eq!(
             zh.wheel_words(&Destination::Assistant).1,
-            "放进输入框，你说了要做什么才动手"
+            "添加到输入框，等待你的指令后再处理"
         );
         assert_eq!(zh.folder_name("downloads"), "下载");
         let zh_msg = zh.choose_folder_message("downloads");

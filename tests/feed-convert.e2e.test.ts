@@ -46,7 +46,7 @@ test("124-6 a message turned into a goal, or into something of a plugin Feed doe
   await browser.evaluate(`[...document.querySelectorAll('${dialog} .placement-choice')].find(choice => choice.innerText.includes('Jelly')).querySelector('input').click()`);
   await browser.click(`${dialog} [data-placement-confirm]`);
   await browser.waitFor(`!document.querySelector('${dialog}')`, 15_000);
-  await card("已转成");
+  await card("已转换为");
   assert.equal(await evaluate("document.querySelector('[data-feed-detail] h1').textContent"), title, "the message is as it was");
 
   // What was made can go back to the message's own address; the platform's internal one is nobody's to read.

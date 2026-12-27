@@ -10,7 +10,7 @@
     "zoom.meeting.create": "Zoom ミーティングを予約",
     "zoom.meeting.create.description": "末尾が Z の UTC 開始日時と、1 分以上の所要時間を分単位で指定して Zoom ミーティングを予約します。",
     "zoom.connection.auth-help": "Zoom のユーザー用 OAuth アクセストークンを入力してください。サインイン中のユーザーを確認するため、Server-to-Server のアカウントトークンは使えません。",
-    "zoom.connection.inbound": "Feed で予定されたミーティングを取得",
+    "zoom.connection.inbound": "フィードで予定されたミーティングを取得",
     "zoom.connection.summary": "ミーティングと録画。",
     "zoom.connection.token-label": "Zoom アクセストークン",
     "zoom.guide.mcp-link": "Zoom 公式 MCP を見る",

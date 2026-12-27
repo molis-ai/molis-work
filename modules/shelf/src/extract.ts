@@ -34,8 +34,8 @@ export const OCR_LOW_CONFIDENCE = 0.5;
 
 /** DropAgent `ImageText.markdown`: one line each, low confidence marked. */
 export function ocrMarkdown(pages: readonly { name: string; lines: readonly ShelfOcrLine[] }[]): string {
-  const noText = () => tryUiText("shelf.ocr.no-text") ?? "没有识别到文字。";
-  const uncertain = (text: string) => tryUiText("shelf.ocr.uncertain", { text }) ?? `${text}（待确认）`;
+  const noText = () => tryUiText("shelf.ocr.no-text") ?? "No text was recognized.";
+  const uncertain = (text: string) => tryUiText("shelf.ocr.uncertain", { text }) ?? `${text} (needs review)`;
   if (!pages.length) return `${noText()}\n`;
   const blocks = pages.map((page) => {
     const lines: string[] = [];

@@ -192,7 +192,7 @@ export const pagesActions = {
    * adopts with it, so it needs none of Pages' internals; it is offered to the person only (not to workflows, agents or MCP). The
    * result never passes one document's limit: a text that converts to more gets `pages.body_too_large`, not a cut or a huge body.
    */
-  bodyFromMarkdown: withAction(define<{ body: PagesBody }>()("documents.body_from_markdown", "Markdown 转文档正文", "把 Markdown 转成 Pages 的文档正文；只转换，不读取也不写入任何文档。转换结果超过一篇文档能存的大小时返回 pages.body_too_large", "query",
+  bodyFromMarkdown: withAction(define<{ body: PagesBody }>()("documents.body_from_markdown", "Markdown 转文档正文", "Convert Markdown text into a Pages document body without reading or modifying any document. Returns pages.body_too_large if the result exceeds the single-document limit.", "query",
     object({ markdown: markdownInput }), object({ body }), read), { audiences: ["user"], subject_kinds: [] }),
   generations: withResultItems(withAction(define<Page<PagesGenerationRecord>>()("generations.list", "文稿生成记录", "Page through generation jobs in this project with their input snapshots, status and document references.", "query", pageInput, pageOutput(generation), read), DOCUMENT_GENERATION_PROTOCOL["generations.list"]), { list: "items", id: "request_id", title: "title" }),
   generation: withAction(define<{ record: PagesGenerationRecord | null }>()("generations.get", "读取文稿生成任务", "Read the generation record for a stable request ID. Return null if it does not exist.", "query", object({ request_id: requestIdentity.request_id }), object({ record: { anyOf: [generation, { type: "null" }] } }), read), DOCUMENT_GENERATION_PROTOCOL["generations.get"]),

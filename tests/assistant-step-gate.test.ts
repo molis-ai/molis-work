@@ -71,13 +71,13 @@ test("PWA-156 每步先问我: turned on before the first round, the work asks b
   assert.deepEqual(await f.steps(), { collect: "done", write: "queued" }, "nothing started while it asks");
   assert.deepEqual(asking.reviews.map(review => [review.kind, review.summary, review.fields.map(field => field.value)]), [["step-continuation", "写成周报", ["收集数据"]]]);
   const [review] = asking.reviews, card = assistantReviewHtml(review!, pageText("zh"), assistantReviewDisplay(review!));
-  assert.match(card, /写成周报[\s\S]*data-assistant-decision="approve"[^>]*>[\s\S]*接着做[\s\S]*data-assistant-decision="reject"[^>]*>[\s\S]*先不做/u);
+  assert.match(card, /写成周报[\s\S]*data-assistant-decision="approve"[^>]*>[\s\S]*继续执行[\s\S]*data-assistant-decision="reject"[^>]*>[\s\S]*暂不执行/u);
   const [row] = assistantBackgroundTasks([{ work: f.store.get("user", f.work.work_id), state: asking.work.state, reviews: asking.reviews }]);
   assert.equal(row!.waiting, true);
   const [decision] = row!.decisions;
-  assert.equal(decision!.ask, "接着做：写成周报");
-  assert.deepEqual(decision!.answers.map(answer => [answer.role, answer.summary]), [["approve", "让「整理周报」接着做"], ["reject", "「整理周报」先不做"]]);
-  assert.match(renderTaskDecision({ task: row!.title, id: decision!.id, ask: decision!.ask, changes: decision!.changes, answers: ["approve", "reject"], lead: true, revising: false, busy: false }), /接着做：写成周报/u);
+  assert.equal(decision!.ask, "下一步：写成周报");
+  assert.deepEqual(decision!.answers.map(answer => [answer.role, answer.summary]), [["approve", "继续执行「整理周报」"], ["reject", "暂不执行「整理周报」"]]);
+  assert.match(renderTaskDecision({ task: row!.title, id: decision!.id, ask: decision!.ask, changes: decision!.changes, answers: ["approve", "reject"], lead: true, revising: false, busy: false }), /下一步：写成周报/u);
   await f.service.outcomes.decide(f.work.work_id, { review_id: review!.review_id, version: review!.version, decision: "approve" });
   const done = await f.state("completed");
   assert.equal(done.rounds.length, 1);

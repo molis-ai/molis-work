@@ -19,7 +19,7 @@
     "outlook.message.reply": "Outlook のメールに返信",
     "outlook.message.reply.description": "元のメールで指定された返信先に送信します。Outlook が受け付けた後でも配信に失敗する場合があります。",
     "outlook.connection.auth-help": "Microsoft Graph の委任トークンを使います。メールの取得には Mail.Read、下書き保存には Mail.ReadWrite、送信と返信には Mail.Send、予定の閲覧には Calendars.ReadBasic、作成には Calendars.ReadWrite が必要です。",
-    "outlook.connection.inbound": "Feed で受信トレイのメールのプレビューを取得",
+    "outlook.connection.inbound": "フィードで受信トレイのメールのプレビューを取得",
     "outlook.connection.summary": "メールとカレンダー。",
     "outlook.connection.token-label": "Microsoft Graph アクセストークン（Mail.Read）",
     "outlook.guide.cli-link": "Microsoft Graph PowerShell を見る",

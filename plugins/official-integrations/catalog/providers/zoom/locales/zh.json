@@ -10,7 +10,7 @@
     "zoom.meeting.create": "预约 Zoom 会议",
     "zoom.meeting.create.description": "填写以 Z 结尾的 UTC 开始时间和会议时长（整数分钟，至少 1 分钟），预约 Zoom 会议。",
     "zoom.connection.auth-help": "请输入 Zoom 用户的 OAuth 访问令牌。连接时会核对当前用户，无法使用 Server-to-Server 账号令牌。",
-    "zoom.connection.inbound": "Feed 读取已排期的会议",
+    "zoom.connection.inbound": "订阅读取已排期的会议",
     "zoom.connection.summary": "会议与录制。",
     "zoom.connection.token-label": "Zoom 访问令牌",
     "zoom.guide.mcp-link": "查看 Zoom 官方 MCP",

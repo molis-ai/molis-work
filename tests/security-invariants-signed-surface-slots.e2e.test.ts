@@ -168,7 +168,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + prefix + "/" }, b.sessionId));
   await b.click("[data-bar-menu=plugins]");
   await b.click('[data-bar-panel=plugins] [data-work-surface-open="' + surfaceId + '"]');
-  await b.waitFor(`${one(area)}?.textContent.includes('暂时读不到') && !${one(content)}`, 15_000);
+  await b.waitFor(`${one(area)}?.textContent.includes('暂时无法读取') && !${one(content)}`, 15_000);
   assert.deepEqual(await b.evaluate(`[document.querySelectorAll(${JSON.stringify(stage)}).length, document.querySelectorAll(${JSON.stringify(frames)}).length]`), [1, 1],
     "the switcher reopens the same single original stage");
   assert.deepEqual(ownerRow(), [entry.status, entry.revision], "the owner's row is still as it was");

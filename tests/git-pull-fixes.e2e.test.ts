@@ -76,7 +76,7 @@ test("115-9 a thread is fixed, committed and pushed under it, with the person's 
   assert.doesNotMatch(card, /order\.ts|notes\.md/u);
   assert.equal(run("log", "-1", "--format=%s"), "init", "nothing happens before the person says so");
   await press(APPROVE);
-  await works("已经提交并推上去了");
+  await works("已提交并推送");
   assert.equal(await page.evaluate("document.querySelector('[data-page-dialog=confirm][open]')"), null, "one press is enough");
   assert.equal(run("show", "--format=%s", "--name-only", "HEAD"), "No pickup in the last half hour\n\nfixed.ts");
   assert.equal(run("--git-dir", s.bare, "rev-parse", "feature/pickup"), run("rev-parse", "HEAD"));
@@ -85,7 +85,7 @@ test("115-9 a thread is fixed, committed and pushed under it, with the person's 
   // The reply says so to begin with, and goes out only from the card.
   await git.click(act("reply", "t1"));
   await wait("document.querySelector('[data-send-field]')?.checkVisibility()");
-  assert.equal(await page.evaluate("document.querySelector('[data-send-field]').value"), `改好了，见 ${run("rev-parse", "HEAD").slice(0, 8)}。`);
+  assert.equal(await page.evaluate("document.querySelector('[data-send-field]').value"), `已修改，见提交 ${run("rev-parse", "HEAD").slice(0, 8)}。`);
   assert.equal(s.world.writes.length, 0);
 });
 
@@ -106,7 +106,7 @@ test("115-9 a conversation in Coding says which pull request its folder is on, a
   await s.actions.invoke(gitActions.pullsList, {});
   await open(`${coding}&openItem=${encodeURIComponent(session.session_id)}`);
   await talk.waitFor("document.querySelector('[data-coding-pull]')?.checkVisibility()", 60_000);
-  assert.match(await talk.evaluate<string>("document.querySelector('[data-coding-pull]').innerText"), /#18\s*1 项检查没过\s*1 条讨论没处理/u);
+  assert.match(await talk.evaluate<string>("document.querySelector('[data-coding-pull]').innerText"), /#18\s*1 项检查未通过\s*1 条未处理讨论/u);
   await talk.click("[data-coding-pull]");
   const git = await pluginFrameBrowser(t, driver, GIT);
   await git.waitFor("document.querySelector('[data-pull-anchor=\"row:18\"]')?.getAttribute('aria-expanded') === 'true'", 60_000);

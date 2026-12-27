@@ -73,7 +73,7 @@ export function renderPagesComments(): string {
 
 export function mountPagesWorkbench(root: HTMLElement): void {
   mountPluginStage(root, {
-    label: "Pages",
+    label: uiText.text("pages.directory.name"),
     dataset: "pages",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-pages="directory">

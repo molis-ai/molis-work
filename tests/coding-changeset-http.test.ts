@@ -188,14 +188,14 @@ test("DEL-01～06 DEL-08: the fixed change set lists what a confirmed integratio
     // DEL-06: the reader, the copied patch, Diff and the shared text all say the file is gone.
     const gone = changeView(reopened.body, 1);
     assert.equal(gone.patch, "--- a/src/gone.ts\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-was\n-here\n");
-    assert.match(gone.html, /这个文件被删除了/);
+    assert.match(gone.html, /此文件已删除/);
     assert.match(gone.html, /data-kind="delete"/); assert.doesNotMatch(gone.html, /data-kind="insert"/);
     // DEL-08: a file the subtask added reads as created from nothing.
     assert.match(changeView(reopened.body, 3).patch, /^--- \/dev\/null\n\+\+\+ b\/src\/new\.ts\n/);
     const diff = await request(`/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state?version_uuid=${encodeURIComponent(saved.body.reference.version_uuid)}&change_index=1`);
     assert.equal(diff.status, 200); assert.equal(diff.body.view.files[1].kind, "deleted"); assert.equal(diff.body.view.removed, true);
     assert.ok(!("html" in diff.body));
-    assert.match(await shownDiff("zh", diff.body.view), /这个文件被删除了/); assert.deepEqual(diff.body.view.rows.map((row: { kind: string }) => row.kind), ["delete", "delete"]);
+    assert.match(await shownDiff("zh", diff.body.view), /此文件已删除/); assert.deepEqual(diff.body.view.rows.map((row: { kind: string }) => row.kind), ["delete", "delete"]);
     { const output = await fetch(`http://127.0.0.1:${address.port}${prefix}/output`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }); assert.equal(output.status, 200, await output.text()); }
     const catalog = await request(`/api/plugins/${CODING}/artifacts`); assert.equal(catalog.body.artifacts[0].file_count, 4);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }

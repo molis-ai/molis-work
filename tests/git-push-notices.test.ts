@@ -99,8 +99,8 @@ test("a push the remote refuses is told once with the branch and why, a newer tr
   s.commit("mine"); s.elsewhere();
   assert.equal(await s.push(), "failed", "Git says it was refused: the folder is free for the next try");
   const [notice] = await s.listed(1);
-  assert.deepEqual([notice!.channel_id, notice!.level, notice!.waits, notice!.unseen, notice!.text.literal], ["push-failed", "gentle", undefined, true, "「main」没有推上去"]);
-  assert.equal(notice!.detail.literal, "origin 上的「main」有本机还没有的提交。先拉取，再推送。");
+  assert.deepEqual([notice!.channel_id, notice!.level, notice!.waits, notice!.unseen, notice!.text.literal], ["push-failed", "gentle", undefined, true, "「main」推送失败"]);
+  assert.equal(notice!.detail.literal, "origin 上的「main」包含本机没有的新提交，请先拉取再推送。");
   assert.deepEqual([notice!.open?.surface, notice!.open?.title, readBranchId(notice!.open!.id!)], [GIT, "main", { workspace_id: s.workspace_id, branch: "main" }]);
 
   // The same commit, refused the same way again: that is news again, and there is still one.
@@ -119,7 +119,7 @@ test("what did not go through is told in Git's words, never in what a program pr
   await writeFile(join(s.root, "note.txt"), "fixed\n");
   await s.run({ action: "commit-push", paths: ["note.txt"], message: "fix", remote: "origin" });
   const [refused] = await s.listed(1);
-  assert.deepEqual([refused!.text.literal, refused!.detail.literal], ["「main」没有推上去", "提交没有通过仓库的检查，所以没有提交，也没有推送。"]);
+  assert.deepEqual([refused!.text.literal, refused!.detail.literal], ["「main」推送失败", "提交未通过仓库检查，因此未提交也未推送。"]);
 
   await s.hook("pre-commit", "exit 0"); await s.hook("pre-push", "echo SECRET-LINE >&2; exit 1");
   await s.run({ action: "commit-push", paths: ["note.txt"], message: "fix", remote: "origin" });
@@ -179,7 +179,7 @@ test("a push that may have arrived is told as unconfirmed", { timeout: 180_000 }
   s.commit("both");
   assert.equal(await s.push(), "unknown", "one address took it, the other did not");
   const [notice] = await s.listed(1);
-  assert.deepEqual([notice!.text.literal, notice!.detail.literal], ["没能确认「main」推上去了没有", "无法确认推送结果。请先到各个远端核对提交。"]);
+  assert.deepEqual([notice!.text.literal, notice!.detail.literal], ["「main」推送结果未确认", "无法确认推送结果（系统不会自动重试）。请先前往各远端仓库核对提交。"]);
   // The address that took it moved what this folder knows of the remote: that is no word of the other one.
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.equal((await s.listed(1))[0]!.notification_id, notice!.notification_id);

@@ -9,12 +9,12 @@
     "catalog.fallback.cloudflare-zone": "Cloudflare zone",
     "catalog.fallback.sentry-issue": "Sentry issue",
     "catalog.fallback.slack-channel": "channel",
-    "catalog.error.reconnect": "Reconnect your account in External connections.",
-    "catalog.error.connect": "Connect your account in Settings › External connections.",
+    "catalog.error.reconnect": "Reconnect your account in Settings › External connections.",
+    "catalog.error.connect": "No account connected yet. Add one in Settings › External connections.",
     "catalog.error.no-feed": "Subscriptions are unavailable for {service}. You can still check the account connection or use connected tools.",
     "catalog.error.network": "Check your network and try again when you’re back online.",
     "catalog.error.retry": "The service didn’t return usable content. Try again later.",
-    "catalog.error.configuration": "Check the address in External connections.",
+    "catalog.error.configuration": "Check the address entered in External connections.",
     "catalog.error.rate-limited": "The service is limiting requests. Try again later.",
     "catalog.error.retry-at": "The service is limiting requests. Try again after {at}.",
     "catalog.error.loom-connection": "Use the official connection provided by Rovo for this service.",
@@ -45,9 +45,9 @@
     "catalog.fallback.vercel-deployment": "Vercel deployment",
     "catalog.fallback.x-post": "X post",
     "catalog.fallback.zoom-meeting": "Zoom meeting",
-    "catalog.error.stale-position": "The last sync position has expired. Choose “Pull now” to sync from now on.",
-    "catalog.error.api-disabled": "Turn on this API for your app in the service's developer console, then try again.",
-    "catalog.error.host-refused": "Molis Work stopped this read before it reached the service. Check the account's address and permissions in External connections.",
-    "catalog.error.too-large": "The response exceeded the size limit. This batch wasn’t imported."
+    "catalog.error.stale-position": "The last sync position has expired. Choose “Pull now” to start syncing from now.",
+    "catalog.error.api-disabled": "Turn on this API for your app in the service’s developer console, then try again.",
+    "catalog.error.host-refused": "Molis Work blocked this read before it reached the service. Check the account’s address and permissions in External connections.",
+    "catalog.error.too-large": "The response exceeded the size limit, so this batch wasn’t imported."
   }
 }

@@ -50,13 +50,13 @@ const ACTION_TEXT = {
 } as const;
 
 const PERMISSION_REASONS = {
-  "storage:private": { reason: "在这台电脑上保存当前项目的问卷与答卷", key: "form.permission.storage-private.reason" },
-  "artifact:write": { reason: "把问卷保存为成果库里的固定版本", key: "form.permission.artifact-write.reason" },
-  "form:read": { reason: "查看当前项目的问卷、题目设置与已收集的答卷", key: "form.permission.form-read.reason" },
+  "storage:private": { reason: "在这台电脑上保存当前空间的问卷与答卷", key: "form.permission.storage-private.reason" },
+  "artifact:write": { reason: "将问卷保存为「成果」中的固定版本", key: "form.permission.artifact-write.reason" },
+  "form:read": { reason: "查看当前空间的问卷、题目设置与已收集的答卷", key: "form.permission.form-read.reason" },
   "form:write": { reason: "新建、编辑、删除问卷，以及开始或停止收集答卷", key: "form.permission.form-write.reason" },
-  "model:invoke": { reason: "在你明确触发 AI 生成题目时调用已配置的文字模型", key: "form.permission.model-invoke.reason" },
-  "actions:delegate": { reason: "把答卷存进你选的数据表，表可以来自项目里的其他插件", key: "form.permission.actions-delegate.reason" },
-  "form:submit": { reason: "向当前项目的问卷提交答卷或导入答卷文件", key: "form.permission.form-submit.reason" },
+  "model:invoke": { reason: "使用 AI 生成题目或根据工作流传入内容生成题目时，调用已配置的文字模型", key: "form.permission.model-invoke.reason" },
+  "actions:delegate": { reason: "将答卷写入你选择的数据表（可来自当前空间内的其他插件）", key: "form.permission.actions-delegate.reason" },
+  "form:submit": { reason: "向当前空间的问卷提交答卷或导入答卷文件", key: "form.permission.form-submit.reason" },
 } as const;
 
 /** Everything Form tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
@@ -158,7 +158,7 @@ export const formManifest: PluginManifest = {
   plugin_uuid: FORM_PLUGIN_ID,
   sync: formSync,
   name: "Forms", name_text: { key: "form.directory.name" },
-  summary: "Create forms, collect responses, and summarize the answers to each question.", summary_text: { key: "form.directory.summary" },
+  summary: "Create forms, collect responses, view per-question summaries, and save to tables.", summary_text: { key: "form.directory.summary" },
   market: { category: "data" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],

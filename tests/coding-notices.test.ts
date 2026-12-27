@@ -74,7 +74,7 @@ test("a question is told as an interruption and taken down once answered; how th
   assert.deepEqual([asked.level, asked.state, asked.open, asked.detail], ["strong", "new", open, { literal: "用密码还是验证码？" }]);
   const page = await f.call<{ notifications: PersonNotifications }>(f.project.project_id, "/api/attention");
   const shown = page.body.notifications.items.find(item => item.owner_id === CODING)!;
-  assert.deepEqual([shown.kind, shown.text, shown.detail], ["问你一句", { literal: "「改登录」有一句要问你" }, { literal: "用密码还是验证码？" }]);
+  assert.deepEqual([shown.kind, shown.text, shown.detail], ["等待你的回复", { literal: "「改登录」有需要回答的问题" }, { literal: "用密码还是验证码？" }]);
   // Looked at and not answered: it no longer counts, and the session is still marked as waiting for the person.
   withPersonNotices(f.home, false, notices => notices.settle({ notice_id: shown.notification_id }, "seen"));
   assert.equal(said(f)[0]!.state, "seen");

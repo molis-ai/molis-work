@@ -97,9 +97,9 @@ test("P1FX3-02 stopping the parent as the child settles still withdraws that chi
   assert.equal(host.reviews.receipt("other-round")?.status, "pending");
   // The note is the platform's notice, read in the page's language where it is shown.
   const readNotice = () => { const note = host.reviews.receipt(run.run_id)?.note; return note && typeof note !== "string" ? readReviewNotice(note, say.text) : note; };
-  assert.equal(inAssistantPage("en", readNotice), "The parent task stopped this delegated task.");
+  assert.equal(inAssistantPage("en", readNotice), "The parent task stopped this sub-task.");
   assert.equal(inAssistantPage("ja", readNotice), "親タスクがこのサブタスクを停止しました。");
-  assert.equal(inAssistantPage("zh", readNotice), "主任务已停止这个子任务。");
+  assert.equal(inAssistantPage("zh", readNotice), "主任务已停止此子任务。");
 });
 
 test("P1AH4-01 stopping the parent during a board read creates and dispatches no delegated work", async t => {
@@ -2164,7 +2164,7 @@ test("W2-18-HANDBACK-CURRENT-03: a hand-back refused after it took the continuat
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "parent finishes before child");
     f.flags.beforeStart = async () => { if (!refused && (await rootOf(f, sent.work.work_id)).continuation?.state === "claimed") { refused++; throw new Error("这一刻不能开始"); } };
     finishChild.resolve();
-    await until(() => toldNow(f.store.notices).some(notice => noticeText(notice).includes("没有自动接着做")), "the refused hand-back is told");
+    await until(() => toldNow(f.store.notices).some(notice => noticeText(notice).includes("未能自动继续")), "the refused hand-back is told");
     await new Promise(resolve => setTimeout(resolve, 500));
     assert.equal(refused, 1);
     assert.equal(f.store.rounds(sent.work.work_id).length, 1, "not started again by itself");

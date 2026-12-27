@@ -450,7 +450,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
  * itself) with the hash as given, so a retry finds the same documents and a document imported before this move is found again.
  */
 export const pagesOnboardingDocuments = createActionDefinition<InferActionInput<typeof ONBOARDING_DOCUMENTS_INPUT_SCHEMA>, OnboardingDocumentsResult>("pages.onboarding.documents", "local_write", {
-  title: "保存文档", description: "把平台交来的一份文字（上手时的材料与工作摘要、项目自动化建议的报告）存成文档；太长时分成几篇，重试返回同样的文档",
+  title: "保存文档", description: "Save platform-supplied text (onboarding materials, summaries, or project suggestion reports) as documents. Splits long content into multiple documents; retrying returns the original documents.",
   audiences: ["user"], permissions: ["pages:write"], subject_kinds: [PAGES_SUBJECT_KIND], invalidates: [],
   input_schema: ONBOARDING_DOCUMENTS_INPUT_SCHEMA, output_schema: ONBOARDING_DOCUMENTS_RESULT_SCHEMA,
   intake: { intake_id: "onboarding.documents", item_kind: PAGES_SUBJECT_KIND, accepts: [{ kind: "documents" }] },

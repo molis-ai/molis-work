@@ -11,7 +11,7 @@
     "supabase.connection.auth-help": "Use a Supabase Management API access token to list projects.",
     "supabase.connection.inbound": "Feed reads the project list",
     "supabase.connection.summary": "Projects and database table schemas.",
-    "supabase.connection.token-label": "Supabase Access Token",
+    "supabase.connection.token-label": "Supabase access token",
     "supabase.guide.cli-link": "View Supabase CLI",
     "supabase.guide.mcp-link": "View the official Supabase MCP",
     "supabase.guide.oauth-link": "View Supabase OAuth app",

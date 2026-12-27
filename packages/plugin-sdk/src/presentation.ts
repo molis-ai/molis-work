@@ -162,7 +162,7 @@ function presentationOutlineProblems(outline: PresentationOverview["outline"]): 
 const UNAVAILABLE: OwnedTextRef = { owner: PLATFORM_TEXT_OWNER, key: "common.text.unavailable" };
 /** The mark on values the owner could not read now, so they are never read as current (IUI-10). The key is the workbench's. */
 const staleMark = (at: string): OwnedTextRef =>
-  ({ owner: PLATFORM_TEXT_OWNER, key: "common.presentation.stale", args: [{ name: "at", kind: "date", at, style: "relative" }], fallback: "以下是之前读到的值" });
+  ({ owner: PLATFORM_TEXT_OWNER, key: "common.presentation.stale", args: [{ name: "at", kind: "date", at, style: "relative" }], fallback: "Values below were read earlier" });
 
 function valueText(role: FieldRole, value: unknown, words: (ref: unknown) => string, locale: string | null): string | null {
   if (role === "activity") return value === undefined || value === null ? null : words(value);

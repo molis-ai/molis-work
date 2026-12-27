@@ -451,7 +451,7 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
       const target = !editable && card.target?.title && value === card.target.id ? card.target.title : null;
       fields.push({ key, label: labelOf(key, properties[key]), value: target ?? (value !== undefined ? valueOf(key, value, properties[key]) : ""), editable, ...choices(properties[key], value, readText, readTitle) });
     }
-  } else fields.push({ key: "", label: readText("common.action-field.content") || "内容", value: actionFieldValue("", card.input, undefined, readText), editable: false });
+  } else fields.push({ key: "", label: readText("common.action-field.content") || "Content", value: actionFieldValue("", card.input, undefined, readText), editable: false });
   return { card_id: card.card_id, revision: card.revision, run_id: card.run_id ?? null, title: card.title, summary: card.summary, provider: card.provider,
     capability_title: card.capability_title, capability_id: card.reference.capability_id, provider_id: card.reference.provider_id, effect: card.effect, fields, missing: card.missing, status: actionCardStatus(card),
     ...(card.outcome ? { outcome: card.outcome } : {}), ...(card.presentation ? { presentation: card.presentation } : {}), ...(card.from ? { from: { ...card.from } } : {}), ...(card.source_object ? { source_object: { ...card.source_object } } : {}),

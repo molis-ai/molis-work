@@ -140,7 +140,7 @@ const docHtml = (kicker: string, title: string, body: string): string =>
 /** Shows why something could not be read, in the preview. */
 export const showProblem = (page: ShelfPage, title: string, error: unknown): void => {
   if (isAbort(error)) return;
-  page.preview.innerHTML = docHtml("Shelf", title, "");
+  page.preview.innerHTML = docHtml(uiText.text("shelf.directory.name"), title, "");
   showFailure(page.preview.querySelector<HTMLElement>(".shelf-doc > p:last-child")!, error);
 };
 
@@ -375,7 +375,7 @@ function syncStage(page: ShelfPage): void {
   }
   syncChrome(page);
   syncButtons(page);
-  const context: Record<string, unknown> = { plugin_id: host.pluginId, surface_title: "Shelf" };
+  const context: Record<string, unknown> = { plugin_id: host.pluginId, surface_title: uiText.text("shelf.directory.name") };
   if (selected && !selClip) context.object = { kind: "shelf_item", id: selected.item_id, version: selected.status + ":" + (selected.preview_text || "").length, title: selected.name };
   bench.setAttribute("data-assistant-context", JSON.stringify(context));
 }

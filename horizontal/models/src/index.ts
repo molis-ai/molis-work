@@ -20,7 +20,7 @@ export {
   type HostTextObservationOrigin, type HostTextOptions, type HostTextReceipt, type HostTextRequestOptions,
 } from "./host-complete-text.js";
 export {
-  bindPrologueInference, CONVERSATION_ASIDE, resolvePrologueInference,
+  bindPrologueInference, resolvePrologueInference,
 } from "./prologue-inference-host.js";
 export {
   MODEL_SETTINGS_HOME_TABLES, modelSettingActions, modelSettingOwner, modelSettingsProvider, modelStatusReadAction, readModelStatus, savedModelIdleMinutes,

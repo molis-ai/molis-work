@@ -106,7 +106,7 @@ test("SCC-04 PG062-09: Coding's change reader and integration preview draw their
       for (const index of [9, -1]) {
         const body = changeView(data, index, false, "unified", locale);
         assert.match(body.html, /data-phase="unavailable"/);
-        assert.match(body.html, locale === "en" ? /This change is missing from the turn/ : /这一轮找不到这条改动/);
+        assert.match(body.html, locale === "en" ? /This change isn’t in this turn/ : /本轮未找到此项改动/);
         assert.match(body.html, locale === "en" ? /Return to Coding to check this turn’s record/ : /回到 Coding 查看本轮记录/);
         assert.equal(body.patch, "");
         assert.equal(body.view_mode, "write");
@@ -187,18 +187,18 @@ test("SCC-04 DEL-06: multi-step net change handles delete-then-recreate as modif
   try {
     const reborn = await read(0);
     assert.equal(reborn.view_mode, "net");
-    assert.doesNotMatch(reborn.html, /这个文件被删除了|这个文件是新建的/);
+    assert.doesNotMatch(reborn.html, /此文件已删除|此文件为新建文件/);
     assert.equal(reborn.patch, "--- a/reborn.ts\n+++ b/reborn.ts\n@@ -1 +1 @@\n-old\n+new\n");
 
     const ephemeral = await read(3);
     assert.equal(ephemeral.view_mode, "write");
-    assert.match(ephemeral.html, /这个文件被删除了/);
-    assert.doesNotMatch(ephemeral.html, /这个文件是新建的/);
+    assert.match(ephemeral.html, /此文件已删除/);
+    assert.doesNotMatch(ephemeral.html, /此文件为新建文件/);
 
     const gone = await read(5);
     assert.equal(gone.view_mode, "net");
-    assert.match(gone.html, /这个文件被删除了/);
-    assert.doesNotMatch(gone.html, /这个文件是新建的/);
+    assert.match(gone.html, /此文件已删除/);
+    assert.doesNotMatch(gone.html, /此文件为新建文件/);
     assert.equal(gone.patch, "--- a/gone.ts\n+++ /dev/null\n@@ -1 +0,0 @@\n-v0\n");
   } finally {
     await closeCodingProject(server, store, root, library, DEMO_PROJECT_ID);

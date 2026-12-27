@@ -352,7 +352,7 @@ test("RCPT-382: the timeline says which session read what, how it will be handle
       who: "Claude Code 会话 ack-sess", what: "你的笔记", cursor: note.observed_event_cursor, title: reference.title,
     }));
     assert.ok(userResponse.includes(acknowledgement), userResponse);
-    for (const part of ["处理方式：留到后面某一步", SAID, zh("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"), `data-locate-event="${note.event_id}"`, zh("goals.event-acknowledgement-body.locate-record-answers")]) {
+    for (const part of ["处理方式：留待后续步骤处理", SAID, zh("goals.event-acknowledgement-body.what-ai-says-itself-molis-has-not-checked"), `data-locate-event="${note.event_id}"`, zh("goals.event-acknowledgement-body.locate-record-answers")]) {
       assert.ok(userResponse.includes(part), `the card shows ${part}`);
     }
 

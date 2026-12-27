@@ -432,7 +432,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(workbench, /#icon-search/);
   assert.match(workbench, /#icon-copy/);
   assert.match(workbench, /data-shelf-drop/);
-  assert.match(workbench, /隐藏（列表拿掉，副本还在）/);
+  assert.match(workbench, /从列表隐藏（保留副本）/);
   assert.match(workbench, /试用示例\.pdf/);
   assert.match(workbench, /shelf-name__stem">试用示例<\/span><span class="shelf-name__ext">\.pdf/);
   assert.match(workbench, /aria-label="试用示例\.pdf"/);
@@ -517,7 +517,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_STYLES, /\[aria-disabled="true"\]/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molis:surface-put/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-act-rule/);
-  assert.ok(clientSays("整理做法"));
+  assert.ok(clientSays("管理快捷操作"));
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-confirm-title/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /is-fail/);
   assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /others\.forEach/);
@@ -533,12 +533,12 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /\/edit/);
   assert.equal(english("正在编辑副本。原文件保持不变。"), "Editing a copy. The original stays unchanged.");
   assert.equal(english("将生成 pdf.md。原文件保持不变。"), "Creates pdf.md. Your original file stays unchanged.");
-  assert.equal(english("整理做法"), "Arrange recipes");
+  assert.equal(english("管理快捷操作"), "Manage quick actions");
   assert.equal(english("快捷键"), "Shortcuts");
   assert.equal(english("显示置物架 / 隐藏主窗口"), "Show Shelf / hide main window");
-  assert.equal(english("按下…"), "Press…");
+  assert.equal(english("请按下快捷键…"), "Press shortcut…");
   assert.equal(english("恢复默认"), "Restore default");
-  assert.equal(english("这个组合被占用。"), "This shortcut is already in use.");
+  assert.equal(english("此快捷键已被占用。"), "This shortcut is already in use.");
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molis:shelf-notice/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molis:shelf-refresh/);
   assert.ok(clientSays("源材料已不在工作区，无法对照。"));

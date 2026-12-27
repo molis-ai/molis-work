@@ -191,7 +191,7 @@ test("what the person said they want to look at themselves is said on the card a
   const requirements = [{ statement: "是蓝色的", expected: "#0000ff" }, { statement: "看着舒服", requires_person: true }];
   const b = await bench(t, { assistant: [() => ({ ...HAND, input: { ...HAND.input, requirements } }), () => "交出去了。"], maker: [() => "蓝色好了。"] }), id = await b.say("把按钮改成蓝色");
   const [card] = await until(async () => { const { reviews } = await b.read(id); return reviews.length ? reviews : undefined; }, "the card");
-  assert.deepEqual(card!.fields.filter(({ label }) => ["做到什么算完", "由你自己看"].includes(label)).map(({ value }) => value), ["按钮是蓝色的\n- 是蓝色的 (#0000ff)\n- 看着舒服", "- 看着舒服"]);
+  assert.deepEqual(card!.fields.filter(({ label }) => ["完成条件", "需你确认的项目"].includes(label)).map(({ value }) => value), ["按钮是蓝色的\n- 是蓝色的 (#0000ff)\n- 看着舒服", "- 看着舒服"]);
   await b.allow(id);
   const { given: { done_when } } = (await until(() => b.taker.opened[0], "the part there")) as { given: { done_when: string } };
   assert.deepEqual(done_when.split("\n").map(line => line.includes("themselves")), [false, false, true]);

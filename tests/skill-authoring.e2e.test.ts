@@ -202,8 +202,8 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await answer("submit");
   await page.wait(noticeHas("已删除「每周周报」"), { describe: state });
   assert.deepEqual(await mine(), []);
-  assert.match(await text("[data-kit-notice]"), /恢复后内容会回来.*已知答案和来源无法找回/);
-  assert.equal((await text('[data-kit-notice] [data-kit-act="au-undelete"]')).trim(), "只恢复内容");
+  assert.match(await text("[data-kit-notice]"), /撤销删除可恢复技能内容.*测试示例和与原技能的关联无法找回/);
+  assert.equal((await text('[data-kit-notice] [data-kit-act="au-undelete"]')).trim(), "仅恢复内容");
   await page.click(`[data-kit-notice] [data-kit-act="au-undelete"]`);
   await page.wait(noticeHas("已恢复「每周周报」的内容"), { describe: state });
   [skill] = await mine();

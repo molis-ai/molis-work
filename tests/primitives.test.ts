@@ -231,7 +231,7 @@ test("catalog renders every Coss primitive id", () => {
   assert.match(html, /mw-dir-row__stem">试用示例/);
   assert.match(html, /mw-dir-row__ext">\.pdf/);
   assert.match(html, /quarterly-planning-notes-and-a-very-long-working-copy-filename/);
-  assert.match(html, /figcaption>行让位<\/figcaption>/);
+  assert.match(html, /figcaption>文件名为操作按钮让位<\/figcaption>/);
   assert.match(html, /\.mw-catalog \[data-slot=toggle-group\]/);
 });
 
@@ -460,9 +460,9 @@ test("P0-3 catalog say returns plain text without double HTML escaping and resol
     messages: { ...pack.messages, "workbench.env.title": `Custom Renamed Heading (${pack.locale})` },
   }));
   const expectedPrefixes = {
-    zh: "选了推荐动作：",
-    en: "Chose suggested action: ",
-    ja: "推奨操作を選択しました：",
+    zh: "已选择推荐动作：",
+    en: "Selected suggested action: ",
+    ja: "推奨アクションを選択しました：",
   } as const;
 
   for (const [label, packs] of [["standard packs", basePacks], ["renamed workbench.env.title packs", renamedEnvPacks]] as const) {

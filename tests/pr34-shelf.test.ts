@@ -979,5 +979,5 @@ test("P1-40 S-34 renderHomePluginPage omits lifecycle buttons and formats unavai
 
   const jaHtml = runWithLocale("ja", () => renderHomePluginPage(entry, null, null, randomUUID(), { readText, htmlLang, accountRegistration: false }, true));
   assert.equal(jaHtml.includes("data-home-lifecycle"), false);
-  assert.match(jaHtml, /<h1 data-mw-state="unavailable">Shelf は利用できません<\/h1>/u);
+  assert.match(jaHtml, /<h1 data-mw-state="unavailable">シェルフ は利用できません<\/h1>/u);
 });

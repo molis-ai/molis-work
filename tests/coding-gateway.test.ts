@@ -81,7 +81,7 @@ test("2A-2 a Coding round finds an action nobody ticked and uses it, with no tur
     [["change-capability", CREATE.capability_id, "completed"], ["read-capability", LIST.capability_id, "completed"]]);
   // The person reads what was used by its name, in the language they have now, and a page already open gets the same.
   for (const locale of ["zh", "en", "ja"] as const) {
-    const words = { zh: ["待办", "新建待办"], en: ["Todo", "Create to-do"], ja: ["ToDo", "タスクを作成"] }[locale];
+    const words = { zh: ["待办", "新建待办"], en: ["Todo", "Create to-do"], ja: ["ToDo", "ToDo を作成"] }[locale];
     const read = await h.f.call<{ runs: Array<{ activity: AgentRunView["activity"] }> }>(h.projectId, round.url, undefined, locale);
     const step = read.body.runs[0]!.activity.find(item => item.name === "change-capability");
     assert.equal(step && capabilityStepName(step), words.join(" · "), locale);

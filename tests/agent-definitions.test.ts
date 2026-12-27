@@ -81,7 +81,7 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   const assistant = prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-base`)!;
   assert.equal(assistant.source.kind, "system");
   assert.equal(assistant.layer, "base");
-  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务的汇报", "整理空间", "定时办的事", "委派的子任务"], "a conversation, a background task's report, an arranging conversation, a time's conversation and a delegated work run on the same base");
+  assert.deepEqual(assistant.used_by, ["个人工作助理", "后台任务汇报", "整理空间", "定时请求", "委派的子任务"], "a conversation, a background task's report, an arranging conversation, a time's conversation and a delegated work run on the same base");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-work`)!.used_by, ["个人工作助理"], "delegating and memory are the person's own work's layer (read-only reports carry only the base)");
   assert.deepEqual(prompts.find(prompt => prompt.key === `${ASSISTANT_PLUGIN_ID}/assistant-delegated`)!.used_by, ["委派的子任务"], "being delegated is that role's own layer");
   assert.equal(assistant.effective, "default");
@@ -140,11 +140,11 @@ test("the two questions of the selection bar are listed under 选区推荐 with 
     assert.deepEqual(view.source, { kind: "system", module: "contextual", title: "选区推荐" });
     assert.equal(view.kind, "instruction");
     assert.equal(view.effective, "default");
-    assert.deepEqual(view.used_by, ["选区旁推荐"]);
+    assert.deepEqual(view.used_by, ["选区推荐"]);
   }
   assert.equal(next.body, shippedQuestions.next);
   assert.equal(surface.body, shippedQuestions.surface);
-  assert.deepEqual([next.title, surface.title], ["选区推荐：下一步", "选区推荐：助手要不要出面"]);
+  assert.deepEqual([next.title, surface.title], ["选区推荐：下一步", "选区推荐的显示方式"]);
 
   assert.equal(judgmentWordingRevision(home), "-.-", "the default is in force");
   assert.deepEqual(definitions.prompts.uses(NEXT_KEY), [], "reading the revision records no use");

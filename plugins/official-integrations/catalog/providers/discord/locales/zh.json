@@ -3,10 +3,10 @@
   "owner": "db1dd390-e7b4-4453-8ee1-0bbc9270c548",
   "locale": "zh",
   "messages": {
-    "discord.connection.auth-help": "Discord Bot Token。本机用 Bot 前缀调用；Bot 必须在要读的服务器里。",
-    "discord.connection.inbound": "Feed 读取服务器列表",
+    "discord.connection.auth-help": "使用 Discord 机器人令牌（Bot Token）。本机调用时会自动附加 Bot 前缀；机器人必须已加入要读取的服务器。",
+    "discord.connection.inbound": "订阅读取服务器列表",
     "discord.connection.summary": "服务器与频道。",
-    "discord.connection.token-label": "Discord Bot Token",
+    "discord.connection.token-label": "Discord Bot 令牌",
     "discord.guide.oauth-link": "查看 Discord OAuth2",
     "discord.guide.token-note": "在 Developer Portal 创建 Bot，把它加入目标服务器后粘贴 Bot Token。",
     "discord.oauth.note": "用户 OAuth 可读取身份和已加入的服务器。查看频道、读取或发送消息需另行连接机器人。",
@@ -21,7 +21,7 @@
     "discord.message.send": "发送 Discord 消息",
     "discord.message.send.help": "向频道发送文字消息。机器人有读取消息历史的权限时，可指定 message_reference.message_id 回复消息。",
     "discord.does.things": "频道和消息",
-    "discord.does.writes": "发消息",
+    "discord.does.writes": "发送消息",
     "discord.does.watches": "服务器列表"
   }
 }

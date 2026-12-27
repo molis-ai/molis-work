@@ -327,7 +327,7 @@ test("RAC-129-PLACEMENT: copying makes an independent object that remembers its 
   assert.ok(from.associations.some(link => link.type === "derived_from" && link.label === "来自《访谈提纲》 · 笔记 · 项目「Q4 新版发布」"));
   const into = await f.service.describe(source);
   // A conversion names what the other end is, so a document and a Goal made from one note read apart.
-  assert.ok(into.associations.some(link => link.type === "derived_into" && link.label === "已转成《访谈要点》 · 笔记 · 项目「Q4 新版发布」"));
+  assert.ok(into.associations.some(link => link.type === "derived_into" && link.label === "已转换为《访谈要点》 · 笔记 · 项目「Q4 新版发布」"));
   const made = await f.service.create({ station: "notes", project_id: "personal", title: "空白笔记", request_id: "r" });
   assert.deepEqual([made.object.project_id, made.location.title, made.attached_key], ["personal", "个人空间", null]);
 

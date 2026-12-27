@@ -1035,17 +1035,17 @@ test("3C #46 gmail.mail.no-body reason passes through readOnboardingMail, prepar
     });
     const read = await runWithLocale("en", () => readOnboardingMail(dir, { kind: "mail", service_id: "gmail", selected: true, connection_id: connection.connection_id, days: 7 }));
     assert.equal(read.files.length, 1);
-    assert.match(read.files[0]!.reason ?? "", /No readable email body/u);
+    assert.match(read.files[0]!.reason ?? "", /No readable message body/u);
     const prepared = await prepareContextDocument(dir, "journey-no-body", "mail", read.files[0]!);
     assert.ok("issue" in prepared);
-    assert.match(prepared.issue.reason ?? "", /No readable email body/u);
+    assert.match(prepared.issue.reason ?? "", /No readable message body/u);
     const presented = presentContextJourney({
       id: "journey-no-body",
       status: "idle",
       sources: [{ kind: "mail", selected: true, files: read.files, issues: [prepared.issue] }],
     } as unknown as ContextJourney);
-    assert.match(presented.sources[0]!.files![0]!.reason ?? "", /No readable email body/u);
-    assert.match(presented.sources[0]!.issues![0]!.reason ?? "", /No readable email body/u);
+    assert.match(presented.sources[0]!.files![0]!.reason ?? "", /No readable message body/u);
+    assert.match(presented.sources[0]!.issues![0]!.reason ?? "", /No readable message body/u);
   });
 });
 

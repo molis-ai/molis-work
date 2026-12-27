@@ -403,14 +403,14 @@ test("ASC-20 ASC-23: an existing Home account offers lifecycle controls and targ
   });
   assert.match(html, /data-connection-reauthorize="33333333-3333-4333-8333-333333333333"/);
   // ASC-74: an account that was never checked says so in its 连得上吗 row, with the shared mark.
-  assert.match(html, /<span data-connection-state><span class="mw-status mw-status--quiet mw-status--plain"[^>]*>[\s\S]*?<span>还没检查过<\/span>/);
+  assert.match(html, /<span data-connection-state><span class="mw-status mw-status--quiet mw-status--plain"[^>]*>[\s\S]*?<span>还未检查<\/span>/);
   assert.match(html, /data-protocol-start="oauth"/);
   assert.doesNotMatch(html, /data-device-login/, "Gmail signs in through the web flow, not a device code");
   assert.match(html, /data-connection-disconnect="33333333-3333-4333-8333-333333333333"/);
   assert.match(html, /data-connection-manage="disable"/);
   assert.match(html, /data-connection-manage="remove"/);
   assert.doesNotMatch(html, /data-connection-manage="enable"/);
-  assert.match(html, /<summary>再加一个账号<\/summary>/);
+  assert.match(html, /<summary>添加其他账号<\/summary>/);
   const manualTokenHtml = renderConnectorsSettings({
     connectors: HOST_CONNECTOR_DIRECTORY
       .filter((row) => row.connector_id === "gmail")
@@ -472,7 +472,7 @@ test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors"
   assert.match(panel, /打开外部连接/);
   assert.match(panel, /href="\/settings\/connectors\?connector=github&amp;project=project-test"/);
   assert.match(panel, /href="\/settings\/connectors\?connector=gmail&amp;project=project-test"/);
-  assert.match(panel, /凭据已保存/);
+  assert.match(panel, /账号已连接/);
   assert.doesNotMatch(panel, /data-feed-connector-token/);
   assert.doesNotMatch(panel, /GitHub 访问令牌/);
 });

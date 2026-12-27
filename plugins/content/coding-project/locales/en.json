@@ -4,21 +4,21 @@
   "locale": "en",
   "messages": {
     "coding-project.title": "Writing code",
-    "coding-project.audience": "Anyone who writes code on this computer",
-    "coding-project.work": "Write or edit code, review and commit changes, and track remaining work as to-dos.",
-    "coding-project.inputs": "A code folder",
-    "coding-project.outputs": "Reviewed changes ready to commit and a list of remaining tasks",
-    "coding-project.first-result": "Understand the code and identify what to do first.",
+    "coding-project.audience": "Developers writing and maintaining code on this computer",
+    "coding-project.work": "Read and edit code, review diffs and commit changes, and track remaining work as tasks.",
+    "coding-project.inputs": "A local code folder",
+    "coding-project.outputs": "Reviewed changes ready to commit and a list of follow-up tasks",
+    "coding-project.first-result": "An overview of the codebase and three suggested first steps",
     "coding-project.plugin.coding": "Coding",
     "coding-project.plugin.git": "Git",
     "coding-project.plugin.diff": "Diff",
     "coding-project.plugin.todo": "Todo",
     "coding-project.connection": "GitHub or another code hosting account (so the assistant can look up and handle issues and pull requests)",
-    "coding-project.step.understand": "Understand the code",
-    "coding-project.step.change": "Change it and look over the changes",
-    "coding-project.step.share": "Push and open pull requests",
-    "coding-project.task.title": "Understand this code",
-    "coding-project.task.input": "Read through the code and list three things to do first. If the folder is still empty, ask me what I want to build.",
-    "coding-project.task.location": "A session in Coding"
+    "coding-project.step.understand": "Understand the codebase",
+    "coding-project.step.change": "Edit code and review diffs",
+    "coding-project.step.share": "Push changes and open pull requests",
+    "coding-project.task.title": "Understand this codebase",
+    "coding-project.task.input": "Review the codebase and list three things to tackle first. If the folder is still empty, ask me what I want to build.",
+    "coding-project.task.location": "A new session in Coding"
   }
 }

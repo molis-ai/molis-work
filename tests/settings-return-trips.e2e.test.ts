@@ -637,7 +637,7 @@ test("DRT-10 going back from the connections page before connecting: back on the
   await browser.evaluate(`document.querySelector(${JSON.stringify(card + " a[data-return-setup]")}).click()`);
   await browser.waitFor("document.body.dataset.desktopSurface === 'settings' && document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
   // Not 你写的都还在: the Assistant's trip carries no draft.
-  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-body]').textContent"), "连好后自动回去。");
+  assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-body]').textContent"), "连接完成后将自动返回。");
   await browser.click("[data-settings-return-bar] [data-return-bar-back]");
   await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 15_000);
   assert.equal(await browser.evaluate(CURRENT_WORK), offered.work_id, "back on the work");

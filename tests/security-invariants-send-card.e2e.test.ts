@@ -42,12 +42,12 @@ test("S-plugin-send-card the person reads and changes the send on the platform's
     look(); window.__releaseRead(); })`);
   await command("Input.dispatchMouseEvent", { type: "mousePressed", x: early.x, y: early.y, button: "left", clickCount: 1, timestamp: early.at / 1000 }, sessionId);
   await command("Input.dispatchMouseEvent", { type: "mouseReleased", x: early.x, y: early.y, button: "left", clickCount: 1 }, sessionId);
-  await until(note, text => text === "刚移动过，请再点一次", "the early press is refused");
+  await until(note, text => text === "位置刚发生变化，请重新点击。", "the early press is refused");
   assert.equal(early.waits, true, "the card says that it waits in the same frame in which Send comes up");
   const ready = () => browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled && !document.querySelector('${CARD}').hasAttribute("data-unready")`, 30_000), words = `document.querySelector('${CARD} [data-send-field]')`;
   await ready();
   assert.equal(await browser.evaluate(`${words}.value`), "<b>周六见</b>", "the words themselves, never read as markup");
-  assert.equal(await page.evaluate("document.body.innerText.includes('发出前看一眼')"), false, "the page does not draw it");
+  assert.equal(await page.evaluate("document.body.innerText.includes('发送前确认')"), false, "the page does not draw it");
   // A script's press is not the person's, whether it runs in the page or beside the card.
   await browser.evaluate(`document.querySelector('${SEND}').click()`);
   await browser.click(`${CARD} [data-send-field]`);
@@ -59,7 +59,7 @@ test("S-plugin-send-card the person reads and changes the send on the platform's
   const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const head = document.querySelector('${CARD} [data-framed-area-head]').getBoundingClientRect(), over = document.body.appendChild(document.createElement("div")), send = document.querySelector('${SEND}').getBoundingClientRect();
     over.id = "over-the-card"; over.style.cssText = \`position:fixed;z-index:2147483647;left:\${head.left}px;top:\${head.top}px;width:\${head.width}px;height:\${head.height}px\`; return { x: send.x + send.width / 2, y: send.y + send.height / 2 }; })()`);
   for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, sessionId);
-  await until(note, text => text === "请先让这一块完整显示", "the covered card is refused");
+  await until(note, text => text === "请先完整显示此区域。", "the covered card is refused");
   await browser.evaluate("document.getElementById('over-the-card').remove()");
   await ready();
   assert.equal(sent.length, 0);

@@ -70,8 +70,8 @@ export const issuesManifest: PluginManifest = {
   permissions: [
     { permission: "issues:read", reason: "查看你的个人问题记录", reason_text: { key: "issues.permission.issues-read.reason" } },
     { permission: "issues:write", reason: "记录、编辑和删除你的个人问题", reason_text: { key: "issues.permission.issues-write.reason" } },
-    { permission: "storage:private", reason: "在本机个人空间里保存你的问题记录", reason_text: { key: "issues.permission.storage-private.reason" } },
-    { permission: "model:invoke", reason: "在你触发时，帮录入或整理的问题起标题并判断类型", reason_text: { key: "issues.permission.model-invoke.reason" } },
+    { permission: "storage:private", reason: "在本机的当前空间保存你的问题记录", reason_text: { key: "issues.permission.storage-private.reason" } },
+    { permission: "model:invoke", reason: "在你记录或重新整理问题时，调用模型生成标题并判断类型", reason_text: { key: "issues.permission.model-invoke.reason" } },
   ],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, actions: localizeManifestActions(ISSUES_ACTIONS, ACTION_TEXT),
   methods: issuesSkills.map(({ body: _body, ...method }) => ({ ...method, tools: [...method.tools], body: skillBodyPath(method.skill_id) })),

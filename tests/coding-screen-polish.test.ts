@@ -53,7 +53,7 @@ test("POLISH-23 目录行：常态的状态词只留给读屏，等你和失败�
     assert.doesNotMatch(chip(id), /data-word/, `${id} 不显示状态词`);
     assert.match(chip(id), /<span class="mw-sr-only">[^<]+<\/span>/, `${id} 的状态词仍读给读屏`);
   }
-  assert.match(chip("s2"), /title="等你回答" data-word="等你"><span class="mw-sr-only">等你回答<\/span>/, "等你的状态出一个短词，全称在提示里、读给读屏");
+  assert.match(chip("s2"), /title="等你回答" data-word="待处理"><span class="mw-sr-only">等你回答<\/span>/, "等你的状态出一个短词，全称在提示里、读给读屏");
   assert.match(chip("s3"), /title="失败待处理" data-word="失败"><span class="mw-sr-only">失败待处理<\/span>/);
   assert.match(CODING_STYLES, /\.coding-session-state\[data-word\]::after \{ content:attr\(data-word\); content:attr\(data-word\) \/ ""; \}/, "短词由样式画出来，替代文字为空：读屏只读全称，不把短词再读一遍");
   assert.doesNotMatch(chip("s2") + chip("s3"), /data-quiet="true"/);
@@ -90,7 +90,7 @@ test("POLISH-27 结果与审查：先是改了什么，再是命令、成果、�
   const order = ["data-coding-changed ", "data-coding-commands", "data-coding-outcomes", "data-coding-checkpoints ", "data-coding-result "].map(mark => aside.indexOf(mark));
   assert.ok(order.every(at => at > 0), "五个分区都在");
   assert.deepEqual(order, [...order].sort((a, b) => a - b), "顺序：改了什么 → 检查 → 成果 → 检查点 → 运行详情");
-  assert.match(aside, /<h3 id="coding-changed-title">改了什么<\/h3>/);
+  assert.match(aside, /<h3 id="coding-changed-title">文件变更<\/h3>/);
   assert.match(aside, /data-coding-result aria-label="运行详情"/);
   assert.match(aside, /class="coding-results-index mw-toggle-group"/, "分区页签是设计系统的分段控件");
 });

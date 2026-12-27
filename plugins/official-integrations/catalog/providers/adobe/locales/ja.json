@@ -8,7 +8,7 @@
     "adobe.connection.summary": "クリエイティブツール。",
     "adobe.connection.token-label": "Adobe IMS アクセストークン",
     "adobe.connection.token-placeholder": "Client ID とアクセストークン",
-    "adobe.credential.client-key": "APIキー / Client ID",
+    "adobe.credential.client-key": "API キー / Client ID",
     "adobe.credential.access-token": "アクセストークン",
     "adobe.guide.oauth-link": "Adobe ユーザー認証を見る",
     "adobe.guide.token-note": "Adobe アプリの Client ID と Adobe IMS のユーザーアクセストークンを用意してください。",

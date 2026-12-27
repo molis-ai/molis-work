@@ -510,9 +510,9 @@ test("an object it watches changed: it starts once for that, never for what it c
   assert.equal((await s.runs(id)).length, 2, "the person changed it as well");
   const update = (start: object | null) => s.call(w.update, { id, start } as never), auto = async () => (await s.get(id)).auto!;
   await update({ watch: SIGNUPS, ...time });
-  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title), waits(s)], [false, ["到点开始"], 0], "one more way to start");
+  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title), waits(s)], [false, ["按计划时间启动"], 0], "one more way to start");
   await update({ watch: { ...SIGNUPS, id: "other", title: "候补表" } });
-  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title)], [false, ["「候补表」一变就开始"]]);
+  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title)], [false, ["当「候补表」变化时启动"]]);
   await update({ watch: SIGNUPS });
   assert.deepEqual([(await auto()).on, waits(s)], [true, 1]);
 });

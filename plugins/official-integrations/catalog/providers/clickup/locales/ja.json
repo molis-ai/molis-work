@@ -10,7 +10,7 @@
     "clickup.connection.auth-help": "ClickUp の「Settings › Apps」で API トークンを作成し、トークンだけを貼り付けてください。",
     "clickup.connection.inbound": "フィードで最初のワークスペースのタスクを終了済みも含めて取得",
     "clickup.connection.summary": "タスクとコメント。",
-    "clickup.connection.token-label": "ClickUp API Token",
+    "clickup.connection.token-label": "ClickUp API トークン",
     "clickup.guide.mcp-connected-note": "利用可能な機能は ClickUp 公式 MCP の説明を確認してください。",
     "clickup.guide.mcp-link": "ClickUp 公式 MCP を見る",
     "clickup.guide.oauth-link": "ClickUp OAuth を見る",

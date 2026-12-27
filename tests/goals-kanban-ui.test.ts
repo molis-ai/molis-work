@@ -74,7 +74,7 @@ test("kanban localizes column labels without translating user titles or adding h
   const user = item("USER", "看板");
   const html = withGoalLocale("en", () => renderer.renderGoalKanban(view([user]), "USER", [user]));
   assert.match(html, /<strong>看板<\/strong>/);
-  assert.match(html, />Ready to record</);
+  assert.match(html, />Ready to advance</);
   assert.match(html, />In progress</);
   assert.match(html, />Needs your decision</);
   assert.match(html, />Waiting</);

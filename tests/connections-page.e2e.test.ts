@@ -161,9 +161,9 @@ test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the p
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connector-item]')].map(item => item.dataset.connectorItem + ':' + (item.tagName === 'DIALOG' ? 'dialog' : item.hidden))"), ["notion:true", "wechat:true", "mcp-bearer:true", "gitlab:dialog"]);
   // ASC-74: four rows in plain words; who uses it is read when the service opens, once per account.
   await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent.includes('等 3 处')`);
-  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${row(WORK)} .connection-facts .mw-setting-row__copy > strong')].map(node => node.textContent)`), ["这个账号", "连得上吗", "能做什么", "谁在用"]);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('${row(WORK)} .connection-facts .mw-setting-row__copy > strong')].map(node => node.textContent)`), ["当前账号", "连接状态", "可用功能", "使用位置"]);
   assert.equal(await text(page, `document.querySelector('${row(WORK)} .connection-facts .mw-setting-row__control')`), "yijun-work");
-  assert.equal(await text(page, `document.querySelector('[data-connection-usages="${HOME}"]')`), "还没有地方在用");
+  assert.equal(await text(page, `document.querySelector('[data-connection-usages="${HOME}"]')`), "当前没有使用位置");
   assert.deepEqual([...reads].sort(), [HOME, WORK].sort(), "each account's uses are read once when the service opens");
 
   // ASC-77: 换账号 offers the service's other connected account and one more login; the row waits on the person meanwhile.
@@ -266,7 +266,7 @@ test("ASC-74 ASC-77: after a new login takes over the old account's uses, both a
   usages.set(HOME, { usages: three, issues: [] });
   answer(request, { results: [{ provider_id: "system.connectors", switched: ["feed:1", "assistant:1", "slot:1"], refused: [] }], failed: [] });
   await page.wait(`document.querySelector('${row(HOME)} [data-connection-result]')?.textContent.includes('已切换全部 3 处')`);
-  await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === '还没有地方在用' && document.querySelector('[data-connection-usages="${HOME}"]')?.textContent.includes('等 3 处')`);
+  await page.wait(`document.querySelector('[data-connection-usages="${WORK}"]')?.textContent === '当前没有使用位置' && document.querySelector('[data-connection-usages="${HOME}"]')?.textContent.includes('等 3 处')`);
   assert.deepEqual(exceptions, []);
 });
 
@@ -590,11 +590,11 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   answer(save, { error: "服务拒绝了这把密钥，没有保存", code: "connector.read.refused", saved: false }, 502);
   const form = "document.querySelector(\"[data-connector-auth='wechat']\")", keyError = `${form}?.querySelector('[data-connector-key-error]')`;
   const result = `${form}.querySelector('[data-protocol-result]')`;
-  await page.wait(`${keyError}?.textContent.includes('拒绝了这把密钥')`);
-  assert.equal(await text(page, keyError), "微信拒绝了这把密钥，可能过期了或少复制了字符。还没保存，换一把再试。");
+  await page.wait(`${keyError}?.textContent.includes('拒绝了此密钥')`);
+  assert.equal(await text(page, keyError), "微信 拒绝了此密钥，可能已过期或复制不完整。密钥还未保存，请更换后重试。");
   assert.equal(await page.evaluate(`${keyError}.getAttribute('role')`), "alert");
   assert.equal(await page.evaluate(`${keyProgress}.dataset.state`), "failed");
-  assert.equal(await text(page, result), "还没保存，填的还在。");
+  assert.equal(await text(page, result), "还未保存，已输入的内容仍保留。");
   assert.equal(await page.evaluate(`${form}.querySelector('input[type=password]').value`), "fixture-only-wechat-secret", "what was typed is still there");
   assert.equal(await page.evaluate(`${form}.querySelector('input[type=password]').getAttribute('aria-invalid')`), "true");
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(KEY)}'))`), false, "nothing was saved");
@@ -607,7 +607,7 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   assert.equal(await page.evaluate(`Boolean(${keyError})`), false, "another try clears the last refusal");
   answer(edited, limitedAnswer(), 429);
   await page.wait(`${keyProgress}?.dataset.state === 'hold'`);
-  assert.match(await text(page, result), /^微信 暂时限制了请求。保持表单打开且不修改内容，系统会在 \d\d:\d\d 尝试自动复查。还没保存，填的还在。$/);
+  assert.match(await text(page, result), /^微信 暂时限制了请求。保持表单打开且不修改内容，系统会在 \d\d:\d\d 尝试自动复查。还未保存，已输入的内容仍保留。$/);
   const scheduledTimer = await page.evaluate<number>("document.querySelector(\"[data-connector-auth='wechat']\").molisRetry");
   assert.ok(scheduledTimer, "rate-limited answer schedules an automatic retry timer");
   await page.fill("[data-connector-auth='wechat'] input[type=password]", "fixture-only-wechat-secret");

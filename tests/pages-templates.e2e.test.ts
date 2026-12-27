@@ -105,7 +105,7 @@ test("Word export starts from the menu's newest version or the comparison's late
   await frame.click("[data-pages-word-export]");
   await frame.waitFor("document.querySelector('[data-pages-word-export]').textContent === '保存文件' && !document.querySelector('[data-pages-word-export]').disabled");
   assert.equal(await b.evaluate("window.savedFile"), null);
-  assert.equal(await text("[data-pages-word-status]"), "文件已经生成，再点一次保存到电脑。");
+  assert.equal(await text("[data-pages-word-status]"), "文件已生成，再次点击即可保存到本机。");
   await frame.evaluate("delete performance.now");
   await frame.click("[data-pages-word-export]");
   await b.waitFor("window.savedFile");
@@ -166,7 +166,7 @@ test("a personal template kept from a project is published back to it, and start
   await frame.click("[data-pages-create-more]");
   await frame.click("[data-pages-create-menu] [data-pages-templates]");
   await frame.waitFor("document.querySelector('.pages-template-row[data-default]')");
-  assert.match(await text(".pages-template-group"), /^发布到这个项目的模板 Guide 第 1 版 · Doors East gate, 18:30\. 默认 /u);
+  assert.match(await text(".pages-template-group"), /^已发布到本项目的模板 Guide 第 1 版 · Doors East gate, 18:30\. 默认 /u);
   assert.equal(await frame.evaluate("document.querySelectorAll('[data-template-publish], [data-template-edit]').length"), 0, "a published version is only used here");
   await shot("templates-project");
   await frame.evaluate("document.querySelector('[data-pages-template-dialog]').close()");

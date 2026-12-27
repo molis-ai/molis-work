@@ -116,16 +116,16 @@ test("FI-1 RAC-482 Inbox uses only a rule that fits, and turning it off keeps wh
 test("FI-1 RAC-482 Inbox lists only rules that fit, and says why the one it uses is not usable in the reader's language", async () => {
   const read = async (over: Parameters<typeof inboxJudgments>[0], locale: "zh" | "en") => await inInbox(locale, () => inboxJudgments(over).readJudgment(caller));
   const unbound = await read({ slot: null }, "zh");
-  assert.deepEqual([unbound.functions, unbound.function_key, unbound.summary?.reason], [[{ function_key: "rule-a", name: "规则 A" }], null, "还没绑定规则"]);
-  assert.equal((await read({ slot: null }, "en")).summary?.reason, "No rule connected yet");
+  assert.deepEqual([unbound.functions, unbound.function_key, unbound.summary?.reason], [[{ function_key: "rule-a", name: "规则 A" }], null, "未设置判断规则"]);
+  assert.equal((await read({ slot: null }, "en")).summary?.reason, "No judgment rule set");
   assert.deepEqual((await read({ slot: null, fits: false }, "zh")).functions, []);
   assert.partialDeepStrictEqual((await read({}, "zh")).summary!, { name: "规则 A", enabled: true, available: true, reason: null });
   // Another owner's reason is original text, shown as written in either language; one with a key follows the reader.
   const written: ActionAvailability = { available: false, code: "x", reason: "此能力需要已配置的个人服务" };
   for (const locale of ["zh", "en"] as const) assert.equal((await read({ availability: written }, locale)).summary?.reason, "此能力需要已配置的个人服务");
   const mismatch: ActionAvailability = { available: false, code: "actions.judgment_incompatible", reason: "choice_unavailable", text_key: "common.judgment-mismatch.choice_unavailable", text_args: { choice: "归档" } };
-  assert.equal((await read({ availability: mismatch }, "zh")).summary?.reason, "「归档」现在用不了");
-  assert.equal((await read({ availability: mismatch }, "en")).summary?.reason, "“归档” isn’t available right now");
+  assert.equal((await read({ availability: mismatch }, "zh")).summary?.reason, "「归档」当前不可用。");
+  assert.equal((await read({ availability: mismatch }, "en")).summary?.reason, "“归档” isn’t available right now.");
 });
 
 test("FI-1 RAC-483 BP inbox judgment kept: Inbox keeps a judgment while its entry is open, marks one whose content changed since, and judges only open entries", async () => {

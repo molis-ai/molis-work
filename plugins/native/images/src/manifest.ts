@@ -35,18 +35,18 @@ const ACTION_TEXT = {
 } as const;
 
 const PERMISSION_REASONS = {
-  "artifact:read": { reason: "读取从工作资产包还原进来的图片", key: "images.permission.artifact-read.reason" },
-  "artifact:write": { reason: "把生图任务或单张图片保存为固定版本", key: "images.permission.artifact-write.reason" },
-  "images:write": { reason: "另存和编辑当前分区里的生图任务或图片", key: "images.permission.images-write.reason" },
+  "artifact:read": { reason: "读取从工作资产包恢复的图片", key: "images.permission.artifact-read.reason" },
+  "artifact:write": { reason: "将生图任务或单张图片保存为只读固定版本", key: "images.permission.artifact-write.reason" },
+  "images:write": { reason: "在当前空间另存并编辑生图任务或图片副本", key: "images.permission.images-write.reason" },
   "images:connections:read": { reason: "查看已保存的生图服务配置与当前连接状态（不读取密钥）", key: "images.permission.images-connections-read.reason" },
   "images:connections:write": { reason: "新建、修改或删除生图服务配置", key: "images.permission.images-connections-write.reason" },
   "images:read": { reason: "查看当前项目的生图任务、记录与已生成的图片", key: "images.permission.images-read.reason" },
-  "images:generate": { reason: "发起新的图片生成任务或停止这台电脑上的等待", key: "images.permission.images-generate.reason" },
+  "images:generate": { reason: "发起新的图片生成任务或停止本机等待", key: "images.permission.images-generate.reason" },
   "model:invoke": { reason: "在你明确发起生成时调用所选的图片生成服务", key: "images.permission.model-invoke.reason" },
-  "images:files:write": { reason: "在这台电脑上保存和删除已生成的图片文件", key: "images.permission.images-files-write.reason" },
+  "images:files:write": { reason: "在本机保存和删除已生成的图片文件", key: "images.permission.images-files-write.reason" },
   "images:delete": { reason: "删除已完成、失败或已取消的生图记录与图片", key: "images.permission.images-delete.reason" },
-  "storage:private": { reason: "在这台电脑上保存生图服务配置、项目生成记录与图片文件", key: "images.permission.storage-private.reason" },
-  "actions:delegate": { reason: "把选中的图片保存到项目里支持接收文件的其他插件", key: "images.permission.actions-delegate.reason" },
+  "storage:private": { reason: "在本机保存生图服务配置、项目生成记录与图片文件", key: "images.permission.storage-private.reason" },
+  "actions:delegate": { reason: "将选中的图片保存到项目内支持接收文件的其他插件", key: "images.permission.actions-delegate.reason" },
 } as const;
 
 export const IMAGES_UI_CONTRIBUTION_ID = "io.molis.work.native.images.ui.v1";
@@ -79,8 +79,8 @@ export const imagesManifest: PluginManifest = {
   databases: { partition: IMAGES_DATABASE },
   // Its generations in the Home's list of background work, read from its own library without starting it (V17, batch 108).
   overview_projection: { kinds: ["background_task"], refresh: { revalidate_on_visible: true } },
-  notifications: { channels: [{ channel_id: "unfinished", name: "没生成完", name_text: { key: "images.notification.unfinished" },
-    description: "生成到一半停了，图片没有出来", description_text: { key: "images.notification.unfinished-about" }, recommended: "gentle" }] },
+  notifications: { channels: [{ channel_id: "unfinished", name: "图片生成未完成", name_text: { key: "images.notification.unfinished" },
+    description: "本机未收到生成的图片", description_text: { key: "images.notification.unfinished-about" }, recommended: "gentle" }] },
   mainline: { refresh: { revalidate_on_visible: true } },
   person_settings: { keys: IMAGES_PERSON_SETTINGS },
   owner_files: IMAGES_OWNER_FILES,
@@ -92,8 +92,8 @@ export const imagesManifest: PluginManifest = {
       ? { permission, reason: "保存和删除本机生成的图片文件" } : { permission, reason: "图片动作" }),
     { permission: "storage:private", reason: "保存生图配置、项目生成记录和本机图片" },
     // A picture restored from a work-assets bundle is kept by the 成果库; Images previews and compares it by reading it there.
-    { permission: "artifact:read", reason: "读取从工作资产包还原进来的图片" },
-    { permission: "actions:delegate", reason: "将选中的图片保存到项目里支持接收文件的其他插件" },
+    { permission: "artifact:read", reason: "读取从工作资产包恢复的图片" },
+    { permission: "actions:delegate", reason: "将选中的图片保存到项目内支持接收文件的其他插件" },
   ], PERMISSION_REASONS),
   capabilities: { provides: [] },
   artifacts: { produces: imagePublications.produces, consumes: [] },

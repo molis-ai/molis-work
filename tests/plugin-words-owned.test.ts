@@ -79,7 +79,7 @@ test("RAC-777 the plugin that drafts names its draft kinds in both languages, an
   const kinds = [
     ["todo.onboarding.kind-request", "要你处理", "Needs your action"],
     ["todo.onboarding.kind-commitment", "你的承诺", "Your commitment"],
-    ["todo.onboarding.kind-waiting", "在等别人", "Waiting for someone"],
+    ["todo.onboarding.kind-waiting", "等待他人", "Waiting on others"],
   ] as const;
   const todo = { zh: pack("plugins/native/todo/locales/zh.json"), en: pack("plugins/native/todo/locales/en.json") };
   for (const [key, zh, en] of kinds) { assert.equal(todo.zh[key], zh); assert.equal(todo.en[key], en); }

@@ -135,7 +135,7 @@ test("a suggestion taken from the discussion waits for a draft that could not be
 });
 
 test("the viewing label is translated as one sentence for each language", () => {
-  for (const [locale, title, expected] of [["zh", "需求说明", "正在看：需求说明"], ["en", "Notes", "Viewing: Notes"]] as const) {
+  for (const [locale, title, expected] of [["zh", "需求说明", "当前查看：需求说明"], ["en", "Notes", "Viewing: Notes"]] as const) {
     const read = pageText(locale);
     assert.equal(read("workbench.assistant-materials.viewing-title", { title }), expected);
   }
@@ -344,8 +344,8 @@ test("101-1 problem actions follow the failure's recovery even when the develope
   assert.equal(nodes.length, 1, "no second link beside the failure view's own");
   assert.equal(assistantModule("side-context", { t }).materialKindLabel("image"), t.text("workbench.assistant-island.material-kind-image"));
   assert.equal(pageText("en")("common.recovery.open-model-settings"), "Open model settings");
-  assert.equal(pageText("zh")("workbench.assistant-island.group-waiting"), "等你");
-  assert.equal(pageText("en")("workbench.assistant-island.group-waiting"), "Waiting on you");
+  assert.equal(pageText("zh")("workbench.assistant-island.group-waiting"), "待处理");
+  assert.equal(pageText("en")("workbench.assistant-island.group-waiting"), "Needs attention");
 });
 
 test("slash catalogs follow the new work selection or saved work and discard replies from the previous partition", async () => {

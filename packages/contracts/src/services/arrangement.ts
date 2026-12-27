@@ -149,10 +149,26 @@ export const arrangementActions = {
   tidy: arrangementAction<Record<string, never>, { opened: true }>("arrangement.tidy.open", "Open the tidy-up page",
     "Open the page where the person tidies up this project: what is open now, a list of changes to look over, and one undo for all of it. When they ask to tidy, reorganize or slim down the project's plugins, roles or setup, offer this with suggest-action instead of changing those yourself.",
     "query", none, objectSchema({ opened: { const: true } }), { audiences: ["agent", "user"], agent_session: undefined,
-      result_view: { summary: "整理页已打开", link: { label: "打开整理", href_template: "/onboarding?mode=new-project&project={project_id}&tidy" } } }),
+      result_view: {
+        summary: "Project organization page opened",
+        summary_text: { owner: "workbench", key: "workbench.action-result.arrangement-tidy-opened" },
+        link: {
+          label: "Open organization page",
+          label_text: { owner: "workbench", key: "workbench.action-result.open-tidy" },
+          href_template: "/onboarding?mode=new-project&project={project_id}&tidy",
+        },
+      } }),
   /** The other way out of an ordinary conversation: nothing is saved here, the person looks at what would be and saves it themselves. */
   setup: arrangementAction<Record<string, never>, { opened: true }>("arrangement.setup.open", "Look at this project as a setup to keep",
     "Open the view where the person looks over how this project is set up (open plugins, roles, workflows, how the panes stand) and keeps it as a setup to start other projects from. Documents, project guidance, chosen objects and accounts stay behind. When they ask to keep, save or reuse this arrangement, offer this with suggest-action; you cannot save it for them.",
     "query", none, objectSchema({ opened: { const: true } }), { audiences: ["agent", "user"], agent_session: undefined,
-      result_view: { summary: "可以看一眼再存", link: { label: "看一眼再存", href_template: "/projects/{project_id}?save-setup" } } }),
+      result_view: {
+        summary: "Ready to review and save as a project template",
+        summary_text: { owner: "workbench", key: "workbench.action-result.arrangement-setup-ready" },
+        link: {
+          label: "Review and save template",
+          label_text: { owner: "workbench", key: "workbench.action-result.review-setup" },
+          href_template: "/projects/{project_id}?save-setup",
+        },
+      } }),
 };

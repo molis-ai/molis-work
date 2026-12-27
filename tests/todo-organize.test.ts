@@ -211,8 +211,8 @@ test("applying choices: added with sources and waiting state, linked by dependen
     { kind: "ignored_again", count: 2 },
     { kind: "handled_again", count: 2 },
   ]);
-  assert.ok(again.batch.notes.includes("你之前忽略过的 2 条没有再列出"));
-  assert.ok(again.batch.notes.includes("已经在待办里的 2 条没有再列出"));
+  assert.ok(again.batch.notes.includes("已跳过之前忽略的 2 项"));
+  assert.ok(again.batch.notes.includes("已跳过待办中已有的 2 项"));
 
   const undone = await f.me.invoke(todoActions.revert, { batch_id: applied.change_batch_id });
   assert.equal(undone.removed_ids.length, 2);
@@ -1197,7 +1197,7 @@ test("what was left out of a batch is counted in the right English form, one or 
   const { text } = createTextReader({ locale: "en", packs: [shippedPagePack("todo", "en")] });
   const said = (kind: "ignored_again" | "handled_again" | "unread_replies", count: number) => text({ owner: TODO_PLUGIN_ID, ...batchNoteRef({ kind, count }) });
   assert.deepEqual([said("ignored_again", 1), said("handled_again", 1), said("unread_replies", 1)],
-    ["1 previously ignored item was omitted", "1 item already in your to-dos was omitted", "1 reply could not be structured into items and is kept below"]);
+    ["Skipped 1 previously ignored item", "Skipped 1 item already in your to-dos", "1 model reply couldn’t be structured into to-dos and is kept below"]);
   assert.deepEqual([said("ignored_again", 2), said("handled_again", 2), said("unread_replies", 2)],
-    ["2 previously ignored items were omitted", "2 items already in your to-dos were omitted", "2 replies could not be structured into items and are kept below"]);
+    ["Skipped 2 previously ignored items", "Skipped 2 items already in your to-dos", "2 model replies couldn’t be structured into to-dos and are kept below"]);
 });

@@ -244,7 +244,7 @@ test("review renders both file versions and exact command arguments, never only 
   assert.match(commandHtml, /src/); assert.match(commandHtml, /15000/);
   const unknownDelivery = row({ receipt: receipt({ delivery_error: notice("连接中断") }) });
   const deliveryHtml = renderAgentReviewSurface({ rows: [unknownDelivery], primitives: p });
-  assert.match(deliveryHtml, /执行方还没确认收到/);
+  assert.match(deliveryHtml, /执行方还未确认收到/);
   assert.doesNotMatch(deliveryHtml, /尚未发生|执行未完成/);
 });
 
@@ -407,7 +407,7 @@ test("a text edit reads as a unified diff with context and counts; a command rea
   command.request.document = { kind: "command", command: "node", args: ["--test", "a b.test.js", "it's"], cwd: ".", timeout_ms: 15000 };
   const commandHtml = renderAgentReviewSurface({ rows: [command], primitives: p });
   assert.match(commandHtml, /\$<\/span> node --test (&#39;|')a b\.test\.js(&#39;|') (&#39;|')it(&#39;|')\\(&#39;|')(&#39;|')s(&#39;|')</);
-  assert.match(commandHtml, /在 项目根目录 运行/);
+  assert.match(commandHtml, /在 项目根文件夹 运行/);
 });
 
 test("only an in-boundary command offers 'allow for this session', and a rule's approval says so", () => {
@@ -491,16 +491,16 @@ test("A4-2: the file card's check line, the fix-first refusal and the text as wr
   assert.match(errors, /data-agent-review-checks/);
   assert.match(errors, /2 个新错误/, "the count includes the ones not listed");
   assert.match(errors, /TS2322<\/b><span>第 18 行 · string 不能赋给 number/);
-  assert.match(errors, /已格式化 · 2 处/);
+  assert.match(errors, /已格式化 · 2 行/);
   // 105-1b scheme D: handing the errors back is the card's first answer and its default; writing as it is stays an answer, not the default.
-  assert.match(errors, /<button type="button" class="agent-review-op" data-deck-choice="fix" [^>]*data-agent-review-reject="r1" data-agent-review-fix data-agent-review-note="写入前的检查发现 2 个新错误，先修好再写这个文件：\napps\/local-host\/src\/connect.ts:18 TS2322 string 不能赋给 number"[^>]*aria-keyshortcuts="1">[\s\S]*?先让 AI 修复/);
+  assert.match(errors, /<button type="button" class="agent-review-op" data-deck-choice="fix" [^>]*data-agent-review-reject="r1" data-agent-review-fix data-agent-review-note="写入前检查发现 2 个新错误，请先修复后再写入此文件：\napps\/local-host\/src\/connect.ts:18 TS2322 string 不能赋给 number"[^>]*aria-keyshortcuts="1">[\s\S]*?先让 AI 修复/);
   assert.match(errors, /data-deck-default="fix"/);
   assert.match(errors, /data-deck-choice="approve" [^>]*data-agent-review-approve="r1"[^>]*aria-keyshortcuts="2"/, "writing as it is stays possible, no longer the default");
   assert.ok(errors.indexOf("data-agent-review-checks") < errors.indexOf("data-deck-more-body"), "the check line stays under the file's name, outside the folded change");
   assert.equal(errors.match(/data-agent-review-checks/g)?.length, 1, "and is drawn once");
-  assert.match(errors, /data-review-detail="as-written"><summary>看格式化前/);
+  assert.match(errors, /data-review-detail="as-written"><summary>查看格式化前内容/);
   const unchecked = renderAgentReviewSurface({ rows: [withChecks({ diagnostics: { state: "unchecked", cause: "missing", reason: "gopls is not on this machine" }, formatting: { state: "unavailable", cause: "missing", reason: "x" } })], primitives: p });
-  assert.match(unchecked, /这次没查错误：检查工具不在这台电脑上/);
+  assert.match(unchecked, /未检查错误：本机未安装对应检查工具/);
   assert.doesNotMatch(unchecked, /没有新错误|data-agent-review-fix|as-written/);
   assert.match(unchecked, /data-deck-default="approve"/, "nothing to fix: approving stays the default");
   const none = renderAgentReviewSurface({ rows: [row()], primitives: p });
@@ -512,9 +512,9 @@ test("a card whose heading is what the operation says does not say it again belo
   const deck = (more: object) => { review.request.document = { kind: "tool-operation", tool: "publish", summary_text: summary, fields: [], ...more } as never; return renderAgentReviewSurface({ rows: [review], primitives: p }); };
   const times = (card: string, text: string) => card.split(text).length - 1;
   const bare = deck({}), listed = deck({ fields: [{ key: "address", label_text: ["地址"], value: "example.com" }] }), titled = deck({ plugin_review: { kind: "send", title_text: ["发布这一版"], fields: [] } });
-  assert.deepEqual([times(bare, "把「按钮」交给 Coding 做"), /data-deck-more=/u.test(bare)], [1, false], "there is nothing more to open");
-  assert.deepEqual([times(listed, "把「按钮」交给 Coding 做"), times(listed, "example.com"), /data-deck-more=/u.test(listed)], [1, 1, true]);
-  assert.ok(times(titled, "把「按钮」交给 Coding 做") === 1 && titled.includes("发布这一版"));
+  assert.deepEqual([times(bare, "将「按钮」交给 Coding 处理"), /data-deck-more=/u.test(bare)], [1, false], "there is nothing more to open");
+  assert.deepEqual([times(listed, "将「按钮」交给 Coding 处理"), times(listed, "example.com"), /data-deck-more=/u.test(listed)], [1, 1, true]);
+  assert.ok(times(titled, "将「按钮」交给 Coding 处理") === 1 && titled.includes("发布这一版"));
 });
 
 test("a part that may go to another plugin is asked in the words for it on both cards: once, for good, or no, with the folder to pick where several could be meant", () => {
@@ -527,13 +527,13 @@ test("a part that may go to another plugin is asked in the words for it on both 
   assert.equal(pending.fields.at(-1)!.value, "官网", "where nothing can be picked, the card says which folder a yes means");
   const deck = renderAgentReviewSurface({ rows: [review], primitives: p }), assistant = assistantReviewHtml(pending, pageText("zh"), assistantReviewDisplay(pending));
   for (const card of [deck, assistant]) {
-    assert.match(card, /把「按钮」交给 Coding 做/u);
-    const at = ["把按钮改成蓝色", 'value="main" selected>官网', 'value="docs">&lt;文档&gt;', "允许这一次", "始终允许", "不允许"].map(part => card.indexOf(part));
+    assert.match(card, /将「按钮」交给 Coding 处理/u);
+    const at = ["把按钮改成蓝色", 'value="main" selected>官网', 'value="docs">&lt;文档&gt;', "仅本次允许", "始终允许", "不允许"].map(part => card.indexOf(part));
     assert.ok(at.every((place, index) => place > (at[index - 1] ?? -1)), JSON.stringify(at));
     assert.doesNotMatch(card, /跳过这次|允许执行|这个工具以后/u);
     assert.match(card, /<details[^>]*><summary[^>]*>备注 · 先看这句<\/summary><div[^>]*>先看这句\n&lt;b&gt;再看这句&lt;\/b&gt;<\/div><\/details>/u, "a long text says its title and how it begins, and opens in full where it stands");
     assert.match(card, /<span[^>]*>补充 · 就一句<\/span>/u);
-    assert.deepEqual([card.split("把「按钮」交给 Coding 做").length - 1, card.split("完成条件").length - 1], [1, 1], "what it is stands once, and what counts as done has one label, each requirement a line under it");
+    assert.deepEqual([card.split("将「按钮」交给 Coding 处理").length - 1, card.split("完成条件").length - 1], [1, 1], "what it is stands once, and what counts as done has one label, each requirement a line under it");
     assert.match(card, />按钮是蓝色的\n- 字号不变\n- 只改这一个</u);
   }
   assert.doesNotMatch(deck, /data-deck-more-body/u, "what goes there stands on the card, not behind it");

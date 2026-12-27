@@ -25,10 +25,10 @@ export const inboxContentActions = { ...workflowActions, receive: invalidateAfte
 const INBOX_CAPTURE_INTAKE = "inbox";
 const { workflow_content: _station, intake: _delivered, input_type: _input, output_type: _output, ...delivery } = workflowActions.receive.action;
 export const inboxCaptureActions = {
-  capture: invalidateAfterCommit({ ...workflowActions.receive, capability_id: "inbox.capture", action: { ...delivery, title: "放进 Inbox",
+  capture: invalidateAfterCommit({ ...workflowActions.receive, capability_id: "inbox.capture", action: { ...delivery, title: "添加到收件箱",
     description: "Keep a passage or a matter in Inbox to look at later, before deciding what to do with it. Use a to-do for something already known to need doing. Reuse request_id when retrying.",
-    audiences: ["user", "agent", "mcp"], result_subject: { id: "subject.id" }, result_view: { summary: "已放进 Inbox", title_pointer: "/title" },
-    intake: { intake_id: INBOX_CAPTURE_INTAKE, item_kind: "inbox_entry", title: "Inbox", verb: "放进 Inbox", verb_text: { key: "inbox.intake.capture.verb" }, material_field: "body",
+    audiences: ["user", "agent", "mcp"], result_subject: { id: "subject.id" }, result_view: { summary: "已添加到收件箱", summary_text: { owner: "workbench", key: "common.presentation.done" }, title_pointer: "/title" },
+    intake: { intake_id: INBOX_CAPTURE_INTAKE, item_kind: "inbox_entry", title: "Inbox", verb: "添加到收件箱", verb_text: { key: "inbox.intake.capture.verb" }, material_field: "body",
       describe: "Material or a matter to look at later, before deciding what to do with it. Use other destinations for something already known to need doing, or for a passing idea.",
       examples: ["Keep this for next week's review", "Deal with this customer's feedback later"], prepare: { capability_id: "inbox.intake.offers" } } } }),
   /** The input of 「放进 Inbox」 for a passage from anywhere; no choices of its own, so it is only the `prepare` of `capture`. */

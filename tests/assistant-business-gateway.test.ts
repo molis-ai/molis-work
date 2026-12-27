@@ -1504,7 +1504,7 @@ test("a round that moves nothing forward stops there, keeps what it did, says so
     await f.service.outcomes.decide(sent.work.work_id, { review_id: held.reviews[0]!.review_id, version: held.reviews[0]!.version, decision: "approve" });
     const done = await settled(1);
     assert.equal(done.work.state, "failed");
-    assert.match(done.rounds[0]!.stop_reason ?? "", /仍无进展.*已完成的工作仍保留/);
+    assert.match(done.rounds[0]!.stop_reason ?? "", /仍无进展.*已完成的工作均已保留/);
     assert.equal(f.requests.length, 10, "three replies in a row that changed nothing end it");
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1, "what it did before it stopped stays");
     assert.ok(done.objects.length === 0 || done.objects.every(object => object.relation !== "result" || object.state !== "missing"));
@@ -1680,8 +1680,8 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
     state.value = "completed";
     view = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.jobs?.[0]?.state === "completed" ? v : undefined; }, "job ended");
     assert.equal(typeof view.jobs![0]!.ended_at, "string");
-    await until(() => toldNow(f.store.notices).some(notice => notice.work_id === sent.work.work_id && /后台完成了/.test(noticeText(notice))), "the person is told");
-    assert.match(noticeText(toldNow(f.store.notices).find(notice => notice.work_id === sent.work.work_id && /后台完成了/.test(noticeText(notice)))!), /「Research · Start research」在后台完成了/);
+    await until(() => toldNow(f.store.notices).some(notice => notice.work_id === sent.work.work_id && /后台任务「.+」已完成/.test(noticeText(notice))), "the person is told");
+    assert.match(noticeText(toldNow(f.store.notices).find(notice => notice.work_id === sent.work.work_id && /后台任务「.+」已完成/.test(noticeText(notice)))!), /后台任务「Research · Start research」已完成。/);
     await f.service.send({ work_id: sent.work.work_id, text: "研究怎么样了", request_id: "req-00000035" }, {});
     await until(async () => { const v = await f.service.read(sent.work.work_id); return v.rounds.length === 2 && v.work.state === "completed" ? v : undefined; }, "second round");
 
@@ -1697,7 +1697,7 @@ test("W2-18-JOB-01: background work a round or a card starts is followed on the 
     turns.length = 0;
     await until(() => jobs.looks() > looked, "the new job is looked up");
     assert.deepEqual([...new Set(turns)], [undefined]);
-    assert.deepEqual([ran.status, outcomeOf(ran)], ["running", "已在后台启动"]);
+    assert.deepEqual([ran.status, outcomeOf(ran)], ["running", "已在后台运行。"]);
     assert.equal((await f.service.read(sent.work.work_id)).jobs!.find(job => job.job_id === "job-2")?.card_id, ran.card_id);
     state.value = "failed";
     const after = await until(async () => { const card = (await f.service.read(sent.work.work_id)).cards.find(one => one.card_id === ran.card_id)!; return card.status !== "running" ? card : undefined; }, "the card settles");
@@ -1771,7 +1771,7 @@ test("W2-18-JOB-02: running a card whose action starts a background job follows 
     const sent = await f.service.send({ text: "给我一个研究按钮", request_id: "req-00000037" }, { project_ref: f.project });
     const withCard = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" && v.cards.length ? v : undefined; }, "card");
     const ran = await f.service.offers.runCard(sent.work.work_id, withCard.cards[0]!.card_id, { revision: withCard.cards[0]!.revision });
-    assert.deepEqual([ran.status, outcomeOf(ran), jobs.started()], ["running", "已在后台启动", 1]);
+    assert.deepEqual([ran.status, outcomeOf(ran), jobs.started()], ["running", "已在后台运行。", 1]);
     // One start, one followed job: the change's own report and the card name it at once, and it is the card's.
     const graph = await f.host.adapter("prologue").collaboration!.boards!.read(f.store.get("web-user", sent.work.work_id).taskboard_id!);
     assert.equal(graph.filter(node => node.job).length, 1);
@@ -1779,14 +1779,14 @@ test("W2-18-JOB-02: running a card whose action starts a background job follows 
     state.value = "completed";
     const after = await until(async () => { const card = (await f.service.read(sent.work.work_id)).cards.find(one => one.card_id === ran.card_id)!; return card.status !== "running" ? card : undefined; }, "the card settles");
     assert.equal(after.status, "done");
-    assert.match(outcomeOf(after) ?? "", /」在后台完成了$/, "the card says how the job ended, as the notice does");
-    await until(() => toldNow(f.store.notices).some(notice => /后台完成了/.test(noticeText(notice))), "the person is told");
+    assert.match(outcomeOf(after) ?? "", /^后台任务「.+」已完成。$/, "the card says how the job ended, as the notice does");
+    await until(() => toldNow(f.store.notices).some(notice => /后台任务「.+」已完成/.test(noticeText(notice))), "the person is told");
     // The Assistant built again on the same Home (as after a restart) hears every job that has ended at once: still one notice.
     const again = new AssistantService(f.store, f.ports, "web-user");
     try {
       assert.equal(await again.notices.attachSchedule(), true);
       await new Promise(resolve => setTimeout(resolve, 300));
-      assert.equal(toldNow(f.store.notices).filter(notice => /后台完成了/.test(noticeText(notice))).length, 1, "one completion notice");
+      assert.equal(toldNow(f.store.notices).filter(notice => /后台任务「.+」已完成/.test(noticeText(notice))).length, 1, "one completion notice");
     } finally { again.continuations.close(); }
   } finally { await f.close(); }
 });
@@ -1851,8 +1851,8 @@ test("W2-18-JOB-04: a work that 500 newer works have passed still answers for th
     state.value = "completed";
     const after = await until(async () => { const card = (await f.service.read(sent.work.work_id)).cards.find(one => one.card_id === ran.card_id)!; return card.status !== "running" ? card : undefined; }, "the card settles");
     assert.equal(after.status, "done", "looked at with the work's authority, not refused as gone");
-    assert.match(outcomeOf(after) ?? "", /」在后台完成了$/);
-    await until(() => toldNow(f.store.notices).some(notice => notice.work_id === sent.work.work_id && /后台完成了/.test(noticeText(notice))), "the person is told");
+    assert.match(outcomeOf(after) ?? "", /^后台任务「.+」已完成。$/);
+    await until(() => toldNow(f.store.notices).some(notice => notice.work_id === sent.work.work_id && /后台任务「.+」已完成/.test(noticeText(notice))), "the person is told");
   } finally { await f.close(); }
 });
 
@@ -3835,9 +3835,9 @@ test("P2-2d: gateway reviews emit structured value_text for oneOf/anyOf and arra
   const decisions = { approve: { available: true as const }, reject: { available: true as const } };
 
   for (const [locale, weekly, pause, failed, needsDecision, sep] of [
-    ["zh", "每周", "暂停一会儿", "没办成", "待确认的事", "，"],
-    ["en", "Weekly", "Pause for a while", "Did not succeed", "Things to confirm", ", "],
-    ["ja", "毎週", "しばらく止める", "うまくいかなかった", "確認待ち", "、"],
+    ["zh", "每周", "临时静音", "未能完成", "待确认事项", "，"],
+    ["en", "Weekly", "Temporary mute", "Failed or interrupted", "Needs confirmation", ", "],
+    ["ja", "毎週", "一時ミュート", "未完了・中断", "確認待ち", "、"],
   ] as const) {
     inAssistantPage(locale, () => {
       const surfaceHtml = renderAgentReviewSurface({ rows: [{ request, decisions }], primitives: reviewPrimitives });

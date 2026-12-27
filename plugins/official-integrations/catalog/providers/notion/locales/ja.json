@@ -4,7 +4,7 @@
   "locale": "ja",
   "messages": {
     "notion.connection.auth-help": "Notion の個人アクセストークンまたは内部インテグレーショントークンを使います。内部インテグレーションの場合は、読みたいページをそのインテグレーションに共有してください。",
-    "notion.connection.inbound": "Feed でページとデータベースの更新を取得",
+    "notion.connection.inbound": "フィードでページとデータベースの更新を取得",
     "notion.connection.summary": "ページとデータベース。",
     "notion.connection.token-label": "Notion アクセストークン",
     "notion.connection.token-placeholder": "ntn_… または secret_…",
@@ -33,7 +33,7 @@
     "notion.data-source.query": "Notion データソースを検索",
     "notion.data-source.query.help": "データソースの行とプロパティを取得します。絞り込み条件や並び順も指定できます。",
     "notion.oauth.note": "独自のアプリで OAuth を使う場合は、Notion で Public connection を作成し、ローカルのコールバック URL を設定してください。",
-    "notion.import.enter-document-s-https-url": "ドキュメントのHTTPS URLを入力してください。",
+    "notion.import.enter-document-s-https-url": "ドキュメントの HTTPS URL を入力してください。",
     "notion.import.error.unsafe-link": "ユーザー名、パスワード、独自のポート番号を含まない HTTPS の文書リンクをお使いください。",
     "notion.import.error.source-mismatch": "選択したサービスではこのリンクを取り込めません。サービスを確認し、文書への直接リンクを貼り付けてください。",
     "notion.import.error.read-permission": "ページを読み込めません。アカウントの閲覧権限を確認してください。内部インテグレーションの場合は、ページをそのインテグレーションに共有してください。",

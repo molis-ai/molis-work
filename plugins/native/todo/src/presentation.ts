@@ -11,7 +11,7 @@ const values: typeof reader = { ...reader, action: { ...reader.action, input_sch
   subjects: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties.subjects, maxItems: 50 } } } } };
 const overview = definePresentationOverviewAction("todo.presentation.overview", "待办首页概况", ["todo:read"]);
 /** 「建成待办」 and 「完成」 on the line of matters. Written rows announce themselves, so neither names a topic to refresh. */
-const itemCreate = defineItemCreateAction("todo.work-item.create", { kind: TODO_SUBJECT_KIND, title: "建成待办", date: "optional", permissions: ["todo:write"],
+const itemCreate = defineItemCreateAction("todo.work-item.create", { kind: TODO_SUBJECT_KIND, title: "创建待办", date: "optional", permissions: ["todo:write"],
   description: "Creates a to-do with this title for a work item, due on date when the person named a day. Retrying the same request creates no second to-do." });
 const itemComplete = defineItemCompleteAction("todo.work-item.complete", { kind: TODO_SUBJECT_KIND, title: "完成待办", permissions: ["todo:write"],
   description: "Marks a to-do done, or open again with completed false. Use only when the person says it is done." });

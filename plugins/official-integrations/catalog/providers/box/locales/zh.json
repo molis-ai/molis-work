@@ -9,7 +9,7 @@
     "box.cli.app-client-secret": "应用 Client Secret",
     "box.file.rename": "重命名 Box 文件",
     "box.file.rename.description": "在原文件夹内修改 Box 文件名。",
-    "box.connection.auth-help": "Box 开发者令牌或 OAuth access token。",
+    "box.connection.auth-help": "使用 Box 开发者令牌或 OAuth 访问令牌。",
     "box.connection.inbound": "可读取 Box 文件并订阅文件变化",
     "box.connection.summary": "云盘文件。",
     "box.connection.token-label": "Box 访问令牌",
@@ -26,9 +26,9 @@
     "box.file.read": "读取 Box 文件",
     "box.file.read.description": "下载指定的 Box 文件并保存为资料。",
     "box.file.upload": "上传到 Box",
-    "box.file.upload.description": "按指定名称将选中的原件上传到 Box 文件夹。",
+    "box.file.upload.description": "按指定名称将选中的文件上传到 Box 文件夹。",
     "box.does.things": "文件",
-    "box.does.writes": "上传、改名",
+    "box.does.writes": "上传或重命名文件",
     "box.does.watches": "有变化的文件"
   }
 }

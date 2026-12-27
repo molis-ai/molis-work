@@ -16,7 +16,7 @@
     "intercom.connection.auth-help": "Use an Intercom access token. Enable read access to conversations or people in Developer Hub. To reply, close or reopen a conversation, enable Write conversations.",
     "intercom.connection.inbound": "Feed starts with customer conversations updated in the past 24 hours, then tracks changes",
     "intercom.connection.summary": "Customer conversations.",
-    "intercom.connection.token-label": "Intercom Access Token",
+    "intercom.connection.token-label": "Intercom access token",
     "intercom.guide.mcp-connected-note": "The official MCP service currently supports US-hosted workspaces only.",
     "intercom.guide.mcp-link": "View the official Intercom MCP",
     "intercom.guide.oauth-link": "View Intercom OAuth",

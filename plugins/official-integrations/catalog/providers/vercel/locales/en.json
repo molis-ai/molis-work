@@ -4,7 +4,7 @@
   "locale": "en",
   "messages": {
     "vercel.deployment.list": "Vercel · List deployments",
-    "vercel.deployment.list.help": "List a Vercel project's deployments by project ID.",
+    "vercel.deployment.list.help": "List a Vercel project’s deployments by project ID.",
     "vercel.deployment.read": "Vercel · Read deployment and build logs",
     "vercel.deployment.read.help": "Read a Vercel deployment and its build log events.",
     "vercel.deployment.redeploy": "Vercel · Redeploy",
@@ -12,7 +12,7 @@
     "vercel.connection.auth-help": "Connect with a Vercel account token.",
     "vercel.connection.inbound": "Feed retrieves deployments and previews",
     "vercel.connection.summary": "Deployments and previews.",
-    "vercel.connection.token-label": "Vercel Token",
+    "vercel.connection.token-label": "Vercel token",
     "vercel.guide.cli-link": "View Vercel CLI",
     "vercel.guide.mcp-connected-note": "The official MCP service is in beta and may require client approval.",
     "vercel.guide.mcp-link": "View the official Vercel MCP",

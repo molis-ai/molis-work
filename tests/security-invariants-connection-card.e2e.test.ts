@@ -223,7 +223,7 @@ test("S-plugin-connection-card ASC-68 C3-4 C3-8 C3-9 ASC-67 a press counts only 
     reset: async () => { await child.evaluate("document.getElementById('card').remove()"); await browser.waitFor(`!document.querySelector(${JSON.stringify(CARD)})`); } });
   await p.settle(250);
   assert.deepEqual(await p.writes(), [], "C3-4 a card just shown does not act");
-  assert.equal(await p.note(), "刚移动过，请再点一次", "C3-4 it was refused for being just shown");
+  assert.equal(await p.note(), "位置刚发生变化，请重新点击。", "C3-4 it was refused for being just shown");
   await p.shown("cancel");
   const use = await browser.evaluate<string>(`${useControl}.dataset.framedControl`);
   // C3-4: the page moves its element just before the press.
@@ -231,7 +231,7 @@ test("S-plugin-connection-card ASC-68 C3-4 C3-8 C3-9 ASC-67 a press counts only 
     scene: async attempt => { await p.ready(); await child.evaluate(`document.getElementById("card").style.left = ${JSON.stringify(attempt % 2 ? "24px" : "64px")}`); } });
   await p.settle(250);
   assert.deepEqual(await p.writes(), [], "C3-4 a press on a moved card does not write");
-  assert.equal(await p.note(), "刚移动过，请再点一次");
+  assert.equal(await p.note(), "位置刚发生变化，请重新点击。");
   // C3-4: the focus arrives on the account (as by Tab) and Space follows within 100 ms.
   await p.ready();
   // Focus the account afresh (the earlier press left it focused), as Tab arriving on it would.
@@ -251,7 +251,7 @@ test("S-plugin-connection-card ASC-68 C3-4 C3-8 C3-9 ASC-67 a press counts only 
     await p.press("", visible);
     await p.settle(250);
     assert.deepEqual(await p.writes(), [], "C3-4 a press on a card not shown whole does not write");
-    assert.equal(await p.note(), "请先让这一块完整显示");
+    assert.equal(await p.note(), "请先完整显示此区域。");
   } else t.diagnostic("the account went under the frame's edge with the header; the partial press is covered by framed-area's own tests");
   await child.evaluate(`document.getElementById("card").style.top = "24px"`);
 
@@ -402,7 +402,7 @@ test("a connection card keeps a real press across edits, a save notice and a tic
   })()`);
   assert.equal((await p.centre(use)).y, start.y + 6);
   await mouse("mouseReleased", start);
-  assert.equal(await p.note(), "刚移动过，请再点一次");
+  assert.equal(await p.note(), "位置刚发生变化，请重新点击。");
   assert.deepEqual(await p.writes(), []);
 
   await p.ready();
@@ -502,7 +502,7 @@ test("framed positioning follows translation, refuses a press during motion and 
   const during = await browser.evaluate<number>(`${card}.getBoundingClientRect().left`);
   await browser.waitFor(`Math.abs(${card}.getBoundingClientRect().left - ${during}) > 3`);
   await p.press(use);
-  assert.equal(await p.note(), "刚移动过，请再点一次");
+  assert.equal(await p.note(), "位置刚发生变化，请重新点击。");
   assert.deepEqual(await p.writes(), []);
   assert.equal(await p.bound(), null);
   await child.evaluate('document.getElementById("place").style.animation = "none"');
@@ -542,7 +542,7 @@ test("framed areas hide on overlap, recover on separation and refuse a covered h
   await child.waitFor("window.releaseBox");
   await browser.waitFor(`document.querySelector('${CARD}').hasAttribute("data-unready")`);
   await p.press(`${CARD} [data-framed-control^="use:"]`);
-  assert.equal(await p.note(), "刚移动过，请再点一次");
+  assert.equal(await p.note(), "位置刚发生变化，请重新点击。");
   assert.deepEqual(await p.writes(), []);
   await child.evaluate("window.releaseBox()");
   await p.ready();
@@ -561,7 +561,7 @@ test("framed areas hide on overlap, recover on separation and refuse a covered h
     Object.assign(cover.style, { left: rect.left+"px", top: rect.top+"px", width: rect.width+"px", height: rect.height+"px" });
   })()`);
   await p.press(`${CARD} [data-framed-control^="use:"]`);
-  assert.equal(await p.note(), "请先让这一块完整显示");
+  assert.equal(await p.note(), "请先完整显示此区域。");
   assert.deepEqual(await p.writes(), []);
   assert.equal(await p.bound(), null);
   assert.equal(await p.bound(second.source.source_id), null);

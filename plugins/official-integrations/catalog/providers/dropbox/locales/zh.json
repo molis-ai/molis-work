@@ -24,7 +24,7 @@
     "dropbox.file.upload": "上传到 Dropbox",
     "dropbox.file.upload.description": "将选中的文件上传到 Dropbox。填写包含文件名的新路径。",
     "dropbox.does.things": "文件",
-    "dropbox.does.writes": "上传、改名",
+    "dropbox.does.writes": "上传或重命名文件",
     "dropbox.does.watches": "新增或修改的文件"
   }
 }

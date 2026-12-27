@@ -366,7 +366,7 @@ test("BCS-01 BCS-02 BCS-03: ⌘K and 找 open the one search: projects first, th
   try {
     await press("k", 4);
     await waitFor(`!document.querySelector('[data-chooser-search-error]').hidden && !document.querySelector('${find}').hasAttribute('aria-busy')`);
-    assert.equal(await evaluate("document.querySelector('[data-chooser-search-error]').textContent"), "暂时搜不了，稍后再试");
+    assert.equal(await evaluate("document.querySelector('[data-chooser-search-error]').textContent"), "搜索暂不可用，请稍后重试");
     assert.equal(await evaluate(`${dialog}.open`), false);
   } finally { await command("Network.setBlockedURLs", { urls: [] }, sessionId); }
   await press("k", 4); // ⌘K on a Mac keyboard (Meta)
@@ -495,7 +495,7 @@ test("a line that cannot be read says so where it would be, the project still op
   const { evaluate, waitFor, navigate, press, view, open, briefs, command, sessionId, projectId } = chooser;
   await view(1440);
   await open("/", "fail");
-  await waitFor(`${lineText}.includes('近况没读到，照样能打开。')`);
+  await waitFor(`${lineText}.includes('未能读取项目近况，仍可直接打开项目。')`);
   await briefs("pass");
   // A typed Enter (a key with its character), which presses a button as a person's would.
   await evaluate("document.querySelector('#chooser-line [data-act=retry-brief]').focus()");

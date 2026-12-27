@@ -374,13 +374,13 @@ function canRecord(goal: GoalRecord, owned: boolean): boolean {
 
 
 export function nextHint(state: GoalEventStateView): string {
-  if (state.work_status === "completed") return tryUiText("goals.hint.completed-reopen") ?? "Completed; explicitly continue to start a new round";
-  if (state.work_status === "cancelled") return tryUiText("goals.hint.cancelled-no-reopen") ?? "Cancelled; ordinary records do not reopen it";
-  if (state.pending_decisions.length) return tryUiText("goals.hint.pending-decision") ?? "Can record; awaiting user decision";
+  if (state.work_status === "completed") return tryUiText("goals.hint.completed-reopen") ?? "Completed. Choose “Continue this goal” to resume.";
+  if (state.work_status === "cancelled") return tryUiText("goals.hint.cancelled-no-reopen") ?? "Canceled. Regular records won’t reopen it.";
+  if (state.pending_decisions.length) return tryUiText("goals.hint.pending-decision") ?? "Ready to record; awaiting your decision";
   if (state.concerns.some((item) => item.status === "open" && item.blocks_closure)) {
-    return tryUiText("goals.hint.blocked-closure") ?? "Can record; cannot be completed yet";
+    return tryUiText("goals.hint.blocked-closure") ?? "Ready to record; open issues remain";
   }
-  return tryUiText("goals.hint.recordable") ?? "Can record";
+  return tryUiText("goals.hint.recordable") ?? "Ready to record";
 }
 
 function directoryItem(goal: Pick<GoalRecord, "goal_id" | "title" | "updated_at">, state: GoalEventStateView): GoalEventDirectoryItem {

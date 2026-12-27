@@ -260,7 +260,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
     db.prepare('INSERT INTO submissions (id,form_id,answers_json,submitted_at,form_version,questions_json,source) VALUES (?,?,?,?,?,?,?)').run('old-answer',id,
       JSON.stringify({'removed-question':'历史回答'}),'2025-01-01T00:00:00Z',1,JSON.stringify([{id:'removed-question',type:'text',title:'已删掉的题',required:false,order:0}]),'preview');
   }finally{db.close();}
-  assert.equal(await evaluate("document.querySelector('[data-form-artifact-bar]').textContent"),'存为固定版本');
+  assert.equal(await evaluate("document.querySelector('[data-form-artifact-bar]').textContent"),'保存为固定版本');
   const failedPinNote = "document.querySelector('[data-form-note].is-error:not([hidden])')?.textContent";
   const error = await evaluate<string>(failedPinNote);
   assert.ok(error, 'the editor shows the fixed-version failure');

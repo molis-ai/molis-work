@@ -169,7 +169,7 @@ test("D27: a card whose object moved on, whose moment passed, or whose action is
   const late = keeper("2026-10-20T09:00:00Z");
   const due = await late.draft({ todo_item_id: "t1", title: "写周报", due: "2026-10-18" });
   due.created_at = "2026-10-15T09:00:00Z";
-  assert.match(chinese((await runActionCard(due, { revision: 1, values: {} }, late.ports)).outcome!), /已经过去/);
+  assert.match(chinese((await runActionCard(due, { revision: 1, values: {} }, late.ports)).outcome!), /已过/);
   const off = keeper();
   const offered = await off.draft({ todo_item_id: "t1", title: "写周报" });
   off.view = view({ availability: { available: false, code: "actions.plugin_disabled", reason: "Plugin disabled" } } as Partial<ActionView>);

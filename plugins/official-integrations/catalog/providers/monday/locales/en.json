@@ -12,7 +12,7 @@
     "monday.connection.auth-help": "Paste your monday.com personal API token without the Bearer prefix.",
     "monday.connection.inbound": "Feed reads the board list",
     "monday.connection.summary": "Boards, items, and updates.",
-    "monday.connection.token-label": "monday.com API Token",
+    "monday.connection.token-label": "monday.com API token",
     "monday.guide.mcp-link": "View the official monday MCP",
     "monday.guide.oauth-link": "View monday OAuth",
     "monday.oauth.note": "Enable OAuth 2.1 for this app version first.",
@@ -28,7 +28,7 @@
     "monday.does.things": "items",
     "monday.does.writes": "creating or editing items and posting updates",
     "monday.does.watches": "the board list",
-    "monday.board.columns": "monday · List a board's columns",
+    "monday.board.columns": "monday · List a board’s columns",
     "monday.board.columns.help": "List the columns on a monday board and the column IDs needed to edit items."
   }
 }

@@ -526,7 +526,7 @@ test("a run says where it is, then which materials went in: the one left out say
   await evaluate("document.querySelector('[data-shelf-act=combine]').click()");
   await evaluate("document.querySelector('[data-shelf-run]').click()");
   const line = "document.querySelector('[data-shelf-run-line]').textContent";
-  await waitFor(`${line} === '在读第 2 份，共 3 份'`);
+  await waitFor(`${line} === '正在读取第 2 / 3 份…'`);
   reading.resolve();
   await waitFor(`${line}.includes('整合')`);
   answer = () => { throw Object.assign(new Error("busy"), { code: "model.busy" }); };
@@ -535,12 +535,12 @@ test("a run says where it is, then which materials went in: the one left out say
   assert.equal(await evaluate("getComputedStyle(document.querySelector('[data-shelf-kept]')).display"), "block", "it says the materials are still there");
   answer = () => "# 要点\n\n东门进，18:30 开门。";
   await evaluate("document.querySelector('[data-shelf-run]').click()");
-  await waitFor("document.querySelector('[data-shelf-use]')?.textContent.includes('用上 2 份，1 份没用上')");
-  assert.match(await evaluate<string>("document.querySelector('[data-shelf-use]').textContent"), /空白\.pdf 没用上：里面没有可读的文字/u);
+  await waitFor("document.querySelector('[data-shelf-use]')?.textContent.includes('已使用 2 份，1 份未使用')");
+  assert.match(await evaluate<string>("document.querySelector('[data-shelf-use]').textContent"), /空白\.pdf 未使用：不包含可读文字/u);
   // The result covers the list: back in the list, the row says it.
   await evaluate("document.querySelector('[data-shelf-collapse]').click()");
   await waitFor(`${row("空白.pdf")}?.querySelector('[data-shelf-use-note]')?.getClientRects().length > 0`);
-  assert.equal(await evaluate(`${row("空白.pdf")}.querySelector('[data-shelf-use-note]').textContent`), "没用上：里面没有可读的文字");
+  assert.equal(await evaluate(`${row("空白.pdf")}.querySelector('[data-shelf-use-note]').textContent`), "未使用：不包含可读文字");
   assert.equal(await evaluate(`Boolean(${row("说明.md")}.querySelector('[data-shelf-use-note]'))`), false);
 });
 
@@ -566,7 +566,7 @@ test("an action takes what the platform can read: Word shows its text and runs h
   await back();
 
   await evaluate(`${row("彩排.mp4")}.click()`);
-  await waitFor(`${hint}.textContent === '「彩排.mp4」用不了：不支持这种格式'`);
+  await waitFor(`${hint}.textContent === '「彩排.mp4」不可用：暂不支持此格式'`);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-shelf-act]')].map(node => [node.disabled, node.title])`), Array(7).fill([true, "不支持这种格式"]));
   await waitFor(`${shown}.includes('不支持这种文件格式')`);
   assert.doesNotMatch(await evaluate<string>(shown), /not a film/u);
@@ -575,7 +575,7 @@ test("an action takes what the platform can read: Word shows its text and runs h
   // The photo's format is this Mac's to read and not a model's: one action stays, the others say why they do not.
   await evaluate(`${row("IMG_0042.HEIC")}.click()`);
   await waitFor(`${act("extract")} && !${act("extract")}.disabled`);
-  assert.deepEqual(await evaluate(`[${act("summarize")}.disabled, ${act("summarize")}.title, ${hint}.textContent]`), [true, "不支持这种格式", "「IMG_0042.HEIC」只能提取文字：模型看不了这种格式"]);
+  assert.deepEqual(await evaluate(`[${act("summarize")}.disabled, ${act("summarize")}.title, ${hint}.textContent]`), [true, "不支持这种格式", "「IMG_0042.HEIC」仅支持本机提取文字：当前模型无法读取该格式"]);
   await back();
 
   // A table's cells keep what was typed in them: the escapes the reader writes are never shown, and none of them opens a column.
@@ -584,39 +584,39 @@ test("an action takes what the platform can read: Word shows its text and runs h
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-shelf-preview] tr')].map(line => [...line.children].map(cell => cell.textContent))"), [["价格|元", "A&B"], ["8", "2 * 3 * 4"]]);
   await back();
   await evaluate(`${row("长文.docx")}.click()`);
-  await waitFor(`${shown}.includes('这里只显示开头一部分')`);
+  await waitFor(`${shown}.includes('此处仅显示开头部分内容')`);
   // A refresh of the shelf draws it again from what was read: no second read, and nothing blinks.
   const reads = () => page.requests.filter(request => request.endsWith("/text")).length, before = reads();
   await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
-  await waitFor(`${shown}.includes('这里只显示开头一部分')`);
+  await waitFor(`${shown}.includes('此处仅显示开头部分内容')`);
   assert.equal(reads(), before);
   await back();
 
   // Kept by its place only: the pane must not say that a copy is here.
   await evaluate(`${row("录屏.mov")}.click()`);
-  await waitFor(`${shown}.includes('置物架里没有副本')`);
-  assert.doesNotMatch(await evaluate<string>(shown), /副本已经存好/u);
+  await waitFor(`${shown}.includes('置物架中没有可读取的副本')`);
+  assert.doesNotMatch(await evaluate<string>(shown), /副本已保存/u);
   assert.equal(reads(), before);
   await back();
 
   for (const name of ["报价.docx", "彩排.mp4"]) await evaluate(`${row(name)}.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,metaKey:true}))`);
   await evaluate(`${row("报价.docx")}.click()`);
   await waitFor(`${hint}.textContent.includes('彩排.mp4')`);
-  assert.deepEqual(await evaluate(`[${act("combine")}.disabled, ${act("combine")}.title]`), [true, "「彩排.mp4」用不了：不支持这种格式"]);
+  assert.deepEqual(await evaluate(`[${act("combine")}.disabled, ${act("combine")}.title]`), [true, "「彩排.mp4」不可用：暂不支持此格式"]);
   await back();
 
   // Inside a folder a file is shown by the same rule.
   await evaluate(`${row("资料")}.querySelector('.shelf-glyph').click()`);
   await waitFor("document.querySelector('[data-shelf-child=\"录音.m4a\"]')");
   await evaluate("document.querySelector('[data-shelf-child=\"录音.m4a\"]').click()");
-  await waitFor(`${shown}.includes('这种文件在这里看不到内容')`);
+  await waitFor(`${shown}.includes('暂不支持在此预览该类型文件')`);
   await back();
 
   await evaluate(`${row("报价.docx")}.click()`);
   await waitFor(`${act("extract")} && !${act("extract")}.disabled`);
   await evaluate(`${act("extract")}.click()`);
   await evaluate("document.querySelector('[data-shelf-run]').click()");
-  await waitFor("document.querySelector('[data-shelf-use]')?.textContent.includes('用上 1 份')");
+  await waitFor("document.querySelector('[data-shelf-use]')?.textContent.includes('已使用 1 份')");
   assert.match(await evaluate<string>(shown), /椅子 120 把，周五前送到/u);
 });
 
@@ -646,7 +646,7 @@ test("a run whose answer is lost is never offered as a new one: a run under way 
   assert.equal(await evaluate(retryable), false, "it is still running: no button that would start another");
   release.resolve();
   await evaluate("document.querySelector('[data-shelf-run-line] button').click()");
-  await waitFor("document.querySelector('[data-shelf-use]')?.textContent.includes('用上 1 份')");
+  await waitFor("document.querySelector('[data-shelf-use]')?.textContent.includes('已使用 1 份')");
   assert.deepEqual([starts(), asked], [1, 1], "it was looked up, not run again");
   await evaluate("document.querySelector('[data-shelf-collapse]').click()");
   release = Promise.withResolvers();
@@ -677,7 +677,7 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   const type = (field: string, value: string) => evaluate(`(()=>{const node=document.querySelector('[data-shelf-${field}]');node.value=${JSON.stringify(value)};node.dispatchEvent(new Event('input',{bubbles:true}))})()`);
   const press = (selector: string) => evaluate(`document.querySelector('${selector}').click()`);
   const edit = async (slot: string, title: string) => { await press(`[data-shelf-action-slot="${slot}"] [data-shelf-action-edit]`); await waitFor(`document.querySelector('[data-shelf-recipe-form] h3')?.textContent === '${title}' && document.querySelector('[data-shelf-try-item]')`); };
-  const saved = "document.querySelector('[data-shelf-recipe-said]')?.textContent === '存好了'", row = (slot: string) => `document.querySelector('[data-shelf-action-slot="${slot}"]').textContent`;
+  const saved = "document.querySelector('[data-shelf-recipe-said]')?.textContent === '已保存'", row = (slot: string) => `document.querySelector('[data-shelf-action-slot="${slot}"]').textContent`;
   const method = pagePack("shelf", "zh").messages["shelf.recipe.translate.method"] as string;
 
   await edit("translate", "翻译并保留格式");
@@ -689,7 +689,7 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   // Another window saves other words for it meanwhile, and this page hears of it: what was typed here is still what comes back.
   await saveShelfSettings(shelf, { shortcuts: [{ id: "elsewhere", name: "", kinds: [], prompt: "另一个窗口存的。", replaces: "translate" }] });
   await press('[data-shelf-action-slot="summarize"] [data-shelf-action-move=down]');
-  await waitFor(`${row("translate")}.includes('你改过')`);
+  await waitFor(`${row("translate")}.includes('已自定义')`);
   await edit("translate", "翻译并保留格式");
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-prompt]').value"), "译得口语一点。", "what was typed waits while another recipe is open");
 
@@ -721,25 +721,25 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   assert.deepEqual([shelf.settings().hidden_actions, shelf.settings().shortcuts.map(action => action.replaces)], [["to_markdown"], ["summarize", "translate"]]);
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-kept]').hidden"), true);
   await saveShelfSettings(shelf, { hidden_actions: [], shortcuts: shelf.settings().shortcuts.filter(action => action.replaces === "translate") });
-  assert.match(await evaluate<string>(row("translate")), /你改过/u);
+  assert.match(await evaluate<string>(row("translate")), /已自定义/u);
   assert.deepEqual(shelf.settings().shortcuts.map(({ name, prompt, kinds, replaces }) => ({ name, prompt, kinds, replaces })), [{ name: "", prompt: "译得口语一点。", kinds: [], replaces: "translate" }]);
   assert.deepEqual(shelf.settings().action_order, before.settings.action_order, "it stays in the built-in recipe's place");
   await press("[data-shelf-recipe-restore]");
   await waitFor("!document.querySelector('[data-shelf-recipe-restore]')");
-  assert.deepEqual(await evaluate("confirmed.splice(0)"), ["把「翻译并保留格式」恢复成自带的？"]);
+  assert.deepEqual(await evaluate("confirmed.splice(0)"), ["将「翻译并保留格式」恢复为内置默认？"]);
   assert.deepEqual(shelf.settings().shortcuts, []);
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-prompt]').value"), method);
   // Unsaved words come back every time, so they can be dropped: what is saved is shown again, now and after the page comes back.
   await type("recipe-prompt", "");
   await press("[data-shelf-recipe-discard]");
   await waitFor(`document.querySelector('[data-shelf-recipe-prompt]').value === ${JSON.stringify(method)} && document.querySelector('[data-shelf-recipe-discard]').hidden`);
-  assert.deepEqual(await evaluate("[confirmed.splice(0), [...draftStore.keys()]]"), [["放弃「翻译并保留格式」里没保存的改动？"], []]);
+  assert.deepEqual(await evaluate("[confirmed.splice(0), [...draftStore.keys()]]"), [["放弃「翻译并保留格式」中未保存的更改？"], []]);
 
   await press("[data-shelf-recipe-add]");
-  await waitFor("document.querySelector('[data-shelf-recipe-form] h3')?.textContent === '新做法'");
+  await waitFor("document.querySelector('[data-shelf-recipe-form] h3')?.textContent === '新快捷操作'");
   await type("recipe-prompt", "挑出要准备的东西，一行一件。");
   await press("[data-shelf-recipe-save]");
-  await waitFor("document.querySelector('[data-shelf-recipe-said]').textContent === '给这个做法起个名字。'");
+  await waitFor("document.querySelector('[data-shelf-recipe-said]').textContent === '请为这个快捷操作输入名称。'");
   assert.deepEqual(shelf.settings().shortcuts, []);
   await type("recipe-name", "要准备的东西");
   for (const kind of ["pdf", "text", "website", "file"]) await press(`[data-shelf-recipe-kind="${kind}"]`);
@@ -786,11 +786,11 @@ test("the Shelf follows a recipe changed in Settings while it is open: the run u
   const actor = "document.querySelector('[data-shelf-actor]').textContent";
   await pick();
   await press("[data-shelf-act=translate]");
-  assert.doesNotMatch(await evaluate<string>(actor), /你改过/u);
+  assert.doesNotMatch(await evaluate<string>(actor), /已自定义/u);
   // Saved in Settings with the confirmation open here: the page is told, and says so.
   await words("第一版。");
   await evaluate("Promise.all(refreshers.map(run => run({ trigger: 'invalidated' })))");
-  await waitFor(`${actor}.includes('用的是你改过的说明')`);
+  await waitFor(`${actor}.includes('将使用你自定义的处理说明')`);
   // Saved again and not told yet: the run still follows what is kept now.
   await words("第二版。");
   await press("[data-shelf-run]");

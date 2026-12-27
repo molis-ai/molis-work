@@ -50,22 +50,26 @@ const view = (wait: Partial<AgentCollaborationWait>, continuation?: Partial<NonN
 });
 
 test("a wait that did not succeed, or needs checking after a restart, is held for the person; the page shows what it waits for", () => {
-  assert.match(holdReason(view({ state: "failed", by: "app" }, { state: "blocked" })) ?? "", /没有完成/);
-  assert.match(holdReason(view({ state: "expired", conditions: [{ ...command, kind: "envelope", label: "会话「A」的答复" }] }, { state: "blocked" })) ?? "", /会话「A」的答复等到期限也没有结果/);
-  assert.match(holdReason(view({ state: "needs-reconciliation" }, { state: "needs-reconciliation" })) ?? "", /重启后结果需要核对/);
-  assert.match(holdReason(view({}, { auto: false })) ?? "", /等你决定/);
-  // It may go on by itself, but its start was refused: the person decides, and is told when it stopped for having gone on alone too long.
-  assert.match(holdReason(view({}, { reason: { code: "agent.session_unknown" } })) ?? "", /自动开始没有成功/);
-  assert.equal(holdReason(view({}, { reason: { code: "agent.model_missing", note: "没有可用的模型" } })), "自动开始没有成功：没有可用的模型");
-  assert.match(holdReason(view({}, { reason: { code: "agent.auto_round_cap" } })) ?? "", /连着自动做了 50 轮/);
-  assert.equal(holdReason(view({}, {})), undefined);
-  assert.equal(waitingFor(view({ conditions: [{ ...command, kind: "envelope" }] }).wait), "reply");
-  assert.equal(waitingFor(view({ by: "app" }).wait), "work");
-  // Over and taken up (or given up), it no longer holds the session.
-  assert.equal(openWait(view({}, { state: "started" })), undefined);
-  assert.equal(openWait(view({ state: "cancelled" }, { state: "cancelled" })), undefined);
-  assert.ok(openWait(view({ state: "waiting" }, { state: "armed" })));
-  assert.deepEqual(waitViewOf(view({ state: "waiting" })), { wait_id: "w1", after_title: "后台命令 构建结束", waiting_for: "command", reason: "等构建结束", at: "2026-09-28T02:00:00.000Z" });
+  withPagePacks("zh", chinesePagePacks("coding"), () => {
+    assert.match(holdReason(view({ state: "failed", by: "app" }, { state: "blocked" })) ?? "", /未完成/);
+    assert.match(holdReason(view({ state: "expired", conditions: [{ ...command, kind: "envelope", label: "会话「A」的答复" }] }, { state: "blocked" })) ?? "", /会话「A」的答复已超时且未返回结果/);
+    assert.match(holdReason(view({ state: "needs-reconciliation" }, { state: "needs-reconciliation" })) ?? "", /重启后结果需要核对/);
+    assert.match(holdReason(view({}, { auto: false })) ?? "", /等待你决定/);
+    // It may go on by itself, but its start was refused: the person decides, and is told when it stopped for having gone on alone too long.
+    assert.match(holdReason(view({}, { reason: { code: "agent.session_unknown" } })) ?? "", /未能自动开始/);
+    assert.equal(holdReason(view({}, { reason: { code: "agent.model_missing", note: "没有可用的模型" } })), "未能自动开始：没有可用的模型");
+    assert.match(holdReason(view({}, { reason: { code: "agent.auto_round_cap" } })) ?? "", /连续自动执行 50 轮/);
+    assert.equal(holdReason(view({}, {})), undefined);
+    assert.equal(waitingFor(view({ conditions: [{ ...command, kind: "envelope" }] }).wait), "reply");
+    assert.equal(waitingFor(view({ by: "app" }).wait), "work");
+    // Over and taken up (or given up), it no longer holds the session.
+    assert.equal(openWait(view({}, { state: "started" })), undefined);
+    assert.equal(openWait(view({ state: "cancelled" }, { state: "cancelled" })), undefined);
+    assert.ok(openWait(view({ state: "waiting" }, { state: "armed" })));
+    assert.deepEqual(waitViewOf(view({ state: "waiting" })), { wait_id: "w1", after_title: "后台命令 构建结束", waiting_for: "command", reason: "等构建结束", at: "2026-09-28T02:00:00.000Z" });
+    const multiAny = waitViewOf(view({ state: "waiting", mode: "any", conditions: [command, { ...command, ref: "task-2", label: "会话「B」" }] }));
+    assert.equal(multiAny.after_title, "后台命令 构建结束、会话「B」 中的任一项");
+  });
 });
 
 test("a round the platform started reads as what it is before Coding has written it down: it serves the task of the round before, and none where that only asked a question again", () => {

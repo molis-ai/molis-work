@@ -117,7 +117,7 @@ test("S-plugin-letter-card every address the letter goes to is counted on Send, 
   // A second address pushed out of sight by a long run of blanks and lines still shows on the button.
   await offer(`terrace@venue.example,${" ".repeat(400)}\n\nsomeone@else.example`);
   await ready("someone@else.example");
-  assert.equal(await label(), "发给 2 个邮箱");
+  assert.equal(await label(), "发送至 2 个邮箱");
   assert.ok(await lines() > 1);
   await page.evaluate(`card.update({ to: "third@else.example", subject: "s", text: "换了" })`);
   await steady();
@@ -126,21 +126,21 @@ test("S-plugin-letter-card every address the letter goes to is counted on Send, 
   await offer("terrace@venue\u202e.example");
   await ready("\u202e");
   await press();
-  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]')?.textContent === '先看一下对方的邮箱，好像不完整。'`);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]')?.textContent === '请检查收件人邮箱地址，格式似乎不完整。'`);
   assert.equal(sent.length, 0);
 
   await offer("terrace@venue.example");
   await ready("venue.example");
-  assert.deepEqual([await label(), await lines()], ["发出", 1]);
+  assert.deepEqual([await label(), await lines()], ["发送", 1]);
   await browser.evaluate(`(() => { const real = window.fetch; window.fetch = async (input, init) => {
     const answer = await real(input, init);
     if (String(input).includes("plugin-page-letter") && String(init?.body).includes('"send"')) { window.fetch = real; throw new TypeError("Failed to fetch"); }
     return answer;
   }; })()`);
   await press();
-  await browser.waitFor(`/^没等到回音/u.test(document.querySelector('${CARD} [data-letter-note]')?.textContent ?? "")`);
+  await browser.waitFor(`/^未收到发送回执/u.test(document.querySelector('${CARD} [data-letter-note]')?.textContent ?? "")`);
   assert.equal(sent.length, 1, "it had gone out");
-  assert.equal(await label(), "再发一次");
+  assert.equal(await label(), "重新发送");
   await page.waitFor("heard.length === 2");
   assert.deepEqual(await page.evaluate("heard"), [true, false], "the page hears it was on its way, and that nobody can say it is any more");
   assert.match(await note(), /已发送/u);
@@ -181,7 +181,7 @@ test("S-plugin-letter-card slow mailbox read, undrawn update frame, and untruste
     look(); window.__releaseLetterRead(); })`);
   await command("Input.dispatchMouseEvent", { type: "mousePressed", x: early.x, y: early.y, button: "left", clickCount: 1, timestamp: early.at / 1000 }, sessionId);
   await command("Input.dispatchMouseEvent", { type: "mouseReleased", x: early.x, y: early.y, button: "left", clickCount: 1 }, sessionId);
-  await until(note, text => text === "刚移动过，请再点一次", "slow read re-arms steady time");
+  await until(note, text => text === "位置刚发生变化，请重新点击。", "slow read re-arms steady time");
   assert.equal(early.waits, true, "letter card marks data-unready in the same frame Send enables");
   assert.equal(sent.length, 0);
 

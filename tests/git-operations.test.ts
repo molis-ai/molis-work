@@ -236,7 +236,7 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "nope" }), { code: "git.invalid", text_key: "git.error.local-branch-missing", text_args: { branch: "nope" } });
     const merge = await prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "topic" });
     assert.equal(merge.tool, "git-merge");
-    assert.match(said(await merge.execute()), /^有 1 个文件冲突：a\.txt。在 Git 面板逐个解决并提交/, "a merge that stops on conflicts says so rather than failing");
+    assert.match(said(await merge.execute()), /^有 1 个文件存在冲突：a\.txt。请在 Git 面板逐个解决并提交/, "a merge that stops on conflicts says so rather than failing");
     summary = await readGitSummary(workspace);
     assert.equal(summary.merging, true); assert.deepEqual(summary.conflicted, ["a.txt"]);
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "branch-switch", name: "topic" }), { code: "git.invalid", text_key: "git.error.unresolved-conflicts" });
@@ -264,7 +264,7 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "merge-abort" }), { code: "git.invalid", text_key: "git.error.no-merge" });
     await (await prepareGitOperation(workspace, summary.revision, { action: "merge", branch: "topic2" })).execute();
     summary = await readGitSummary(workspace);
-    assert.equal(said(await (await prepareGitOperation(workspace, summary.revision, { action: "merge-abort" })).execute()), "已放弃这次合并");
+    assert.equal(said(await (await prepareGitOperation(workspace, summary.revision, { action: "merge-abort" })).execute()), "已中止本次合并");
     summary = await readGitSummary(workspace);
     assert.equal(summary.merging, false); assert.equal(await readFile(path.join(root, "a.txt"), "utf8"), "shared\nmain line\ntopic line\n");
 
@@ -283,7 +283,7 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     summary = await readGitSummary(workspace);
     const pull = await prepareGitOperation(workspace, summary.revision, { action: "pull" });
     assert.equal(pull.tool, "git-pull");
-    assert.match(said(await pull.execute()), /^有 1 个文件冲突：a\.txt/);
+    assert.match(said(await pull.execute()), /^有 1 个文件存在冲突：a\.txt/);
     assert.deepEqual((await readGitSummary(workspace)).conflicted, ["a.txt"]);
   } finally { await rm(home, { recursive: true, force: true }); }
 });

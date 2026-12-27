@@ -44,7 +44,7 @@ function porcelain(...records: string[]): string {
 test("分支名之外，没有提交和游离 HEAD 也各有一句看得懂的标签", () => withPageText("zh", ["git"], () => {
   assert.equal(headLabel(parsePorcelainStatus({ stdout: porcelain("## main...origin/main [ahead 2, behind 1]") }).head), "main");
   assert.match(headLabel(parsePorcelainStatus({ stdout: porcelain("## No commits yet on main") }).head), /还没有提交/);
-  assert.match(headLabel({ kind: "detached", commit: "0123456789abcdef" }), /^游离于 01234567$/);
+  assert.match(headLabel({ kind: "detached", commit: "0123456789abcdef" }), /^分离的 HEAD（01234567）$/);
 }));
 
 test("有冲突时不能提交，干净时也不能", () => withPageText("zh", ["git"], () => {

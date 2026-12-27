@@ -65,8 +65,8 @@ test("the execution report says of the checks after a round's writes what the co
         frozen: { role_id: "builder", execution: "operate", model_id: "fixture-model", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
         usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" }, started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z", ...(write_checks ? { write_checks } : {}) } as never }).body_markdown;
     const checked = said([{ call_id: "w", exit_code: 0 }], [check]);
-    assert.match(checked, /1 个文件的写后检查都过了/); assert.doesNotMatch(checked, /没有再跑过命令/);
-    assert.match(said([{ call_id: "w", exit_code: 1 }], [check]), /1 个文件的写后检查没过/);
+    assert.match(checked, /1 个文件的写后检查全部通过/); assert.doesNotMatch(checked, /没有再跑过命令/);
+    assert.match(said([{ call_id: "w", exit_code: 1 }], [check]), /1 个文件的写后检查未通过/);
   });
 });
 
@@ -106,7 +106,7 @@ test("L7: failure explanations read structured error_code and stop_category fiel
   const full = "RESOURCE_CAPACITY_FULL: Publishing this resource would pass the total capacity limit.";
   const restore = installTextForTest({ locale: "en", packs: [pagePack("coding", "en")] });
   try {
-    assert.match(words.toolHint("RESOURCE_CAPACITY_FULL"), /handling too much at once/, "the tool call says why in words");
+    assert.match(words.toolHint("RESOURCE_CAPACITY_FULL"), /reached its concurrent task limit/, "the tool call says why in words");
     assert.equal(words.toolHint(full), "", "ordinary output beginning with the same code is left as written");
   } finally { restore(); }
   for (const other of ["RESOURCE_LIMIT_EXCEEDED: Publishing this resource would pass the total capacity limit.", "RESOURCE_LIMIT_EXCEEDED: A single resource may not exceed 1048576 bytes.", "RESOURCE_LIMIT_EXCEEDED: Only 64 staged resources may be open at once."]) {

@@ -112,13 +112,13 @@ test("Memory candidate and false/true receipts retain their distinct business re
   const pending = memoryReceipt("remember", JSON.stringify({ memory_id: "", candidate_id: "candidate", applies: "本项目" }));
   assert.deepEqual([pending.verb, pending.target, pending.state, pending.detail], ["memory-suggest", "", "completed", undefined]);
   const untouched = memoryReceipt("forget-memory", JSON.stringify({ forgotten: false }));
-  assert.equal(untouched.state, "failed"); assert.match(untouched.detail ?? "", /没有停用/);
+  assert.equal(untouched.state, "failed"); assert.match(untouched.detail ?? "", /未停用/);
   assert.equal(untouched.reason, undefined, "false does not by itself prove why the item is unavailable");
   const disabled = memoryReceipt("forget-memory", JSON.stringify({ forgotten: true }));
   assert.deepEqual([disabled.verb, disabled.state, disabled.detail], ["memory-forget", "completed", undefined]);
   // Decision 61: an erase that found nothing says so; one that erased reads as done; anything else is not taken for done.
   const notErased = memoryReceipt("erase-from-memory", JSON.stringify({ erased: false }));
-  assert.equal(notErased.state, "failed"); assert.match(notErased.detail ?? "", /没有抹掉/);
+  assert.equal(notErased.state, "failed"); assert.match(notErased.detail ?? "", /未清除/);
   const erasedOne = memoryReceipt("erase-from-memory", JSON.stringify({ erased: true, memory_id: "m-new", text: "门禁密码 ••••" }));
   assert.deepEqual([erasedOne.verb, erasedOne.state, erasedOne.detail], ["memory-erase", "completed", undefined]);
   assert.equal(memoryReceipt("erase-from-memory", JSON.stringify({})).state, "unknown");
@@ -287,26 +287,26 @@ const STEP_WORDS = [
   ["lookup-tools", ["查找工具", "正在查找工具", "已查找工具"], ["look up tools", "Looking up tools", "Looked up tools"]],
   ["delegate", ["委托子任务", "正在委托子任务", "已委托子任务"], ["delegate a sub-task", "Delegating a sub-task", "Delegated a sub-task"]],
   ["delegate-check", ["查看子任务", "正在查看子任务", "已查看子任务"], ["check sub-tasks", "Checking sub-tasks", "Checked sub-tasks"]],
-  ["delegate-follow-up", ["让子任务补改", "正在让子任务补改", "已让子任务补改"], ["ask a sub-task to fix", "Asking a sub-task to fix", "Asked a sub-task to fix"]],
+  ["delegate-follow-up", ["请子任务修改", "正在请子任务修改", "已请子任务修改"], ["request a revision from a sub-task", "Requesting a revision from a sub-task", "Requested a revision from a sub-task"]],
   ["delegate-stop", ["停止子任务", "正在停止子任务", "已停止子任务"], ["stop a sub-task", "Stopping a sub-task", "Stopped a sub-task"]],
-  ["memory-keep", ["记下你的要求", "正在记下你的要求", "已记下你的要求"], ["keep what you asked", "Keeping what you asked", "Kept what you asked"]],
-  ["memory-list", ["查看记住的事", "正在查看记住的事", "已查看记住的事"], ["look at what is remembered", "Looking at what is remembered", "Looked at what is remembered"]],
+  ["memory-keep", ["记下你的要求", "正在记下你的要求", "已记下你的要求"], ["remember your request", "Saving your request to memory", "Remembered your request"]],
+  ["memory-list", ["查看已保存记忆", "正在查看已保存记忆", "已查看已保存记忆"], ["review saved memories", "Reviewing saved memories", "Reviewed saved memories"]],
   // Memory V0 (#2020): forgetting from a round switches the memory off, and a suggestion stays a candidate until the person accepts it.
   ["memory-forget", ["停用一条记忆", "正在停用一条记忆", "已停用一条记忆"], ["switch off a memory", "Switching off a memory", "Switched off a memory"]],
-  ["memory-suggest", ["建议记住一条", "正在建议记住一条", "建议记住（等你认可）"], ["suggest something to keep", "Suggesting something to keep", "Suggested to remember (needs your OK)"]],
+  ["memory-suggest", ["建议保存记忆", "正在提交记忆建议", "已提交记忆建议，等待确认"], ["suggest a memory", "Suggesting a memory", "Suggested a memory for your approval"]],
   ["file-read", ["读取文件", "正在读取文件", "已读取文件"], ["read", "Reading", "Read"]],
-  ["file-list", ["查看目录", "正在查看目录", "已查看目录"], ["list", "Listing", "Listed"]],
-  ["file-search", ["搜索代码", "正在搜索代码", "已搜索代码"], ["search code for", "Searching code for", "Searched code for"]],
+  ["file-list", ["查看文件夹", "正在查看文件夹", "已查看文件夹"], ["list", "Listing", "Listed"]],
+  ["file-search", ["搜索文件", "正在搜索文件", "已搜索文件"], ["search files", "Searching files", "Searched files"]],
   ["file-change", ["修改文件", "正在修改文件", "已修改文件"], ["edit", "Editing", "Edited"]],
   ["command", ["运行命令", "正在运行命令", "已运行命令"], ["run", "Running", "Ran"]],
-  ["command-output", ["查看命令输出", "正在查看命令输出", "已查看命令输出"], ["check output of", "Checking output of", "Checked output of"]],
-  ["compact", ["浓缩早期对话", "对话较长，正在浓缩早期记录…", "已浓缩早期对话记录"], ["summarize earlier messages", "Summarizing earlier messages…", "Summarized earlier messages"]],
-  ["browser-list", ["找到侧栏浏览器", "正在找到侧栏浏览器", "已找到侧栏浏览器"], ["find the side browser", "Finding the side browser", "Found the side browser"]],
+  ["command-output", ["查看命令输出", "正在查看命令输出", "已查看命令输出"], ["check command output", "Checking command output", "Checked command output"]],
+  ["compact", ["概括早期对话", "正在概括早期对话…", "已概括早期对话"], ["summarize earlier messages", "Summarizing earlier messages…", "Summarized earlier messages"]],
+  ["browser-list", ["查找侧栏浏览器", "正在查找侧栏浏览器", "已查找侧栏浏览器"], ["find the sidebar browser", "Looking for the sidebar browser", "Checked for the sidebar browser"]],
   ["browser-look", ["查看网页", "正在查看网页", "已查看网页"], ["look at the page", "Looking at the page", "Looked at the page"]],
-  ["browser-act", ["操作网页", "正在操作网页", "已操作网页"], ["act on the page", "Acting on the page", "Acted on the page"]],
-  ["computer-list", ["查看可操作的应用", "正在查看可操作的应用", "已查看可操作的应用"], ["look at which apps it can use", "Looking at which apps it can use", "Looked at which apps it can use"]],
+  ["browser-act", ["操作网页", "正在操作网页", "已操作网页"], ["interact with the page", "Interacting with the page", "Interacted with the page"]],
+  ["computer-list", ["查看可操作的应用", "正在查看可操作的应用", "已查看可操作的应用"], ["check which apps are available", "Checking which apps are available", "Checked which apps were available"]],
   ["computer-look", ["查看应用窗口", "正在查看应用窗口", "已查看应用窗口"], ["look at the app’s window", "Looking at the app’s window", "Looked at the app’s window"]],
-  ["computer-act", ["操作应用", "正在操作应用", "已操作应用"], ["act on the app", "Acting on the app", "Acted on the app"]],
+  ["computer-act", ["操作应用", "正在操作应用", "已操作应用"], ["interact with the app", "Interacting with the app", "Interacted with the app"]],
   ["approval", ["送交确认", "正在送交确认", "已送交确认"], ["present for review", "Presenting for review", "Presented for review"]],
 ] as const;
 
@@ -319,11 +319,11 @@ test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed m
       assert.equal(process.activityLine({ verb, target, state: "started" }), words[1] + suffix, verb + ":started:" + locale);
       assert.equal(process.activityLine({ verb, target, state: "completed" }), words[2] + suffix, verb + ":completed:" + locale);
       assert.equal(process.activityLine({ verb, target, state: "failed", reason: "not-authorized" }),
-        words[0].charAt(0).toUpperCase() + words[0].slice(1) + suffix + " — " + (locale === "zh" ? "未获授权，没有执行" : "not authorized, nothing done"), verb + ":bare:" + locale);
+        words[0].charAt(0).toUpperCase() + words[0].slice(1) + suffix + " — " + (locale === "zh" ? "未获授权，未执行" : "not authorized; did not run"), verb + ":bare:" + locale);
     }
     // A step without a verb of its own reads as a generic step, never as its raw tool name (27 audit ③ A1).
     assert.equal(process.activityLine({ verb: "external-tool", target: "原文", state: "unknown" }),
-      (locale === "zh" ? "处理一步 原文 — 结果未确认" : "Take a step 原文 — Result unconfirmed"));
+      (locale === "zh" ? "执行步骤 原文 — 结果未确认" : "Take a step 原文 — Result unconfirmed"));
   });
 });
 
@@ -344,9 +344,9 @@ test("the sentence that says what became of a write offers 「接着做」, and 
 
 test("a write whose outcome nobody knows is asked about once: by its card, or by its round where it has none", () => withPageText("zh", [], () => {
   const step = (call_id: string): AssistantActivity => ({ call_id, verb: "change", target: "desk.send", title: "寄信", capability_id: "desk.send", state: "unknown", sequence: 1 });
-  const bar = (activity: AssistantActivity[], cards?: number) => readRound(activity, { ...(cards === undefined ? {} : { cards }) }).after.match(/还不能确认/gu)?.length ?? 0;
+  const bar = (activity: AssistantActivity[], cards?: number) => readRound(activity, { ...(cards === undefined ? {} : { cards }) }).after.match(/结果还未确认/gu)?.length ?? 0;
   assert.deepEqual([bar([step("a")]), bar([step("a")], 1), bar([step("a"), step("b")], 1)], [1, 0, 2], "one that no card speaks of is still asked about here");
-  assert.match(readRound([{ ...step("a"), settled: "completed" }], { cards: 1 }).after, /已经做成/, "an answer stays");
+  assert.match(readRound([{ ...step("a"), settled: "completed" }], { cards: 1 }).after, /已完成，无需重做/, "an answer stays");
 }));
 
 test("CUI-27: an earlier answer warns that its document changed even when the later edit belongs to this work", () => {
@@ -373,7 +373,7 @@ test("CUI-27: an earlier answer warns that its document changed even when the la
 test("a web search refused because the free quota is used up says so in the step and links to where the search is chosen", () => {
   const code = "connector.web_search.quota_exhausted";
   const step = refusedStep(`HOST_RESPONSE_INVALID: ${code}: words for the model`, "HOST_RESPONSE_INVALID", "read-capability", { code, kind: "unavailable" });
-  for (const [locale, words] of [["zh", /免费额度用完了/u], ["en", /free quota/u], ["ja", /無料枠/u]] as const) withPageText(locale, [], () => {
+  for (const [locale, words] of [["zh", /免费额度已用完/u], ["en", /free quota/u], ["ja", /無料枠/u]] as const) withPageText(locale, [], () => {
     const { process, after } = readRound([{ ...step, sequence: 1 }]);
     assert.match(process, words);
     assert.match(after, words, "what the person can put right is not left inside the closed line");
@@ -387,7 +387,7 @@ test("CUI-26: a call written in the wrong form and written again is no failure; 
   assert.equal(readRound([slip, create("c2", {})]).after, "", "nothing was sent, and the next one went through");
   assert.match(readRound([slip]).after, /新建文档/, "with nothing after it, the document was not made and that is said");
   const refused = create("c1", { state: "failed", error_code: "actions.forbidden", failure: { kind: "forbidden" } });
-  assert.match(readRound([refused, create("c2", {})]).after, /没有权限/, "another document made later does not cover the one that was refused");
+  assert.match(readRound([refused, create("c2", {})]).after, /无权执行此操作/, "another document made later does not cover the one that was refused");
   const owners = create("c1", { state: "failed", error_code: "pages.title_taken", failure: { kind: "invalid" } });
   assert.match(readRound([owners, create("c2", {})]).after, /新建文档/, "its owner turned it down: a failure, whatever kind the owner gives it");
 }));
@@ -407,7 +407,7 @@ test("CUI-26: what checking found is said for a command too, whose own record ha
   const step: AssistantActivity = { call_id: "c1", verb: "command", target: "pnpm build", state: "unknown", sequence: 1 };
   assert.match(readRound([step]).after, /data-check-step="c1"/);
   const heard = readRound([step], { asked: new Map([["r-1:c1", "completed"]]) }).after;
-  assert.match(heard, /已经做成/); assert.doesNotMatch(heard, /data-check-step/, "it is answered, not asked again");
+  assert.match(heard, /已完成，无需重做/); assert.doesNotMatch(heard, /data-check-step/, "it is answered, not asked again");
 }));
 
 test("CUI-25: the project's own switch for reading outside conversations is offered in the open, and goes once the person passes", () => withPageText("zh", [], () => {
@@ -415,7 +415,7 @@ test("CUI-25: the project's own switch for reading outside conversations is offe
   const { after } = readRound([step]);
   assert.match(after, /data-sessions-open-scope="project_ai_read"/); assert.match(after, /data-ai-permit-skip="r-1"/);
   const passed = readRound([step], { dismissed: true });
-  assert.equal(passed.after, ""); assert.match(passed.process, /1 项没/);
+  assert.equal(passed.after, ""); assert.match(passed.process, /1 项未能读取/);
 }));
 
 test("CUI-10: a directory and two same-name originals keep distinct, translated targets", () => {
@@ -598,9 +598,9 @@ test("BL-batch27-audit-followups 3b: mirrorPending failure keeps effectRef.id an
   assert.equal(presented.error_code, "agent.approval_mirror_failed");
 
   const expectedMain: Record<"zh" | "en" | "ja", string> = {
-    zh: "送交确认 — 没能显示这项待确认操作，没有执行",
-    en: "Present for review — couldn’t show this confirmation, nothing ran",
-    ja: "確認の表示 — この確認を表示できなかったため実行されませんでした",
+    zh: "送交确认 — 无法显示此待审批操作，未执行",
+    en: "Present for review — couldn’t display this approval request; did not run",
+    ja: "確認を依頼 — この確認を表示できなかったため実行しませんでした",
   };
   for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, [], () => {
     const mainLine = assistantModule("process", { t: uiText }).activityLine(presented);

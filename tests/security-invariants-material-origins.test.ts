@@ -126,9 +126,9 @@ test("SSC-25, SSC-30: an id this project has no folder for is unmapped, with its
     const { ports: given, opened } = ports(directories, client);
     const answers = await readMaterialOrigins(caller("plugin"), [at(OWN_DEFAULT), at("workspace-output-elsewhere0000000000000000"), at("ws-other-device")], { compare: true }, given);
     assert.deepEqual(answers.map(item => item.origin), [
-      { source: "directory", owner: { kind: "system", id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目目录" }, state: "unmapped", note: MATERIAL_ORIGIN_NOTES.former_default_output },
-      { source: "directory", owner: { kind: "system", id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目目录" }, state: "unmapped", note: MATERIAL_ORIGIN_NOTES.other_default_output },
-      { source: "directory", owner: { kind: "system", id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目目录" }, state: "unmapped" }]);
+      { source: "directory", owner: { kind: "system", id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目文件夹" }, state: "unmapped", note: MATERIAL_ORIGIN_NOTES.former_default_output },
+      { source: "directory", owner: { kind: "system", id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目文件夹" }, state: "unmapped", note: MATERIAL_ORIGIN_NOTES.other_default_output },
+      { source: "directory", owner: { kind: "system", id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目文件夹" }, state: "unmapped" }]);
     assert.deepEqual(opened, [], "a folder nobody named here is not looked in, even for a file of the same name");
     // Named here: the same reference reads from that folder.
     const mapped = { ...directories, source_links: [{ source_workspace_id: "ws-other-device", workspace_id: "ws1" }] };

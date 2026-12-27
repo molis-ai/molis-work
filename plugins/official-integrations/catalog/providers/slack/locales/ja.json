@@ -6,7 +6,7 @@
     "slack.message.send": "メッセージを送信",
     "slack.message.description": "選択した Slack アカウントでメッセージを送信、または返信します。",
     "slack.connection.auth-help": "ボットまたはユーザートークンを使えます。メッセージ検索には search:read 権限のあるユーザートークンが必要です。",
-    "slack.connection.inbound": "Feed でチャンネル一覧を取得",
+    "slack.connection.inbound": "フィードでチャンネル一覧を取得",
     "slack.connection.summary": "チャンネルとメッセージ。",
     "slack.connection.token-label": "Slack トークン",
     "slack.guide.mcp-connected-note": "Slack 公式 MCP ガイドでアプリとワークスペースの利用条件を確認してください。",

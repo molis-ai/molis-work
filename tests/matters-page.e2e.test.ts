@@ -32,8 +32,8 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
   const guide = await item({ name: "Update the guide" });
   await web.post(api("holds/bind"), { subject: { kind: "homebg_task", id: "gate" }, target: { kind: "work_item", id: guide.item_id } });
   const reminder = await item({ create_as: { kind: "todo_item", name: "Finish the reminder", date: day(0) }, request_id: "t1" });
-  await item({ create_as: { kind: "todo_item", name: "Chase the venue", date: day(3) }, request_id: "t2" });
-  await item({ name: "Book the dinner" });
+  await item({ create_as: { kind: "todo_item", name: "Follow up with the venue", date: day(3) }, request_id: "t2" });
+  await item({ name: "Book the celebration dinner venue" });
   await browser.setViewport(1280, 860);
   const shot = async (name: string) => {
     if (!process.env.MATTERS_SHOTS) return;
@@ -55,8 +55,8 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await waitFor(`${title("now")} === 'Open at the east gate?'`);
     assert.match(await evaluate("document.querySelector('.mt-face [data-stop=now] .mt-lead').textContent"), /Update the guide.*Editor/s, "why it is first: whose it is and who stands still");
     assert.deepEqual(await said('.mt-face [data-stop="next"] [data-mt-text], .mt-face [data-stop="far"] [data-mt-text]'), ["Download two packages?", "Finish the reminder"]);
-    assert.deepEqual(await said('.mt-face [data-stop="ahead"] [data-mt-text]'), ["Chase the venue"]);
-    assert.deepEqual(await said('.mt-face [data-stop="idle"] [data-mt-text]'), ["Book the dinner"]);
+    assert.deepEqual(await said('.mt-face [data-stop="ahead"] [data-mt-text]'), ["Follow up with the venue"]);
+    assert.deepEqual(await said('.mt-face [data-stop="idle"] [data-mt-text]'), ["Book the celebration dinner venue"]);
     await shot("1-line");
   });
 
@@ -83,7 +83,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await atRest();
     await key("Enter");
     await waitFor(`${title("now")} === 'Finish the reminder'`);
-    assert.deepEqual(await said('.mt-face [data-stop="idle"] [data-mt-text]'), ["Update the guide", "Book the dinner"], "nobody is on the guide any more, and it is not done either");
+    assert.deepEqual(await said('.mt-face [data-stop="idle"] [data-mt-text]'), ["Update the guide", "Book the celebration dinner venue"], "nobody is on the guide any more, and it is not done either");
   });
 
   await t.test("going to the to-do takes the line along to the directory's place; it is marked done from there, by the to-do itself, and taken back", async () => {
@@ -203,21 +203,21 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await type('[data-mt-name="group"] input', "Outreach");
     await waitFor("[...document.querySelectorAll('.mt-group > h2 > span')].some(one => one.textContent === 'Outreach')");
     await choose("[data-mt-arrange]", "Select several");
-    for (const name of ["Update the guide", "Book the dinner"]) await evaluate(`[...document.querySelectorAll('.mt-item')].find(one => one.textContent.includes(${JSON.stringify(name)})).querySelector('input[type=checkbox]').click()`);
+    for (const name of ["Update the guide", "Book the celebration dinner venue"]) await evaluate(`[...document.querySelectorAll('.mt-item')].find(one => one.textContent.includes(${JSON.stringify(name)})).querySelector('input[type=checkbox]').click()`);
     await evaluate("[...document.querySelectorAll('[data-mt-send]')].find(one => one.textContent.trim() === 'Outreach').click()");
-    await has("Outreach", ["Update the guide", "Book the dinner"]);
+    await has("Outreach", ["Update the guide", "Book the celebration dinner venue"]);
     const outreach = await evaluate<string>("[...document.querySelectorAll('.mt-group')].find(one => one.querySelector('h2 > span')?.textContent === 'Outreach').dataset.mtGroup");
     await choose(`[data-mt-group-menu="${outreach}"]`, "Rename");
     await type(`[data-mt-name="group:${outreach}"] input`, "People");
-    await has("People", ["Update the guide", "Book the dinner"]);
+    await has("People", ["Update the guide", "Book the celebration dinner venue"]);
     await choose(`[data-mt-group-menu="${outreach}"]`, "Delete");
     await waitFor("![...document.querySelectorAll('.mt-group > h2 > span')].some(one => one.textContent === 'People')");
-    assert.deepEqual(await rows("Waiting"), ["Update the guide", "Book the dinner"], "its matters went to the group beside it");
+    assert.deepEqual(await rows("Waiting"), ["Update the guide", "Book the celebration dinner venue"], "its matters went to the group beside it");
     // A pinned one stays ahead; the first of the rest leaves by the group's top edge.
     await choose(`[data-mt-menu="${guide.item_id}"]`, "Pin");
     await waitFor(`!!document.querySelector('[data-mt-item="${guide.item_id}"] .mt-item-name > svg')`);
-    await evaluate("[...document.querySelectorAll('.mt-item')].find(one => one.textContent.includes('Book the dinner')).querySelector('.mt-item-name').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }))");
-    await has("Next", ["Book the dinner"]); await has("Waiting", ["Update the guide"]);
+    await evaluate("[...document.querySelectorAll('.mt-item')].find(one => one.textContent.includes('Book the celebration dinner venue')).querySelector('.mt-item-name').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', altKey: true, bubbles: true }))");
+    await has("Next", ["Book the celebration dinner venue"]); await has("Waiting", ["Update the guide"]);
     // Back to a lightweight one: the to-do stays, in it.
     await choose(`[data-mt-menu="${reminder.item_id}"]`, "Make a standalone work item");
     await waitFor(`!!document.querySelector('[data-mt-item="${reminder.item_id}"]')`);

@@ -802,7 +802,7 @@ test("WLN-09 WLN-14: an event's card lists the tasks done for it; parked in the 
   await evaluate(type("先问预算"));
   await evaluate("document.querySelector('[data-assistant-composer] [data-composer-send]').click()");
   await waitFor(`${CARD}?.querySelector('[data-card-tasks] .work-task-row-title')?.textContent === '先问预算'`, 25_000);
-  assert.equal(await evaluate(`${CARD}.querySelector('[data-card-tasks] small').textContent`), "派出去的任务");
+  assert.equal(await evaluate(`${CARD}.querySelector('[data-card-tasks] small').textContent`), "已委派的任务");
   assert.equal(await evaluate(`Boolean(${CARD}.querySelector('[data-card-tasks] .work-task-serves'))`), false, "inside its own event's card a row does not repeat the event");
   if (shouldSaveReviewScreenshots()) {
     const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
@@ -921,8 +921,8 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   assert.deepEqual(await evaluate(`${ASKS}.map(part => ({ ask: part.querySelector('.work-decision-ask').textContent, why: part.querySelector('.work-decision-why').textContent,
     changes: [...part.querySelectorAll('.work-decision-changes > li')].map(line => line.querySelector('b').textContent + '：' + line.querySelector('span').textContent.slice(line.querySelector('b').textContent.length).trim()),
     answers: [...part.querySelectorAll('[data-decision-answer]')].map(button => button.textContent.trim() + (button.classList.contains('mw-btn--primary') ? '*' : '')) }))`), [
-    { ask: "把回电时间改到下午三点", why: "「先问预算」在问 · 为什么问：这一步会改动内容，照你的设置先问你", changes: ["计划时间：上午十点 → 下午三点", "提醒：提前十分钟"], answers: ["同意*", "改一下", "拒绝"] },
-    { ask: choice, why: "「先问预算」在问 · 为什么问：这一步会改动内容，照你的设置先问你", changes: [], answers: ["同意", "改一下", "拒绝"] }]);
+    { ask: "把回电时间改到下午三点", why: "来自任务「先问预算」的确认 · 确认原因：按你的设置，执行这一步前需要你确认。", changes: ["计划时间：上午十点 → 下午三点", "提醒：提前十分钟"], answers: ["批准*", "要求修改", "拒绝"] },
+    { ask: choice, why: "来自任务「先问预算」的确认 · 确认原因：按你的设置，执行这一步前需要你确认。", changes: [], answers: ["批准", "要求修改", "拒绝"] }]);
   assert.deepEqual(await evaluate(`(() => { const card = ${CARD}, asks = card.querySelector('[data-card-decisions]'), body = card.querySelector('.work-card-now'); return { first: asks.getBoundingClientRect().bottom <= body.getBoundingClientRect().top + 1, fits: card.scrollWidth <= card.clientWidth + 1,
     edged: [...asks.querySelectorAll('.mw-btn')].every(button => getComputedStyle(button).borderTopWidth !== '0px' || button.classList.contains('mw-btn--primary')) }; })()`), { first: true, fits: true, edged: true }, "the questions stand first, fit the card, and every answer has an edge");
   assert.equal(await evaluate(`Boolean(${CARD}.querySelector('[data-card-tasks] [data-task-control="decide"]'))`), false, "the row offers no second way to decide what the card already asks");

@@ -1,4 +1,4 @@
-import { ActionError, type ActionLocale, defineErrorCodes, EFFECT_CLASSES, requireSynchronous, validActionResultSummaryRef, withPluginWork, WORK_EXECUTOR_TELLINGS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionLocale, defineErrorCodes, EFFECT_CLASSES, requireSynchronous, validActionResultLinkRef, validActionResultSummaryRef, withPluginWork, WORK_EXECUTOR_TELLINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginActionDirectory, PluginAgentClient, PluginAgentStartInput, PluginDefinition, PluginInstanceRecord, PluginInteractionClient, PluginInteractionNextSteps, PluginInteractionStep, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { characterRoleActions, type CharacterRoleCatalog, type CharacterTaskSelection, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -201,7 +201,8 @@ const missingOf = (value: unknown) => { const item = fieldsOf(value); return !!i
 const presentationOf = (value: unknown) => { const item = fieldsOf(value); if (!item || !text(item.summary)) return false;
   if (item.summary_text !== undefined && !validActionResultSummaryRef(item.summary_text)) return false;
   if (item.title !== undefined && !text(item.title) || item.text !== undefined && !text(item.text)) return false;
-  if (item.link === undefined) return true; const link = fieldsOf(item.link); return !!link && text(link.label) && text(link.href); };
+  if (item.link === undefined) return true; const link = fieldsOf(item.link);
+  return !!link && text(link.label) && (link.label_text === undefined || validActionResultLinkRef(link.label_text)) && text(link.href); };
 const originOf = (value: unknown) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && text(item.surface) && (item.title === undefined || text(item.title)); };
 const sourceObjectOf = (value: unknown) => { if (value === undefined) return true; const item = fieldsOf(value); return !!item && text(item.kind) && text(item.id)
   && (item.version === undefined || item.version === null || text(item.version) || number(item.version)) && (item.title === undefined || text(item.title)); };

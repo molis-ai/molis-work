@@ -145,7 +145,7 @@ test("local management discovers an unknown plugin, turns a client on in one spa
       const switchedOff = await read();
       assert.equal(switchedOff.client_switch, false);
       assert.equal(entry(switchedOff).status, "ungranted");
-      assert.equal(entry(switchedOff).reason, "先打开这个空间的开关");
+      assert.equal(entry(switchedOff).reason, "请先开启此空间的开关。");
     } finally { await external.close(); }
     assert.equal((await send({ ...input, provider_id: "replacement" })).status, 404);
     stop();

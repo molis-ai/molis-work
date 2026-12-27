@@ -182,7 +182,7 @@ test("what is on the page in the side panel's browser goes where it is let go: a
   const shelf = await place("shelf");
   await carry(box, shelf);
   await mouse("mouseReleased", shelf.x, shelf.y);
-  await waitFor(said("放上 Shelf 了"));
+  await waitFor(said("已添加到置物架"));
   assert.ok((await evaluate<string[]>("molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))")).some(name => name.startsWith("map") && name.endsWith(".png")));
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
   await waitFor(`!${said("放上 Shelf 了")}`);

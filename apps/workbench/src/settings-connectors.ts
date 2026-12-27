@@ -355,9 +355,9 @@ function CLIENT_TEMPLATES(p: ConnectorsSettingsPrimitives): string {
     <template data-connector-template="progress-key">${progress([uiText.text("workbench.settings-connectors.step-enter-key"), uiText.text("workbench.settings-connectors.step-check-key"), uiText.text("workbench.settings-connectors.step-ready")])}</template>
     <template data-connector-template="running">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.connecting"), state: "running", tone: "progress", plain: true })}</template>
     <template data-connector-template="switching">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.switch-account"), state: "answer", tone: "attention", plain: true })}</template>
-    <template data-connector-template="reach-connected">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.reachable-checked-time"), state: "connected", tone: "done", plain: true })}</template>
-    <template data-connector-template="reach-failed">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.check-failed-time"), state: "failed", tone: "blocked", plain: true })}</template>
-    <template data-connector-template="reach-limited">${renderStatusMark({ label: uiText.text("workbench.settings-connectors.rate-limited-service-checks-again-time"), state: "retrying", tone: "hold", plain: true })}</template>
+    <template data-connector-template="reach-connected">${renderStatusMark({ label: "", state: "connected", tone: "done", plain: true })}</template>
+    <template data-connector-template="reach-failed">${renderStatusMark({ label: "", state: "failed", tone: "blocked", plain: true })}</template>
+    <template data-connector-template="reach-limited">${renderStatusMark({ label: "", state: "retrying", tone: "hold", plain: true })}</template>
     <template data-connector-template="draft">${draftNote(p)}</template>`;
 }
 

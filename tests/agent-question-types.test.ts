@@ -149,9 +149,9 @@ test("AC-27-2 AC-27-6: the shared card draws words, numbers, dates and a date an
   assert.match(blank, /<span class="mw-ix-clock"><input[^>]*mw-ix-time[\s\S]*?<span class="mw-ix-zone">[^<]*UTC[+-]\d/, "the zone sits once, right after the time");
   assert.doesNotMatch(blank, /按你本机时区/);
   assert.deepEqual(questionErrors([{ question: 2, reason: "bad-date" }, { question: 3, reason: "bad-date" }, { question: 1, reason: "not-an-integer" }], say, question.questions),
-    { d2: "请按 2026-10-23 这样的格式填日期", w3: "请填日期和时刻，例如 2026-10-23 15:00", n1: "请填整数" });
+    { d2: "请按 2026-10-23 格式输入日期", w3: "请输入日期和时间，例如 2026-10-23 15:00", n1: "请输入整数" });
   assert.deepEqual(questionErrors([{ question: 1, reason: "too-small" }], say, question.questions), { n1: "不能小于 15 分钟" }, "AC-27-6: a limit is named in the question's unit");
-  assert.deepEqual(questionErrors([{ question: 1, reason: "too-large" }], say), { q1: "这个数太大了" }, "without the questions, the reason alone");
+  assert.deepEqual(questionErrors([{ question: 1, reason: "too-large" }], say), { q1: "数值过大" }, "without the questions, the reason alone");
 });
 
 // T2 (AC-28-1): the model is told which kinds of object it may ask for, as an enum of the kinds the Host's plugins list and read

@@ -10,7 +10,7 @@
     "clickup.connection.auth-help": "Create an API token in ClickUp Settings › Apps and paste just the token here.",
     "clickup.connection.inbound": "Feed reads tasks in the first workspace, including closed tasks",
     "clickup.connection.summary": "Tasks and comments.",
-    "clickup.connection.token-label": "ClickUp API Token",
+    "clickup.connection.token-label": "ClickUp API token",
     "clickup.guide.mcp-connected-note": "See ClickUp’s MCP documentation for available features.",
     "clickup.guide.mcp-link": "View the official ClickUp MCP",
     "clickup.guide.oauth-link": "View ClickUp OAuth",

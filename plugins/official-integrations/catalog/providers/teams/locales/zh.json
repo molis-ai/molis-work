@@ -5,7 +5,7 @@
   "messages": {
     "teams.cli.powershell": "先安装 PowerShell 和 Microsoft.Graph.Authentication 模块。连接会使用本机当前登录的 Microsoft Graph 账号。",
     "teams.connection.auth-help": "使用 Microsoft Graph 令牌。读取聊天需 Chat.Read，列出频道需 Channel.ReadBasic.All，读取频道消息需 ChannelMessage.Read.All。发送消息需另行授权。",
-    "teams.connection.inbound": "Feed 读取聊天列表",
+    "teams.connection.inbound": "订阅读取聊天列表",
     "teams.connection.summary": "消息、频道与聊天。",
     "teams.connection.token-label": "Microsoft Graph 访问令牌",
     "teams.guide.cli-link": "查看 Microsoft Graph PowerShell",
@@ -34,7 +34,7 @@
     "teams.channel.reply": "回复 Teams 频道帖子",
     "teams.channel.reply.help": "用文字回复指定的 Teams 频道帖子。",
     "teams.does.things": "频道、聊天和消息",
-    "teams.does.writes": "发消息、回复",
+    "teams.does.writes": "发送或回复消息",
     "teams.does.watches": "聊天列表"
   }
 }

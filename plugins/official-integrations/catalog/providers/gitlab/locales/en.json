@@ -22,7 +22,7 @@
     "gitlab.connection.auth-help": "Use a gitlab.com personal access token with read_api for project reads or api for writes.",
     "gitlab.connection.inbound": "Feed retrieves GitLab activity",
     "gitlab.connection.summary": "Repositories, issues and merge requests.",
-    "gitlab.connection.token-label": "GitLab Personal Access Token",
+    "gitlab.connection.token-label": "GitLab personal access token",
     "gitlab.guide.cli-link": "View GitLab CLI sign-in",
     "gitlab.guide.mcp-connected-note": "The official GitLab MCP service is in beta.",
     "gitlab.guide.mcp-link": "View the official GitLab MCP",

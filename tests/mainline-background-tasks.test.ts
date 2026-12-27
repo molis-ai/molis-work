@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { backgroundTaskRow, backgroundTaskRows, readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
 import { ActionError, bindActionClient, defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -162,6 +164,11 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   const waits = async () => [(await home.web.get<{ lines: Array<{ project_id: string; waiting: number }> }>("/api/projects/lines")).lines.find(line => line.project_id === project.project_id)!.waiting,
     (await readsLine()).line.now.length, (await home.web.post<WaitingReadResult>(projectRoute + "/api/mainline/waiting", workLineWindow(Date.now()))).items.length];
   assert.deepEqual(await waits(), [1, 1, 1]);
+  // Read by the person's own page, and kept: the thing's name goes there, never what it proposes.
+  await fetch(`${home.origin}/api/projects/lines`, { headers: { "x-molis-work-control-token": home.controlToken } });
+  const kept = readFileSync(join(home.home, "config", "project-arrival.json"), "utf8");
+  assert.match(kept, /"waiting": 1/);
+  for (const secret of [...row.decisions.map(decision => decision.ask), "review content from the queue", "owned.md"]) assert.ok(!kept.includes(secret), secret);
   assert.deepEqual([row.asks, copy.tasks.find(task => task.subject.id === "held")?.asks], [["owned"], []], "only that it is still open is told to everybody");
   withPersonNotices(home.home, true, ({ all }) => all.putOff({ owner_id: view.provider.plugin_id! }, { partition_id: project.project_id, object_id: "held", mark: waitingMark([row]), until: "changed" }));
   assert.deepEqual(await waits(), [0, 0, 0]);

@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { placeOf, PROJECT_LINE_ROWS, projectLineRunning, renderProjectLine, titleOf, type ProjectLine, type ProjectLineRow } from "@molis-ai/molis-work-app-workbench";
+import { placeOf, PROJECT_LINE_ROWS, projectLineRunning, renderProjectLine, type ProjectLine, type ProjectLineRow } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, type ActionDefinition, type ActionSubject, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { mainlineActions, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -27,14 +27,17 @@ const READ_TIMEOUT_MS = 15_000;
 /** What was used since it was last read is read again this often, so a project that goes to sleep, or a Host that ends, leaves a line of its last minutes. */
 const KEEP_EVERY_MS = 60_000;
 
-/** The line in a few facts: what the person's own page would show first, by the same order. */
+/**
+ * The line in a few facts: what the person's own page would show first, by the same order. A thing goes by its own name here, never by what it
+ * asks: a proposal's words are for the page the person answers it on, and this is kept.
+ */
 async function readLine(host: HostPersonEntry, home: string, project: LocalHostProjectReference, signal: AbortSignal): Promise<{ line: ProjectLine; whole: boolean }> {
   const client = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal }), now = new Date();
   const putOffs = withPersonNotices(home, false, ({ all }) => all.putOffs().filter(one => one.partition_id === project.project_id)) || [];
   const { path, mainline, issues } = await readPersonPath({ invoke: (action, input) => client.invoke(action as ActionDefinition, input) }, putOffs, now);
   const nameOf = matterNames(client, mainline.items);
   const [first, ...others] = path.now;
-  const rows: ProjectLineRow[] = others.slice(0, PROJECT_LINE_ROWS - 1).map(step => ({ title: titleOf(step), way: { code: "waiting", reason: step.reason }, open: openOf(placeOf(step)) }));
+  const rows: ProjectLineRow[] = others.slice(0, PROJECT_LINE_ROWS - 1).map(step => ({ title: step.title, way: { code: "waiting", reason: step.reason }, open: openOf(placeOf(step)) }));
   // What runs now is told before what has a day.
   const ahead = [...path.ahead.filter(step => step.way.code === "running"), ...path.ahead.filter(step => step.way.code !== "running")];
   for (const step of ahead.slice(0, PROJECT_LINE_ROWS - rows.length)) rows.push({ title: await nameOf(step.item_id) ?? step.title, way: step.way, open: openOf(placeOf(step)) });
@@ -47,8 +50,8 @@ async function readLine(host: HostPersonEntry, home: string, project: LocalHostP
   return { whole: !issues.length, line: {
     // Counted as the head of the line counts: what stopped for them. A day that went by is shown, and is no one waiting.
     read_at: now.toISOString(), waiting: path.now.filter(step => step.asks.length || step.event?.waiting).length, past: done ? { title: done.title, at: done.occurred_at } : null, rows,
-    now: first ? { title: titleOf(first), reason: first.reason, open: openOf(placeOf(first)), ...(first.event?.summary ? { said: first.event.summary } : {}),
-      ...(matter && matter !== titleOf(first) ? { matter } : {}), ...(source ? { source: { icon: source.icon, title: source.title } } : {}) } : null,
+    now: first ? { title: first.title, reason: first.reason, open: openOf(placeOf(first)), ...(first.event?.summary ? { said: first.event.summary } : {}),
+      ...(matter && matter !== first.title ? { matter } : {}), ...(source ? { source: { icon: source.icon, title: source.title } } : {}) } : null,
     ...(nothing ? await aboutOf(client) : {}),
   } };
 }
@@ -93,9 +96,10 @@ export function createProjectLines(host: HostPersonEntry, home: string) {
     const hold = new AbortController();
     try {
       // Held while it is read, so a project about to go to sleep is either read or gone, never opened again for this.
-      const open = host.observeProjectActivity(project, hold.signal), began = Date.now();
+      const open = host.observeProjectActivity(project, hold.signal);
+      // Noted as it begins: one that cannot be read is tried again once it is used again, not every minute.
+      readAt.set(project.project_id, Date.now());
       const { line, whole } = await readLine(host, home, project, AbortSignal.any([open, AbortSignal.timeout(READ_TIMEOUT_MS)]));
-      readAt.set(project.project_id, began);
       // Where a source did not answer, fewer things seem to wait than do: that does not take the place of a whole reading.
       if (whole || !readProjectArrival(home).projects[project.project_id]?.line) keepProjectLine(home, project.project_id, line);
       return true;

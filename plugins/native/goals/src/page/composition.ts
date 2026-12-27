@@ -34,7 +34,7 @@ export function createGoalsWorkbenchStage<TView extends GoalsPageView>(
       ? trashView
         ? renderTrashGoalDocument(selected, true)
         : renderGoalDocument(selected, view, true)
-      : goalsDocumentRenderer.renderEmptyGoalCollection(trashView, false);
+      : "";
     const html = `
       ${goalsTreeRenderer.renderGoalRefreshDirectory(view, collection, renderGoalProposals(view))}
       ${collectionOnly ? "" : `<section data-document-pane><section data-goal-surface data-work-surface="${GOALS_PLUGIN_ID}">${document}</section></section>`}
@@ -53,7 +53,7 @@ export function createGoalsWorkbenchStage<TView extends GoalsPageView>(
     const renderedDocumentContent = !requestedGoalId || !selected ? ""
       : trashView ? renderTrashGoalDocument(selected, true) : renderGoalDocument(selected, view, true);
     const goalDocument = `<section class="document-pane" id="goal-document-pane" data-document-pane data-surface-stage aria-label="${escapeHtml(collectionTitle)}">
-      <section class="desktop-work-surface" data-goal-surface data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="Goals">${renderedDocumentContent}</section>
+      <section class="desktop-work-surface" data-goal-surface data-work-surface="${GOALS_PLUGIN_ID}" data-work-surface-label="${uiText("goals.directory.name")}">${renderedDocumentContent}</section>
     </section>`;
     // One open Goal, the same wherever it is opened from: a page of its own over the list, canvas or board, with the way back named.
     const goalWorkspace = `<section class="goal-node-workspace" data-goal-node-workspace aria-label="${uiText("goals.workbench-stage.goal-workspace")}" hidden>

@@ -30,7 +30,7 @@ const start = { capability_id };
 const itemCreate = affectsGoalSlices(defineItemCreateAction("goals.items.create", { kind: "goal", title: "建成目标",
   description: "Creates a goal from the given title for use as a mainline item. Retrying the same request won’t create duplicates.", permissions: ["goals:write"] }), "home", "search", "mainline");
 const itemNext = defineItemNextAction("goals.items.next", { kind: "goal", title: "目标的下一步",
-  description: "Reads the next step for multiple goals at once (pending decisions or latest next step); completed and canceled goals have none. Read-only.", permissions: ["goals:read"] });
+  description: "Reads pending decisions or the latest next step for each open goal outside Archive and Trash.", permissions: ["goals:read"] });
 export const goalsPresentationActions = [values, overview, directoryList, itemCreate, itemNext];
 
 export const goalsPresentation = {
@@ -186,9 +186,8 @@ export function createGoalItemHandlers(projectId: string, create: ActionHandlerB
         if (batch) {
           const states = batch.readCollectionStates(projectId, subjects.map(subject => subject.id));
           return { items: subjects.map(subject => {
-            const goal = query.getGoal(projectId, subject.id);
-            const row = currentGoal(goal) ? states.get(goal.goal_id) : undefined;
-            if (!row || row.work_status === "completed" || row.work_status === "cancelled") return { subject, next: null };
+            const row = states.get(subject.id);
+            if (!row?.is_current || row.work_status === "completed" || row.work_status === "cancelled") return { subject, next: null };
             if (row.pending_decision_question !== null) {
               return { subject, next: { text: row.pending_decision_question.trim(), waiting_on: uiText.text("goals.items.waiting-decision") } };
             }

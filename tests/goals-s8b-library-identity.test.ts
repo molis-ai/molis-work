@@ -12,7 +12,7 @@ import { MCP_TOOLS, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-ho
 import { molisWorkHostProjectReference, partitionPluginScope, pluginSyncDatabaseDeclaration, validateManagedProject } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { GOALS_DATABASE, GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
-import { applySqliteBaseline, openPartitionLibrary } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, bindDatabaseSpace, openPartitionLibrary, personalStorageSpace } from "@molis-ai/molis-work-storage";
 
 // PG-094 S8b (PG094-10, PG-021): a project's library is the project's, not Goals': it is made with the platform's root row alone, a
 // library check reads only that row, and Goals makes its own board when the project is first opened.
@@ -115,6 +115,16 @@ test("PG094-10 RAC-263 when Goals' tables are refused the library check still pa
   exec(scope.libraryPath(), "ALTER TABLE boards ADD COLUMN tampered_column TEXT");
   validateManagedProject(databasePath, projectId);
   await openProject(home, projectId, databasePath);
+  assert.deepEqual(identity(home, projectId, databasePath), { roots: [projectId], boards: [], created: [] }, "opening only the project creates no board");
+
+  // Extra columns are tolerated. A partition bound to another space must prevent an actual snapshot read.
+  const db = new DatabaseSync(scope.libraryPath());
+  try {
+    db.exec("DELETE FROM molis_storage_space");
+    bindDatabaseSpace(db, personalStorageSpace("https://auth.example.test", "work", "foreign-owner"));
+  } finally { db.close(); }
+  validateManagedProject(databasePath, projectId);
+  await assert.rejects(openProject(home, projectId, databasePath, undefined, true), { code: "actions.missing" });
   assert.deepEqual(identity(home, projectId, databasePath), { roots: [projectId], boards: [], created: [] }, "a refused Goals is left as the platform found it");
 });
 

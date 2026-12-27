@@ -154,14 +154,14 @@ export interface GoalsDialogItem {
 export interface GoalsDialogPrimitives {
     translate(text: string, values?: Record<string, string | number>): string;
     escapeHtml(value: string): string;
-    icon(name: "archive" | "x" | "plus" | "info"): string;
+    icon(name: "trash" | "x" | "plus" | "info"): string;
 }
 export function createDialogsRenderer(primitives: GoalsDialogPrimitives) {
     const { escapeHtml, icon } = primitives;
     function renderGoalTrashDialog(): string {
         return `<dialog class="create-dialog goal-trash-dialog mw-dialog mw-dialog--alert" data-goal-trash-dialog aria-labelledby="goal-trash-dialog-title">
     <form method="dialog" class="dialog-shell mw-form mw-dialog__shell" data-goal-trash-form data-live-form="goal-trash">
-      <header class="mw-form__header"><div><span class="dialog-icon dialog-icon--danger" data-goal-trash-icon>${icon("archive")}</span><div><h2 id="goal-trash-dialog-title" data-goal-trash-title>${uiText("goals.dialogs-ui.move-trash")}</h2><p data-goal-trash-description>${uiText("goals.dialogs-ui.confirm-goal-action")}</p></div></div><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-close-goal-trash aria-label="${uiText("goals.dialogs-ui.close")}">${icon("x")}</button></header>
+      <header class="mw-form__header"><div><span class="dialog-icon dialog-icon--danger" data-goal-trash-icon>${icon("trash")}</span><div><h2 id="goal-trash-dialog-title" data-goal-trash-title>${uiText("goals.dialogs-ui.move-trash")}</h2><p data-goal-trash-description>${uiText("goals.dialogs-ui.confirm-goal-action")}</p></div></div><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-close-goal-trash aria-label="${uiText("goals.dialogs-ui.close")}">${icon("x")}</button></header>
       <div class="dialog-body mw-form__body">
         <p class="goal-trash-target"><strong data-goal-trash-target-title>${uiText("goals.dialogs-ui.no-goal-selected")}</strong><small data-goal-trash-target-id></small></p>
         <p class="goal-trash-note" data-goal-trash-note>${uiText("goals.dialogs-ui.can-be-undone-goal-history-kept-currently-active")}</p>

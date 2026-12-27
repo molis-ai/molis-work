@@ -97,6 +97,7 @@ export function formDrafts(host: FormDraftsHost) {
   } });
   /** How many template fields the page drew in each form. */
   const drawn = new WeakMap<HTMLFormElement, number>();
+  const reading = new WeakMap<HTMLFormElement, symbol>();
   const planKey = (form: HTMLFormElement) => "plan:" + (form.dataset.goalTreeProposalId || "");
   const keyOf = (form: HTMLFormElement) => form.matches(PLAN_FORM) ? planKey(form) : form.matches(CREATE_FORM) ? "create"
     : form.matches(TRASH_FORM) ? "trash:" + form.dataset.trashGoal : "form:" + eventFormKey(form);
@@ -111,13 +112,18 @@ export function formDrafts(host: FormDraftsHost) {
   };
   /** Keeps what the form holds now; one that says again what the page drew has no draft. */
   const save = (form: HTMLFormElement) => {
+    if (form.matches(PLAN_FORM)) reading.delete(form);
     const key = keyOf(form), reason = form.matches(PLAN_FORM) ? planReason(form) : null;
     const value = reason ? asDrawn(reason) ? null : reason.value : entered(form);
     if (value !== null || store.entry(key).value !== null) store.edit(key, value);
     form.toggleAttribute("data-draft-kept", kept());
   };
   /** The form was sent, or the person starts it over. */
-  const clear = (form: HTMLFormElement) => { if (store.entry(keyOf(form)).value !== null) store.edit(keyOf(form), null); };
+  const clear = (form: HTMLFormElement) => {
+    const key = keyOf(form);
+    if (store.entry(key).value !== null || reading.has(form)) store.edit(key, null);
+    reading.delete(form);
+  };
 
   const putBack = (form: HTMLFormElement, value: KeptForm, cite?: (form: HTMLFormElement, cited: Cited) => void) => {
     const list = form.querySelector("[data-type-fields]");
@@ -160,21 +166,33 @@ export function formDrafts(host: FormDraftsHost) {
       const key = keyOf(form), written = () => form.dataset.liveDirty === "true";
       if (written()) return;
       if (!drawn.has(form)) drawn.set(form, rowsOf(form));
+      const token = Symbol();
+      reading.set(form, token);
       form.inert = true;
       try {
         const { value } = await store.read<KeptForm>(key);
         // The trash dialog may have been opened for another Goal by now.
-        if (!value || written() || keyOf(form) !== key || !form.isConnected || signal.aborted) return;
+        if (reading.get(form) !== token || !value || written() || keyOf(form) !== key || !form.isConnected || signal.aborted) return;
         putBack(form, value, cite);
         sayRestored(form, value.at);
       } catch { /* Said through `failed`; the form stays as the page drew it. */ }
-      finally { form.inert = false; form.toggleAttribute("data-draft-kept", kept()); }
+      finally {
+        if (reading.get(form) === token || !reading.has(form)) {
+          reading.delete(form);
+          form.inert = false;
+          form.toggleAttribute("data-draft-kept", kept());
+        }
+      }
     },
     /** Puts back the reasons half written for the plans `within` shows. They hold no refresh back: drawn again, they are put back again. */
     async restorePlans(within: ParentNode) {
       await Promise.all([...within.querySelectorAll<HTMLFormElement>(PLAN_FORM)].map(async (form) => {
-        const reason = planReason(form), value = await store.read<string>(planKey(form)).then((entry) => entry.value, () => null);
-        if (value !== null && reason?.isConnected && asDrawn(reason)) reason.value = value;
+        const reason = planReason(form), key = planKey(form), token = Symbol();
+        reading.set(form, token);
+        const value = await store.read<string>(key).then((entry) => entry.value, () => null);
+        if (reading.get(form) !== token || signal.aborted || key !== planKey(form)) return;
+        reading.delete(form);
+        if (typeof value === "string" && reason?.isConnected && asDrawn(reason) && !form.dataset.liveDirty && !form.dataset.writeReceipt) reason.value = value;
         form.toggleAttribute("data-draft-kept", kept());
       }));
     },

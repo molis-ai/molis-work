@@ -659,6 +659,7 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
   const pinnedIds = () => pinnedRows().map(row => row.version_uuid).sort();
   const linked = async () => (await home.web.get<{ items: Array<{ reference: { version_uuid: string } }> }>(prefix + deliverablesSuffix)).items.map(row => row.reference.version_uuid);
 
+  const words = pageTextForPacks("zh", chinesePagePacks("goals"));
   // 1. Open closure, pin deliverable, simulate lost receipt after commit.
   const first = mountEventDocumentClient({ origin: home.origin, controlToken: home.controlToken, routePrefix: prefix, paneHtml: closureHtml(), fetchImpl: wrappedFetch });
   first.pane.querySelector('[data-event-form-open="closure"]')!.click();
@@ -670,7 +671,7 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
   const readStatus = form.querySelector("[data-deliverable-read-status]")!;
   form.querySelector('input[name="deliverable-pin"]')!.checked = true;
   form.dispatchEvent({ type: "submit" });
-  await first.wait(() => formStatus.textContent.includes("无法确认固定版本是否已保存（系统不会自动重试），请先核对交付物列表再继续。") && !submitBtn.disabled, "unknown pin status shown");
+  await first.wait(() => formStatus.textContent.includes(words("goals.event-document-deliverables.pin-result-still-unknown-check-deliverables-before-continuing")) && !submitBtn.disabled, "unknown pin status shown");
   assert.deepEqual(versions(), [1]);
   assert.deepEqual(await linked(), pinnedIds());
   assert.equal(pinPosts, 1);
@@ -683,7 +684,7 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
   // 3. A failed reconcile read keeps the pin blocked.
   rejectDeliverableRead = true;
   reconcileBtn.click();
-  await first.wait(() => readStatus.textContent.includes("暂时无法读取交付物列表，已有记录未受影响，请重试。") && !reconcileBtn.disabled, "failed reconcile read reported");
+  await first.wait(() => readStatus.textContent.includes(words("goals.event-document-deliverables.deliverable-list-could-not-be-read-check-again")) && !reconcileBtn.disabled, "failed reconcile read reported");
   form.dispatchEvent({ type: "submit" });
   await first.wait(() => !submitBtn.disabled, "still blocked after failed read");
   assert.equal(pinPosts, 1, "a failed read cannot unblock the original pin");
@@ -693,7 +694,7 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
   reconcileBtn.click();
   await first.wait(() => reconcileBtn.hidden && Boolean(form.querySelector('input[name="deliverable"]:checked')), "reconciled deliverable checked");
   form.dispatchEvent({ type: "submit" });
-  await first.wait(() => !submitBtn.disabled && (formStatus.textContent.includes("收尾未生效") || first.statuses.some(s => s.includes("收尾未生效"))), "closure refusal received");
+  await first.wait(() => !submitBtn.disabled && (formStatus.textContent.includes(words("goals.event-document-client.close-out-did-not-take-effect")) || first.statuses.includes(words("goals.event-document-client.close-out-did-not-take-effect-top-now"))), "closure refusal received");
   assert.deepEqual(versions(), [1]);
   assert.deepEqual(await linked(), pinnedIds());
   assert.equal(pinPosts, 1, "reconciled submit never pins v1 twice");
@@ -706,7 +707,7 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
   const form2 = second.pane.querySelector('[data-event-form="closure"]')!;
   form2.querySelector('input[name="deliverable-pin"]')!.checked = true;
   form2.dispatchEvent({ type: "submit" });
-  await second.wait(() => !form2.querySelector('[type="submit"]')!.disabled && (form2.querySelector("[data-form-status]")!.textContent.includes("收尾未生效") || second.statuses.some(s => s.includes("收尾未生效"))), "second closure refusal");
+  await second.wait(() => !form2.querySelector('[type="submit"]')!.disabled && (form2.querySelector("[data-form-status]")!.textContent.includes(words("goals.event-document-client.close-out-did-not-take-effect")) || second.statuses.includes(words("goals.event-document-client.close-out-did-not-take-effect-top-now"))), "second closure refusal");
   assert.equal(pinPosts, 2);
   assert.deepEqual(versions(), [1, 2]);
   assert.deepEqual((await linked()).sort(), pinnedIds());
@@ -745,7 +746,15 @@ test("timeline pagination retries in place and preserves dates, type markers and
 
   let blockTimeline = true;
   const wrappedFetch: typeof fetch = async (input, init) => {
-    if (blockTimeline && String(input).includes("/event-timeline")) throw new TypeError("network temporarily blocked");
+    if (String(input).includes("/event-timeline")) {
+      if (blockTimeline) throw new TypeError("network temporarily blocked");
+      const response = await fetch(input, init);
+      const body = await response.json() as { items: Array<{ original_id: string; title: string; type_label: string }> };
+      const historical = body.items.find(item => item.original_id === "paged-historical-result")!;
+      // A person's title can happen to match the type in the response language.
+      historical.title = historical.type_label = "Updated goal";
+      return Response.json(body);
+    }
     return fetch(input, init);
   };
   const initialButtons = page1.items.map(item => `<button type="button" data-timeline-item="${item.item_id}"></button>`).join("");
@@ -754,7 +763,7 @@ test("timeline pagination retries in place and preserves dates, type markers and
     controlToken: home.controlToken,
     routePrefix: prefix,
     paneHtml: `<article data-goal-event-document data-goal-view="${goal.goal_id}">
-      <nav data-event-timeline>${initialButtons}</nav>
+      <span data-event-count>40</span><nav data-event-timeline>${initialButtons}</nav>
       <button type="button" data-load-more-timeline data-next-cursor="${page1.next_cursor}">加载更早记录</button>
     </article>`,
     fetchImpl: wrappedFetch,
@@ -775,12 +784,15 @@ test("timeline pagination retries in place and preserves dates, type markers and
   const older = mounted.pane.querySelector(olderSelector)!;
   assert.equal(older.getAttribute("aria-expanded"), "false");
   assert.match(older.querySelector(".timeline-type")!.textContent, /更新目标/u);
+  assert.equal(older.querySelector("strong")!.textContent, "Updated goal");
   assert.equal(older.querySelector("time")!.dateTime, "2026-09-01T16:40:00.000Z");
-  assert.match(older.querySelector("time")!.textContent, /^\d{2}:\d{2}$/u);
+  const received = new Date(older.querySelector("time")!.dateTime);
+  assert.equal(older.querySelector("time")!.textContent, new Intl.DateTimeFormat("zh", { timeStyle: "short" }).format(received));
   const days = mounted.pane.querySelectorAll("[data-event-timeline] .day-label").map(node => node.textContent);
-  assert.ok(days.some(day => day === "2026-09-01" || day === "2026-09-02"), `expected day heading for 2026-09-01T16:40Z, got ${JSON.stringify(days)}`);
+  assert.ok(days.includes(new Intl.DateTimeFormat("zh", { dateStyle: "medium" }).format(received)));
   const ids = mounted.pane.querySelectorAll("[data-timeline-item]").map(node => node.dataset.timelineItem);
   assert.equal(ids.length, new Set(ids).size, "retrying pagination produces zero duplicate timeline items");
+  assert.equal(mounted.pane.querySelector("[data-event-count]")!.textContent, String(ids.length));
 
   // 3. The historical journal item's body is readable over HTTP and writes zero facts.
   const historyBody = await home.web.get<Record<string, unknown>>(`${goalsApi}/history/${encodeURIComponent(older.dataset.timelineItem!)}`);
@@ -899,25 +911,80 @@ test("P1-55: all 10 Goals event forms and 409 conflict paths preserve call_id an
   assert.equal(conflictBox.querySelector("[data-molis-failure-step]")?.getAttribute("data-molis-failure-step"), "reconnect");
   conflictMounted.dispose();
 
-  let sawNonVersionConflict = false;
+  let sawNonVersionConflict = false, reads = 0, posts = 0;
+  const words = pageTextForPacks("zh", chinesePagePacks("goals"));
   const nonVersionMounted = mountEventDocumentClient({
     origin,
     controlToken: "tok",
     routePrefix: "/projects/p1",
     paneHtml: `<article data-goal-event-document data-goal-view="g1"><div data-event-conflict hidden></div>${formHtml("note")}</article>`,
-    fetchImpl: async () => new Response(JSON.stringify({ code: "goals.conflict", error: "Already updated", call_id: "call-409-note", recovery: "open_model_settings" }), { status: 409 }),
+    fetchImpl: async () => {
+      posts++;
+      return new Response(JSON.stringify({ code: "goals.conflict", error: "Already updated", call_id: "call-409-note", recovery: "open_model_settings" }), { status: 409 });
+    },
     onReload: async () => {
       const status = nonVersionMounted.pane.querySelector("[data-form-status]")!;
       assert.equal(status.querySelector("[data-molis-call-id]")?.getAttribute("data-molis-call-id"), "call-409-note");
       assert.equal(status.querySelector("[data-molis-failure-step]")?.getAttribute("data-molis-failure-step"), "open_model_settings");
       assert.equal(nonVersionMounted.pane.querySelector('[data-event-form="note"]')!.dataset.idempotencyKey, undefined, "what the form says now goes out under a key of its own");
       sawNonVersionConflict = true;
-      return null;
+      return ++reads > 1;
     },
   });
   nonVersionMounted.pane.querySelector('[data-event-form="note"]')!.dispatchEvent({ type: "submit" });
   await nonVersionMounted.wait(() => sawNonVersionConflict, "409 non-version conflict call_id");
+  const noteStatus = nonVersionMounted.pane.querySelector("[data-form-status]")!;
+  await nonVersionMounted.wait(() => Boolean(noteStatus.querySelector("[data-retry-read]")), "409 and read failure");
+  assert.ok(noteStatus.textContent.includes(words("goals.event-document-client.check-before-resubmit")));
+  assert.ok(!noteStatus.textContent.includes(words("goals.event-document-client.saved-retry-reading-will-not-write-another-record")));
+  assert.equal(noteStatus.querySelector("[data-molis-call-id]")?.getAttribute("data-molis-call-id"), "call-409-note");
+  noteStatus.querySelector("[data-retry-read]")!.click();
+  await nonVersionMounted.wait(() => nonVersionMounted.statuses.length > 0, "retry reads the latest records");
+  assert.deepEqual(nonVersionMounted.statuses, [words("goals.event-document-client.check-after-reload")]);
+  assert.deepEqual([posts, reads], [1, 2]);
   nonVersionMounted.dispose();
+});
+
+test("a saved plan retries only its failed read and leaves the decision buttons disabled", async () => {
+  const { pane, ctx, wait, clickCapture } = createGoalSandbox({
+    origin: "http://127.0.0.1:4999", controlToken: "tok",
+    paneHtml: `<form data-goal-tree-decision-form data-goal-tree-proposal-id="plan" data-review-version="rv-1">
+      <input type="hidden" name="item_id" value="item">
+      <textarea name="reason"></textarea><p data-decision-error hidden></p>
+      <button type="submit" value="confirm">确认</button><button type="submit" value="reject">退回</button>
+    </form>`,
+    fetchImpl: async () => { throw new Error("Unexpected fetch"); },
+  });
+  let decisions = 0, reads = 0, cleared = 0;
+  const create = vm.runInContext(`(${PROPOSAL_BUNDLE})`, ctx) as (host: unknown) => {
+    handleGoalProposalSubmit(form: unknown, event: unknown): Promise<void> | null;
+  };
+  const client = create({
+    projectReview: {
+      async request() { return { ok: true, body: { reference_token: "reference" } }; },
+      async decide() { decisions++; return { ok: true, body: { result: { conflict_item_ids: [] } } }; },
+    },
+    getHash: () => "", decisionReceiptContext: () => ({}), decided: () => { cleared++; },
+    refreshBoardWithDecisionReceipt: async () => {
+      if (++reads === 1) throw Object.assign(new Error("Read failed"), { callId: "read-after-write" });
+    },
+  });
+  const form = pane.querySelector("[data-goal-tree-decision-form]")!;
+  const submitter = form.querySelector('[value=confirm]')!;
+  const submit = () => client.handleGoalProposalSubmit(form, { preventDefault() {}, submitter });
+  await submit();
+  assert.ok(form.querySelectorAll("button[type=submit]").every(button => button.disabled));
+  const alert = form.querySelector("[data-decision-error]")!;
+  assert.equal(alert.hidden, false);
+  assert.ok(alert.querySelector('[data-molis-call-id="read-after-write"]'));
+  const retry = alert.querySelector('[data-molis-failure-step="retry"]')!;
+  assert.ok(retry);
+  await submit();
+  assert.equal(reads, 1);
+  clickCapture(retry);
+  await wait(() => reads === 2 && alert.hidden, "reload the goal list");
+  assert.equal(decisions, 1);
+  assert.equal(cleared, 1);
 });
 
 test("P1-55: goal-tree proposal request and decide failures preserve call_id and recovery", async () => {

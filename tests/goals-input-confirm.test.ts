@@ -124,6 +124,8 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
   try {
     await asPerson.invoke(goalsActions.create, { goal_id: "ACCEPT-GOAL", title: "接收提议", idempotency_key: "create" });
     await asPerson.invoke(goalsActions.create, { goal_id: "OTHER-GOAL", title: "另一个目标", idempotency_key: "create-other" });
+    await assert.rejects(asAgent.invoke(goalsActions.inputsBind, { ...input("item-a"), subject: { kind: "material_snapshot", id: "unverified" } }),
+      { code: "actions.input_invalid", text_key: "goals.error.fixed-version-required" });
     const { binding: proposed } = await asAgent.invoke(goalsActions.inputsBind, input("item-a"));
     assert.equal(proposed.state, "proposed");
     assert.deepEqual(await asAgent.invoke(goalsActions.inputsBind, input("item-a")), { binding: proposed, replayed: true });

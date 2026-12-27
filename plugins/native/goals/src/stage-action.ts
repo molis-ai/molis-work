@@ -175,14 +175,12 @@ export function goalsResumeSummary(
   const goals = [...directory];
   const ordered = goals.sort((left, right) => rank(left) - rank(right) || right.updated_at.localeCompare(left.updated_at) || left.goal_id.localeCompare(right.goal_id));
   const focused = ordered[0] ?? null;
-  const activeBrief = goals.filter(goal => goal.work_status === "open").sort((left, right) => right.updated_at.localeCompare(left.updated_at))[0] ?? focused;
-  const focusDetail = activeBrief && readDetail ? readDetail(activeBrief.goal_id) : null;
   const live = goals.filter(goal => goal.work_status !== "cancelled");
   const progress = pageByKey(goals, page, 100, goal => goal.goal_id, reader, ["goals.resume"]);
   const done = live.filter(goal => goal.work_status === "completed").length;
   return {
     title: tryUiText("goals.directory.name") ?? "Goals",
-    focus: focused ? itemOf(focused, focused.goal_id === activeBrief?.goal_id ? focusDetail : (readDetail ? readDetail(focused.goal_id) : null)) : null,
+    focus: focused ? itemOf(focused, readDetail?.(focused.goal_id)) : null,
     next: ordered.filter(goal => goal.goal_id !== focused?.goal_id && goal.work_status !== "completed").slice(0, 5).map(goal => itemOf(goal)),
     progress: {
       total: live.length,
@@ -308,7 +306,7 @@ export function createGoalsStageActionHandler(ports: {
           return stageError(projectId, { status: 404, error: t.text("goals.error.not-found"), code: GOAL_NOT_FOUND }, selection);
         }
       } else {
-        goalId = input.goal_id?.trim() || (selection === "current" ? membership.active_goal_id ?? undefined : visible[0]?.goal.goal_id);
+        goalId = input.goal_id?.trim() || (selection === "current" ? membership.active_goal_id ?? undefined : undefined);
       }
     } else {
       const requested = input.collection ?? "current";
@@ -321,9 +319,8 @@ export function createGoalsStageActionHandler(ports: {
       } else {
         selection = resolved.route.collection;
         // The current board highlights its active Goal, but opens a document only when one was requested.
-        if (selection === "current" && !input.goal_id) loadDocument = false;
-        const visible = visibleList(membership, selection);
-        goalId = input.goal_id ?? (selection === "current" ? membership.active_goal_id ?? undefined : visible[0]?.goal.goal_id);
+        if (!input.goal_id) loadDocument = false;
+        goalId = input.goal_id ?? (selection === "current" ? membership.active_goal_id ?? undefined : undefined);
       }
     }
     const visible = visibleList(membership, selection);

@@ -15,8 +15,8 @@ export type GoalEventHistoryKind = (typeof goalEventHistoryKinds)[number];
  * Callers open the file with LocalProjectDatabase or MolisWorkLocalHost.
  *
  * Every journal row in the dumps is Goals' (events, receipts), written before Goals was a plugin, so it carries the names the modules use
- * and not the plugin's namespace that the platform gives a plugin's journal rows. Loading puts the namespace on, the way the maintenance
- * for a real Home does (PG-094 S9-2): the plugin reads its own rows by that prefix and sees no others.
+ * and not the plugin's namespace that the platform gives a plugin's journal rows. The fixture loader adds the namespace in the test
+ * partition so the plugin can read only its own rows (PG-094 S9-2).
  */
 /** Copy Goals tables and plugin journal rows from a materialized project dump into Goals' partition library under `homeDirectory`. */
 export function populateGoalsPartitionFromDb(homeDirectory: string, projectId: string, sourceDbPath: string): void {

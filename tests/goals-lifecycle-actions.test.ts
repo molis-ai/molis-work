@@ -128,6 +128,9 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
     // P1-07: archiving and restoring via goals.archive.set succeed without a reason.
     const archivedNoReason = await bound.invoke(goalsActions.archive, { goal_id: "right", archived: true, idempotency_key: "archive-no-reason" });
     assert.ok(archivedNoReason.goal.archived_at);
+    const unfinished = (await bound.invoke(goalsActions.collection, {})).archived_goals.find(item => item.goal.goal_id === "right");
+    assert.equal(unfinished?.status, "archived");
+    assert.equal(unfinished?.display_status, "continue");
     const unarchivedNoReason = await bound.invoke(goalsActions.archive, { goal_id: "right", archived: false, reason: "", idempotency_key: "unarchive-no-reason" });
     assert.equal(unarchivedNoReason.goal.archived_at, null);
     assert.equal(oldTrash.active_goal_cleared, true);
@@ -160,6 +163,8 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
     assert.equal(closed.work_status, "completed", JSON.stringify(closed));
     const archived = await bound.invoke(goalsActions.archive, { goal_id: "done", archived: true, reason: "Organize completed work", idempotency_key: "archive" });
     assert.equal(archived.goal.fulfillment_state, "satisfied"); assert.ok(archived.goal.archived_at);
+    const finished = (await bound.invoke(goalsActions.collection, {})).archived_goals.find(item => item.goal.goal_id === "done");
+    assert.equal(finished?.display_status, "completed");
     const archivedDocument = await bound.invoke(goalsActions.document, { goal_id: "done" });
     assert.equal(archivedDocument.state.work_status, "completed"); assert.equal(archivedDocument.transfer.kind, "reopen_event_completed");
     await assert.rejects(bound.invoke(goalsActions.active, { ...active, goal_id: "done", idempotency_key: "active-archived" }), { code: "goals.goal.archived" });

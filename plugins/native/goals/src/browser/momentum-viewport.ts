@@ -236,7 +236,7 @@ function bindViewportWheelAndKeys(
 
 /** The Goal graph's camera: drawing, panning, zooming and dragging its nodes. */
 export function momentumViewport(host: ViewportHost) {
-  const state: ViewportState = { camera: { x: 0, y: 0, z: 1 }, overviewCamera: null, autoFit: false, positions: {}, suppressClick: false };
+  const state: ViewportState = { camera: { x: 0, y: 0, z: 1 }, overviewCamera: null, autoFit: false, positions: Object.create(null), suppressClick: false };
   const drawGoalGraph = () => drawGoalGraphCanvas(host, state);
   const fitGoalGraph = (force = false) => {
     const bounds = computeGraphBounds(host, state);
@@ -306,7 +306,10 @@ export function momentumViewport(host: ViewportHost) {
         else state.camera = { ...saved };
         state.autoFit = value.autoFit === true;
       }
-      if (value?.positions && typeof value.positions === "object") state.positions = Object.fromEntries(Object.entries(value.positions).filter(([, p]) => isPoint(p)));
+      if (value?.positions && typeof value.positions === "object") {
+        state.positions = Object.create(null);
+        for (const [id, point] of Object.entries(value.positions)) if (isPoint(point)) state.positions[id] = point;
+      }
     },
     layout: () => {
       bindGoalGraphViewport();

@@ -83,6 +83,18 @@ test("RAC-1262: an unreadable Goal list column stops the snapshot and the Goal l
   } finally { criterionColumn.close(); }
 });
 
+test("an unrecognized system operation fails at the stored cell without inventing an empty progress record", () => {
+  const data = fixture();
+  try {
+    const goalId = createGoal(data.app);
+    for (const payload of [{ operation: "constructor" }, [], null]) {
+      const where = "goal_id = ? AND kind = 'system'";
+      data.store.db.prepare(`UPDATE goal_work_events SET payload_json = ? WHERE ${where}`).run(JSON.stringify(payload), goalId);
+      locatedAt(captured(() => data.app.goalEvents.listEvents(BOARD, goalId, {})), data.store, "goal_work_events", "payload_json", where, goalId);
+    }
+  } finally { data.close(); }
+});
+
 test("RAC-1268: readable rows read the same values again, and null columns read as null", () => {
   const data = fixture();
   try {

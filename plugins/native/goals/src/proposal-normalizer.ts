@@ -229,8 +229,8 @@ export class GoalTreeProposalNormalizer {
       throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location} requires string endpoint IDs`, { key: "common.error.invalid" });
     }
     return {
-      from_goal_id: payload.from_goal_id,
-      to_goal_id: payload.to_goal_id,
+      from_goal_id: payload.from_goal_id.trim(),
+      to_goal_id: payload.to_goal_id.trim(),
       type: this.relationType(payload.type, location),
       reason: this.relationReason(payload, location),
     };
@@ -249,7 +249,7 @@ export class GoalTreeProposalNormalizer {
         throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location} relation ID must be a nonempty string`, { key: "common.error.invalid" });
       }
       if (!hasEndpoints) {
-        return { relation_id: payload.relation_id, reason };
+        return { relation_id: payload.relation_id.trim(), reason };
       }
     }
     const missing = [
@@ -264,11 +264,11 @@ export class GoalTreeProposalNormalizer {
       throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location} requires string endpoint IDs`, { key: "common.error.invalid" });
     }
     return {
-      from_goal_id: payload.from_goal_id,
-      to_goal_id: payload.to_goal_id,
+      from_goal_id: payload.from_goal_id.trim(),
+      to_goal_id: payload.to_goal_id.trim(),
       type: this.relationType(payload.type, location),
       reason,
-      ...(hasRelationId ? { relation_id: payload.relation_id } : {}),
+      ...(hasRelationId ? { relation_id: payload.relation_id!.trim() } : {}),
     };
   }
 

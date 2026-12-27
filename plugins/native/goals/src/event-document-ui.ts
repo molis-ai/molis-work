@@ -3,7 +3,7 @@ import type { GoalEventStateView } from "./contract/goals.js";
 import { GOAL_MATERIAL_SNAPSHOT_SOURCE, GOAL_PLUGIN_OBJECT_SOURCE } from "./contract/goal-event-state.js";
 import type { GoalsDocumentUiPrimitives, GoalsDocumentContext, GoalsDocumentItem } from "./document-ui.js";
 import { unmetReasonText, type GoalHistoryIndexItem } from "./event-history-map.js";
-import { renderProgressSource, formatEventTime } from "./event-history-body.js";
+import { renderProgressSource } from "./event-history-body.js";
 import { createEventDocumentForms } from "./event-forms.js";
 import { historyStatusLabel, historyTypeLabel, isHistoryType } from "./event-history-keys.js";
 import { goalRelationLabel } from "./view-models.js";
@@ -174,10 +174,10 @@ function renderTimeline(items: readonly GoalHistoryIndexItem[], _L: GoalsDocumen
   if (!items.length) return `<p class="no-results">${uiText("goals.event-document-ui.no-timeline-points-yet-they-appear-after-intent")}</p>`;
   const groups = new Map<string, GoalHistoryIndexItem[]>();
   for (const item of items) {
-    const day = formatEventTime(item.received_at).slice(0, 10) || uiText.text("goals.event-document-ui.no-date");
+    const day = item.received_at && Number.isFinite(Date.parse(item.received_at)) ? format.date(item.received_at, "date") : uiText("goals.event-document-ui.no-date");
     groups.set(day, [...(groups.get(day) ?? []), item]);
   }
-  return [...groups.entries()].map(([day, rows]) => `<div class="day-label">${escapeHtml(day)}</div>${rows.map((item) => {
+  return [...groups.entries()].map(([day, rows]) => `<div class="day-label">${day}</div>${rows.map((item) => {
     const current = false;
     const kind = item.lane && item.lane !== "other" ? item.lane : "";
     const time = formatClock(item.received_at);
@@ -193,7 +193,7 @@ function renderTimeline(items: readonly GoalHistoryIndexItem[], _L: GoalsDocumen
       ? pending ? uiText.text("goals.event-document-ui.needs-decision") : uiText.text("goals.event-document-ui.handled")
       : historyStatusLabel(item.status_key, uiText.text) ?? item.status_label;
     return `<button type="button" class="timeline-entry${kind ? ` is-${kind}` : ""}" data-timeline-item="${escapeHtml(item.item_id)}" data-event-id="${escapeHtml(item.event_id ?? "")}" data-source="${escapeHtml(item.source)}" data-original-id="${escapeHtml(item.original_id)}" data-lane="${escapeHtml(item.lane)}" aria-current="${current ? "true" : "false"}" aria-expanded="${current ? "true" : "false"}">
-      <time datetime="${escapeHtml(item.received_at)}">${escapeHtml(time)}</time>
+      <time datetime="${escapeHtml(item.received_at)}">${time}</time>
       <span class="timeline-dot" aria-hidden="true"><span class="timeline-mark">${item.relation ? "↗" : kind === "result" ? "✓" : kind === "decision" ? "◇" : kind === "problem" ? "!" : "·"}</span></span>
       <span class="timeline-copy"><strong>${escapeHtml(title)}</strong><small><b class="timeline-type">${escapeHtml(typeLabel)}</b> <span class="timeline-actor">${escapeHtml(item.actor_id)}</span></small>${statusLabel ? `<em class="history-state">${escapeHtml(statusLabel)}</em>` : ""}</span>
     </button>`;
@@ -300,9 +300,5 @@ function renderRequirements(
 }
 
 function formatClock(value: string): string {
-  if (!value) return "--:--";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value.slice(11, 16) || "--:--";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return value && Number.isFinite(Date.parse(value)) ? format.date(value, "time") : "--:--";
 }

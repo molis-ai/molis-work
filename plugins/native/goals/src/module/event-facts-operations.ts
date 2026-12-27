@@ -19,7 +19,7 @@ export function createGoalEventFactsConfig(context: GoalsCommandContext, records
   function requireRequirementOnGoal(goal: GoalRecord, requirementId: string, reading: GoalAcceptanceReading | undefined): void {
     if (reading?.requirements.some((requirement) => requirement.id === requirementId)) return;
     if (goal.acceptance_criteria.some((criterion) => criterion.criterion_id === requirementId)) return;
-    const linked = records.requirements.linkedGoal(requirementId);
+    const linked = records.requirements.linkedGoal(requirementId, goal.goal_id);
     if (linked === goal.goal_id) return;
     if (linked || context.repository.criterionGoalId(requirementId)) {
       throw goalErrors["goals.event_config.cross_goal_requirement"]("Requirement belongs to another goal", { key: "goals.error.event-config.cross-goal-requirement" });

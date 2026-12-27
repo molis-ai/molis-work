@@ -37,7 +37,7 @@ test("RING-07 HumanReview summary keeps statements and pass conditions without b
   assert.match(summary, /Measured &quot;&lt;x&gt;/);
   assert.match(summary, /通过条件：At least 90/);
   assert.doesNotMatch(summary, /criterion_id|decision_method|required_evidence|report、check/);
-  assert.match(renderer.renderAcceptanceSummary(item("empty")), /还没有填写完成标准/);
+  assert.ok(renderer.renderAcceptanceSummary(item("empty")).includes(t("goals.context-records-ui.definition-done-missing-add-criteria-that-can-be")));
 });
 
 test("context distinguishes local satisfaction, historical parent coverage and child direction", () => {
@@ -51,7 +51,7 @@ test("context distinguishes local satisfaction, historical parent coverage and c
   const model = view([parent, child], relations);
   const coverage = renderer.renderContractCoverage(parent, model);
   assert.match(coverage, /部分覆盖/);
-  assert.match(coverage, /历史父子层级覆盖信息/);
+  assert.ok(coverage.includes(t("goals.context-coverage-ui.historical-parent-child-contract-coverage")));
   const progress = renderer.renderChildProgress(parent, model);
   assert.ok(progress.includes(t.text("goals.goal-state-explanation.done-total-child-goals-complete-each-goal-closes", { done: 1, total: 1 })));
   assert.match(progress, /href="\/goals\/child"/);
@@ -59,5 +59,5 @@ test("context distinguishes local satisfaction, historical parent coverage and c
   assert.ok(childHtml.includes(t.text("goals.context-coverage-ui.only-means-current-goal-s-own-agreement-satisfied")));
   assert.match(childHtml, /Full product · 还有缺口/);
   parent.goal.decomposition_review = null;
-  assert.match(renderer.renderContractCoverage(parent, model), /早期记录未保存层级覆盖信息/);
+  assert.ok(renderer.renderContractCoverage(parent, model).includes(t("goals.context-coverage-ui.no-parent-child-contract-coverage-was-recorded-historical")));
 });

@@ -203,11 +203,7 @@ export function createGoalEventConcerns(facts: GoalEventFactsRepository, records
       if (!decisionHasEffect(cited, "accept_concerns") || !decisionCoversConcern(cited, concern)) {
         throw goalErrors["goals.event_concern.accept_requires_user_decision"]("Decision does not accept this concern", { key: "goals.error.event-concern.accept-requires-user-decision" });
       }
-      reuseDecision(goal, cited, reading);
-      return;
-    }
-    const opened = facts.workEvents.getWorkEvent(goal.goal_id, concern.event_id);
-    if (cited) {
+    } else if (cited) {
       if (!decisionCoversConcern(cited, concern) && !scopeIsSubset(concern.scope, cited.scope)) {
         throw goalErrors["goals.event_decision.scope_expanded"]("Concern is outside the decision scope", { key: "goals.error.event-decision.scope-expanded" });
       }
@@ -217,14 +213,17 @@ export function createGoalEventConcerns(facts: GoalEventFactsRepository, records
       ) {
         throw goalErrors["goals.event_decision.invalid_effect"]("A rejection cannot resolve or overturn a concern", { key: "goals.error.event-decision.invalid-effect" });
       }
+    } else if (supporting.length === 0 && actorKind !== "user") {
+      throw goalErrors["goals.event_concern.evidence_required"]("Concern resolution lacks evidence or a decision", { key: "goals.error.event-concern.evidence-required" });
+    }
+    const opened = facts.workEvents.getWorkEvent(goal.goal_id, concern.event_id);
+    if (cited) {
       reuseDecision(goal, cited, reading);
       const citedEventId = records.decisions.getAppliedDecisionEventId(goal.goal_id, cited.decision_id);
       const citedEvent = citedEventId ? facts.workEvents.getWorkEvent(goal.goal_id, citedEventId) : null;
       if (opened && (!citedEvent || citedEvent.journal_seq <= opened.journal_seq)) {
         throw goalErrors["goals.event_concern.evidence_not_subsequent"]("Decision must follow the concern", { key: "goals.error.event-concern.evidence-not-subsequent" });
       }
-    } else if (supporting.length === 0 && actorKind !== "user") {
-      throw goalErrors["goals.event_concern.evidence_required"]("Concern resolution lacks evidence or a decision", { key: "goals.error.event-concern.evidence-required" });
     }
     for (const eventId of supporting) {
       const event = facts.workEvents.getWorkEvent(goal.goal_id, eventId);

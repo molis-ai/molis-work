@@ -141,6 +141,16 @@ test("part_of becomes deterministic group bands rather than topology edges", () 
   assert.ok(view.groups.some((group) => group.root_goal_id === "PROGRAM" && group.goal_count === 3));
 });
 
+test("a Goal named like the standalone group keeps its own children", () => {
+  const view = buildGoalMomentumView(
+    [goal("__standalone__"), goal("child"), goal("independent")],
+    [relation("part", "child", "__standalone__", "part_of")], undefined, NOW, "Independent",
+  );
+  assert.deepEqual(view.groups.map(group => [group.root_goal_id, group.goal_count]), [[null, 1], ["__standalone__", 2]]);
+  assert.equal(new Set(view.groups.map(group => group.group_id)).size, 2);
+  assert.equal(view.groups[1]?.title, "__standalone__");
+});
+
 test("dependency cycles and dangling relations remain visible with integrity diagnostics", () => {
   const view = buildGoalMomentumView(
     [goal("A"), goal("B"), goal("C")],

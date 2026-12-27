@@ -69,18 +69,19 @@ export function createFrameAssetPicker(
     const rect = targetCanvas.getBoundingClientRect();
     const accept = captureAsset(rect.left + rect.width / 2 - 70, rect.top + Math.min(rect.height / 2, 120), pickerSurface, pickerGoal);
     if (!accept) return;
+    const signal = pickerRead?.signal;
     button.disabled = true;
+    const failed = () => {
+      if (signal?.aborted || !button.isConnected) return;
+      button.disabled = false;
+      host.showToast(globalThis.t.text("goals.frame-container-client.drop-content-unreadable"), true);
+    };
     try {
-      const fresh = asset.source ? await (await host.frameAssets()).resolve(asset, pickerRead?.signal) : asset;
-      if (!fresh || !accept(fresh)) {
-        button.remove();
-        return;
-      }
+      const fresh = asset.source ? await (await host.frameAssets()).resolve(asset, signal) : asset;
+      if (signal?.aborted || !button.isConnected) return;
+      if (!fresh || !accept(fresh)) { failed(); return; }
       picker.close();
-    } catch {
-      button.remove();
-      return;
-    }
+    } catch { failed(); return; }
     requestAnimationFrame(() => (targetWorld.lastElementChild as HTMLElement | null)?.focus({ preventScroll: true }));
   };
 
@@ -112,7 +113,7 @@ export function createFrameAssetPicker(
 
   const openPicker = async (targetSurface: HTMLElement, button: HTMLElement) => {
     const goalId = goalOfSurface(targetSurface);
-    if (!goalId || boardTab(goalId) || !targetSurface.checkVisibility({ visibilityProperty: true })) return;
+    if (!goalId || !targetSurface.checkVisibility({ visibilityProperty: true })) return;
     pickerRead?.abort();
     pickerRead = new AbortController();
     const signal = pickerRead.signal, version = receivingVersion();
@@ -202,7 +203,7 @@ function bindSurfacePointerPan(
   canvas.addEventListener("pointerdown", (event) => {
     const el = elementOf(event);
     const goalId = goalOf();
-    if (event.button !== 0 || !goalId || boardTab(goalId) || !el) return;
+    if (event.button !== 0 || !goalId || !el) return;
     if (el.closest("[data-frame-add-content], [data-frame-block-close], [data-frame-block-retry], [data-frame-block-body]")) return;
     const block = el.closest<HTMLElement>("[data-frame-block]");
     const frame = frameOf(goalId);
@@ -283,7 +284,7 @@ function bindSurfaceBlockClicks(
     }
     if (el.closest('[data-frame-block-body] :is(a, button, summary, input, select, textarea, [role="button"])')) return;
     const article = el.closest<HTMLElement>("[data-frame-block]");
-    if (!article || !goalId || boardTab(goalId)) return;
+    if (!article || !goalId) return;
     const frame = frameOf(goalId);
     if (frame.expanded === article.dataset.frameBlock) return;
     frame.expanded = article.dataset.frameBlock || "";
@@ -341,7 +342,7 @@ export function bindSurfaceGestures(target: HTMLElement, parts: SurfaceParts) {
   bindSurfaceBlockClicks(canvas, host, goalOf, frameOf, drawGoalFrames, persist, () => ignoreClick);
   canvas.addEventListener("wheel", (event) => {
     const goalId = goalOf();
-    if (!goalId || boardTab(goalId) || elementOf(event)?.closest("[data-frame-block-body]")) return;
+    if (!goalId || elementOf(event)?.closest("[data-frame-block-body]")) return;
     event.preventDefault();
     const frame = frameOf(goalId);
     if (event.ctrlKey || event.metaKey) {
@@ -361,7 +362,7 @@ export function bindSurfaceGestures(target: HTMLElement, parts: SurfaceParts) {
   target.addEventListener("click", (event) => {
     const zoom = elementOf(event)?.closest<HTMLElement>("[data-frame-zoom]");
     const goalId = goalOf();
-    if (!zoom || !goalId || boardTab(goalId)) return;
+    if (!zoom || !goalId) return;
     const frame = frameOf(goalId);
     frame.camera.z = clampZoom(frame.camera.z * (zoom.dataset.frameZoom === "in" ? 1.15 : .85));
     setCamera(target, goalId);

@@ -81,11 +81,13 @@ const loadReadingBody = (body: HTMLElement, block: FrameBlock, row: HTMLElement 
 };
 /** A frame redraw replaces a block's article while its body is still being read; the new body joins the read already
  *  under way instead of asking the owner again. The share ends when the read settles, so a later open reads afresh. */
-const reads = new Map<string, Promise<string>>();
-const readOnce = (key: string, read: () => Promise<string>) => {
+const pending = new WeakMap<ReadBlock, Map<string, Promise<string>>>();
+const readOnce = (key: string, read: ReadBlock, target: UiFrameBlockTarget) => {
+  let reads = pending.get(read);
+  if (!reads) pending.set(read, reads = new Map());
   const running = reads.get(key);
   if (running) return running;
-  const started = read().finally(() => reads.delete(key));
+  const started = read(target).finally(() => reads.delete(key));
   reads.set(key, started);
   return started;
 };
@@ -118,7 +120,7 @@ export const fillBody = async (
       : block.kind === "artifact" ? { kind: "artifact", version_uuid: block.itemId } : null;
     if (target) {
       const key = target.kind === "stage" ? "stage:" + target.surface + "/" + target.objectId : "artifact:" + target.version_uuid;
-      const html = await readOnce(key, () => readBlock(target));
+      const html = await readOnce(key, readBlock, target);
       if (!body.isConnected || body.dataset.loadToken !== token) return;
       const template = document.createElement("template");
       template.innerHTML = html.trim();
@@ -179,8 +181,9 @@ const pinnedTab = (tab: string, current: string, label: string) => {
   return button;
 };
 /** The container tabs: the three board views, then one tab for each open Goal frame. */
-export const containerTabs = (current: string, openIds: readonly string[], goalTitle: (goalId: string) => string) => {
+export const containerTabs = (board: string, goal: string, openIds: readonly string[], goalTitle: (goalId: string) => string) => {
   const fragment = document.createDocumentFragment();
+  const current = goal ? "" : board;
   fragment.append(pinnedTab("list", current, globalThis.t.text("goals.frame-container-client.list")),
     pinnedTab("canvas", current, globalThis.t.text("goals.frame-container-client.goal-canvas")),
     pinnedTab("kanban", current, globalThis.t.text("goals.frame-container-client.board")));
@@ -188,9 +191,10 @@ export const containerTabs = (current: string, openIds: readonly string[], goalT
     const tab = document.createElement("div");
     tab.className = "container-tab";
     tab.dataset.containerTab = goalId;
+    tab.dataset.frameTab = goalId;
     tab.setAttribute("role", "tab");
     tab.title = goalTitle(goalId);
-    if (current === goalId) tab.setAttribute("aria-current", "page");
+    if (goal === goalId) tab.setAttribute("aria-current", "page");
     const label = document.createElement("span");
     label.textContent = tab.title;
     const close = document.createElement("button");

@@ -308,28 +308,30 @@ export function requiredClosureKind(value: unknown): GoalEventClosureKind {
 type DecisionEffects = NonNullable<RecordGoalUserDecisionInput["effects"]>;
 
 /**
- * A decision's effects: the ones it states, or, without any, a yes or no to the concerns and the action its scope names. A requirement
- * is accepted or returned on the platform's per-item review now (contract-design §10.3), so no decision recorded here has an effect on
- * one, and a decision whose scope names requirements and nothing else decides nothing.
+ * Only an explicit yes or no can stand in for omitted effects. No boxes checked means no action, even when the
+ * request names an action. The platform's per-item review handles requirements (contract-design §10.3).
  */
 function normalizeTrustedDecision(
   input: Pick<RecordGoalUserDecisionInput, "accepts_requirements" | "effects">,
   scope: GoalEventScope,
 ): { effects: DecisionEffects; accepts_requirements: boolean } {
-  if (input.effects?.length) {
-    const effects = normalizeEffects(input.effects);
+  let effects: DecisionEffects = [];
+  if (input.effects !== undefined) {
+    effects = normalizeEffects(input.effects);
     assertEffectsMatchScope(effects, scope);
-    return { effects, accepts_requirements: input.accepts_requirements === true };
-  }
-  const effects: DecisionEffects = [];
-  if (input.accepts_requirements === true) {
+    if (input.accepts_requirements !== undefined && (!effects.length || effects.some(({ kind }) =>
+      (kind === "authorize_action" || kind === "authorize_agreement_change" || kind === "accept_concerns") !== input.accepts_requirements
+    ))) {
+      throw goalErrors["goals.event_decision.effect_conflict"]("Explicit effects disagree with the answer", { key: "goals.error.event-decision.effects-inconsistent" });
+    }
+  } else if (input.accepts_requirements === true) {
     if (scope.concern_ids.length) effects.push({ kind: "accept_concerns" });
     if (scope.action) effects.push({ kind: "authorize_action", action: scope.action });
-  } else {
+  } else if (input.accepts_requirements === false) {
     if (scope.concern_ids.length) effects.push({ kind: "reject_concerns" });
     if (scope.action) effects.push({ kind: "deny_action", action: scope.action });
   }
-  if (!effects.length && scope.requirement_ids.length) {
+  if (!effects.length && scope.requirement_ids.length && !scope.action && !scope.concern_ids.length && !scope.event_ids.length) {
     throw goalErrors["goals.event_decision.effect_scope_mismatch"]("Requirement review is outside goal decision scope", { key: "goals.error.review-requirements-separately" });
   }
   return { effects, accepts_requirements: input.accepts_requirements === true };
@@ -350,7 +352,9 @@ export function currentActionDecision(
 ): GoalEventAppliedDecisionView | null {
   let current: GoalEventAppliedDecisionView | null = null;
   for (const decision of decisions) {
-    if (decision.scope.action === action) current = decision;
+    if (decision.scope.action === action && (
+      decisionHasEffect(decision, "authorize_action", action) || decisionHasEffect(decision, "deny_action", action)
+    )) current = decision;
   }
   return current;
 }
@@ -557,7 +561,10 @@ export function resolveRecordedDecision(
     if (extra.length) {
       throw goalErrors["goals.event_decision.effect_widened"]("Approval adds an effect or change outside the request", { key: "goals.error.event-decision.effect-widened" });
     }
-    if (authorize && deny) {
+    if (!authorize && !deny && (input.effects !== undefined || input.accepts_requirements === undefined)) {
+      throw goalErrors["goals.event_decision.invalid_effect"]("Agreement change requires a choice", { key: "goals.event-forms-decision.must-choose-approve-reject-business-options-above-not" });
+    }
+    if ((authorize && (deny || input.accepts_requirements === false)) || (deny && input.accepts_requirements === true)) {
       throw goalErrors["goals.event_decision.effect_conflict"]("Agreement change both approved and denied", { key: "goals.error.event-decision.effect-conflict" });
     }
     if (input.scope && (input.scope.requirement_ids?.length || input.scope.event_ids?.length || input.scope.concern_ids?.length || input.scope.action)) {
@@ -565,11 +572,7 @@ export function resolveRecordedDecision(
         throw goalErrors["goals.event_decision.scope_expanded"]("Approval changed the requested scope", { key: "goals.error.event-decision.scope-expanded" });
       }
     }
-    const accepts = input.accepts_requirements === true || authorize;
-    if (accepts) {
-      if (deny) {
-        throw goalErrors["goals.event_decision.effect_conflict"]("Agreement change both approved and denied", { key: "goals.error.event-decision.effect-conflict" });
-      }
+    if (input.accepts_requirements === true || authorize) {
       if (input.authorized_change) {
         const left = JSON.stringify(canonicalizeValue(input.authorized_change));
         const right = JSON.stringify(canonicalizeValue(proposed));
@@ -611,9 +614,16 @@ function normalizeEffects(effects: DecisionEffects): DecisionEffects {
       "goals.event_decision.invalid_effect",
       "Invalid goal decision effect", { key: "goals.error.event-decision.invalid-effect" },
     );
-    const action = raw.action?.trim();
+    const action = kind === "authorize_action" || kind === "deny_action" ? raw.action?.trim() : undefined;
     if ((kind === "authorize_action" || kind === "deny_action") && !action) {
       throw goalErrors["goals.event_decision.invalid_effect"]("Action authorization lacks a target action", { key: "goals.error.event-decision.invalid-effect" });
+    }
+    const opposite = kind === "accept_concerns" ? "reject_concerns"
+      : kind === "reject_concerns" ? "accept_concerns"
+      : kind === "authorize_action" ? "deny_action"
+      : kind === "deny_action" ? "authorize_action" : null;
+    if (opposite && seen.has(`${opposite}:${action ?? ""}`)) {
+      throw goalErrors["goals.event_decision.effect_conflict"]("Conflicting decision effects on the same subject", { key: "goals.error.event-decision.effects-inconsistent" });
     }
     const key = `${kind}:${action ?? ""}`;
     if (seen.has(key)) continue;

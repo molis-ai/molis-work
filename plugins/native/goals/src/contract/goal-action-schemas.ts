@@ -230,4 +230,5 @@ export const goalContractSchema: ActionSchema = object({ board, observed_event_c
     ...coverage.properties as Record<string, ActionSchema> })), relations: array(goalRelationSchema),
   resolved_policy: goalPolicySchema, ...proposals });
 
-export const goalProgressResultSchema = object({ event_id: text, observed_event_cursor: count, replayed: boolean, recorded: { const: true }, progress_summary: progress });
+export const goalProgressResultSchema = object({ event_id: text, observed_event_cursor: count, replayed: boolean, recorded: { const: true },
+  progress_summary: progress, previous_cursor: count }, ["event_id", "observed_event_cursor", "replayed", "recorded", "progress_summary"]);

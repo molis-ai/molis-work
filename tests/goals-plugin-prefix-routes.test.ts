@@ -114,12 +114,8 @@ test("RAC-1511 the plugin prefix creates a Goal and a relation retry is only rep
   const three = await relation(otherId);
   assert.equal(three.status, 200, `header-only relation: ${JSON.stringify(three.body)}`);
   const four = await relation(otherId);
-  if (four.status === 200) {
-    assert.notEqual(four.body!.relation_id, three.body!.relation_id, "a header-only retry makes a new relation");
-    assert.equal(four.body!.replayed, false);
-  } else {
-    assert.equal(four.status, 400, `a header-only retry is not a replay: ${JSON.stringify(four.body)}`);
-  }
+  assert.equal(four.status, 400, `a header-only retry cannot add a duplicate: ${JSON.stringify(four.body)}`);
+  assert.equal((four.body as unknown as { code: string }).code, "goals.planning.relation_duplicate");
 });
 
 /** RAC-1512: whole confirmation reaches the action policy through the Runtime route's own user_action. */

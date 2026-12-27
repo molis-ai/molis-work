@@ -1,4 +1,4 @@
-import { elementOf } from "./dom.js";
+import { elementOf, goalRoutePart } from "./dom.js";
 import type { GoalListItem, SetWorkspaceMode } from "./dom.js";
 
 export interface WorkFrameHost {
@@ -74,7 +74,7 @@ export function panelsClient(host: PanelsHost) {
   const { documentPane, activateFocusSection, queueSave, openEventReader, getHash, replaceHash } = host;
   // The same frame can show another Goal before the workbench URL changes.
   const hashTarget = () => {
-    const id = decodeURIComponent((getHash ? getHash() : location.hash).slice(1));
+    const id = goalRoutePart((getHash ? getHash() : location.hash).slice(1));
     return id && documentPane.contains(document.getElementById(id)) ? id : "";
   };
   const goalFactorKeys = ["relations", "rules"];
@@ -128,8 +128,9 @@ export function panelsClient(host: PanelsHost) {
       button.setAttribute("tabindex", active ? "0" : "-1");
     });
     if (updateHash) {
-      if (replaceHash) replaceHash("#" + activePanel.id);
-      else history.replaceState(history.state, "", "#" + activePanel.id);
+      const hash = "#" + encodeURIComponent(activePanel.id);
+      if (replaceHash) replaceHash(hash);
+      else history.replaceState(history.state, "", hash);
     }
     if (persist) queueSave();
     return true;
@@ -223,6 +224,7 @@ export function treeClient(host: TreeHost) {
         while (parent) {
           parent.hidden = false;
           parent.classList.remove("is-collapsed");
+          parent.querySelector(":scope > .tree-row [data-tree-toggle]")?.setAttribute("aria-expanded", "true");
           parent = parent.parentElement?.closest<HTMLElement>("[data-tree-item]");
         }
       });
@@ -230,11 +232,11 @@ export function treeClient(host: TreeHost) {
     const count = document.querySelector<HTMLElement>("[data-tree-filter-count]");
     const empty = treeScroll?.querySelector<HTMLElement>("[data-tree-filter-empty]");
     const suffix = count?.dataset.treeSuffix || "";
-    if (count) {
-      const suffixText = suffix ? suffix + " " : "";
+    // Only the current collection is filterable. The archive and trash keep their own totals.
+    if (count && !suffix) {
       count.textContent = !query && selectedStatuses.size === 0
-        ? globalThis.t.text("goals.tree-client.count-suffix-goals", { count: items.length, suffix: suffixText })
-        : globalThis.t.text("goals.tree-client.showing-shown-total-suffix-goals", { shown: matched.length, total: items.length, suffix: suffixText });
+        ? globalThis.t.text("goals.tree-client.count-suffix-goals", { count: items.length, suffix: "" })
+        : globalThis.t.text("goals.tree-client.showing-shown-total-suffix-goals", { shown: matched.length, total: items.length, suffix: "" });
     }
     if (empty) empty.hidden = matched.length > 0 || items.length === 0;
     updateGraphVisibility();
@@ -418,11 +420,11 @@ export function navigationClient(host: NavigationHost) {
     const rootGoalId = pathname === collectionRoot
       ? String((event.state as { goalId?: unknown } | null)?.goalId || "")
       : "";
-    const goalId = match ? decodeURIComponent(match[1]) : rootGoalId;
+    const goalId = match ? goalRoutePart(match[1]) : rootGoalId;
     if (goalId) void selectGoal(goalId, false);
   };
   const handleGoalHashChange = () => {
-    const targetId = decodeURIComponent((getHash ? getHash() : location.hash).slice(1));
+    const targetId = goalRoutePart((getHash ? getHash() : location.hash).slice(1));
     openEventReaderFromHash();
     const factor = goalFactorFromHash();
     if (factor) setGoalFactor(factor, true);

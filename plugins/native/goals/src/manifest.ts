@@ -157,9 +157,9 @@ export const goalsManifest: PluginManifest = {
     { permission: PLUGIN_CONTEXT_LEDGER_READ_PERMISSION, reason: "读取目标的交付物和输入资料引用", reason_text: { key: "goals.permission.context-ledger-read.reason" } },
     { permission: PLUGIN_CONTEXT_LEDGER_WRITE_PERMISSION, reason: "记下目标的交付物和输入资料引用", reason_text: { key: "goals.permission.context-ledger-write.reason" } },
     { permission: "actions:delegate", reason: "按你的权限读取成果版本，并请原插件将资料保存为固定版本", reason_text: { key: "goals.permission.actions-delegate.reason" } },
-    { permission: "actions:invoke", reason: "读写目标的要求与认可记录", reason_text: { key: "goals.permission.actions-invoke.reason" } },
+    { permission: "actions:invoke", reason: "读取验收状态，为新目标登记验收要求", reason_text: { key: "goals.permission.actions-invoke.reason" } },
     { permission: ACCEPTANCE_READ_PERMISSION, reason: "读取目标关联的要求与认可状态", reason_text: { key: "goals.permission.acceptance-read.reason" } },
-    { permission: ACCEPTANCE_REPORT_PERMISSION, reason: "同步目标的要求与验证汇报", reason_text: { key: "goals.permission.acceptance-report.reason" } },
+    { permission: ACCEPTANCE_REPORT_PERMISSION, reason: "将新目标的验收要求提交到要求栏", reason_text: { key: "goals.permission.acceptance-report.reason" } },
   ],
   // A Goal's requirements are the platform's (contract-design §10.3): Goals reads them, and hangs a new Goal's, as the subject's provider.
   capabilities: { provides: [] },

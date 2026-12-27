@@ -140,6 +140,34 @@ test("unowned historical documents hide write triggers and keep reading", () => 
   assert.match(html, /data-open-goal-trash/);
 });
 
+test("agreement review follows the original outcome and keeps refusal available when it changes", () => {
+  const output = (current: string) => render({ ...item(), event_work: true }, {
+    eventDocument: {
+      state: {
+        goal_id: "goal-a", owner: { kind: "event_work" }, work_status: "open", can_record: true, observed_event_cursor: 1,
+        agreement: { version: 1, outcome: current }, config: { version: 1 }, concerns: [], gaps: [], current_decisions: [],
+        requirements: [{ requirement_id: "added-after-request", bound_type_ids: [] }],
+        pending_decisions: [{
+          request_id: "req-1", event_id: "ev-1", question: "Revise?", purpose: "agreement_change", options: [],
+          scope: { requirement_ids: [], event_ids: [], concern_ids: [], action: "set_agreement" },
+          commitment: { outcome: "Original", requirements: [] }, proposed_change: { outcome: "Revision" },
+        }],
+      },
+      timeline: { items: [], next_cursor: null }, types: [], acceptance: null, transfer: { available: false, kind: null },
+    } as never,
+  });
+  for (const locale of ["zh", "en", "ja"]) withGoalLocale(locale, () => {
+    const warning = t("goals.event-forms-decision.result-requirement-request-was-based-has-changed-so");
+    const current = output("Original");
+    assert.ok(!current.includes(warning));
+    assert.match(current, /name="agreement_change_decision" value="authorize" required>/);
+    const stale = output("Changed");
+    assert.ok(stale.includes(warning));
+    assert.match(stale, /name="agreement_change_decision" value="authorize"[^>]+disabled/);
+    assert.match(stale, /name="agreement_change_decision" value="deny" required>/);
+  });
+});
+
 test("F-goals-08: history timeline and bodies localize all types, effects, concerns, relations and entities across zh/en/ja", () => {
   const operations = [
     "progress_summary", "observation_note", "concern_opened", "concern_resolved",
@@ -263,5 +291,13 @@ test("F-goals-08: history timeline and bodies localize all types, effects, conce
     { journal: journalEvents[3] as never },
     { translate: t.text, escapeHtml },
   ));
+  const removed = withGoalLocale("en", () => renderHistoryItemBody(
+    journalItems[4]!, { journal: journalEvents[4] as never }, { translate: t.text, escapeHtml },
+  ));
+  const direction = withGoalLocale("en", () => t("goals.event-history-body.goal-above-needs-goal-below-finish-before-can"));
+  assert.ok(journalRelationBody.includes(direction));
+  assert.ok(journalRelationBody.includes(`<code>${journalEvents[3]!.event_id}</code>`));
+  assert.ok(journalCreatedBody.includes(`<code>${journalEvents[0]!.event_id}</code>`));
+  assert.ok(!removed.includes(direction));
   assert.doesNotMatch(journalRelationBody, /\p{Script=Han}/u, `en relation journal body must not leak Chinese: ${journalRelationBody}`);
 });

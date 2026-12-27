@@ -252,7 +252,7 @@ export const GOAL_CANVAS_STYLES = `
   .goal-kanban-column[data-kanban-column="blocked"] .goal-kanban-status { color: var(--tone-blocked, var(--red)); }
   .goal-kanban-column[data-kanban-column="completed"] .goal-kanban-status { color: var(--tone-done, var(--green)); }
   .goal-kanban-card > .goal-kanban-status { display: none; }
-  .goal-kanban-group-name { min-width: 0; white-space: nowrap; }
+  .goal-kanban-group-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .goal-kanban-count { color: var(--muted); font-size: 12px; font-weight: 400; font-variant-numeric: tabular-nums; flex: none; }
   .goal-kanban-empty { margin: 0; padding: 8px 12px; border: 1px dashed var(--line); border-radius: 6px; color: var(--muted); font-size: 12px; }
   .goal-kanban-column [data-kanban-cards] { position: absolute; inset: 36px 0 0; flex: none; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding: 0 0 8px; }
@@ -279,7 +279,7 @@ export const GOAL_CANVAS_STYLES = `
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details[open] > summary { background: color-mix(in srgb, var(--ink) 4.5%, transparent); }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details > summary:hover { background: color-mix(in srgb, var(--ink) 6.5%, transparent); }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column > details > summary:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-group-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-soft); }
+    .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-group-name { color: var(--ink-soft); }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-count { color: var(--faint); font-size: 13px; font-weight: 400; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-column [data-kanban-cards] { position: static; inset: auto; overflow: visible; gap: 0; padding: 4px 0 0; height: auto; }
     .goal-canvas-shell[data-board-view="kanban"] .goal-kanban-empty { display: none; }

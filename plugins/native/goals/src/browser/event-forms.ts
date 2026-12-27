@@ -1,10 +1,10 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readGoalArtifacts } from "./artifact-reads.js";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import type { Route } from "./dom.js";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { collectPages, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { historyStatusLabel, historyTypeLabel, isHistoryType } from "../event-history-keys.js";
 import { relationWord } from "../relation-words.js";
 
@@ -75,20 +75,8 @@ export function eventDeliverables(host: { readonly route: Route; readonly goalId
     else list.textContent = globalThis.t.text("goals.event-document-deliverables.loading-artifacts");
     try {
       const read = <T>(path: string) => molisWorkRequest<T>(route(path), { fallback: globalThis.t.text("goals.event-document-deliverables.deliverable-list-could-not-be-read-check-again") });
-      const readPages = async <T>(kind: "deliverables" | "candidates") => {
-        let stopped = false;
-        const rows = await collectPages<T>(
-          cursor => {
-            const query = new URLSearchParams();
-            if (kind === "candidates") query.set("kind", kind);
-            if (cursor !== null) query.set("cursor", cursor);
-            const path = GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(currentGoal) + "/deliverables";
-            return read<Page<T>>(query.size ? path + "?" + query : path);
-          },
-          { onPage: () => { if (left()) { stopped = true; return false; } } },
-        );
-        return stopped ? [] : rows;
-      };
+      const readPages = <T>(kind: "deliverables" | "candidates") => readGoalArtifacts<T>(route, currentGoal, kind, left,
+        globalThis.t.text("goals.event-document-deliverables.deliverable-list-could-not-be-read-check-again"));
       const [library, recorded, candidates] = await Promise.all([read<{ versions?: LibraryVersion[] }>("/api/artifacts/versions"),
         readPages<RecordedDeliverable>("deliverables"), readPages<PinCandidate>("candidates")]);
       if (left()) return;
@@ -322,6 +310,7 @@ export interface TimelineItem {
   readonly received_at?: string;
   readonly title?: string;
   readonly type_label?: string;
+  readonly title_from_type?: boolean;
   readonly type_key?: string;
   readonly actor_id?: string;
   readonly status_label?: string;
@@ -345,7 +334,6 @@ export const applyLaneFilter = (node: HTMLElement, filter: string) => {
   node.hidden = filter !== "all" && node.dataset.lane !== filter;
 };
 
-const pad = (value: number) => String(value).padStart(2, "0");
 const markOf = (item: TimelineItem) => item.relation ? "↗" : item.lane === "result" ? "✓" : item.lane === "decision" ? "◇" : item.lane === "problem" ? "!" : "·";
 
 /** Appends the rows of `items` the timeline does not show yet, under a day heading when the day changes. */
@@ -359,7 +347,7 @@ export const appendTimelineItems = (nav: HTMLElement, items: readonly TimelineIt
     const received = item.received_at || "";
     const date = new Date(received);
     const validDate = !Number.isNaN(date.getTime());
-    const day = validDate ? date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()) : globalThis.t.text("goals.event-document-client.no-date");
+    const day = validDate ? globalThis.format.date(received, "date") : globalThis.t.text("goals.event-document-client.no-date");
     if (day !== lastDay) {
       const heading = document.createElement("div");
       heading.className = "day-label";
@@ -379,14 +367,14 @@ export const appendTimelineItems = (nav: HTMLElement, items: readonly TimelineIt
     button.setAttribute("aria-current", String(item.item_id === reading.item));
     button.setAttribute("aria-expanded", "false");
     applyLaneFilter(button, reading.filter);
-    const time = validDate ? pad(date.getHours()) + ":" + pad(date.getMinutes()) : "--:--";
+    const time = validDate ? globalThis.format.date(received, "time") : "--:--";
     const typeKey = item.type_key;
     const hasTypeKey = isHistoryType(typeKey);
     const typeLabel = hasTypeKey ? historyTypeLabel(typeKey, globalThis.t.text) : (item.type_label || "");
     const relationLabel = item.relation?.type && RELATION_TYPES.has(item.relation.type) ? relationWord(item.relation.type, "out", globalThis.t.text) : (item.relation?.label || "");
     const title = item.relation && item.relation.from_title && item.relation.to_title
       ? item.relation.from_title + " → " + relationLabel + " → " + item.relation.to_title
-      : (item.source === "journal" && item.title === item.type_label && hasTypeKey ? typeLabel : (item.title || ""));
+      : (item.title_from_type && hasTypeKey ? typeLabel : (item.title || ""));
     const status = item.type_key === "decision_requested"
       ? pending.has(item.event_id || "") ? globalThis.t.text("goals.event-document-client.needs-decision") : globalThis.t.text("goals.event-document-client.handled")
       : historyStatusLabel(item.status_key, globalThis.t.text) ?? item.status_label;
@@ -476,7 +464,7 @@ const FORM_PATHS: Readonly<Record<string, string>> = {
 /** The Goal route an event form writes to. */
 export const formPath = (kind: string) => (Object.hasOwn(FORM_PATHS, kind) ? FORM_PATHS[kind] : "/event-report");
 
-const words = (value: string) => value.split(/[\s,]+/).filter(Boolean);
+const words = (value: string) => value.split(/[\s,，、]+/).filter(Boolean);
 
 const concernPayload = (form: HTMLFormElement, text: (name: string) => string) => {
   const action = text("action") || "open";
@@ -503,7 +491,7 @@ const decisionPayload = (form: HTMLFormElement, text: (name: string) => string) 
       conclusion: text("conclusion"),
       effects: agreementChoice === "authorize"
         ? [{ kind: "authorize_agreement_change" }]
-        : [{ kind: "deny_action", action: "set_agreement" }],
+        : agreementChoice === "deny" ? [{ kind: "deny_action", action: form.dataset.pendingAction || "set_agreement" }] : [],
     };
   }
   const pendingAction = form.dataset.pendingAction || text("action");

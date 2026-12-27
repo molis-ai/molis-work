@@ -644,6 +644,8 @@ test("RAC-2680 exact dictionary comparison checks assignment boundaries and reta
 const keys = JSON.parse(readFileSync(new URL("stable-keys.json", GOLDEN), "utf8")) as Record<"words" | "interpolation", string[]>;
 
 const reviewedChinese: Readonly<Record<string, string>> = {
+  "goals.frame-stage.add-reference-original-stays-its-source": "添加引用后，原内容仍保留在原处。",
+  "goals.inputs.accept-input": "确认使用",
   "goals.capsule-items.open-goal-see-latest-progress-next-step": "打开这个目标，查看最新进展和下一步。",
   "goals.guidance-document.project-s-stable-way-working": "项目通常按什么顺序推进工作",
   "goals.guidance-document.shared-standard-completed-work": "工作完成时应达到的共同质量标准",
@@ -656,15 +658,16 @@ const reviewedChinese: Readonly<Record<string, string>> = {
   "goals.inputs.add-input": "添加输入…",
   "goals.inputs.create-goal": "或为这个目标新建",
   "goals.inputs.couldn-t-remove": "移除失败",
-  "goals.inputs.couldn-t-accept": "认可失败",
+  "goals.inputs.couldn-t-accept": "未能确认",
   "goals.inputs.version-unavailable": "这个版本暂不可用",
   "goals.inputs.version-archived": "这个版本已归档",
   "goals.inputs.version-can-t-be-found": "找不到这个版本",
-  "goals.inputs.follow-original-goal-sees-now-fix-version-goal": "「跟随原文」始终引用最新内容；「固定版本」保留加入时的内容，不受原件后续修改影响。",
+  "goals.inputs.follow-original-goal-sees-now-fix-version-goal": "「跟随原文」引用原件，文件更新后可能需要你复核。「固定版本」保留选定版本，不受后续修改影响。",
   "goals.workbench-stage.goal-workspace": "目标工作区",
 };
 
 const reviewedEnglish: Readonly<Record<string, string>> = {
+  "goals.frame-stage.add-reference-original-stays-its-source": "Add a reference without moving the original.",
   "goals.guidance-document.project-s-stable-way-working": "The usual order of steps in this project",
   "goals.guidance-document.long-term-guidance-shared-all-work-project-assistant": "This project’s Assistant, plugin AI, and connected external AI tools use this shared guidance. Only active entries are sent to AI. You can edit the guidance and view its history at any time.",
   "goals.guidance-document.write-complete-instruction-future-runtime-can-understand-follow": "Write clear background and rules that AI can follow accurately without guessing",
@@ -672,9 +675,9 @@ const reviewedEnglish: Readonly<Record<string, string>> = {
   "goals.guidance-document.only-active-revisions-sent-placed-before-round-s": "Only active entries are sent to AI before each turn’s task. Edits and deactivations take effect on the next turn.",
   "goals.frame-stage.put-what-goal-needs-here": "Gather what this goal needs here",
   "goals.inputs.couldn-t-remove": "Couldn’t remove",
-  "goals.inputs.couldn-t-accept": "Couldn’t accept",
+  "goals.inputs.couldn-t-accept": "Couldn’t confirm",
   "goals.inputs.version-can-t-be-found": "Version not found",
-  "goals.inputs.follow-original-goal-sees-now-fix-version-goal": "“Follow original” always reflects the latest content. “Fixed version” keeps the copy saved when added, unaffected by later edits.",
+  "goals.inputs.follow-original-goal-sees-now-fix-version-goal": "“Follow original” links to the source. You may need to review file changes. “Fixed version” keeps the selected version even if the source changes.",
 };
 
 const reviewedInterpolation: Readonly<Record<string, (vars: Record<string, string | number>, locale: "zh" | "en") => string>> = {

@@ -26,10 +26,11 @@
 
 ## 验证
 
-使用隔离 Home 和公共 test-kit，`MOLIS_WORK_TEST_CHROME` 指向专用 Chrome for Testing，每次使用新资料目录。组件板样例与真实入口分别验证。
+使用隔离 Home 和公共 test-kit，`MOLIS_WORK_TEST_CHROME` 指向专用 Chrome for Testing，每次使用新资料目录。组件板样例与真实入口分别验证。除「平台场景」单章外，组件板整页也应能打开，目录顺序与正文一致。
 
 ```sh
 pnpm build
+node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts
 node scripts/run-tests.mjs tests/pages-reading-outline.e2e.test.ts tests/pages-toolbar.e2e.test.ts tests/pages-plugin.test.ts
 node scripts/run-tests.mjs tests/reading-index-board.e2e.test.ts tests/assistant-turn-reading.e2e.test.ts tests/coding-round-reading.e2e.test.ts tests/conversation-reading.test.ts
 node scripts/run-tests.mjs tests/plugin-styles.test.ts tests/plugin-css-tokens.test.mjs

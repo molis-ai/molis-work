@@ -45,7 +45,7 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
         parseFloat(getComputedStyle(name).fontSize) > parseFloat(getComputedStyle(body).fontSize) &&
         getComputedStyle(body).borderTopWidth === '0px' && button.bottom <= innerHeight;
     })()`), true);
-    const name = "Review <A> & B", text = "Check the original first.\nKeep the units and the  two spaces.";
+    const name = "Review <A> & B", text = "Check the original first.\nKeep the units and the  two spaces.\nFlag any difference.";
     await page.fill(title, name);
     await page.evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,isComposing:true,bubbles:true}))`);
     assert.equal(await page.evaluate(`document.activeElement.matches('${title}') && !document.querySelector('${save}').disabled`), true);
@@ -57,8 +57,13 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
       const body = document.querySelector('${way}').getBoundingClientRect();
       return face.getBoundingClientRect().right < body.left && face.getAnimations().length === 0;
     })()`), true);
+    const initialHeight = await page.evaluate<number>(`document.querySelector('${way}').clientHeight`);
     await page.command("Input.insertText", { text });
     assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('${way}')).textAlign`), "start");
+    assert.equal(await page.evaluate(`(() => {
+      const field = document.querySelector('${way}');
+      return field.clientHeight > ${initialHeight} && field.clientHeight >= field.scrollHeight;
+    })()`), true, "three lines grow beyond the two-line minimum without scrolling");
     await page.click("[data-roles-drawer=tools]");
     await page.click(mode("tools", "choose"));
     await page.fill("[data-character-tools]", "read-file");
@@ -113,6 +118,7 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
     await page.click(".roles-name");
     await waitFor(way + ":focus");
     assert.equal(await page.evaluate(`document.querySelector('${way}').value`), text);
+    assert.equal(await page.evaluate(`document.querySelector('${way}').clientHeight > ${initialHeight}`), true, "reopening also fits the saved lines");
     assert.equal(await page.evaluate(`(() => {
       const face = document.querySelector('dialog[open] [data-character-portrait]').getBoundingClientRect();
       return face.width > 200 && face.right < document.querySelector('${way}').getBoundingClientRect().left

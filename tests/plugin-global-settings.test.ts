@@ -350,8 +350,8 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
   assert.match(on, /data-shelf-hotkey-slot="toggle"/);
   assert.match(on, /data-shelf-hotkey-record/);
   assert.match(on, /data-shelf-hotkey-reset hidden/);
-  assert.match(on, /点右边的键再按下新组合/);
-  assert.match(on, /必须带 ⌃ ⌥ ⇧ 或 ⌘/);
+  assert.match(on, /点击右侧快捷键框，然后按下新组合键/);
+  assert.match(on, /全局快捷键必须包含 ⌃、⌥、⇧ 或 ⌘/);
   assert.doesNotMatch(on, /Gmail|Inbox/);
   assert.doesNotMatch(off, /name="drop_wheel_enabled"[^>]*checked/);
   const appearance = renderAppearanceSettingsDocument({

@@ -11,6 +11,25 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
 
+test("Recent shows an Inbox title once and keeps a distinct summary", { timeout: 60_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox"], chrome });
+  if (!b) return;
+  const feed = createLocalFeedApplication(b.store.db);
+  const { source } = await createLocalFeedSourceService(b.store.db, b.projectId!).register({
+    kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "example-news" },
+  });
+  const quote = "周五前确认第二版报价", terms = "报价说明", detail = "单价已含运费";
+  for (const [externalId, title, summary] of [["quote", quote, quote], ["terms", terms, detail]] as const) {
+    const { item } = feed.ingestItem({ source, externalId, title, summary, body: null, occurredAt: new Date().toISOString(), attention: false });
+    feed.ensureInboxEntryForFeedItem(b.projectId!, item.item_id, "manual");
+  }
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId + "/" }, b.sessionId));
+  const row = (title: string) => `[...document.querySelectorAll('[data-home-recent]')].find(el => el.innerText.includes(${JSON.stringify(title)}))`;
+  await b.waitFor(`!!(${row(quote)} && ${row(terms)})`);
+  assert.equal((await b.evaluate<string>(`${row(quote)}.innerText`)).split(quote).length - 1, 1);
+  assert.ok((await b.evaluate<string>(`${row(terms)}.innerText`)).includes(detail));
+});
+
 test("BL-003 opening the receipt for an Inbox task names its tab from the created item and retains its source", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox", "todo"], chrome });
   if (!b) return;
@@ -50,6 +69,9 @@ test("BL-003 opening the receipt for an Inbox task names its tab from the create
       return Math.abs(holder.top - Math.max(start + ${edge.top}, content.top)) <= 1
         && Math.abs(holder.bottom - Math.min(start + ${edge.bottom}, content.bottom)) <= 1;
     })()`);
+    const why = ".surface-slot-body [data-surface-correction-reason]";
+    assert.ok(await b.evaluate(`document.querySelector('${why} p')?.innerText.trim()`), "show why the source is here");
+    assert.equal(await b.evaluate(`!!document.querySelector('${why} small')`), false, "no settings notice on an unchanged reference");
   };
   await checkOriginal();
   await inbox.click(make);
@@ -116,7 +138,7 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await waitFor("!document.querySelector('[data-inbox-empty]').hidden");
   assert.equal(await counts(), "待处理0 已处理1 已忽略0 全部1");
   assert.deepEqual(await evaluate("['[data-inbox-empty-title]', '[data-inbox-empty-text]', '[data-inbox-empty-go]'].map(selector => document.querySelector(selector).textContent)"),
-    ["「待处理」里没有「发票」", "「已处理」里有 1 条。", "去「已处理」看 1 条"]);
+    ["「待处理」里没有「发票」", "「已处理」里有 1 条。", "查看「已处理」中的 1 条"]);
   assert.equal(await evaluate("document.querySelector('[data-inbox-search-clear]').hidden"), false);
   await click("[data-inbox-empty-go]");
   await waitFor("document.querySelector('[data-inbox-view=done]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-inbox-empty]').hidden");

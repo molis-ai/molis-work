@@ -1,12 +1,13 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `c32b314600`（2026-12-27，整理对话时长结果不再只剩一个编号）
+## 当前包 · 官方 main `741bac5c7c`（2026-12-27，长结果先给模型看一次，整理时也不再只剩一个编号）
 
-`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,102,973 字节**，SHA-256 为 `b66cf0a330d1e24c93448a4ca07417c6020bbd5f2a9d4192fa0e246b5a7c4a2a`。官方提交为 `c32b314600af3dfdd3e1090a8ee90ef3dec6dd57`，树为 `7620f329be8d8110deb15dafb836dbc9f59cfec5`。用户于 2026-12-27 弹窗同意为「AI 读回长结果」再换这一次包。相对 `7d4b471c12` 多一个首父提交：
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **2,104,551 字节**，SHA-256 为 `ceaf70971c5e2cf8c28a034b4d680a1f1c03e84bd44880fd55c62815b6933834`。官方提交为 `741bac5c7cc709749cd72883d1198c0918699757`，树为 `65b3e24e233639e361efbe9634c8f1b32030d22d`。用户于 2026-12-27 两次弹窗同意为「AI 读回长结果」再换这一次包（先是 #295，后加 #302）。相对 `7d4b471c12` 多两个首父提交：
 
 - [#295](https://github.com/molis-ai/molis-prologue/pull/295)：长结果换成「在哪份资源」以后，整理对话时仍给摘要留开头和结尾一小段，最多 1,200 字；一次只带最近 32 条。它不送上线、不进检查点，来源收回时跟着没了。
+- [#302](https://github.com/molis-ai/molis-prologue/pull/302)：刚回来的长结果先原样给模型看一次，等它接着走完一步才换成引用；放进去就不够写回答时照旧马上换。
 
-两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 229 个 Prologue 提交。上一份 `7d4b471c12` 包（2,102,149 字节）可按 Git blob `d828b34ef4f12884708ba9b33891986e0810e35f` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+两份独立的官方 `git archive` 使用 Node 24.15.0 和 pnpm 11.9.0 离线构建，两份逐字节一致。来源表累计记录 230 个 Prologue 提交。上一份 `7d4b471c12` 包（2,102,149 字节）可按 Git blob `d828b34ef4f12884708ba9b33891986e0810e35f` 取回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
 
 ## 上一份 · 官方 main `7d4b471c12`（2026-12-26，新一轮拿的一定是这一轮的工具）
 

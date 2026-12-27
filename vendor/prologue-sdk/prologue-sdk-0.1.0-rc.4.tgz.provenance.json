@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "c32b314600af3dfdd3e1090a8ee90ef3dec6dd57",
+    "commit": "741bac5c7cc709749cd72883d1198c0918699757",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit c32b314600 (Prologue PR #295, tree 7620f329be8d8110deb15dafb836dbc9f59cfec5), after #297. A long result that became a reference still says a little of what it held to whoever sums the conversation up: its beginning and its end, for the latest 32 of them. None of it is sent, kept in a checkpoint, or left once its source is taken back."
+    "note": "Official main commit 741bac5c7c (Prologue PRs #295 and #302, tree 65b3e24e233639e361efbe9634c8f1b32030d22d), after #297. A long result that became a reference still says a little of what it held to whoever sums the conversation up: its beginning and its end, for the latest 32 of them. None of it is sent, kept in a checkpoint, or left once its source is taken back. A long result that just came is given to the model whole once, and becomes a reference only after the model went on from it."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 2102973,
-    "sha256": "b66cf0a330d1e24c93448a4ca07417c6020bbd5f2a9d4192fa0e246b5a7c4a2a",
-    "integrity": "sha512-GETJGeOHkhIjVyUPkP7H3Ph67EIvscDIAn+cwXB9sf6RKNvpo+P0RA8j0VrwP0D1NO/El4iLoJy1j3rg+7LwoA=="
+    "bytes": 2104551,
+    "sha256": "ceaf70971c5e2cf8c28a034b4d680a1f1c03e84bd44880fd55c62815b6933834",
+    "integrity": "sha512-gW0qlVYxtKtfSCLzrc7zt3BqWKizx72bVm4hyEu7LB9mew5g79sRp8L8TrByeFIOCJBGavgWq6HxNw7QHPHG9w=="
   },
   "build": {
     "node": "24.15.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive c32b314600af3dfdd3e1090a8ee90ef3dec6dd57 into two clean source directories (scratch pack/a and pack/b).",
+      "Extract git archive 741bac5c7cc709749cd72883d1198c0918699757 into two clean source directories (scratch pack/a and pack/b).",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk with Node 24.15.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
     "packedOn": "2026-12-27",
-    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2102973 bytes)."
+    "note": "Both clean archives built with Node 24.15.0 and pnpm 11.9.0 matched byte for byte (2104551 bytes)."
   }
 }

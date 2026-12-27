@@ -238,6 +238,8 @@ test("Outlook reads messages and events and saves only the approved draft and ev
   answer({}, 202);
   await assert.rejects(call("outlook.message.send", { message: draft }), { code: "actions.outcome_unknown" });
   assert.equal(sent.length, 9);
+  answer({ value: [{ ...message, body: { content: "Wrong conversation" } }] });
+  await assert.rejects(call("outlook.thread.read", { conversationId: "other" }), { code: "service.upstream" });
 });
 
 test("Google Calendar distinguishes all-day events from timed ones and requires write consent", async t => {
@@ -260,6 +262,11 @@ test("Google Calendar distinguishes all-day events from timed ones and requires 
   assert.deepEqual(await write("google-calendar.event.update", target + "/e2", { eventId: receipt.id, ...change }, receipt, "PATCH", change), receipt);
   await assert.rejects(call("google-calendar.event.update", { eventId: receipt.id }), { code: "service.invalid" });
   assert.equal(sent.length, 4);
+  answer(day);
+  await assert.rejects(call("google-calendar.event.read", { eventId: receipt.id }), { code: "service.upstream" });
+  answer(receipt);
+  await assert.rejects(call("google-calendar.event.update", { eventId: day.id, ...change }), { code: "actions.outcome_unknown" });
+  assert.equal(sent.length, 6);
 });
 
 test("Zoom keeps private recording and host links out of results and never repeats an uncertain write", async t => {
@@ -290,6 +297,8 @@ test("Zoom keeps private recording and host links out of results and never repea
   assert.deepEqual(await call("zoom.meeting.list", { type: "upcoming" }), { items: [meeting], next_cursor: null });
   assert.equal(sent.at(-1)!.method, "GET");
   assert.equal(sent.at(-1)!.url.pathname, sent.at(-2)!.url.pathname);
+  answer({ id: receipt.id, recording_files: [file] });
+  await assert.rejects(call("zoom.recording.list", { meetingId: meeting.id }), { code: "service.upstream" });
 });
 
 test("Drive reads original bytes and exported documents as materials and renames an app file", async t => {
@@ -314,6 +323,10 @@ test("Drive reads original bytes and exported documents as materials and renames
   const renamed = { ...file, name };
   assert.deepEqual(await write("google-drive.file.rename", "https://www.googleapis.com/drive/v3/files/abc?supportsAllDrives=true",
     { fileId: file.id, name }, renamed, "PATCH", { name }), renamed);
+  const count = sent.length;
+  answer({ ...renamed, id: "another-file" });
+  await assert.rejects(call("google-drive.file.rename", { fileId: file.id, name }), { code: "actions.outcome_unknown" });
+  assert.equal(sent.length, count + 1, "do not repeat a rename without a matching receipt");
 });
 
 for (const service of ["onedrive", "sharepoint"]) test(`${service} searches only the chosen drive and keeps pagination on Graph`, async t => {
@@ -345,6 +358,9 @@ for (const service of ["onedrive", "sharepoint"]) test(`${service} searches only
   assert.equal(sent[2]!.body, original);
   assert.deepEqual(await write(service + ".file.rename", `https://graph.microsoft.com/v1.0/${path}/items/abc`,
     { ...site, itemId: file.id, name: file.name }, file, "PATCH", { name: file.name }), file);
+  answer({ ...file, id: "other" });
+  await assert.rejects(call(service + ".file.rename", { ...site, itemId: file.id, name: file.name }), { code: "actions.outcome_unknown" });
+  assert.equal(sent.length, 5);
 });
 
 test("Box search uses the offset returned by the service and filters to files", async t => {
@@ -361,6 +377,9 @@ test("Box search uses the offset returned by the service and filters to files", 
   await assert.rejects(call("box.file.rename", { fileId: file.id, name }), { code: "service.scope_required" });
   await grant("root_readwrite");
   assert.deepEqual(await write("box.file.rename", "https://api.box.com/2.0/files/123", { fileId: file.id, name }, renamed, "PUT", { name }), renamed);
+  answer({ ...renamed, id: "456" });
+  await assert.rejects(call("box.file.rename", { fileId: file.id, name }), { code: "actions.outcome_unknown" });
+  assert.equal(sent.length, 4);
 });
 
 test("Dropbox refuses moves to another folder and renames only after the scope upgrade", async t => {

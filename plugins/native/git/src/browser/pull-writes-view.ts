@@ -21,6 +21,8 @@ export interface WritesState {
   /** What GitHub has not confirmed: refused, or cut off on its way. */
   sends: readonly PullSend[];
   checking: string | null;
+  /** Local handled marks are saved separately from GitHub sends. */
+  handling: Map<string, "pending" | "failed">;
   /** The card did not open, or GitHub could not be asked: said at its place until the next try. */
   trouble: { readonly place: string; readonly what: "card" | "check" } | null;
   /** A push came in while a card was open: the page goes on from it once the card is closed. */
@@ -95,7 +97,12 @@ export function threadActs(state: WritesState, thread: PullThread, inFile: boole
 }
 
 /** A plain comment cannot be settled on GitHub; the person can note here that they are done with it. */
-export const commentActs = (state: WritesState, comment: PullTalk["comments"][number], fix = "") => comment.mine ? "" : `<div class="pr-acts">${fix}${button("handle", uiText(comment.handled ? "git.pulls.reopen-thread" : "git.pulls.settle"), { value: comment.id, disabled: state.card !== null })}</div>`;
+export function commentActs(state: WritesState, comment: PullTalk["comments"][number], fix = ""): string {
+  if (comment.mine) return "";
+  const saving = state.handling.get(comment.id);
+  const mark = button("handle", uiText(comment.handled ? "git.pulls.reopen-thread" : "git.pulls.settle"), { value: comment.id, disabled: state.card !== null || saving === "pending" });
+  return `<div class="pr-acts">${fix}${mark}</div>${saving === "failed" ? `<p class="pr-hint" role="status">${uiText("git.pulls.handle-failed")}</p>` : ""}`;
+}
 
 /** Comments on lines that GitHub has not confirmed, told here as well: their file may be closed, or their line gone from the change. Not one whose card is open: that stands under its line. */
 export const lineSends = (state: WritesState) => state.sends.filter(send => send.kind === "line" && placeOf("line", send.target) !== state.card?.place && (send.problem !== null || send.state !== "waiting")).map(send => { const { path, line } = lineOf(send.target)!; return `<div class="pr-stray"><p class="pr-hint" title="${esc(path)}" translate="no">${esc(baseName(path))}:${line}</p>${outgoing(state, "line", send.target)}</div>`; }).join("");

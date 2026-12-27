@@ -460,14 +460,16 @@ export async function readDiffs(context: GitReadContext, id: string, side: "inde
       if (conflicted.has(file.name)) failure("conflict", "Diff path has unresolved conflicts", { key: "git.error.diff.conflicted" });
       const selected = changed.get(file.name);
       if (!selected) failure("missing", "Selected change no longer appears in Git status", { key: "git.error.diff.selection-gone" });
-      if (!worktree && selected.orig_path) file.previous = selected.orig_path;
+      // A worktree rename (e.g. git add -N at the destination) compares against the old index entry.
+      // A copy leaves the source alone, so unstaging it must never reset edits on the source.
+      if (selected.orig_path && selected.code[worktree ? 1 : 0] === "R") file.previous = parseFilePath([...selected.orig_path]);
       for (const path of file.previous ? [file.name, file.previous.join("/")] : [file.name]) if (await vcs.isCredentialFile({ directory: folder(id), path })) {
         failure("denied", "Credential file cannot be read", { key: "common.error.forbidden" });
       }
     }));
-    const names = files.filter(file => !file.failed).map(file => file.name);
+    const indexNames = () => files.filter(file => !file.failed).flatMap(file => worktree && file.previous ? [file.name, file.previous.join("/")] : [file.name]);
     const [indexed, committed] = await Promise.all([
-      indexEntries(vcs, id, names),
+      indexEntries(vcs, id, indexNames()),
       worktree ? new Map<string, Entry>() : treeEntries(vcs, id, head, files.filter(file => !file.failed).map(file => file.previous?.join("/") ?? file.name)),
     ]);
     await eachFile(files, file => own(file, async () => {
@@ -480,8 +482,9 @@ export async function readDiffs(context: GitReadContext, id: string, side: "inde
         file.afterMode = index.entry?.mode as GitFileMode ?? null;
         return;
       }
-      file.beforeEntry = index.entry;
-      const [before, read] = await Promise.all([blobText(vcs, folder(id), index.entry), context.files({ workspace_id: id, path: [...file.segments], kind: "text" })]);
+      file.beforeEntry = file.previous ? indexed.get(file.previous.join("/"))!.entry : index.entry;
+      if (file.previous && !file.beforeEntry) failure("changed", "Rename source changed during diff read", { key: "git.error.diff.index-changed" });
+      const [before, read] = await Promise.all([blobText(vcs, folder(id), file.beforeEntry), context.files({ workspace_id: id, path: [...file.segments], kind: "text" })]);
       file.before = before;
       if (read.outcome === "text") {
         file.after = read.text;
@@ -489,7 +492,7 @@ export async function readDiffs(context: GitReadContext, id: string, side: "inde
         file.fingerprint = read.fingerprint;
         file.diskMode = read.mode;
         if (!read.mode) failure("unsupported", "Worktree file mode is missing", { key: "git.error.diff.mode-unread" });
-        file.afterMode = tracks ? read.mode : (index.entry?.mode as GitFileMode ?? "100644");
+        file.afterMode = tracks ? read.mode : (file.beforeEntry?.mode as GitFileMode ?? "100644");
       } else if (read.outcome !== "missing") {
         const outcome = read.outcome === "directory" || read.outcome === "bytes" ? "unsupported" : read.outcome;
         const key = read.outcome === "binary" ? "git.error.diff.binary" : read.outcome === "changed" ? "git.error.diff.file-changed" : "git.host.read-unsupported";
@@ -497,8 +500,11 @@ export async function readDiffs(context: GitReadContext, id: string, side: "inde
       }
     }));
     const [indexNow, headNow, tracksNow] = await Promise.all([
-      indexEntries(vcs, id, files.filter(file => !file.failed).map(file => file.name)), headCommit(vcs, id), worktree ? tracksFileMode(vcs, id) : true,
+      indexEntries(vcs, id, indexNames()), headCommit(vcs, id), worktree ? tracksFileMode(vcs, id) : true,
       worktree ? eachFile(files, file => own(file, async () => {
+        if (file.previous && (await context.files({ workspace_id: id, path: [...file.previous], kind: "text" })).outcome !== "missing") {
+          failure("changed", "Rename source reappeared during diff read", { key: "git.error.diff.file-changed" });
+        }
         const verify = await context.files({ workspace_id: id, path: [...file.segments], kind: "text" });
         if (file.afterExists ? verify.outcome !== "text" || verify.fingerprint !== file.fingerprint || verify.mode !== file.diskMode : verify.outcome !== "missing") {
           failure("changed", "Worktree file changed during diff read", { key: "git.error.diff.file-changed" });
@@ -508,6 +514,10 @@ export async function readDiffs(context: GitReadContext, id: string, side: "inde
     const answers: (GitDiffRead | GitReadFailure)[] = [];
     for (const file of files) {
       await own(file, () => {
+        if (worktree && file.previous) {
+          const old = file.previous.join("/");
+          if (!file.afterExists || indexNow.get(old)?.raw !== indexed.get(old)?.raw) failure("changed", "Rename changed during diff read", { key: "git.error.diff.index-changed" });
+        }
         if (indexNow.get(file.name)?.raw !== file.index.raw || head !== headNow) failure("changed", "Index entry or HEAD changed during diff read", { key: "git.error.diff.index-changed" });
         if (tracks !== tracksNow) failure("changed", "File mode setting changed during diff read", { key: "git.error.diff.mode-config-changed" });
         if (!file.beforeEntry && !file.afterExists) failure("missing", "Neither side of the selected diff exists", { key: "git.error.diff.file-gone" });

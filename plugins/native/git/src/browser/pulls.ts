@@ -19,7 +19,7 @@ interface Held extends PullsState { workspace: string; readAt: number; ticket: n
   readonly cardElement: { now: HTMLElement | null }; readonly asking: { now: AbortController | null }; shipping: FixingPage["state"]["shipping"] }
 const held = new WeakMap<GitPage, Held>();
 const fresh = (workspace: string): Held => ({ workspace, readAt: 0, ticket: 0, detailTicket: 0, timer: undefined, fixTimer: undefined, fixes: null, starting: null, startingWith: null, fixTrouble: null, messages: new Map(), waits: null, shipping: null, switchable: false, seek: null, connection: null, answer: null, failed: false, reading: false, connecting: false, rest: false, open: null, detail: null, talk: null,
-  detailFailed: false, talkFailed: false, items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, review: NO_REVIEW, posted: null, clock: 0, behind: false, method: null, cardElement: { now: null }, asking: { now: null } });
+  detailFailed: false, talkFailed: false, items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, handling: new Map(), trouble: null, review: NO_REVIEW, posted: null, clock: 0, behind: false, method: null, cardElement: { now: null }, asking: { now: null } });
 /** The state of the folder on show. Another folder starts anew. */
 function stateOf(page: GitPage): Held {
   const now = held.get(page);
@@ -188,6 +188,8 @@ function close(state: Held): void {
   state.fixes = null; state.starting = null; state.fixTrouble = null;
   state.sends = []; state.checking = state.trouble = state.posted = null; state.behind = false; state.review = NO_REVIEW; state.method = null;
   state.open = null; state.detail = null; state.talk = null; state.detailFailed = state.talkFailed = false;
+  state.handling = new Map();
+  state.seek = null;
   state.items.clear(); state.files.clear(); state.patches.clear(); state.checks.clear(); state.more.clear();
 }
 
@@ -246,7 +248,7 @@ async function readFile(page: GitPage, state: Held, path: string, detail = state
   let read: PullFile | "failed" | "moved";
   try { read = await request<PullFile>(page, inFolder("/pulls/file?" + query, state.workspace)); }
   catch (error) { if (isAbort(error)) { state.patches.delete(path); return; } read = codeOf(error) === "git.changed" ? "moved" : "failed"; }
-  if (!current(page, state) || state.detail?.head_sha !== detail.head_sha) return;
+  if (!current(page, state) || state.detail?.number !== detail.number || state.detail.head_sha !== detail.head_sha) return;
   state.patches.set(path, read);
   draw(page);
 }
@@ -356,7 +358,7 @@ function act(page: GitPage, name: string, value: string, inFile: boolean): void 
       anchored(page, `file:${path}`)?.focus({ preventScroll: true });
       return;
     }
-    case "again": if (state.open !== null) { state.detailFailed = state.talkFailed = false; void readDetail(page, state, state.open); draw(page); } return;
+    case "again": if (state.open !== null) { void readDetail(page, state, state.open); draw(page); } return;
     case "list": void readPulls(page, true); return;
     case "connect": void connect(page, state); return;
   }

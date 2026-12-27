@@ -41,7 +41,7 @@ declare global {
   var molisWorkOpenExternalUrl: ((url: string) => Promise<void>) | undefined;
 }
 
-export interface Upstream { readonly name: string; readonly ahead: number; readonly behind: number }
+export interface Upstream { readonly name: string; readonly ahead: number; readonly behind: number; readonly gone?: true }
 export interface ListItem { readonly kind: GitListKind; readonly path: readonly string[]; readonly label: string; readonly code?: string }
 export interface View {
   readonly phase: string;
@@ -68,6 +68,7 @@ export interface SourceSummary {
   readonly branch: string | null;
   readonly head_commit?: string | null;
   readonly upstream?: string | null;
+  readonly upstream_gone?: true;
   readonly ahead: number;
   readonly behind: number;
   readonly remotes: readonly Remote[];

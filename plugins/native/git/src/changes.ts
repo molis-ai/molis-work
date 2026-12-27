@@ -76,17 +76,17 @@ export function readChangeId(id: string): { id: string; path: string[]; side: "i
 // ---------------------------------------------------------------------------
 
 type Checks = PullDetail["check_rows"];
-/** What a check is known by from one commit to the next: its name, and which one it is where several share it, as jobs of two workflows do. */
+/** Only the last ordinal belongs to the target. A GitHub check name may itself end with any number of such lines. */
+export const checkNameOf = (target: string): string => target.replace(/\n#\d+$/u, "");
+/** Add an ordinal even to the first occurrence if the raw name already looks like a numbered target. */
 export function checkTarget(checks: Checks, { id, name }: Checks[number]): string {
   const at = checks.filter(check => check.name === name).findIndex(check => check.id === id);
-  return at > 0 ? `${name}\n#${at + 1}` : name;
+  return at > 0 || checkNameOf(name) !== name ? `${name}\n#${at + 1}` : name;
 }
 /** A name can hold anything, a new line too, so a target is not taken apart to find its check. */
 export const checkOf = (checks: Checks, target: string): Checks[number] | undefined => checks.find(check => checkTarget(checks, check) === target);
 /** The one that can do it here now, else the first, which says why not. */
 export const bestTaker = <T extends { readonly problem: string | null }>(takers: readonly T[], here: (taker: T) => boolean): T | undefined => takers.find(taker => taker.problem === null && here(taker)) ?? takers[0];
-/** For the person to read. */
-export const checkNameOf = (target: string): string => target.replace(/\n#\d+$/u, "");
 
 /**
  * Why a pull request cannot be worked on from this folder now, or `null`. The files are changed where they are: in the project's default folder, on the

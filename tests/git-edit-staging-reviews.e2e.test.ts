@@ -153,6 +153,28 @@ test("91B-3 Git stages the picked changes and then the rest at a press, says wha
   assert.deepEqual([git("log", "-1", "--format=%s"), staged(), await readFile(join(root, "one.txt"), "utf8")], ["Initial", ["new.txt", "one.txt", "two.txt"], "changed one\n"]);
 });
 
+test("Git offers no undo for a first commit and distinguishes a missing upstream from a matching one", { timeout: 120_000 }, async t => {
+  const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
+  const { browser, frame, git } = ctx;
+  git("checkout", "-q", "--orphan", "fresh");
+  await frame.click("[data-git-refresh]");
+  await frame.waitFor("document.querySelector('[data-git-branch]').textContent === 'fresh' && !document.querySelector('[data-git-refresh]').disabled");
+  await edit(ctx, "commit-message", "New history");
+  await frame.click("[data-git-commit]");
+  await frame.waitFor("document.querySelector('[data-git-good-what]').textContent.includes('New history')", 30_000);
+  assert.equal(git("log", "-1", "--format=%P"), "");
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-good-next] button')"), null);
+  git("remote", "add", "origin", join(browser.homeDirectory, "remote.git"));
+  git("config", "branch.fresh.remote", "origin");
+  git("config", "branch.fresh.merge", "refs/heads/fresh");
+  await frame.click("[data-git-refresh]");
+  await frame.waitFor("document.querySelector('[data-git-sync]').textContent.includes(t.text('git.sync.upstream-gone'))");
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-push]').checkVisibility()"), false);
+  git("update-ref", "refs/remotes/origin/fresh", "HEAD");
+  await frame.click("[data-git-refresh]");
+  await frame.waitFor("document.querySelector('[data-git-sync]').textContent.includes(t.text('git.sync.even'))");
+});
+
 test("91B-3 Git reads on from file to file, and goes to the next one once a file is staged", { timeout: 180_000 }, async t => {
   const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
   const { browser, frame, root, git } = ctx;

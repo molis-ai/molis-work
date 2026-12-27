@@ -132,11 +132,19 @@ async function check(on: WritingPage, id: string, absent = false): Promise<void>
 /** Said at once and kept; taken back when it could not be. */
 async function handle(on: WritingPage, id: string): Promise<void> {
   const { page, state } = on, said = state.talk?.comments.find(comment => comment.id === id);
-  if (!said || !state.talk) return;
+  const { handling } = state;
+  if (!said || !state.talk || handling.get(id) === "pending") return;
   const handled = !said.handled, show = (to: boolean) => { if (state.talk) state.talk = { ...state.talk, comments: state.talk.comments.map(comment => comment.id === id ? { ...comment, handled: to } : comment) }; on.draw(); };
+  handling.set(id, "pending");
   show(handled);
-  try { await request(page, "/pulls/handled", "POST", { comment_id: id, handled }); }
-  catch (error) { if (on.current() && !isAbort(error)) show(!handled); }
+  try {
+    await request(page, "/pulls/handled", "POST", { comment_id: id, handled });
+    handling.delete(id);
+    if (on.current() && state.handling === handling) show(handled);
+  } catch (error) {
+    if (isAbort(error)) handling.delete(id); else handling.set(id, "failed");
+    if (on.current() && state.handling === handling) show(!handled);
+  }
 }
 
 /** A press on a line's number: a comment there, on one's own pull request; a note for the review, on one that asks for it. */

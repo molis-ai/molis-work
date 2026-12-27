@@ -335,7 +335,11 @@ export async function openConflict(page: GitPage, path: string, options: ShowOpt
     if (first !== undefined) goTo(page, first, false);
   } catch (error) {
     if (current()) noteFailure(page, target => molisWorkRequest.show(target, error, uiText.text("git.conflict.unreadable"), { retry: () => void openConflict(page, path, options) }));
-  } finally { clearTimeout(slow); end(); }
+  } finally {
+    clearTimeout(slow);
+    if (current() && !page.conflictDraft) state.textContent = "";
+    end();
+  }
   return selection;
 }
 

@@ -345,7 +345,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-quiet p:empty { display: none; }
 
 /* Branches: one box to find one, or make one. */
-.git-pop { position: absolute; z-index: 40; width: min(360px, calc(100% - 24px)); max-height: min(420px, calc(100% - 60px)); overflow: auto; padding: 8px; background: var(--popover, var(--paper)); animation: craft-drop var(--dur-move) var(--ease-quint) both; }
+.git-pop { --git-pop-top: 52px; position: absolute; z-index: 40; top: var(--git-pop-top); width: min(360px, calc(100% - 24px)); max-height: min(420px, calc(100% - var(--git-pop-top) - 8px)); overflow: auto; padding: 8px; background: var(--popover, var(--paper)); animation: craft-drop var(--dur-move) var(--ease-quint) both; }
 .git-pop > input { width: 100%; margin-bottom: 4px; }
 .git-b { display: flex; align-items: center; gap: 4px; min-height: 36px; padding-right: 4px; border-radius: 8px; }
 .git-b:has(button:not(:disabled)):is(:hover, :focus-within) { background: var(--nav-hover); }
@@ -361,7 +361,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-b.is-new { margin-top: 4px; }
 
 /* How this project's commits are signed, over the page it is changed from. */
-.git-signing { width: min(460px, calc(100% - 16px)); max-height: min(680px, calc(100% - 60px)); padding: 12px 16px 8px; }
+.git-signing { width: min(460px, calc(100% - 16px)); max-height: min(680px, calc(100% - var(--git-pop-top) - 8px)); padding: 12px 16px 8px; }
 .git-signing > header { display: flex; align-items: center; gap: 8px; }
 .git-signing > header > h2 { margin: 0; font-size: 13px; line-height: 20px; font-weight: var(--weight-title, 600); }
 .git-signing > header > small { flex: 1; font-size: 12px; color: var(--muted); }

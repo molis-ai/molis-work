@@ -30,6 +30,8 @@ export interface GitUpstream {
   name: string;
   ahead: number;
   behind: number;
+  /** Git could not find the configured tracking ref locally. Zero counts do not establish parity. */
+  gone?: true;
 }
 
 export interface GitStatus {
@@ -116,7 +118,7 @@ export function parsePorcelainStatus(input: PorcelainInput): GitStatus {
     const worktreeLetter = record[1]!;
     const pathText = record.slice(3);
     let change: GitChange = { path: splitPath(pathText), code: `${indexLetter}${worktreeLetter}` };
-    if (indexLetter === "R" || indexLetter === "C") {
+    if (indexLetter === "R" || indexLetter === "C" || worktreeLetter === "R" || worktreeLetter === "C") {
       const origin = records[index + 1];
       if (origin === undefined || origin === "") {
         throw gitStatusErrors.status_unreadable("Git rename or copy record lacks its original path", { key: "common.error.invalid" });
@@ -176,6 +178,8 @@ function parseBranchRecord(record: string): { head: GitHead; upstream: GitUpstre
     head: { kind: "branch", name, commit: "" },
     upstream: {
       name: upstreamName,
+      // Porcelain v1 reports this marker instead of counts when the configured tracking ref is absent.
+      ...(rest.endsWith(" [gone]") ? { gone: true as const } : {}),
       ahead: ahead === null ? 0 : Number(ahead[1]),
       behind: ahead?.[2] !== undefined
         ? Number(ahead[2])
@@ -301,11 +305,11 @@ export function projectGit(input: GitProjectionInput): GitView {
   return {
     phase: "ready",
     head: headLabel(status.head),
-    upstream: status.upstream === undefined ? null : { name: status.upstream.name, ahead: status.upstream.ahead, behind: status.upstream.behind },
+    upstream: status.upstream === undefined ? null : { ...status.upstream },
     staged,
     changes,
     conflicts,
-    message: staged.length + changes.length + conflicts.length === 0 ? t.text("git.projection.working-tree-clean") : "",
+    message: status.truncated ? t.text("git.projection.status-partial") : staged.length + changes.length + conflicts.length === 0 ? t.text("git.projection.working-tree-clean") : "",
     truncated: status.truncated,
     committable: conflicts.length === 0 && staged.length > 0,
     ...(selected === undefined ? {} : { selected }),

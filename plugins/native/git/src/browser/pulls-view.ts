@@ -5,7 +5,7 @@ import { checkTarget } from "../changes.js";
 import type { PullCheck, PullDetail, PullFile, PullMessage, PullsAnswer, PullSummary, PullTalk, PullThread } from "../schemas.js";
 import { diffLabels } from "./diff.js";
 import { fixNote, fixPart, notePart, shipPlace, type FixState } from "./pull-fix-view.js";
-import { baseName, commentActs, commentPart, lineSends, mergePart, rerunPart, reviewPart, threadActs, type WritesState } from "./pull-writes-view.js";
+import { baseName, commentActs, commentPart, lineSends, mergePart, rerunPart, reviewOut, reviewPart, threadActs, type WritesState } from "./pull-writes-view.js";
 
 const uiText = globalThis.t;
 const format = globalThis.format;
@@ -44,6 +44,8 @@ const action = (name: string, label: string, { value = "", look = "ghost", glyph
 const outside = (url: string | null, label: string, look = "mw-btn mw-btn--ghost mw-btn--sm", glyph?: PluginIconName) =>
   url && /^https:\/\//u.test(url) ? `<a class="${look}" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${glyph ? icon(glyph) : ""}<span>${label}</span></a>` : "";
 const note = (words: string, act = "") => `<div class="git-note" role="status">${icon("alert")}<span>${words}</span>${act}</div>`;
+const retry = (name: "list" | "again") => action(name, uiText("git.pulls.try-again"), { look: "secondary" });
+const stale = (readAt: string, name: "list" | "again") => note(uiText("git.pulls.stale", { time: format.date(readAt, "time") }), retry(name));
 
 // --- One line of the list ---
 
@@ -122,9 +124,11 @@ function left(state: PullsState, pull: PullDetail): string[] {
 
 function body(state: PullsState): string {
   const pull = state.detail;
-  if (!pull) return state.detailFailed ? note(uiText("git.pulls.detail-failed"), action("again", uiText("git.pulls.try-again"), { look: "secondary" })) : `<p class="pr-ok" role="status">${uiText("git.pulls.reading-one")}</p>`;
-  const asked = !pull.mine && pull.review_requested, over = pull.standing.turn === "done", rows = over || asked ? [] : left(state, pull), threads = threadsLeft(state, pull);
-  const settled = pull.check_rows.filter(check => check.state === "passed" || check.state === "skipped"), passed = settled.filter(check => check.state === "passed").length, discussion = state.talk ? state.talk.threads.length + state.talk.comments.length + state.talk.reviews.length : 0;
+  if (!pull) return state.detailFailed ? note(uiText("git.pulls.detail-failed"), retry("again")) : `<p class="pr-ok" role="status">${uiText("git.pulls.reading-one")}</p>`;
+  const cached = state.detailFailed && !state.failed ? stale(pull.read_at, "again") : "";
+  const over = pull.standing.turn === "done", asked = !over && !pull.mine && pull.review_requested, rows = over || asked ? [] : left(state, pull), threads = threadsLeft(state, pull);
+  const settled = pull.check_rows.filter(check => check.state === "passed" || check.state === "skipped"), passed = settled.filter(check => check.state === "passed").length;
+  const discussion = state.talk ? state.talk.threads.length + state.talk.comments.length + state.talk.reviews.filter(shownReview).length : 0;
   const files = () => fileList(state, pull), filesSay = `${uiText("git.pulls.files", { count: pull.files_total })} · +${pull.additions} −${pull.deletions}`;
   const unsigned = pull.commits.filter(commit => commit.signature !== "verified").length;
   const signatures = !pull.commits.length ? "" : unsigned ? uiText("git.pulls.unsigned", { count: unsigned })
@@ -138,11 +142,15 @@ function body(state: PullsState): string {
     threads && !asked && !over ? "" : item(state, "talk", icon("message"), uiText("git.pulls.talk"), talkSay(state, () => uiText("git.pulls.said", { count: discussion })), () => talk(state), true),
     asked ? "" : item(state, "files", icon("git-compare"), uiText("git.pulls.changes"), filesSay, files, true), about(!asked),
   ].join("");
-  if (asked) return `${description(state, pull)}${rules}<p class="pr-ok">${filesSay}</p><div class="pr-in pr-flat">${files()}</div>${reviewPart(state, pull.head_sha)}${quiet}`;
+  if (asked) return `${cached}${description(state, pull)}${rules}<p class="pr-ok">${filesSay}</p><div class="pr-in pr-flat">${files()}</div>${reviewPart(state, pull.head_sha)}${quiet}`;
+  // Anyone can start a line note on another person's open pull request. Keep its review reachable even without an invitation.
+  const writing = state.review.notes.length || state.review.jot || state.review.summary || state.review.verdict !== "comment" || reviewOut(state);
+  const review = !over && !pull.mine && writing ? reviewPart(state, pull.head_sha) : "";
   // Said only of what was read: not while the discussion is still out, and nothing of checks that could not be read or that there are none of.
   const passedAll = !pull.checks_unreadable && !!pull.checks?.passed && !pull.checks.failed && !pull.checks.running;
-  const ready = !over && !rows.length && state.talk && !state.talkFailed ? uiText(pull.standing.state !== "ready" ? "git.pulls.nothing-left" : passedAll ? "git.pulls.ready" : "git.pulls.ready-unchecked", { base: pull.base }) : "";
-  return `${rules}${rows.join("")}${over || !pull.mine ? "" : mergePart(state, pull, ready)}${quiet}`;
+  const complete = !state.failed && !state.detailFailed && !state.talkFailed && state.talk?.head_sha === pull.head_sha && !state.talk.cut;
+  const ready = !over && !rows.length && complete ? uiText(pull.standing.state !== "ready" ? "git.pulls.nothing-left" : passedAll ? "git.pulls.ready" : "git.pulls.ready-unchecked", { base: pull.base }) : "";
+  return `${cached}${rules}${rows.join("")}${over || !pull.mine ? "" : mergePart(state, pull, ready)}${quiet}${review}`;
 }
 
 /** How many rows `left` draws for the open pull request, for its title. */
@@ -229,17 +237,20 @@ function verdict(review: PullTalk["reviews"][number]): string {
   return review.verdict === "approved" ? uiText("git.pulls.verdict.approved") : review.verdict === "changes_requested" ? uiText("git.pulls.verdict.changes") : review.verdict === "dismissed" ? uiText("git.pulls.verdict.dismissed") : "";
 }
 
+const shownReview = (review: PullTalk["reviews"][number]) => Boolean(review.body.trim() || verdict(review));
+
 function talk(state: PullsState): string {
   const said = state.talk;
-  if (state.talkFailed && !said) return note(uiText("git.pulls.talk-failed"), action("again", uiText("git.pulls.try-again"), { look: "secondary" }));
+  const warning = state.talkFailed ? note(uiText("git.pulls.talk-failed"), retry("again")) : "";
+  if (!said && warning) return warning;
   if (!said) return `<p class="pr-hint" role="status">${uiText("git.pulls.reading-talk")}</p>`;
   const open = said.threads.filter(thread => !thread.resolved), done = said.threads.filter(thread => thread.resolved);
-  const rest = [...said.comments.filter(comment => !comment.handled).map(message => { const fix = state.detail && !message.mine ? fixPart(state, state.detail, "comment", message.id) : { act: "", below: "" }; return { message, extra: "", acts: (state.detail ? notePart(state, state.detail, message) : "") + commentActs(state, message, fix.act) + fix.below }; }), ...said.reviews.filter(review => review.body.trim() || verdict(review)).map(review => ({ message: review, extra: verdict(review) ? `<span class="mw-badge">${verdict(review)}</span>` : "", acts: "" }))]
+  const rest = [...said.comments.filter(comment => !comment.handled).map(message => { const fix = state.detail && !message.mine ? fixPart(state, state.detail, "comment", message.id) : { act: "", below: "" }; return { message, extra: "", acts: (state.detail ? notePart(state, state.detail, message) : "") + commentActs(state, message, fix.act) + fix.below }; }), ...said.reviews.filter(shownReview).map(review => ({ message: review, extra: verdict(review) ? `<span class="mw-badge">${verdict(review)}</span>` : "", acts: "" }))]
     .sort((a, b) => Date.parse(a.message.at) - Date.parse(b.message.at));
   const comment = `${lineSends(state)}${state.detail?.state === "open" ? commentPart(state) : ""}`;
   const handled = said.comments.filter(comment => comment.handled);
-  if (!open.length && !done.length && !rest.length && !handled.length) return `<p class="pr-hint">${uiText("git.pulls.nobody-said")}</p>${comment}`;
-  return `<p class="pr-hint">${uiText("git.pulls.talk-hint")}</p>${state.detail && (open.length || rest.length) ? fixNote(state, state.detail) : ""}${open.map(thread => threadHtml(state, thread)).join("")}${rest.map(({ message, extra, acts }) => `<article class="pr-talk">${heading(message, extra)}${message.body.trim() ? words(state, message) : ""}${acts}</article>`).join("")}${
+  if (!open.length && !done.length && !rest.length && !handled.length) return (warning || `<p class="pr-hint">${uiText(said.more ? "git.pulls.talk-more" : "git.pulls.nobody-said")}</p>`) + comment;
+  return `${warning}<p class="pr-hint">${uiText("git.pulls.talk-hint")}</p>${state.detail && (open.length || rest.length) ? fixNote(state, state.detail) : ""}${open.map(thread => threadHtml(state, thread)).join("")}${rest.map(({ message, extra, acts }) => `<article class="pr-talk">${heading(message, extra)}${message.body.trim() ? words(state, message) : ""}${acts}</article>`).join("")}${
     done.map(thread => threadHtml(state, thread)).join("")}${handled.map(comment => `<article class="pr-talk" data-done>${heading(comment)}${words(state, comment)}<p class="pr-hint">${uiText("git.pulls.handled-here")}</p>${commentActs(state, comment)}</article>`).join("")}${said.more ? `<p class="pr-hint">${uiText("git.pulls.talk-more")}</p>` : ""}${comment}`;
 }
 
@@ -294,7 +305,8 @@ function blocked(answer: Exclude<PullsAnswer, { state: "ready" }>): string {
 
 export function sectionHtml(state: PullsState): string {
   const { answer } = state;
-  if (!answer) return state.failed ? `<h2>${uiText("git.pulls.title")}</h2>${note(uiText("git.pulls.failed"), action("list", uiText("git.pulls.try-again"), { look: "secondary" }))}` : "";
+  if (state.failed && (answer?.state !== "ready" || !answer.open.length && !answer.merged.length)) return `<h2>${uiText("git.pulls.title")}</h2>${note(uiText("git.pulls.failed"), retry("list"))}`;
+  if (!answer) return "";
   if (answer.state === "none") return "";
   if (answer.state !== "ready") return `<h2>${uiText("git.pulls.title")}</h2>${blocked(answer)}`;
   // The open one keeps its place while it is read again, whoever's move it has become.
@@ -304,6 +316,7 @@ export function sectionHtml(state: PullsState): string {
   const rest = [waiting ? uiText("git.pulls.waiting", { count: waiting }) : "", merged ? uiText("git.pulls.merged", { count: merged }) : ""].filter(Boolean).join(" · ");
   const draw = (pull: PullSummary) => row(state, pull, count);
   return `<h2>${uiText("git.pulls.your-turn")}<span>${all.filter(pull => pull.standing.turn === "you").length}</span></h2>${
-    state.failed ? note(uiText("git.pulls.stale", { time: format.date(answer.read_at, "time") }), action("list", uiText("git.pulls.try-again"), { look: "secondary" })) : ""}${yours.map(draw).join("")}${
-    others.length ? `<button type="button" class="pr-rest" data-pull-do="rest" data-pull-anchor="rest" aria-expanded="${state.rest}"><span>${rest}</span>${icon("chevron-down")}</button>${state.rest ? others.map(draw).join("") + (unlisted > 0 ? `<p class="pr-hint">${uiText("git.pulls.unlisted", { count: unlisted })}</p>` : "") : ""}` : ""}`;
+    state.failed ? stale(answer.read_at, "list") : ""}${yours.map(draw).join("")}${
+    others.length ? `<button type="button" class="pr-rest" data-pull-do="rest" data-pull-anchor="rest" aria-expanded="${state.rest}"><span>${rest}</span>${icon("chevron-down")}</button>${state.rest ? others.map(draw).join("") : ""}` : ""}${
+    unlisted > 0 ? `<p class="pr-hint">${uiText("git.pulls.unlisted", { count: unlisted })}</p>` : ""}`;
 }

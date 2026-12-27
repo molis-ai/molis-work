@@ -11,7 +11,13 @@ import type { GitPlatform } from "./vcs.js";
 
 type Pulls = ReturnType<typeof gitPulls>;
 type Fields = Record<string, unknown>;
-interface Row extends Omit<PullSend, "place_url"> { readonly version: number; readonly repository: string; readonly action: string; readonly asked: Fields; readonly input: Fields; /** When its answer was lost, however often it is looked for afterwards. */ readonly lost_at: string | null }
+interface Row extends Omit<PullSend, "place_url"> {
+  readonly version: number; readonly repository: string; readonly action: string; readonly asked: Fields; readonly input: Fields;
+  /** A fork's full owner/name at the time of asking. The GitHub input usually identifies only its owner. */
+  readonly source_repository: string | null;
+  /** When its answer was lost, however often it is looked for afterwards. */
+  readonly lost_at: string | null;
+}
 type Moved = Partial<Pick<Row, "version" | "state" | "problem" | "result" | "input" | "attempted_at" | "lost_at">>;
 
 class SendStore {
@@ -20,6 +26,7 @@ class SendStore {
   #row(row: Record<string, unknown>): Row {
     const read = <T>(value: unknown): T | null => value === null ? null : JSON.parse(String(value)) as T;
     return { id: String(row.send_id), version: Number(row.version), repository: String(row.repository), number: row.number === null ? null : Number(row.number), kind: row.kind as Row["kind"], target: String(row.target), action: String(row.action),
+      source_repository: row.source_repository === null ? null : String(row.source_repository),
       asked: JSON.parse(String(row.asked)) as Fields, input: JSON.parse(String(row.input)) as Fields, state: row.state as Row["state"], problem: row.problem as Row["problem"], result: read(row.result), attempted_at: row.attempted_at === null ? null : String(row.attempted_at), lost_at: row.lost_at === null ? null : String(row.lost_at) };
   }
   find(id: string): Row | null { const row = this.#db.get("SELECT * FROM git_pull_sends WHERE send_id = ?", [id]); return row ? this.#row(row) : null; }
@@ -33,9 +40,9 @@ class SendStore {
     return this.#db.all("SELECT * FROM git_pull_sends WHERE repository = ? AND number IS ? AND (state != 'sent' OR kind = 'review') ORDER BY moved_at", [repository, number]).map(row => this.#row(row));
   }
   save(row: Row): Row {
-    this.#db.run(`INSERT INTO git_pull_sends (send_id, version, repository, number, kind, target, action, asked, input, state, problem, result, attempted_at, lost_at, moved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      ON CONFLICT (send_id) DO UPDATE SET version = excluded.version, action = excluded.action, asked = excluded.asked, input = excluded.input, state = excluded.state, problem = excluded.problem, result = excluded.result, attempted_at = excluded.attempted_at, lost_at = excluded.lost_at, moved_at = excluded.moved_at`,
-    [row.id, row.version, row.repository, row.number, row.kind, row.target, row.action, JSON.stringify(row.asked), JSON.stringify(row.input), row.state, row.problem, row.result && JSON.stringify(row.result), row.attempted_at, row.lost_at, new Date().toISOString()]);
+    this.#db.run(`INSERT INTO git_pull_sends (send_id, version, repository, source_repository, number, kind, target, action, asked, input, state, problem, result, attempted_at, lost_at, moved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT (send_id) DO UPDATE SET version = excluded.version, source_repository = excluded.source_repository, action = excluded.action, asked = excluded.asked, input = excluded.input, state = excluded.state, problem = excluded.problem, result = excluded.result, attempted_at = excluded.attempted_at, lost_at = excluded.lost_at, moved_at = excluded.moved_at`,
+    [row.id, row.version, row.repository, row.source_repository, row.number, row.kind, row.target, row.action, JSON.stringify(row.asked), JSON.stringify(row.input), row.state, row.problem, row.result && JSON.stringify(row.result), row.attempted_at, row.lost_at, new Date().toISOString()]);
     return row;
   }
 }
@@ -84,7 +91,7 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
   };
   /** A review as the page gave it, read back from what was made of it. */
   const wrote = (asked: Fields): NonNullable<PullSend["wrote"]> => ({ summary: String(asked.body ?? ""), notes: (asked.comments as { path: string; line: number; side: string; body: string }[] | undefined ?? []).map(({ side, body, ...at }) => ({ ...at, side: side === SIDES.before ? "before" : "after", text: body })) });
-  const shown = ({ version: _version, repository, action: _action, asked, input: _input, lost_at: _lost, ...send }: Row): PullSend => ({ ...send, ...(send.kind === "review" && send.state === "sent" ? { wrote: wrote(asked) } : {}), place_url: `https://github.com/${repository}/${send.number === null ? "pulls" : `pull/${send.number}`}` });
+  const shown = ({ version: _version, repository, source_repository: _source, action: _action, asked, input: _input, lost_at: _lost, ...send }: Row): PullSend => ({ ...send, ...(send.kind === "review" && send.state === "sent" ? { wrote: wrote(asked) } : {}), place_url: `https://github.com/${repository}/${send.number === null ? "pulls" : `pull/${send.number}`}` });
   /** Settles the attempt that was read, and leaves a row that is settled since then as it is: every one that goes back to wait counts up. */
   const move = (row: Row, more: Moved) => stores().write(store => {
     const now = store.must(row.id);
@@ -103,8 +110,15 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
       const list = await pulls.at.list(where), head = String(input.head), branch = head.slice(head.indexOf(":") + 1), fork = head !== branch || input.head_repo !== undefined;
       if (list.state !== "ready") return { state: "unsure" };
       // GitHub keeps one open pull request from a branch into another: whoever opened it, this one is there. A merged one can be from before.
-      const alike = (pull: (typeof list.open)[number]) => pull.head === branch && pull.base === input.base && pull.from_fork === fork, found = list.open.find(alike);
-      return found ? there(found.url, found.number) : otherwise(list.open_total <= list.open.length && !list.merged.some(alike));
+      const alike = (pull: (typeof list.open)[number]) => pull.head === branch && pull.base === input.base && pull.from_fork === fork;
+      const candidates = list.open.filter(alike);
+      for (const candidate of candidates) {
+        if (!fork) return there(candidate.url, candidate.number);
+        // Only the detail identifies the fork. The local remote may have changed since this was sent.
+        const pull = await pulls.at.read(where, candidate.number);
+        if (pull.state === "open" && alike(pull) && pull.head_repository?.toLowerCase() === row.source_repository) return there(pull.url, pull.number);
+      }
+      return otherwise(!candidates.length && list.open_total <= list.open.length && !list.merged.some(alike));
     }
     if (number === null) return { state: "unsure" };
     if (row.kind === "merge") return (await pulls.at.read(where, number)).state === "merged" ? there() : { state: "absent" };
@@ -136,10 +150,11 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
   };
 
   /** The branch the folder is on as GitHub names it, once all of it is there: with its owner when it was pushed to a fork. */
-  const pushedHead = async (workspaceId: string, where: Where, base: string): Promise<PushedHead> => {
+  const pushedHead = async (workspaceId: string, where: Where, base: string): Promise<{ fields: PushedHead; source_repository: string | null }> => {
     const vcs = platform.vcs();
     if (!vcs) throw vcsUnavailable();
-    const { branch, upstream, ahead, remotes } = await readGitSummary(platform.readContext(vcs), workspaceId);
+    const { branch, upstream, upstream_gone, ahead, remotes } = await readGitSummary(platform.readContext(vcs), workspaceId);
+    if (upstream_gone) throw gitRefusal("Tracking branch is missing", { key: "git.error.upstream-gone" });
     if (!branch) throw gitRefusal("A pull request needs a checked-out branch", { key: "git.error.pr-detached" });
     const remote = remotes.find(one => upstream?.startsWith(one.name + "/"));
     if (!upstream || !remote || ahead > 0) throw gitRefusal("The branch is not pushed", { key: "git.error.pr-push-first" });
@@ -147,23 +162,25 @@ export function gitPullSends(platform: GitPlatform, pulls: Pulls) {
     if (from.kind !== "github") throw gitRefusal("The branch is not on GitHub", { key: "git.error.pr-elsewhere" });
     const owned = from.owner.toLowerCase() === where.owner.toLowerCase(), here = owned && from.name.toLowerCase() === where.repository.toLowerCase();
     if (here && pushed === base) throw gitRefusal("The pull request's base is its own branch", { key: "git.error.pr-base-current" });
-    return here ? { head: pushed } : { head: `${from.owner}:${pushed}`, ...(owned ? { head_repo: from.name } : {}) };
+    return here ? { fields: { head: pushed }, source_repository: null }
+      : { fields: { head: `${from.owner}:${pushed}`, ...(owned ? { head_repo: from.name } : {}) }, source_repository: `${from.owner}/${from.name}`.toLowerCase() };
   };
 
   return {
     async ask(workspaceId: string, what: SendAsk): Promise<PullSend> {
       const { where } = await pulls.repository(workspaceId), repository = `${where.owner}/${where.repository}`.toLowerCase(), number = "number" in what ? what.number : null;
       const head = what.kind === "create" ? await pushedHead(workspaceId, where, what.base) : null;
-      const { action, target, input: asked } = made(what, where, head), id = createHash("sha256").update(JSON.stringify([repository, number, what.kind, target])).digest("hex").slice(0, 40);
+      const source_repository = head?.source_repository ?? null;
+      const { action, target, input: asked } = made(what, where, head?.fields ?? null), id = createHash("sha256").update(JSON.stringify([repository, number, what.kind, target])).digest("hex").slice(0, 40);
       return shown(await stores().write(store => {
         const now = store.find(id);
         if (now?.state === "sending" || now?.state === "unknown") throw gitRefusal("The last one sent here is not settled", { key: "git.error.sends.unsettled" }, gitErrors.changed);
         // Asked again for what has not gone out: the card goes on from what the person had written on it.
-        const waits = now?.state === "waiting" && now.action === action ? now : null;
+        const waits = now?.state === "waiting" && now.action === action && now.source_repository === source_repository ? now : null;
         // Words offered for a reply are for a card with none on it: what the person wrote there before stays.
         const given = what.kind === "reply" && waits?.input.body ? { ...asked, body: waits.asked.body } : asked, input = waits ? withKeptEdits({ from: waits.asked, input: waits.input }, given) : given;
         if (waits && same(waits.input, input)) return store.save({ ...waits, asked: given, problem: null });
-        return store.save({ id, version: (now?.version ?? 0) + 1, repository, number, kind: what.kind, target, action, asked: given, input, state: "waiting", problem: null, result: null, attempted_at: null, lost_at: null });
+        return store.save({ id, version: (now?.version ?? 0) + 1, repository, source_repository, number, kind: what.kind, target, action, asked: given, input, state: "waiting", problem: null, result: null, attempted_at: null, lost_at: null });
       }));
     },
     async list(workspaceId: string, number: number | null): Promise<PullSend[]> {

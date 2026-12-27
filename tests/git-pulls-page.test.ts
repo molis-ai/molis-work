@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { format, installTextForTest, say, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { checkOf } from "../plugins/native/git/src/changes.js";
 import type { PullDetail, PullMessage, PullSummary, PullTalk } from "../plugins/native/git/src/schemas.js";
 import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -19,7 +20,7 @@ const message = (more: Partial<PullMessage> = {}): PullMessage => ({ id: "c1", b
 const thread = (more: Partial<PullTalk["threads"][number]> = {}): PullTalk["threads"][number] => ({ id: "t1", comment_id: 77, can_reply: true, can_resolve: true, path: "src/order.ts", line: 8, original_line: 8, start_line: null, side: "after", resolved: false, outdated: false, hunk: "@@ -1,40 +1,41 @@\n a\n-b\n+c\n d", comments: [message()], comments_total: 1, ...more });
 const talk = (more: Partial<PullTalk> = {}): PullTalk => ({ head_sha: HEAD, read_at: null, threads: [thread()], comments: [], reviews: [], more: false, cut: false, ...more });
 const state = (more: Partial<State> = {}): State => ({ answer: { state: "ready", repository: { owner: "corner", name: "shop" }, viewer: "linwan", open: [summary()], open_total: 1, merged: [], read_at: "2026-12-23T01:00:00Z" }, failed: false, reading: false, connecting: false, rest: false, open: 18, detail: detail(), talk: talk(), detailFailed: false, talkFailed: false,
-  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, trouble: null, posted: null, clock: 0, behind: false, review: NO_REVIEW, method: null, fixes: null, starting: null, startingWith: null, fixTrouble: null, messages: new Map(), waits: null, switchable: true, ...more });
+  items: new Set(), files: new Set(), patches: new Map(), checks: new Map(), more: new Set(), card: null, sends: [], checking: null, handling: new Map(), trouble: null, posted: null, clock: 0, behind: false, review: NO_REVIEW, method: null, fixes: null, starting: null, startingWith: null, fixTrouble: null, messages: new Map(), waits: null, switchable: true, ...more });
 const drawn = (more: Partial<State> = {}) => withPageText("zh", ["git"], () => sectionHtml(state(more)));
 const words = (html: string) => html.replace(/<[^>]+>/gu, " ").replace(/\s+/gu, " ");
 
@@ -34,7 +35,8 @@ test("the title of an open pull request counts exactly what is listed before its
   // Counted before the discussion is read as well, from what GitHub said with the pull request.
   assert.equal(withPageText("zh", ["git"], () => leftCount(state({ talk: null }))), 3);
   const unreadable = drawn({ detail: detail({ check_rows: [], checks: null, checks_unreadable: true, reviewers: [] }), talk: talk({ threads: [] }) });
-  assert.match(words(unreadable), /无法读取检查状态 已连接的账号缺少读取检查状态的权限/u, "not being allowed to read the checks is not having none");
+  const text = pageText("zh", "git");
+  assert.ok(words(unreadable).includes(`${text("git.pulls.checks-unreadable")} ${text("git.pulls.checks-unreadable-help")}`), "unreadable checks are distinct from a run without checks");
 });
 
 test("a signature summary covers exactly the commits received, even for a partial or empty page", () => {
@@ -61,7 +63,8 @@ test("a pull request that can be merged is said to be ready only by what was rea
     assert.ok(said(unknown).includes(unchecked));
     assert.ok(!said(unknown).includes(ready));
   }
-  for (const unread of [{ talk: null }, { talk: null, talkFailed: true }, { talkFailed: true }]) {
+  for (const unread of [{ talk: null }, { talk: null, talkFailed: true }, { talkFailed: true }, { failed: true }, { detailFailed: true },
+    { talk: talk({ threads: [], cut: true, more: true }) }, { talk: talk({ threads: [], head_sha: "a".repeat(40) }) }]) {
     const html = said({}, unread);
     for (const claim of [ready, unchecked, text("git.pulls.nothing-left")]) assert.ok(!html.includes(claim));
   }
@@ -139,20 +142,42 @@ test("why nothing is listed is one line, and an empty repository is not a failur
   assert.equal(line({ state: "none" }), "");
   assert.match(line({ state: "connect", repository }), /连接 GitHub 后，即可在此查看 PR、检查状态和评论。 连接 GitHub/u);
   assert.match(line({ state: "reconnect", repository, account: "linwan" }), /重新登录/u);
-  assert.match(line({ state: "denied", repository, account: "linwan" }), /linwan 无权访问 corner\/shop/u);
+  const text = pageText("zh", "git");
+  assert.ok(line({ state: "denied", repository, account: "linwan" }).includes(text("git.pulls.denied", { account: "linwan", repository: "corner/shop" })));
   assert.match(line({ state: "elsewhere", host: "gitlab.example.com", alias: false }), /gitlab\.example\.com/u);
   assert.match(line({ state: "elsewhere", host: "github-work", alias: true }), /SSH 别名 github-work/u);
-  const text = pageText("zh", "git");
   const empty = line({ state: "ready", repository, viewer: "linwan", open: [], open_total: 0, merged: [], read_at: "2026-12-23T01:00:00Z" });
   assert.ok(empty.includes(text("git.pulls.empty")));
   const failed = line(null, { failed: true });
   assert.ok(!failed.includes(text("git.pulls.empty")));
   assert.ok(failed.includes(text("git.pulls.failed")) && failed.includes(text("git.pulls.try-again")));
-  assert.match(words(drawn({ failed: true })), /无法连接 GitHub，以下为 .+ 读取的缓存内容。.*Pickup/u);
+  const time = withPageText("zh", ["git"], () => format.date("2026-12-23T01:00:00Z", "time"));
+  const stale = text("git.pulls.stale", { time }), cached = words(drawn({ failed: true }));
+  assert.ok(cached.includes(stale) && cached.indexOf(stale) < cached.indexOf("Pickup") && cached.includes(text("git.pulls.try-again")));
 });
 
 const offers = (html: string) => [...html.matchAll(/data-pull-do="([\w-]+)" data-value="([^"]*)"[^>]*?( disabled)?>/gu)].map(([, name, value, off]) => [name, value, !off] as const);
 const offered = (more: Partial<State>, ...names: string[]) => offers(drawn(more)).filter(([name]) => names.includes(name!));
+
+test("refresh failures and partial results stay distinct from an empty list in every language", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["git"], () => {
+    const answer = state().answer;
+    assert.ok(answer?.state === "ready");
+    const render = (more: Partial<State>) => sectionHtml(state(more));
+    for (const last of [null, { state: "none" } as const, { ...answer, open: [], open_total: 0 }]) {
+      const html = render({ answer: last, failed: true, open: null, detail: null, talk: null });
+      assert.ok(html.includes(uiText("git.pulls.failed")) && !html.includes(uiText("git.pulls.empty")));
+      assert.ok(offers(html).some(([name, , enabled]) => name === "list" && enabled));
+    }
+    assert.ok(render({ answer: { ...answer, open_total: 12 } }).includes(uiText("git.pulls.unlisted", { count: 11 })));
+    const partial = render({ items: new Set(["talk"]), talk: talk({ threads: [], cut: true, more: true }) });
+    assert.ok(partial.includes(uiText("git.pulls.talk-more")) && !partial.includes(uiText("git.pulls.nobody-said")));
+    const cached = render({ detailFailed: true });
+    assert.ok(cached.includes("Pickup") && offers(cached).some(([name, , enabled]) => name === "again" && enabled));
+    const discussion = render({ talkFailed: true, items: new Set(["talk"]) });
+    assert.ok(discussion.includes("Closed by then.") && offers(discussion).some(([name, , enabled]) => name === "again" && enabled));
+  });
+});
 
 test("what can be written stands where it goes, one at a time, and not where the last one is unknown", () => {
   const talking: Partial<State> = { items: new Set(["talk", "checks"]) };
@@ -206,6 +231,10 @@ test("a review asked of the person goes out only with something in it", () => {
   const old = { ...note, commit: "b".repeat(40), text: "Too tall" }, html = drawn({ ...asked, review: { ...NO_REVIEW, verdict: "approve", notes: [note, old] } });
   assert.match(words(html), /保存这些评论后有新的提交.*order\.ts:4 Too tall 定位到此行 移至总评 删除/u);
   assert.deepEqual(offers(html).filter(([name]) => name === "review").map(([, , on]) => on), [false]);
+  // A line note can be started on another person's open pull request without a review request.
+  const voluntary = { detail: detail({ mine: false, review_requested: false }), review: { ...NO_REVIEW, notes: [note] } };
+  assert.deepEqual(offered(voluntary, "review"), [["review", "", true]]);
+  assert.deepEqual(offered({ ...voluntary, detail: detail({ mine: false, state: "merged", standing: { turn: "done", state: "merged" } }) }, "review"), []);
 });
 
 test("what can be fixed is offered on one's own pull request where it can be done, and how it goes stands under it", () => {
@@ -258,6 +287,37 @@ test("what can be fixed is offered on one's own pull request where it can be don
   const twice = { ...open, detail: detail({ here: true, check_rows: [row("k1", "phone", "failed"), row("k4", "phone", "failed")], checks: { total: 2, passed: 0, failed: 2, running: 0, skipped: 0 } }) };
   assert.deepEqual(offered({ ...twice, fixes: fixes() }, "fix").map(([, value]) => value).slice(0, 2), ["check:phone", "check:phone\n#2"]);
   assert.equal(words(drawn({ ...twice, fixes: fixes({ fixes: [{ ...fix, target: "phone\n#2" }] }) })).match(/Coder 正在修复/gu)?.length, 1);
+  // A check can be named exactly like another workflow's second occurrence.
+  const check_rows = [...twice.detail.check_rows, row("k5", "phone\n#2", "failed")];
+  const collision = { ...open, detail: detail({ here: true, check_rows, checks: { total: 3, passed: 0, failed: 3, running: 0, skipped: 0 } }) };
+  const targets = offered({ ...collision, fixes: fixes() }, "fix").flatMap(([, value]) => value?.startsWith("check:") ? [value.slice(6)] : []);
+  assert.deepEqual(targets.map(target => checkOf(check_rows, target)?.id), ["k1", "k4", "k5"]);
+  const message = ships(collision, { target: targets[2] })[1];
+  assert.equal(message, pageText("zh", "git")("git.fix.message-check", { name: check_rows[2]!.name }));
+});
+
+test("a local handled mark explains a failed save, and a second press waits for its answer", async () => {
+  const { writing } = await import("../plugins/native/git/src/browser/pull-writes.js");
+  const held = state({ items: new Set(["talk"]), talk: talk({ comments: [{ ...message(), handled: false }] }) });
+  const requests: unknown[] = [], signal = new AbortController().signal;
+  const page = { viewSignal: signal, lifetime: { signal, visible: true, assertCurrent() {} }, host: { request: async (_path: string, _method: string, body: unknown) => {
+    requests.push(body);
+    if (requests.length === 1) throw new Error("full");
+  } } };
+  const press = () => writing({ page, state: held, current: () => true, draw() {} } as unknown as Parameters<typeof writing>[0], "handle", "c1", false);
+  press();
+  assert.deepEqual(offered(held, "handle"), [["handle", "c1", false]]);
+  press();
+  await new Promise(resolve => setImmediate(resolve));
+  const failed = pageText("zh", "git")("git.pulls.handle-failed");
+  assert.ok(drawn(held).includes(failed));
+  assert.equal(held.talk!.comments[0]!.handled, false);
+  assert.deepEqual(requests, [{ comment_id: "c1", handled: true }]);
+  press();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(held.talk!.comments[0]!.handled, true);
+  assert.ok(!drawn(held).includes(failed));
+  assert.deepEqual(offered(held, "handle"), [["handle", "c1", true]]);
 });
 
 test("what is answered about one pull request leaves the next one opened as it is", async () => {
@@ -265,7 +325,8 @@ test("what is answered about one pull request leaves the next one opened as it i
   const draft = { ...NO_REVIEW, summary: "Two things", at: 1 }, sent = { id: "s1", kind: "review" as const, target: "", state: "unknown" as const, number: 18, problem: null, place_url: "", attempted_at: null, result: null };
   let answer = (_given: unknown) => {}, refuse = (_error: Error) => {};
   const edits: unknown[] = [], held = { workspace: "w", open: 18, detail: detail(), talk: null, card: null, sends: [sent] as unknown[], checking: null as string | null, trouble: null, review: { ...NO_REVIEW }, clock: 0, fixes: null, starting: null as string | null, fixTrouble: null };
-  const on = { page: { drafts: { edit: (...given: unknown[]) => edits.push(given) }, heard: {}, lifetime: { visible: true, assertCurrent() {} }, host: { request: () => new Promise((resolve, reject) => { answer = resolve; refuse = reject; }) } }, state: held, current: () => true, draw() {}, reveal() {}, again: async () => {} };
+  const signal = new AbortController().signal;
+  const on = { page: { drafts: { edit: (...given: unknown[]) => edits.push(given) }, heard: {}, viewSignal: signal, lifetime: { visible: true, signal, assertCurrent() {} }, host: { request: () => new Promise((resolve, reject) => { answer = resolve; refuse = reject; }) } }, state: held, current: () => true, draw() {}, reveal() {}, again: async () => {} };
   const settled = () => new Promise(resolve => setTimeout(resolve));
   const goOn = () => Object.assign(held, { open: 21, detail: detail({ number: 21, mine: false }), sends: [], checking: null, review: draft, starting: "check:types" });
   writing(on as unknown as Parameters<typeof writing>[0], "check-send", "s1", false);

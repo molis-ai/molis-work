@@ -9,7 +9,7 @@ import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-
 import { FEED_PLUGIN_ID } from "./identity.js";
 import { allInboxPages, createInboxActionHandlers, createInboxPagesHandlers, createInboxRouteHandlers, entryOrUndefined, inboxErrors, INBOX_PAGE_SIZE, isFeedMissingError, readInboxStageSubjects, recheckFeedSource, type InboxActionEntry, type InboxPagesDocument, type InboxPagesGeneration, type InboxPagesInputSnapshot } from "./actions.js";
 import { createInboxContentHandlers, createInboxPresentationHandlers, inboxDirectoryListAction, type InboxBriefs, type InboxContentPorts, type InboxItemBrief, type InboxSourceBrief } from "./content-actions.js";
-import { inboxEntryTitle, inboxOrigin, isActiveInboxStatus, isInboxFeedItem, sortWaitingEntries } from "./projection.js";
+import { INBOX_VIEWS, INBOX_VIEW_KEYS, inInboxView, inboxEntryTitle, inboxOrigin, isActiveInboxStatus, isInboxFeedItem, sortWaitingEntries } from "./projection.js";
 import { inboxManifest } from "./manifest.js";
 import { createInboxJudgments, InboxJudgmentSlots, type InboxFeedContent, type InboxJudgmentEntry } from "./judgments.js";
 import { inboxUiContribution } from "./ui.js";
@@ -247,10 +247,20 @@ export function createInboxPlugin(): PluginDefinition {
         subject: async entry => (await resolveActionSubject(subjects, caller, inboxOrigin(entry), await directoryOnce(), { plugin_id: entry.owner_plugin_uuid })).context,
       });
     };
-    const directoryList = bindDirectoryListHandler(inboxDirectoryListAction, async caller => {
-      const entries = waitingEntries().filter(entry => isActiveInboxStatus(entry.status));
+    const directoryList = bindDirectoryListHandler(inboxDirectoryListAction, async (caller, input) => {
+      const selected = input.filters?.find(filter => filter.id === "status")?.value;
+      const view = INBOX_VIEWS.find(value => value === selected) ?? "open";
+      const entries = waitingEntries().filter(entry => inInboxView(entry.status, view));
       const names = await stageSubjects(entries, caller);
-      return [{ rows: entries.map((entry, index) => ({ id: entry.entry_key, title: inboxEntryTitle(entry, names[index]!.title, uiText.text) })) }];
+      const search = input.search?.trim().toLocaleLowerCase();
+      const rows = entries.map((entry, index) => ({ id: entry.entry_key, title: inboxEntryTitle(entry, names[index]!.title, uiText.text) }))
+        .filter(row => !search || row.title.toLocaleLowerCase().includes(search));
+      return { sections: [{ rows }], tools: {
+        search: { key: "inbox.ui.search" },
+        add: { label: { key: "inbox.ui.new-from-sentence" }, target: "intake", id: "inbox" },
+        filters: [{ id: "status", label: { key: "inbox.ui.views-label" },
+          choices: INBOX_VIEWS.map(value => ({ value, label: { key: INBOX_VIEW_KEYS[value] } })) }],
+      } };
     });
     const actions = [directoryList, ...createInboxActionHandlers({ ...judging,
       preparePages: (input, caller) => pagesForRequest().preparePages(input, caller),

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { AttentionDispositions } from "@molis-ai/molis-work-service-attention";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -73,27 +73,10 @@ test("BL-003 opening the receipt for an Inbox task names its tab from the create
 });
 
 test("91B-2 Inbox: views and search share their counts, the list picks by keyboard, handling takes effect at once with undo, the reading page moves on, and a refused write leaves it as it was", { timeout: 150_000 }, async t => {
-  // An empty goal board, no sample goals: this project holds only the Feed messages below.
-  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox"], chrome });
-  if (!b) return;
+  const project = await inboxProject(t);
+  if (!project) return;
+  const { b, keys, seeded, inboxId } = project;
   const { command, sessionId, origin, projectId, store } = b;
-  const inboxId = builtinPluginUuid("inbox");
-  const feed = createLocalFeedApplication(store.db);
-  const { source } = await createLocalFeedSourceService(store.db, projectId!).register({
-    kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "example-news" },
-  });
-  const seeded: Array<[string, "open" | "done" | "dismissed"]> = [
-    ["法务提醒：数据处理协议第 7 条需要重新确认", "open"], ["研究报告：中小团队 AI 工具采用率一年翻番", "open"],
-    ["供应商通知：12 月 28 日机房迁移", "open"], ["客户来信：希望下周三前拿到第二版报价", "open"],
-    ["发票抬头变更通知", "done"], ["市场活动邀约：年终设计沙龙", "dismissed"],
-  ];
-  const keys = new Map<string, { key: string; owner: string; id: string }>();
-  seeded.forEach(([title, status], index) => {
-    const { item } = feed.ingestItem({ source, externalId: "inbox-e2e-" + index, title, summary: title, body: null, occurredAt: new Date(Date.now() - (index + 1) * 3_600_000).toISOString(), attention: false });
-    const { entry } = feed.ensureInboxEntryForFeedItem(projectId!, item.item_id, "manual");
-    if (status !== "open") feed.setInboxEntryStatus(projectId!, entry.entry_id, status);
-    keys.set(title, { key: attentionEntryKey(entry), owner: entry.owner_plugin_uuid, id: entry.entry_id });
-  });
   /** The person's handling, as the platform records it (the owner's own row is not written). */
   const handled = (title: string) => { const entry = keys.get(title)!; return new AttentionDispositions(store.db).get(projectId!, entry.owner, entry.id)?.status ?? "open"; };
   const { click, evaluate, waitFor, frameCommand } = await pluginFrameBrowser(t, b, inboxId);
@@ -246,4 +229,70 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await click("[data-inbox-view=all]");
   await waitFor("document.querySelectorAll('[data-inbox-row]:not([hidden])').length === 6");
   assert.deepEqual((await evaluate<string[]>("[...document.querySelectorAll('[data-inbox-row][data-dimmed] .inbox-closed-tag')].map(tag => tag.checkVisibility() && tag.textContent)")).sort(), ["已处理", "已忽略"].sort());
+});
+
+async function inboxProject(t: TestContext, extra: string[] = []) {
+  // An empty goal board, no sample goals: this project holds only the Feed messages below.
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox", ...extra], chrome });
+  if (!b) return;
+  const { projectId, store } = b;
+  const inboxId = builtinPluginUuid("inbox");
+  const feed = createLocalFeedApplication(store.db);
+  const { source } = await createLocalFeedSourceService(store.db, projectId!).register({
+    kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "example-news" },
+  });
+  const seeded: Array<[string, "open" | "done" | "dismissed"]> = [
+    ["法务提醒：数据处理协议第 7 条需要重新确认", "open"], ["研究报告：中小团队 AI 工具采用率一年翻番", "open"],
+    ["供应商通知：12 月 28 日机房迁移", "open"], ["客户来信：希望下周三前拿到第二版报价", "open"],
+    ["发票抬头变更通知", "done"], ["市场活动邀约：年终设计沙龙", "dismissed"],
+  ];
+  const keys = new Map<string, { key: string; owner: string; id: string }>();
+  seeded.forEach(([title, status], index) => {
+    const { item } = feed.ingestItem({ source, externalId: "inbox-e2e-" + index, title, summary: title, body: null, occurredAt: new Date(Date.now() - (index + 1) * 3_600_000).toISOString(), attention: false });
+    const { entry } = feed.ensureInboxEntryForFeedItem(projectId!, item.item_id, "manual");
+    if (status !== "open") feed.setInboxEntryStatus(projectId!, entry.entry_id, status);
+    keys.set(title, { key: attentionEntryKey(entry), owner: entry.owner_plugin_uuid, id: entry.entry_id });
+  });
+  return { b, keys, seeded, inboxId };
+}
+
+test("Directory tools find a handled Inbox entry and open the existing new-entry panel", { timeout: 90_000 }, async t => {
+  // Handled entries also read the project's document receipts in the detail.
+  const project = await inboxProject(t, ["pages"]);
+  if (!project) return;
+  const { b, keys, inboxId } = project;
+  // Both groups are visible in split view. Terms for one must never reach the other.
+  const feedId = builtinPluginUuid("feed");
+  const { groups } = await b.web.post<{ groups: { plugin: string; sections: { rows: { title: string }[] }[] }[] }>(
+    `/projects/${b.projectId}/api/directory/list`, {
+      plugins: [inboxId, feedId], queries: [
+        { plugin: feedId, search: "发票" },
+        { plugin: inboxId, search: "客户", filters: [{ id: "status", value: "open" }] },
+      ],
+    });
+  const titles = (id: string) => groups.find(group => group.plugin === id)?.sections.flatMap(s => s.rows.map(r => r.title));
+  assert.deepEqual(titles(feedId), ["发票抬头变更通知"]);
+  assert.deepEqual(titles(inboxId), ["客户来信：希望下周三前拿到第二版报价"]);
+  const view = await pluginFrameBrowser(t, b, inboxId);
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${inboxId}` }, b.sessionId));
+  await view.waitFor("document.querySelectorAll('[data-inbox-row]').length === 6");
+  const group = `[data-dir-owner="${inboxId}"]`, row = `[data-directory-plugin="${inboxId}"][data-directory-row]`;
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelectorAll('${row}').length === 4`);
+  await b.click(group + " [data-dir-search]");
+  await b.command("Input.insertText", { text: "发票" }, b.sessionId);
+  await b.waitFor(`!document.querySelector('${row}') && document.querySelector('${group} [data-dir-query]')?.value === '发票'`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="done"]');
+  await b.waitFor(`document.querySelector('${row}')?.title === "发票抬头变更通知"`);
+  await b.click(row);
+  const key = keys.get("发票抬头变更通知")!.key;
+  await view.waitFor(`document.querySelector('[data-inbox-detail="${key}"]')?.checkVisibility()`);
+  const receipts = await b.web.get<{ items: unknown[] }>(`/projects/${b.projectId}/api/plugins/${inboxId}/pages?entry_key=${encodeURIComponent(key)}`);
+  assert.deepEqual(receipts.items, []);
+  assert.equal(await view.evaluate(`document.querySelector('[data-inbox-entry-results="${key}"]')?.textContent.trim()`), "");
+  await b.click(group + " [data-dir-add]");
+  await b.waitFor("document.querySelector('.mw-make [data-make-say]')?.checkVisibility()");
+  assert.equal(await view.evaluate("document.querySelectorAll('[data-inbox-row]').length"), 6);
 });

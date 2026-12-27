@@ -3,7 +3,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxStageData } from "../actions.js";
-import { compareInboxRows, inboxStageEntries } from "../projection.js";
+import { compareInboxRows, inboxStageEntries, inInboxView as inView, isActiveInboxStatus as isActive } from "../projection.js";
 import { INBOX_VIEWS, inboxEmptyState, inboxPrimitives as primitives, inboxViewCounts, renderInboxDetail, renderInboxStageRow, type InboxView, type InboxViewCounts } from "./workbench.js";
 
 const uiText = globalThis.t;
@@ -56,9 +56,7 @@ export interface InboxPage {
   batch(action: string, button: HTMLButtonElement): Promise<void>;
 }
 
-export const isActive = (status: string | undefined) => status === "open" || status === "in_progress";
-/** Whether a status belongs in a view. */
-export const inView = (status: string | undefined, view: InboxView) => view === "all" || (view === "open" ? isActive(status) : status === view);
+export { isActive, inView };
 export const keyOf = (row: HTMLElement) => row.dataset.inboxEntryKey ?? "";
 export const titleOf = (row: HTMLElement | null | undefined) => row?.dataset.frameAssetTitle ?? "";
 

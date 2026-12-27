@@ -1,5 +1,5 @@
 import { cardCover, covered, crosses, drawn, FRAMED_AREA_STEADY_MS, LOOK_EVERY, LOOK_MS, rect, TOAST, UNSEEN_MS, type Rect } from "./card-cover.js";
-import { childPlaces, frameLayout, overFrame, type PlaceBox } from "./over-frame.js";
+import { childPlaces, frameLayout, overFrame, sideHostFrame, type PlaceBox } from "./over-frame.js";
 import type { FrameScope, Translate } from "./types.js";
 import { statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 export { FRAMED_AREA_STEADY_MS };
@@ -324,8 +324,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     },
   });
   // A narrow side view needs room before the first area can mount. Only the trusted host marks its own frame.
-  const side = view.frameElement?.matches("iframe[data-side-frame]") ? view.frameElement
-    : frame.closest("[data-side-panel]") ? frame : null;
+  const side = sideHostFrame(frame);
   const schedule = () => {
     side?.toggleAttribute("data-needs-area", areas.size > 0);
     scheduleLayout();

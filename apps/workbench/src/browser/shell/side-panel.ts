@@ -583,11 +583,11 @@ function bindSidePaneLifecycle(c: SideCtx, settle: () => void) {
   }).observe(tools, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
   // Give open platform cards their reading width only while their block is visible. Never persist this minimum.
   new MutationObserver(() => {
-    const needsArea = !!panel.querySelector("[data-side-block]:not([hidden],[data-folded]) iframe[data-needs-area]");
+    const needsArea = !!panel.querySelector("[data-side-block]:not([hidden],[data-folded]) iframe:is([data-needs-area],[data-needs-picker])");
     if (needsArea === c.needsArea) return;
     c.needsArea = needsArea;
     paintSideWidth(c, true);
-  }).observe(panel, { subtree: true, childList: true, attributeFilter: ["data-needs-area", "data-folded", "hidden"] });
+  }).observe(panel, { subtree: true, childList: true, attributeFilter: ["data-needs-area", "data-needs-picker", "data-folded", "hidden"] });
   let height = 0;
   new ResizeObserver(() => {
     if (Math.abs(panel.clientHeight - height) < 2) return;

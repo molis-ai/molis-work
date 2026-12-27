@@ -166,9 +166,11 @@ test("an opened result belongs only to the displayed filter and expires on leavi
   const { list, requests, visit, send, refresh } = directoryReader();
   await requests.shift()!.reply("Already read", "New note", "Other");
   send("click", { dirFilter: "status", dirValue: "unread" });
+  assert.ok(!list.innerHTML.includes("3 results"), "the pending filter must not show the previous answer's count");
   const filtered = requests.shift()!;
   send("click", { directoryPlugin: "notes", directoryRow: "Already read" });
   await filtered.reply("New note", "Other");
+  assert.ok(list.innerHTML.includes("2 results"), "the count now belongs to the unread results");
   assert.ok(!list.innerHTML.includes("Already read"));
   send("click", { directoryPlugin: "notes", directoryRow: "New note" });
   refresh();

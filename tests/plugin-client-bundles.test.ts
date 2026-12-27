@@ -336,8 +336,27 @@ test("RAC-546 RAC-547 RAC-548 Coding rootless mount and piece factories", () => 
   assert.equal("CODING_CLIENT_FACTORY_SCRIPT" in coding, false);
   assert.equal("CODING_SETTINGS_CLIENT_SCRIPT" in coding, false);
   assert.equal("CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT" in coding, false);
-  const factory = runInNewContext(pageClientScript("coding"), { HTMLElement: class {}, document: { createElement: () => ({}) } });
+  const factory = runInNewContext(pageTextScript("zh", "coding") + "\n" + pageClientScript("coding"), {
+    HTMLElement: class {}, document: { documentElement: {}, createElement: () => ({}) },
+  });
   assert.doesNotThrow(() => factory({ root: null, mountPluginClient: () => assert.fail("mounted without its root") }));
+});
+
+test("a built-in client shares the frame's language tools and follows the active language without changing escaping", () => {
+  const client = buildSync({
+    stdin: { contents: 'export { t, say, format } from "@molis-ai/molis-work-plugin-sdk/ui";', resolveDir: process.cwd() },
+    platform: "browser", format: "iife", globalName: "client", conditions: ["molis-work-frame"], bundle: true, write: false,
+  }).outputFiles[0]!.text;
+  const context = { document: { documentElement: {} } };
+  runInNewContext(pageTextScript("zh", "goals") + "\n" + client, context);
+  assert.equal(runInNewContext("client.t === t && client.say === say && client.format === format", context), true);
+  for (const [locale, label] of [["zh", "新建目标"], ["en", "New Goal"], ["ja", "新しい目標"]] as const) {
+    runInNewContext(pageTextScript(locale, "goals"), context);
+    assert.equal(runInNewContext("client.t.text('goals.tree-ui.new-goal')", context), label);
+    assert.equal(runInNewContext("client.say({ literal: 'R&D' })", context), "R&amp;D");
+    assert.equal(runInNewContext("client.say.text({ literal: 'R&D' })", context), "R&D");
+    assert.equal(runInNewContext("client.format.list.text(['A', 'B'])", context), new Intl.ListFormat(locale, { style: "narrow" }).format(["A", "B"]));
+  }
 });
 
 test("RAC-144 Cognia English parity and retired source-word dictionary", () => {

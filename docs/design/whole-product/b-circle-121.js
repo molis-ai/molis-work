@@ -31,9 +31,9 @@
       h: () => `<p class="low sm">${L("再来一次可能会多出一个。核对只是去看，不改任何东西。", "Trying again could create a second one. Checking only looks.", "再実行すると重複の可能性があります。確認は読み取りだけです。")}</p>`,
       go: () => [bt(L("先去核对", "Check first", "先に確認") + "<kbd>1</kbd>", "c2do", "pr|" + L("核对过了，PR #42 已经建成", "Checked: PR #42 exists", "確認済み：PR #42 は作成済み"), "p s")] },
     /* 122-3：事项页那一条原样列在这里，字和按钮都一样 */
-    rel: { g: "next", i: "flag", t: () => L("报名页加场次选择", "Add sessions to signup", "申込時に回を選べるようにする"), r: () => L("撞上了", "Clash", "重なり"),
+    rel: { g: "next", i: "flag", t: () => L("报名页加场次选择", "Add sessions to signup", "申込時に回を選べるようにする"), r: () => L("要定谁先", "Who goes first", "順番を決める"),
       h: () => `<p class="low sm">${L("和「更新入场指引」都在改《周六入场指引》。", "This and “Update the entry guide” are both editing the Saturday entry guide.", "「入場案内を更新」と同じ『土曜の入場案内』を編集しています。")}</p>`,
-      go: () => [bt(L("等它做完再接着", "Wait until it’s done", "終わってから続ける"), "relRing", "link", "s"), bt(L("不用", "No", "不要"), "relRing", "no", "q s")] },
+      go: () => [bt(L("让它先", "Let it go first", "先に譲る"), "relRing", "clash", "s"), bt(L("让这件先", "This one first", "こちらを先に"), "relRing", "clash!", "s"), bt(L("不用", "No", "不要"), "relRing", "", "q s")] },
     bare: { g: "run", i: "plug", t: () => L("周会签到", "Weekly check-in", "週次チェックイン"), r: () => L("签到 · 还在进行", "Check-in · under way", "チェックイン · 進行中"),
       h: () => `<p class="low sm">${L("这个插件只说了名字和状态，详细的在它自己的页面里。", "This plugin only gives a name and a state. The rest is on its own page.", "このプラグインは名前と状態だけを提供しています。詳細は専用ページにあります。")}</p>`,
       go: () => [bt(L("打开", "Open", "開く"), "toast", L("打开签到插件的页面", "Opens the plugin's page", "プラグインのページを開きます"), "s")] }

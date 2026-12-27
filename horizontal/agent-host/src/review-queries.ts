@@ -35,7 +35,7 @@ import {
 } from "./review-helpers.js";
 
 /** Where a review waits: its conversation, or itself when no round asked for it. */
-export const waitingPlace = (request: AgentReviewRequest): string => request.run?.session_id ?? request.review_id;
+export const waitingPlace = ({ run, operation, review_id }: AgentReviewRequest): string => run?.session_id ?? ((operation?.kind === "external-session" && operation.session_id) || review_id);
 
 export type RegisteredDecider = DecisionOwner & {
   respond: (input: AgentReviewDecisionInput, commit: ReviewDecisionCommit) => Promise<AgentReviewReceipt>;
@@ -47,6 +47,8 @@ export interface ReviewQueueState {
   readonly runHolds: Map<string, RunHold>;
   readonly claims: Map<string, DecisionClaim>;
   decisionStore?: ReviewDecisionStore;
+  /** Once, what the Host itself asked and was answered before this process is read back. */
+  alone?: Promise<void> | undefined;
   readonly rows: Map<string, ReviewRow>;
   readonly consumed: Set<string>;
   readonly settlements: Set<ReviewSettlementListener>;

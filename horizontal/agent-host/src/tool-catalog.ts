@@ -163,7 +163,7 @@ export const RUNTIME_TOOLS_NOT_OFFERED: ReadonlyArray<{ runtime_name: string; wh
   { runtime_name: "sleep", why: "A round waits on something (board-wait, await-commands), never on time alone." },
   { runtime_name: "apply_patch", why: "Not offered yet: whether a round edits by patch or by write/edit is settled by the Coding comparison (115-14, decision 98)." },
   ...["read-resource", "grep-resource"].map(runtime_name => ({ runtime_name,
-    why: "Not offered yet: reading offloaded results by reference is wired with the tool surface in 62-1A (decision 98)." })),
+    why: "Not offered yet: once a round has them, the runtime names a long result to its summary instead of showing it, so what was read is lost when the conversation is compacted." })),
 ];
 
 const BY_NAME: ReadonlyMap<string, AgentToolEntry> = new Map(AGENT_TOOLS.map(entry => [entry.name, entry]));

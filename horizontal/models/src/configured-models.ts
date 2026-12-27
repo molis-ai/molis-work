@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { TEXT_MODEL_API_FORMATS, isTranscriptionModelApiFormat, inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
+import { MANAGED_CREDENTIAL_REF, TEXT_MODEL_API_FORMATS, isTranscriptionModelApiFormat, inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/services/models";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -185,7 +185,7 @@ export function selectConfiguredTextModel(home: string, store: ModelProviderStor
 export function configuredTextModelSnapshot(home: string, store: ModelProviderStore | undefined, selection: TextModelSelection) {
   const selected = store && selectConfiguredTextModel(home, store, selection);
   return selected && { ...selected, credential_snapshot: selected.provider.auth_mode === "none" ? null
-    : selected.provider.auth_mode === "molis_account" ? "molis-account-session"
+    : selected.provider.auth_mode === "molis_account" ? MANAGED_CREDENTIAL_REF
     : runWithMolisWorkHome(home, () => peekSealedEntry(selected.provider.credential_ref)) };
 }
 

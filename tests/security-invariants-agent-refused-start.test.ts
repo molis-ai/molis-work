@@ -290,7 +290,7 @@ test("S-18 C-09 on the Runtime's own write path (the adapter's own Runtime, over
   // The Runtime the adapter builds (`createNodeRuntime`, prologue-node.ts): given the effects, it runs on their `runtimeHost` and `storageGuard`.
   const none = () => undefined;
   const runtime: TestRuntime = await createNodeRuntime({ app } as never, effects, async () => {}, none, { forRun: none, onAdmitted: async () => {} } as never, {} as never, { authority: undefined } as never,
-    new Set() as never, { current: none } as never, () => false, () => false, async () => ({ status: "met" as const })) as never;
+    new Set() as never, { current: none } as never, () => false, () => false, async () => ({ status: "met" as const }), none as never) as never;
   const stored = async () => {
     const records = (await nodeHost.storage.list({ kind: `${app.appId}~taskboards` })).records.filter((record: { tombstoned?: boolean; hasSecureBody?: boolean }) => !record.tombstoned && record.hasSecureBody);
     return (await Promise.all(records.map((record: { kind: string; id: string }) => nodeHost.storage.readSecure(record)))).map(bytes => new TextDecoder().decode(bytes));
@@ -338,7 +338,7 @@ test("S-18 C-09 the Runtime is given only the effects' own host: the bare Node h
   for (const wrong of [byHand, spread, swapped, copied]) {
     assert.throws(
       () => createNodeRuntime({ app } as never, wrong, async () => {}, none, { forRun: none, onAdmitted: async () => {} } as never, {} as never, { authority: undefined } as never,
-        new Set() as never, { current: none } as never, () => false, () => false, async () => ({ status: "met" as const })),
+        new Set() as never, { current: none } as never, () => false, () => false, async () => ({ status: "met" as const }), none as never),
       { code: "agent.delegation_invalid", message: /prologueEffects/ },
     );
   }

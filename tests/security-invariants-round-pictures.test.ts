@@ -46,7 +46,7 @@ async function runtime(t: TestContext, root: string, driver: HostSurfaceDriver, 
     // Two others to change to: one marked as not reading pictures, one not marked at all.
     modelConfiguration: async ({ model_id: model } = { provider_id: "p", model_id: "fixture" }) => ({ protocol: "anthropic-compatible", endpoint, model, credential_ref: "fixture",
       ...(model === "blind" ? { vision: false } : model === "unmarked" || vision === undefined ? {} : { vision }) }),
-    resolveCredential: () => "test-only", surfaces: { driverFor: () => driver.kind === "browser" ? driver : null, ...(driver.kind === "desktop" ? { desktop: () => driver } : {}), siteDecisions: () => [] } });
+    resolveCredential: () => "test-only", surfaces: { driverFor: () => driver.kind === "browser" ? driver : null, ...(driver.kind === "desktop" ? { desktop: () => driver } : {}) } });
   const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: () => true };
   return { adapter, bodies, async round(started?: (ref: AgentRunRef) => void) {
     const session = await adapter.createSession({ ...owner, role_id: role.role_id, title: "Open the page" });

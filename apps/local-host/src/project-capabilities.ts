@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, open, readFile, realpath, rm, stat } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -11,7 +10,7 @@ import { isDirectHuman, type PermissionCaller, type PermissionDecision } from "@
 import { projectSettingsCapabilities, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseFilePath, workspaceReadActions, type WorkspaceFileQuery, type WorkspaceFileResult, type WorkspaceSymbols } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { personalPromptCommandsCapability, projectPromptCommandsCapability } from "@molis-ai/molis-work-contracts/services/prompt-commands";
-import { OWN_PROCESS_GROUP, signalProgram } from "@molis-ai/molis-work-host-base";
+import { signalProgram, startProgram } from "@molis-ai/molis-work-host-base";
 import { codeIntelligenceReadiness, connectLanguageServer, documentSymbols, installedLanguageServer, serverFor, type LanguageServerSpec } from "@molis-ai/molis-work-service-code-intelligence";
 import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { seatbeltProfile } from "./extension-host/launch.js";
@@ -99,7 +98,7 @@ export async function confinedLanguageServer(
     signal?.throwIfAborted();
     control.assert_authority_current?.();
     // `tsserver` asks where the person's folder is and does not start without an answer: it is told this one, never theirs.
-    const child = spawn(launcher, launchArgs, { ...OWN_PROCESS_GROUP, cwd: "/", env: { TMPDIR: own, HOME: own }, stdio: ["pipe", "pipe", "pipe"] });
+    const child = startProgram(launcher, launchArgs, { cwd: "/", env: { TMPDIR: own, HOME: own }, stdio: ["pipe", "pipe", "pipe"] });
     const stop = () => signalProgram(child, "SIGKILL");
     signal?.addEventListener("abort", stop, { once: true });
     child.once("close", () => { signal?.removeEventListener("abort", stop); void clear(); });

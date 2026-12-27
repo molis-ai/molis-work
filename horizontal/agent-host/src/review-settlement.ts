@@ -10,6 +10,7 @@ import type {
   ReviewDecisionRecord,
   ReviewDecisionSource,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { hostLog } from "@molis-ai/molis-work-host-base";
 import { agentErrors } from "./errors.js";
 import type { ReviewDecisionControl, ReviewDecisionEntry, ReviewDecisionSave, ReviewDecisionStore, StoredReviewDecision } from "./review-decisions.js";
 import {
@@ -164,7 +165,21 @@ export async function refreshReviews(state: ReviewQueueState, projectId: string)
     claim.refreshing ??= refreshUnknownDecision(state, request, claim).finally(() => { delete claim.refreshing; });
     await claim.refreshing;
   }
+  await (state.alone ??= bringBackAlone(state).catch(error => { state.alone = undefined; throw error; }));
   await Promise.all([...state.refreshers].map(handler => handler(projectId)));
+}
+
+/** What the Host itself asked and was answered before this process: no execution owner has it, so the queue reads it back once. What was let then is long over. */
+async function bringBackAlone(state: ReviewQueueState): Promise<void> {
+  for (const saved of await state.decisionStore?.alone() ?? []) {
+    const { review_id } = saved.request;
+    if (state.rows.has(review_id)) continue;
+    // One that cannot be shown any more keeps no other space from its approvals.
+    try {
+      restoreRecordedReviewDecision(state, saved);
+      if (saved.record.decision === "approve") settleReview(state, review_id, { ok: true }, false); else confirmReviewDecisionClosed(state, review_id);
+    } catch (error) { hostLog.warn("agent-host", "decision_not_shown", error, { review_id }); }
+  }
 }
 
 export async function inspectReviewRecovery(state: ReviewQueueState, reviewId: string, observe: RecoveryObserver): Promise<AgentReviewRecoveryView> {

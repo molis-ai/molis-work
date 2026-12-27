@@ -7,7 +7,8 @@ import type { LocalHostProjectClient, LocalHostProjectReference, LocalHostStatus
 import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SESSIONS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/sessions";
-import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
+import { hostErrors, hostLog, programsEndWithHost } from "@molis-ai/molis-work-host-base";
+import { programWarden } from "@molis-ai/molis-work-service-agent-host";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import type { DeclaredUseRule } from "@molis-ai/molis-work-module-judgment-rules";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
@@ -72,6 +73,7 @@ import { currentProjectPluginPlatforms, projectPluginJudge, projectPluginsActive
 import { projectSavedFiles } from "./saved-files.js";
 import type { SearchHost } from "./search-actions.js";
 import { createHostSessions, type HostSessions } from "./sessions-actions.js";
+import { createHostSessionAsksPort } from "./session-asks.js";
 import { createHostSessionBoardPort } from "./sessions-board-port.js";
 import { ShelfPart } from "./shelf-part.js";
 import type { SurfaceHomeCatalogReader } from "./surface-home-directory.js";
@@ -183,6 +185,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
 
   constructor(private readonly options: MolisWorkLocalHostOptions = {}) {
     if (options.homeDirectory !== undefined) { options = { ...options, homeDirectory: resolveConfiguredHome(options.homeDirectory) }; this.options = options; }
+    programsEndWithHost(programWarden);
     const homeStorage = prepareHostMemoryHome(this, options.homeDirectory);
     const readCatalog: SurfaceHomeCatalogReader = operation => this.catalog.read(operation);
     this.catalog = new HostHomeCatalog({
@@ -232,7 +235,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
       if (home) {
         this.observation = createHostObservation(home, hostObservationPorts(home, this, this.host, () => this.catalog.runner));
         this.sessions = createHostSessions(home, () => this.catalog.runner, () => this.search?.clearProvider(SESSIONS_PROVIDER_ID, null), { clock: options.clock, ...options.sessions,
-          ports: { board: createHostSessionBoardPort(this, home, () => this.agents?.service, () => this.catalog.runner), ...options.sessions?.ports } });
+          ports: { board: createHostSessionBoardPort(this, home, () => this.agents?.service, () => this.catalog.runner), asks: createHostSessionAsksPort(() => this.agents?.service), ...options.sessions?.ports } });
       }
       this.synchronization = projectSyncAccess(this.host);
       this.surfaceHome = projectSurfaceHome(this.host, this, home, readCatalog);

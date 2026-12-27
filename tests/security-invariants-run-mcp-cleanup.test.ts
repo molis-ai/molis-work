@@ -137,7 +137,7 @@ test("APR-07/08/11: a real MCP pipe reuses a UPS tool grant after restart and re
   const review = await pending(run.ref.run_id);
   assert.equal(queue.hasExactPermission(review.review_id), false, "MCP does not duplicate UPS in work delegation");
   assert.equal(review.document.kind, "mcp");
-  assert.equal(review.remember_tool, true);
+  assert.deepEqual((await queue.decisions(review.review_id)).keep, ["permanent"]);
   assert.deepEqual(JSON.parse(review.document.arguments_json), { note });
   assert.deepEqual(await notes(), [], "the pending request has not written anything");
   const person = { actor_id: owner.actor_id, project_id: owner.project_id, principal: { kind: "human", entry: "workbench" },

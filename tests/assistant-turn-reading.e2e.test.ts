@@ -159,10 +159,10 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
 
   // The side reader is separate from the peek. On a phone it can cover the entire page.
   const intoPlugin = "[data-side-files-action=open]";
-  const viaMaterials = async (name: string) => {
+  const viaMaterials = async (name: number | "paired" | "paired-next-round") => {
     await click(`[data-round="${r2}"] [data-made-open]`);
     await waitFor(`document.querySelector('${intoPlugin}')?.checkVisibility()`);
-    if (name !== "paired") assert.equal(await evaluate("document.querySelector('[data-assistant-panel][data-max]')?.checkVisibility()"), true);
+    if (typeof name === "number") assert.equal(await evaluate("document.querySelector('[data-assistant-panel][data-max]')?.checkVisibility()"), true);
     await shot(page, "project-material-" + name);
     await click(intoPlugin);
     await shot(page, "opened-from-material-" + name);
@@ -171,7 +171,7 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
     await click("[data-assistant-expand]");
     await page.setViewport(width, width === 390 ? 844 : 900, width === 390);
     await waitFor(`innerWidth === ${width} && document.querySelector('[data-assistant-panel][data-max]')?.checkVisibility()`);
-    await viaMaterials(String(width));
+    await viaMaterials(width);
     const [left, top] = await linePoint();
     await waitFor(`(() => {
       const frame = document.querySelector('${frame}'), box = frame.getBoundingClientRect();
@@ -218,6 +218,15 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
   assert.equal(await evaluate(alongside), true, "opening an original from its preview keeps the paired answer in sight");
   await viaMaterials("paired");
   await waitFor(alongside);
+  // A side preview temporarily takes the page's column. The person can still choose another round.
+  await click(`[data-round="${r1}"] [data-made-open]`);
+  await waitFor(`document.querySelector('${intoPlugin}')?.checkVisibility() && !document.querySelector('${pair}').checkVisibility()`);
+  await shot(page, "paired-first-round");
+  await viaMaterials("paired-next-round");
+  await waitFor(alongside);
+  await editor.click("[data-pages-editor] .ProseMirror > p:first-of-type");
+  await editor.waitFor("document.activeElement.matches('.ProseMirror')");
+  assert.equal(await evaluate(alongside), true, "the second deliverable returns to the paired answer too");
   await click("[data-directory-toggle]");
   await waitFor(`document.querySelector('[data-workspace]').dataset.directory === 'open' && !document.querySelector('${pair}').checkVisibility()`);
   await click("[data-directory-toggle]");

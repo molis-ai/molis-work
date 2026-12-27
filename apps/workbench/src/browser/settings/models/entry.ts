@@ -12,6 +12,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/models";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { VoiceSettings } from "@molis-ai/molis-work-contracts/services/voice";
+import type { ModelSettingsManaged } from "../../../settings-models.js";
 import { updateConnectionProgress, type ConnectionProgressState } from "../../service-connection-item.js";
 import { actionButton, element as el, type ModelOptions } from "../elements.js";
 import { bindJudgmentModel } from "../judgment-model.js";
@@ -155,7 +156,8 @@ function modelFields(root: HTMLElement) {
  * What a use that names no model goes to (`use`: writing and working, or pictures): picked in its line, kept at once, and taken back from the
  * toast. The page is read again, since other lines name the model too.
  */
-function bindModelUse(root: HTMLElement, refresh: () => Promise<void>, use: "default" | "image", setting: typeof DEFAULT_MODEL_SETTING | typeof IMAGE_MODEL_SETTING, said: (model: string) => string) {
+function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof DEFAULT_MODEL_SETTING | typeof IMAGE_MODEL_SETTING, said: (model: string) => string) {
+  const { root } = view;
   root.addEventListener("change", (event) => {
     const pick = (event.target as Element).closest<HTMLSelectElement>(`[data-model-${use}-choice]`);
     if (!pick) return;
@@ -163,8 +165,19 @@ function bindModelUse(root: HTMLElement, refresh: () => Promise<void>, use: "def
     const error = root.querySelector<HTMLElement>(`[data-model-${use}-error]`)!;
     const put = async (value: ModelChoiceSetting) => {
       const before = await chooseModel(setting, value);
-      await refresh();
-      root.querySelector<HTMLElement>(`[data-model-${use}-choice]`)?.focus({ preventScroll: true });
+      if (view.session === null) return before;
+      // Manual refresh may have replaced the control while the mutation was in flight.
+      const field = root.querySelector<HTMLSelectElement>(`[data-model-${use}-choice]`);
+      if (field) {
+        const id = value.provider_id ? JSON.stringify([value.provider_id, value.model_id]) : field.options[0]?.value;
+        for (const option of field.options) option.defaultSelected = option.value === id;
+        field.value = id ?? "";
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      await reconcileList(view, true);
+      if (root.contains(pick)) pick.disabled = false;
+      if (!judgmentKey(root) && document.activeElement === document.body && current(view))
+        root.querySelector<HTMLElement>(`[data-model-${use}-choice]`)?.focus({ preventScroll: true });
       return before;
     };
     error.hidden = pick.disabled = true;
@@ -173,8 +186,11 @@ function bindModelUse(root: HTMLElement, refresh: () => Promise<void>, use: "def
       failed,
     );
     function failed(failure: unknown) {
-      pick!.disabled = false;
-      pick!.value = [...pick!.options].find((option) => option.defaultSelected)?.value ?? "";
+      const field = root.querySelector<HTMLSelectElement>(`[data-model-${use}-choice]`);
+      if (!field || view.session === null) return;
+      field.disabled = false;
+      field.value = [...field.options].find((option) => option.defaultSelected)?.value ?? "";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
       const line = root.querySelector<HTMLElement>(`[data-model-${use}-error]`) ?? error;
       line.hidden = false;
       molisWorkRequest.show(line, failure);
@@ -183,11 +199,14 @@ function bindModelUse(root: HTMLElement, refresh: () => Promise<void>, use: "def
 }
 
 async function readPage(query = ""): Promise<HTMLElement | null> {
-  const text = await molisWorkRequest<string>("/settings/models" + query, { as: "text", fallback: globalThis.t.text("workbench.settings-models.cannot-load-model-settings") });
+  const url = new URL("/settings/models" + query, location.origin);
+  url.searchParams.set("embed", "1");
+  const text = await molisWorkRequest<string>(url.pathname + url.search, { as: "text", fallback: globalThis.t.text("workbench.settings-models.cannot-load-model-settings") });
   return new DOMParser().parseFromString(text, "text/html").querySelector<HTMLElement>("[data-model-settings]");
 }
 
 // 备用模型 (104-1): read from and written through the model preferences.
+const reloadFallback = new WeakMap<HTMLElement, (revision?: string) => void>();
 function bindFallback(root: HTMLElement) {
   const fallback = root.querySelector<HTMLElement>("[data-model-fallback]");
   if (!fallback) return;
@@ -196,10 +215,27 @@ function bindFallback(root: HTMLElement) {
   const note = fallback.querySelector<HTMLElement>("[data-model-fallback-note]")!;
   const error = fallback.querySelector<HTMLElement>("[data-model-fallback-error]")!;
   const confirm = fallback.querySelector<HTMLDialogElement>("[data-model-fallback-confirm]")!;
+  const session = molisWorkRequest.token();
+  let version = 0;
   let saved: Preference | undefined;
+  let confirming: ModelFallbackSetting | undefined;
+  let writing = false;
+  let deferred = false;
+  let retryRead = false;
+  let refusedWrite: unknown;
   const fail = (failure: unknown) => {
     error.hidden = false;
     molisWorkRequest.show(error, failure);
+  };
+  // Both the page and the preference can lock this field. A response that
+  // arrives during refresh updates what unlock() should do, never the page lock.
+  const setAvailable = (available: boolean) => {
+    const view = bound.get(root);
+    if (view?.busy) {
+      view.locked = view.locked.filter(control => control !== choice);
+      if (available) view.locked.push(choice);
+    }
+    choice.disabled = !available || !!view?.busy;
   };
   const paint = (item?: Preference) => {
     saved = item;
@@ -211,11 +247,15 @@ function bindFallback(root: HTMLElement) {
     choice.value = option && !moved ? option.value : "";
     note.hidden = !moved;
     note.textContent = moved ? globalThis.t.text("workbench.settings-models.fallback-reconfirm") : "";
-    choice.disabled = item?.state !== "ok";
+    setAvailable(item?.state === "ok");
+    choice.dispatchEvent(new Event("input", { bubbles: true }));
   };
   const write = async (value: ModelFallbackSetting) => {
+    ++version;
+    writing = true;
+    refusedWrite = undefined;
     error.hidden = true;
-    choice.disabled = true;
+    setAvailable(false);
     try {
       const result = await molisWorkRequest<{ values: Preference[] }>(path, {
         body: {
@@ -226,19 +266,69 @@ function bindFallback(root: HTMLElement) {
           request_id: crypto.randomUUID(),
         },
       });
-      paint(result.values[0]);
+      if (molisWorkRequest.token() !== session) return;
+      if (root.contains(fallback)) {
+        ++version;
+        // Response order does not imply persistence order. A conflicting
+        // receipt requires an authoritative read after this write settles.
+        if (!deferred) paint(result.values[0]);
+      }
+      else {
+        // A rerender may have read the old revision. Reconcile the new options using
+        // a fresh preference read, invalidating any GET still pending on the new row.
+        const live = root.querySelector<HTMLElement>("[data-model-fallback]");
+        if (live) reloadFallback.get(live)?.(result.values[0]!.revision);
+      }
     } catch (failure) {
+      if (molisWorkRequest.token() !== session || !root.contains(fallback)) return;
+      refusedWrite = failure;
       paint(saved);
       fail(failure);
+    } finally {
+      writing = false;
+      if (deferred && root.contains(fallback) && molisWorkRequest.token() === session) reload();
     }
   };
-  molisWorkRequest<{ values: Preference[] }>(path, { method: "GET" }).then(
-    (result) => paint(result.values.find((item) => item.key === FALLBACK_KEY)),
-    fail,
-  );
+  const reload = () => {
+    deferred = false;
+    retryRead = false;
+    const ticket = ++version;
+    const valid = () => version === ticket && root.contains(fallback) && molisWorkRequest.token() === session;
+    setAvailable(false);
+    molisWorkRequest<{ values: Preference[] }>(path, { method: "GET" }).then(
+      result => {
+        if (!valid()) return;
+        // Reading the persisted choice cannot turn a rejected write into a success.
+        if (refusedWrite !== undefined) fail(refusedWrite);
+        else error.hidden = true;
+        paint(result.values.find(item => item.key === FALLBACK_KEY));
+      },
+      failure => {
+        if (!valid()) return;
+        // The selected value is unconfirmed. Only the GET is retried on
+        // reattachment; a full page refresh would discard an inline key.
+        retryRead = true;
+        choice.selectedIndex = -1;
+        choice.dispatchEvent(new Event("input", { bubbles: true }));
+        fail(failure);
+      },
+    );
+  };
+  reloadFallback.set(fallback, revision => {
+    // The new row may already have read this exact receipt. Never interrupt a
+    // newer write or change the recipient shown in a confirmation dialog.
+    if (!root.contains(fallback) || molisWorkRequest.token() !== session) return;
+    if (revision === undefined ? !retryRead : saved?.revision === revision && !retryRead) return;
+    if (writing || confirming) deferred = true;
+    else reload();
+  });
+  reload();
   choice.addEventListener("change", () => {
     const option = choice.selectedOptions[0];
+    if (writing || confirming || choice.disabled || !option) return;
     if (!option.value) return void write({});
+    const [provider_id, model_id] = JSON.parse(option.value) as [string, string];
+    confirming = { provider_id, model_id, confirmed_origin: option.dataset.origin! };
     confirm.querySelector<HTMLElement>("[data-model-fallback-backup-name]")!.textContent = option.textContent;
     confirm.querySelector<HTMLElement>("[data-model-fallback-receiver]")!.textContent =
       option.dataset.service + " · " + option.dataset.origin;
@@ -246,10 +336,12 @@ function bindFallback(root: HTMLElement) {
     confirm.showModal();
   });
   confirm.addEventListener("close", () => {
-    const option = choice.selectedOptions[0];
-    if (confirm.returnValue !== "confirm" || !option?.value) return paint(saved);
-    const [provider_id, model_id] = JSON.parse(option.value) as [string, string];
-    void write({ provider_id, model_id, confirmed_origin: option.dataset.origin! });
+    const selected = confirming;
+    confirming = undefined;
+    if (!selected || !root.contains(fallback) || molisWorkRequest.token() !== session) return;
+    if (confirm.returnValue === "confirm") return void write(selected);
+    if (deferred) reload();
+    else paint(saved);
   });
 }
 
@@ -314,10 +406,246 @@ const mutate = <T>(path: string, body: unknown, method: "POST" | "DELETE" = "POS
     fallback: globalThis.t.text("workbench.settings-models.model-settings-operation-failed"),
   });
 
-const bound = new WeakSet<HTMLElement>();
+const bound = new WeakMap<HTMLElement, ModelView>();
+const MANAGED_TTL = 15_000;
+
+// Match the initial card's minimum-unit rounding, including a carry into the next whole credit.
+function creditLabel(value: string | null | undefined) {
+  if (typeof value !== "string" || !/^(?:0|[1-9][0-9]*)$/u.test(value))
+    return globalThis.t.text("workbench.settings-models.managed-credits-unavailable");
+  const units = BigInt(value);
+  const cents = (units % 100_000_000n + 500_000n) / 1_000_000n;
+  const whole = units / 100_000_000n;
+  const credits = cents === 100n ? String(whole + 1n) : `${whole}.${String(cents).padStart(2, "0")}`;
+  return globalThis.t.text("workbench.settings-models.managed-credits-value", { credits });
+}
+
+function showCredits(card: HTMLElement, managed?: ModelSettingsManaged) {
+  const slot = (selector: string) => card.querySelector<HTMLElement>(selector)!;
+  const text = globalThis.t.text;
+  const value = managed?.signed_in ? managed : undefined;
+  slot("[data-managed-available]").textContent = creditLabel(value?.available_credits);
+  slot("[data-managed-used]").textContent = creditLabel(value?.monthly_used_credits);
+  slot("[data-managed-usage]").textContent = value?.monthly_request_count == null || value.monthly_used_credits == null
+    ? text("workbench.settings-models.managed-monthly-usage-unavailable")
+    : text("workbench.settings-models.managed-monthly-usage", {
+      count: value.monthly_request_count, ratio: Math.round((value.cache_hit_ratio ?? 0) * 100),
+    });
+  const warning = slot("[data-managed-warning]");
+  if (!value?.balance_insufficient && value?.available_credits !== "0") warning.replaceChildren();
+  else if (!warning.firstElementChild) {
+    const low = el("div", "model-managed-warning");
+    low.dataset.managedLowCredits = "";
+    low.setAttribute("role", "status");
+    const actions = el("div", "model-managed-warning__actions");
+    const change = actionButton(text("workbench.settings-models.managed-switch-byok"));
+    change.dataset.managedSwitchByok = "";
+    actions.append(slot("[data-managed-subscribe]").cloneNode(true), change);
+    low.append(el("p", "", text("workbench.settings-models.managed-low-credits")), actions);
+    warning.append(low);
+  }
+  const downgrade = slot("[data-managed-downgrade]");
+  downgrade.replaceChildren();
+  if (value?.output_downgraded) {
+    const note = el("p", "model-managed-note", text("workbench.model-provider.output-downgraded"));
+    note.dataset.managedOutputDowngraded = "";
+    note.setAttribute("role", "status");
+    downgrade.append(note);
+  }
+  const notice = slot("[data-managed-notice]");
+  notice.replaceChildren();
+  if (!managed || !managed.signed_in || managed.unavailable_reason) {
+    notice.append(el("p", "model-managed-note", text(managed && !managed.signed_in
+      ? "workbench.settings-models.managed-signed-out" : "workbench.settings-models.managed-unavailable")));
+  }
+  delete card.dataset.managedPending;
+}
+
+function expire(view: ModelView) {
+  view.generation++;
+  view.credits = undefined;
+  view.pendingWrite = undefined;
+  view.listRead = view.listWrites;
+  view.session = null;
+  const card = view.fields.find("[data-managed-track]");
+  if (card) showCredits(card);
+}
+
+function current(view: ModelView) {
+  if (bound.get(view.root) !== view || !view.root.isConnected || view.session === null) return false;
+  if (view.session !== molisWorkRequest.token()) {
+    expire(view);
+    return false;
+  }
+  return !globalThis.molisWorkAccountTransition?.preparing;
+}
+
+interface CreditRead {
+  card: HTMLElement;
+  acceptedAt?: number;
+  loading: boolean;
+}
+
+// A detached panel can come back with the same card. Only an applied result starts its next TTL.
+async function resumeCredits(view: ModelView, fresh = false) {
+  const card = view.fields.find("[data-managed-track]");
+  if (!card || !current(view) || view.dirty || view.reading) return;
+  const pending = card.dataset.managedPending === "1";
+  if (view.credits?.card !== card) {
+    view.credits = { card, loading: false, acceptedAt: pending ? undefined : Date.now() };
+  }
+  const read = view.credits;
+  if (read.loading || (!fresh && !pending && read.acceptedAt !== undefined && Date.now() - read.acceptedAt < MANAGED_TTL)) return;
+  read.loading = true;
+  read.acceptedAt = undefined;
+  const { edits, generation } = view;
+  let managed: ModelSettingsManaged | undefined;
+  try {
+    const result = await molisWorkRequest<{ managed: ModelSettingsManaged }>(
+      "/api/settings/models/managed" + (fresh ? "?fresh=1" : ""), { method: "GET" },
+    );
+    managed = result.managed;
+  } catch {
+    // An unavailable read has its own card notice. Leave the provider status and its actions alone.
+  } finally {
+    read.loading = false;
+  }
+  if (view.credits !== read || view.fields.find("[data-managed-track]") !== card ||
+      view.generation !== generation || !current(view) || view.dirty || view.edits !== edits) return;
+  showCredits(card, managed);
+  if (managed && !managed.unavailable_reason) read.acceptedAt = Date.now();
+}
+
+// Only the read and the post-commit UI remain. Never repeat a mutation when a panel returns.
+interface PendingWrite {
+  query: string;
+  mode?: "managed";
+  applied(): void;
+}
+
+async function syncWrite(view: ModelView, pending: PendingWrite) {
+  view.pendingWrite = pending;
+  if (!current(view)) return;
+  try {
+    if (!await view.refresh(pending.query, pending.mode) || view.pendingWrite !== pending || !current(view)) return;
+    view.pendingWrite = undefined;
+    pending.applied();
+  } catch (error) {
+    // A failed reread is not a refusal of a write that already succeeded.
+    if (current(view)) view.showFailure(error);
+  }
+}
+
+// Every committed list mutation invalidates a snapshot, not a particular DOM control.
+// A read started before a later receipt cannot satisfy it. Do not interrupt navigation,
+// retry failed reads in a loop, or send a write again when a cached panel is attached.
+async function reconcileList(view: ModelView, committed = false) {
+  if (committed) view.listWrites++;
+  if (view.listRead === view.listWrites || !current(view) || view.busy || view.reading || view.dirty ||
+      !view.root.querySelector("[data-model-uses]")) return;
+  const { root, generation, edits, listWrites } = view;
+  if (view.listLoading === listWrites) return;
+  view.listLoading = listWrites;
+  // List writes do not invalidate a manual balance refresh. Read and update the
+  // provider/choice rows without changing the credit card, its epoch or its TTL.
+  const valid = () => current(view) && !view.busy && !view.reading && !view.dirty && view.edits === edits &&
+    view.generation === generation && view.listWrites === listWrites;
+  try {
+    const page = await readPage();
+    if (!valid()) return;
+    if (!page?.querySelector("[data-model-uses]")) throw new Error(globalThis.t.text("workbench.settings-models.model-settings-page-incomplete"));
+    // The local track can have changed in another tab. Update both the live
+    // value and rollback baseline without replacing the card or its balance.
+    const toggle = root.querySelector<HTMLInputElement>("[data-managed-enabled]");
+    const nextToggle = page.querySelector<HTMLInputElement>("[data-managed-enabled]");
+    const model = root.querySelector<HTMLSelectElement>("[data-managed-model]");
+    const nextModel = page.querySelector<HTMLSelectElement>("[data-managed-model]");
+    if (toggle && nextToggle && model && nextModel) {
+      toggle.checked = toggle.defaultChecked = nextToggle.checked;
+      model.closest(".mw-setting-row")?.classList.toggle("model-managed-row--dim", !toggle.checked);
+      const selected = nextModel.value;
+      if (model.innerHTML !== nextModel.innerHTML || model.value !== selected) {
+        model.replaceChildren(...nextModel.childNodes);
+        model.value = selected;
+        model.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    }
+    applyModelRows(root, page);
+    view.listRead = listWrites;
+  } catch (error) {
+    if (valid()) view.showFailure(error);
+  } finally {
+    if (view.listLoading === listWrites) view.listLoading = undefined;
+  }
+}
+
+function resumeReads(view: ModelView) {
+  if (!current(view)) return;
+  // Preference recovery is independent of page HTML and managed writes.
+  const fallback = view.root.querySelector<HTMLElement>("[data-model-fallback]");
+  if (fallback) reloadFallback.get(fallback)?.();
+  if (view.reading) return;
+  const pending = view.pendingWrite;
+  if (!pending) {
+    void reconcileList(view);
+    if (view.reading) return;
+    return void resumeCredits(view);
+  }
+  if (view.busy) return;
+  view.begin(pending.mode === "managed");
+  void syncWrite(view, pending).finally(() => view.unlock());
+}
+
+function judgmentKey(root: HTMLElement) {
+  return root.querySelector<HTMLInputElement>("[data-judgment-key]:not([hidden]) input");
+}
+
+// A track change also changes the default and the availability of a fallback. The inline
+// judgment editor can be in use throughout the write, so leave its live controls in place.
+function applyManagedPage(root: HTMLElement, replacement: HTMLElement) {
+  const card = root.querySelector("[data-managed-track]");
+  const fresh = replacement.querySelector("[data-managed-track]");
+  if (!!card !== !!fresh) throw new Error(globalThis.t.text("workbench.settings-models.model-settings-page-incomplete"));
+  if (card && fresh) card.replaceWith(fresh);
+  applyModelRows(root, replacement);
+}
+
+function applyModelRows(root: HTMLElement, replacement: HTMLElement) {
+  const providers = replacement.querySelector(".model-provider-list");
+  if (providers) root.querySelector(".model-provider-list")?.replaceWith(providers);
+  const image = replacement.querySelector("[data-model-image]");
+  if (image) root.querySelector("[data-model-image]")?.replaceWith(image);
+  const previous = root.querySelector("[data-model-default]");
+  const next = replacement.querySelector("[data-model-default]");
+  if (next && previous) {
+    const fallback = root.querySelector("[data-model-fallback]");
+    const updated = replacement.querySelector("[data-model-fallback]");
+    const choices = (element: Element | null) => JSON.stringify([...element?.querySelectorAll<HTMLOptionElement>("option") ?? []]
+      .map(option => [option.value, option.dataset.origin, option.dataset.service, option.text]));
+    previous.replaceWith(next);
+    // Keep an unchanged fallback row alive, including its open confirmation or in-flight write.
+    if (choices(fallback) !== choices(updated)) {
+      fallback?.remove();
+      if (updated) next.after(updated);
+      bindFallback(root);
+    }
+  }
+  const judgment = replacement.querySelector("[data-judgment-settings]");
+  if (judgment && !judgmentKey(root)) root.querySelector("[data-judgment-settings]")?.replaceWith(judgment);
+  if (document.activeElement === document.body) judgmentKey(root)?.focus({ preventScroll: true });
+}
 
 interface ModelView {
   root: HTMLElement;
+  session: string | null;
+  watching?: boolean;
+  generation: number;
+  reading: boolean;
+  credits?: CreditRead;
+  pendingWrite?: PendingWrite;
+  listLoading?: number;
+  listWrites: number;
+  listRead: number;
   fields: ReturnType<typeof modelFields>;
   options: ModelOptions;
   otherTabs: BroadcastChannel | null;
@@ -341,9 +669,9 @@ interface ModelView {
   choose(show: boolean, group?: string): void;
   markListed(): void;
   pick(id: string): void;
-  refresh(query?: string): Promise<void>;
+  refresh(query?: string, mode?: "manual" | "discard" | "managed"): Promise<boolean>;
   released(key?: ReleasedKey): void;
-  begin(): void;
+  begin(managed?: boolean): void;
   unlock(): void;
 }
 
@@ -352,6 +680,11 @@ function createModelView(root: HTMLElement, options: ModelOptions, otherTabs: Br
   const { find, noKey, canPrice } = fields;
   const view: ModelView = {
     root,
+    session: molisWorkRequest.token() || null,
+    generation: 0,
+    listWrites: 0,
+    listRead: 0,
+    reading: false,
     fields,
     options,
     otherTabs,
@@ -447,20 +780,54 @@ function createModelView(root: HTMLElement, options: ModelOptions, otherTabs: Br
       view.markListed();
       view.status(globalThis.t.text("workbench.settings-models.added-model-save-use", { model: id }));
     },
-    async refresh(query = "") {
+    async refresh(query = "", mode) {
+      if (!current(view) || (view.dirty && mode !== "discard")) return false;
+      // The inline judgment key has its own submit path and never marks the provider dirty.
+      const editingKey = () => mode !== "managed" && judgmentKey(root)?.value;
+      if (editingKey()) {
+        view.status(globalThis.t.text("workbench.settings-models.save-discard-changes-before-switching"), true);
+        return false;
+      }
+      const { edits, dirty } = view;
+      const card = find("[data-managed-track]");
+      const detail = find("[data-model-detail]");
+      const generation = ++view.generation;
+      const covered = view.listWrites;
+      view.reading = true;
+      if (card && view.credits?.loading) view.credits = { card, loading: false };
       clearTimeout(view.recheck);
       view.recheck = undefined;
-      view.edits += 1;
-      const replacement = await readPage(query);
+      let replacement: HTMLElement | null = null;
+      try {
+        replacement = await readPage(query);
+      } finally {
+        if (generation === view.generation) {
+          view.reading = false;
+          // A failed page read leaves the original card in place. Its older read can no longer commit.
+          if (!replacement && card && card === find("[data-managed-track]") && edits === view.edits && dirty === view.dirty) {
+            void resumeCredits(view, mode === "manual");
+          }
+        }
+      }
+      if (!current(view) || view.generation !== generation || edits !== view.edits || dirty !== view.dirty ||
+          card !== find("[data-managed-track]") || detail !== find("[data-model-detail]") || editingKey()) return false;
       if (!replacement) throw new Error(globalThis.t.text("workbench.settings-models.model-settings-page-incomplete"));
       clearTimeout(view.recheck);
       view.recheck = undefined;
       view.edits += 1;
-      root.replaceChildren(...replacement.childNodes);
-      view.showPrices();
-      bindFallback(root);
-      bindVoiceService(root);
+      if (mode === "managed") applyManagedPage(root, replacement);
+      else {
+        root.replaceChildren(...replacement.childNodes);
+        view.showPrices();
+        bindFallback(root);
+        bindVoiceService(root);
+      }
       view.dirty = false;
+      view.credits = undefined;
+      if (!query && root.querySelector("[data-model-uses]")) view.listRead = covered;
+      if (view.listWrites > covered) queueMicrotask(() => void reconcileList(view));
+      void resumeCredits(view, mode === "manual");
+      return true;
     },
     released(key) {
       const box = find("[data-model-released]");
@@ -472,16 +839,19 @@ function createModelView(root: HTMLElement, options: ModelOptions, otherTabs: Br
         "workbench.settings-models.previous-key-no-longer-used-any-model-still",
       );
     },
-    begin() {
+    begin(managed) {
       view.busy = true;
       root.setAttribute("aria-busy", "true");
-      view.locked = [...root.querySelectorAll<Control>("button,input,select")].filter((control) => !control.disabled);
+      const key = managed && judgmentKey(root);
+      view.locked = [...root.querySelectorAll<Control>("button,input,select")].filter((control) => !control.disabled && control !== key);
       view.locked.forEach((control) => { control.disabled = true; });
     },
     unlock() {
       view.busy = false;
       root.removeAttribute("aria-busy");
-      view.locked.forEach((control) => { if (control.isConnected) control.disabled = false; });
+      view.locked.forEach((control) => { if (root.contains(control)) control.disabled = false; });
+      view.locked = [];
+      if (!view.pendingWrite) void reconcileList(view);
     },
   };
   return view;
@@ -610,27 +980,31 @@ async function saveModelProvider(view: ModelView, detail: HTMLElement, provider:
     : select?.value
       ? select.selectedOptions[0]?.dataset.connectionUpdated || undefined
       : detail.dataset.modelConnectionUpdated || undefined;
+  const edits = view.edits;
   const saved = await mutate<SavedProvider>(encodeURIComponent(provider), {
     ...snapshotProvider(),
     expected_updated_at: detail.dataset.modelUpdated || undefined,
     ...(expectedConnection ? { expected_connection_updated_at: expectedConnection } : {}),
     check_connection: checking,
   });
+  if (view.edits !== edits || find("[data-model-detail]") !== detail) return;
   view.dirty = false;
   const adding = detail.hasAttribute("data-model-draft");
-  await view.refresh(adding ? "" : query);
-  if (adding) view.focusProvider(provider);
-  view.status(
-    globalThis.t.text(
-      saved.platform_credits && TEXT_MODEL_API_FORMATS.includes(saved.provider.api_format) ? "workbench.settings-models.saved-platform-credits-on"
-        : saved.checked
-        ? "workbench.settings-models.connection-check-passed-saved-applies-next-run"
-        : "workbench.settings-models.saved-next-run-test-model-verify-its-response",
-    ),
-  );
-  view.released(saved.released_key);
-  if (saved.first_model_ready) view.otherTabs?.postMessage("ready");
-  tellSaved(view, { first: Boolean(saved.first_model_ready), ready: !saved.platform_credits && saved.health?.status === "ready" && TEXT_MODEL_API_FORMATS.includes(saved.provider.api_format) });
+  await syncWrite(view, {
+    query: adding ? "" : query,
+    applied() {
+      if (adding) view.focusProvider(provider);
+      const text = TEXT_MODEL_API_FORMATS.includes(saved.provider.api_format);
+      view.status(globalThis.t.text(
+        saved.platform_credits && text ? "workbench.settings-models.saved-platform-credits-on"
+          : saved.checked ? "workbench.settings-models.connection-check-passed-saved-applies-next-run"
+          : "workbench.settings-models.saved-next-run-test-model-verify-its-response",
+      ));
+      view.released(saved.released_key);
+      if (saved.first_model_ready) view.otherTabs?.postMessage("ready");
+      tellSaved(view, { first: Boolean(saved.first_model_ready), ready: !saved.platform_credits && saved.health?.status === "ready" && text });
+    },
+  });
 }
 
 /** Tells what waited for a model. It may read the settings again first, so it is not waited for: the page can be used meanwhile. */
@@ -640,11 +1014,43 @@ function tellSaved(view: ModelView, status: { first: boolean; ready: boolean }) 
 
 /** Turns platform credits on or off, or changes their default model; what waited for a model hears when one is there now. */
 async function saveManaged(view: ModelView, change: { active_track?: "managed" | "byok"; model_id?: string }) {
-  const { default_ready: ready } = await mutate<{ default_ready: boolean }>("managed", change);
-  await view.refresh();
-  if (change.active_track === undefined || !ready) return;
-  view.otherTabs?.postMessage("ready");
-  tellSaved(view, { first: true, ready });
+  const enabled = view.fields.find<HTMLInputElement>("[data-managed-enabled]");
+  const model = view.fields.find<HTMLSelectElement>("[data-managed-model]");
+  let ready: boolean;
+  try {
+    const result = await mutate<{ default_ready: boolean }>("managed", change);
+    ready = result.default_ready;
+    // Commit the confirmed controls before attempting a separate HTML read, which can fail.
+    if (change.active_track !== undefined) enabled.defaultChecked = change.active_track === "managed";
+    if (change.model_id !== undefined) {
+      for (const option of model.options) option.defaultSelected = option.value === change.model_id;
+    }
+  } catch (error) {
+    const failure = error as Partial<UiRequestFailure>;
+    const status = failure?.status ?? 0;
+    const refused = status >= 400 && (status < 500 || failure.recovery === "retry") && failure.recovery !== "check_result";
+    if (!refused || failure.code === "ui_host.outcome_unknown" || failure.code === "ui_host.invalid_response" ||
+        failure.code === "actions.outcome_unknown") {
+      await syncWrite(view, { query: "", mode: "managed", applied: () => view.showFailure(error) });
+      return;
+    }
+    // Markup defaults are the last server-confirmed values. Input also updates the styled picker.
+    if (change.active_track !== undefined) enabled.checked = enabled.defaultChecked;
+    if (change.model_id !== undefined) {
+      model.selectedIndex = [...model.options].findIndex(option => option.defaultSelected);
+      model.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    throw error;
+  }
+  await syncWrite(view, {
+    query: "", mode: "managed",
+    applied() {
+      view.status("");
+      if (change.active_track === undefined || !ready) return;
+      view.otherTabs?.postMessage("ready");
+      tellSaved(view, { first: true, ready });
+    },
+  });
 }
 
 async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
@@ -686,6 +1092,7 @@ async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
     await fetchModelList(view, provider);
   } else if (button.matches("[data-model-provider-remove]")) {
     const restore = JSON.parse(detail.dataset.modelRestore!) as Record<string, unknown>;
+    const edits = view.edits;
     view.begin();
     const result = await mutate<{ released_key?: ReleasedKey }>(
       encodeURIComponent(provider), { expected_updated_at: detail.dataset.modelUpdated }, "DELETE",
@@ -693,16 +1100,31 @@ async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
     if (result.released_key?.connection_id) restore.connection_id = result.released_key.connection_id;
     const restoreUpdated = result.released_key?.revision || (restore.connection_id ? detail.dataset.modelConnectionUpdated : "");
     if (restoreUpdated) restore.expected_connection_updated_at = restoreUpdated;
-    await view.refresh();
-    view.status(globalThis.t.text("workbench.settings-models.provider-removed"), false, async () => {
+    if (view.edits !== edits) return;
+    view.dirty = false;
+    const undo = async () => {
       view.begin();
       try {
-        await mutate(encodeURIComponent(provider), { ...restore, expected_updated_at: null });
-        await view.refresh("?provider=" + encodeURIComponent(provider));
-        view.status(globalThis.t.text("workbench.settings-models.saved-next-run-test-model-verify-its-response"));
+        const restored = await mutate<SavedProvider>(encodeURIComponent(provider), { ...restore, expected_updated_at: null });
+        await syncWrite(view, {
+          query: "?provider=" + encodeURIComponent(provider),
+          applied() {
+            view.status(globalThis.t.text("workbench.settings-models.saved-next-run-test-model-verify-its-response"));
+            if (restored.first_model_ready) {
+              view.otherTabs?.postMessage("ready");
+              tellSaved(view, { first: true, ready: true });
+            }
+          },
+        });
       } catch (error) { view.showFailure(error); } finally { view.unlock(); }
+    };
+    await syncWrite(view, {
+      query: "",
+      applied() {
+        view.status(globalThis.t.text("workbench.settings-models.provider-removed"), false, undo);
+        view.released(result.released_key);
+      },
     });
-    view.released(result.released_key);
   } else if (button.matches("[data-model-save], [data-model-recheck], [data-model-save-check]")) {
     await saveModelProvider(view, detail, provider, query, button.matches("[data-model-save-check], [data-model-recheck]"));
   } else if (button.matches("[data-model-test]")) {
@@ -745,17 +1167,103 @@ async function handleModelClick(view: ModelView, button: HTMLButtonElement) {
           : button.matches("[data-model-discard]") && !detail.hasAttribute("data-model-draft")
             ? query
             : "";
-    await view.refresh(next);
+    const mode = button.matches("[data-model-refresh]") ? "manual" : button.matches("[data-model-discard]") ? "discard" : undefined;
+    if (!await view.refresh(next, mode)) return;
+    // Navigation supersedes deferred reads for the previous page.
+    view.pendingWrite = undefined;
     if (find("[data-model-draft]")) view.focusDraft();
     else if (find("[data-model-detail]")) find("[data-model-back]")?.focus();
     else view.focusProvider(provider);
   }
 }
 
+// Only the panel cache should retain a detached view. Reattach document listeners on its next bind.
+function resume(view: ModelView) {
+  const { root } = view;
+  if (!root.isConnected) return;
+  if (!view.watching) {
+    view.watching = true;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (root.isConnected && (view.dirty || judgmentKey(root)?.value)) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    const release = globalThis.molisWorkAccountTransition?.page(root, async () => view.dirty || Boolean(judgmentKey(root)?.value),
+      () => expire(view), () => resumeReads(view));
+    const observer = new MutationObserver(() => {
+      if (root.isConnected) return;
+      observer.disconnect();
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      release?.();
+      view.watching = false;
+    });
+    for (let parent = root.parentElement; parent; parent = parent.parentElement) observer.observe(parent, { childList: true });
+  }
+  resumeReads(view);
+}
+
+function bindJudgmentEditor(view: ModelView) {
+  const { root } = view;
+  let revision = 0;
+  let submission: Element | undefined;
+  const edit = (event: Event) => {
+    if (!(event.target as Element).matches("[data-judgment-key] input, [data-judgment-pick]")) return;
+    revision++;
+    submission = undefined;
+  };
+  root.addEventListener("input", edit);
+  root.addEventListener("change", edit);
+  root.addEventListener("submit", event => {
+    if ((event.target as Element).matches("[data-judgment-key]")) {
+      revision++;
+      const section = (event.target as Element).closest("[data-judgment-settings]");
+      if (section) submission = section;
+    }
+  });
+  bindJudgmentModel(root, async () => {
+    // A local refresh can advance the page generation without removing this form.
+    // A real navigation must never be reversed by a late preference receipt.
+    if (submission && !submission.querySelector<HTMLInputElement>("[data-judgment-key] input")?.value) {
+      const section = submission;
+      submission = undefined;
+      if (view.session === null) return null;
+      const form = section.querySelector<HTMLFormElement>("[data-judgment-key]");
+      if (form && root.contains(section)) form.hidden = true;
+      await reconcileList(view, true);
+      return null;
+    }
+    const { generation, edits } = view;
+    const section = root.querySelector("[data-judgment-settings]");
+    if (!section || !current(view) || view.dirty) return null;
+    const request = ++revision;
+    const page = await readPage();
+    if (!current(view) || view.dirty || generation !== view.generation || edits !== view.edits ||
+        request !== revision || section !== root.querySelector("[data-judgment-settings]")) return null;
+    const key = judgmentKey(root);
+    if (!key) return page;
+    // Only the namesake rows after the error line can change while a judgment key is being entered.
+    const line = section.querySelector("[data-judgment-error]");
+    const fresh = page?.querySelector("[data-judgment-error]");
+    if (line && fresh) {
+      while (line.nextElementSibling) line.nextElementSibling.remove();
+      while (fresh.nextElementSibling) section.append(fresh.nextElementSibling);
+    }
+    // The shared judgment handler temporarily disables its inputs until this read returns.
+    requestAnimationFrame(() => {
+      if (request === revision && current(view) && judgmentKey(root) === key && document.activeElement === document.body)
+        key.focus({ preventScroll: true });
+    });
+    return null;
+  });
+}
+
 export function mount(root: HTMLElement, options: ModelOptions, otherTabs: BroadcastChannel | null) {
-  if (bound.has(root)) return;
-  bound.add(root);
+  const existing = bound.get(root);
+  if (existing) return resume(existing);
   const view = createModelView(root, options, otherTabs);
+  bound.set(root, view);
   const { find } = view.fields;
   view.showPrices();
   const syncKeyField = () => {
@@ -798,7 +1306,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     if (!button || !root.contains(button) || view.busy) return;
     try {
       if (button.matches("[data-managed-switch-byok]")) {
-        view.begin();
+        view.begin(true);
         await saveManaged(view, { active_track: "byok" });
         return;
       }
@@ -814,7 +1322,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     const target = event.target as HTMLInputElement;
     if (target.matches("[data-managed-enabled], [data-managed-model]")) {
       if (view.busy) return;
-      view.begin();
+      view.begin(true);
       // Only what was changed goes: another tab may have changed the other since this page was drawn.
       void saveManaged(view, target.matches("[data-managed-enabled]") ? { active_track: target.checked ? "managed" : "byok" } : { model_id: target.value })
         .catch(error => view.showFailure(error))
@@ -849,15 +1357,8 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
   });
   bindFallback(root);
   bindVoiceService(root);
-  bindModelUse(root, () => view.refresh(), "default", DEFAULT_MODEL_SETTING, (model) => globalThis.t.text("workbench.settings-models.use-default-changed", { model }));
-  bindModelUse(root, () => view.refresh(), "image", IMAGE_MODEL_SETTING, (model) => globalThis.t.text("workbench.settings-models.use-image-changed", { model }));
-  bindJudgmentModel(root, () => readPage());
-  const onBeforeUnload = (event: BeforeUnloadEvent) => {
-    if (!root.isConnected) return window.removeEventListener("beforeunload", onBeforeUnload);
-    if (view.dirty) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
-  };
-  window.addEventListener("beforeunload", onBeforeUnload);
+  bindModelUse(view, "default", DEFAULT_MODEL_SETTING, (model) => globalThis.t.text("workbench.settings-models.use-default-changed", { model }));
+  bindModelUse(view, "image", IMAGE_MODEL_SETTING, (model) => globalThis.t.text("workbench.settings-models.use-image-changed", { model }));
+  bindJudgmentEditor(view);
+  resume(view);
 }

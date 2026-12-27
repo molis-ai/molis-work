@@ -541,17 +541,13 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .login-password { padding-right: 14px; }
 .login-password .account-back { flex: none; }
 .login-methods { margin-top: 30px; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 14px 18px; }
-.login-methods:not(:has(> :not([hidden]) button:not([hidden], [aria-pressed="true"]))),
-.login-methods .account-modes:not(:has(button:not([hidden], [aria-pressed="true"]))) { display: none; }
+.login-methods:not(:has(> :not([hidden]) button:not([hidden], [aria-pressed="true"]))) { display: none; }
 .login-methods[data-social-only="true"] > span { display: none; }
-.login-methods .account-modes:has(button:not([hidden], [aria-pressed="true"])), .login-methods .account-social:not([hidden]) {
-  display: flex; flex: 1 0 100%; flex-wrap: wrap; justify-content: center; gap: 12px 18px;
-  margin: 0; padding: 0; border: 0; background: none; box-shadow: none;
-}
+.login-methods .account-modes:not([hidden]), .login-methods .account-social:not([hidden]) { display: contents; }
 .login-methods .account-modes [aria-pressed="true"], .login-methods .account-separator { display: none; }
 .login-methods > span { display: flex; flex: 1 0 100%; margin-bottom: 4px; gap: 14px; align-items: center; color: var(--muted); font-size: 12px; }
 .login-methods > span::before, .login-methods > span::after { content: ""; height: 1px; background: var(--control-border); opacity: .8; flex: 1; }
-.login-methods .mw-btn { display: flex; }
+.login-methods .mw-btn:not([hidden], [aria-pressed="true"]) { display: flex; }
 .login-methods .mw-btn, .login-methods .mw-btn--secondary:hover:not(:disabled) {
   align-items: center; justify-content: center; width: 46px; height: 46px; min-width: 0; padding: 0; gap: 0;
   font-size: 0; line-height: 0; color: var(--ink); border-radius: 50%; background: transparent; border: 1px solid var(--control-border); box-shadow: none;
@@ -580,7 +576,6 @@ export const LOGIN_ENTRY_STYLES = `
 }
 @media (pointer: coarse) {
   .login-sheet .account-back, .login-layout .opening-caption .mw-caption { min-height: 44px; }
-  .login-sheet .login-methods .mw-btn { width: calc(50% - 9px); min-height: 44px; height: auto; display: flex; gap: 8px; font-size: 13px; line-height: 1.3; border-radius: 9px; white-space: normal; }
 }
 @media (max-height: 610px) {
   .login-sheet > h2 { font-size: 22px; margin-bottom: 16px; }

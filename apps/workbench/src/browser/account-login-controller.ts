@@ -230,7 +230,7 @@ function completeNonceLogin(
 
 export function mountAccount(client: AccountClient, trigger: HTMLElement, onClose: () => void) {
   const { directEntry, request } = client;
-  const { dialog, head, title, close, modes, form, message, social, help, isOpen } = surface(directEntry);
+  const { dialog, head, title, close, modes, form, message, social, help, isOpen, presentMethod } = surface(directEntry);
   form.addEventListener("invalid", (event) => {
     if (event.target instanceof HTMLInputElement) event.target.setAttribute("aria-invalid", "true");
   }, true);
@@ -317,15 +317,17 @@ export function mountAccount(client: AccountClient, trigger: HTMLElement, onClos
   const actions: AuthControllerActions = { cancel, draw, say, fail, perform, showAccount, sendCode };
   const startProvider = createProviderAuth(client, state, isOpen, actions);
   form.onsubmit = createAuthSubmitHandler(client, form, state, isOpen, actions);
-  const addModeButton = (next: string, modeButton: HTMLButtonElement) => {
-    modeButton.className = "mw-toggle"; buttons.push([modeButton, next]); modeButton.hidden = true;
+  const addModeButton = (next: "login" | "email" | "phone", modeButton: HTMLButtonElement) => {
+    presentMethod(modeButton, next);
+    buttons.push([modeButton, next]);
   };
   addModeButton("login", button("workbench.account.sign-in-with-email", () => switchMode("login"), modes));
   addModeButton("email", button("workbench.account.sign-up-with-email", () => switchMode("email"), modes));
   addModeButton("phone", button("workbench.account.sign-in-with-phone-code", () => switchMode("phone"), modes));
   social.append(node("span", readText("workbench.account.other-methods"), "account-separator"));
   const addProviderButton = (provider: "GOOGLE" | "GITHUB", b: HTMLButtonElement) => {
-    b.prepend(mark(provider)); b.dataset.method = provider; b.hidden = true;
+    presentMethod(b, provider);
+    b.dataset.method = provider;
   };
   addProviderButton("GOOGLE", button("workbench.account.sign-in-with-google", () => startProvider("GOOGLE"), social));
   addProviderButton("GITHUB", button("workbench.account.sign-in-with-github", () => startProvider("GITHUB"), social));

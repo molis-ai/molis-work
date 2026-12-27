@@ -23,7 +23,7 @@ import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { settingsModule } from "./fixtures/workbench-browser-module.js";
-import { molisWorkHostProjectReference, pluginPagesFor, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host/testing";
+import { hostTextProblems, molisWorkHostProjectReference, pluginPagesFor, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host/testing";
 import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, overviewReadAction, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -661,6 +661,7 @@ test("WBR-06 WBR-07 a next step runs the prepared action once as the person; a c
 
 test("WBR-22 POLISH-82 with Work Brief in the project its card carries the opening sentences for the one home, beside every plugin's own card; taken out, the same home is what is left", { timeout: 90_000 }, async t => {
   const { call, caller, risk, change } = await fixture(t);
+  const before = new Set(hostTextProblems());
   const home = () => call<SurfaceDescription>(surfaceCompositionActions.compose, { slot: { kind: "home" } }, person([...caller.permissions], caller.project_id));
   const card = (description: SurfaceDescription) => description.groups.find(group => group.kind === "plugin" && group.owner_plugin_id === WORK_BRIEF_PLUGIN_ID);
   // Installed and nothing written yet: an invitation in its own words, no sentence, and nothing starts by itself.
@@ -694,6 +695,7 @@ test("WBR-22 POLISH-82 with Work Brief in the project its card carries the openi
   await change("POST", builtinPluginUuid("work-brief"));
   assert.equal((await call<BriefView>(workBriefActions.get, {})).version!.claims.length, 1);
   assert.equal(card(await home())?.plugin_card?.lede?.sentences.length, 1);
+  assert.deepEqual(hostTextProblems().filter(problem => !before.has(problem) && problem.key === "work-brief.presentation.home-title"), [], "finishing an index update during removal needs no reader locale");
   // Astral-plane text beyond the former shared preview limit stays intact without splitting surrogate pairs.
   const astralClaim = "a" + "🚀".repeat(601);
   await call<BriefSaved>(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: astralClaim, cites: [{ kind: "risk", id: made.risk_id }] }] } });
@@ -1342,8 +1344,9 @@ test("a published home brief saves as a separate topic without source actions, n
   const saveHome = (text: string) => ({ request_id: once(), draft: { claims: [{ text, supplied_by: "owner" as const }] } });
   const own = await project.invoke(workBriefActions.save, saveHome("Project home"));
   const original = await personal.invoke(workBriefActions.save, { ...saveHome("Agreed scope"), title: "Review" });
-  const { file, save } = await publish("brief", original.brief.brief_id);
+  const { file, save } = await runWithLocale("ja", () => publish("brief", original.brief.brief_id));
   assert.ok(file.data.includes("Agreed scope"));
+  assert.ok(file.data.includes(pageText("ja", "work-brief")("work-brief.claim.owner")));
   const id = await save();
   const copy = await project.invoke(workBriefActions.get, { brief_id: id });
   assert.equal(copy.brief!.scope, "topic");

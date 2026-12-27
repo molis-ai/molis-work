@@ -8,8 +8,8 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionCardRunInFlight, actionErrorBody, actionErrorKind, compareCodeUnits, definePublishedKind, draftActionCard, isRecord,
   readPresentationOverview, runActionCard, trackActionCardRun, type ActionCard, type CardStore } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { PLATFORM_TEXT_OWNER, activeUiLocale, dateArg, numberArg, providerTextOwner, say, t, textArgs, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND, READ_WORD, WORK_BRIEF_PLUGIN_ID, briefFixed, briefSubjectKey, compareBriefBodies, copyBriefSubject, emptyBriefBody, sourceTurn,
+import { PLATFORM_TEXT_OWNER, activeUiLocale, dateArg, numberArg, providerTextOwner, say, t, textArgs, tryOwnedTextRef, tryUiText, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND, READ_WORD, WORK_BRIEF_NAME, WORK_BRIEF_PLUGIN_ID, briefFixed, briefSubjectKey, compareBriefBodies, copyBriefSubject, emptyBriefBody, sourceTurn,
   type AttentionItem, type BriefBody, type BriefRecord, type BriefVersion, type Cite, type Claim, type NextCard, type NextMark, type NextMarkState, type NextOption,
   type ProducedBy, type ProposalConflict, type SourceRow } from "./model.js";
 import { WORK_BRIEF_READ, workBriefActions, workBriefErrors, type BriefSaved, type BriefStore, type BriefView } from "./store.js";
@@ -616,6 +616,9 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
 
 // Fixed-version pinning and published artifact representation.
 
+/** An index refresh can finish after the owner is unmounted. Without a reader locale use its stable manifest name. */
+export const briefDisplayTitle = (title: string) => title || tryUiText("work-brief.presentation.home-title") || WORK_BRIEF_NAME;
+
 /** What a fixed version keeps: the words and what they stood on then. Everything is stored data; nothing is read again to show it. */
 type FixedCite = { kind: string; title: string; revision: string } | { gap: "gone" | "unreadable" };
 interface FixedPayload { title: string; version: number; edition_id: string; as_of: string; claims: Array<{ text: string; cites: FixedCite[]; supplied_by?: "owner" }>;
@@ -638,7 +641,7 @@ function payloadOf(title: string, version: BriefVersion, stored: readonly Source
 
 /** The fixed version as Markdown: sentences with their numbered bases, then what waited and what was proposed. Text only, no markup of its own. */
 function markdownOf(payload: FixedPayload): string {
-  const lines = [`# ${payload.title || t.text("work-brief.presentation.home-title")}`, "", t.text("work-brief.fixed.heading", { time: dateArg(payload.as_of, "datetime"), version: numberArg(payload.version) }), ""];
+  const lines = [`# ${briefDisplayTitle(payload.title)}`, "", t.text("work-brief.fixed.heading", { time: dateArg(payload.as_of, "datetime"), version: numberArg(payload.version) }), ""];
   const notes: string[] = [];
   for (const claim of payload.claims) {
     const marks = claim.cites.map(cite => {
@@ -678,7 +681,7 @@ export function createFixHandlers(ports: BriefPorts, versions: Pick<PluginFixedV
     matchesJson: (id, type, value) => versions.matchesJson(id, type, value),
     fix: input => {
       const data = "json" in input.content ? input.content.json : null;
-      return versions.fix(isRecord(data) && data.title === "" ? { ...input, title: t.text("work-brief.presentation.home-title") } : input);
+      return versions.fix(isRecord(data) && data.title === "" ? { ...input, title: briefDisplayTitle(data.title) } : input);
     },
   };
   const read = async (id: string, version?: number) => {
@@ -711,7 +714,7 @@ export function createFixHandlers(ports: BriefPorts, versions: Pick<PluginFixedV
           const prior = store.find(copyId);
           if (prior) return { brief: prior, created: false };
           const at = ports.now();
-          const topic = store.create({ brief_id: copyId, scope: "topic", title: value.title || t.text("work-brief.presentation.home-title") }, at);
+          const topic = store.create({ brief_id: copyId, scope: "topic", title: briefDisplayTitle(value.title) }, at);
           const brief = store.append(topic, topic.revision, {
             sources: [], attention: [],
             claims: [...value.claims.map(claim => claim.text), ...value.attention.map(item => item.why)]

@@ -26,7 +26,6 @@ export { conversationRoot, createRoundResourceExpiry, ROUND_RESOURCE_KEPT_BYTES,
 export { parentsFirst, purgeConversations } from "./adapters/prologue-recovery.js";
 export { createSessionIndexStore, type SessionIndex } from "./adapters/prologue-session-index.js";
 export { roundOpenings, toldBefore, withdrawTold } from "./adapters/prologue-openings.js";
-export { materialOpening } from "./rounds/openings.js";
 export { commandFile } from "./command-rules.js";
 export { createRoundNetwork, followNetworkCommands } from "./adapters/prologue-network.js";
 export { commandPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "./review-decisions.js";
@@ -74,4 +73,4 @@ export type { PrologueRunRef } from "./inference.js";
 export type { PrologueMemoryOptions } from "./adapters/prologue-memory-authority.js";
 export { symbolReplies } from "./adapters/prologue-symbol-tools.js";
 export { isProtectedWorkspacePath } from "./adapters/prologue-common.js";
-export { asChosen, nextRound, pickedSince } from "./rounds/going-on.js";
+export { asChosen, materialOpening, nextRound, pickedSince } from "./rounds/going-on.js";

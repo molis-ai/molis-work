@@ -154,11 +154,44 @@ for (const place of ["a new conversation", "a saved conversation"] as const) tes
   assert.equal(await browser.evaluate(`${field}.value`), b);
 });
 
-test("CUI-29: a work stream reconnect saves an interrupted draft while the browser stays online", { timeout: 120_000 }, async t => {
+test("CUI-29: a draft that did not reach storage cannot look saved on return to the conversation", { timeout: 120_000 }, async t => {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome);
   if (!browser) return;
-  const id = await seedWork(browser, "核对展位");
+  const id = await seedWork(browser, "展位交接"), other = await seedWork(browser, "另一轮");
   await openWork(browser, id);
+  const barrier = await sendBarrier(browser, [{ urlPattern: `*/api/assistant/works/${id}/draft`, requestStage: "Request" }]);
+  const text = "还有一卷胶带";
+  try {
+    await putInput(browser, text);
+    await barrier.drop(await barrier.next());
+    await browser.waitFor(`!${field}.hasAttribute("data-draft-kept")`);
+  } finally { await barrier.close(); }
+  await openWork(browser, other);
+  await browser.waitFor(`${field}.value === "" && ${field}.hasAttribute("data-draft-kept")`);
+  await openWork(browser, id);
+  await browser.waitFor(`${field}.value === ${JSON.stringify(text)}`);
+  assert.equal((await readWork(browser, id)).work.draft, "");
+  assert.equal(await browser.evaluate(`${field}.hasAttribute("data-draft-kept")`), false);
+  await putInput(browser, text + "，别遗漏"); await browser.evaluate(flush);
+  await browser.waitFor(`${field}.hasAttribute("data-draft-kept")`);
+  assert.equal((await readWork(browser, id)).work.draft, text + "，别遗漏");
+  assert.equal((await readWork(browser, other)).work.draft, "");
+});
+
+for (const start of ["open", "first send"] as const) test(`CUI-29: a work stream reconnect saves an interrupted draft while the browser stays online (${start})`, { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome);
+  if (!browser) return;
+  let id: string;
+  if (start === "first send") {
+    await browser.waitFor(`window.molisComposerProgram && ${field}?.hasAttribute("data-draft-kept")`);
+    await putInput(browser, "核对展位"); await browser.click(send);
+    await browser.waitFor(`${CURRENT_WORK} && ${idle} && ${field}.value === ""`);
+    id = await browser.evaluate<string>(CURRENT_WORK);
+    await waitWork(browser, id, one => one.work.state === "completed" && one.rounds.length === 1);
+  } else {
+    id = await seedWork(browser, "核对展位");
+    await openWork(browser, id);
+  }
   await putInput(browser, a); await browser.evaluate(flush);
   const before = await waitWork(browser, id, view => view.work.draft === a);
   const extra = a + "，再带一卷胶带";

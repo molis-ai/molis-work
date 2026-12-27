@@ -287,16 +287,18 @@ function createWorkDraft(
   const path = workApiPath(id, "/draft");
   let edited = false;
   const current = () => session.works.find(row => row.work_id === id);
-  let resume: (() => void) | undefined;
   let interrupted: { text: string; conflict?: number } | undefined;
   // Keep the base through the edit timer, queued writes, a conflict and Send's prepare/restore.
-  let offlineEdit: { revision: number } | undefined;
+  let protectedRevision: number | undefined;
+  // Only receipts from this writer can advance a queued edit past the version it started from.
+  let confirmed = 0;
   let unowned: { text: string; revision: number } | undefined;
-  const protect = (revision = current()?.draft_revision) => {
-    if (!offlineEdit && revision !== undefined) offlineEdit = { revision };
+  const protect = (revision: number | undefined) => {
+    if (protectedRevision === undefined && revision !== undefined) protectedRevision = Math.max(revision, confirmed);
   };
   const cleared = (revision: number) => {
-    if (offlineEdit) offlineEdit.revision = Math.max(offlineEdit.revision, revision);
+    confirmed = Math.max(confirmed, revision);
+    if (protectedRevision !== undefined) protectedRevision = Math.max(protectedRevision, confirmed);
   };
   const syncCached = (saved: AssistantWork, guard: boolean) => {
     const cached = current();
@@ -319,10 +321,11 @@ function createWorkDraft(
     if (work) work.draft = text;
     const route = workAddress(path);
     const offline = globalThis.navigator?.onLine === false;
-    if (offline) protect();
-    const edit = offlineEdit, base = work?.draft_revision;
+    const base = work?.draft_revision;
+    if (offline) protect(base);
     const save = async () => {
-      const expected = edit?.revision;
+      // A preceding write can lose its acknowledgement while this edit waits in the queue.
+      const expected = protectedRevision;
       const result = await api<DraftResult>("", "POST", { draft: text, expected_draft_revision: expected }, route);
       const saved = savedDraft(result, id, host.translate);
       if (expected !== undefined && saved.draft !== text) throw new DraftChanged(expected);
@@ -334,18 +337,16 @@ function createWorkDraft(
     };
     const run: Promise<number> = pending ? pending.promise.then(save, save) : save();
     const done = (failed: boolean, error?: unknown) => {
+      // Protect the whole queue even if a newer edit already owns its last position.
+      const lost = failed && (statusOf(error) === 0 && codeOf(error) === UI_HOST_CLIENT_CODES.outcomeUnknown
+        || (!codeOf(error) && (offline || globalThis.navigator?.onLine === false)));
+      if (lost) protect(base);
       if (writing.get(id)?.promise !== run) return;
       if (failed) {
-        // The socket may be gone while the OS is still online. Never replay a business refusal.
-        const lost = statusOf(error) === 0 && codeOf(error) === UI_HOST_CLIENT_CODES.outcomeUnknown;
-        if (error instanceof DraftChanged) {
-          if (!edited) interrupted = { text, conflict: error.revision };
-        } else if (lost || (!codeOf(error) && (offline || globalThis.navigator?.onLine === false))) {
-          protect(base);
-          if (!edited && offlineEdit) interrupted = { text };
-        }
+        if (!edited && error instanceof DraftChanged) interrupted = { text, conflict: error.revision };
+        else if (!edited && lost && protectedRevision !== undefined) interrupted = { text };
         edited = true;
-      } else if (!edited) offlineEdit = undefined;
+      } else if (!edited) protectedRevision = undefined;
       writing.delete(id);
     };
     writing.set(id, { text, promise: run });
@@ -372,21 +373,16 @@ function createWorkDraft(
       // One offered here from a closed window's draft is still in the new conversation's list.
       drop: drop => inOrder(async () => { await before?.drop(drop); await changeHeld({ drop }); }),
     },
-    sent: async () => { interrupted = undefined; offlineEdit = undefined; unowned = undefined; edited = false; },
+    sent: async () => { interrupted = undefined; protectedRevision = undefined; unowned = undefined; edited = false; },
     cleared,
-    onReconnect(retry, signal) {
-      resume = retry;
-      signal.addEventListener("abort", () => { if (resume === retry) resume = undefined; }, { once: true });
-    },
-    reconnected() { resume?.(); },
     retryWrite() {
       if (interrupted === undefined || writing.has(id)) return;
       // Reconnect can precede our own Send receipt. Only that confirmed clear can advance the failed edit's base.
-      if (interrupted.conflict !== undefined && (!offlineEdit || offlineEdit.revision <= interrupted.conflict)) return;
+      if (interrupted.conflict !== undefined && (protectedRevision === undefined || protectedRevision <= interrupted.conflict)) return;
       return write(interrupted.text).then(() => undefined);
     },
     read: () => later.has(id) ? Promise.resolve(later.get(id)!) : going.has(id) ? Promise.resolve("")
-      : worksIn.then(() => writing.get(id)?.text ?? session.works.find((work) => work.work_id === id)?.draft ?? ""),
+      : worksIn.then(() => writing.get(id)?.text ?? interrupted?.text ?? current()?.draft ?? ""),
     async settle(revision: number) {
       const result = await api<DraftResult>("", "POST", { draft: "", expected_draft_revision: revision }, workAddress(path));
       const saved = savedDraft(result, id, host.translate);
@@ -395,7 +391,7 @@ function createWorkDraft(
     },
     capture() {
       edited = true; interrupted = undefined;
-      if (globalThis.navigator?.onLine === false) protect();
+      if (globalThis.navigator?.onLine === false) protect(current()?.draft_revision);
     },
     async prepare(text) {
       try { return await write(text); }
@@ -427,8 +423,16 @@ export function createDrafts(options: Options) {
       options.windows, Boolean(host.teamComposerDrafts), handedOver);
   const draftFor = (id: string | null) => {
     const key = id || newDraftKey();
-    if (!draftAdapters.has(key)) draftAdapters.set(key, makeDraft(id));
-    return draftAdapters.get(key)!;
+    const existing = draftAdapters.get(key);
+    if (existing) return existing;
+    const draft = makeDraft(id);
+    // The first Send promotes this object in place. Its editor and subscription stay mounted.
+    draft.onReconnect = (retry, signal) => {
+      draft.reconnected = retry;
+      signal.addEventListener("abort", () => { if (draft.reconnected === retry) delete draft.reconnected; }, { once: true });
+    };
+    draftAdapters.set(key, draft);
+    return draft;
   };
   // Capture the person's edit before the view can close. A programmatic fill alone carries no recovery evidence.
   let beforeEdit: { draft: Draft | null; value: string } | undefined;

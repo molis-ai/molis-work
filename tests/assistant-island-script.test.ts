@@ -974,6 +974,48 @@ test("CUI-29: a lost connection retains the original revision and a refusal is n
   assert.equal(writes.length, 3);
 });
 
+for (const earlier of ["save", "clear", "interrupted"] as const) test(`CUI-29: a pending save keeps the correct base when an earlier ${earlier} settles`, async () => {
+  const work = { ...assistantWorkFixture, work_id: "work-1", draft: "开始", draft_revision: 4 };
+  const remote = { ...work }, release = Promise.withResolvers<void>();
+  const lost = Object.assign(new Error("lost"), { code: UI_HOST_CLIENT_CODES.outcomeUnknown, status: 0 });
+  const attempts: (number | undefined)[] = [];
+  const drafts = assistantModule("drafts", { crypto, navigator: { onLine: true }, t: { text: String } }).createDrafts({
+    input: new EventTarget(), session: { works: [work], signal: new AbortController().signal },
+    workAddress: String, host: { translate: String },
+    api: async (_path: string, _method: string, body: { draft: string; expected_draft_revision?: number }) => {
+      if (body.draft === "前一稿") {
+        await release.promise;
+        if (earlier === "interrupted") throw lost;
+      } else {
+        attempts.push(body.expected_draft_revision);
+        if (attempts.length === 1 && earlier !== "interrupted") { await release.promise; throw lost; }
+      }
+      const saved = body.expected_draft_revision === undefined || body.expected_draft_revision === remote.draft_revision;
+      if (saved) { remote.draft = body.draft; remote.draft_revision++; }
+      return { work: { ...remote }, saved };
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  const first = earlier === "clear" ? undefined : draft.write("前一稿");
+  const next = draft.write("最后一稿");
+  if (earlier === "clear") { remote.draft = ""; draft.cleared(++remote.draft_revision); }
+  if (earlier === "interrupted") { remote.draft = "另一窗口"; remote.draft_revision++; }
+  release.resolve();
+  if (earlier === "interrupted") {
+    await Promise.all([assert.rejects(first, /lost/), assert.rejects(next, /draft-unconfirmed/)]);
+    await draft.retryWrite();
+    assert.deepEqual(attempts, [4]);
+    assert.deepEqual([remote.draft, remote.draft_revision], ["另一窗口", 5]);
+  } else {
+    await first;
+    await assert.rejects(next, /lost/);
+    await draft.retryWrite();
+    assert.deepEqual(attempts, [undefined, 5]);
+    assert.deepEqual([remote.draft, remote.draft_revision], ["最后一稿", 6]);
+  }
+});
+
 test("CUI-29: only a confirmed clear unblocks a protected edit after an early reconnect", async () => {
   const work = { ...assistantWorkFixture, work_id: "work-1", draft: "刚发出", draft_revision: 4 };
   const remote = { ...work, draft: "", draft_revision: 5 };

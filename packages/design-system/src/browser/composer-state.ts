@@ -141,13 +141,17 @@ function owner(root: HTMLElement, options: ComposerOptions) {
 function composerEdits(document: Document, key: ReturnType<typeof owner>, state: Kept) {
   const local = typeof key === "string" ? composerDraft(() => localStorage, key) : null;
   const adapter = typeof key === "string" ? null : key;
-  let timer = 0, pending: string | undefined, edited = false, unsaved = false;
-  let status: (failed: boolean) => void;
-  const refused = (failed: boolean) => { unsaved = failed; status(failed); };
+  let timer = 0, pending: string | undefined, edited = false;
+  // Save status belongs to this draft even if its editor is no longer mounted when the receipt arrives.
+  const refused = (failed: boolean) => { state.unsaved = failed; state.saveStatus?.(failed); };
   const track = (save: Promise<void>) => {
-    const current = save.then(() => refused(false), () => refused(true));
+    const finish = (failed: boolean) => {
+      if (state.writing !== current) return;
+      state.writing = undefined;
+      refused(failed);
+    };
+    const current: Promise<void> = save.then(() => finish(false), () => finish(true));
     state.writing = current;
-    void current.then(() => { if (state.writing === current) state.writing = undefined; });
     return current;
   };
   const write = (text: string, sent = false) => {
@@ -175,17 +179,18 @@ function composerEdits(document: Document, key: ReturnType<typeof owner>, state:
   return {
     local, adapter, flush, discard, retry,
     get edited() { return edited; },
-    get unsaved() { return unsaved; },
+    get unsaved() { return Boolean(state.unsaved); },
     observe(signal: AbortSignal, update: (failed: boolean) => void) {
-      status = update;
+      state.saveStatus = update;
+      signal.addEventListener("abort", () => { if (state.saveStatus === update) delete state.saveStatus; }, { once: true });
       window.addEventListener("pagehide", flush, { signal });
-      if (adapter?.retryWrite) {
+      if (adapter?.retryWrite || adapter?.onReconnect) {
         const resume = () => void retry(signal);
         window.addEventListener("online", resume, { signal });
         adapter.onReconnect?.(resume, signal);
       }
       saveOnDraftFlush(document, flush, signal);
-      if (unsaved) status(true);
+      if (state.unsaved) update(true);
     },
     save(text: string) {
       edited = true; pending = text; clearTimeout(timer);
@@ -199,6 +204,7 @@ export type Submitted = EditorSnapshot & { revision: number };
 export type Kept = Pick<Composer, "heldDrafts" | "recovery" | "delivery" | "items" | "phase" | "failure" | "check" | "requestId"> & {
   revision: number; submitted?: Submitted; selection?: { text: string; range: EditorSnapshot["selection"] };
   recoveredText?: string; save?: () => void;
+  unsaved?: boolean; saveStatus?: (failed: boolean) => void;
   current?: Composer; waitingFiles?: File[]; writing?: Promise<void>; heldRead?: true;
 };
 const roots = new WeakMap<HTMLElement, { local: Map<string, Kept>; owned: WeakMap<ComposerDraftAdapter, Kept> }>();

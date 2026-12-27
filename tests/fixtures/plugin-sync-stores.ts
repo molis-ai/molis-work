@@ -1,3 +1,4 @@
+import { requestsOver } from './plugin-requests.js';
 import { existsSync, mkdirSync } from "node:fs";
 import { DatabaseSync } from 'node:sqlite';
 import { readStorageSpace, ensureStorageSpace } from '@molis-ai/molis-work-storage';
@@ -31,7 +32,7 @@ export function ownerSyncFixture(home:string,definition:PluginDefinition,partiti
  mkdirSync(scope.root,{recursive:true});
  const connection=openPartitionPluginDatabase(scope,home,manifest,check,instance);
  const db=new DatabaseSync(scope.libraryPath());db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=1000;');
- const sql={get:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).get(...parameters as never[]),all:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).all(...parameters as never[]),run:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).run(...parameters as never[])};
+ const sql={requests:requestsOver(db,partition,manifest.plugin_uuid),get:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).get(...parameters as never[]),all:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).all(...parameters as never[]),run:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).run(...parameters as never[])};
  const atomically=<T>(run:()=>T):T=>{check();if(db.isTransaction)return run();db.exec('BEGIN IMMEDIATE');try{const result=run();db.exec('COMMIT');return result;}catch(error){db.exec('ROLLBACK');throw error;}};
  const context={...instance,...(partition===undefined?{}:{project_id:partition}),plugin_id:manifest.plugin_uuid,deployment:'local',grants:manifest.permissions.map(p=>p.permission),actor_id:space.ownerUserId??'local-person',
   sync:space.kind==='personal'?{spaceId:space.spaceId,assertActive:check}:undefined,copy:{spaceId:space.spaceId,assertActive:check},services:{database:connection.client,sync:connection.sync},requireGrant:check} as unknown as PluginStartContext;

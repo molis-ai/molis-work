@@ -129,6 +129,7 @@ test("123-2 a new table is a new one every time, holds when and from where each 
   const make = (title: string, request_id: string) => actions.invoke(formActions.makeTable, { id: form.id, provider_id: DATASET_PLUGIN_ID, title, request_id });
   const first = await make("本周答卷", "make-1");
   assert.deepEqual([first.added, first.kind, (await make("本周答卷", "make-1")).table.item_id], [2, "dataset", first.table.item_id], "the same ask makes one table");
+  await assert.rejects(make("别的答卷", "make-1"), { code: "actions.request_reused" }, "the same id for another table is not answered with the first");
   const read = async (id: string) => (await actions.invoke(datasetActions.get, { id })).dataset;
   const made = await read(first.table.item_id);
   assert.deepEqual([made.columns.length, made.columns.slice(2).map(column => [column.name, column.type]), made.rows.map(row => made.columns.slice(2).map(column => row.cells[column.id]))],

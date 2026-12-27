@@ -3,7 +3,7 @@
  * attention read brings. A part of the work bar's bundle (work-bar.ts).
  */
 import { dropNote, dropNotesOf, keepNote, noteKey } from "./decision-note.js";
-import { workLineWindow, WORK_LINE_ASKING as ASKS, WORK_LINE_FAILED as FAILED } from "@molis-ai/molis-work-contracts/services/work-line";
+import { taskStopped, workLineWindow, WORK_LINE_ASKING as ASKS, WORK_LINE_FAILED as FAILED } from "@molis-ai/molis-work-contracts/services/work-line";
 import { BACKGROUND_TASK_DONE_STATES, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -143,7 +143,7 @@ export interface WorkTasks {
 
 const decisionHasChanges = (decision: BackgroundTaskRow["decisions"][number]) =>
   decision.changes.length > 0 || ("review_html" in decision && Boolean(decision.review_html));
-const taskAsks = (task: BackgroundTaskRow) => task.waiting || ASKS.has(task.state);
+const taskAsks: (task: BackgroundTaskRow) => boolean = taskStopped;
 const taskWeight = (task: BackgroundTaskRow) => taskAsks(task) ? 0 : FAILED.has(task.state) ? 1 : 2;
 const orderedTasks = (list: readonly BackgroundTaskRow[]) => [...list].sort((a, b) => taskWeight(a) - taskWeight(b) || b.updated_at.localeCompare(a.updated_at));
 const taskEnded = (task: BackgroundTaskRow) => BACKGROUND_TASK_DONE_STATES.has(task.state);

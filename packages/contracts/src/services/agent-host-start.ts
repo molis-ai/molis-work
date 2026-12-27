@@ -370,10 +370,8 @@ export function agentTextMaterialContent(material: AgentTextMaterial, maxChars =
 /** A Skill a round was frozen with (`AgentRunView.frozen.skills`), without its body (specs/archive/capability-pack/contract-design.md §2.5). */
 export interface AgentFrozenSkill {
   ref: SkillSelection;
-  /** `own`: the starting plugin's own `agent.skills`; `catalog`: another plugin's Manifest `methods`, read from `system.skills`. */
-  origin: "own" | "catalog";
   name: string;
-  /** Declared. For `catalog`, only a description; what the round could use is `host_tools`. */
+  /** Declared, only a description; what the round could use is `host_tools`. */
   tools: string[];
   /** It was in the round's frozen named list. */
   named: boolean;
@@ -541,7 +539,8 @@ interface AgentFrozenStartFields {
   one_call?: true;
   /**
    * The platform has the plugin's conversation do this work (`agent.conversation.takes_work`, `services.agents`), and whoever asked for it tells the person these things
-   * of it itself, and of what goes on from it (`continued_from`: that round has it from this one); the platform tells the rest. Absent on every other round.
+   * of it itself, and of what goes on from it as a wait is over or its question is answered (`goes_on`: that round has it from this one); the platform tells the
+   * rest, and a round the person starts or has go on after it was over. Absent on every other round.
    */
   caller_tells?: import("../platform/work-schedule-types.js").WorkExecutorTelling[];
   /** The language the round was told to reply in (`AgentStartAuthority.reply_language`); absent when it was told none. */
@@ -977,7 +976,7 @@ interface AgentStartInputFields extends MaterialNotices {
   /** Images for the model to see in this Run; refused when the selected model is marked as not seeing images. */
   image_materials?: AgentImageMaterial[];
   /**
-   * Exact references: the starting plugin's own `agent.skills`, or Skills of the shared catalog (`skills.catalog.list@1`), once each. What to load, not who named them: a `manual` Skill is read only if the Host's frozen named list for
+   * Exact references to Skills of the shared catalog (`skills.catalog.list@1`), once each. What to load, not who named them: a `manual` Skill is read only if the Host's frozen named list for
    * this round has it (specs/archive/capability-pack/contract-design.md §3.1).
    */
   skills?: SkillSelection[];

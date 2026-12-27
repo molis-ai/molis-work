@@ -47,7 +47,6 @@ const PAGES_SCHEMA = `
   CREATE TABLE page_creations (token TEXT PRIMARY KEY, page_id TEXT NOT NULL, created_version INTEGER NOT NULL, created_at TEXT NOT NULL);
   -- The documents kept as templates. A row comes and goes in the same transaction as a write of its document, which is what sync follows.
   CREATE TABLE page_templates (page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE, template_key TEXT NOT NULL);
-  CREATE TABLE page_imports (request_id TEXT PRIMARY KEY, request_hash TEXT NOT NULL, document_ids_json TEXT NOT NULL, created_at TEXT NOT NULL);
   -- The pictures documents hold, each kept once by its bytes; a body only refers to them (pictures.ts). unused_since: when no document was found to show it.
   CREATE TABLE page_pictures (sha256 TEXT PRIMARY KEY, media_type TEXT NOT NULL, bytes BLOB NOT NULL, unused_since TEXT);
 `;

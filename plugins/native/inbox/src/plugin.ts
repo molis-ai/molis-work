@@ -165,7 +165,7 @@ export function createInboxPlugin(): PluginDefinition {
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Inbox runs only inside a project", { text_key: "common.error.forbidden" });
     if (!services || !attention || !database?.journal || !judgments || !own || !directory) throw new ActionError("actions.unredeemed", "Inbox needs attention, a journaled database, judgments and the action directory", { text_key: "common.error.unavailable" });
     const ask: Ask = (reference, input) => directory.invoke(reference, input);
-    const recordOf = (entry: AttentionEntryRecord): InboxActionEntry => ({ ...entry, project_id: projectId, entry_key: attentionEntryKey(entry) });
+    const recordOf = <Entry extends AttentionEntryRecord>(entry: Entry): InboxActionEntry & Entry => ({ ...entry, project_id: projectId, entry_key: attentionEntryKey(entry) });
     const listEntries = ({ cursor, page_size = INBOX_PAGE_SIZE }: PageRequest) => {
       const page = attention.listWaiting({ cursor, page_size });
       return { items: page.items.map(recordOf), next_cursor: page.next_cursor, ...(page.unavailable?.length && { partial: true }) };

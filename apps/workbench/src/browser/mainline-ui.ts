@@ -96,18 +96,20 @@ export function otherItemsWaitingCount(view: MainlineViewResponse, currentId: st
   return total;
 }
 
-/** The matters as they are counted for the person: a question they put off does not wait for them until its day, here as in the bar and on the page of matters. */
-export function withoutPutOff(view: MainlineViewResponse, quiet: readonly Pick<BackgroundTaskRow, "subject" | "waiting">[]): MainlineViewResponse {
-  const off = new Map<string, number>();
-  for (const { subject, waiting } of quiet) {
-    const id = waiting && view.task_items[`${subject.kind}:${subject.id}`]?.item_id;
-    if (id) off.set(id, (off.get(id) ?? 0) + 1);
-  }
-  if (!off.size) return view;
-  const less = (count: { waiting: number; running: number } | undefined, by: number) => ({ waiting: Math.max(0, (count?.waiting ?? 0) - by), running: count?.running ?? 0 });
+/**
+ * The matters as they are counted for the person, from what the bar counts: a question they put off (`quiet`) does not wait for them until its day, and
+ * something that stopped for them with no task behind it (`stopped`: a decision, a failed round) does.
+ */
+export function countedForPerson(view: MainlineViewResponse, quiet: readonly Pick<BackgroundTaskRow, "subject" | "waiting">[], stopped: readonly ActionSubject[]): MainlineViewResponse {
+  const by = new Map<string, number>();
+  const count = (subject: ActionSubject, one: number) => { const key = `${subject.kind}:${subject.id}`, id = view.subject_items[key] ?? view.task_items[key]?.item_id; if (id) by.set(id, (by.get(id) ?? 0) + one); };
+  for (const { subject, waiting } of quiet) if (waiting) count(subject, -1);
+  for (const subject of stopped) count(subject, 1);
+  if (!by.size) return view;
+  const changed = (before: { waiting: number; running: number } | undefined, more: number) => ({ waiting: Math.max(0, (before?.waiting ?? 0) + more), running: before?.running ?? 0 });
   return { ...view, counts: { ...view.counts,
-    items: { ...view.counts.items, ...Object.fromEntries([...off].map(([id, by]) => [id, less(view.counts.items[id], by)])) },
-    groups: Object.fromEntries(view.mainline.groups.map(group => [group.group_id, less(view.counts.groups[group.group_id], group.items.reduce((sum, entry) => sum + (off.get(entry.item_id) ?? 0), 0))])) } };
+    items: { ...view.counts.items, ...Object.fromEntries([...by].map(([id, more]) => [id, changed(view.counts.items[id], more)])) },
+    groups: Object.fromEntries(view.mainline.groups.map(group => [group.group_id, changed(view.counts.groups[group.group_id], group.items.reduce((sum, entry) => sum + (by.get(entry.item_id) ?? 0), 0))])) } };
 }
 
 export function buildWorkItemSummaries(view: MainlineViewResponse): WorkItemSummary[] {

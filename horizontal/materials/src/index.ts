@@ -4,7 +4,7 @@ export {
   readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult, type KeptAttachment,
 } from "./material-attachments.js";
 export {
-  extractHomeMaterial, extractMaterial, materialImageTextAvailable, materialOcrLanguages, readMaterialHtml, readMaterialUploads,
+  extractHomeMaterial, extractMaterial, materialImageTextAvailable, materialOcrLanguages, readMaterialBytes, readMaterialHtml, readMaterialUploads,
   readsWholeByKind, readWholeMaterial, runMaterialWorker,
 } from "./material-extraction.js";
 export {

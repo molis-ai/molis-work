@@ -68,6 +68,20 @@ function transactionHandle(transaction: ExtensionHostTransaction) {
     get: transaction.get, all: transaction.all, run: transaction.run,
     ...(transaction.journal ? { journal: transaction.journal } : {}),
     get decision() { return transaction.decision(); },
+    requests: Object.freeze({
+      done: transaction.requests.done,
+      once<T>(request: unknown, make: () => T) {
+        let answer!: { value: T; again: boolean };
+        ownErrors(call => {
+          answer = transaction.requests.once(request, () => call(() => {
+            const value = make();
+            if (isThenable(value)) throw asyncRequired(value, "A request is done in the synchronous transaction it was asked in");
+            return value;
+          })) as typeof answer;
+        });
+        return answer;
+      },
+    }),
     savepoint<T>(body: () => { readonly keep: boolean; readonly value: T }): T {
       let value!: T;
       ownErrors(call => transaction.savepoint(() => call(() => {

@@ -961,7 +961,12 @@ test("R3-6c browser account script marks inline errors with data-error and shows
     const entry = new TestElement("div"); entry.className = "login-body";
     const trigger = new TestElement("button"); trigger.setAttribute("data-unified-account-link", "");
     const status = new TestElement("p"); status.setAttribute("data-account-entry-status", "");
-    entry.append(trigger, status);
+    // The sign-in page carries each way's mark in a template of its own (arrival/shell.ts).
+    const marks = ["login", "email", "phone", "GOOGLE", "GITHUB"].map(method => {
+      const mark = new TestElement("template"); mark.setAttribute("data-login-mark", method);
+      return Object.assign(mark, { content: { firstElementChild: { cloneNode: () => new TestElement("svg") } } });
+    });
+    entry.append(trigger, status, ...marks);
 
     const ctx: Record<string, unknown> = {
       Element: TestElement,

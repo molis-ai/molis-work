@@ -10,12 +10,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ensureSystemAgentService, existingPartitionPluginHost } from "@molis-ai/molis-work-app-local-host/testing";
-import { LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorCalls, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, WORK_EXECUTOR_ROLES, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionClient, PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS, takenWorkKind, type AgentConversationDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { agentHostCapabilities, agentRoundMessages, type AgentRunRef, type AgentSessionList, type AgentSubagentCommand, type AgentSubagentRequestResult, type AgentSubagentsCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions, heldForPerson, openWaits } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { withParts } from "@molis-ai/molis-work-service-agent-host";
+import { roundHanded } from "../apps/local-host/dist/assistant/assistant-action-policy.js";
 import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { agentPrompt, bodiesOf, declarationsOf } from "./fixtures/agent-prompts.js";
 import { finishSteps } from "./fixtures/board-report.js";
@@ -131,9 +132,11 @@ async function world(t: TestContext, script: { desk?: Reply[]; shop?: Reply[] } 
     told: () => withPersonNotices(home, false, ({ all }) => all.current().map(({ key, content }) => ({ key, by: content.by, open: content.open }))) ?? [],
     /** The six as the person's directory has them. */
     six: async () => (await client.discover(by)).filter(view => view.provider.plugin_id === SHOP && workExecutorRoleOf(view.action)),
-    call: async <R extends WorkExecutorRole>(role: R, input: WorkExecutorCalls[R]["input"], as: ActionCallContext = by): Promise<WorkExecutorCalls[R]["output"]> => {
+    call: async <R extends WorkExecutorRole>(role: R, input: WorkExecutorCalls[R]["input"], as: ActionCallContext = by, tells?: readonly WorkExecutorTelling[]): Promise<WorkExecutorCalls[R]["output"]> => {
       const view = (await client.discover(by)).find(one => one.provider.plugin_id === SHOP && workExecutorRoleOf(one.action) === role);
       assert.ok(view, `${role} is not answered`);
+      // Who tells the person what of a round is the platform's to say as it hands the work over.
+      if (tells) as = roundHanded(as, { capability_id: view.capability_id, install_id: view.provider.plugin_install_id! }, tells);
       return client.invoke(as, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input) as Promise<WorkExecutorCalls[R]["output"]>;
     },
     card: () => until("a card for the person", () => reviews.list(project.project_id, "pending")[0]),
@@ -201,14 +204,15 @@ test("S-62 the platform answers the protocol for it: only for the person, only w
   assert.deepEqual((await w.list()).sessions, [], "a refusal leaves nothing behind");
   const { session_id, runtime_session_id } = await w.call("session.open", { title: "March", done_when: "A source for each figure." }), read = () => w.call("session.read", { session_id });
   assert.equal(runtime_session_id, session_id);
-  assert.deepEqual(await read(), { session_id, title: "March", state: "idle", mode: "maker", runs: [], runtime_session_id, queued_inputs: [], recovery: null, for_caller: null, workspace_id: w.place.workspace_id });
-  const { run_id } = await w.call("run.start", { session_id, task: "Check March.", caller_tells: ["asks"], material: { material_id: "handed-over", title: "Note", text: "Only the table." } });
+  assert.deepEqual(await read(), { session_id, title: "March", state: "idle", mode: "maker", runs: [], runtime_session_id, queued_inputs: [], recovery: null, workspace_id: w.place.workspace_id });
+  const { run_id } = await w.call("run.start", { session_id, task: "Check March.", material: { material_id: "handed-over", title: "Note", text: "Only the table." } }, w.by, ["asks"]);
   const asking = await until("its question", async () => { const now = await read(); return now.state === "waiting-person" ? now : undefined; }), [question] = asking.runs[0]!.awaiting_input;
   assert.match(w.seen.shop[0]!, /Only the table\./u);
-  assert.deepEqual([asking.runs[0]!.ref.run_id, asking.for_caller], [run_id, { what: "asks", key: `asks:${run_id}:${question!.pending_id}:${question!.pending_revision}` }], "whoever started it said it tells the person of this");
+  const forCaller = () => w.agentHost.newsForCaller({ runtime_id: "prologue", session_id });
+  assert.deepEqual([asking.runs[0]!.ref.run_id, await forCaller()], [run_id, { what: "asks", key: `asks:${run_id}:${question!.pending_id}:${question!.pending_revision}`, said: "Which month counts?" }], "whoever started it said it tells the person of this");
   assert.deepEqual(await w.call("run.control", { session_id, run_id, kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision!, text: "Just March." }), { accepted: true });
   await w.ended(session_id, 1);
-  assert.deepEqual([(await read()).state, (await read()).for_caller], ["ended", null], "how it ended was not among what the caller tells");
+  assert.deepEqual([(await read()).state, await forCaller()], ["ended", null], "how it ended was not among what the caller tells");
   const end = await until("the platform to tell how it ended, in the plugin's name", () => w.told().find(notice => notice.key === `own:${SHOP}:${session_id}:round-done:${run_id}`));
   assert.deepEqual([end.by, end.open], [SHOP, { surface: SHOP, project_id: w.project.project_id, id: session_id, title: "March" }], "and opens that conversation there");
   assert.ok(!w.told().some(notice => notice.key.includes("asks:")), "and nothing of the question, which the caller tells");
@@ -275,7 +279,7 @@ test("S-62 what a conversation of such a plugin waits for that may not go on by 
   assert.deepEqual(await w.call("run.control", { session_id, run_id, kind: "stop" }), { accepted: true });
   await until("what was told to be taken back", () => told().length === 0);
   // What the person ends themselves is no news to them: one asked of after it is told alone.
-  const next = await w.call("run.start", { session_id, task: "Say hello.", caller_tells: [] });
+  const next = await w.call("run.start", { session_id, task: "Say hello." });
   await until("the next round to be told of", () => told().some(({ key }) => key === `own:${SHOP}:${session_id}:round-done:${next.run_id}`));
   assert.equal(told().length, 1);
 });

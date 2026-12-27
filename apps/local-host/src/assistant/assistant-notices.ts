@@ -84,12 +84,12 @@ export class AssistantNotices {
   }
   #heldKey(work: StoredWork): string { return `${work.work_id}:${this.store.rounds(work.work_id).at(-1)?.run_id ?? "none"}:needs-check`; }
 
-  /** What was last looked at of each plugin-carried work: its state, and the news the plugin left to the Assistant with it. */
+  /** What was last looked at of each plugin-carried work: its state, and the news of it that is the Assistant's to tell. */
   readonly #looked = new Map<string, string>();
 
   /**
-   * A plugin-carried work: the plugin says what there is to tell of its session's latest round and is the Assistant's to tell
-   * (`WorkExecutorSession.for_caller`), so each is told once and by one of the two: nothing of a round the person started on its page, and no
+   * A plugin-carried work: of its session's latest round, what the Assistant said it tells when it handed it over
+   * (`AgentHost.newsForCaller`), so each is told once and by one of the two: nothing of a round the person started on its page, and no
    * end while the round only waits to go on.
    */
   #carried(work: StoredWork, state: AssistantWorkState): void {

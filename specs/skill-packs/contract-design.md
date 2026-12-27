@@ -128,19 +128,19 @@ my-skill-plugin/
 
 ### 4.2 Skill 声明
 
-`AgentSkillDeclaration` 加下列字段，并按「用在哪里」分两种要求：
+`AgentSkillDeclaration` 加下列字段。技能只写在 `methods` 里，插件自己的 Agent 用的也在其中（2026-12-26 起删掉 `agent.skills`）：
 
-| 字段 | 类型与上限 | `methods` 里（给别的 Agent） | `agent.skills` 里（插件自己的 Agent） |
-| --- | --- | --- | --- |
-| `skill_id`、`version`、`name`、`summary`、`tools` | 不变；`skill_id` 至多 64 字（`SKILL_LIMITS.skillIdChars`，C-3） | 必填 | 必填 |
-| `description` | 什么时候触发，1～1024 字 | 必填 | 可选 |
-| `when_to_use`、`when_not_to_use` | 各 ≤500 字 | 可选 | 可选 |
-| `applies_to` | `"assistant" \| "coding" \| "both"` | 必填 | 不许写（只给自己的 Agent 用） |
-| `user_invocable` | 布尔；不写表示可以点名 | 可选 | 不许写 |
-| `argument_hint` | ≤80 字 | 可选 | 不许写 |
-| `body` | 正文的包内路径，必须是 `skills/<skill_id>/SKILL.md` | 安装包必填；随系统带的由定义给正文；沙箱代码包的方法另要求 `tools` 为空（S-105，C-3） | 同左 |
-| `resources` | `SkillResourceDeclaration[]`，见下 | 可选 | 可选 |
-| `connector_categories` | 正文里用到的连接器类别占位符，如 `project-tracker`，取值见[助理统一接入服务](../assistant-service-connections/spec.md) | 可选 | 可选 |
+| 字段 | 类型与上限 | 要求 |
+| --- | --- | --- |
+| `skill_id`、`version`、`name`、`summary`、`tools` | 不变；`skill_id` 至多 64 字（`SKILL_LIMITS.skillIdChars`，C-3） | 必填 |
+| `description` | 什么时候触发，1～1024 字 | 必填 |
+| `when_to_use`、`when_not_to_use` | 各 ≤500 字 | 可选 |
+| `applies_to` | `"assistant" \| "coding" \| "both"` | 必填 |
+| `user_invocable` | 布尔；不写表示可以点名 | 可选 |
+| `argument_hint` | ≤80 字 | 可选 |
+| `body` | 正文的包内路径，必须是 `skills/<skill_id>/SKILL.md` | 安装包必填；随系统带的由定义给正文；沙箱代码包的方法另要求 `tools` 为空（S-105，C-3） |
+| `resources` | `SkillResourceDeclaration[]`，见下 | 可选 |
+| `connector_categories` | 正文里用到的连接器类别占位符，如 `project-tracker`，取值见[助理统一接入服务](../assistant-service-connections/spec.md) | 可选 |
 
 <a id="connector-categories-mapping"></a>**`connector_categories` 与正文占位符的对应**：现在代码和文档里只有格式规则——取值是不重复的小写类别词（`validToken`，如 `project-tracker`），见 `packages/plugin-sdk/src/skill-declarations.ts` 的 `connectorCategoryProblems`。正文里的占位符与取值的对应由助理统一接入服务给出（第 61 批，[服务接入 §13.7](../assistant-service-connections/spec.md)）：`~~` 后面的词不分大小写、空格或 `_` 当连字符，等于技能声明的某个类别时才算这个类别的占位符（`~~project tracker` 对 `project-tracker`）；没声明的类别照原样留着。类别表不另设：服务在自己的连接声明里写 `categories`，用同一种写法。宿主在正文送给模型前替换：类别只有一个已连上的账号就换成「服务 · 账号」，有几个就换成候选清单并请模型先问一次、这次工作只用一个；末尾附一段「连接（Molis Work 给出）」，要结果写明实际用的服务和账号。实现在 `apps/local-host/src/agent-definitions/skill-connector-categories.ts`，测试 `tests/skill-connector-categories.test.ts`（ASC-38～40）。
 

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { agentHostCapabilities, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { agentConversationActions } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { createAgentConversationSource, type AgentConversationSourcePorts, type SubtaskActionOutcome } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
@@ -48,7 +49,18 @@ const said = (content: MwSubtaskContent) => "text" in content ? content.text : c
 
 test("the page calls the platform's own actions by their ids", () => {
   assert.deepEqual(CONVERSATION_CALLS, { session: agentHostCapabilities.readSession.capability_id, round: agentHostCapabilities.readRun.capability_id, control: agentHostCapabilities.controlRun.capability_id, waits: agentCollaborationActions.read.capability_id, wait: agentCollaborationActions.control.capability_id, send: agentInputActions.send.capability_id,
-    part: agentHostCapabilities.commandSubagent.capability_id, sent: agentHostCapabilities.checkSubagentRequest.capability_id });
+    part: agentHostCapabilities.commandSubagent.capability_id, sent: agentHostCapabilities.checkSubagentRequest.capability_id, undo: agentConversationActions.undo.capability_id });
+});
+
+test("what the AI changed there stands under the words with one press that takes it back, with nothing for the plugin to write; one that was taken back has none", async () => {
+  const undo = { undo_id: "u1", title: "Todo · Create a to-do", what: "Buy paper", state: "available" as const }, step = { call_id: "c", name: "change-reversible", target: "", state: "completed", summary: "", at: null };
+  const f = fixture([round(1, "completed", [["assistant", "Noted."]], { activity: [{ ...step, undos: [undo] }] }), round(2, "completed", [["assistant", "Anything else?"]])]);
+  const undos = (view: MwSubtaskConversationView) => (view.details ?? []).filter(({ id }) => id.startsWith("undo:")), view = await f.view(), [detail] = undos(view);
+  assert.ok(said(detail!.content).includes("Todo · Create a to-do") && said(detail!.content).includes("Buy paper"));
+  f.rounds[0] = { ...f.rounds[0]!, activity: [{ ...step, undos: [{ ...undo, state: "undone" }] }] } as unknown as AgentRunView;
+  assert.deepEqual(await f.source.act(view, detail!.actions![0]!, "q1", new AbortController().signal), { state: "applied" });
+  assert.deepEqual(f.calls.flatMap(([id, input]) => id === agentConversationActions.undo.capability_id ? [input] : []), [{ session: { runtime_id: "prologue", session_id: "s" }, run: ref(1), undo_id: "u1" }]);
+  assert.deepEqual(undos(await f.view()).map(({ actions }) => actions), [undefined]);
 });
 
 test("a conversation of the plugin's own reads as one run of messages, says each of the person's words once, and has nothing above it to go back to", async () => {

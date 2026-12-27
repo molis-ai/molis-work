@@ -5,6 +5,8 @@ import { homePrompts, replyLanguage } from "@molis-ai/molis-work-app-local-host/
 import type { PagesGenerationRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { recordingTextModel, wireSystem, wireText } from "./fixtures/recording-text-model.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -60,7 +62,11 @@ async function prepareInbox(t: TestContext) {
     await b.navigate(() => command("Page.navigate", { url }, sessionId));
     await inbox.waitFor("document.querySelector('[data-inbox-row]')");
     await inbox.click("[data-inbox-row]");
-    await inbox.waitFor(`document.querySelector('[data-inbox-compose-mode="verify"]')?.offsetWidth`);
+    await inbox.waitFor("document.querySelector('[data-inbox-detail] [aria-haspopup=menu]')?.checkVisibility()");
+  };
+  const choose = async (mode: "compose" | "verify") => {
+    await inbox.click("[data-inbox-detail] [aria-haspopup=menu]");
+    await inbox.click(`[data-inbox-compose-mode="${mode}"]`);
   };
   const checkEditor = async (expected: string, name: string) => {
     await inbox.waitFor(field);
@@ -156,8 +162,34 @@ async function prepareInbox(t: TestContext) {
       }
     }
   };
-  return { b, inbox, sent, uses, open, checkEditor, submit, submitOriginal, resultText, checkFailure, saveToPages, later, restore, capture, checkCalls };
+  return { b, inbox, feed, source, sent, uses, open, choose, checkEditor, submit, submitOriginal, resultText, checkFailure, saveToPages, later, restore, capture, checkCalls };
 }
+
+test("Inbox paging keeps the directory and restored tab on the entry even when its title exceeds the tab limit", async t => {
+  const { b, inbox, feed, source } = await prepareInbox(t);
+  const title = "报".repeat(UI_ITEM_TITLE_LIMIT + 1);
+  const { item } = feed.ingestItem({ source, externalId: "long-title", title, summary: "核对报价", body: null, occurredAt: new Date().toISOString(), attention: false });
+  const { entry } = feed.ensureInboxEntryForFeedItem(b.projectId!, item.item_id, "manual");
+  const key = attentionEntryKey(entry);
+  const owner = builtinPluginUuid("inbox");
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${owner}` }, b.sessionId));
+  await inbox.waitFor("document.querySelectorAll('[data-inbox-row]').length === 2");
+  await b.click("[data-directory-toggle]");
+  const other = `[data-directory-plugin="${owner}"]:not([data-directory-row="${key}"])`;
+  await b.waitFor(`document.querySelector('${other}')?.checkVisibility()`);
+  await b.click(other);
+  const step = "[data-inbox-detail]:not([hidden]) [data-inbox-step]:enabled";
+  await inbox.waitFor(`document.querySelector('${step}')?.checkVisibility()`);
+  await inbox.click(step);
+  const heading = `document.querySelector('[data-inbox-detail="${key}"]:not([hidden]) h1')`;
+  await inbox.waitFor(`${heading}?.checkVisibility()`);
+  assert.equal(await inbox.evaluate(`${heading}.textContent`), title);
+  await b.waitFor(`document.querySelector('[data-directory-row="${key}"][aria-current]')`);
+  await b.reloadPage();
+  await inbox.waitFor(`${heading}?.checkVisibility()`);
+  assert.equal(await inbox.evaluate(`${heading}.textContent`), title);
+});
 
 test("Inbox opens the directory's attention entry in the page and keeps its detail after the directory closes", async t => {
   const { b, inbox } = await prepareInbox(t);
@@ -172,14 +204,44 @@ test("Inbox opens the directory's attention entry in the page and keeps its deta
   assert.equal(await b.evaluate(`document.querySelector('${row}').dataset.directoryRow`), key);
   await b.click(row);
   assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "open");
+  // UXP-06 (Inbox). The workbench resizes the pane. The message, title and actions share the same reading column.
+  const centered = async () => {
+    await inbox.waitFor("document.querySelector('[data-inbox-detail]:not([hidden])')?.checkVisibility()");
+    const { width, measure, offset, aligned } = await inbox.evaluate<{ width: number; measure: number; offset: number; aligned: boolean }>(`(() => {
+      const entry = document.querySelector('[data-inbox-detail]:not([hidden])');
+      const title = entry.querySelector('h1').getBoundingClientRect();
+      const first = entry.querySelector('[data-inbox-action=done]').getBoundingClientRect();
+      const preview = entry.querySelector('.inbox-summary').getBoundingClientRect();
+      const pane = entry.getBoundingClientRect();
+      return { width: pane.width, measure: title.width, offset: (title.left + title.right - pane.left - pane.right) / 2,
+        aligned: Math.abs(title.left - first.left) < 1 && Math.abs(title.left - preview.left) < 1 };
+    })()`);
+    assert.equal(measure, 680);
+    assert.ok(Math.abs(offset) < 1);
+    assert.ok(aligned);
+    return width;
+  };
+  const withDirectory = await centered();
+  assert.ok(withDirectory > 680);
   await b.click("[data-directory-toggle]");
   await b.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
-  await inbox.waitFor("document.querySelector('[data-inbox-detail]:not([hidden])')?.checkVisibility()");
+  await inbox.waitFor(`document.querySelector('[data-inbox-detail]:not([hidden])').clientWidth > ${withDirectory}`);
+  assert.ok(await centered() > withDirectory, "the reading column stays centered in the wider pane");
   assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-detail]:not([hidden])').dataset.inboxDetail"), key);
+
+  await b.setViewport(390, 844);
+  await b.command("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 }, b.sessionId);
+  await inbox.waitFor("innerWidth <= 390 && matchMedia('(pointer: coarse)').matches");
+  assert.ok(await inbox.evaluate(`(() => {
+    const actions = [...document.querySelectorAll('[data-inbox-detail]:not([hidden]) .inbox-actions > button')];
+    const boxes = actions.map(button => button.getBoundingClientRect());
+    return boxes.length === 4 && boxes.every(box => box.top === boxes[0].top && box.left >= 0 && box.right <= innerWidth &&
+      box.height >= 44 && box.width >= 44 && box.bottom <= innerHeight);
+  })()`), "all four Chinese actions fit in one row with touch targets");
 });
 
 test("Inbox follows partial source reads through recovery without losing the open entry or draft", async t => {
-  const { b, inbox, open, later } = await prepareInbox(t);
+  const { b, inbox, open, choose, later } = await prepareInbox(t);
   // Keep the real stage read and its entries. Only the availability of another source changes.
   b.observePageClient(builtinPluginUuid("inbox"), `${observePageRefresh}
     const read = host.view.readData;
@@ -194,7 +256,7 @@ test("Inbox follows partial source reads through recovery without losing the ope
   const key = await current();
   assert.ok(key);
   assert.deepEqual(await notices(), []);
-  await inbox.click('[data-inbox-compose-mode="compose"]');
+  await choose("compose");
   await inbox.waitFor(field);
   await inbox.evaluate(`${field}.focus(); ${field}.select()`, undefined, "person");
   const draft = "保留原文，补上统计口径";
@@ -216,14 +278,14 @@ test("Inbox follows partial source reads through recovery without losing the ope
 });
 
 test("Inbox restores an unedited preset in the current language and retries the same Pages request", { timeout: 300_000 }, async t => {
-  const { inbox, sent, uses, open, checkEditor, submitOriginal, submit, checkFailure, later, restore, checkCalls } = await prepareInbox(t);
+  const { inbox, sent, uses, open, choose, checkEditor, submitOriginal, submit, checkFailure, later, restore, checkCalls } = await prepareInbox(t);
   const compose = "inbox.client.write-concise-synthesis-selected-materials-separate-facts-author";
   await open("zh", 1440);
-  await inbox.click('[data-inbox-compose-mode="compose"]');
+  await choose("compose");
   await inbox.waitFor(field);
   assert.equal(await inbox.evaluate(field + ".value"), zh(compose));
   await later();
-  await inbox.click('[data-inbox-compose-mode="verify"]');
+  await choose("verify");
   await checkEditor(zh(verify), "verify-zh");
   await later();
   assert.equal(sent.length, 0);
@@ -253,9 +315,9 @@ test("Inbox restores an unedited preset in the current language and retries the 
 });
 
 test("Inbox preserves a manual edit identical to the preset when retrying and saving to Pages", { timeout: 300_000 }, async t => {
-  const { b, inbox, sent, open, checkEditor, submitOriginal, submit, resultText, saveToPages, later, restore, capture, checkCalls } = await prepareInbox(t);
+  const { b, inbox, sent, open, choose, checkEditor, submitOriginal, submit, resultText, saveToPages, later, restore, capture, checkCalls } = await prepareInbox(t);
   await open("ja", 1280);
-  await inbox.click('[data-inbox-compose-mode="verify"]');
+  await choose("verify");
   await inbox.waitFor(field);
   const original = await submitOriginal(ja("pages.generate.empty-result"));
   assert.equal(await inbox.evaluate(field + ".value"), ja(verify));

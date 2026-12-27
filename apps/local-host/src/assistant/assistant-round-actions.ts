@@ -50,6 +50,12 @@ function observeUnsettledCommand(view: ActionView | undefined, call: Promise<unk
 
 export const actionReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
+/** What comes of a conversation a plugin opened goes to it, so what that plugin may not read itself is not read for it (decision 127). */
+export function mayBeGiven(permissions: Pick<UnifiedPermissionService, "check"> | undefined, plugin: string, space: string | null, view: Pick<ActionView, "action">): boolean {
+  const given = handedOver(view.action.permissions);
+  return given.length === 0 || permissions !== undefined && declaredAndHeld(permissions, plugin, space, given);
+}
+
 function upsRefusesAssistantAction(
   permissions: Pick<UnifiedPermissionService, "check">,
   view: Omit<ActionView, "availability">,
@@ -65,10 +71,7 @@ function upsRefusesAssistantAction(
     capability: capability.action(view.capability_id),
     effect: view.action.effect,
   });
-  if (decision.verdict === "deny") return true;
-  // What comes of this conversation goes to the plugin that opened it, so what that plugin may not read is not read for it (decision 127).
-  const given = caller.answers_plugins?.length ? handedOver(view.action.permissions) : [];
-  return given.length > 0 && !caller.answers_plugins!.every(plugin => declaredAndHeld(permissions, plugin, caller.project_id || null, given));
+  return decision.verdict === "deny" || caller.answers_plugins?.some(plugin => !mayBeGiven(permissions, plugin, caller.project_id || null, view)) === true;
 }
 
 export function assistantActionRows<View extends Omit<ActionView, "availability">>(

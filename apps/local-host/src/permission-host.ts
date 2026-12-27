@@ -425,13 +425,12 @@ type ActionPermissionService = Pick<UnifiedPermissionService, "check"> & Partial
 const holdsService = (permissions: ActionPermissionService, pluginUuid: string, space: string | null, permission: string, effect: NonNullable<ReturnType<typeof hostServiceEffect>>, use?: "read") =>
   permissions.holdsService?.({ plugin_uuid: pluginUuid, space, permission, effect: serviceEffectClass(effect), ...(use ? { use } : {}) }) === true;
 
-/** Whether the plugin declares each of `declared` and still holds it, in its space or, for a Home-level one, in the Home (decision 127). */
+/** Whether the plugin declares each of `declared` and still holds it, in the space it is asked in, where a Home-level one is served as well (decision 127). */
 export function declaredAndHeld(permissions: Pick<UnifiedPermissionService, "check">, pluginUuid: string, space: string | null, declared: readonly string[],
   asked: string = capability.service(declared[0]!), callId?: string): boolean {
   const principal = { kind: "plugin", plugin_uuid: pluginUuid } as const;
-  const holds = (scope: PermissionScope) => permissions.check({ scope, subject: permissionSubjectOf(principal), caller: { principal, project_id: space, ...(callId ? { call_id: callId } : {}) },
+  return permissions.check({ scope: space ? { kind: "partition", partitionId: space } : { kind: "home" }, subject: permissionSubjectOf(principal), caller: { principal, project_id: space, ...(callId ? { call_id: callId } : {}) },
     capability: asked, effect: "read", requiredPermissions: declared }).verdict === "allow";
-  return holds(space ? { kind: "partition", partitionId: space } : { kind: "home" }) || space !== null && holds({ kind: "home" });
 }
 
 const isExplicitDeny = (decision: ReturnType<UnifiedPermissionService["check"]>): boolean =>

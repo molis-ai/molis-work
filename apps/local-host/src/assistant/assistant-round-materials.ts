@@ -357,7 +357,8 @@ export class AssistantRoundMaterials {
   private async objectBackground(work: StoredWork, object: { kind: string; id: string; version?: string | number }): Promise<string | { kept: string } | null | undefined> {
     const scope = await this.scopeDiscovery(work);
     if (!scope) return undefined;
-    const { actions, views: offered } = scope;
+    // Read as the person, and told to the plugin that opened the conversation: only what that plugin may read.
+    const { actions } = scope, offered = scope.views.filter(view => work.opened_by === undefined || this.ports.mayBeGiven?.(work.opened_by, workPartition(work), view) === true);
     const outcomeOf = (kind: string, id: string, name_only?: true) => readWorkSubject(workPartition(work), actions, offered, kind, id, { work_id: work.work_id, ...(name_only ? { name_only } : {}) })
       .catch((error: unknown) => { if (keptFromAi(error)) return "kept" as const; throw error; });
     const contextOf = (outcome: Awaited<ReturnType<typeof outcomeOf>>): ActionSubjectContext | null => typeof outcome === "string" ? null : outcome?.context ?? null;

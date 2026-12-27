@@ -517,7 +517,6 @@
     "todo.skill.todo-find-work.when-to-use": "資料から ToDo・約束・相手待ち・期限を見つけたいとき、見落としを確認したいとき。",
     "todo.skill.todo-find-work.when-not-to-use": "既存の ToDo を進めるとき（「ToDo を進める」を使用）や、一覧確認・編集だけのときは使いません。",
     "todo.permission.skills-read.reason": "ToDo 整理アシスタントが必要に応じて組み込みの整理手順を読み取るため",
-    "todo.permission.agent-run.reason": "設定したモデルで、ToDo 整理担当が ToDo を整理します",
     "todo.list.label": "ToDo 一覧",
     "todo.chrome.search-clear": "検索をクリア",
     "todo.error.complete": "「{title}」を完了にできませんでした。状態は変わっていないため、もう一度お試しください。",

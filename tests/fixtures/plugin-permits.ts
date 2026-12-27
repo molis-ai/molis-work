@@ -20,6 +20,7 @@ export function hostPluginPermits(...enabled: readonly string[]) {
   const permissions = createHostPermissions(undefined, { partition: () => [running], home: () => running });
   return {
     pluginPermits: actionPermission(() => permissions.service),
+    service: permissions.service,
     enable: (...more: readonly string[]) => { for (const id of more) ids.add(id); },
     /** What the plugin's Manifest declares, and its installation was given with it. */
     declares: (id: string, permissions: readonly string[]) => { held.set(id, permissions); },

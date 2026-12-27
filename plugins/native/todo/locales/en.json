@@ -546,7 +546,6 @@
     "todo.skill.todo-find-work.when-to-use": "When reading materials to find to-dos, commitments, waiting items, or due dates, including checking for missed ones.",
     "todo.skill.todo-find-work.when-not-to-use": "Not for advancing an existing to-do (use Advance a to-do), or simply viewing or editing to-dos.",
     "todo.permission.skills-read.reason": "Allow the Todo organizer to read its built-in Skills as needed",
-    "todo.permission.agent-run.reason": "Have the to-do organizer sort your to-dos, using your models",
     "todo.list.label": "To-dos",
     "todo.chrome.search-clear": "Clear search",
     "todo.error.complete": "Couldn’t mark “{title}” as completed. It’s still active — try again.",

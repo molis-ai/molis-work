@@ -1,6 +1,6 @@
 {
-  "revision": "53638f469ac2862dcd69e69ec52b2a589a3d308a",
-  "generatedAt": "2026-12-27T15:43:41Z",
+  "revision": "2e7ff076b2b4d09e65d07e2788ac4bdbbd543269",
+  "generatedAt": "2026-12-27T15:48:16Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8958,7 +8958,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/53638f469ac2862dcd69e69ec52b2a589a3d308a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2e7ff076b2b4d09e65d07e2788ac4bdbbd543269/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10136,10 +10136,6 @@
       "title": "同步 Coding 写后检查三个用例的七处严格预期"
     },
     {
-      "number": 4236,
-      "title": "按实际三语回执验证插件与宿主，修复 macOS 混合材料 OCR 回归"
-    },
-    {
       "number": 4238,
       "title": "Inbox 目录和整页共用搜索字段，标明未完整读取的结果"
     },
@@ -10206,6 +10202,10 @@
     {
       "number": 4257,
       "title": "refactor(local-host,workbench,docs): flatten AssistantFollowUpRecords, unify caller/abort helpers, refresh package inventory (Wave 8 Capstone)"
+    },
+    {
+      "number": 4258,
+      "title": "校验安装入口和技能的文件类型，修复被目录或链接替换的程序文件"
     }
   ]
 }

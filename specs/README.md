@@ -16,6 +16,8 @@
 
 ## 在做的
 
+- [角色设置里的侧影与编辑](character-creation/spec.md) 覆盖名单预览、新建、编辑原件与项目角色、保存和撤销。
+
 - [首页最近与成果正文读取](plugin-recent-and-artifact-read/spec.md) · [引用、工作树与技能目录](bl-product-followups/spec.md)。两项的工程验证和本人体验验收分别查各自记录。
 - 相关已交付工作见[硬编码整改](archive/hardcoding-remediation/spec.md)。G 组另归第 127 批。
 

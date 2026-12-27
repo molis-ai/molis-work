@@ -280,6 +280,7 @@ test("P1-37 characters drawer embeds [data-character-drawer-notice] and routes o
   };
   const drawerNotice = part("drawer-notice");
   const dialog = Object.assign(new EventTarget(), {
+    dataset: {} as Record<string, string>,
     open: false,
     showModal() { this.open = true; },
     close() { this.open = false; },

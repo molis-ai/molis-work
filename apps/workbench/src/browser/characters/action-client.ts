@@ -26,7 +26,7 @@ function catalogCheckboxRow(
   input.dataset.available = String(available);
   const identity = el("span", identityText);
   if (noTranslate) identity.translate = false;
-  copy.append(identity, " — ", el("span", description));
+  copy.append(identity, el("span", description, "roles-description"));
   input.onchange = () => onChange(input.checked);
   label.append(input, copy);
   return label;
@@ -185,6 +185,7 @@ export function characterSkillClient(host: SkillHost): SkillClient {
   const { q, changed } = host;
   const container = requirePart(q, "skills-list");
   const status = requirePart(q, "skills-status");
+  const search = requirePart<HTMLInputElement>(q, "skill-search");
   let entries: SkillCatalogEntry[] = [], refs: SkillRef[] = [], busy = false;
 
   const controls = (value: boolean): void => {
@@ -193,7 +194,8 @@ export function characterSkillClient(host: SkillHost): SkillClient {
   };
   const list = (): void => {
     container.replaceChildren();
-    const shown = skillChoicesOf(entries, refs);
+    const needle = search.value.trim().toLocaleLowerCase();
+    const shown = skillChoicesOf(entries, refs).filter(row => !needle || [row.name, row.pack, row.description].some(text => text.toLocaleLowerCase().includes(needle)));
     for (const row of shown) {
       container.append(catalogCheckboxRow(
         refs.some(ref => skillKey(ref) === skillKey(row.ref)),
@@ -204,22 +206,29 @@ export function characterSkillClient(host: SkillHost): SkillClient {
         checked => { refs = refs.filter(ref => skillKey(ref) !== skillKey(row.ref)); if (checked) refs.push(row.ref); changed(); },
       ));
     }
-    if (!shown.length) container.textContent = globalThis.t.text("workbench.characters.skills-empty");
+    if (!shown.length && !status.textContent) container.textContent = needle ? globalThis.t.text("workbench.roles.no-skill-found") : globalThis.t.text("workbench.characters.skills-empty");
     controls(busy);
   };
+  search.oninput = list;
   const refresh = async (): Promise<void> => {
+    status.textContent = globalThis.t.text("workbench.characters.loading");
     try {
-      entries = (await molisWorkRequest<{ skills: SkillCatalogEntry[] }>("/api/skills/list", { body: {} })).skills;
+      entries = (await molisWorkRequest<{ skills: SkillCatalogEntry[] }>("/api/skills/list", { body: {}, readOnly: true })).skills;
       status.textContent = "";
       list();
     } catch (error) {
       showCatalogError(status, globalThis.t.text("workbench.characters.skills-failed"), error);
+      list();
+      const retry = el("button", globalThis.t.text("common.control.retry"), "mw-btn mw-btn--secondary mw-btn--sm");
+      retry.type = "button";
+      retry.onclick = () => void refresh();
+      status.append(retry);
     }
   };
   return {
     controls, refresh,
     value: () => structuredClone(refs),
-    render: value => { refs = structuredClone(value ?? []); list(); },
+    render: value => { search.value = ""; refs = structuredClone(value ?? []); list(); },
     describe: value => value?.length ? globalThis.format.list.text(value.map(ref => entries.find(entry => skillKey(skillRefOf(entry)) === skillKey(ref))?.name ?? ref.skill_id))
       : globalThis.t.text("workbench.characters.skills-none"),
   };

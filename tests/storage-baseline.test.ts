@@ -692,7 +692,10 @@ test("PR-06 / P1-11: LocalSqliteJournal.appendEvent suppresses ghost events on r
 
   // Rolled-back nested savepoint inside committed outer transaction fires only the outer event after commit.
   storage.db.transaction(() => {
-    storage.appendEvent(event("e-outer"));
+    const pending = event("e-outer");
+    storage.appendEvent(pending);
+    pending.projectId = "next-project";
+    pending.eventId = "next-event";
     assert.throws(() => storage.db.transaction(() => {
       storage.appendEvent(event("e-inner-fail"));
       throw new Error("inner abort");

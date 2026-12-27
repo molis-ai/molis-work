@@ -239,12 +239,11 @@ p.mw-disc-status[data-im-object-error],div.mw-disc-status[data-im-object-error]{
 /* Lower still (a phone turned sideways, or its keyboard up), the whole step scrolls to the field being written in. */
 @media(max-height:560px){
   .mw-disc-step{overflow:auto}.mw-disc-step-form,.mw-disc-step-fields{flex:none;width:100%}.mw-disc-step-fields{width:auto;overflow:visible}
-  /* A conclusion takes what it needs of that room, and leaves a line of the messages it is about. With more said around it than fits, all of
-     it scrolls, to where the words are written. */
+  /* Leave a line of messages above the conclusion. Its own scroller takes a wrapped footer or a refusal. */
   [data-recording]{overflow:auto}
   [data-recording]>.mw-disc-scroll{min-height:32px}
   [data-recording]>.mw-disc-latest{display:none}
-  .mw-disc-note-host{max-height:none;padding-block:4px}
+  .mw-disc-note-host{max-height:calc(100% - 32px);padding-block:4px}
   .mw-disc-note{gap:4px}
 }
 /* A notice passes over the foot of the page. One with a button takes the clicks under it: over the box it stands above instead. */

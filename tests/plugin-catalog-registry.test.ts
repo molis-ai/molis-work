@@ -65,7 +65,7 @@ test("BRC-03 · navigation keeps shell owners, titles and enabled views", () => 
     [sharedId, "项目入口", "advance", "core", false],
     [stalledId, "旧安装入口", "advance", "extend", false],
     ["artifacts", "成果", "make", null, true],
-    ["sessions", "外部会话", "make", null, true],
+    ["sessions", "外部 AI 会话", "make", null, true],
     ["memory", "记忆", "personal", null, true],
     [stageId, "原包名称", null, null, false],
   ]);

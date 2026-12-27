@@ -21,7 +21,7 @@ import {
 import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { PLUGIN_CONSENT_PERMISSIONS, PLUGIN_CONSENT_PROVIDER_ID } from "./installed-plugin-consent-actions.js";
-import { NOTIFICATIONS_PROVIDER, QUIET_ACTIONS } from "./notifications/quiet.js";
+import { NOTIFICATIONS_PROVIDER, QUIET_ACTIONS } from "./notifications/http.js";
 import { ASSISTANT_RULES_PROVIDER, ASSISTANT_FOLLOW_UP_ACTIONS, assistantThreadActions } from "./assistant/assistant-line-actions.js";
 import { FUNCTIONS_PROVIDER_ID, functionsActions, functionAuthoringActions, functionContextActions, functionNamesakeActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { projectRuntimeSettingOwner, runtimeSettingsActions } from "./project-guidance-actions.js";

@@ -133,7 +133,7 @@ test("action field labels, booleans and lists localize via readText while preser
 
 test("Quiet time and repeat choices compile under strict validation and show localized labels without changing values", async () => {
   const { ASSISTANT_FOLLOW_UP_ACTIONS } = await import("../apps/local-host/dist/assistant/assistant-line-actions.js");
-  const { QUIET_ACTIONS } = await import("../apps/local-host/dist/notifications/quiet.js");
+  const { QUIET_ACTIONS } = await import("../apps/local-host/dist/notifications/http.js");
   const { compileActionSchema } = await import("@molis-ai/molis-work-kernel");
   const { pageTextForPacks, shippedPagePack } = await import("./fixtures/page-text-packs.js");
   const rule = QUIET_ACTIONS.add.action.input_schema;

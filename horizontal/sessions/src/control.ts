@@ -54,6 +54,8 @@ interface Seat {
   refused: boolean;
   /** One start or send at a time, so two sends cannot start the tool twice. */
   turn: Promise<unknown>;
+  /** A stop also withdraws sends queued behind this turn. */
+  stops: number;
   readonly waiting: Set<() => void>;
 }
 
@@ -65,6 +67,8 @@ type Prechecked = Awaited<ReturnType<typeof precheckHistoryRead>>;
  */
 export class SessionControl {
   private readonly seats = new Map<string, Seat>();
+  private readonly sending = new Set<Seat>();
+  get hasPendingSends(): boolean { return this.sending.size > 0; }
   /** Sessions being made, which are in no seat yet. */
   private readonly making = new Set<Promise<unknown>>();
   private closed = false;
@@ -213,38 +217,59 @@ export class SessionControl {
   send(input: ExternalSessionControlSendInput, caller: SessionsCaller): Promise<ExternalSessionControlView> {
     assertPersonalCaller(caller);
     const seat = this.seat(input.session_key);
-    const next = seat.turn.then(() => this.sendNow(input, caller, seat));
-    seat.turn = next.catch(() => { /* the caller of that send was told */ });
+    const stops = seat.stops;
+    const next = seat.turn.then(() => this.sendNow(input, caller, seat, stops));
+    this.sending.add(seat);
+    const finish = (): void => { if (seat.turn === tail) this.sending.delete(seat); };
+    const tail = next.then(finish, finish);
+    seat.turn = tail;
     return next;
   }
 
-  private async sendNow(input: ExternalSessionControlSendInput, caller: SessionsCaller, seat: Seat): Promise<ExternalSessionControlView> {
-    const checked = await this.check(input.session_key, caller);
-    const port = this.controllable(checked), { session } = checked;
-    const known = this.store.controlMessages(session.session_key);
+  private async sendNow(input: ExternalSessionControlSendInput, caller: SessionsCaller, seat: Seat, stops: number): Promise<ExternalSessionControlView> {
+    let checked = await this.check(input.session_key, caller);
+    if (stops !== seat.stops) throw changed();
+    const port = this.controllable(checked), known = this.store.controlMessages(input.session_key);
     // The same request twice (a lost response, a double press) is one message.
     if (seat.delivered === input.message_id || known.some(message => message.message_id === input.message_id)) return this.view(checked, seat, caller);
-    if (input.replaces !== undefined) {
-      if (known.find(message => message.message_id === input.replaces)?.state !== "missing") throw changed();
-      // The record is read again right before the words go out a second time: a tool that outlived this Host may have written them since.
-      if (await this.arrived(checked, input.replaces, caller)) {
-        this.settle(seat, input.replaces, true);
-        return this.view(checked, seat, caller);
-      }
-    }
-    if (!seat.live) {
-      const failure = await port.ready(session.entry_id, session.directory_path, signalOf(caller));
-      if (failure) {
-        seat.failure = failure;
-        this.changed(seat);
-        throw errors.control_unavailable("External tool or folder is not available", { key: FAILURE_WORDS[failure] }, { failure });
-      }
-      if (await this.elsewhere(checked, caller)) throw openElsewhere();
-    }
+    const { replaces } = input;
+    if (replaces !== undefined && known.find(m => m.message_id === replaces)?.state !== "missing") throw changed();
+    let active = seat.live;
     await caller.beforeEffect?.();
-    await this.check(input.session_key, caller);
-    caller.assert_authority_current?.();
-    if (this.closed) throw new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" });
+    // At most two passes. A normal end during any await takes the same path as a fresh send.
+    for (;;) {
+      checked = await this.check(input.session_key, caller);
+      const { session } = checked;
+      if (!active) {
+        const failure = await port.ready(session.entry_id, session.directory_path, signalOf(caller));
+        if (failure) {
+          seat.failure = failure;
+          this.changed(seat);
+          throw errors.control_unavailable("External tool or folder is not available", { key: FAILURE_WORDS[failure] }, { failure });
+        }
+      }
+      // Read again after waiting for a previous writer: it may have recorded the original after all.
+      const found = replaces !== undefined && await this.arrived(checked, replaces, caller);
+      if (!active && !found && await this.elsewhere(checked, caller)) throw openElsewhere();
+      if (!active || replaces !== undefined) checked = await this.check(input.session_key, caller);
+      if (stops !== seat.stops) throw changed();
+      caller.signal?.throwIfAborted();
+      caller.assert_authority_current?.();
+      if (this.closed) throw serviceClosed();
+      if (replaces !== undefined) {
+        if (this.store.controlMessages(session.session_key).find(m => m.message_id === replaces)?.state !== "missing") throw changed();
+        if (found) {
+          this.settle(seat, replaces, true);
+          return this.view(checked, seat, caller);
+        }
+      }
+      if (!active || (active === seat.live && active.run.inputState() === "open")) break;
+      if (active.run.inputState() !== "done") throw changed();
+      await active.run.over;
+      if (this.closed || active.run.inputState() !== "done" || seat.live) throw changed();
+      active = null;
+    }
+    const { session } = checked;
     // Kept before it is sent: whatever happens next, the person can see what became of it.
     this.store.inTransaction(() => {
       if (input.replaces !== undefined) this.store.removeControlMessage(input.replaces);
@@ -297,14 +322,15 @@ export class SessionControl {
   }
 
   /** Ends the tool. What it asked is taken back first: no answer reaches a run that was ended. */
-  private kill(live: LiveRun): void { this.takeBack(live); live.run.kill(); }
+  private kill(seat: Seat, live: LiveRun): void { seat.stops++; this.takeBack(live); live.run.kill(); }
 
   async stop(input: ExternalSessionControlStopInput, caller: SessionsCaller): Promise<ExternalSessionControlView> {
     const checked = await this.check(input.session_key, caller);
     const seat = this.seat(input.session_key), live = seat.live;
     if (!live) throw changed();
-    if (input.force) this.kill(live);
+    if (input.force) this.kill(seat, live);
     else {
+      seat.stops++;
       live.stopping = "asked";
       live.run.interrupt();
       setTimeout(() => {
@@ -319,14 +345,23 @@ export class SessionControl {
 
   /** The person withdrew the read scope this session came from: what was started on its account ends with it (C-09). */
   endSource(entryId: ExternalToolId, locationKey: string): void {
-    for (const { live } of this.seats.values()) if (live?.entry_id === entryId && live.location_key === locationKey) this.kill(live);
+    for (const seat of this.seats.values()) {
+      const source = seat.live ?? (this.sending.has(seat) && this.store.getSession(seat.session_key));
+      if (!source) continue;
+      if (source.entry_id !== entryId || source.location_key !== locationKey) continue;
+      if (seat.live) this.kill(seat, seat.live);
+      else seat.stops++; // A grant restored before a queued send runs does not authorize that old send.
+    }
   }
 
   /** The read scope changed: a run on a session it no longer covers ends, as its record can no longer be followed here (C-09). */
   endUncovered(covers: (session: StoredExternalSessionRow) => boolean): void {
-    for (const { session_key, live } of this.seats.values()) {
-      const session = live && this.store.getSession(session_key);
-      if (session && !covers(session)) this.kill(live);
+    for (const seat of this.seats.values()) {
+      if (!seat.live && !this.sending.has(seat)) continue;
+      const session = this.store.getSession(seat.session_key);
+      if (session && covers(session)) continue;
+      if (seat.live) this.kill(seat, seat.live);
+      else seat.stops++;
     }
   }
 
@@ -352,7 +387,7 @@ export class SessionControl {
     this.closed = true;
     const ending: Promise<unknown>[] = [...this.making];
     for (const seat of this.seats.values()) {
-      if (seat.live) { this.kill(seat.live); ending.push(seat.live.run.over); }
+      if (seat.live) { this.kill(seat, seat.live); ending.push(seat.live.run.over); }
       for (const wake of [...seat.waiting]) wake();
     }
     if (!ending.length) return;
@@ -440,6 +475,7 @@ export class SessionControl {
 
   private check(sessionKey: string, caller: SessionsCaller): Promise<Prechecked> {
     assertPersonalCaller(caller);
+    if (this.closed) throw serviceClosed();
     return precheckHistoryRead({ session_key: sessionKey }, caller, true, this.store, this.ports);
   }
 
@@ -454,7 +490,7 @@ export class SessionControl {
 
   private seat(sessionKey: string): Seat {
     let seat = this.seats.get(sessionKey);
-    if (!seat) this.seats.set(sessionKey, seat = { session_key: sessionKey, revision: 0, live: null, delivered: null, failure: null, refused: false, turn: Promise.resolve(), waiting: new Set() });
+    if (!seat) this.seats.set(sessionKey, seat = { session_key: sessionKey, revision: 0, live: null, delivered: null, failure: null, refused: false, turn: Promise.resolve(), stops: 0, waiting: new Set() });
     return seat;
   }
 
@@ -472,5 +508,6 @@ function liveState(live: LiveRun): ExternalSessionControlState {
   return live.asks.size ? "asking" : "running";
 }
 
+const serviceClosed = () => new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" });
 const changed = () => errors.control_changed("The session moved on since the page was read", { key: "workbench.sessions.error.control-changed" });
 const openElsewhere = () => errors.open_elsewhere("Another process has the session open", { key: "workbench.sessions.error.control-away" });

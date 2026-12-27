@@ -311,7 +311,7 @@
     "todo.summary.found": "{count} 件見つかりました",
     "todo.summary.overdue": "期限超過 {count} 件",
     "todo.summary.planned-or-doing": "ほかに予定・進行中・フォローアップ対象が {count} 件あります",
-    "todo.summary.unscheduled": "日付未設定が {count} 件あります。都合のよいときに予定を設定できます",
+    "todo.summary.unscheduled": "日付未設定の ToDo が {count} 件あります",
     "todo.summary.upcoming": "今後 7 日間に期限 {count} 件",
     "todo.view.all": "すべて",
     "todo.view.review": "確認待ち",

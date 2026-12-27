@@ -122,7 +122,9 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
     await waitFor("document.querySelector('.model-facts')");
     const page = await evaluate<{ rows: number; reach: string; overflow: boolean; cut: string[]; leaked: boolean }>(`({ rows: document.querySelectorAll('.model-facts .mw-setting-row').length,
       reach: document.querySelectorAll('.model-facts .mw-setting-row')[1].textContent, overflow: document.documentElement.scrollWidth > innerWidth,
-      cut: [...document.querySelectorAll('.model-facts .mw-setting-row__control > *')].filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent),
+      cut: [...document.querySelectorAll('.model-facts .mw-setting-row__control > *, .model-facts .mw-status > span')]
+        .filter(node => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1)
+        .map(node => node.textContent),
       leaked: document.documentElement.outerHTML.includes(${JSON.stringify(good)}) })`);
     assert.equal(page.rows, 4);
     assert.match(page.reach, lang === "zh" ? /连接正常 · \d{1,2}月\d{1,2}日 \d\d:\d\d 检查/ : /Reachable · checked [A-Z][a-z]{2} \d{1,2}, \d{1,2}:\d\d(?: [AP]M)?/);

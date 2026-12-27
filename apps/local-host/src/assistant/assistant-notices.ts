@@ -1,4 +1,3 @@
-import { NEWS } from "../notifications/parts.js";
 import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
@@ -14,7 +13,7 @@ import { identity, type WorkIdentity } from "./assistant-relations.js";
 import { memoryLearningSources } from "./assistant-inputs.js";
 import type { AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
-import type { StoredNotice } from "../notifications/person-notices.js";
+import { NEWS, type StoredNotice } from "../notifications/person-notices.js";
 import { LOOKBACK_DEFAULT, lookbackHours } from "./assistant-setting-records.js";
 import { findSubjectReader, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type ActionSubjectContext, type ActionView, type WorkEventCollection, type WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PersonActions } from "./assistant-executor.js";
@@ -70,7 +69,7 @@ export class AssistantNotices {
     else if (state === "needs-check") { if (!this.link.rewinding.has(work.work_id) && !this.store.notices.stands("confirm", this.#heldKey(work))) this.#tell(work, "held", this.#heldKey(work)); }
     // What they said became of what was broken off, or that they closed it, is no news to them.
     else if (state === "failed" && before !== "needs-check") raise("unfinished");
-    // An approval, the question before a next step included, is told from the platform's queue (`notifications/reviews.ts`).
+    // An approval, the question before a next step included, is told from the platform's queue (`notifications/platform-notices.ts`).
     else if (state === "waiting-input") raise("asks");
     else if (state === "completed" && assistantRoundOpen(before)) this.#unlessPartsAreOut(work, rounds.map(one => one.run_id), still, () => raise("done"));
     // What the person said in this work may hold a standing wish worth keeping: the platform memory decides (a sub-task's

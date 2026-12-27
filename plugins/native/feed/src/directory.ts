@@ -6,7 +6,12 @@ import { feedDisplayTitle } from "./helpers.js";
 const RECENT = 5;
 
 export function feedDirectory(feed: FeedApplication, project: string, input: DirectoryListInput) {
-  const sources = feed.sources.stored(project);
+  const sources = new Map<string, string | undefined>(
+    feed.sources.stored(project).map(source => [source.source_id, source.name || source.source_id]));
+  // Like the full list, keep history from retired sources reachable without offering those sources again.
+  const other = { key: "feed.ui.other-sources" };
+  if (feed.reads.facets().some(row => row.count > row.ignored && !sources.has(row.source_id)))
+    sources.set("other", undefined);
   const tools: DirectoryTools = {
     search: { key: "feed.ui.search-titles-sources" },
     add: { label: { key: "feed.ui.add-source" }, target: "view", id: "all", panel: "choose" },
@@ -18,7 +23,7 @@ export function feedDirectory(feed: FeedApplication, project: string, input: Dir
       ] },
       { id: "source", label: { key: "feed.ui.source" }, choices: [
         { value: "all", label: { key: "feed.ui.all-sources" } },
-        ...sources.map(source => ({ value: source.source_id, label: { literal: source.name || source.source_id } })),
+        ...Array.from(sources, ([value, title]) => ({ value, label: title ? { literal: title } : other })),
       ] },
       { id: "time", label: { key: "feed.ui.time" }, choices: [
         { value: "all", label: { key: "feed.ui.any-time" } },
@@ -40,12 +45,11 @@ export function feedDirectory(feed: FeedApplication, project: string, input: Dir
   const keepInUnread = status === "unread" ? input.opened : undefined;
   const sections: DirectoryListSection[] = [];
   let more = 0, room = input.limit;
-  for (const source of sources) {
-    if (sourceId && sourceId !== "all" && sourceId !== source.source_id) continue;
-    const title = source.name || source.source_id;
-    const matchingSource = query && title.toLocaleLowerCase().includes(query.toLocaleLowerCase());
+  for (const [id, title] of sources) {
+    if (sourceId && sourceId !== "all" && sourceId !== id) continue;
+    const matchingSource = query && title?.toLocaleLowerCase().includes(query.toLocaleLowerCase());
     const { items, total } = feed.reads.directory({
-      source_id: source.source_id, status: status === "saved" ? "saved" : "active",
+      source_id: id, status: status === "saved" ? "saved" : "active",
       unread: status === "unread" ? true : undefined, since, search: matchingSource ? undefined : query,
       sort: selected.get("order") === "oldest" ? "oldest" : "newest", offset: 0,
       countMatches: scoped, keepInUnread, limit: scoped ? Math.max(1, room) : RECENT,
@@ -64,7 +68,7 @@ export function feedDirectory(feed: FeedApplication, project: string, input: Dir
     }));
     room -= rows.length;
     more += total - rows.length;
-    if (rows.length) sections.push({ title, rows });
+    if (rows.length) sections.push(title ? { title, rows } : { title_text: other, rows });
   }
   return { sections, more, tools };
 }

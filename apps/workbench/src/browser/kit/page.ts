@@ -219,14 +219,16 @@ function drawKitBody(rt: KitRuntime, focus?: KitFocus): void {
     }, cached?.data, cached?.undo);
   }
   writing.focus(body, focus);
-  if (focus === "detail") body.querySelector<HTMLElement>(".kit-detail h3")?.focus();
-  if (focus === "list") body.querySelector<HTMLElement>(".mw-list-detail__list [aria-current='true']")?.focus();
+  if (focus === "detail" || focus === "list") {
+    const row = focus === "list" && body.querySelector<HTMLElement>(".mw-list-detail__list [aria-current='true']");
+    (row && row.getClientRects().length ? row : body.querySelector<HTMLElement>(".kit-detail h3"))?.focus();
+  }
   if (focus === "from") (body.querySelector<HTMLElement>(`.kit-detail [data-kit-act="item"][data-kit-v="${CSS.escape(view.from ?? "")}"]`) ?? body.querySelector<HTMLElement>(".kit-detail h3"))?.focus();
 }
 
 async function runKitAction(rt: KitRuntime, name: string, value: string | undefined, origin: HTMLElement): Promise<void> {
   const { root, search, kindSelect, groupSelect, project, pluginsHref, view } = rt;
-  if (name === "pack") { rt.open(value); return rt.draw("detail"); }
+  if (name === "pack") { rt.open(value); return rt.draw(origin.closest(".mw-list-detail__list") ? "list" : "detail"); }
   if (name === "item") { rt.open(view.pack, value); return rt.draw("detail"); }
   if (name === "up") { const from = view.item; rt.open(view.pack, undefined, from); return rt.draw("from"); }
   if (name === "unsel") { view.detail = false; return rt.draw("list"); }

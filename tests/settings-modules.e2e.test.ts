@@ -1447,7 +1447,72 @@ test("settings keep the latest preference, draft and unique billing rows across 
       await page.wait("race.released && !race.oldField.disabled");
       await check("three");
       assert.equal(await storedVersion(), priorRevision);
+      await leave();
+      await back();
+      await check("three");
+      if (use === "default") {
+        assert.equal(await page.evaluate("!race.fallback().closest('[data-model-fallback]').hidden"), true);
+        assert.equal(await page.evaluate("!![...race.fallback().options].find(o => o.value === race.field().value)"), false);
+      }
       await page.evaluate("race.offline = race.unreadable = false");
+
+      // The page alone proves that a same-value undo is obsolete, even
+      // before any preference calibration can succeed.
+      for (const remount of [true, false]) {
+        await choose("one");
+        await choose("two");
+        await page.evaluate("race.pause(); race.oldField = race.field(); race.hold = 0; race.checking = race.undo(); void 0");
+        await page.wait("race.sending");
+        count++;
+        await writeOther("three");
+        await writeOther("two");
+        const newer = await storedVersion();
+        await page.evaluate("race.unreadable = true; race.failedRead = false");
+        if (remount) {
+          await detail();
+          await open("models");
+        } else await refresh(++version);
+        await page.wait("race.field()?.value && race.failedRead && race.signal.aborted");
+        assert.equal(String(await snapshotVersion()), newer);
+        await page.evaluate("race.send.resolve(); race.checking");
+        await check("two");
+        assert.equal(await storedVersion(), newer);
+        await page.evaluate("race.unreadable = false");
+      }
+
+      // The sibling write's preference GET confirms the new selection
+      // while the first receipt and the replacement list are still held.
+      await choose("one");
+      await page.evaluate("race.pause(); race.pick('two')");
+      await page.wait("race.sending");
+      count++;
+      await refresh(++version);
+      if (use === "default") {
+        await page.wait("!race.fallback().disabled && !race.fallback().closest('[data-model-fallback]').hidden");
+        await page.evaluate(`race.fallback().value = JSON.stringify(['timing','two']);
+          race.fallback().dispatchEvent(new Event('change',{bubbles:true}))`);
+        await page.wait("race.dialog().open");
+      }
+      await page.evaluate("race.send.resolve()");
+      await page.wait("race.committed");
+      await page.evaluate(holdHtml);
+      await page.evaluate(`(() => {
+        const other = document.querySelector('[data-model-${use === "image" ? "default" : "image"}-choice]');
+        other.value = JSON.stringify(['${use === "image" ? "timing" : "pictures"}','three']);
+        other.dispatchEvent(new Event('change',{bubbles:true}));
+      })()`);
+      await page.wait("race.taken && race.value() === 'two'");
+      await check("two");
+      if (use === "default") {
+        assert.equal(await page.evaluate("race.dialog().open || !!race.fallbackPost"), false);
+        await page.evaluate("race.dialog().close('confirm')");
+      }
+      await page.evaluate("race.html.resolve()");
+      await page.wait("race.notices.length > race.startNotices && race.finished >= race.pages");
+      await page.evaluate("race.release()");
+      await page.wait("race.released && race.pages > race.atRelease && race.finished >= race.pages");
+      await check("two");
+      assert.equal(await page.evaluate("!!race.fallbackPost"), false);
 
       // Exercise the real shared toast, including restoration of a removed preference.
       await writeOther("removed");

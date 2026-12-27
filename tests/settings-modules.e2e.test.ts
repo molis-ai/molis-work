@@ -676,6 +676,9 @@ test("settings keep the latest preference, draft and unique billing rows across 
         const state = window.race = {
           field, value: () => JSON.parse(field().value)[1], writes: [], notices: [], gate: Promise.withResolvers(),
           pages: 0, finished: 0,
+          stopRead(name) { this.nextRead = this[name] = Promise.withResolvers(); },
+          stopWrite(n) { this.firstSend = this.send; this.before = Promise.withResolvers(); this.block = n; this.send = this.before; },
+          stopReceipt(n) { this.after = Promise.withResolvers(); this.hold = n; this.gate = this.after; },
           pause() {
             this.gate = Promise.withResolvers();
             this.send = Promise.withResolvers();
@@ -702,10 +705,25 @@ test("settings keep the latest preference, draft and unique billing rows across 
               return await send(path, init);
             } finally { ++state.finished; }
           }
+          if (path === '/api/settings/model-preferences' && !init?.body) {
+            const barrier = state.nextRead;
+            state.nextRead = null;
+            if (state.unreadable) throw Error('preference offline');
+            const result = await send(path,init);
+            if (barrier) {
+              barrier.snapshot = result.values.find(row => row.key === '${key}').value;
+              await barrier.promise;
+              barrier.done = true;
+            }
+            return result;
+          }
           if (init?.body?.key !== '${key}') return send(path, init);
           const n = state.writes.push(init.body.change.set);
           if (state.block === n) { state.sending = true; await state.send.promise; }
-          if (state.refuse) throw Object.assign(Error('refused'),{status:400,code:'settings.invalid'});
+          if (state.refuse) {
+            if (state.pauseRefusal) state.stopRead('recovery');
+            throw Object.assign(Error('refused'),{status:400,code:'settings.invalid'});
+          }
           const result = await send(path,init);
           if (state.hold === n) { state.committed = true; await state.gate.promise; state.released = true; }
           return result;
@@ -806,6 +824,127 @@ test("settings keep the latest preference, draft and unique billing rows across 
       await page.wait("race.notices.length > race.startNotices && !race.field().disabled");
       assert.deepEqual(await saved(), value("three"));
       assert.equal(await page.evaluate("race.writes.length"), 17);
+
+      const settled = async (id: string, count: number) => {
+        await page.wait(`race.value() === '${id}' && !race.field().disabled`);
+        assert.deepEqual(await saved(), value(id));
+        assert.equal(await page.evaluate("race.writes.length"), count);
+      };
+      // Hold the preflight at an old root. No POST may follow after a deep link.
+      await page.evaluate("race.stopRead('pre'); race.oldField = race.field(); race.pick('two')");
+      await page.wait("race.pre.snapshot");
+      await open("models?provider=timing");
+      await page.wait("!race.oldField.isConnected && document.querySelector('[data-model-detail]')");
+      await open("models");
+      await page.wait("race.field()?.disabled === false && race.value() === 'three'");
+      await page.evaluate("race.startNotices = race.notices.length; race.pick('one')");
+      await page.wait("race.notices.length > race.startNotices && !race.field().disabled");
+      await page.evaluate("race.pre.resolve()");
+      await page.wait("race.pre.done && !race.oldField.disabled");
+      await settled("one", 18);
+
+      // The selected layer can outlive its provider. A refused write must keep
+      // the effective choice rendered by the host, even on subsequent attempts.
+      await home.web.post("/api/settings/model-preferences", {
+        key, layer: "personal", change: { set: value("removed") }, request_id: crypto.randomUUID(),
+      });
+      await refresh(5);
+      assert.equal(await page.evaluate("race.value()"), "one");
+      await page.evaluate("race.refuse = true; race.pick('two')");
+      await page.wait(refusal);
+      assert.equal(await page.evaluate("race.value()"), "one");
+      assert.deepEqual(await saved(), value("removed"));
+      await home.web.post("/api/settings/model-preferences", {
+        key, layer: "personal", change: { set: {} }, request_id: crypto.randomUUID(),
+      });
+      await refresh(6);
+      let count = 19, version = 6;
+      for (const offline of [false, true]) {
+        const startPair = async () => {
+          await page.evaluate("race.pause(); race.pick('two')");
+          await page.wait("race.sending");
+          await refresh(++version);
+          await page.evaluate(`race.offline = ${offline}`);
+        };
+        const releaseLate = async () => {
+          await page.evaluate("race.release()");
+          await page.wait("race.released && race.pages > race.atRelease && race.finished >= race.pages");
+        };
+        // Both preflights see the same state. The second actual write replaces two.
+        await startPair();
+        await page.evaluate("race.stopWrite(race.writes.length + 1); race.pick('three')");
+        await page.wait("race.writes.length === " + (count + 2));
+        await page.evaluate("race.firstSend.resolve()");
+        await page.wait("race.committed");
+        await page.evaluate("race.before.resolve()");
+        await page.wait("race.notices.length > race.startNotices && !race.field().disabled");
+        await releaseLate();
+        await page.evaluate("race.undo()");
+        await page.wait("race.writes.length === " + (count + 3));
+        await settled("two", count += 3);
+        assert.deepEqual(await page.evaluate("race.writes.at(-1)"), value("two"));
+
+        // A refusal's recovery read is still pending when the toast is clicked.
+        await page.evaluate("race.startNotices = race.notices.length; race.pick('one')");
+        await page.wait("race.notices.length > race.startNotices && !race.field().disabled");
+        await page.evaluate("race.recovery = null; race.refuse = race.pauseRefusal = true; race.pick('three')");
+        await page.wait("race.recovery?.snapshot");
+        await page.evaluate("race.refuse = race.pauseRefusal = false; race.undo(); race.recovery.resolve()");
+        await page.wait("race.writes.length === " + (count + 3));
+        await settled("two", count += 3);
+
+        // Three lands first but responds last. Reject another attempt with both
+        // read paths offline to exercise the durable rollback baseline.
+        await startPair();
+        await page.evaluate("race.stopReceipt(race.writes.length + 1); race.pick('three')");
+        await page.wait("race.committed");
+        await page.evaluate("race.atSend = race.pages; race.send.resolve()");
+        await page.wait("race.pages > race.atSend && race.finished >= race.pages && race.value() === 'two'");
+        await releaseLate();
+        await settled("two", count += 2);
+        assert.equal(await page.evaluate("race.notices.length === race.startNotices"), true);
+        await page.evaluate("race.unreadable = true; race.pick('one')");
+        await page.wait(refusal);
+        await page.evaluate("race.unreadable = false");
+        await settled("two", count);
+
+        // Force both orderings of the undo verification and the older write's
+        // reconciliation. Neither read may invalidate a newer stored revision.
+        for (const undoFirst of [true, false]) {
+          await startPair();
+          await page.evaluate("race.pick('three')");
+          await page.wait("race.notices.length > race.startNotices && !race.field().disabled");
+          if (undoFirst) {
+            await page.evaluate("race.stopRead('check'); race.checking = race.undo(); void 0");
+            await page.wait("race.check.snapshot?.model_id === 'three'");
+          }
+          await page.evaluate("race.send.resolve()");
+          await page.wait("race.committed");
+          if (undoFirst) {
+            await releaseLate();
+            await page.evaluate("race.check.resolve(); race.checking");
+            await page.wait("race.check.done");
+          } else {
+            await page.evaluate("race.stopRead('sync'); race.release()");
+            await page.wait("race.sync.snapshot?.model_id === 'two'");
+            await page.evaluate("race.checking = race.undo(); race.sync.resolve(); race.checking");
+            await page.wait("race.sync.done && race.pages > race.atRelease && race.finished >= race.pages");
+          }
+          await settled("two", count += 2);
+        }
+        // Advance the stored layer between undo's GET and POST. The owner must
+        // refuse the stale undo even if the other writer is in another window.
+        await page.evaluate("race.startNotices = race.notices.length; race.pick('three')");
+        await page.wait("race.notices.length > race.startNotices && !race.field().disabled");
+        await page.evaluate("race.pause(); race.hold = 0; race.checking = race.undo(); void 0");
+        await page.wait("race.sending");
+        await home.web.post("/api/settings/model-preferences", {
+          key, layer: "personal", change: { set: value("one") }, request_id: crypto.randomUUID(),
+        });
+        await page.evaluate("race.send.resolve(); race.checking");
+        await page.wait(refusal);
+        await settled("one", count += 2);
+      }
     });
   }
   await t.test("retries overlapping cursor pages once, retaining unique ledger and order rows", async child => {

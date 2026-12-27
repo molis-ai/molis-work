@@ -1,6 +1,6 @@
 {
   "revision": "59dc91def94af46637f484e7b6393953d0757033",
-  "generatedAt": "2026-12-27T05:05:15Z",
+  "generatedAt": "2026-12-27T05:11:56Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10142,6 +10142,10 @@
     {
       "number": 4183,
       "title": "工作台 · 目录组可选接入搜索、筛选和新增"
+    },
+    {
+      "number": 4184,
+      "title": "结构化清理（Wave 3 Lane 2）：本地 Web 单动作快路径、Connector MCP 强制权限守卫、薄类与 Git Schema 收敛及 README 瘦身"
     }
   ]
 }

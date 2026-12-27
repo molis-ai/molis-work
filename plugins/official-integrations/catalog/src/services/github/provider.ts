@@ -5,14 +5,10 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
-import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { catalogAction } from "../../fallback-text.js";
-import { githubLocales } from "../../locale-files.js";
-import { serviceWords } from "../../provider-words.js";
 import { hostRefusal } from "../../refusals.js";
-
-/** GitHub's own words (`providers/github/locales/`) in the reader's language, cycle-free. */
-export const { says: githubSays } = serviceWords("07f1ab23-3499-4e60-b804-8c6150d9c277", "github", githubLocales);
+import { githubSays, noticeText } from "./notification-words.js";
 
 export const githubConnectionLinks = [
   { label: { key: "github.setup.create-a-personal-access-token" }, url: "https://github.com/settings/tokens/new?scopes=notifications,read:user&description=Molis%20Work" },
@@ -97,6 +93,7 @@ interface GithubNotificationCursor {
   provider: "github";
   mode: "live";
   account_login?: string;
+  account_id?: string;
   granted_scopes: string[];
   authorization_kind: "classic_pat_or_oauth_notifications" | "classic_pat_or_oauth_repo" | "unknown";
   last_modified?: string;
@@ -145,18 +142,18 @@ export function createGithubProvider(opts?: {
         return { ok: false, status: "disconnected", message: "GitHub credentials missing", action: catalogAction("catalog.error.connect") };
       }
       if (!fetchImpl) {
-        return { ok: true, status: "connected", message: "Token present but fetch unavailable" };
+        return { ok: false, status: "error", failure: "network", message: "GitHub fetch unavailable", action: catalogAction("catalog.error.network") };
       }
       try {
         const identity = await fetchGithubIdentity(fetchImpl, token, now());
         await control.beforeEffect(); control.current();
         const scopeCopy = identity.scopes.length
-          ? ` · ${githubSays("github.health.scopes", { scopes: identity.scopes.join(", ") })}`
-          : ` · ${githubSays("github.health.scope-pending")}`;
+          ? githubSays("github.health.scopes", { scopes: listArg(identity.scopes) })
+          : githubSays("github.health.scope-pending");
         return {
           ok: true,
           status: "connected",
-          message: `GitHub live as @${identity.login}${scopeCopy}`,
+          message: githubSays("github.health.connected", { login: identity.login, access: scopeCopy }),
           account: { login: identity.login, ...(identity.account_id ? { account_id: identity.account_id } : {}) },
         };
       } catch (error) {
@@ -172,7 +169,7 @@ export function createGithubProvider(opts?: {
         };
       }
     },
-    async sync({ cursor }, control) {
+    async sync({ cursor, mode }, control) {
       control.current();
       const fetchImpl = fetchFor(control);
       const token = await resolveToken(control);
@@ -191,7 +188,7 @@ export function createGithubProvider(opts?: {
           action: catalogAction("catalog.error.network"),
         };
       }
-      const previous = githubCursor(cursor);
+      const previous = mode === "preview" || mode === "rebuild_cursor" ? null : githubCursor(cursor);
       const syncAt = now();
       if (previous && Date.parse(previous.next_poll_at) > syncAt.getTime()) {
         return { ok: true, mode: "live", items: [], cursor: previous };
@@ -205,10 +202,15 @@ export function createGithubProvider(opts?: {
         ) {
           throw new GithubLiveError("needs_auth", 403, githubSays("github.error.notifications"));
         }
-        const synced = await liveSyncNotifications(fetchImpl, token,
-          // Another account's position says nothing of this one.
-          previous?.account_login && previous.account_login !== identity.login ? null : previous, syncAt);
+        if (previous?.account_id && !identity.account_id) {
+          throw new GithubLiveError("provider", undefined, catalogAction("catalog.error.account-unknown"));
+        }
+        // A rename keeps the same account. A recycled login can belong to someone else.
+        const same = previous && (previous.account_id || identity.account_id ? previous.account_id === identity.account_id
+          : previous.account_login === identity.login);
+        const synced = await liveSyncNotifications(fetchImpl, token, same ? previous : null, syncAt, mode === "preview");
         await control.beforeEffect(); control.current();
+        if (mode === "preview") return { ok: true, mode: "live", items: synced.items, cursor: {} };
         const authorizationKind = identity.scopes.includes("repo")
           ? "classic_pat_or_oauth_repo"
           : identity.scopes.includes("notifications")
@@ -218,9 +220,11 @@ export function createGithubProvider(opts?: {
           ok: true,
           mode: "live",
           items: synced.items,
+          ...(synced.cursor.next_page !== undefined && { more: true }),
           cursor: {
             ...synced.cursor,
             account_login: identity.login,
+            ...(identity.account_id && { account_id: identity.account_id }),
             granted_scopes: identity.scopes,
             authorization_kind: authorizationKind,
           } satisfies GithubNotificationCursor,
@@ -402,6 +406,7 @@ function githubCursor(value: unknown): GithubNotificationCursor | null {
     provider: "github",
     mode: "live",
     ...(typeof cursor.account_login === "string" ? { account_login: cursor.account_login } : {}),
+    ...(typeof cursor.account_id === "string" && cursor.account_id ? { account_id: cursor.account_id } : {}),
     granted_scopes: Array.isArray(cursor.granted_scopes)
       ? cursor.granted_scopes.filter((scope): scope is string => typeof scope === "string")
       : [],
@@ -438,7 +443,7 @@ function githubSubjectUrl(
     const match = parsed.pathname.match(/^\/repos\/([^/]+)\/([^/]+)\/(issues|pulls|commits|discussions|releases)\/([^/]+)$/u);
     if (!match) return repositoryUrl;
     const [, owner, repo, resource, id] = match;
-    const browserResource = subjectType === "PullRequest" || resource === "pulls" ? "pull" : resource;
+    const browserResource = subjectType === "PullRequest" || resource === "pulls" ? "pull" : resource === "commits" ? "commit" : resource;
     return `https://github.com/${owner}/${repo}/${browserResource}/${id}`;
   } catch {
     return repositoryUrl;
@@ -461,6 +466,7 @@ async function liveSyncNotifications(
   token: string,
   previous: GithubNotificationCursor | null,
   at: Date,
+  preview: boolean,
 ): Promise<{ items: IntegrationProviderItem[]; cursor: GithubNotificationCursor }> {
   const resuming = typeof previous?.next_page === "number" && previous.next_page >= 2;
   const headers = githubHeaders(token);
@@ -486,6 +492,7 @@ async function liveSyncNotifications(
     try { raw = await res.json(); } catch { throw new GithubLiveError("provider", res.status); }
     if (!Array.isArray(raw)) throw new GithubLiveError("provider", res.status);
     items.push(...notificationItems(raw, syncedAt, res.status));
+    if (preview) break;
     fetchedPages += 1;
     const next = nextNotificationPage(res.headers.get("link"), page);
     if (next === null) break;
@@ -498,7 +505,8 @@ async function liveSyncNotifications(
   }
   const pollSeconds = pollIntervalSeconds(first!);
   const walkLastModified = resuming ? previous?.pending_last_modified : (first!.headers.get("last-modified") ?? undefined);
-  const lastModified = nextPage === undefined ? (walkLastModified ?? previous?.last_modified) : previous?.last_modified;
+  const lastModified = nextPage !== undefined ? previous?.last_modified
+    : first!.status === 304 ? walkLastModified ?? previous?.last_modified : walkLastModified;
   const pendingLastModified = nextPage !== undefined ? walkLastModified : undefined;
   const providerTime = latestProviderTime(items, previous?.last_provider_updated_at);
   return { items, cursor: {
@@ -571,8 +579,7 @@ function notificationItems(raw: unknown[], syncedAt: string, status: number): In
     return {
       externalId: `github-notification-${threadId}`,
       title: `${repositoryName} · ${subjectTitle}`,
-      summary: `${subjectType} · ${reason} · ${repositoryName}`,
-      body: `Repository: ${repositoryName}\nReason: ${reason}\nSubject type: ${subjectType}\nUnread: ${notification.unread === false ? "no" : "yes"}`,
+      ...noticeText(repositoryName, subjectType, reason, notification.unread),
       url: githubSubjectUrl(subject.url, subjectType, repositoryUrl),
       occurredAt,
       kind: isMention ? "mention" : isPullRequest ? "pr" : subjectType === "Issue" ? "issue" : "notification",

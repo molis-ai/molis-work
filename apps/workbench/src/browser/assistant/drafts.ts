@@ -300,7 +300,8 @@ function createWorkDraft(
   let edited = false;
   const current = () => session.works.find(row => row.work_id === id);
   // A rejected draft must survive a list refresh, but only an interrupted save can resume on reconnect.
-  let unsaved: { text: string; reason: "lost" | "refused" } | { text: string; reason: "conflict"; revision: number } | undefined;
+  let unsaved: { text: string; reason: "lost" } | { text: string; reason: "refused"; receipt: Promise<number> }
+    | { text: string; reason: "conflict"; revision: number } | undefined;
   // Keep the base through the edit timer, queued writes, a conflict and Send's prepare/restore.
   let protectedRevision: number | undefined;
   // Only receipts from this writer can advance a queued edit past the version it started from.
@@ -378,7 +379,8 @@ function createWorkDraft(
       if (failed) {
         if (!edited) unsaved = error instanceof DraftChanged
           ? { text, reason: "conflict", revision: error.revision }
-          : { text, reason: lost && protectedRevision !== undefined ? "lost" : "refused" };
+          : lost && protectedRevision !== undefined ? { text, reason: "lost" }
+          : { text, reason: "refused", receipt: run };
         edited = true;
       } else if (!edited) protectedRevision = undefined;
       writing.delete(id);
@@ -387,7 +389,9 @@ function createWorkDraft(
     void run.then(() => done(false), error => done(true, error));
     return run;
   };
-  const write = (text: string) => writeText(text);
+  // The delayed composer save can outlive a team capture's refusal. A new edit clears it; Send uses prepare.
+  const write = (text: string) => evidence && unsaved?.reason === "refused" && unsaved.text === text
+    ? unsaved.receipt : writeText(text);
   const changeHeld = async (held: { keep: HeldMessage } | { drop: string }) => {
     const savedWork = savedDraft(await api("", "POST", { held }, workAddress(workApiPath(id, "/held-draft"))), id, host.translate);
     const cached = session.works.find(row => row.work_id === id);

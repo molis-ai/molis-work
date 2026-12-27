@@ -969,6 +969,38 @@ test("CUI-29: reconnecting a team edit preserves both its original words and the
   assert.equal(work.draft_revision, 5);
 });
 
+test("CUI-29: a fast team refusal reaches the delayed save without writing over the other window", async () => {
+  const work = { ...assistantWorkFixture, work_id: "work-1", draft: "交接单", draft_revision: 4 };
+  const remote = { ...work };
+  const writes: string[] = [];
+  const denied = Object.assign(new Error("denied"), { code: "actions.forbidden", status: 403 });
+  const drafts = assistantModule("drafts", { crypto, navigator: { onLine: true }, t: { text: String } }).createDrafts({
+    input: new EventTarget(), session: { works: [work], signal: new AbortController().signal },
+    workAddress: String, host: { translate: String, teamComposerDrafts: true },
+    api: async (_path: string, _method: string, body: { draft: string }) => {
+      writes.push(body.draft);
+      if (writes.length === 1) throw denied;
+      remote.draft = body.draft;
+      remote.draft_revision++;
+      return { work: { ...remote }, saved: true };
+    },
+  });
+  const draft = drafts.draftFor(work.work_id);
+  drafts.worksArrived();
+  const text = "交接单和样书";
+  await assert.rejects(draft.capture(text, work.draft), /denied/);
+  Object.assign(remote, { draft: "另一窗口的新版", draft_revision: 5 });
+  Object.assign(work, remote);
+  // The composer's pending write for the very same input fires after the immediate team write settled.
+  await assert.rejects(draft.write(text), /denied/);
+  await draft.retryWrite();
+  assert.deepEqual([writes, remote.draft, remote.draft_revision, await draft.read()], [[text], "另一窗口的新版", 5, text]);
+  await draft.capture(text + "。", text);
+  await draft.write(text + "。");
+  assert.deepEqual(writes, [text, text + "。"]);
+  assert.equal(remote.draft, text + "。");
+});
+
 test("CUI-29: a lost connection retains the original revision and a refusal is not replayed", async () => {
   const work = { ...assistantWorkFixture, work_id: "work-1", draft: "已存", draft_revision: 4 };
   const remote = { ...work, draft: "另一窗口", draft_revision: 5 };

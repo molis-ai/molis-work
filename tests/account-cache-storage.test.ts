@@ -284,3 +284,89 @@ test("PR-35 P1-43 installAccountCache owns 105-1b review keys and retains RETIRE
   await ownerC.clear();
   assert.equal(local.getItem("molis-account-retired-scopes"), null, "tombstone removed only after all deletes succeed");
 });
+
+test("LKT-08 board drafts follow a person and space across restarts, with ordered clearing and late-write refusal", async t => {
+  installFakeBrowserStorage(t);
+  const openPage = pageOpener();
+  const browser = globalThis as Record<string, unknown>;
+  const native = browser.Cache;
+  t.after(() => { if (native === undefined) delete browser.Cache; else browser.Cache = native; });
+  // Separate pages share the stored bytes but each starts with its own untouched browser prototypes.
+  const saved = new Map<string, Map<string, string>>();
+  const putStarted = Promise.withResolvers<void>(), resumePut = Promise.withResolvers<void>();
+  const page = (scope: string, draftOwner: string) => {
+    openPage();
+    class TestCache {
+      readonly values: Map<string, string>;
+      constructor(name: string) {
+        this.values = saved.get(name) ?? new Map();
+        saved.set(name, this.values);
+      }
+      async put(key: string, value: Response) {
+        const text = await value.text();
+        if (text === "pending") { putStarted.resolve(); await resumePut.promise; }
+        this.values.set(key, text);
+      }
+      async match(key: string) { return this.values.has(key) ? new Response(this.values.get(key)) : undefined; }
+      async keys() { return Array.from(this.values.keys()); }
+    }
+    browser.Cache = TestCache;
+    browser.caches = {
+      async keys() { return Array.from(saved.keys()); },
+      async open(name: string) { return new TestCache(name); },
+      async delete(name: string) { return saved.delete(name); },
+    };
+    return installAccountCache(scope, draftOwner);
+  };
+  const key = "/.molis-draft/whiteboard";
+  let partition = "page";
+  const project = (id: string) => caches.open("molis-plugin-page:saved:" + partition + ":link-board:" + id + ":drafts");
+  const read = async (id: string) => (await (await project(id)).match(key))?.text();
+  for (const local of [false, true]) {
+    partition = local ? "alice-local" : "page";
+    const owner = local ? "local" : "alice-personal";
+    const start = page(local ? owner : "lease-1", owner);
+    const board = await project("one");
+    await board.put(key, new Response("kept"));
+    assert.equal(await start.hasDrafts(), false, "saved content is not an unsubmitted edit");
+    const temporary = await caches.open("molis-plugin-page:temporary:drafts");
+    await temporary.put(key, new Response("temporary change"));
+    assert.equal(await start.hasDrafts(), true);
+    await start.clear(false);
+    assert.ok(![...saved.keys()].some(name => name.endsWith(":temporary:drafts")));
+    await assert.rejects(board.put(key, new Response("late")));
+    await assert.rejects(project("one"));
+    for (const other of ["bob-personal", "alice-team"]) {
+      const alone = page("lease-other", other);
+      assert.equal(await read("one"), undefined);
+      assert.equal(await alone.hasDrafts(), false);
+      await alone.clear(true);
+    }
+    if (local) {
+      partition = "bob-local";
+      const other = page(owner, owner);
+      assert.equal(await read("one"), undefined, "shared device, new sign-in");
+      await other.clear(true);
+      partition = "alice-local";
+    }
+    const again = page(local ? owner : "lease-2", owner);
+    assert.equal(await read("one"), "kept");
+    assert.equal(await read("two"), undefined);
+    assert.equal(await again.hasDrafts(), false);
+    if (local) await again.clear(true);
+    else {
+      const writing = await project("one");
+      const pending = writing.put(key, new Response("pending"));
+      await putStarted.promise;
+      const cleared = again.clear(true);
+      await assert.rejects(writing.put(key, new Response("too late")));
+      assert.equal(await readCache(writing, key), "kept");
+      resumePut.resolve();
+      await Promise.all([pending, cleared]);
+    }
+    const back = page(local ? owner : "lease-3", owner);
+    assert.equal(await read("one"), local ? "kept" : "pending", "discard never takes a deliberate save");
+    assert.equal(await back.hasDrafts(), false);
+  }
+  async function readCache(cache: Cache, path: string) { return (await cache.match(path))?.text(); }
+});

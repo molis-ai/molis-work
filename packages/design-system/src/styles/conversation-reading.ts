@@ -1,3 +1,5 @@
+import { READING_INDEX_STYLES } from "@molis-ai/molis-work-plugin-sdk/ui";
+
 /** A made row without room for one line: the name and its menu keep the first line at any width, what it came to and the buttons take the next. */
 const STACKED = (row: string): string => `
     .mw-made__row${row} { flex-wrap: wrap; padding-block: 4px; reading-flow: flex-visual; }
@@ -17,39 +19,7 @@ const STACKED = (row: string): string => `
  * plugin SDK. The Assistant, Coding and the component board share both. Each part answers to its own width, not the window's: the same
  * turn is read in a floating panel, a whole page and a split pane.
  */
-export const CONVERSATION_READING_STYLES = `
-  .mw-turn-index:not([hidden]) {
-    position: absolute; z-index: 2; left: var(--index-left, 0px); transform: translateY(-50%);
-    width: var(--index-width, 24px); color: var(--ink); text-align: start;
-  }
-  .mw-turn-index__marks { position: relative; overflow-y: auto; overscroll-behavior: contain; }
-  .mw-turn-index__marks button {
-    display: flex; align-items: center; box-sizing: border-box; background: none; color: inherit; cursor: pointer;
-    width: 100%; height: 13px; min-height: 0; margin: 0; border: 0; padding: 0 3px; border-radius: 4px;
-  }
-  .mw-turn-index__marks button::before {
-    content: ""; width: max(5px, 100% - var(--distance, 5) * 4px); height: 2px; border-radius: 2px;
-    background: currentColor; opacity: .23;
-  }
-  .mw-turn-index__marks button[aria-current]::before { opacity: .8; }
-  .mw-turn-index__marks button:is(:hover,:focus-visible)::before { opacity: 1; }
-  .mw-turn-index__marks button:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-  .mw-turn-index__preview:not([hidden]) {
-    position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); box-sizing: border-box;
-    width: min(300px, var(--index-room, 100%)); pointer-events: none; user-select: none; padding: 10px 12px;
-    background: var(--popover); border-radius: 12px; box-shadow: var(--lift-3); font-size: 13px; line-height: 1.55;
-  }
-  .mw-turn-index__preview strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
-  .mw-turn-index__preview span:not(:empty) {
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
-    margin-top: 3px; color: var(--muted);
-  }
-  @media (max-width: 760px), (pointer: coarse) {
-    .mw-turn-index:not([hidden]) { width: 44px; }
-    .mw-turn-index__marks button { height: 44px; padding-inline: 9px; }
-  }
-  @media (forced-colors: active) { .mw-turn-index__marks button::before { background: ButtonText; opacity: 1; } }
-
+export const CONVERSATION_READING_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLES.turns + `
   /* How it went: one line that keeps its place from the first step to the end. */
   .mw-process { container-type: inline-size; min-width: 0; }
   .mw-process__line { display: flex; align-items: flex-start; gap: 0 6px; box-sizing: border-box; width: fit-content; max-width: calc(100% + 6px); min-height: 28px; margin-left: -6px; padding: 4px 8px 4px 6px; border-radius: 8px; color: var(--muted); font-size: 13px; line-height: 20px; list-style: none; }

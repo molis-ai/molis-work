@@ -125,6 +125,9 @@ test("RAC-916 S-47: the reply goes to the plugin the shell named, for that objec
 });
 
 class CommentNode {
+  display = "block";
+  scrollTop = 0;
+  scrollHeight = 360;
   scrollTargets: string[] = [];
   scrollIntoView(options: { block: string }): void { this.scrollTargets.push(options.block); }
   value = ""; textContent = ""; hidden = false; disabled = false; checked = false;
@@ -144,6 +147,8 @@ type SavedComment = { message_id: string; request_id: string; body: string; auth
 async function commentSide() {
   const nodes = new Map<string, CommentNode>();
   const node = (name: string) => { if (!nodes.has(name)) nodes.set(name, new CommentNode()); return nodes.get(name)!; };
+  const panel = node("context");
+  panel.display = "contents";
   const storage = new Map<string, string>(), framed = shell(false), assistant = row(), raw: Detail[] = [];
   const threads: Array<{ thread_id: string; anchor: { kind: string; excerpt: string }; messages: SavedComment[] }> = [];
   let receive = (_message: Record<string, unknown>) => {}, sequence = 0, saves = 0, draftReads = 0, snapshot = "";
@@ -152,7 +157,11 @@ async function commentSide() {
   const context = vm.createContext({ JSON, Date, Map, Error, clearTimeout, URLSearchParams,
     crypto: { randomUUID: () => `00000000-0000-4000-8000-${String(++sequence).padStart(12, "0")}` },
     localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) },
-    document: { documentElement: {}, querySelector: () => ({ querySelector: (selector: string) => node(selector.slice(14, -1)), querySelectorAll: () => [] }), createElement: () => new CommentNode() },
+    getComputedStyle: (element: CommentNode) => ({ display: element.display }),
+    document: { documentElement: {}, querySelector: () => ({
+      querySelector: (selector: string) => selector === ".pages-comment-context" ? panel : node(selector.slice(14, -1)),
+      querySelectorAll: () => [],
+    }), createElement: () => new CommentNode() },
     CustomEvent: class { constructor(readonly type: string, readonly init: { detail: Detail }) {} },
     window: { setTimeout, dispatchEvent: (event: { init: { detail: Detail } }) => {
       raw.push(copy(event.init.detail));const before = framed.sent.length;framed.post(event.init.detail);
@@ -192,6 +201,26 @@ async function commentSide() {
       object_ref: { kind: "pages_document", id: "doc-1", title: '周报"\n草稿', version: 8 } } }),
     send: async () => { node("form").fire("submit");await tick(); } };
 }
+
+test("both comment layouts restore the reading position after closing the Assistant scope and show a new comment after sending", async () => {
+  const side = await commentSide();
+  side.savedDocument();
+  const panel = side.node("context"), discussion = side.node("discussion");
+  for (const [display, scroller, other] of [["contents", discussion, panel], ["block", panel, discussion]] as const) {
+    panel.display = display;
+    scroller.scrollTop = 75;
+    other.scrollTop = 0;
+    side.ai();
+    scroller.scrollTop = 140;
+    side.ai();
+    assert.equal(scroller.scrollTop, 75, display);
+    assert.equal(other.scrollTop, 0);
+    side.body("Comment in " + display);
+    await side.send();
+    assert.equal(scroller.scrollTop, scroller.scrollHeight, display);
+    assert.equal(other.scrollTop, 0);
+  }
+});
 
 test("RAC-916-L1 decision 91: a long comment with a long unsaved draft is saved once and handed to the Assistant whole", async () => {
   // Past what the frame bridge once capped (100000 serialized units), with characters JSON escapes.

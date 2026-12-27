@@ -179,6 +179,7 @@ export interface WorktreeChoice { readonly worktree_id: string; readonly canonic
 
 /** The pieces the page is made of, each built once when the page mounts. */
 export interface Refs {
+  drawHome: () => void;
   changeReview: ChangesetClient;
   codeSource: ReturnType<typeof createCodingCodePaint>["source"];
   commandsUi: CommandsClient;

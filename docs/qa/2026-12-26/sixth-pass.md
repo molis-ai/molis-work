@@ -14,6 +14,9 @@
 - 重启隔离版时 macOS 已锁屏，未继续模拟原生按键。用同一版本的工作台在项目专用浏览器里复测中文收件箱、转待办、返回来源和角色编辑。保留前两次原生实测记录，未将浏览器截图计作原生实测。
 - [#4202](https://github.com/molis-ai/molis-work/pull/4202) 后续在主线调整了三组资源的上限。本次没有调整预算。以上结果使用 `dde695d9a5` 原值，6 组也都满足 #4202 的限额。
 - 在修复钥匙串提示的 [ed05e5d3c8](https://github.com/molis-ai/molis-work/commit/ed05e5d3c8e204f211e3d23f23d1924de0063590) 上，重建隔离应用并核对包内模型服务。使用独立测试浏览器打开该应用启动的本机服务。在 1,340 与 390 像素下核对邮箱、短信、Google、GitHub 四种方式同排可见，从模拟账号登录后打开「冬季采购」，从「最近」、待办、收件箱读回之前的交货日期消息。
+- 同步主线 [ea11059361](https://github.com/molis-ai/molis-work/commit/ea11059361795692651ac0ecc96535c0b78aa645) 后，用 [41ad25c7bb](https://github.com/molis-ai/molis-work/commit/41ad25c7bb0ade69a73e1442db4564756148a8b7) 再次构建、临时签名并启动 macOS 隔离版。核对包内页面和模型服务脚本。6 组 107 项资源仍在原限额内。按 #4202 新上限，工作台占 2,781,083 / 2,827,142 字节，插件集占 3,939,844 / 3,980,000 字节。
+- 用专用浏览器连接这次启动的 App 本机服务，分别在 1,340 和 390 像素下确认登录四入口同排。使用模拟账号从项目选择页打开「冬季采购」，检查「最近」里的「周一确认仓库交货日期」。原来标题和摘要相同时会显示两遍，修复后两种宽度均只显示一遍，点击回到原订阅。已另行验证摘要不同时仍显示摘要。未重做原生窗口操作。
+- 再用隔离浏览器从登录页切换深色，核对实际色彩和生效的主题。在浅色、深色下分别检查 390、1,024、1,440 像素。登录四入口都在同一行，项目主页没有横向溢出，点击「最近」仍回到原订阅。
 - 外部服务用本地样本。未访问日常 Home、登录 Cloudflare 或改动正式账号。正式登录 403 仍需环境核查。
 
 ## 可以移出的事项
@@ -67,11 +70,11 @@
 | [BL-b59-subtask-acceptance](../../../specs/backlog/BL-b59-subtask-acceptance.md) · 助理与 Coding 派发子任务 | 核对超出当前页的子任务通知、结果保留及子任务权限范围。 | 需要由真实模型从两个入口分别派发并跟进。 | [assistant-sdk-subtask-notices](../../../tests/assistant-sdk-subtask-notices.test.ts)、[prologue-subagent-conversation](../../../tests/prologue-subagent-conversation.test.ts) |
 | [BL-b91-0b-acceptance](../../../specs/backlog/BL-b91-0b-acceptance.md) · 四套外观与共享交互 | 对照外观页的开合、输入控件和插件框架中的按钮反馈。 | 四套外观下的全部设置、共用控件及真实触屏。 | [plugin-theme-controls.e2e](../../../tests/plugin-theme-controls.e2e.test.ts)、[composer-board](../../../tests/composer-board.test.ts) |
 | [BL-b91-4-acceptance](../../../specs/backlog/BL-b91-4-acceptance.md) · Coding 多轮任务与引用 | 检查编程任务板中排队子任务停止、引用固定版本的读取，另看 390 像素下的空对话。 | 真实多轮 Coding 的引用残留、触控及首次理解时间。 | [coding-task-board.e2e](../../../tests/coding-task-board.e2e.test.ts)、[coding-material-consumption](../../../tests/coding-material-consumption.test.ts) |
-| [BL-batch27-acceptance](../../../specs/backlog/BL-batch27-acceptance.md) · 项目选择、审批卡与窄窗设置 | 重启后显示个人空间和三个新项目。选「冬季采购」进入普通项目，核对最近工作和待处理消息。另查项目选择页及安装确认单。 | 共享问卷窄卡、损包设置页及同批所有入口的双语、主题、宽度组合。 | [project-arrival.e2e](../../../tests/project-arrival.e2e.test.ts)、[project-arrival-chooser](../../../tests/project-arrival-chooser.test.ts) |
+| [BL-batch27-acceptance](../../../specs/backlog/BL-batch27-acceptance.md) · 项目选择、审批卡与窄窗设置 | 用本机模拟账号登录后，项目选择页列出个人空间和三个项目。选择「冬季采购」后，原消息和已创建的待办都在。另测项目选择和插件安装确认。 | 共享问卷窄卡、损包设置页及同批所有入口的双语、主题、宽度组合。 | [project-arrival.e2e](../../../tests/project-arrival.e2e.test.ts)、[project-arrival-chooser](../../../tests/project-arrival-chooser.test.ts) |
 | [BL-batch33-acceptance](../../../specs/backlog/BL-batch33-acceptance.md) · Coding 中断与资料恢复 | 检查历史损坏时其他会话的可读性，以及固定资料与实时引用的恢复。 | 在真实编程任务中途退出，重开后核对失效资料与归属。 | [coding-session-recovery](../../../tests/coding-session-recovery.test.ts)、[coding-materials-http](../../../tests/coding-materials-http.test.ts) |
 | [BL-dialog-36a3-acceptance](../../../specs/backlog/BL-dialog-36a3-acceptance.md) · 对话栏、动效和位置恢复 | 核对任务计数去重和侧栏问题的处理。原型十条路径没有以点击数逐项计时。 | 原型十条路径的逐步计数、阅读位置及真实动效。 | [conversation-board-lines](../../../tests/conversation-board-lines.test.ts)、[agent-conversation-aside](../../../tests/agent-conversation-aside.test.ts) |
 | [BL-draft-return-acceptance](../../../specs/backlog/BL-draft-return-acceptance.md) · 从设置返回原任务 | 实测连接卡取消、模拟断网、再次提交后的原文。另查表单草稿和来源菜单刷新。 | 关闭原生窗口后重进以及分屏草稿与配置失败的连续组合。 | [plugin-sdk-page-drafts](../../../tests/plugin-sdk-page-drafts.test.ts)、[form-draft-retry](../../../tests/form-draft-retry.test.ts)、[feed-source-menu-refresh.e2e](../../../tests/feed-source-menu-refresh.e2e.test.ts) |
-| [BL-home-36a6-acceptance](../../../specs/backlog/BL-home-36a6-acceptance.md) · 首页五组内容和异常状态 | 在普通项目首页由收件箱入口打开消息。实测「最近」返回原对话，验证正式打包的首页能在保持 iframe 隔离的情况下收到自定义内容块回传的高度。 | 旧方案的独立目标段和现行入口不同，需与第 121 批统一结论，不在这里改布局。 | [home-layout-browser](../../../tests/home-layout-browser.test.ts)、[home-plugin-stage-navigation](../../../tests/home-plugin-stage-navigation.test.ts)、[home-pages-security.e2e](../../../tests/home-pages-security.e2e.test.ts)、[home-recent.e2e](../../../tests/home-recent.e2e.test.ts)、[home-layout](../../../tests/home-layout.test.ts) |
+| [BL-home-36a6-acceptance](../../../specs/backlog/BL-home-36a6-acceptance.md) · 首页五组内容和异常状态 | 在「冬季采购」复现「最近」重复显示同一句话。修复后标题与摘要完全相同时只显示标题，摘要不同则保留。待办直接显示有多少件未设置日期。另验「最近」返回原对话和首页内容块高度。 | 旧方案的独立目标段和现行入口不同，需与第 121 批统一结论，不在这里改布局。 | [home-layout-browser](../../../tests/home-layout-browser.test.ts)、[home-plugin-stage-navigation](../../../tests/home-plugin-stage-navigation.test.ts)、[home-pages-security.e2e](../../../tests/home-pages-security.e2e.test.ts)、[home-recent.e2e](../../../tests/home-recent.e2e.test.ts)、[home-layout](../../../tests/home-layout.test.ts) |
 | [BL-materials-acceptance](../../../specs/backlog/BL-materials-acceptance.md) · 资料预览、选择和往返 | 核对同名附件识别、移除损坏附件、固定版本与实时文件的处理。 | 从任务、Coding 文件和差异页分别打开资料后回到原位置。 | [coding-materials-http](../../../tests/coding-materials-http.test.ts)、[assistant-material-strip.e2e](../../../tests/assistant-material-strip.e2e.test.ts) |
 | [BL-skill-packs-acceptance](../../../specs/backlog/BL-skill-packs-acceptance.md) · 导入和启停技能包 | 导入两项本地技能，复现切换来源后焦点丢失、宽窗选包时跳到详情标题。修复后用键盘切换并重载，确认选项已保存。宽窗焦点留在列表，窄窗转到详情再返回。 | 还需撤销发布者和卸载后提示、本人试用。 | [skill-pack-declarations](../../../tests/skill-pack-declarations.test.ts)、[skill-settings-layers](../../../tests/skill-settings-layers.test.ts)、[system-skill-packs](../../../tests/system-skill-packs.test.ts)、[settings-skills-client](../../../tests/settings-skills-client.test.ts)、[kit-tools.e2e](../../../tests/kit-tools.e2e.test.ts)、[bl-product-followups.e2e](../../../tests/bl-product-followups.e2e.test.ts) |
 | [BL-surface-home-acceptance](../../../specs/backlog/BL-surface-home-acceptance.md) · 四个插件的首页卡片 | WebKit 下查看含目标的项目首页和出现顺序，另查智能内容生成的项目范围。 | Goals 与 Coding 有内容的四卡同屏、跨入口显示和完整故障重试矩阵。 | [surface-home-composition](../../../tests/surface-home-composition.test.ts)、[home-plugin-model-generate](../../../tests/home-plugin-model-generate.test.ts)、[home-pages-security.e2e](../../../tests/home-pages-security.e2e.test.ts) |
@@ -90,7 +93,7 @@
 | [BL-b112-acceptance](../../../specs/backlog/BL-b112-acceptance.md) · 日历视图与重复日程 | 在隔离 App 的个人空间首次回车保存中文速记，自动启用灵光。切到日历当天，核对中文、空格和数字完整。另查重复日期计算与重启后的定时调度。 | 在 App 逐视图改本次、以后和全部，补齐双主题、三语言及其他同批功能。 | [recurrence](../../../tests/recurrence.test.ts)、[jelly-actions](../../../tests/jelly-actions.test.ts)、[schedule-resident-runtime](../../../tests/schedule-resident-runtime.test.ts) |
 | [BL-b44c-acceptance](../../../specs/backlog/BL-b44c-acceptance.md) · 桌面热键、剪贴板和拖入 | 核对置物架现行数据、编程固定报告的预览和原文。未注册系统级快捷键。 | 全局热键、系统权限变化、其他应用剪贴板与跨窗拖入整条路径。 | [shelf-current-format](../../../tests/shelf-current-format.test.ts)、[shelf-coding-results](../../../tests/shelf-coding-results.test.ts) |
 | [BL-016](../../../specs/backlog/BL-016.md) · 中文输入法与 VoiceOver | 原生窗口用模拟按键输入中文时只显示数字，改用辅助功能赋值后回车保存，灵光读回完整中文和数字。另查文稿和输入框的换行与组词事件。未切换系统输入法。 | 未验证真实中文输入法候选窗口、软键盘、VoiceOver。 | [pages-input-rules](../../../tests/pages-input-rules.test.ts)、[composer-rules](../../../tests/composer-rules.test.ts) |
-| [BL-929](../../../specs/backlog/BL-929.md) · 在日常环境中登录和使用 | 隔离 App 连接本机模拟账号服务，检查邮箱、短信、Google 和 GitHub 四个入口同排显示，用本地测试账号进入个人空间。另查账号刷新取消。 | 真实账号 OAuth、日常 Home 与原检查单中要求的本人使用。 | [account-refresh-pages](../../../tests/account-refresh-pages.test.ts)、[project-page-shown-plugins](../../../tests/project-page-shown-plugins.test.ts) |
+| [BL-929](../../../specs/backlog/BL-929.md) · 在日常环境中登录和使用 | 在隔离 App 的本机账号服务上，浅色和深色的 390、1024、1440 像素窗口均显示同一排邮箱、短信、Google、GitHub 按钮。用测试账号登录，核对保存的项目列表。未向正式账号服务发起授权。 | 真实账号 OAuth、日常 Home 与原检查单中要求的本人使用。 | [account-refresh-pages](../../../tests/account-refresh-pages.test.ts)、[project-page-shown-plugins](../../../tests/project-page-shown-plugins.test.ts) |
 | [BL-999](https://github.com/molis-ai/molis-work/blob/7789a6e36dd5db601c2de45472f4c9818913503d/specs/backlog/BL-999.md) · 五处输入的旧字数上限和中文组词 | 给项目改名后重新打开，名称完整保留。新目标标题、文稿备注、长评论和演示大纲也逐字比对通过。五处输入都可以超过原来的字数限制。 | 旧限制已撤销 | [pages-unicode-actions](../../../tests/pages-unicode-actions.test.ts)、[document-plugins-limits](../../../tests/document-plugins-limits.test.ts)、[pages-comments](../../../tests/pages-comments.test.ts) |
 | [BL-b124-2-acceptance](../../../specs/backlog/BL-b124-2-acceptance.md) · 真实服务账号连接与撤权 | 核对换绑后的未迁移用途、选择账号读取和文档导入范围。未向外部服务发起授权。 | 需在获准的外部账号上做首次连接、撤权、重连和新邮件附件读取。 | [connector-replacement](../../../tests/connector-replacement.test.ts)、[connector-document-import](../../../tests/connector-document-import.test.ts)、[connector-account-actions](../../../tests/connector-account-actions.test.ts) |
 | [BL-b37-generated-home-mainline-acceptance](../../../specs/backlog/BL-b37-generated-home-mainline-acceptance.md) · 生成首页与事项工作台 | 检查保存布局、撤回及项目链接。WebKit 已打开普通项目首页，未把它当成生成页验收。 | 尚未逐项覆盖采用后的生成首页、横向对照、回退及应用实际窗口的 12 组外观。 | [home-layout](../../../tests/home-layout.test.ts)、[project-page-links](../../../tests/project-page-links.test.ts) |
@@ -100,6 +103,8 @@
 | [BL-stf-real-page-acceptance](../../../specs/backlog/BL-stf-real-page-acceptance.md) · 页面切换和内容传递动效 | 检查空间传递动效和系统减少动态效果的处理，未改变用户系统偏好。 | 按原单保留本人对宽窄窗、明暗、中键后台标签与减少动态效果的实际观感。 | [spatial-transfer-board.e2e](../../../tests/spatial-transfer-board.e2e.test.ts)、[plugin-sdk-motion](../../../tests/plugin-sdk-motion.test.ts) |
 
 ## 复测中发现的问题
+
+- 首页「最近」仅在摘要与标题内容相同时隐藏摘要，保留内容不同的摘要。待办摘要直接给出还没设置日期的待办数量。恢复默认布局时不再重复显示作用范围。
 
 - 直接从收件箱把整条消息转成待办，来源不再声称选中了部分文字。保留标题、原文和返回入口，单独选取文字时仍说明来源。核对默认来源卡、调整和恢复三个状态。
 - 在宽窗用键盘打开能力包，焦点停在选中行。窄窗进入详情后聚焦标题，返回列表后回到原行。用空格与连续方向键切换技能，等待保存后再按下一次，核对状态、焦点和重新打开的结果。
@@ -113,6 +118,7 @@
 
 ## 测试范围与重跑
 
-- 58 项对应的定向回归跨多次构建，共 155 份不同的测试文件，1,715 个用例。按文件记录最近一次复测结果。历史提交对照另计。
+- 58 项对应的定向回归跨多次构建，共 155 份不同的测试文件，1,716 个用例。按文件记录最近一次复测结果。历史提交对照另计。
 - 以 `dde695d9a5` 为基线，`pnpm t1` 首轮选中 154 份非浏览器测试，152 份通过，构建边界与钥匙串提示各失败一份。修复后选择范围新增 53 份。增量构建的打包检查因版本不匹配拒绝安装，旧提交工作树残留的构建目录也触发了成果库检查。回到当前版本的独立工作树完整重建并重跑，四项均通过。
-- 合计 207 份受影响的测试文件、3,058 个用例分批通过。该集合和前述 155 份有重叠。另行执行并通过资源、健康、需求链接、包边界、静态检查、敏感信息及四组测试类型检查。没有在本机运行全量套件。
+- 这一阶段合计 207 份受影响的测试文件、3,058 个用例分批通过。该集合和前述 155 份有重叠。另行执行并通过资源、健康、需求链接、包边界、静态检查、敏感信息及四组测试类型检查。没有在本机运行全量套件。
+- 同步 #4202 和首页修复后，受影响清单增至 208 份，新增的 `system-action-words` 3 个用例全部通过。按文件归并本轮各次构建的最新结果，共 3,061 个用例分批通过。最后一次同步后复跑了 3 份文案测试和 14 份功能测试，其中 5 份为浏览器端到端测试。没有在同一提交上一次跑完 208 份。

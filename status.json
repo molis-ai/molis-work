@@ -1,6 +1,6 @@
 {
-  "revision": "d9cae46ff15e265a47eb0e911ce43fc5c28bb709",
-  "generatedAt": "2026-12-27T07:05:11Z",
+  "revision": "e7f443600acffda13623a18d5c6037a85eebdccf",
+  "generatedAt": "2026-12-27T07:10:44Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8959,7 +8959,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/d9cae46ff15e265a47eb0e911ce43fc5c28bb709/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/e7f443600acffda13623a18d5c6037a85eebdccf/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10139,10 +10139,6 @@
     {
       "number": 4183,
       "title": "工作台 · 目录组可选接入搜索、筛选和新增"
-    },
-    {
-      "number": 4190,
-      "title": "设置 · 用侧影串起角色名单、新建和编辑"
     },
     {
       "number": 4191,

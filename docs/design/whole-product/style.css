@@ -570,14 +570,15 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .lbi .tl{white-space:nowrap}.lbi .c{font-size:12.5px;font-weight:600;color:var(--wait);margin-left:10px;vertical-align:.7em;line-height:1;font-variant-numeric:tabular-nums}.lbi .st{display:inline-grid;margin-left:11px;vertical-align:.08em}.lbi .kb{font-size:11px;margin-left:12px;vertical-align:.28em;opacity:0;transition:opacity .4s}.lbi.cur .kb{opacity:.4}
 .app.lobby .lbi:focus-visible{outline:none;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 45%,transparent)}
 /* 名单在左，事项流在右，中间只留空，不画线也不加底色。流的位置固定，名字长短、项目多少都不推它 */
-.lb{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);column-gap:64px;align-items:stretch}.lbi{grid-template-columns:118px minmax(0,1fr);column-gap:28px}
-.lbf{align-self:center;min-height:326px;min-width:0;max-width:400px;transition:opacity .3s}.lbf.mlrail{margin-left:0}.lbf .lb0{height:38px}.lbf .j:first-child::before,.lbf .lb0::after,.lbf .lb0+.j::before{content:none}
+.lb{display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);column-gap:64px;align-items:stretch}.lbi{grid-template-columns:118px minmax(0,1fr);column-gap:28px}
+/* 窗口矮时在自己的地方滚，不钻到输入框下面 */
+.lbf{align-self:center;height:326px;max-height:100%;overflow:auto;scrollbar-width:none;min-width:0;max-width:428px;padding:0 14px;transition:opacity .3s}.lbf::-webkit-scrollbar{display:none}.lbf.mlrail{margin:0 -14px}.lbf .lb0{height:38px}.lbf .j:first-child::before,.lbf .lb0::after,.lbf .lb0+.j::before{content:none}
 .lbf.mlrail .j.old{color:var(--low)}.lbf.mlrail .j.old>div{min-height:38px;gap:12px}.lbf .j.old{--n:19px!important}.lbf .j.old time{min-width:0;flex:none;font-size:12.5px}.lbf .j.old>i{width:14px!important;height:14px!important;margin:-7px 0 0 -7px!important}
 .lbn{display:block;width:calc(100% + 24px);margin:-10px -12px;padding:10px 12px;border-radius:12px;text-align:left}.lbn>span{display:block}.lbn:is(:hover,:focus-visible){background:var(--mist)}.lbf .jk{display:block;font-size:12.5px;line-height:1.5;color:var(--low);margin:0 0 3px;min-height:0}.lbf .jk b{font-weight:560;color:var(--soft)}
 .lbf.mlrail .jq{font-size:19px;font-weight:600;line-height:1.4;letter-spacing:-.01em;margin:0}.lbf .jr{font-size:14px;color:var(--soft);margin:4px 0 8px}.lbf .lbn .org{display:inline-flex}
 .lbf.mlrail .j.jnow{--n:26px;padding:16px 0 20px}.lbf.mlrail .j.jnow.clear{--n:29px}.lbf .jnow.going>i{background:var(--paper)!important;box-shadow:0 0 0 4px var(--paper)!important}
 .lbf.mlrail .jx{font-size:14.5px;min-height:38px;padding:7px 12px;margin:0 -12px;width:calc(100% + 24px)}.lbf.mlrail .jx{justify-content:flex-start;gap:10px}.lbf.mlrail .jx small{opacity:1;font-size:12.5px;margin-left:0}.lbf.mlrail .j:is(.jnext,.jthen){--n:19px}.lbf.mlrail .jthen .jx{color:var(--low)}.lbf.mlrail .jx:is(:hover,:focus-visible){color:var(--ink)}
-.lbf .lbs{font-size:15px;line-height:1.7;color:var(--soft);margin:0;max-width:24em;text-wrap:pretty}.lbf:has(>.lbs){min-height:0}.lbf .lbs .lk{margin-left:10px;white-space:nowrap}
+.lbf .lbs{font-size:15px;line-height:1.7;color:var(--soft);margin:0;max-width:24em;text-wrap:pretty}.lbf:has(>.lbs){height:auto}.lbf .lbs .lk{margin-left:10px;white-space:nowrap}
 .app.lobby .lbf button:focus-visible{outline:none;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 45%,transparent)}
 @media (prefers-reduced-motion:reduce){.lbi,.lbi .w,.lbi :is(.ch,.tl,.kb),.lbf{transition:none}}
 /* 进项目时：旧的名单原处隐去，名字单独走 */
@@ -591,7 +592,7 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 /* 窄 */
 .app.phone .lbo b,.app.phone.lobby .strip .hidn,.app.phone .lbi .kb{display:none}.app.phone .lbi{grid-template-columns:78px minmax(0,1fr);column-gap:18px;min-height:46px}.app.phone .lbi .w{font-size:12px;letter-spacing:0;line-height:1.35}.app.phone .lbi .nm{font-size:22px}.app.phone .lbi.cur :is(.ch,.tl){transform:none}.app.phone .lbfd{min-height:44px;min-width:44px}
 /* 窄屏没有指过去这一步：名单在上，下面是上次那个项目的流，只留眼前这件和后面一件 */
-.app.phone .lb{display:flex}.app.phone .lbf{flex:none;align-self:stretch;max-width:none;min-height:0;padding:10px 0 16px}.app.phone .lbf :is(.old,.lb0,.jthen,.jnext~.jnext){display:none}.app.phone .lbf .jnow::before,.app.phone .lbf .j:is(.jnext,:last-child)::after{content:none}.app.phone .lbf .jx{min-height:44px}.app.phone .lbf .lbs{padding:0}.app.phone.lobby:has(#cap.hh) .lbf{opacity:0;visibility:hidden}
+.app.phone .lb{display:flex}.app.phone .lbf{flex:none;align-self:stretch;max-width:none;height:auto;max-height:55%;padding:10px 14px 16px}.app.phone .lbf :is(.old,.lb0,.jthen,.jnext~.jnext){display:none}.app.phone .lbf .jnow::before,.app.phone .lbf .j:is(.jnext,:last-child)::after{content:none}.app.phone .lbf .jx{min-height:44px}.app.phone .lbf .lbs{padding:0}.app.phone.lobby:has(#cap.hh) .lbf{opacity:0;visibility:hidden}
 /* 118-4 原地滑开 */
 .s4x{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .3s var(--ease),opacity .22s}.s4x>div{overflow:hidden;min-height:0}.s4.on>.s4x{grid-template-rows:1fr;opacity:1}.still .s4x{transition:none}@media (prefers-reduced-motion:reduce){.s4x{transition:none}}
 /* 118-4 动手前补问：一题一行，左边问题、右边答案是能点的 */

@@ -1,6 +1,6 @@
 {
   "revision": "f20afc740dc9d9633ab3b6b70aec97b40a7ad03a",
-  "generatedAt": "2026-12-27T18:21:01Z",
+  "generatedAt": "2026-12-27T18:23:33Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10263,6 +10263,10 @@
     {
       "number": 4287,
       "title": "在项目与讨论中接入 Link Kit，支持独立白板、投送、远控和入会"
+    },
+    {
+      "number": 4288,
+      "title": "122-3 · 事和事的关联：样稿与定下的方案（决定 128）"
     }
   ]
 }

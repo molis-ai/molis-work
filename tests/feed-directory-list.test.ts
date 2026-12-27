@@ -44,6 +44,24 @@ test("Feed lists the five newest active articles per source, in source order, an
   });
   const list = (limit: number) => boundActions.invoke(feedDirectoryListAction, { limit });
   const first = { title: "Zulu", rows: [6, 5, 4, 3, 2].map(day => ({ id: ids.get(day), title: "News " + day })) };
-  assert.deepEqual(await list(10), { sections: [first, { title: "Alpha", rows: [{ id: untitled, title: "Untitled message" }] }], more: 0 });
-  assert.deepEqual(await list(5), { sections: [first], more: 1 });
+  const { tools, ...sample } = await list(10);
+  assert.deepEqual(tools?.add, { target: "view", id: "all", panel: "choose", label: { key: "feed.ui.add-source" } });
+  assert.deepEqual(tools?.filters?.map(field => [field.id, field.choices[0]?.value]),
+    [["status", "all"], ["source", "all"], ["time", "all"], ["order", "newest"]]);
+  assert.deepEqual(sample, { sections: [first, { title: "Alpha", rows: [{ id: untitled, title: "Untitled message" }] }], more: 0 });
+  assert.deepEqual(await list(5), { sections: [first], more: 1, tools });
+  const query = (search: string, filters: { id: string; value: string }[] = [], limit = 10) =>
+    boundActions.invoke(feedDirectoryListAction, { search, filters, limit });
+  const oldest = { id: ids.get(1), title: "News 1" };
+  assert.deepEqual((await query("nEws 1")).sections, [{ title: "Zulu", rows: [oldest] }]);
+  assert.deepEqual(await query("zulu", [{ id: "order", value: "oldest" }], 1),
+    { sections: [{ title: "Zulu", rows: [oldest] }], more: 5, tools });
+  assert.deepEqual((await query("News", [{ id: "source", value: alpha.source_id }])).sections, []);
+  feed.markRead(project_id, ids.get(1)!);
+  assert.deepEqual((await query("News 1", [{ id: "status", value: "unread" }])).sections, []);
+  const reading = await boundActions.invoke(feedDirectoryListAction, { limit: 10, opened: ids.get(1)!,
+    search: "News 1", filters: [{ id: "status", value: "unread" }] });
+  assert.deepEqual(reading.sections, [{ title: "Zulu", rows: [{ ...oldest, retained: true }] }]);
+  feed.setDisposition(project_id, ids.get(1)!, "saved");
+  assert.deepEqual((await query("", [{ id: "status", value: "saved" }])).sections, [{ title: "Zulu", rows: [oldest] }]);
 });

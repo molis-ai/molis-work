@@ -570,6 +570,71 @@ async function sourceArticle(b: Browser, name: string, title = name) {
   return { name, source: source.source_id, item: item.item_id };
 }
 
+test("Directory tools search and filter Feed without a second list beside the reader", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const first = await sourceArticle(b, "North", "晨报"), other = await sourceArticle(b, "South", "晚报");
+  await page(b, t, 1440, 900);
+  const view = child(b);
+  const group = `[data-dir-owner="${plugin}"]`;
+  const row = (item: string) => `[data-directory-plugin="${plugin}"][data-directory-row="${item}"]`;
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelector('${row(first.item)}')?.checkVisibility()`);
+  await b.click(group + " [data-dir-search]");
+  await b.waitFor(`document.activeElement.matches('${group} [data-dir-query]')`);
+  await b.command("Input.insertText", { text: "晚报" }, b.sessionId);
+  await b.waitFor(`!document.querySelector('${row(first.item)}') && document.querySelector('${row(other.item)}')?.checkVisibility()`);
+  assert.equal(await b.evaluate("document.activeElement.value"), "晚报");
+  assert.equal(await b.evaluate(`document.querySelector('${row(other.item)} mark')?.textContent`), "晚报");
+  await b.click(row(other.item));
+  const reading = `document.querySelector('[data-feed-detail="${other.item}"]')?.checkVisibility()`;
+  await view.waitFor(`${reading} && !document.querySelector('[data-feed-column]').checkVisibility()`);
+  await shot(b, "directory-reader");
+  await b.click(group + " [data-dir-close]");
+  await b.waitFor(`document.querySelector('${row(first.item)}')?.checkVisibility()`);
+  await b.click(group + " [data-dir-menu]");
+  await b.waitFor(`document.querySelector('${group} [data-dir-field="source"]')?.checkVisibility()`);
+  await shot(b, "directory-filter");
+  await b.click(group + ' [data-dir-field="source"]');
+  await b.click(group + ` [data-dir-value="${first.source}"]`);
+  await b.waitFor(`document.querySelector('${row(first.item)}') && !document.querySelector('${row(other.item)}')`);
+  await b.click(group + ".mw-text-dir__summary [data-dir-clear]");
+  await b.waitFor(`document.querySelector('${row(other.item)}')?.checkVisibility()`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="saved"]');
+  await b.waitFor(`!document.querySelector('${row(first.item)}') && !document.querySelector('${row(other.item)}')
+    && document.querySelector('${group} [data-dir-edit]')?.checkVisibility()`);
+  assert.equal(await view.evaluate(reading), true);
+  await b.waitFor(`document.querySelector('${group}').closest('section').querySelector('.mw-text-dir__note')?.checkVisibility()`);
+  await shot(b, "directory-saved");
+  await b.click("[data-directory-toggle]");
+  await view.waitFor(`${reading} && document.querySelector('[data-feed-column]')?.checkVisibility()`);
+  await b.click("[data-directory-toggle]");
+  await b.click(group + " [data-dir-add]");
+  await view.waitFor("document.querySelector('[data-feed-choose-kind=\"source:custom-rss\"]')?.checkVisibility()");
+});
+
+test("Opening an unread result preserves the reading position and updates the count in the directory", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const article = await sourceArticle(b, "研究库", "周五前确认第二版报价");
+  await page(b, t, 1440, 900);
+  const group = `[data-dir-owner="${plugin}"]`, row = `[data-directory-row="${article.item}"]`;
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="unread"]');
+  const count = `document.querySelector('${group}.mw-text-dir__summary small')?.textContent`;
+  await b.waitFor(`${count} === "1 条"`);
+  await b.click(row);
+  await child(b).waitFor(`document.querySelector('[data-feed-detail="${article.item}"]')?.checkVisibility()`);
+  await b.waitFor(`${count} === "0 条" && document.querySelector('${row}')?.getAttribute('aria-current') === 'page'`);
+  await shot(b, "unread");
+  await b.click(group + " [data-dir-search]");
+  await b.command("Input.insertText", { text: "报价" }, b.sessionId);
+  await b.waitFor(`!document.querySelector('${row}')`);
+  await b.click(group + ".mw-text-dir__summary [data-dir-clear]");
+  await b.waitFor(`document.querySelector('${row} mark')?.textContent === '报价'`);
+});
+
 test("Feed reads the directory's article outside the current source and keeps it open when the directory closes", async t => {
   const b = await browser(t), plugin = builtinPluginUuid("feed");
   const first = await sourceArticle(b, "North"), other = await sourceArticle(b, "South");

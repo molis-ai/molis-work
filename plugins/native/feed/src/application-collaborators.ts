@@ -47,6 +47,7 @@ export function createFeedReads(ports: FeedApplicationPorts) {
   }
   return {
     page,
+    directory: ports.feed.query.directory,
     messagePage: (projectId: string, request: FeedItemPage) => {
       const column = feedSortColumn[request.sort ?? "newest"];
       return pageOf(page(projectId, { ...request, limit: request.limit + 1 }), request.limit,

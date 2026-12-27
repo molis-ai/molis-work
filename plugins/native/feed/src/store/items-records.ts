@@ -4,6 +4,7 @@ import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import {
   feedErrors,
   type FeedEvent,
+  type FeedDirectoryPage,
   type FeedItemPage,
   type FeedItemRecord,
   type FeedMaterialRecord,
@@ -43,6 +44,15 @@ export function createFeedRecords(db: FeedSql, goalLinks: FeedGoalLinks, options
     now,
     get,
     materials,
+    // No message content, linked objects or material lookups are needed to fill a directory.
+    directory: (page: FeedDirectoryPage) => {
+      const { where, values, order } = feedPageSelection(page, page.keepInUnread);
+      const count = page.countMatches ? ", COUNT(*) OVER () AS total" : "";
+      const items = db.all<{ item_id: string; title: string; read_at: string | null; total?: number }>(
+        `SELECT item_id, title, read_at${count} FROM feed_items${where} ORDER BY ${order} LIMIT ?`,
+        ...values, page.limit);
+      return { items, total: items[0]?.total ?? items.length };
+    },
     list: (projectId: string, page: FeedItemPage): FeedItemRecord[] => {
       const selected = feedPageSelection(page);
       const columns = "item_id,source_id,signal_id,signal_revision,kind,title,summary,source_kind,source_label,provider,external_id,url,origin_status,priority,tags_json,author,disposition,body_omitted,read_at,revision,source_created_at,source_updated_at,imported_at,updated_at";

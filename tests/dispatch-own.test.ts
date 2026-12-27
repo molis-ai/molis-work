@@ -275,13 +275,35 @@ test("of a conversation the platform answers for, a question, a wait held for th
   // Put away or deleted, a conversation still asking asks no more, though nothing is left to read of it.
   w.told.set("gone", { what: "asks" } as WorkExecutorNews);
   w.dispatches.over("gone");
-  assert.ok(!w.told.has("gone"));
+  await until(() => !w.told.has("gone"));
   // One call of the plugin's owns its round: what comes of it is that call's answer.
   w.script.parent.push(() => "Done.");
   const once = await w.dispatches.open({ title: "One call", role_id: "talker" }, by), before = w.toldEver.length;
   const call = await w.dispatches.startOwn(once, { task: "Check." }, { ...by, one_call: true });
   await w.ended(call);
   assert.deepEqual([w.toldEver.slice(before), w.failures], [[], []]);
+});
+
+test("the end of a round is taken back after it was told, however long that took and whatever becomes of it, and the round that takes it back runs", { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [], part: [] }), by = await w.authority(), order: string[] = [], held = Promise.withResolvers<void>();
+  // Whatever is read of a conversation to tell of it takes its time here, as the name a sleeping plugin has given it does.
+  const of = await w.dispatches.open({ title: "Talk", role_id: "talker" }, by), read = w.adapter.readSession.bind(w.adapter);
+  w.passing.by = () => { order.push(`passed after ${w.toldEver.length}`); throw new Error("database is locked"); };
+  await w.ended(await w.dispatches.startOwn(of, { task: "Check." }, by));
+  await until(() => w.told.get(of.id)?.what === "done");
+  assert.deepEqual([order, w.failures.length], [["passed after 0"], 1], "what could not be written is a failure on record, and the round ran");
+
+  const reached = Promise.withResolvers<void>();
+  let slow = true;
+  w.adapter.readSession = async session => { const view = await read(session); if (slow) { slow = false; reached.resolve(); await held.promise; } return view; };
+  w.dispatches.held(of.id);
+  await reached.promise;
+  const second = await w.dispatches.startOwn(of, { task: "Again." }, by);
+  await w.ended(second);
+  assert.equal(order.length, 1, "nothing is taken back while the round before is still being told of");
+  held.resolve();
+  await until(() => order.length === 2);
+  await until(() => w.told.get(of.id)?.key === `round-done:${second.run_id}`);
 });
 
 for (const [who, caller_tells, told] of [["the person began there", undefined, "here"], ["was handed over by one that tells what it asks", ["asks", "end"], "caller"], ["was handed over by one that tells only how it ends", ["end"], "here"]] as const) test(`a wait that goes on only by the person's word, of a round that ${who}, is told once by the right one`, { timeout: 60_000 }, async t => {

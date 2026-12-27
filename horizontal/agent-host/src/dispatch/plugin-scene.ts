@@ -289,12 +289,12 @@ export class PluginDispatches {
   began({ ref: run, frozen }: AgentRunHandle): void {
     const own = this.#isOwn(run.session_id);
     if (frozen.one_call || !own) return;
-    this.ports.passed(own);
+    // After what is still being told of the round before it, or that would be told once this one has begun. A round is taken, whether or not this can be written.
+    this.#inTurn(run.session_id, () => { if (!this.#closed) this.ports.passed(own); });
     this.#watch(run);
   }
-  /** Told of as it stands, each time that is otherwise, until it is over. */
-  #watch(run: AgentRunRef): void {
-    let last: AgentRunPhase | undefined;
+  /** Told of as it stands, each time that is otherwise, until it is over. `last`: how it stood as it was told of already. */
+  #watch(run: AgentRunRef, last?: AgentRunPhase): void {
     const off = this.#adapter.observe(run, ({ phase }) => {
       if (phase === last) return;
       last = phase;
@@ -307,7 +307,7 @@ export class PluginDispatches {
     void this.#boards.handouts.load(id).then(() => { if (this.#isOwn(id)) this.#news(id); }).catch(error => { if (!this.#closed) this.ports.failures.failed(id, error); });
   }
   /** The person put one of its own away or deleted it, so nothing may be left to read of it: what it asked is asked no more. */
-  over(id: string): void { const of = { space: this.ports.owner.project_id, id, session_id: id, title: "", role: null }; this.ports.tell(of, of, null); this.ports.passed(of); }
+  over(id: string): void { const of = { space: this.ports.owner.project_id, id, session_id: id, title: "", role: null }; this.#inTurn(id, () => { if (this.#closed) return; this.ports.tell(of, of, null); this.ports.passed(of); }); }
   #isOwn(id: string): DispatchConversation | undefined {
     const of = this.#conversation(id);
     return of && !of.taken && !of.handed_on ? of : undefined;
@@ -640,7 +640,7 @@ export class PluginDispatches {
   }
   /** `late`: nobody was here to tell it as it happened, so only what is news still is told (`tell`). */
   #news(id: string, late = false): void {
-    const told = (this.#telling.get(id) ?? Promise.resolve()).then(async () => {
+    this.#inTurn(id, async () => {
       const mine = this.#isOwn(id), told = mine && await this.#toldOf(id), own = mine && { ...mine, title: mine.title || (told?.here ? await this.#nameThere(mine) : "") }, part = own ?? this.#conversation(id);
       // One of its own is opened by its id, which is all a plugin without code knows it by.
       const of = own ? { item_id: id, ...own } : part && this.dispatches.scene.parentOf(part);
@@ -653,7 +653,10 @@ export class PluginDispatches {
       if (!wait || this.#closed) return;
       const offs = [part.handed_on, this.#boards.handouts.session(id)?.board].flatMap(board => board ? [this.#boards.watch(board, () => this.#news(id))] : []);
       this.#waiting.set(id, () => { for (const off of offs) off(); });
-    }).catch(error => { if (!this.#closed) this.ports.failures.failed(id, error); });
+    });
+  }
+  #inTurn(id: string, tell: () => void | Promise<void>): void {
+    const told = (this.#telling.get(id) ?? Promise.resolve()).then(tell).catch(error => { if (!this.#closed) this.ports.failures.failed(id, error); });
     this.#telling.set(id, told);
     void told.finally(() => { if (this.#telling.get(id) === told) this.#telling.delete(id); });
   }
@@ -695,7 +698,7 @@ export class PluginDispatches {
       this.#news(id, true);
       // One that still asks is answered, or closed with what it asks, from here on.
       const open = (await this.#adapter.readSession(this.#ref(id))).latest_run;
-      if (open && !isTerminalAgentPhase(open.phase) && !signal?.aborted) this.#watch(open.ref);
+      if (open && !isTerminalAgentPhase(open.phase) && !signal?.aborted) this.#watch(open.ref, open.phase);
     } catch (error) { this.ports.failures.failed(id, error); }
   }
 

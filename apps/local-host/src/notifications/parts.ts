@@ -1,4 +1,5 @@
 import type { WorkExecutorNews } from "@molis-ai/molis-work-contracts/platform/actions";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM } from "./kinds.js";
 import { withPersonNotices } from "./person-notices.js";
@@ -6,6 +7,9 @@ import { withPersonNotices } from "./person-notices.js";
 /** What there is to tell of a conversation, each with its kind and its words, the last for one that has no name yet. */
 export const NEWS = { asks: ["confirm", "workbench.assistant-notice.waiting-input", "workbench.assistant-notice.unnamed-waiting-input"], held: ["confirm", "workbench.assistant-notice.held", "workbench.assistant-notice.unnamed-held"],
   unfinished: ["stuck", "workbench.assistant-notice.failed", "workbench.assistant-notice.unnamed-failed"], done: ["done", "workbench.assistant-notice.completed", "workbench.assistant-notice.unnamed-completed"] } as const;
+
+/** A name is its plugin's to give, at any length: a notice says it in one line. */
+const NAME_CHARS = 120, shortName = (title: string): string => cutHead(title.replace(/\s+/gu, " ").trim(), NAME_CHARS);
 
 /** Under what keys that a conversation of a plugin's own is told of, with whose it is. */
 const OWN = "own:", ownKeys = (plugin_id: string) => `${OWN}${plugin_id}:`;
@@ -23,7 +27,7 @@ const LATE_NEWS_MS = 4 * 24 * 60 * 60 * 1000;
  * so neither takes back what the other told.
  */
 export function tellPart(home: string, { plugin_id, project_id }: { readonly plugin_id: string; readonly project_id: string }, of: { readonly id?: string; readonly title: string; readonly item_id?: string }, part: { readonly id: string; readonly title: string }, news: WorkExecutorNews | null, since?: string): void {
-  const prefix = `${of.id === part.id ? ownKeys(plugin_id) : "part:"}${part.id}:`, once = news && prefix + news.key, kind = news && NEWS[news.what][0], item = of.item_id ?? of.id, title = kind === "confirm" && of.title || part.title;
+  const prefix = `${of.id === part.id ? ownKeys(plugin_id) : "part:"}${part.id}:`, once = news && prefix + news.key, kind = news && NEWS[news.what][0], item = of.item_id ?? of.id, title = shortName(kind === "confirm" && of.title || part.title);
   withPersonNotices(home, news !== null, notices => {
     notices.over("confirm", prefix, kind === "confirm" ? once! : undefined);
     // What came to be so with nobody here to tell it, too long ago by now, is not told anew; what was told of it stands.

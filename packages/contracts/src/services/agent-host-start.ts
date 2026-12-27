@@ -530,7 +530,8 @@ interface AgentFrozenStartFields {
   one_call?: true;
   /**
    * The platform has the plugin's conversation do this work (`agent.conversation.takes_work`, `services.agents`), and whoever asked for it tells the person these things
-   * of it itself, and of what goes on from it (`continued_from`: that round has it from this one); the platform tells the rest. Absent on every other round.
+   * of it itself, and of what goes on from it as a wait is over or its question is answered (`goes_on`: that round has it from this one); the platform tells the
+   * rest, and a round the person starts or has go on after it was over. Absent on every other round.
    */
   caller_tells?: import("../platform/work-schedule-types.js").WorkExecutorTelling[];
   /** The language the round was told to reply in (`AgentStartAuthority.reply_language`); absent when it was told none. */

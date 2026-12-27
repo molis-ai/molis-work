@@ -178,7 +178,7 @@ export interface AgentStartAuthority {
   saw_pick?: string | null;
   /** The round answers one call of the plugin's (`services.agents`, a role that only reads or reports) and is all of it: it asks nobody, leaves nothing waiting, and nothing goes on from it. */
   one_call?: true;
-  /** Whoever handed this round's work over tells the person these things of it itself (`frozen.caller_tells`). One that goes on from another round has that from there. */
+  /** Whoever handed this round's work over tells the person these things of it itself (`frozen.caller_tells`). One that goes on from a wait, or takes up the answer to its question, has that from there. */
   caller_tells?: readonly import("@molis-ai/molis-work-contracts/platform/actions").WorkExecutorTelling[];
   /** Whose work the call that starts this round is for (`ActionCallContext.pieces_of_work`). Where it is for none, a round that goes on from another, or takes up the answer to its question, has that from there. */
   pieces_of_work?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution["pieces_of_work"];
@@ -656,8 +656,8 @@ export class AgentHost implements AgentHostApi {
     if (handing) resolvedTextMaterials.push(...handing.materials);
     const done_when = handouts?.session(session_id)?.done_when;
     if (done_when !== undefined && !byPerson(handouts!, session_id, opens)) resolvedTextMaterials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: done_when }));
-    // What whoever started it tells the person of what goes on from it stays theirs to tell: as the platform has it go on, or takes up an answer. One the
-    // person has go on themselves is theirs, and nobody follows it for whoever handed over the work before it.
+    // What whoever started it tells the person of what goes on from it stays theirs to tell: as a wait of it is over, also where the person did not let
+    // it wait, or as it takes up an answer. One that the person has go on after it was over is theirs, and nobody follows it for whoever handed over the work before it.
     const caller_tells = authority.caller_tells ?? ((authority.goes_on || request.resume_answer) && request.continued_from && (await this.#roundOf(runtimeId, request.session, request.continued_from)).frozen.caller_tells);
     // So is whose work it is: what it changes was changed for that, however many rounds it takes (S-partition-wake-scope).
     const pieces_of_work = authority.pieces_of_work?.length ? authority.pieces_of_work : handouts ? workOfRounds(handouts, session_id, authority.goes_on === "wait" ? await waitedWith(adapter, session, opens.from) : [opens.from ?? asked_in]) : [];

@@ -229,7 +229,7 @@ const FRAME_STAGE_SHELL = '.plugin-stage-shell:not([data-stage-custom-layout],.m
 export const PLUGIN_STAGE_FINISH_STYLES = /* @__PURE__ */ (() => PAGE_HEAD_STYLES + `
   :root[data-page-column] {
     /* A split reads within this pane. The host supplies the input geometry for single pages. */
-    --mw-page-center: 50%; --mw-page-width: 680px; --mw-page-gap: 12px;
+    --mw-page-center: 50vw; --mw-page-width: 680px; --mw-page-gap: 12px;
     ${PAGE_COLUMN}${FORM_COLUMN}${DOCUMENT_COLUMN}${WIDE_COLUMN}
   }
   body.immersive-workbench {

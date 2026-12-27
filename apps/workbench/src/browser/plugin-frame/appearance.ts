@@ -28,7 +28,7 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
   const directory = document.querySelector<HTMLElement>("[data-directory-pane]");
   const workspace = directory?.closest<HTMLElement>("[data-workspace]");
   const list = directory?.querySelector<HTMLElement>("[data-directory-list]");
-  const input = document.querySelector<HTMLElement>("[data-work-line-slot]");
+  const input = page && document.querySelector<HTMLElement>("[data-work-line-slot]");
   let sentColumn: string | undefined;
   let last: { left: number; right: number; axis: number } | undefined;
   let sequence = 0, pending = 0;
@@ -50,7 +50,7 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
     const split = document.body.hasAttribute("data-assistant-paired") ||
       pane.closest(".tab-workspace[data-split] .tab-workspace-panes:not([data-focused-only])");
     const axis = at.left + at.width / 2;
-    const single = page && !split && innerWidth > 760;
+    const single = !split && innerWidth > 760;
     // The directory moves the iframe before an ordinary message can move its contents.
     // Keep its previous width against the unchanged right edge until the child uses that edge.
     if (single && last && last.axis === axis && last.right === sheet.right && last.left !== sheet.left) {
@@ -70,7 +70,7 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
   };
   if (input) scope.whenVisible(signal => {
     const sizes = new ResizeObserver(align);
-    sizes.observe(page ? root : frame);
+    sizes.observe(root);
     sizes.observe(input);
     window.addEventListener("resize", align, { signal, passive: true });
     return () => { sizes.disconnect(); release(); };

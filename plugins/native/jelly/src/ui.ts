@@ -179,11 +179,11 @@ export const JELLY_STYLES = `
     b { display: block; font-weight: 500; }
     span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
   }
-  .jelly-editor { --jelly-edge: max(24px, calc((100% - 46rem) / 2)); min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .jelly-editor { --jelly-edge: var(--mw-document-insets, max(24px, (100% - 46rem) / 2)); min-width: 0; min-height: 0; display: flex; flex-direction: column; }
   .jelly-pick { margin: auto; padding-bottom: 10%; }
   .jelly-ebar { display: flex; align-items: center; gap: 8px; flex: none; min-height: 44px; padding-inline: var(--jelly-edge); }
   .jelly-note-day { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; .mw-input { width: 9.5rem; } }
-  .jelly-writing { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding: 16px var(--jelly-edge) 48px; > .jelly-md-src { flex: 1 0 auto; min-height: 12rem; overflow: hidden; } }
+  .jelly-writing { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding-block: 16px 48px; padding-inline: var(--jelly-edge); > .jelly-md-src { flex: 1 0 auto; min-height: 12rem; overflow: hidden; } }
   .jelly-md {
     font-size: 15px; line-height: 1.75; overflow-wrap: anywhere;
     > :first-child { margin-top: 0; }

@@ -386,6 +386,56 @@ test("a document list stays at the window center on every frame of directory and
   }
 });
 
+test("a to-do's follow-up panel and the workbench tools use the margins before moving the list", {
+  timeout: 120_000,
+}, async (t) => {
+  const b = await openGoalBrowser(
+    t,
+    "user",
+    undefined,
+    async () => JSON.stringify({ subject: "Booking", letter: "Please confirm." }),
+    undefined,
+    undefined,
+    { chrome, projectPlugins: ["todo"] },
+  );
+  if (!b) return;
+  const store = openTodoStore(b.homeDirectory, undefined, b.projectId!);
+  try {
+    store.create(
+      {
+        title: "Confirm the booking",
+        waiting: {
+          who: "Venue",
+          what: "Booking",
+          follow_up_on: null,
+          since: "2026-10-27",
+          contact: { channel: "email", address: "venue@example.com" },
+        },
+      },
+      { actor: "user", actorId: "test" },
+    );
+  } finally {
+    store.close();
+  }
+  await b.setViewport(1800, 990);
+  const id = builtinPluginUuid("todo");
+  await show(b, id);
+  const todo = await pluginFrameBrowser(t, b, id);
+  await todo.waitFor("document.querySelector('[data-todo-nudge]')?.checkVisibility()");
+  await todo.click("[data-todo-nudge]");
+  await todo.waitFor("document.querySelector('[data-todo-side]')?.checkVisibility()");
+  await checkSides(b, async () => {
+    const stage = await b.evaluate<Edges>(measure("[data-plugin-stage]"));
+    const panel = await todo.evaluate<Edges>(measure("[data-todo-side]"));
+    const list = await todo.evaluate<Edges>(measure("[data-todo-rows]"));
+    // The list leaves 12px of padding and a 4px gap before the panel.
+    const right = Math.min(1240 - stage.left, panel.left - 16);
+    checkColumn("waiting", list, right - 680, right);
+  });
+  await todo.click("[data-todo-side-close]");
+  checkColumn("waiting after closing", await todo.evaluate<Edges>(measure("[data-todo-rows]")), 560, 1240);
+});
+
 // Each entry measures the visible content, in the plugin's own document.
 // Multi-column tools use their full pane instead of the input's measure.
 const editors: Record<string, [string, string, number | "46rem"]> = {
@@ -479,6 +529,21 @@ test("shipped plugin columns stay on the window axis when either or both sides o
         const left = Math.min(900 - width / 2, parent.right - width - 20);
         checkColumn(name + " editor", box, left, left + width);
       });
+      if (name === "jelly") {
+        await frame.click("[data-jelly-tab=notes]");
+        await frame.waitFor("document.querySelector('[data-jelly-act=new-note]')?.checkVisibility()");
+        await frame.click("[data-jelly-act=new-note]");
+        await frame.waitFor("document.querySelector('[data-jelly-note-body]')?.checkVisibility()");
+        const measureWidth = await frame.evaluate<number>(
+          "46 * parseFloat(getComputedStyle(document.documentElement).fontSize)",
+        );
+        await checkSides(b, async () => {
+          const { box } = await bounds("[data-jelly-notes-editor] [data-jelly-note-body]");
+          const { box: pane } = await bounds("[data-jelly-notes-editor]");
+          const start = Math.max(pane.left + 24, 900 - measureWidth / 2);
+          checkColumn("note beside the index", box, start, start + measureWidth);
+        });
+      }
     });
   }
 });

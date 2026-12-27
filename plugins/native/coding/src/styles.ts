@@ -18,7 +18,7 @@ export const CODING_STYLES = `
 [data-coding-subagents] textarea { width:100%; resize:vertical; }
 .coding-plan-after { color:var(--muted); font-size:12px; }
 .coding-material pre { max-height:14rem; max-width:100%; overflow:auto; white-space:pre; font-size:12px; }
-[data-coding-workbench] { container: molis-coding / inline-size; --coding-bar: var(--mw-page-width, var(--mw-bar-column, 680px)); --coding-reading: var(--coding-bar); } /* the reading column starts at the left edge of the bar's input (UIV-19; the bar says its width and where it stands) and is 720px wide where the dialogue has the room (POLISH-25), the bar's own width at least */
+[data-coding-workbench] { container: molis-coding / inline-size; --coding-reading: var(--mw-page-width, var(--mw-bar-column, 680px)); }
 .coding-layout { height:100%; min-height:0; }
 /* One of the two is on show: the front page, or a conversation (browser/main/home.ts). */
 [data-coding-detail=true] .coding-home, [data-coding-workbench]:not([data-coding-detail=true]) .coding-stage, .coding-home-back { display:none; }
@@ -211,7 +211,7 @@ dialog.coding-palette::backdrop { background:var(--scrim); }
 [data-coding-question],.coding-cards { max-width:var(--coding-reading); margin:16px auto 24px; }.coding-cards { display:grid; gap:12px; }
 .coding-composer { flex:none; display:flex; flex-direction:column; align-items:center; gap:8px; border:0; background:transparent; }
 /* What sits over the bar's box keeps the box's own width (the turns alone read at 720): wider, its right end would run under the workbench's 帮助. */
-.coding-composer > * { width:min(100%, var(--coding-bar)); }
+.coding-composer > * { width:min(100%, var(--coding-reading)); }
 
 /* A ring and a percentage under the composer; the panel opens above it. */
 .coding-meter { position:relative; flex:none; }

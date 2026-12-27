@@ -2,7 +2,6 @@ export const TODO_STYLES = `
   [data-todo=workbench] { --plugin-tint: var(--ink-soft); }
   [data-todo=workbench] .todo-list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
   /* The page: its name and how much is in it, the views under them, then the parts (docs/design/whole-product, 125-1 \`todos\`). */
-  body.immersive-workbench .plugin-stage-shell[data-todo=workbench] > .todo-list.plugin-stage-list { padding-inline: var(--mw-page-insets, max(24px, calc((100% - 680px) / 2))); }
   .todo-views { display: flex; flex-wrap: wrap; gap: 2px; max-width: 100%; }
   .todo-views .mw-toggle { flex: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
   @container plugin-stage (max-width: 520px) {
@@ -85,8 +84,13 @@ export const TODO_STYLES = `
   .todo-side { position: absolute; inset: 12px 12px auto auto; z-index: 4; box-sizing: border-box; display: flex; flex-direction: column; width: var(--todo-side-w); max-height: calc(100% - 24px); margin: 0; border-radius: var(--r-card); background: var(--paper); box-shadow: var(--lift-3); animation: craft-rise var(--dur-arrive) var(--ease-quint) both; }
   .todo-side[hidden] { display: none; }
   [data-todo=workbench] { --todo-side-w: min(360px, 44cqi); }
-  [data-todo=workbench][data-todo-side-open] { --todo-side-room: calc(var(--todo-side-w) + 16px); }
-  body.immersive-workbench .plugin-stage-shell[data-todo=workbench][data-todo-side-open] { > .plugin-stage-list { margin-right: var(--todo-side-room); padding-right: 24px; } > .plugin-stage-workspace { right: var(--todo-side-room); } }
+  /* Both absolute pages measure their insets against the first track. The panel stays at the frame's right edge. */
+  @container plugin-stage (width > 860px) {
+    body.immersive-workbench .plugin-stage-shell[data-todo=workbench][data-todo-side-open] {
+      display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--todo-side-w) + 16px);
+      > :is(.plugin-stage-list, .plugin-stage-workspace) { grid-column: 1 / 2; }
+    }
+  }
   .todo-side-head { display: flex; flex: none; align-items: center; gap: 8px; padding: 14px 12px 6px 20px; }
   .todo-side-head > h2 { flex: 1; min-width: 0; margin: 0; font-size: 17px; font-weight: var(--weight-title, 600); line-height: 1.4; }
   .todo-side-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 12px; padding: 4px 20px 20px; }
@@ -110,8 +114,7 @@ export const TODO_STYLES = `
   .todo-nudge-after { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; line-height: 1.65; color: var(--muted); }
   .todo-side .todo-nudge-after > :is(.mw-select, .mw-select-picker) { flex: none; width: auto; min-width: 0; max-width: 100%; }
   @container plugin-stage (max-width: 860px) {
-    [data-todo=workbench][data-todo-side-open] { --todo-side-room: 0px; }
-    body.immersive-workbench .plugin-stage-shell[data-todo=workbench][data-todo-side-open] { > .plugin-stage-list { margin-right: 0; visibility: hidden; } > .plugin-stage-workspace { right: 0; visibility: hidden; } > .todo-side { inset: 0; width: auto; max-height: none; border-radius: 0; box-shadow: none; } }
+    body.immersive-workbench .plugin-stage-shell[data-todo=workbench][data-todo-side-open] { > :is(.plugin-stage-list, .plugin-stage-workspace) { visibility: hidden; } > .todo-side { inset: 0; width: auto; max-height: none; border-radius: 0; box-shadow: none; } }
   }
 
   .todo-section-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-height: 28px; margin-top: 26px; color: var(--muted); font-size: 13px; }

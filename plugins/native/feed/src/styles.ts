@@ -205,10 +205,7 @@ ${F} > .feed-setup-panel { grid-column: 2; grid-row: 1; position: relative; inse
 ${F}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="add"]) > .feed-stage-workspace { display: none; }
 .feed-setup-panel .feed-task-dialog-shell { width:100%; height:100%; display:flex; flex-direction:column; min-height:0; }
 /* The title, the body and the footer share one axis, the form measure (spec §2.2 同轴): each is padded to the same centred column. */
-.feed-setup-panel {
-  --feed-form-end: clamp(24px, 100cqi - var(--mw-page-center, 50cqi) - var(--measure-form)/2, 100% - var(--measure-form) - 24px);
-  --feed-form-inline: max(24px, 100% - var(--measure-form) - var(--feed-form-end)) var(--feed-form-end);
-}
+.feed-setup-panel { --feed-form-inline: var(--mw-form-insets, max(24px, 50% - 380px)); }
 .feed-setup-panel .mw-form__header { padding-block:24px 12px; padding-inline:var(--feed-form-inline); border:0; display:flex; justify-content:space-between; flex:none; }
 .feed-setup-panel .mw-form__header h2 { margin:0; font-weight: var(--weight-title, 600); font-size:17px; }
 .feed-setup-panel .mw-form__header p { margin:8px 0 0; font-size:12px; line-height:1.6; color:var(--muted); }
@@ -396,7 +393,7 @@ ${singlePage(`html[data-directory-beside] ${F}`)}
 .source-workbench { width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; }
 .source-workbench:not([hidden]) { display: block; }
 /* A source's own page: one column on the form measure, the header and every settings section on the same axis. */
-.source-detail { margin-inline: var(--feed-form-inline, var(--mw-form-insets, max(24px, 50% - 380px))); padding: 32px 0 72px; }
+.source-detail { margin-inline: var(--mw-form-insets, max(24px, 50% - 380px)); padding: 32px 0 72px; }
 .source-detail-header { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: start; gap: 12px; margin: 0 0 12px; }
 .source-detail-mark { width: 40px; height: 40px; border-radius: var(--r-control, 10px); color: var(--ink-soft); background: var(--control-fill); display: grid; place-items: center; }
 .source-detail-mark svg { width: 20px; height: 20px; stroke-width: 1.6; }

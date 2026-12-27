@@ -1,6 +1,6 @@
 {
-  "revision": "11217a313ed147fe215c44f8c48442420f089158",
-  "generatedAt": "2026-12-27T14:13:31Z",
+  "revision": "27248a66e7e4a04db381d7afe196ce6ecd6ff144",
+  "generatedAt": "2026-12-27T14:17:28Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8958,7 +8958,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/11217a313ed147fe215c44f8c48442420f089158/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/27248a66e7e4a04db381d7afe196ce6ecd6ff144/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10112,10 +10112,6 @@
       "title": "修复跨空间草稿回填和命令误计，明确助理的操作回执"
     },
     {
-      "number": 4181,
-      "title": "134-6 · 从项目资料打开文档时露出正文"
-    },
-    {
       "number": 4193,
       "title": "修复全量回归中的工作台切换、审批按压、插件操作和状态同步测试"
     },
@@ -10144,20 +10140,12 @@
       "title": "委派写入按原审核项交付本人的核对结果"
     },
     {
-      "number": 4229,
-      "title": "refactor(local-host): fail-closed assistant memory permissions, flatten 5 thin classes, split assistant giants, migrate isAbortError"
-    },
-    {
       "number": 4230,
       "title": "同步 Coding 写后检查三个用例的七处严格预期"
     },
     {
       "number": 4231,
       "title": "Inbox · 让 AI 操作只处理当前消息，返回列表时同步工作台并保留刷新中的菜单焦点"
-    },
-    {
-      "number": 4232,
-      "title": "refactor(local-host): split agent-host-composition, fold notifications 12->4, dismantle configured-text-port, slim AgentWorks"
     },
     {
       "number": 4233,
@@ -10170,6 +10158,10 @@
     {
       "number": 4235,
       "title": "恢复 Coding 等待与报告测试的语言上下文，核对权限、状态和任务身份"
+    },
+    {
+      "number": 4236,
+      "title": "按实际三语回执验证插件与宿主，修复 macOS 混合材料 OCR 回归"
     }
   ]
 }

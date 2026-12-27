@@ -175,7 +175,7 @@ test('T5 SQLite conflict pages bound owner reads and restart on a committed chan
 });
 
 test('T6 merges interleaved journals with exact totals, stable cursors and partition switches', async t => {
-  const { pagedPartitionedReplica, withConflictPartition } = await import('@molis-ai/molis-work-app-local-host');
+  const { pagedPartitionedReplica, withConflictPartition } = await import('@molis-ai/molis-work-app-local-host/testing');
   const owners = new Map<string, ReturnType<typeof createSqliteReplica>>();
   const databases: DatabaseSync[] = [];
   for (const id of ['odd', 'even']) {
@@ -212,7 +212,7 @@ test('T6 merges interleaved journals with exact totals, stable cursors and parti
 });
 
 test('T6 a failed or aborted cycle closes all borrowed owner connections and rejects late uses', async () => {
-  const { syncOwnerConnection, withSyncOwnerConnections } = await import('@molis-ai/molis-work-app-local-host');
+  const { syncOwnerConnection, withSyncOwnerConnections } = await import('@molis-ai/molis-work-app-local-host/testing');
   const borrow = syncOwnerConnection<DatabaseSync>();
   const control = new AbortController();
   let opens = 0;
@@ -246,7 +246,7 @@ test('T6 warm GET /api/sync polls open zero SQLite handles with the project owne
 });
 
 test('T6 B-09 settings joins simultaneous catalog refreshes, invalidates on a local mutation and says so on the page bus', async t => {
-  const { LocalPersonalSync, onPlatformChange } = await import('@molis-ai/molis-work-app-local-host');
+  const { LocalPersonalSync, onPlatformChange } = await import('@molis-ai/molis-work-app-local-host/testing');
   const home=mkdtempSync(join(tmpdir(),'sync-directory-'));
   t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example','fixture','alice');

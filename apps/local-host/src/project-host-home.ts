@@ -11,7 +11,8 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostActionClient } from "./local-host-project-line.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
-import { sameAttentionContent } from "./attention-reader.js";
+import { sameAttentionContent } from "@molis-ai/molis-work-service-attention";
+import { attentionIn } from "./attention-owners.js";
 import { createSearchHost, type SearchHost } from "./search-actions.js";
 import { partitionPluginHostFor } from "./partition-plugin-host.js";
 import { createPlacementHost, type PlacementHost, type PlacementProjectRecord } from "./placement-actions.js";
@@ -56,7 +57,7 @@ export function homeSearchHost(parts: HomeServicesParts): SearchHost {
     ownerContext,
     sameContent: projectId => {
       const open = parts.host().openRuntimes().find(runtime => runtime.project_id === projectId);
-      return open && sameAttentionContent(open.store.db, home, projectId);
+      return open && sameAttentionContent(attentionIn(open.store.db, home, projectId));
     },
     // A project is gone only when the catalog no longer has it and no runtime of it is open (deletion closes it first).
     knownProjects: async () => parts.catalog.runner

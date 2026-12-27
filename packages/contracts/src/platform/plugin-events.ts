@@ -90,7 +90,6 @@ export const pluginEventErrors = /* @__PURE__ */ defineErrorCodes("plugin", {
   event_delivery_revoked: "unavailable",
   event_recovery_changed: "conflict",
   event_recovery_invalid: "invalid",
-  event_subscription_invalid: "invalid",
 });
 
 export type PluginEventErrorCode = `plugin.${keyof typeof pluginEventErrors & string}`;

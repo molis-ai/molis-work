@@ -2,7 +2,7 @@ import {completeInstallationLogin} from './installation-login.ts';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER } from "@molis-ai/molis-work-app-local-host";
+import { NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER } from "@molis-ai/molis-work-app-local-host/testing";
 import { createTrialAuthServer,trialAccountConfig } from "../../examples/personal-trial-tools/mock-auth.mjs";
 
 /** Only remote identity is substituted; installed clients still perform real PKCE, credential storage and account selection. */

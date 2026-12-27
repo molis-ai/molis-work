@@ -15,7 +15,8 @@ import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, skillAuthoringActions,
 import { currentObservationSource, readRecords } from "@molis-ai/molis-work-service-observation";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import type { HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, PLUGIN_INSTALL_PERMISSIONS, handlePluginTrustHttp, homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { contentBundle } from "./fixtures/content-package.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { packageAuthor } from "./fixtures/package-author.js";

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { liveSessions } from "../apps/local-host/dist/sessions-actions.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";

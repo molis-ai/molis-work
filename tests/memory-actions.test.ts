@@ -10,14 +10,15 @@ import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PR
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryWriteRequest } from "@molis-ai/molis-work-contracts/services/memory";
 import type { AgentMemoryCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { ASSISTANT_STORE_NAME, AssistantStore, MolisWorkLocalHost, assistantMemorySourcePort, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, assistantMemorySourcePort, memoryRuntimePolicy, memorySources, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_PLUGIN_ID, ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { acquireStorageOwner, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { memoryHostFor, registerMemoryHost } from "../apps/local-host/dist/memory/memory-host.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-web-actions.js";
-import { assistantRoundActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";

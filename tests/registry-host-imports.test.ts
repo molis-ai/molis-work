@@ -15,7 +15,7 @@ const CATALOG_MODULES = ["./plugin-catalog.js", "./builtin-plugins.js"];
 /** Shell rendering the Host still calls: `sideOpenedPlugins` takes the Host's own entries, `pluginTabTitles` only titles tabs. */
 const RENDERING = ["sideOpenedPlugins", "pluginTabTitles"];
 /** A3 删: the artifact types' five, left for ac-artifacts. This list only shrinks. */
-const ARTIFACT_FIVE = ["HOST_ARTIFACT_PRODUCERS", "artifactContinuers", "artifactReferrerActions", "artifactTypeDeclarations", "declaredArtifactTypes", "ArtifactTypeDeclaration"];
+const ARTIFACT_FIVE = ["HOST_ARTIFACT_PRODUCERS", "artifactContinuers", "artifactTypeDeclarations", "declaredArtifactTypes", "ArtifactTypeDeclaration"];
 
 const root = new URL("../", import.meta.url).pathname;
 

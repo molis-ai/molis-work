@@ -4,7 +4,8 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { BUILTIN_PLUGIN_REGISTRY, defaultProjectPluginUuids, PREINSTALLED_LIST, releaseProfile } from "@molis-ai/molis-work-app-local-host";
+import { releaseProfile } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, defaultProjectPluginUuids, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 import { createProjectsSchema, defaultInitialProjectPluginIds, ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 

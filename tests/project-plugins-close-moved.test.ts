@@ -3,9 +3,11 @@ import { mkdtempSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
-  DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, ensureProjectPlugins, openProjectVersionStores, projectPluginPlatforms, releaseProjectPlugins, seedDemoBoard,
-} from "@molis-ai/molis-work-app-local-host";
+  DEMO_PROJECT_ID, LocalProjectDatabase, ensureProjectPlugins, openProjectVersionStores, projectPluginPlatforms, releaseProjectPlugins,
+  seedDemoBoard,
+} from "@molis-ai/molis-work-app-local-host/testing";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 

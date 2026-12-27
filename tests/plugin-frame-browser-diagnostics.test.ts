@@ -1,6 +1,6 @@
 import { takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createHash } from "node:crypto";
-import { codeStyleKey } from "@molis-ai/molis-work-app-local-host";
+import { codeStyleKey } from "@molis-ai/molis-work-app-local-host/testing";
 import { releasePage } from "./fixtures/release-pages.js";
 import { frameDocumentFor } from "./fixtures/frame-documents.js";
 import { renderPluginFrameSurface } from "@molis-ai/molis-work-app-workbench";

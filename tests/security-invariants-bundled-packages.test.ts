@@ -14,8 +14,11 @@ import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platfor
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { packBundledContent, runPluginCli } from "@molis-ai/molis-work-plugin-cli";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, bundledPackagesDirectory, homeAgentDefinitions,
-  molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard, type BundledPluginList } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import {
+  DEMO_PROJECT_ID, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, bundledPackagesDirectory, homeAgentDefinitions,
+  molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard, type BundledPluginList,
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { contentBundle } from "./fixtures/content-package.js";
 import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { caller, sandboxTimeout } from "./fixtures/installed-package-host.js";

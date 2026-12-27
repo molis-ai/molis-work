@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { TestContext } from "node:test";
-import { codePackageDefinition, confinedNodeArgs, createHostPermissions, EXTENSION_HOST_DIRECTORY, ExtensionHost, type ExtensionHostOptions, type LocalAccessPolicy } from "@molis-ai/molis-work-app-local-host";
+import { codePackageDefinition, confinedNodeArgs, createHostPermissions, EXTENSION_HOST_DIRECTORY, ExtensionHost, type ExtensionHostOptions, type LocalAccessPolicy } from "@molis-ai/molis-work-app-local-host/testing";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { type PluginContribution, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
-import { QUESTION_CARD_TYPES, createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
+import { QUESTION_CARD_TYPES, createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";

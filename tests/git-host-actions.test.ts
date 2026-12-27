@@ -4,7 +4,7 @@ import test from "node:test";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { gitActions, GIT_ACTIONS } from "@molis-ai/molis-work-plugin-git";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";

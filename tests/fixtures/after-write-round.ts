@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { AgentReviewRequest, AgentWriteChecker } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptDispatch } from "../../horizontal/agent-host/dist/model-dispatch.js";
-import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import { AgentReviewQueue, createPrologueNodeAdapter, modelDispatch } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";

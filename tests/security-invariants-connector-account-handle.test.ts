@@ -6,7 +6,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   checkCandidateKey, cliCall, cliLoginJob, connectCli, connectorManagementActions, connectorRecordActions, HomeServices, inspectApiConnection,
   inspectCliConnection, installedAuthPins, lastConnectorCheck, readCliIdentity, startCliLogin, withConnectorConnections,

@@ -479,7 +479,6 @@ const notifyAfterAsync = async <T>(home: string, pending: Promise<T>): Promise<T
 const contextBindingValidation = createRuntimeProjectBindingValidation({
   normalizeProjectWorkspace,
 });
-export const { normalizeRuntimeWorkContext } = contextBindingValidation;
 const { normalizeRuntimeWorkspaceContext } = contextBindingValidation;
 
 /** A terminal's runtime work context belongs to its project for this session; called inside the catalog's transaction. */

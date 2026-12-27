@@ -1,6 +1,6 @@
 import { ISOLATED_OWNERS } from "./isolated-host.js";
 import { DatabaseSync } from "node:sqlite";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { createActionMcpPorts, handleMcpMessage, serveMcpStdio } from "@molis-ai/molis-work-app-mcp";
 import { defineAction, definePlugin } from "@molis-ai/molis-work-plugin-sdk";

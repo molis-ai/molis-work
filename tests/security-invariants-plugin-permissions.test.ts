@@ -4,7 +4,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-w
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host/testing";
 import { PACKAGE_PLUGIN_ID, packageManifest } from "./fixtures/code-package.js";
 
 // PG-002, S-94 (docs/system/SECURITY-INVARIANTS.md), install means grant (user decision 2026-11-28): the one consent given at install allows every

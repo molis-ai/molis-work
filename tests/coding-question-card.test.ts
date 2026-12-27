@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { agentQuestionHtml } from "@molis-ai/molis-work-app-local-host";
+import { agentQuestionHtml } from "@molis-ai/molis-work-app-local-host/testing";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { pageText } from "./fixtures/page-text.js";
 

@@ -709,8 +709,8 @@ test("a child waits for the person until the last thing it asked is decided, and
 });
 
 // SAI-06/08/09/10: original pending owner, normal-shutdown recovery in the folder the parent works in.
-for (const scenario of ["live", "parked"] as const) test(`child original question answers once${scenario === "live" ? " while live" : " after normal shutdown and resumes only its queued answer"}`, { timeout: 60_000 }, async t => {
-  const parked = scenario === "parked";
+for (const scenario of ["live", "parked", "parked fact"] as const) test(`child original question answers once${scenario === "live" ? " while live" : ` after normal shutdown and resumes only its queued answer${scenario === "parked" ? "" : ", asked as a fact its parent may know"}`}`, { timeout: 60_000 }, async t => {
+  const parked = scenario !== "live", fact = scenario === "parked fact";
   let childCalls = 0, parentCalls = 0;
   let allowed = new Set<string>();
   let withdrawAtAcceptance = false, acceptanceChecks = 0;
@@ -724,7 +724,7 @@ for (const scenario of ["live", "parked"] as const) test(`child original questio
     }
     if (++childCalls === 1) {
       await ask.promise;
-      return reply({ name: "ask-user", input: { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true }] } });
+      return reply({ name: "ask-user", input: { ...(fact ? { purpose: "information" } : {}), why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true }] } });
     }
     assert.match(JSON.stringify(body.messages), /45/u, "the actual child model consumes the original answer");
     if (parked && childCalls === 2) return reply({ name: "read", input: { path: "placement.txt" } });
@@ -773,6 +773,7 @@ for (const scenario of ["live", "parked"] as const) test(`child original questio
       stop = observe();
       await f.until(() => seen.length > 0);
       assert.equal(seen[0], "waiting");
+      assert.deepEqual((await f.adapter.recovery!.inspect(ownerSession)).runs.map(run => run.subagent), [{ subagent_id: child.subagent_id, ...(fact ? { asks_parent: true } : {}) }], "a fact its parent may know waits for this conversation, anything else for the person");
     }
     const view = await port().conversation!(parent.ref, child.subagent_id), question = view.questions[0]!;
     assert.equal(question.questions?.[0]?.prompt, "时长"); assert.equal(question.questions?.[0]?.type, "number");

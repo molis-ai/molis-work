@@ -631,7 +631,8 @@ test("a form collects on this computer and through answer files, honestly", asyn
 });
 
 test("F-hc2-17: closing MolisWorkLocalHost while placement carry settling is in flight drains cleanly with zero unhandled rejections", async t => {
-  const { LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost } = await import("@molis-ai/molis-work-app-local-host");
+  const { MolisWorkLocalHost } = await import("@molis-ai/molis-work-app-local-host");
+  const { LOCAL_OWNER_PERMISSIONS } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { placementActions } = await import("@molis-ai/molis-work-contracts/services/placement");
   const home = await mkdtemp(join(tmpdir(), "placement-close-"));
   t.after(() => rm(home, { recursive: true, force: true }));

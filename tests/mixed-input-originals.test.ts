@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
-import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { deliveryNote } from "../apps/local-host/dist/assistant/assistant-view-html.js";
 import type { AssistantMemoryCandidate, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";

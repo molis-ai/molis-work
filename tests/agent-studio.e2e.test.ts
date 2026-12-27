@@ -40,7 +40,7 @@ import {
   PLUGIN_INSTALL_PERMISSIONS,
   pluginInstallActions,
   PluginPackageStore,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import {
   PLUGIN_STUDIO_AGENT_OWNER,

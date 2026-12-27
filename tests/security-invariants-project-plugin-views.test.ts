@@ -1,10 +1,11 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
-import { createLocalHostWorkbenchRenderer, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { createLocalHostWorkbenchRenderer } from "@molis-ai/molis-work-app-local-host";
+import { pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { codeBundle, packageAuthor, packageManifest, PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { person, ref } from "./fixtures/home-sandbox.js";

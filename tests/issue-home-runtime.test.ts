@@ -1,5 +1,5 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { changeMcpClientCredential, partitionPluginScope, pluginPagesFor, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, partitionPluginScope, pluginPagesFor, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { crc32 } from "node:zlib";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, openHomePluginStore, PREINSTALLED_PACKAGES, readHomePluginInstallations, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, openHomePluginStore, PREINSTALLED_PACKAGES, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host/testing";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { issuesActions, ISSUES_PLUGIN_ID, type CreatedIssue, type Issue } from "@molis-ai/molis-work-plugin-issues";

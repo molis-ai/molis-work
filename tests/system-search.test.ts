@@ -26,7 +26,8 @@ import { SEARCH_PROVIDER_ID, searchActions } from "@molis-ai/molis-work-contract
 import { searchEntriesPage, bindSearchEntriesHandler, inspectActionDeclarations, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { acquireStorageOwner, homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host/testing";
 import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";

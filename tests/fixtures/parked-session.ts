@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { ensureSystemAgentService, existingPartitionPluginHost, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, existingPartitionPluginHost, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { codingToolResponse } from "./coding-sdk-runtime.js";
 import { finishStep } from "./external-checks.js";
 import { recordingTextModel } from "./recording-text-model.js";

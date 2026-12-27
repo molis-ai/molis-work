@@ -8,7 +8,7 @@ import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { createFeedContentHandlers, feedManifest, type FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
 import { feedDirectoryListAction } from "../plugins/native/feed/dist/content-actions.js";
 import { createDemoFeedApplication } from "./fixtures/feed-assembly.js";

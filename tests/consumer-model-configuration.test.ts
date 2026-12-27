@@ -7,7 +7,7 @@ import { LocalSqliteStorage, LocalCatalogMetadata, createFileSecretStore, runWit
 import { createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
 import { ModelProviderStore, bindPrologueInference } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
-import { initializeCatalog, CATALOG_SCHEMA_VERSION } from "@molis-ai/molis-work-app-local-host";
+import { initializeCatalog, CATALOG_SCHEMA_VERSION } from "@molis-ai/molis-work-app-local-host/testing";
 type Selection = { provider_id: string; model_id: string };
 const completion = (home: string, selection?: Selection) => hostCompleteText({ homeDirectory: home, ...(selection ? { selection } : {}) });
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";

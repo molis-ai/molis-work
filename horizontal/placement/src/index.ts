@@ -14,7 +14,9 @@ export {
   type KeptVersionCarryPorts, type KeptVersionLibraryPort, type PlacementEntries, type PlacementPorts, type PlacementScope,
 } from "./operations.js";
 export { previewProjectCopy, executeProjectCopy, projectCopyIdentities, createProjectCopyJournal, type ProjectCopyPreviewInput, type ProjectCopySource, type ProjectCopyPreview, type ProjectCopyPreviewView, type ProjectCopyPreviewEntry, type ProjectCopyBlocker, type ProjectCopyIdentityInput, type ProjectCopyJournal, type ProjectCopyPlan, type ProjectCopyReceipt, type ProjectCopyExecution } from "./project-copy.js";
-export { PublishingService, publishingErrors, PUBLISHING_SCHEMA_SQL, publishedVersionUuids, publishingReferences, publishingRows, publishingTargets, PUSH_REFERENCE_COLUMNS, PUSH_TARGET_COLUMNS, PUSH_VERSION_COLUMNS, lineageIdOf, referenceIdOf, type OpenedPublication, type PublishedVersionFacts, type PublishingPlugin, type PublishingPorts, type PublishingDatabase, type PublishingRow } from "./publishing.js";
+export { PublishingService, publishingErrors, PUBLISHING_SCHEMA_SQL, publishedVersionUuids, publishingReferences, publishingRows, publishingTargets, referenceIdOf, type OpenedPublication, type PublishedVersionFacts, type PublishingPlugin, type PublishingPorts, type PublishingDatabase, type PublishingRow } from "./publishing.js";
+export { PUBLISHING_JOURNAL, publishingLibrarySql, publishingReplica } from "./publishing-replica.js";
+export { portableContent, publisherOf, relatedLineages, validCorrespondence } from "./correspondence.js";
 export { PLACEMENT_HOME_TABLES, PLACEMENT_TITLES_SCHEMA_SQL, placementTitles, type PlacementTitlesDatabase, type PlacementTitlesStore } from "./titles.js";
 
 /** How many related objects are read back from their owners at once (M12-07). */

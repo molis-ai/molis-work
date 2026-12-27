@@ -10,6 +10,7 @@ import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, type AttentionHandlin
 import type { PluginAttentionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { ProjectReplicaDefinition, ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { checkAttentionEntry, isIsoTimestamp, isRecord, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
+import { replicaMarkSql, replicaSchemaSql, seedReplicaStateSql } from "@molis-ai/molis-work-sync-journal";
 
 type Row = Record<string, unknown>;
 type Statement = {
@@ -28,7 +29,7 @@ export interface AttentionSqliteDatabase {
  * `services.attention.setStatus` with the call's actor and the platform clock. Every owner keeps its entries in its own partition library
  * (`ATTENTION_TABLE_SQL`); this table holds only the person's handling.
  */
-export const ATTENTION_DISPOSITIONS_SQL = `
+export const ATTENTION_SCHEMA_SQL = `
     CREATE TABLE IF NOT EXISTS attention_dispositions (
       project_id TEXT NOT NULL REFERENCES project_root(project_id) ON DELETE CASCADE,
       owner_plugin_uuid TEXT NOT NULL,
@@ -42,8 +43,6 @@ export const ATTENTION_DISPOSITIONS_SQL = `
       PRIMARY KEY (project_id, owner_plugin_uuid, entry_id)
     );
 `;
-
-export const ATTENTION_SCHEMA_SQL = ATTENTION_DISPOSITIONS_SQL;
 
 const OWNED_COLUMNS = ATTENTION_ENTRY_COLUMNS.join(", ");
 
@@ -182,6 +181,19 @@ export function attentionContentReplicationDefinition(
     validate: (rows, projectId) => validateReplicatedDispositions(rows, projectId, portable),
   };
 }
+
+/**
+ * The journal of the person's waiting list ("等你", `system.attention`, 44B): one key per project, `[project, 'project_attention', project]`,
+ * marked by every change to the attention tables. It is the platform's, so it is here whichever plugin shows the list; until 44B it was
+ * the Inbox plugin's sync section and went with Inbox.
+ */
+export const ATTENTION_SYNC_JOURNAL = "attention";
+const attentionKey = (row: string) => `json_array(${row}.project_id,'project_attention',${row}.project_id)`;
+const attentionTables = attentionContentReplicationDefinition().tables.map(table => table.name);
+export const ATTENTION_SYNC_TRACKING_SQL = replicaSchemaSql(ATTENTION_SYNC_JOURNAL)
+  + `\n${seedReplicaStateSql(ATTENTION_SYNC_JOURNAL)}\n`
+  + attentionTables.flatMap(table => (["INSERT", "UPDATE", "DELETE"] as const).map(change =>
+    `CREATE TRIGGER IF NOT EXISTS ${ATTENTION_SYNC_JOURNAL}_${table}_${change.toLowerCase()} AFTER ${change} ON ${table} BEGIN ${replicaMarkSql(attentionKey(change === "DELETE" ? "OLD" : "NEW"), undefined, ATTENTION_SYNC_JOURNAL)} END;`)).join("\n");
 
 /** One record's size on the wire: ids, a digest, a status and times. How many there are is the section's own limit. */
 const DISPOSITION_BYTES = 8 * 1024;

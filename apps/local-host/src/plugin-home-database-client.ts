@@ -22,10 +22,11 @@ import { pluginDatabaseClient } from "./plugin-database-client.js";
 import { projectJournalBinding } from "./plugin-database-client.js";
 import { pluginRequests } from "./plugin-requests.js";
 import { readPluginApprovalOutcomeRecord } from "./project-replication-content.js";
-import { persistProjectReview, prepareProjectReview, recordConsumedDecision } from "./project-review-commands.js";
+import { recordConsumedDecision } from "@molis-ai/molis-work-service-permissions";
+import { persistProjectReview, prepareProjectReview } from "./project-review-commands.js";
 import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { overviewWriteJoiner, partitionOverviewLibraries } from "./partition-platform-services.js";
-import { attentionChanged } from "./attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { dropHomeTablesWhere, existingHomeTable, homeSlot, homeTable, homeTablesKey } from "@molis-ai/molis-work-host-base";
 
 /** How long a pooled partition library with no active lease stays open before closing; `releaseHeldHomeSqlite` closes it immediately. */

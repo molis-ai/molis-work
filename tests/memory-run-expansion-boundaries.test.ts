@@ -6,7 +6,8 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionView } from "@molis
 import { memoryStorePlace, type AgentActionClient, type AgentMemoryCaller, type AgentRecalledMemory, type AgentRunRef, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSendResult } from "@molis-ai/molis-work-contracts/services/assistant";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions, type MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
-import { ensureSystemAgentService, MolisWorkLocalHost, molisWorkHostProjectReference, prologueMemoryBackend, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, molisWorkHostProjectReference, prologueMemoryBackend, workspaceRefFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { PrologueAgentAdapter, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host/testing";
 import { MemoryService, openMemoryLedger } from "@molis-ai/molis-work-service-memory";

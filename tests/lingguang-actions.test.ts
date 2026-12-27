@@ -11,7 +11,8 @@ import { createLingguangPlugin, lingguangManifest, lingguangActions as actions, 
 import { openLingguangStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { type HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
-import { draftRequest, homeAgentDefinitions, molisWorkHostProjectReference, MolisWorkLocalHost, rememberUiLocale } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { draftRequest, homeAgentDefinitions, molisWorkHostProjectReference, rememberUiLocale } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { createPrologueNodeAdapter, READ_MATERIALS, screenModelMaterial, TASK_POINTER } from "@molis-ai/molis-work-service-agent-host";

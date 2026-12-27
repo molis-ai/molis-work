@@ -11,7 +11,8 @@ import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-
 import type { PluginInstalledView, PluginUninstallTarget, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { MolisWorkLocalHost, pluginControlActions, pluginInstallActions, PluginPackageStore, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { pluginControlActions, pluginInstallActions, PluginPackageStore, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host/testing";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withOwnerFiles, withStage } from "./fixtures/code-package.js";
 import { sandboxTimeout, operate, operationsOf, person, ref, runtimeStore } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";

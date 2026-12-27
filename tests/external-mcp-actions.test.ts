@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, bindActionClient, presentActionResult, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpLibrary } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionCardView, draftActionCard, runActionCard, type ActionCard, type ActionCardPorts } from "@molis-ai/molis-work-plugin-sdk";
-import { assistantCardHtml } from "@molis-ai/molis-work-app-local-host";
+import { assistantCardHtml } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   connectorMcpResourceCapabilityId, createConnectorMcpDirectory, createExternalMcpDirectory, EXTERNAL_MCP_PERMISSION, isMcpToolCapability,
   withConnectorConnections,

@@ -6,7 +6,7 @@ import os from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { ComputerSettings, handleComputerHttp } from "@molis-ai/molis-work-app-local-host";
+import { ComputerSettings, handleComputerHttp } from "@molis-ai/molis-work-app-local-host/testing";
 import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
 import { capability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isHostSurfaceRefusal, type HostSurfaceContext } from "@molis-ai/molis-work-contracts/services/ui-surfaces";

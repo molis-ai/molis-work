@@ -17,6 +17,8 @@ The public entry is [src/index.ts](src/index.ts). Production calls use the packa
 | [src/index.ts](src/index.ts) | `PlacementService`, carry/move settlement (`CarrySettling`, `CARRY_RETRY_MS`), and `placementRelationsFor` |
 | [src/operations.ts](src/operations.ts) | `PlacementScope` / `PlacementPorts`, `readPlacementIn`, attachment relations, `describePlacement`, `copyPlacement`, `convertPlacement`, `discoverConvertTargets`, `prepareCarriedKeptVersions`, `carryObjectKeptVersions`, and location display helpers |
 | [src/publishing.ts](src/publishing.ts) | `PublishingService` (batch 111) and the four publishing tables (`PUBLISHING_SCHEMA_SQL`, `publishingTargets`, `publishingReferences`, `publishingRows`, `publishedVersionUuids`) |
+| [src/publishing-replica.ts](src/publishing-replica.ts) | Those tables with their sync tracking (`publishingLibrarySql`), and publishing between the person's devices (`publishingReplica`) |
+| [src/correspondence.ts](src/correspondence.ts) | Which plugin publishes a kind (`publisherOf`), and the lineages that stand for the objects a version names (`portableContent`) |
 | [src/project-copy.ts](src/project-copy.ts) | `projectCopyIdentities`, `createProjectCopyJournal`, `previewProjectCopy`, and `executeProjectCopy` |
 | [src/titles.ts](src/titles.ts) | Home-wide last-known title cache (`PLACEMENT_TITLES_SCHEMA_SQL`, `PLACEMENT_HOME_TABLES`, `placementTitles`) |
 
@@ -26,7 +28,7 @@ The contracts are in `@molis-ai/molis-work-contracts/services/placement` (system
 
 A plugin that declares an object reader can be described and linked. A plugin that declares the move and copy protocol actions can move and copy. A plugin can be a destination for "convert" by any one of these: a workflow content station `receive`; an entry for a passage (`intake` that takes text, with a `prepare` and without `effect: "proposes"`), offered where no station of the plugin already makes that kind of object; or an attach relation with both `list` and `create`. "Put it in…" on the card of something done offers the same list. A station that declares `receive: "table"` is left out of the choices, and gets only content a caller hands over itself. Neither the Host nor this service needs to change.
 
-Workspace dependencies: `@molis-ai/molis-work-contracts` and `@molis-ai/molis-work-plugin-sdk` (only `canonicalJsonText` and `compareCodeUnits`).
+Workspace dependencies: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` and `@molis-ai/molis-work-sync-journal` (publishing between devices).
 
 ## Local development
 
@@ -42,7 +44,7 @@ pnpm --filter @molis-ai/molis-work-service-placement build
 - Owns: describing location, access scope, links and open location by object identity; "used for a project" (links) and removing it; the location index after a move; the source records of copy and convert; calling plugins' move, copy and receive through the protocol.
 - Does not own: plugin storage and business rules, object body text (always read from the owner), Goal facts, granting permissions, and the source of trusted identity.
 - Public entry: `@molis-ai/molis-work-service-placement` (`src/index.ts`, exported through `dist`; do not deep-import into `src/`); contract `@molis-ai/molis-work-contracts/services/placement`.
-- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk` (only `canonicalJsonText`, used for the copy preview fingerprint, and `compareCodeUnits`, used for sorting). Direction: depends only on the contracts and the public SDK; the relation store, the location list and the action client that opens by location are injected by the Host ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
+- Depends on: `@molis-ai/molis-work-contracts`, `@molis-ai/molis-work-plugin-sdk`, `@molis-ai/molis-work-sync-journal`. Direction: depends only on the contracts, the public SDK and the sync journal; the relation store, the location list and the action client that opens by location are injected by the Host ([package boundary rules](../../docs/system/PACKAGE-BOUNDARIES.md) section 1).
 - Invariants:
   - On every call the Host creates a service port that keeps the original signal and the synchronous grant check. Relations, the title cache and cross-owner target commits are rechecked at their own actual write points. A shared service does not keep an overwritable current caller, and a known partial commit is kept for a person to check.
   - Object body text and whether it exists are read only from the owner; this service stores only the relations it records itself and the titles it saw most recently (a cache).

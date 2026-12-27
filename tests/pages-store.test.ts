@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, objectLink, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { ownPartitionStores, readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import { presentationFormFields, presentationOverviewProblems, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";

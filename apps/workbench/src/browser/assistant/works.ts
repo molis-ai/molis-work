@@ -1,7 +1,7 @@
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { historyShortcut } from "../browser-utils.js";
-import { paintDirectorySwitch } from "../shell/bar-menus.js";
+import { paintDirectorySwitch } from "../shell/immersive-navigation.js";
 import type { SideShown } from "../side-tools/reviews.js";
 import type { FilesTarget } from "../side-tools/files/sources.js";
 import type { createChoosers } from "./choosers.js";
@@ -448,7 +448,7 @@ export function createPresentation({ island, panel, signal, layout, reading, dir
     else { directory.reset(); directory.nav.remove(); tab.remove(); right.remove(); fallback.remove(); shade.remove(); chooserHistory.forEach(button => button.remove()); }
     place(); talk.set(on); if (signal.aborted) return; layout.paintLayout(); placeReferences(on ? panel.querySelector("[data-info-context]") : null); reading.show(); if (on) { directory.paint(); refresh(); }
   };
-  const restore = () => { set(false); (layout.spacious() ? expand : island.querySelector<HTMLElement>("[data-assistant-more]"))?.focus({ preventScroll: true }); };
+  const restore = () => { set(false); (expand.checkVisibility() ? expand : island.querySelector<HTMLElement>("[data-assistant-more]"))?.focus({ preventScroll: true }); };
   const maximize = () => { set(true); (talk.start ? input : retract).focus({ preventScroll: true }); };
   expand.addEventListener("click", maximize, { signal }); island.querySelector("[data-assistant-expand-menu]")?.addEventListener("click", maximize, { signal }); retract.addEventListener("click", restore, { signal }); tab.onclick = restore;
   left.addEventListener("click", () => { if (!on) return; toggle(workspace.dataset.assistantDirectory === "closed"); if (drawer) directory.focus(); }, { signal });

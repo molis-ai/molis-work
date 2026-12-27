@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
-import { bindStandaloneReviewActions, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { bindStandaloneReviewActions, homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { completeApiOAuth, startApiOAuth } from "@molis-ai/molis-work-service-connectors";
 import { trustedReviewActions } from "@molis-ai/molis-work-contracts/services/project-approvals";

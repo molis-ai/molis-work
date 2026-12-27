@@ -7,7 +7,7 @@ import type { ActionCallContext, ActionLocale } from "@molis-ai/molis-work-contr
 import type { PluginDefinition, PluginManifest, PluginOutputsClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { createDiffPlugin, DIFF_LABELS, DIFF_PLUGIN_ID, diffActions, type DiffSource, type DiffView } from "@molis-ai/molis-work-plugin-diff";
 import { renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { escapeHtml, icon, installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";

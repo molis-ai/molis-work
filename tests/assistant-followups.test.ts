@@ -16,10 +16,11 @@ import type { AssistantFollowUp } from "@molis-ai/molis-work-contracts/services/
 // Host's text context installed, as a running Host has it.
 installHostUiText();
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
-import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantService } from "../apps/local-host/dist/assistant/assistant-service.js";
-import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_FOLLOW_UP_ACTIONS, registerAssistantRuleActions } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";

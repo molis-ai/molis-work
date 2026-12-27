@@ -37,7 +37,8 @@ import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, wit
 import { ActionError, actionErrorFromAvailability, defineSubjectContextAction, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionCallContext, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
-import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, AssistantService, AssistantStore, LocalHost, assistantRoundActions, createMolisWorkLocalHost, drawAssistantReply, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { managementGoals } from "./goal-management-caller.js";

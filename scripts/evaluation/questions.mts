@@ -4,7 +4,8 @@ import {
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { EVALUATION_BANK } from "@molis-ai/molis-work-service-evaluation";
-import { MolisWorkLocalHost, installHostUiText, projectActionAvailability, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { projectActionAvailability, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host/testing";
 import { configureIsolatedModelProvider, startEvaluationStandInServer, STAND_IN_DUMMY_TOKEN } from "./stand-in-server.mjs";
 import type { WorkloadModelConfig } from "./workload.mjs";
 

@@ -6,7 +6,7 @@ import test from "node:test";
 import { dispatchMcpProjectTool, formatMcpToolError, isRuntimeContextMcpTool } from "@molis-ai/molis-work-app-mcp";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { isListedPlatformMcpTool as isPlatformMcpTool, RuntimeProjectConnection, assertMcpStartInput, assertMcpToolAllowed, createPresentationError, mcpErrorKind, mcpErrors, requireMcpRuntimeContextHost, runtimeConnectionIdentity, type McpErrorReason } from "@molis-ai/molis-work-app-local-host";
+import { isListedPlatformMcpTool as isPlatformMcpTool, RuntimeProjectConnection, assertMcpStartInput, assertMcpToolAllowed, createPresentationError, mcpErrorKind, mcpErrors, requireMcpRuntimeContextHost, runtimeConnectionIdentity, type McpErrorReason } from "@molis-ai/molis-work-app-local-host/testing";
 import type { RuntimeWorkContext } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 
 // T-340 (RAC-2713, RAC-2714): every `mcp.*` code is declared once with its kind, every throw site raises through that

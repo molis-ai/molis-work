@@ -10,13 +10,13 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { attachConversationFile } from "@molis-ai/molis-work-service-materials";
-import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import type { WebPartitionStorageUse, WebStorageUse } from "@molis-ai/molis-work-app-workbench";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ensureStorageSpace, openAssetBlobStore, personalStorageSpace } from "@molis-ai/molis-work-storage";
-import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 import { installTestRelease } from "./fixtures/plugin-installations.js";
 import { measureStorageUse } from "../apps/local-host/dist/web-runtime-settings.js";
 

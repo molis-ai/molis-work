@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MemoryService, MEMORY_GATE_RULE, SIGNAL_THRESHOLD, type MemoryCaller, type MemoryReaderIdentity } from "@molis-ai/molis-work-service-memory";
 import type { MemoryItem, MemoryWriteRequest, MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
-import { memoryCaller, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { memoryCaller, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
 import { openAccess, memoryServiceHome, observeMemoryBackend, scriptedMemoryExtraction, originalMemorySources, purgeCandidate, STORE } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { NOT_THEIRS, THEIRS } from "./fixtures/memory-said-cases.js";

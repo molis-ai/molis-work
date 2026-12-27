@@ -94,6 +94,9 @@ importers:
       '@molis-ai/molis-work-service-appearance':
         specifier: workspace:*
         version: link:horizontal/appearance
+      '@molis-ai/molis-work-service-attention':
+        specifier: workspace:*
+        version: link:horizontal/attention
       '@molis-ai/molis-work-service-blueprints':
         specifier: workspace:*
         version: link:horizontal/blueprints
@@ -378,6 +381,9 @@ importers:
       '@molis-ai/molis-work-service-appearance':
         specifier: workspace:*
         version: link:../../horizontal/appearance
+      '@molis-ai/molis-work-service-attention':
+        specifier: workspace:*
+        version: link:../../horizontal/attention
       '@molis-ai/molis-work-service-blueprints':
         specifier: workspace:*
         version: link:../../horizontal/blueprints
@@ -561,6 +567,24 @@ importers:
       '@molis-ai/molis-work-design-system':
         specifier: workspace:*
         version: link:../../packages/design-system
+      '@molis-ai/molis-work-plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-storage':
+        specifier: workspace:*
+        version: link:../../packages/storage
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:../../packages/sync-journal
+
+  horizontal/attention:
+    dependencies:
+      '@molis-ai/molis-work-contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@molis-ai/molis-work-host-base':
+        specifier: workspace:*
+        version: link:../../packages/host-base
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
@@ -859,6 +883,9 @@ importers:
       '@molis-ai/molis-work-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
+      '@molis-ai/molis-work-sync-journal':
+        specifier: workspace:*
+        version: link:../../packages/sync-journal
 
   horizontal/plugin-studio:
     dependencies:
@@ -1901,7 +1928,7 @@ packages:
     engines: {node: '>= 10'}
 
   '@prologue/sdk@file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz':
-    resolution: {integrity: sha512-IdOYaUdMFBJ/MOljSz0uQldEjsxjokna3+/OZhsk5pVE4IrGkOAPXEZ0W0d7aHwO3vYlghL4XuGclNcM6vaOTQ==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
+    resolution: {integrity: sha512-Me1ChZ3tywd7HhxdKJZAPNPrCFldvz6m+90d4C9vLn9Z1xQUQRcKHYCzXU681z4NsIXQcxovT/7B4cFk+ZudxA==, tarball: file:vendor/prologue-sdk/prologue-sdk-0.1.0-rc.4.tgz}
     version: 0.1.0-rc.4
     peerDependencies:
       '@tauri-apps/api': '>=2.0.0 <3.0.0'

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { PluginHostExecutor, runningPluginPlatform, runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, runningPluginPlatform, runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host/testing";
 import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";

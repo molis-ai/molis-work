@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginInstallActions, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { activateConnectorConnection, connectorManagementActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope, pluginSlotScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";

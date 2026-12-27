@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import test from "node:test";
-import { NATIVE_SESSION_HEADER } from "@molis-ai/molis-work-app-local-host";
+import { NATIVE_SESSION_HEADER } from "@molis-ai/molis-work-app-local-host/testing";
 import { objectLink } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installedAccountAuth } from "./fixtures/installed-account.js";
 import { reserveLoopbackPort } from "../scripts/account-test-port.mjs";

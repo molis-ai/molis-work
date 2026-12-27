@@ -1,4 +1,4 @@
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { runInNewContext } from "node:vm";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
@@ -9,7 +9,8 @@ import ts from "typescript";
 import { transformSync } from "esbuild";
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { renderHomePluginPage, renderPluginDocumentShell, renderPluginFrameClientScript, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
-import { createLocalHostWorkbenchRenderer, htmlLang, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { createLocalHostWorkbenchRenderer, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { htmlLang } from "@molis-ai/molis-work-app-local-host/testing";
 import { readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { MICRO_INTERACTION_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FIELD_FIT_STYLES, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";

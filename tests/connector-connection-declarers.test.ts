@@ -15,7 +15,8 @@ import {
   connectorAuthorizationStatus, HomeServices, readConnectorAuthorizationPresentation, saveConnectorAuthorizationPresentation, startConnectorSetupSubmission,
   withConnectorConnections, withConnectorProtocols, withConnectorRequest,
 } from "@molis-ai/molis-work-service-connectors";
-import { homeIntegrationRegistry, installHostUiText, IntegrationRegistry, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, IntegrationRegistry, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { createFileSecretStore, homeSqlitePath, peekSealedEntry, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
 

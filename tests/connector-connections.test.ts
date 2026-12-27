@@ -2,7 +2,7 @@ import { toldNow } from "./fixtures/told-now.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { existsSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
-import { ASSISTANT_STORE_NAME, AssistantStore, raiseConnectionNotice } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, raiseConnectionNotice } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorAuthorizationStatus, ConnectorConnectionStore, listConnectorConnectionViews, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { CONNECTOR_CONNECTIONS_SCHEMA, connectorProtocolSecrets } from "@molis-ai/molis-work-service-connectors/testing";
 import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";

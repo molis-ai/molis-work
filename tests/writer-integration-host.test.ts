@@ -6,7 +6,7 @@ import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
 import { mkdir, writeFile, readFile, rename, rm, access } from "node:fs/promises";
 import path from "node:path";
-import { homeAgentDefinitions, pluginAgentRegistration, PluginHostExecutor, type AgentHostComposition } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, pluginAgentRegistration, PluginHostExecutor, type AgentHostComposition } from "@molis-ai/molis-work-app-local-host/testing";
 import { holdCommandWorkspace } from "../apps/local-host/dist/agent-host-composition.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";

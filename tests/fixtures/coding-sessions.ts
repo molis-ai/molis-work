@@ -1,6 +1,6 @@
 import { mkdirSync, rmSync } from "node:fs";
 import type { Server } from "node:http";
-import { closeHomeExtensionHost, existingPartitionPluginHost, type LocalProjectDatabase, openPartitionPluginDatabase, partitionPluginScope, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host";
+import { closeHomeExtensionHost, existingPartitionPluginHost, type LocalProjectDatabase, openPartitionPluginDatabase, partitionPluginScope, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host/testing";
 import { CodingSessionStore, codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";

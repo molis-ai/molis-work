@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionDefinition, ActionView, BoundActionClient, WorkExecutorCalls } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { EXECUTOR_MODES, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";

@@ -30,9 +30,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, WORK_POLICIES, createPrologueNodeAdapter, type PrologueInferenceClient } from "@molis-ai/molis-work-service-agent-host";
 import { readFileSync } from "node:fs";
-import {
-  AssistantService, AssistantStore, LocalHost, assistantRoundActions, homeAgentDefinitions, installHostUiText,
-  pluginAgentRegistration, pluginPackageText, resolveConfiguredHome } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, resolveConfiguredHome } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, homeAgentDefinitions, pluginAgentRegistration, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import type { PromptView } from "@molis-ai/molis-work-contracts/services/prompts";
 import { bindActionClient, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextualCandidate, SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
@@ -50,7 +49,7 @@ import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegis
 import { bindAgentDisplayWords } from "../apps/local-host/dist/agent-definitions/display-words.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
-import { HOST_METHOD_OWNERS, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host";
+import { HOST_METHOD_OWNERS, hostJudgmentRuleEditPermission } from "@molis-ai/molis-work-app-local-host/testing";
 import { ASSISTANT_AGENT, ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-host/dist/assistant/assistant-agent.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";

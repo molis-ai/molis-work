@@ -2,7 +2,7 @@ import { tokenCard } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";

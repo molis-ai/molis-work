@@ -4,7 +4,7 @@ import { type AgentHost, type AgentReviewQueue, waitingPlace } from "@molis-ai/m
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_HOME_TABLES, assistantWorkForSession } from "../assistant/assistant-store.js";
-import { attentionChanged } from "../attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { type NewNotice, withPersonNotices } from "./person-notices.js";
 
 /**

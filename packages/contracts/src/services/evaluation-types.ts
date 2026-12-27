@@ -322,8 +322,8 @@ export interface EvaluationExpectationResult {
 }
 
 /**
- * What the evaluated work cost, as the platform counted it over the records the run read. A request whose provider reported no usage is
- * counted in `requests_without_usage` and adds nothing to the tokens: unknown is not zero.
+ * What the evaluated work cost, as the platform counted it over the records the run read. A request missing its prompt or output count
+ * contributes once to `requests_without_usage`. Any known tokens still contribute to their respective totals.
  */
 export interface EvaluationRunUsage {
   /** From the first of the work's records to the last; null when there were none. */
@@ -333,6 +333,10 @@ export interface EvaluationRunUsage {
   readonly input_tokens: number;
   readonly output_tokens: number;
   readonly cache_read_tokens: number;
+  /** Cache hit rate uses only requests with a valid read/prompt pair, independently of output coverage. */
+  readonly matched_prompt_tokens: number;
+  readonly matched_cache_read_tokens: number;
+  readonly requests_without_cache_pair: number;
 }
 
 export interface EvaluationObservedConditions {

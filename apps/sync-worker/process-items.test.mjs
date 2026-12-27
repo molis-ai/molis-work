@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { personalStorageSpace, ensureStorageSpace } from '@molis-ai/molis-work-storage';
-import { bindProjectArtifacts, LocalProjectDatabase, openProjectVersionStores, partitionPluginScope } from '@molis-ai/molis-work-app-local-host';
+import { bindProjectArtifacts, LocalProjectDatabase, openProjectVersionStores, partitionPluginScope } from '@molis-ai/molis-work-app-local-host/testing';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { CODING_PLAN_TYPE, codingManifest } from '@molis-ai/molis-work-plugin-coding';
 import { cloudFixture } from './testing.mjs';

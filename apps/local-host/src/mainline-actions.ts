@@ -21,7 +21,7 @@ import {
 import { readSurfaceValues, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { picksFolder, projectReviewForTask } from "./agent-review-http.js";
-import { attentionChanged } from "./attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { withPersonNotices } from "./notifications/person-notices.js";
 import { holdPartition, partitionHeldUntil } from "./partition-platform-services.js";
 import type { ComputerRoundHolder } from "@molis-ai/molis-work-service-computer";

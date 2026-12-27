@@ -11,13 +11,13 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
   LocalProjectDatabase,
-  MolisWorkLocalHost,
   assistantRoundActions,
   composeAgentHost,
   molisWorkHostProjectReference,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { agentHostCapabilities, agentWriteCheckerActions, type AgentActionClient, type AgentRunView, type AgentSessionView, type AgentSessionOwner, type AgentStartExecution, type AgentStartInput, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { PERSONAL_SPACE_PROJECT_ID, ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";

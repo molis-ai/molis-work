@@ -444,10 +444,6 @@ export function runV1Cli(args: string[], options: V1CliOptions = {}): Promise<nu
   return runWithLocalCliLocale(options.homeDirectory, args, () => runV1CliScoped(args, options));
 }
 
-export function runLocalHomeCli(args: string[]): Promise<number> {
-  return runWithLocalCliLocale(undefined, args, () => runHomeCommand(args));
-}
-
 export interface LocalCliOptions {
   defaultSourceDirectory(): string;
   withCatalog: LocalWebCatalogRunner;

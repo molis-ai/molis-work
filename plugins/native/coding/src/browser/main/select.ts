@@ -45,6 +45,8 @@ export function leaveSession(page: Page, flush = true) {
   }
   if (s.current && flush) void draft.flush().catch(error => status(page, { error }));
   s.drawn = "";
+  s.removeTurnIndex?.();
+  delete s.removeTurnIndex;
   void showReviews(page, q("[data-coding-host-reviews]"), []);
   s.recoveryLoading = false;
   s.recoveryBusy = false;

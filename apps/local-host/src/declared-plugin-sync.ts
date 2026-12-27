@@ -6,7 +6,7 @@ import type { RuntimeSyncCollection } from "@molis-ai/molis-work-module-sync-rep
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { createSyncConflictIndex, createSyncJsonContent, openPrivateSyncDocument, syncTupleLocation } from "@molis-ai/molis-work-plugin-sdk";
 import type { PartitionLibrary } from "@molis-ai/molis-work-storage";
-import { attentionCollection } from "./attention-reader.js";
+import { attentionCollection } from "@molis-ai/molis-work-service-attention";
 import { pluginDueFor } from "./partition-platform-services.js";
 import type { PartitionPluginHost } from "./partition-plugin-host.js";
 import { partitionPluginScope } from "./partition-plugin-scope.js";

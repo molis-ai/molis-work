@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { join } from "node:path";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   activateConnectorConnection, ApiOAuthError, completeApiOAuth, createPluginConnectionsPort, rememberCandidateCheck, startApiOAuth, withConnectorConnections,
 } from "@molis-ai/molis-work-service-connectors";

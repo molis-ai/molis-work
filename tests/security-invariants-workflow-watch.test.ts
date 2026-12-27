@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import { defineSearchEntriesAction, piecesOnce, withPluginWork, type ActionDefinition, type PieceOfWork } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginDueChange } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ensureSystemAgentService, partitionPluginScope, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, partitionPluginScope, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { existingPartitionPluginHost } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { pluginDueFor } from "../apps/local-host/dist/partition-platform-services.js";
 import { WORKFLOWS_PLUGIN_ID, workflowsActions as w, type AutoView, type RunSummary } from "@molis-ai/molis-work-plugin-workflows";

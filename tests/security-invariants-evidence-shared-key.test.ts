@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { SOURCE_PULL_EVIDENCE_KEY_MISSING } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { createEvidenceContentStore, createLazyFileSecretStore, type SecretStore } from "@molis-ai/molis-work-storage";
 import { createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { homeStorageTree } from "./fixtures/home-storage-files.js";

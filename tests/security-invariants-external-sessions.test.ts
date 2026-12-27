@@ -21,7 +21,7 @@ import {
   type ExternalSessionHistoryOutput,
   type ExternalSessionRow,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import { assertReadOnlyToolArgv, createHostSessionsPorts, hostReferenceKinds, projectReferenceKinds } from "@molis-ai/molis-work-app-local-host";
+import { assertReadOnlyToolArgv, createHostSessionsPorts, hostReferenceKinds, projectReferenceKinds } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   SessionsService,
   createCodexProtocolsPort,

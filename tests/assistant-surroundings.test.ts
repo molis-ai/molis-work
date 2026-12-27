@@ -7,7 +7,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionDefinition, ActionView, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { AssistantStore, assistantSurroundings } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, assistantSurroundings } from "@molis-ai/molis-work-app-local-host/testing";
 import { EXECUTOR_MODES, roleViews } from "./fixtures/work-executor-fake.js";
 
 // specs/visual-ui-experience VUX-08/09, the user's 2026-10-20 decision ②: the Assistant's 工作环境 and 连接与工具 are read

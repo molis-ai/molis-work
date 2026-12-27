@@ -27,7 +27,7 @@ import {
   extensionHostStderrLines, isRoutedControl, joinPluginTransaction, linuxIsolatedLaunch, PLUGIN_INSTALL_PERMISSIONS, pluginDatabaseClient,
   openAssetBlob, pluginInstallActions, projectRouteControl, protectedLocalRoots, seatbeltProfile, servicesUntilStopped,
   type ExtensionHostLaunch, type LinuxNetworkSandbox,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { extensionHostFileFixture } from "./fixtures/extension-host-files.js";
 import { extensionHostRevocationFixture, networkRevocationFixture, probeWorkerEnv, readFromContribution } from "./fixtures/extension-host-revocation.js";
 import { linuxProtectedPaths, linuxRuntimeDirectories, linuxTemporaryDirectories } from "../apps/local-host/dist/extension-host/launch.js";

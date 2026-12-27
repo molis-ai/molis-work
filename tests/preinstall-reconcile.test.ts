@@ -14,7 +14,8 @@ import { installedPluginDeclaration, installedPluginDeclarations, homeInstallati
 import { perPartitionPlugins } from "../apps/local-host/dist/partition-plugin-host.js";
 import { DIFF_PLUGIN_ID } from "@molis-ai/molis-work-plugin-diff";
 import { prepareMemoryHome } from "../apps/local-host/dist/memory/memory-plugin-scene.js";
-import { ASSISTANT_STORE_NAME, AssistantStore, ensurePreinstalled, HomeConsentLedger, existingPartitionPluginHost, installHostUiText, MolisWorkLocalHost, openHomePluginStore, pagePluginDirectory, pluginPackageText, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, ensurePreinstalled, HomeConsentLedger, existingPartitionPluginHost, openHomePluginStore, pagePluginDirectory, pluginPackageText, pluginInstallActions, pluginInstallRecords, PREINSTALLED_LIST, preinstallPlan } from "@molis-ai/molis-work-app-local-host/testing";
 
 installHostUiText();
 

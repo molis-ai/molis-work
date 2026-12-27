@@ -65,7 +65,7 @@
 ```sh
 node --input-type=module -e '
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 for (const { manifest } of PREINSTALLED_LIST) {
   console.log(manifest.plugin_uuid, pluginManifestDigest(manifest));
 }'

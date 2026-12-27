@@ -14,11 +14,11 @@ import { join } from 'node:path';
 import { createMolisWorkWebServer } from '../apps/desktop/launchers/web/server.js';
 import { createServer, IncomingMessage } from 'node:http';
 import { Socket } from 'node:net';
-import { PersonalAuth, personalReturnPath } from '@molis-ai/molis-work-app-local-host';
+import { PersonalAuth, personalReturnPath } from '@molis-ai/molis-work-app-local-host/testing';
 import { PERSONAL_ACCOUNT_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
 import { say, textArgs } from '@molis-ai/molis-work-plugin-sdk/ui';
-import { PersonalWebSessions } from '@molis-ai/molis-work-app-local-host';
-import { createPersonalNativeSession, NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER, changeMcpClientCredential } from '@molis-ai/molis-work-app-local-host';
+import { PersonalWebSessions } from '@molis-ai/molis-work-app-local-host/testing';
+import { createPersonalNativeSession, NATIVE_SESSION_FILE, NATIVE_SESSION_HEADER, changeMcpClientCredential } from '@molis-ai/molis-work-app-local-host/testing';
 import { MolisWorkServer, withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 
 test('native identity requires an owner-only header capability, never a cookie or desktop hint',()=>{

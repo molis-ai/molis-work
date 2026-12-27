@@ -24,7 +24,7 @@ import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
 import { feedManifest, createFeedPlugin } from '@molis-ai/molis-work-plugin-feed';
 import { personalStorageSpace as m_source_sync_personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { SourcesModule, sourceContentReplicationDefinition, sourceDeletedAt, fromProjectConnection } from '@molis-ai/molis-work-plugin-feed/store';
-import { pluginSyncNamespace } from '@molis-ai/molis-work-app-local-host';
+import { pluginSyncNamespace } from '@molis-ai/molis-work-app-local-host/testing';
 import { replicaTransaction, type ReplicaDatabase } from '@molis-ai/molis-work-sync-journal';
 import { createProjectReplicaSection } from '@molis-ai/molis-work-module-sync-replication';
 import type { ProjectReplicaDefinition } from '@molis-ai/molis-work-contracts/platform/sync-transport';

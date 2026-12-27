@@ -1,4 +1,5 @@
-import { MolisWorkLocalHost, projectActionAvailability, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { projectActionAvailability, workspaceRefFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
 import { access, mkdtemp, mkdir, realpath, rename, rm } from "node:fs/promises";

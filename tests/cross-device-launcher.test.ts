@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { writeHostEndpoint } from '@molis-ai/molis-work-app-local-host';
+import { writeHostEndpoint } from '@molis-ai/molis-work-app-local-host/testing';
 import { openTestHome } from './fixtures/test-home.js';
 import { spawn } from 'node:child_process';
 import { mkdtemp, writeFile, readFile, readdir, rm } from 'node:fs/promises';

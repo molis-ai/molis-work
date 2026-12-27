@@ -7,7 +7,7 @@ import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-repl
 import { bindActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { PluginDefinition } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
-import { existingPartitionPluginHost, molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host';
+import { existingPartitionPluginHost, molisWorkHostProjectReference } from '@molis-ai/molis-work-app-local-host/testing';
 import { todoManifest } from '@molis-ai/molis-work-plugin-todo';
 import { goalsActions } from '@molis-ai/molis-work-plugin-goals';
 import { pagesActions } from '@molis-ai/molis-work-plugin-pages';

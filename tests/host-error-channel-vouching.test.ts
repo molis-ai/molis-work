@@ -17,7 +17,8 @@ import {
   refusingActivation,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { composeAgentHost, createPluginPlatform, installHostUiText, MolisWorkLocalHost, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { composeAgentHost, createPluginPlatform, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import { assistantFailure } from "../apps/local-host/dist/assistant/assistant-errors.js";
 import { savedFailure } from "../apps/local-host/dist/assistant/assistant-errors.js";
 import { connectorUsagesHandler, connectorUsagesSwitchHandler } from "@molis-ai/molis-work-service-connectors/testing";

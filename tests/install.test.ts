@@ -13,7 +13,8 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { writeMolisWorkBuildManifest } from "@molis-ai/molis-work-service-installer";
-import { hostInstaller, readHostEndpoint, MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { readHostEndpoint, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { pageText } from "./fixtures/page-text.js";
 import { readMemoryPrefs } from "./fixtures/memory-prefs.js";
 

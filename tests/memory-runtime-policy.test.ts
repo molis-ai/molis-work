@@ -10,8 +10,8 @@ import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-
 import { MemoryService, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, bindableSpaces, defaultPrefs, switchesOf,
   openMemoryLedger, type MemoryReaderAccess } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
-import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
-import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host/testing";
+import { prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host/testing";
 import { openAccess, STORE } from "./fixtures/memory-service-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -233,8 +233,8 @@ test("Assistant session owners restore the space their session is in without a p
 });
 
 test("only the real deletion hook clears a missing project, keeping other projects' memories and later retry targets", async t => {
-  const { registerMemoryProjectDeletion } = await import("@molis-ai/molis-work-app-local-host");
-  const { projectDeletedHooksFor } = await import("@molis-ai/molis-work-app-local-host");
+  const { registerMemoryProjectDeletion } = await import("@molis-ai/molis-work-app-local-host/testing");
+  const { projectDeletedHooksFor } = await import("@molis-ai/molis-work-app-local-host/testing");
   const f = await fixture(t), original = await f.save("clear-original");
   const other = await f.bound({ ...person, project_id: "b" }).write({ ...STORE, text: "Other project", origin: "person", meta: { ...meta, applies_when: { spaces: ["b"] } }, operation_id: "other-project" });
   const receipt = { deletion_id: "confirmed-deletion", project_id: "a" };
@@ -263,8 +263,8 @@ test("only the real deletion hook clears a missing project, keeping other projec
 });
 
 test("demo cleanup keeps its operation after a failed dispatch and starts a new one only after completion", async t => {
-  const { registerMemoryProjectDeletion } = await import("@molis-ai/molis-work-app-local-host");
-  const { projectDeletedHooksFor } = await import("@molis-ai/molis-work-app-local-host");
+  const { registerMemoryProjectDeletion } = await import("@molis-ai/molis-work-app-local-host/testing");
+  const { projectDeletedHooksFor } = await import("@molis-ai/molis-work-app-local-host/testing");
   const f = await fixture(t); await f.save("demo-original");
   let refuse = true;
   const backend = prologueMemoryBackend(async () => f.adapter.memory!, {

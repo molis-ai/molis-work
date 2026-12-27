@@ -14,7 +14,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { MemoryPluginConsentLedger, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import type { HostCompleteText, HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createHostPermissions, createPluginPlatform, hostEnabledPlugins, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createHostPermissions, createPluginPlatform, hostEnabledPlugins, seedDemoBoard, servicePermission } from "@molis-ai/molis-work-app-local-host/testing";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { codePackageServices, servicesCode, type StartedPackage } from "./fixtures/code-package-services.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";

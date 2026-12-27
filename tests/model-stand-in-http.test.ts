@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host/testing";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { openTestHome } from "./fixtures/test-home.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";

@@ -3,7 +3,7 @@ import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defineArtifactContinueAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { artifactContinuers, continuerReadsFile, artifactProducerSources } from "@molis-ai/molis-work-app-local-host";
+import { artifactContinuers, continuerReadsFile, artifactProducerSources } from "@molis-ai/molis-work-app-local-host/testing";
 import { pagesManifest, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/artifacts";
 

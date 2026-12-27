@@ -4,7 +4,7 @@ import test from "node:test";
 import { randomUUID } from "node:crypto";
 import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { assistantConnectionCard, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { assistantConnectionCard, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorCliActions, connectorLocalActions, connectorSetupExecuteAction } from "@molis-ai/molis-work-service-connectors/testing";
 import { connectorManagementActions, connectorSetupAction, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, presentActionResult, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";

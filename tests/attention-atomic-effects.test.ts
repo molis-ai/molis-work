@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 import { createLocalFeedApplication, feedDatabaseOf } from "./fixtures/feed-library.js";
 import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";

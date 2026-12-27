@@ -88,7 +88,7 @@ test("BSH-06 the Host agrees for its build to read system.materials by default o
 
 test("BSH-06 the person agrees to a shipped plugin's default from system.materials only through the Host's settings entry, and only to what its Manifest declares", { timeout: 60_000 }, async t => {
   const { openTestHome } = await import("./fixtures/test-home.js");
-  const { HomeConsentLedger, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions } = await import("@molis-ai/molis-work-app-local-host");
+  const { HomeConsentLedger, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions } = await import("@molis-ai/molis-work-app-local-host/testing");
   const { ActionError, LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const f = await openTestHome(t);
   const DIFF_ID = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
@@ -130,7 +130,7 @@ test("BSH-06 the person agrees to a shipped plugin's default from system.materia
 
 test("BSH-06 the settings page lists a shipped plugin's platform default the person has not agreed to now, and agreeing through the settings entry clears it", { timeout: 60_000 }, async t => {
   const { openTestHome } = await import("./fixtures/test-home.js");
-  const { HomeConsentLedger } = await import("@molis-ai/molis-work-app-local-host");
+  const { HomeConsentLedger } = await import("@molis-ai/molis-work-app-local-host/testing");
   const f = await openTestHome(t);
   const DIFF_ID = "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb";
   const project = await f.createProject("Pending defaults", [builtinPluginUuid("diff")]);
@@ -153,7 +153,7 @@ test("BSH-06 the settings page lists a shipped plugin's platform default the per
 test("129-6 a manually installed reader can reapprove only the platform default of the exact installation shown", { timeout: 60_000 }, async t => {
   const { createPackageProject, openTestHome } = await import("./fixtures/test-home.js");
   const { codeBundle } = await import("./fixtures/code-package.js");
-  const { HomeConsentLedger } = await import("@molis-ai/molis-work-app-local-host");
+  const { HomeConsentLedger } = await import("@molis-ai/molis-work-app-local-host/testing");
   const f = await openTestHome(t);
   const project = await createPackageProject(f, "Reader");
   const bundle = codeBundle(undefined, (files, { plugin_uuid, publisher, entrypoints }) => {

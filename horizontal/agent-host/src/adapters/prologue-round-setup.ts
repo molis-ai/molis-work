@@ -319,7 +319,7 @@ export async function roundSurface(deps: RunDeps, input: PrologueStartInput, ind
   const surfaceHost = deps.surfaces();
   if (!surfaceHost || !allowed) return emptySurfaceAttachment();
   return surfaceHost.attach(session, index.owner.project_id, input.session_id, { readOnly: input.provenance.frozen.execution !== "operate",
-    allowed, pluginId: index.owner.plugin_id, control, goal: input.task, projectId: index.owner.project_id, selectPrompt: input.selectPrompt })
+    allowed, pluginId: index.owner.plugin_id, control, goal: input.task, vision: input.model.vision === true, projectId: index.owner.project_id, selectPrompt: input.selectPrompt })
     .catch((error: unknown) => {
       requireSynchronous(control.assertCurrent());
       if (error instanceof AggregateError) throw error;

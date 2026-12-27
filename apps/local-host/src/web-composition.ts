@@ -9,7 +9,7 @@ import { createBrowserSurfaceDriver, homeBrowser, lazyBrowserHost, locateBrowser
 import { readStorageSpace, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { createLocalArtifactHttp } from "./artifact-library-http.js";
 import type { AssistantService } from "./assistant/assistant-service.js";
-import { onAttentionChangeOf } from "./attention-reader.js";
+import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { BrowserSiteDecisions, registerBrowserSurfaces } from "./browser/browser-http.js";
 import { projectOrNull } from "./catalog-lookup.js";
 import { CloudImClient, cloudServiceEndpoint } from "./cloud-im-client.js";

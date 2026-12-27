@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-import { placementCallPorts } from "@molis-ai/molis-work-app-local-host";
+import { placementCallPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
   ActionError, bindObjectMoveHandler, defineObjectExportAction, defineObjectMoveAction, defineObjectPutAction, defineObjectRemoveAction, defineSubjectContextAction, sameCarriedRecord,

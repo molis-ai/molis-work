@@ -13,7 +13,7 @@ import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
-import { artifactLinkKinds, openLibraryOriginal, versionBodyContent, versionBodyJson } from "@molis-ai/molis-work-app-local-host";
+import { artifactLinkKinds, openLibraryOriginal, versionBodyContent, versionBodyJson } from "@molis-ai/molis-work-app-local-host/testing";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { artifactWorkbench } from "@molis-ai/molis-work-app-workbench";
 import {

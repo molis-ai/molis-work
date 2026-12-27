@@ -6,7 +6,7 @@ import test from "node:test";
 import { mcpActionReference } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { LocalHost, LocalProjectDatabase, PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, LocalProjectDatabase, PluginHostExecutor } from "@molis-ai/molis-work-app-local-host/testing";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import type { HostCapabilityInvocation } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";

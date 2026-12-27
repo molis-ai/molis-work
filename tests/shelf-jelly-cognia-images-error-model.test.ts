@@ -8,7 +8,7 @@ import ts from "typescript";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { pagePack } from "./fixtures/page-text.js";
 
-import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ShelfSnapshot } from "@molis-ai/molis-work-module-shelf/contract";
 import * as shelfModule from "@molis-ai/molis-work-module-shelf";

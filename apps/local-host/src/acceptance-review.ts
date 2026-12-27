@@ -20,7 +20,7 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { acceptanceSubjectOf, type AssistantLineAcceptance } from "./assistant/assistant-line-actions.js";
 import type { StoredWork } from "./assistant/assistant-store.js";
-import { attentionChanged } from "./attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { hasProtectedWebAction } from "./installed-stage-identity.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import type { MolisWorkProjectRuntime } from "./project-host-options.js";

@@ -11,7 +11,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
-import { runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host";
+import { runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host/testing";
 
 // specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md, P3: that a plugin makes pictures is declared in its
 // Manifest (`image_generation`) and nowhere else. A Manifest's own model choice (`settings_entries.model_configuration`) was retired with its

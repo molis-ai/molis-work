@@ -1,4 +1,4 @@
-import { PROJECT_DATABASE_BASELINE } from "@molis-ai/molis-work-app-local-host";
+import { PROJECT_DATABASE_BASELINE } from "@molis-ai/molis-work-app-local-host/testing";
 import { PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-runtime";
 import { applySqliteBaseline, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";

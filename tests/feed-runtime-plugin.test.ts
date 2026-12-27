@@ -21,12 +21,13 @@ import {
   closeHomeExtensionHost, createPluginPlatform, DEMO_PROJECT_ID, existingPartitionPluginHost,
   LocalProjectDatabase, openHomePluginStore, PartitionPlatformServices, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard,
   withFunctionsService,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorPluginSlotActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { captureHostLog, runWithLocale, runWithRegisteredText, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
-import { homeIntegrationRegistry, installHostUiText, MolisWorkLocalHost, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { applySqliteBaseline, createEvidenceContentStore, createLazyFileSecretStore, ensureStorageSpace, LocalSqliteStorage, openPartitionLibrary, releaseHeldHomeSqlite, runWithMolisWorkHome, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { completeApiOAuth, startApiOAuth } from "@molis-ai/molis-work-service-connectors";
 import { projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";

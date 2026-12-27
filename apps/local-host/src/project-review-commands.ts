@@ -10,7 +10,7 @@ import { currentPluginAction, inPluginInstance, type PluginInstance } from "@mol
 import { assertJson, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { projectApprovalRules, projectReviewDecisions, projectReviewPresentation, reviewRequirementCoverage } from "@molis-ai/molis-work-service-permissions";
-import { readDatabaseSpace, sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
+import { readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { withProtectedHostAction } from "./installed-stage-identity.js";
 import { servicePermission } from "./permission-host.js";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostProjects } from "./project-host-ports.js";
@@ -30,20 +30,6 @@ export interface ProjectReviewCommit {
   /** Told when the decision joins the owner's transaction, and again if that is rolled back. */
   readonly onSaved?: (saved: boolean) => void;
 }
-
-/**
- * Own-library one-time decision consumption table (`S-17`, s-own-library-decisions-1206 #3 Option A):
- * lives inside a partition plugin's own WAL library (`molis_consumed_decisions`), hidden from plugin SQL by
- * `nativeSqliteOwnerBoundary`, and commits atomically with the plugin's business write so a decision can never be reused.
- */
-export const PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL = `
-  CREATE TABLE IF NOT EXISTS molis_consumed_decisions (
-    decision_id TEXT PRIMARY KEY,
-    request_id TEXT NOT NULL UNIQUE,
-    request_key TEXT NOT NULL UNIQUE,
-    consumed_at TEXT NOT NULL
-  );
-`;
 
 /** Only the consumed registered handler's actual execution context can retrieve the Host's reservation. */
 const reservations = new WeakMap<ActionExecutionContext, ProjectReviewCommit>();
@@ -158,17 +144,6 @@ export function prepareProjectReview(projectDb: SqliteDatabase, held: ProjectRev
     actor_id,
     source: { kind: "person", actor_id, entry },
   }, held.frozenChoice, held.review, new Date().toISOString(), check, held.decisionId);
-}
-
-/** Records one-time decision consumption inside the plugin's own WAL transaction; duplicate decision/request/request_key throws `actions.conflict`. */
-export function recordConsumedDecision(pluginDb: { prepare(sql: string): { run(...params: unknown[]): unknown } }, record: ProjectTrustedDecision): void {
-  try {
-    pluginDb.prepare(`INSERT INTO molis_consumed_decisions (decision_id, request_id, request_key, consumed_at) VALUES (?, ?, ?, ?)`)
-      .run(record.decision_id, record.reference.id, record.request_key, record.decided_at);
-  } catch (error) {
-    if (sqliteErrorName(error) === "SQLITE_CONSTRAINT") throw new ActionError("actions.conflict", "Decision already committed", { text_key: "workbench.project.error.decided" });
-    throw error;
-  }
 }
 
 /** Persists the immutable platform decision record (with frozen outcome digest, when declared) into `molis-work.db` once the plugin's WAL transaction has committed. */

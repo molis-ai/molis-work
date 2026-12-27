@@ -9,7 +9,7 @@ import { IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/a
 import { artifactsActions, libraryBodyUuid } from "@molis-ai/molis-work-module-artifacts";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pagesActions, pagesManifest, PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
-import type { ProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import type { ProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { pagesBodyContent, type PagesRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 
 import { openTestHome } from "./fixtures/test-home.js";

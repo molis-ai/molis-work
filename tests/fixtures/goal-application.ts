@@ -9,7 +9,7 @@ import type { GoalEventAcknowledgementsApi, GoalInputBindingsApi, GoalsApplicati
 import type { GoalEventTrustedAuthority, GoalTreeProposalDecisionAuthority, RecordGoalUserDecisionInput } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, bindPluginSyncProject, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, bindPluginSyncProject, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { approvalOutcomeCollection, projectApprovalRules, projectReviewDecisions, readApprovalOutcome } from "@molis-ai/molis-work-service-permissions";
 import { GOALS_DATABASE, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";

@@ -387,7 +387,7 @@ test("S-plugin-run-stream: the plugin page guard admits the stream request of an
   const { mkdtempSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");
-  const { pluginPageRequest, pluginPagesFor } = await import("@molis-ai/molis-work-app-local-host");
+  const { pluginPageRequest, pluginPagesFor } = await import("@molis-ai/molis-work-app-local-host/testing");
   const home = mkdtempSync(join(tmpdir(), "molis-work-run-stream-guard-"));
   try {
     const authority = pluginPagesFor(home), plugin = "5a2626f9-f7d8-48cb-9601-e71483954f68";

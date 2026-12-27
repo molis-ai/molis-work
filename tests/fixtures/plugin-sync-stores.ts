@@ -6,7 +6,7 @@ import type { AggregateReplicaContext, AggregateCopyContext } from '@molis-ai/mo
 import type { PluginDefinition, PluginStartContext } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
-import { declaredSyncBinding, openPartitionPluginDatabase, partitionPluginScope, pluginSyncNamespace, withPluginSyncAuthority } from '@molis-ai/molis-work-app-local-host';
+import { declaredSyncBinding, openPartitionPluginDatabase, partitionPluginScope, pluginSyncNamespace, withPluginSyncAuthority } from '@molis-ai/molis-work-app-local-host/testing';
 import { TodoStore, createTodoPlugin } from '@molis-ai/molis-work-plugin-todo';
 import { FormStore, formManifest, createFormPlugin } from '@molis-ai/molis-work-plugin-form';
 import { DatasetStore, datasetManifest, createDatasetPlugin } from '@molis-ai/molis-work-plugin-dataset';

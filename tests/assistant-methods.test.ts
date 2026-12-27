@@ -24,7 +24,8 @@ import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/se
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, homeAgentDefinitions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host/testing";
 import { checkMaterials } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 import { roundSkillPicks } from "../apps/local-host/dist/assistant/assistant-work-reads.js";
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";

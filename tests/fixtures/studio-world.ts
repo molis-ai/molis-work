@@ -9,7 +9,7 @@ import type { TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
-import { homePrompts, hostBoardPermission, hostPermissionAnswers, PluginStudioRounds } from "@molis-ai/molis-work-app-local-host";
+import { homePrompts, hostBoardPermission, hostPermissionAnswers, PluginStudioRounds } from "@molis-ai/molis-work-app-local-host/testing";
 import {
   PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PERMISSIONS, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type SandboxDraftRef, type StudioDraft, type StudioQaState, type StudioSandboxPort, type StudioSandboxRef,
 } from "@molis-ai/molis-work-plugin-studio";

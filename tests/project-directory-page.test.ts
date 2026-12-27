@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { directoryPage } from "@molis-ai/molis-work-app-local-host";
+import { directoryPage } from "@molis-ai/molis-work-app-local-host/testing";
 
 const DEFAULT_OUTPUT = "workspace-output-0123456789abcdef01234567";
 

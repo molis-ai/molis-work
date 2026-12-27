@@ -11,13 +11,13 @@ import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import { hostInstaller, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
-  hostInstaller, runningHost,
+  runningHost,
   runV1Cli,
   createHomeSnapshot,
   createMolisWorkLocalHost,
-  type MolisWorkLocalHost,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { createDesktopUninstallService, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { isCompletePrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";

@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { GOALS_DATABASE } from "@molis-ai/molis-work-plugin-goals";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { GoalsModule } from "./fixtures/goals-modules.js";

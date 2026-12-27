@@ -1,7 +1,7 @@
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
-import { assistantServiceFor, ensureSystemAgentService, homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService, homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import { testProjectReference } from "./fixtures/test-home.js";
 import assert from "node:assert/strict";
 import test from "node:test";

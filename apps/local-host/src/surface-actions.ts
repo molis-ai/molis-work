@@ -12,7 +12,8 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { homeLayoutActions, surfaceCompositionActions, SURFACES_PROVIDER_ID, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { attentionSurfaceEntries } from "./attention-reader.js";
+import { attentionSurfaceEntries } from "@molis-ai/molis-work-service-attention";
+import { attentionIn } from "./attention-owners.js";
 import { createHomeLayouts, createSurfaceCorrections, surfaceCandidates, SurfaceCompositionService, type SurfaceComposePorts, type SurfaceCorrectPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import type { PlacementHost } from "./placement-actions.js";
 import { isMcpToolCapability } from "@molis-ai/molis-work-service-connectors";
@@ -114,7 +115,7 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
       subject: read<SubjectContextRequest, ActionSubjectContext>,
       corrections: createSurfaceCorrections(store.db, caller), now: () => ports.now().toISOString(),
       attention: () => {
-        const entries = attentionSurfaceEntries(store.db, ports.homeDirectory, projectId);
+        const entries = attentionSurfaceEntries(attentionIn(store.db, ports.homeDirectory, projectId));
         if (sample) sample.attention = entries;
         return entries;
       },

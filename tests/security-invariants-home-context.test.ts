@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { contextTool, homeContextHost, homeContextStdio } from "./fixtures/home-context-host.js";
-import { changeMcpClientCredential, createMcpClientProof } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createMcpClientProof } from "@molis-ai/molis-work-app-local-host/testing";
 import { homeStorageTree } from "./fixtures/home-storage-files.js";
 import { storageOwnerProcesses } from "./fixtures/home-storage-owner.js";
 

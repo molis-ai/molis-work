@@ -9,11 +9,11 @@ import test from "node:test";
 import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { parseImports } from "../scripts/test-imports/parse.mjs";
 
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
   DEMO_PROJECT_ID,
   ensureProjectPlugins,
   LocalProjectDatabase,
-  MolisWorkLocalHost,
   openProjectVersionStores,
   PREINSTALLED_LIST,
   projectPluginPlatform,
@@ -22,7 +22,7 @@ import {
   releaseProjectPlugins,
   renderPartitionPluginStages,
   seedDemoBoard,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 
 // PG-036 C9 / C-10: Coding's page and each companion's stage (Git, Diff) are drawn by their own

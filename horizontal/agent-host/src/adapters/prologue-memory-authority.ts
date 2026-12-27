@@ -105,11 +105,15 @@ async function retainRunSources<T extends { run: Pick<Run, "subscribe"> }>(sourc
   const endRun = () => {
     if (runEnded) return;
     runEnded = true;
+    active.delete(endRun);
     unsubscribe?.();
     disposeDispatch?.();
     if (!done || done.aborted) closeSources();
   };
+  // Shutdown can happen before there is a Run to publish a terminal event. Track its dispatch independently:
+  // after a normal terminal event a helper may still need the source observations until done.
   active.add(closeSources);
+  active.add(endRun);
   if (done) {
     if (done.aborted) closeSources();
     else done.addEventListener("abort", closeSources, { once: true });

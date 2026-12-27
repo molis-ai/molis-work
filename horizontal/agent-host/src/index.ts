@@ -670,8 +670,8 @@ export class AgentHost implements AgentHostApi {
     const caller_tells = authority.caller_tells ?? ((authority.goes_on || request.resume_answer) && request.continued_from && (await this.#roundOf(runtimeId, request.session, request.continued_from)).frozen.caller_tells);
     // So is whose work it is: what it changes was changed for that, however many rounds it takes (S-partition-wake-scope).
     const goes_with = authority.pieces_of_work?.length ? authority.pieces_of_work : handouts ? workOfRounds(handouts, session_id, authority.goes_on === "wait" ? await waitedWith(adapter, session, opens.from) : [opens.from ?? asked_in]) : [];
-    // Whatever the plugin says such a round goes on from, or answers.
-    const pieces_of_work = authority.nobody_there && authority.goes_on !== "wait" ? setOffByItself(goes_with) : goes_with;
+    // Whatever the plugin says such a round goes on from, or answers. One the person queued is theirs whenever its turn comes.
+    const pieces_of_work = authority.nobody_there && authority.goes_on !== "wait" && !queued ? setOffByItself(goes_with) : goes_with;
     const { validateCharacter, assertBeforeStart: checkStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);
     const assertBeforeStart = () => { checkStart(); checkReturn?.check(); handing?.check(); };
     if (request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {

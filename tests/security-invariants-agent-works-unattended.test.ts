@@ -122,8 +122,8 @@ test("C-09 S-agent-works the round it went on in by itself is stopped when it is
 
 test("S-agent-works a round the person queued in that conversation is theirs, and goes on when the work before it is taken back", { timeout: 180_000 }, async t => {
   const beside = Promise.withResolvers<string>(), theirs = Promise.withResolvers<string>();
-  let asked = false;
-  const { f, project, workspace_id, read, run, back } = await letRun(t, await parkedSession(t, undefined, messages => messages.includes("QUEUED_BY_THEM") ? (asked = true, theirs.promise) : messages.includes("BESIDE_IT") ? beside.promise : "Done."));
+  let asked: readonly string[] | undefined;
+  const { f, project, workspace_id, read, run, back } = await letRun(t, await parkedSession(t, undefined, (messages, tools) => messages.includes("QUEUED_BY_THEM") ? (asked ??= tools, theirs.promise) : messages.includes("BESIDE_IT") ? beside.promise : "Done."), undefined, [builtinPluginUuid("todo")]);
   const { session_id } = await run("HANDED_OVER change src/label.ts");
   await until("what was handed over did not end", async () => (await read()).state === "succeeded");
   // The person has their next round there wait for another conversation about the same file, as on Coding's page.
@@ -131,7 +131,8 @@ test("S-agent-works a round the person queued in that conversation is theirs, an
   const { run: { ref } } = await f.web.post<{ run: { ref: AgentRunRef } }>(`${sessions}/${other.session_id}/runs`, { ...send, task: "BESIDE_IT change src/label.ts" });
   await f.web.post(`${sessions}/${session_id}/runs`, { ...send, task: "QUEUED_BY_THEM change src/label.ts too", original_input: { input_id: randomUUID(), text: "QUEUED_BY_THEM change src/label.ts too" }, wait_for: ref.session_id });
   beside.resolve("Done.");
-  await until("their round did not begin", () => asked);
+  await until("their round did not begin", () => asked !== undefined);
+  assert.ok(asked!.includes("change-reversible"), "what the person can take back it changes without asking, as in any round of theirs (S-agent-undo)");
   const { runs: [first] } = await f.web.get<{ runs: { ref: AgentRunRef }[] }>(`${sessions}/${session_id}`), at = { runtime_id: "prologue", session_id: first!.ref.session_id }, queued = (await f.adapter.readSession(at)).runs.at(-1)!;
   assert.deepEqual(await f.adapter.collaboration!.lastStarted(at.session_id), { started: queued.run_id, latest: queued.run_id });
   // The platform starts it once its turn has come; the words are the person's all the same, as they typed them.

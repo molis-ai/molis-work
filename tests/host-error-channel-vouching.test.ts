@@ -7,6 +7,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type { PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
+  abortPluginActivationCalls,
   isPluginRaised,
   NativePluginExecutor,
   platformClient,
@@ -52,6 +53,7 @@ function makeTestPlatform(
   installDatabase: ReturnType<typeof openInstallTestDatabase>,
   actions: ActionService,
   partitionScope?: ReturnType<typeof partitionPluginScope>,
+  servicePermits?: Parameters<typeof createPluginPlatform>[0]["servicePermits"],
 ) {
   return createPluginPlatform({
     project_id: projectId,
@@ -60,6 +62,7 @@ function makeTestPlatform(
     installDatabase,
     home: null,
     ...(partitionScope ? { partitionScope } : {}),
+    ...(servicePermits ? { servicePermits } : {}),
     ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     actions: { registry: actions, client: actions, project_id: projectId },
@@ -231,6 +234,63 @@ test("NativePluginExecutor.start() and deliverDue() enforce pluginRefusalDoor pa
   dueMode = "host";
   await assert.rejects(platform.deliverDue(duePluginId, delivery), (error: unknown) => error === hostDueError && !isPluginRaised(error));
 });
+
+for (const revoke of ["before delivery", "before writing", "before receipt", "while waiting"] as const) {
+  test("a due delivery loses its original permission " + revoke, async t => {
+    const db = openPluginTestDatabase(":memory:"), installs = openInstallTestDatabase(":memory:");
+    const plugin = testPluginUuid("due-permission"), needs = "actions:delegate";
+    const dir = await realpath(await mkdtemp(join(tmpdir(), "due-permission-")));
+    await mkdir(join(dir, "projects", "board"), { recursive: true });
+    let allowed = true, received = 0, writes = 0, cancelled = false;
+    const platform = makeTestPlatform("board", db, installs, new ActionService(), partitionPluginScope(dir, "board", plugin, plugin),
+      (record, permission) => record.grants.includes(permission) && (permission !== needs || allowed));
+    t.after(async () => {
+      await platform.closeCoordination();
+      if (platform.supervisor.state(plugin)?.status === "running") await platform.runtime.stop(plugin);
+      platform.closeOwnedStores();
+      installs.close(); db.close();
+      await rm(dir, { recursive: true, force: true });
+    });
+    const waiting = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+    const definition: PluginDefinition = {
+      manifest: minimalManifest(plugin, {
+        permissions: ["storage:private", "due:read", "due:write", needs].map(permission => ({ permission, reason: "test" })),
+        databases: { partition: { version: 1, schema: "CREATE TABLE items (id TEXT PRIMARY KEY);", read_permission: "due:read", write_permission: "due:write" } },
+      }),
+      async start() {
+        return { async onDue(_item, delivery) {
+          received++;
+          waiting.resolve();
+          await resume.promise;
+          cancelled = delivery.signal.aborted;
+          if (revoke !== "before receipt") {
+            delivery.beforeEffect();
+            writes++;
+          }
+          return { reminder: { title: "Delivery result" } };
+        } };
+      },
+    };
+    assert.deepEqual((await platform.start([{ definition }])).running, [plugin]);
+    const delivery = { entry_key: "watch:k1", due_at: "2026-12-17T00:00:00.000Z", source: "plugin" as const, late: false };
+    const running = platform.deliverDue(plugin, delivery, { needs });
+    if (revoke !== "before delivery") await waiting.promise;
+    if (revoke === "while waiting") {
+      // Revoked and already restored. The replacement grant belongs to the next call.
+      abortPluginActivationCalls(plugin, new Error("grant withdrawn"), { scopeKey: "partition:board", capability: "service:" + needs });
+    } else allowed = false;
+    resume.resolve();
+    await assert.rejects(running, revoke === "while waiting" ? { message: "grant withdrawn" } : { code: "plugin.grant_denied" });
+    assert.equal(received, revoke === "before delivery" ? 0 : 1);
+    assert.equal(writes, 0);
+    if (revoke === "while waiting") assert.equal(cancelled, true);
+    assert.equal(platform.activeWorkCount(), 0);
+    assert.equal(platform.supervisor.state(plugin)?.status, "running");
+    if (!allowed) assert.equal(await platform.deliverDue(plugin, delivery, { needs }), undefined);
+    allowed = true;
+    assert.ok((await platform.deliverDue(plugin, delivery, { needs }))?.reminder);
+  });
+}
 
 test("in-process Host services vouch Host refusals while never vouching plugin callbacks or delegated plugin errors", async t => {
   // 1. pluginStopped is vouched so it passes a plugin's door intact.

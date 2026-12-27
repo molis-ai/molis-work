@@ -9,7 +9,7 @@ import { portTypeKey } from "@molis-ai/molis-work-contracts/platform/plugin-wiri
 import { SYSTEM_OUTPUT_SOURCES, systemOutputSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 import { afterTransaction, onVersionStoreWrite } from "@molis-ai/molis-work-module-artifacts";
-import { consentStands, consentSubject, definitionOrigin, holdsInstalledEdition, type InProcessAdmission, ledBy, onPluginActivationRevoked, outsidePluginAction, platformRefusal, pluginActivationOpen, type PluginConsentLedger, PluginEventBus, type PluginEventsDatabase, pluginHoldsNow, PluginHostEvents, PluginInputGraph, type PluginLocaleReader, pluginRefusalDoor, PluginRouteRouter, PluginRuntime, PluginSupervisor, type PluginSupervisorEntry, type PluginSupervisorReport, type PluginUpgradeCandidate, type PluginWiringDatabase, SqlitePluginEventsRepository, SqlitePluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { consentStands, consentSubject, definitionOrigin, holdsInstalledEdition, type InProcessAdmission, ledBy, onPluginActivationRevoked, outsidePluginAction, platformRefusal, pluginActivationOpen, pluginCallSignal, type PluginConsentLedger, PluginEventBus, type PluginEventsDatabase, pluginHoldsNow, PluginHostEvents, PluginInputGraph, type PluginLocaleReader, pluginRefusalDoor, PluginRouteRouter, PluginRuntime, PluginSupervisor, type PluginSupervisorEntry, type PluginSupervisorReport, type PluginUpgradeCandidate, type PluginWiringDatabase, SqlitePluginEventsRepository, SqlitePluginWiringRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 import { bindProjectArtifacts } from "./version-bodies.js";
@@ -307,20 +307,24 @@ async function deliverPlatformDue(
   delivery: PluginDueDelivery,
   { needs, behind = [] }: DueAbout = {},
 ): Promise<PluginDueOutcome | undefined> {
-  const state = supervisor.state(pluginId), contribution = supervisor.contribution(pluginId);
-  const installId = state?.install_id;
-  const current = () => !isClosed() && supervisor.state(pluginId)?.status === "running" && supervisor.state(pluginId)?.install_id === installId;
-  if (!installId || !contribution || !current()) throw new ActionError("actions.plugin_unavailable", "Plugin is not running in this partition", { text_key: "common.error.plugin-unavailable" });
+  const instance = supervisor.activeInstance(pluginId);
+  if (!instance || isClosed()) throw new ActionError("actions.plugin_unavailable", "Plugin is not running in this partition", { text_key: "common.error.plugin-unavailable" });
+  const { contribution, install_id: installId } = instance;
   if (!contribution.onDue) return undefined;
-  const source = supervisor.activeInstance(pluginId)?.source?.();
+  const source = instance.source?.();
   if (needs && !(source && pluginHoldsNow(source.activation, needs))) return undefined;
   const manifest = source?.manifest ?? supervisor.manifest(pluginId);
   const refusals = manifest ? pluginRefusalDoor(pluginTextOwner(manifest).prefix, source?.activation ?? contribution) : undefined;
   const handler = contribution.onDue, controller = new AbortController();
+  // A replacement grant or activation cannot authorize a delivery that began under the previous one.
+  const signal = pluginCallSignal(source?.activation, controller.signal)!;
   const beforeEffect = () => {
-    if (controller.signal.aborted || !current()) throw platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
+    if (isClosed() || !instance.active()) throw platformRefusal(new ActionError("actions.plugin_unavailable", "Plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
+    if (signal.aborted && signal.reason instanceof ActionError) throw platformRefusal(signal.reason);
+    signal.throwIfAborted();
+    if (needs) source!.activation.requireGrant(needs);
   };
-  const context: PluginDueContext = { project_id: projectId, plugin_id: pluginId, install_id: installId, signal: controller.signal, beforeEffect };
+  const context: PluginDueContext = { project_id: projectId, plugin_id: pluginId, install_id: installId, signal, beforeEffect };
   let resolveDone!: () => void;
   const done = new Promise<void>(resolve => { resolveDone = resolve; });
   const active: ActiveDueEntry = { pluginId, controller, done };
@@ -328,6 +332,8 @@ async function deliverPlatformDue(
   try {
     const invoke = () => { beforeEffect(); return handler.call(contribution, structuredClone(delivery), context); };
     const outcome = await outsidePluginAction(() => ledBy(behind, () => Promise.resolve().then(() => refusals ? refusals.guard(invoke) : invoke())));
+    // A reminder still requires a Host write. Do not turn an already completed job without a reminder into a retry.
+    if (outcome?.reminder || (delivery.source === "overview" && outcome?.reminder === undefined)) beforeEffect();
     return outcome ?? undefined;
   } finally {
     activeDue.delete(active);

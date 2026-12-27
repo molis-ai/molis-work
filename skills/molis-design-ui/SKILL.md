@@ -28,7 +28,7 @@ If `design-taste-frontend` is requested, borrow relevant typography and spacing 
 
 Verify and review as [Verification](../../docs/design/DESIGN.md#verification) describes: run the affected path in isolation, say what was exercised and what remains simulated, and in a review describe the step and its consequence.
 
-Follow a shared control from its renderer to real pages, including buttons inserted when a view opens. Check how the same task reads in a 600px pane and on a 390px touch screen. Keep the action reachable with the directory and another panel open. Try long labels, keyboard focus, a failed save and returning to the draft. Choose the shared picker or native select, date or time control that fits the task and the input device.
+Follow a shared control from its renderer to real pages, including buttons inserted when a view opens. Check how the same task reads in a 600px pane and on a 390px touch screen. Keep the action reachable with the directory and another panel open. Try long labels, keyboard focus, a failed save and returning to the draft. Use shared menus and themed date and time controls for visible choices. A hidden native control may hold the value. Follow the design guide for system exceptions.
 
 <!-- end-public-skill -->
 

@@ -105,13 +105,27 @@ test("actionErrorFromAvailability preserves text_key and text_args", () => {
   assert.deepEqual(err.text_args, { count: 3 });
 });
 
-test("Decision 97: result_view.summary_text accepts only shared common.presentation keys and carries them into ActionResultPresentation", () => {
-  const localized: ActionResultView = { summary: "Completed", summary_text: { owner: "workbench", key: "common.presentation.done" }, text_pointer: "/text" };
+test("Decision 97: result_view.summary_text and link.label_text accept only allowlisted workbench keys and carry them into ActionResultPresentation", () => {
+  const localized: ActionResultView = {
+    summary: "Completed",
+    summary_text: { owner: "workbench", key: "common.presentation.done" },
+    text_pointer: "/text",
+    link: {
+      label: "View in AI kits",
+      label_text: { owner: "workbench", key: "workbench.automation-adoption.open-kit" },
+      href_template: "/settings/kit?project={project_id}",
+    },
+  };
   assert.deepEqual(inspectActionDeclarations([definition(localized)], undefined), []);
-  assert.deepEqual(presentActionResult(localized, { text: "pong" }), {
+  assert.deepEqual(presentActionResult(localized, { text: "pong" }, "proj-1"), {
     summary: "Completed",
     summary_text: { owner: "workbench", key: "common.presentation.done" },
     text: "pong",
+    link: {
+      label: "View in AI kits",
+      label_text: { owner: "workbench", key: "workbench.automation-adoption.open-kit" },
+      href: "/settings/kit?project=proj-1",
+    },
   });
   const forged = [
     { owner: "workbench", key: "workbench.settings.title" },
@@ -125,5 +139,21 @@ test("Decision 97: result_view.summary_text accepts only shared common.presentat
   for (const summary_text of forged) {
     assert.ok(inspectActionDeclarations([definition({ summary: "Completed", summary_text })], undefined).length, JSON.stringify(summary_text));
     assert.deepEqual(presentActionResult({ summary: "Completed", summary_text } as unknown as ActionResultView, { text: "pong" }), { summary: "Completed" });
+  }
+  const forgedLinks = [
+    { owner: "workbench", key: "workbench.settings.title" },
+    { owner: "workbench", key: "common.presentation.done" },
+    { owner: "other-plugin", key: "workbench.automation-adoption.open-kit" },
+    { owner: "workbench", key: "workbench.automation-adoption.open-kit", extra: true },
+    { key: "workbench.automation-adoption.open-kit" },
+    { literal: "Open" },
+    "workbench.automation-adoption.open-kit",
+  ];
+  for (const label_text of forgedLinks) {
+    assert.ok(inspectActionDeclarations([definition({ summary: "Completed", link: { label: "Open", label_text, href_template: "/settings/kit" } })], undefined).length, JSON.stringify(label_text));
+    assert.deepEqual(presentActionResult({ summary: "Completed", link: { label: "Open", label_text, href_template: "/settings/kit" } } as unknown as ActionResultView, {}), {
+      summary: "Completed",
+      link: { label: "Open", href: "/settings/kit" },
+    });
   }
 });

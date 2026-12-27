@@ -41,8 +41,8 @@ test("Characters' page is the Host's Settings › 角色 with the user glyph, no
   const artifacts = { id: "artifacts", surface: "artifacts", glyph: "package", group: "make", rail: null, platform: true };
   const sessions = { id: "sessions", surface: "sessions", glyph: "history", group: "make", rail: null, platform: true };
   const memory = { id: "memory", surface: "memory", glyph: "note", group: "personal", rail: null, platform: true };
-  assert.deepEqual(inChinese(() => railEntries(["characters"], pagePluginDirectory())), [{ ...artifacts, label: "成果" }, { ...sessions, label: "外部会话" }, { ...memory, label: "记忆" }]);
-  assert.deepEqual(withPagePacks("en", [...packs, shippedPagePack("workbench", "en")], () => railEntries(["characters"], pagePluginDirectory())), [{ ...artifacts, label: "Artifacts" }, { ...sessions, label: "External Sessions" }, { ...memory, label: "Memory" }]);
+  assert.deepEqual(inChinese(() => railEntries(["characters"], pagePluginDirectory())), [{ ...artifacts, label: "成果" }, { ...sessions, label: "外部 AI 会话" }, { ...memory, label: "记忆" }]);
+  assert.deepEqual(withPagePacks("en", [...packs, shippedPagePack("workbench", "en")], () => railEntries(["characters"], pagePluginDirectory())), [{ ...artifacts, label: "Artifacts" }, { ...sessions, label: "External AI sessions" }, { ...memory, label: "Memory" }]);
   const sections = settingsSections(["characters"]);
   const pages = sections.filter((item) => item.id === "characters");
   assert.deepEqual(pages.map(({ label, icon, group, kind }) => ({ label, icon, group, kind })), [{ label: "角色", icon: "user", group: "AI", kind: "host" }]);

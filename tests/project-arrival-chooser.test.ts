@@ -33,10 +33,10 @@ test("the project list stands in the workbench's frame: its strip, its stage, an
   assert.match(html, /<header class="arrival-titlebar" data-region="titlebar" data-tauri-drag-region="deep">/);
   assert.match(html, /role="img" aria-label="Molis Work"/, "the wordmark");
   const header = /<header class="arrival-titlebar"[\s\S]*?<\/header>/.exec(html)![0], bar = html.slice(html.indexOf('<div class="workbench-bar arrival-bar" data-bar="chooser"'));
-  assert.match(header, /data-global-search-open[^>]*aria-keyshortcuts="Meta\+K"[^>]*aria-label="找"/, "one place to find anything");
+  assert.match(header, /data-global-search-open[^>]*aria-keyshortcuts="Meta\+K"[^>]*aria-label="搜索"/, "one place to find anything");
   assert.match(header, /data-act="new" aria-label="新建项目"/, "a phone shows only the icon, so the link carries its name");
   assert.doesNotMatch(header, /mw-caption|\/settings\/|data-side-tool/, "what is the person's own is behind their circle, what opens beside is by the input");
-  assert.match(bar, /class="mw-bar-circle" aria-label="你和设置"[^>]*data-account-link[^>]*data-bar-you/);
+  assert.match(bar, /class="mw-bar-circle" aria-label="个人与设置"[^>]*data-account-link[^>]*data-bar-you/);
   assert.match(html, /<template data-account-menu-rows>[\s\S]*?href="\/settings\/memory"[\s\S]*?href="\/settings\/kit"[\s\S]*?href="\/settings\/appearance"[\s\S]*?<\/template>/);
   const tool = bar.split("<button ").find(part => part.split(">")[0]!.includes('data-side-tool="tasks"'));
   const block = html.split("<section ").find(part => part.split(">")[0]!.includes('data-side-block="tasks"'));
@@ -73,8 +73,8 @@ test("each name says how long ago it was opened", () => {
   const html = renderMolisWorkProjectIndex(projects, "", arrival({ opened: { "local-2": hoursAgo(2) } }));
   assert.match(rowOf(html, "local-2"), /data-opened-at="/);
   assert.match(html, /2 小时前/);
-  assert.match(html, /还没打开过/);
-  assert.match(html, /只有你能看到/, "the personal space, before it was ever opened");
+  assert.match(html, /还未打开过/);
+  assert.match(html, /仅自己可见/, "the personal space, before it was ever opened");
 });
 
 test("a Home with no project has making one as its first name, and the personal space after it", () => {
@@ -82,13 +82,13 @@ test("a Home with no project has making one as its first name, and the personal 
   assert.deepEqual(rowIds(html), ["new", "personal"]);
   assert.match(html, /data-selected="personal"[^>]*data-projects="0"/, "what is written here goes to the personal space");
   assert.match(rowOf(html, "new"), /href="\/onboarding\?mode=new-project"/);
-  assert.match(html, /id="chooser-line"[^>]*><p class="credits-say"><span>一件事建一个项目/);
+  assert.match(html, /id="chooser-line"[^>]*><p class="credits-say"><span>为每项工作创建一个项目/);
   assert.doesNotMatch(/<header class="arrival-titlebar"[\s\S]*?<\/header>/.exec(html)![0], /data-act="new"/, "it is not offered twice");
 });
 
 test("a project list that could not be read says so in the line, with the way to read it again, and the personal space still opens", () => {
   const html = renderMolisWorkProjectIndex([], "", arrival({ load_error: true }));
-  assert.match(html, /<p class="credits-say" role="alert"><span>项目列表没读到，个人空间照常能用。<\/span>[\s\S]*?data-act="reload-list"/);
+  assert.match(html, /<p class="credits-say" role="alert"><span>未能读取项目列表，个人空间仍可正常使用。<\/span>[\s\S]*?data-act="reload-list"/);
   // It must not claim there are no projects: that is not known. The page is told, so the line stays.
   assert.deepEqual(rowIds(html), ["personal"]);
   assert.match(/<header class="arrival-titlebar"[\s\S]*?<\/header>/.exec(html)![0], /data-act="new"/);
@@ -126,7 +126,7 @@ test("in English the page says nothing in Chinese except what a person named", (
   const text = visibleText(html).replace(/工作台|Molis Work 示例项目|另一份项目/g, "");
   assert.deepEqual(text.match(/\p{Script=Han}+/gu), null);
   assert.match(text, /New project/);
-  assert.match(text, /Personal space/);
+  assert.match(text, /Personal Space/);
 });
 
 test("the page never scrolls: the names scroll in their own place, under a line that stays put", () => {

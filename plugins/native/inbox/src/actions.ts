@@ -426,6 +426,17 @@ export interface InboxActionPorts {
   evaluateJudgment?(entryKeys: readonly string[], caller: ActionExecutionContext): Promise<{ judgments: readonly JudgmentRecord[] }>;
 }
 
+/** A later page that succeeds does not make an earlier unavailable source readable. */
+export function readInboxEntries(read: InboxActionPorts["listEntries"], size?: number) {
+  let partial = false;
+  const entries = allInboxPages(request => {
+    const page = read(request);
+    partial ||= page.partial === true;
+    return page;
+  }, undefined, size);
+  return { entries, partial };
+}
+
 /** Business ports are supplied once at activation; every consumer calls these registered handlers. */
 export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandlerBinding[] {
   const unavailable = { available: false as const, code: "actions.connection_required", reason: "This Inbox action needs a connected personal service", text_key: "inbox.error.service-required" };
@@ -436,12 +447,9 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
     }, enabled ? availability && { availability } : { availability: () => unavailable });
   return [
     whenEnabled(inboxActions.stage, async ({ entry_keys }, caller) => {
-      let partial = false;
-      const entries = entry_keys ? [...new Set(entry_keys)].flatMap(key => ports.entry(key) ?? []) : allInboxPages(request => {
-        const page = ports.listEntries(request);
-        partial ||= page.partial === true;
-        return page;
-      });
+      const { entries, partial } = entry_keys
+        ? { entries: [...new Set(entry_keys)].flatMap(key => ports.entry(key) ?? []), partial: false }
+        : readInboxEntries(request => ports.listEntries(request));
       const subjects = await ports.stageSubjects!(entries, caller);
       const available = new Set(subjects.filter(subject => subject.title !== null).map(subject => subject.entry_key));
       const entriesByKey = new Map(entries.map(entry => [entry.entry_key, entry]));

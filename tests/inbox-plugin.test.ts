@@ -154,7 +154,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   assert.match(inboxDirectory, new RegExp(`data-inbox-entry-key="${entryKey}"`));
   assert.match(page.slice(inboxDirectory.length), /请核对报价和交付范围/);
   assert.doesNotMatch(page, /正文里包含需要核对的事实/, "the stage shows the brief, keeping the body in Feed");
-  assert.match(inboxDirectory, /你手动加入|收件箱 · 手动加入/);
+  assert.match(inboxDirectory, /手动加入/);
   assert.doesNotMatch(inboxDirectory, /请核对报价和交付范围/);
   assert.doesNotMatch(inboxDirectory, /data-feed-directory|data-feed-list|data-feed-entry-id/);
   assert.match(page, /data-inbox-open-feed="inbox-plugin-item"/);
@@ -202,7 +202,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const afterInbox = await readInboxFrame(webFetch, origin, prefix);
   assert.match(afterInbox, /data-inbox-status="done"/);
   assert.match(afterInbox, /data-inbox-view="done" aria-pressed="false"><span>已处理<\/span><small class="mw-num" data-inbox-view-count>1</);
-  assert.match(afterInbox, /现在没有需要你介入的事项/);
+  assert.match(afterInbox, /目前没有需要你处理的事项/);
   assert.match(await readFeed(), /data-feed-entry-id="inbox-plugin-item"/);
 
   insertFeedItem(project, "inbox-plugin-item-2");

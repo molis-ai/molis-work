@@ -73,7 +73,7 @@ export function createDocumentRenderer(primitives: GoalsDocumentUiPrimitives) {
       <header><h2 id="trash-goal-original-${id}">${uiText("goals.document-ui.original-goal")}</h2></header>
       <div class="business-copy"><p class="outcome"><strong>${uiText("goals.document-ui.result-want")}</strong>${escapeHtml(goal.outcome || uiText.text("goals.document-ui.needs-clarification"))}</p><p><strong>${uiText("goals.document-ui.why-do")}</strong>${escapeHtml(goal.why || uiText.text("goals.document-ui.needs-clarification"))}</p><p><strong>${uiText("goals.document-ui.how-works")}</strong>${escapeHtml(goal.business_logic || uiText.text("goals.document-ui.needs-clarification"))}</p></div>
     </section>
-    <p class="goal-doc-note">${uiText("goals.document-ui.goals-content-full-history-kept")}${uiText("goals.document-ui.active-relations-pause-when-enters-trash-restore-only")} ${uiText("goals.document-ui.restore-returns-goal-everyday-list")}</p>
+    <p class="goal-doc-note">${uiText("goals.document-ui.goals-content-full-history-kept")} ${uiText("goals.document-ui.active-relations-pause-when-enters-trash-restore-only")} ${uiText("goals.document-ui.restore-returns-goal-everyday-list")}</p>
   </article>`;
   }
 

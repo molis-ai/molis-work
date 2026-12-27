@@ -75,7 +75,7 @@ const loadReadingBody = (body: HTMLElement, block: FrameBlock, row: HTMLElement 
   if (relation) parts.push(globalThis.t.text("goals.frame-container-client.relates-relation", { relation }));
   if (next) parts.push(globalThis.t.text("goals.frame-container-client.next-next", { next }));
   if (status) parts.push(status);
-  copy.textContent = parts.length ? parts.join("") : block.caption || kindLabel(block.kind, pluginTitle);
+  copy.textContent = parts.length ? parts.join(" ") : block.caption || kindLabel(block.kind, pluginTitle);
   if (copy.textContent) article.append(copy);
   body.replaceChildren(article);
 };

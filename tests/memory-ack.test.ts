@@ -15,17 +15,17 @@ const words = (html: string) => html.replace(/<[^>]+>/gu, "|").replace(/\|+/gu, 
 
 test("what was kept says where it is used now; only the person widens it, and it can be taken back", () => {
   const here = drawn([kept("a")], [change("a", ["river"])]);
-  assert.match(here, /只在「河岸 &lt;放映会&gt;」能用/u); assert.deepEqual(acts(here), ["show", "everywhere", "undo"]);
+  assert.match(here, /已保存在「河岸 &lt;放映会&gt;」。开启互通后，个人空间也可能读取。/u); assert.deepEqual(acts(here), ["show", "everywhere", "undo"]);
   const wide = drawn([kept("a")], [change("a", ["*"], { undoable: false })]);
-  assert.match(words(wide), /到处都能用/u); assert.deepEqual(acts(wide), ["show", "undo"], "nothing left to widen");
-  assert.match(words(drawn([kept("a")], [change("a", [PERSONAL_SPACE_PROJECT_ID])])), /只在个人空间能用/u);
-  assert.match(words(drawn([kept("a")], [change("a", ["river", "boat"])])), /在 2 个项目里能用/u);
-  assert.match(words(drawn([kept("a")], [change("a", ["boat"])])), /在 1 个项目里能用/u, "moved to another project, it is not said to be in this one");
-  assert.match(words(drawn([kept("a")], [change("a", undefined)])), /只在「/u, "not read just now, it is where it was kept");
+  assert.match(words(wide), /适用于所有空间。/u); assert.deepEqual(acts(wide), ["show", "undo"], "nothing left to widen");
+  assert.match(words(drawn([kept("a")], [change("a", [PERSONAL_SPACE_PROJECT_ID])])), /已保存在个人空间。已开启互通的项目也可能读取。/u);
+  assert.match(words(drawn([kept("a")], [change("a", ["river", "boat"])])), /适用于 2 个项目。/u);
+  assert.match(words(drawn([kept("a")], [change("a", ["boat"])])), /适用于 1 个项目。/u, "moved to another project, it is not said to be in this one");
+  assert.match(words(drawn([kept("a")], [change("a", undefined)])), /已保存在「/u, "not read just now, it is where it was kept");
 });
 
 test("gone or taken back it says so; what replaced another and changed since offers no way back; what kept nothing says nothing", () => {
-  for (const one of [change("a", null), change("a", ["river"], { state: "undone" })]) { const html = drawn([kept("a")], [one]); assert.match(words(html), /撤销了，没记/u); assert.deepEqual(acts(html), []); }
+  for (const one of [change("a", null), change("a", ["river"], { state: "undone" })]) { const html = drawn([kept("a")], [one]); assert.match(words(html), /这次更改当前未生效。/u); assert.deepEqual(acts(html), []); }
   assert.deepEqual(acts(drawn([kept("a")], [change("a", ["river"], { kind: "replaced", undoable: false })])), ["show", "everywhere"]);
   assert.equal(drawn([kept("a")], []), "", "it was there already: nothing changed");
   assert.equal(drawn([{ ...kept("a"), verb: "memory-forget" } as AssistantActivity, { ...kept("b"), memory_id: undefined } as AssistantActivity], [change("a", ["river"]), change("b", ["river"])]), "");

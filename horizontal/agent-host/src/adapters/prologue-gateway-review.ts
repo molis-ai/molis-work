@@ -1,8 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { feedbackFor, GATEWAY_FEEDBACK, GATEWAY_TOOLS, type GatewayFeedback } from "../gateway-prompts.js";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { listArg, providerTextOwner, recurrenceValueText, textArgs, tryOwnedTextRef, tryUiText, WORKBENCH_TEXT_OWNER, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isIrreversible, ActionError, type ServiceSelection, type ActionFieldWords, COMMON_ACTION_FIELD_KEYS, actionFieldChild, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldItemsSchema, actionFieldLabelSource, actionFieldOptions, actionFieldValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { FRAGMENT_OFFERS_INPUT_SCHEMA, type FragmentGranularity, isIrreversible, ActionError, type ServiceSelection, type ActionFieldWords, COMMON_ACTION_FIELD_KEYS, actionFieldChild, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldItemsSchema, actionFieldLabelSource, actionFieldOptions, actionFieldValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionDigest, reviewField, reviewText } from "../review-decisions.js";
 import { actionRefOf } from "./prologue-common.js";
@@ -97,6 +98,41 @@ function inputField(key: string, value: unknown, declared: ActionFieldWords | un
     ...(presented ? { value_text: presented.words } : {}), ...(typeof value === "string" ? { subject: true } : {}) };
 }
 
+const selectionSize = {
+  word: "workbench.assistant-review.selection.word", range: "workbench.assistant-review.selection.range",
+  block: "workbench.assistant-review.selection.block", blocks: "workbench.assistant-review.selection.blocks",
+  object: "workbench.assistant-review.selection.object", objects: "workbench.assistant-review.selection.objects",
+} as const satisfies Record<FragmentGranularity, string>;
+
+/** Only for the shared fragment schema. Keep the selection verbatim and the source identifiable.
+ * References, role metadata and file bytes remain available under exact arguments. */
+function selectionFields(child: string, value: unknown): AgentToolReviewField[] | undefined {
+  if (child === "granularity" && typeof value === "string" && Object.hasOwn(selectionSize, value))
+    return [reviewField("selection-scope", { value_text: [reviewText(selectionSize[value as FragmentGranularity])] })];
+  if (child === "targets" && Array.isArray(value) && value.length) {
+    const fields: AgentToolReviewField[] = [];
+    for (const item of value as unknown[]) {
+      if (!item || typeof item !== "object" || !("text" in item) || typeof item.text !== "string") return;
+      const ref = "ref" in item ? item.ref : undefined;
+      const title = ref && typeof ref === "object" && "title" in ref ? ref.title : undefined;
+      const content = item.text || (typeof title === "string" ? title : undefined);
+      if (!content) return;
+      fields.push(reviewField("selected-content", { value: content }));
+    }
+    return fields;
+  }
+  if (child === "heading_path" && Array.isArray(value) && value.every(item => typeof item === "string"))
+    return [reviewField("section", { value_text: [{ owner: "workbench", key: "common.generated.formatted", args: textArgs({ value: listArg(value) }) }] })];
+  if (!value || typeof value !== "object") return;
+  if (child === "file" && "media_type" in value && typeof value.media_type === "string")
+    return [reviewField("file-type", { value: value.media_type })];
+  if (child === "object" || child === "belongs_to") {
+    const title = "title" in value && value.title;
+    const name = typeof title === "string" && title || ("id" in value && value.id);
+    if (typeof name === "string") return [reviewField(child === "object" ? "source" : "parent", { value: name })];
+  }
+}
+
 /** Bookkeeping a person does not decide: the card itself is the confirmation, and the retry key means nothing to them. */
 const BOOKKEEPING_FIELDS = new Set(["idempotency_key", "user_confirmed"]);
 
@@ -114,8 +150,12 @@ export function inputFields(schema: Record<string, unknown>, input: unknown, own
     // One level of nesting reads field by field, as the person would name them.
     if (value && typeof value === "object" && !Array.isArray(value) && (value as { type?: unknown }).type !== "doc" && recurrenceValueText(properties[key], value) === null) {
       const children = Object.entries(value);
-      if (children.length) return children.flatMap(([child, inner]) => inner === undefined || BOOKKEEPING_FIELDS.has(child)
-        ? [] : [inputField(child, inner, actionFieldChild(properties[key], child), owner)]);
+      const fragment = key === "fragment" && isDeepStrictEqual(properties[key], FRAGMENT_OFFERS_INPUT_SCHEMA.properties.fragment);
+      if (children.length) return children.flatMap(([child, inner]) => {
+        if (inner === undefined || BOOKKEEPING_FIELDS.has(child)) return [];
+        const fields = fragment ? selectionFields(child, inner) : undefined;
+        return fields ?? [inputField(child, inner, actionFieldChild(properties[key], child), owner)];
+      });
     }
     return [inputField(key, value, properties[key], owner)];
   });
@@ -132,11 +172,20 @@ export function gatewayReview(input: string, view: ActionView, tool: string = GA
 export function actionToolReview(view: ActionView, tool: string, sent: unknown, accountSelection?: ServiceSelection) {
   const effect = view.action.effect;
   const review = view.action.agent_scenario?.review;
-  const proposal = sent && typeof sent === 'object' && !Array.isArray(sent) ? sent as Record<string, unknown> : {};
-  const pluginReview = review && { kind: review.kind, title: review.title, fields: review.fields.flatMap(({ field, label }) =>
-    typeof proposal[field] === 'string' ? [{ label, value: proposal[field] }] : []) };
+  const proposal = sent && typeof sent === "object" && !Array.isArray(sent) ? sent as Record<string, unknown> : {};
   const delivery = accountSelection?.delivery;
   const { provider } = view, owner = provider.kind === "system" ? WORKBENCH_TEXT_OWNER : providerTextOwner(provider);
+  // Bind signed labels to the provider once. A string shown under the owner's label stays in the exact inputs,
+  // but need not be repeated among the ordinary top-level fields.
+  const featured = new Set<string>();
+  const pluginReview = review && { kind: review.kind, title_text: [ownWord(review.title_text, review.title, owner) ?? review.title],
+    fields: review.fields.flatMap(({ field, label, label_text }) => {
+      const value = proposal[field];
+      if (typeof value !== "string" || featured.has(field)) return [];
+      featured.add(field);
+      return [{ label_text: [ownWord(label_text, label, owner) ?? label], value }];
+    }) };
+  const ordinary = featured.size ? Object.fromEntries(Object.entries(proposal).filter(([key]) => !featured.has(key))) : sent;
   // A name with arguments of its own is composed only where every owner's words are at hand: the plain title stands for it here.
   const named = provider.title_args ? undefined : provider.title_text;
   const action_text = [named && "key" in named && named.owner === owner?.owner ? { ...named, fallback: provider.title } : provider.title, " · ", ownWord(view.action.title_text, view.action.title, owner) ?? view.action.title];
@@ -144,10 +193,11 @@ export function actionToolReview(view: ActionView, tool: string, sent: unknown, 
   return { kind: "tool-operation", tool, summary_text, action_text, ...(pluginReview ? { plugin_review: pluginReview } : {}), fields: [
     reviewField("effect", { value_text: [reviewText(effect === "read" ? "workbench.assistant-review.value.scoped-query"
       : isIrreversible(effect) ? "workbench.assistant-review.value.irreversible" : "workbench.assistant-review.value.reversible")] }),
+    ...view.action.execution?.cost === "metered" ? [reviewField("cost", { value_text: [reviewText("workbench.assistant-review.value.metered")] })] : [],
     ...delivery ? [
       reviewField("site", { value: [delivery.method + " " + delivery.url, ...Object.entries(delivery.headers ?? {}).map(([key, value]) => key + ": " + value)].join("\n"), format: "exact" }),
       reviewField("content", { value: typeof delivery.content === "string" ? delivery.content : JSON.stringify(delivery.content, null, 2), format: "exact" }),
-    ] : inputFields(view.action.input_schema, sent, owner),
+    ] : inputFields(view.action.input_schema, ordinary, owner),
     reviewField("exact-arguments", { value: JSON.stringify(sent, null, 2), format: "exact" }),
     reviewField("capability", { value: `${view.action.description} (${view.capability_id}, ${view.provider.provider_id})`, format: "exact" }),
   ] } satisfies AgentToolOperationReviewDocument;

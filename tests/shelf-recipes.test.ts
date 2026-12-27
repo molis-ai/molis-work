@@ -8,6 +8,7 @@ import { extname, join } from "node:path";
 import test from "node:test";
 import { createExtractablePdf, SHELF_BUTTONS, shelfErrors, type ShelfFailure } from "@molis-ai/molis-work-module-shelf";
 import { extractMaterial, materialImageTextAvailable } from "@molis-ai/molis-work-service-materials";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack, withPageText } from "./fixtures/page-text.js";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ShelfRouteJobRegistry, shelfAiPorts } from "@molis-ai/molis-work-module-shelf/surface";
@@ -180,6 +181,40 @@ test("a web page's file read whole is not called part-read; one cut at the limit
   }
 }));
 
+test("truncated redactions keep the copy separate from status in every locale, including custom actions", async () => fixture(async home => {
+  const copy = "Call [REDACTED] at 13:00";
+  const { client } = askedModel();
+  const seen: Array<{ recipe: string; option: string; user_instruction?: string; choice_requirement?: string }> = [];
+  const ai = shelfAiPorts({ ...client, async complete(request) {
+    seen.push(JSON.parse(request.data));
+    return { text: copy, truncated: true, validateResult: () => {} };
+  } }, materials);
+  const store = openTestShelfStore(home, materials, ai);
+  const item = await store.admitText("Call 555 1234 at 13:00", "schedule", false);
+  const custom = "Keep the time.\n  Leave the format alone.";
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const restore = installTextForTest({ locale, packs: [pagePack("workbench", locale), pagePack("shelf", locale)] });
+    try {
+      const result = (await store.runJob({ recipe: "redact", item_id: item.item_id })).result!;
+      assert.equal(seen.at(-1)?.option, "all");
+      assert.equal(result.output_truncated, true);
+      assert.ok(result.name.startsWith("redacted.partial") && result.relative_path.endsWith(result.name));
+      assert.equal(store.readFile(result.item_id).bytes.toString("utf8"), copy);
+      assert.equal(store.snapshot().results.find(row => row.item_id === result.item_id)?.output_truncated, true);
+      for (const option_id of ["contact", "ids", "all"]) {
+        const trial = await store.tryRecipe({ replaces: "redact", item_ids: [item.item_id], option_id, prompt: custom, name: "My copy" });
+        assert.equal(trial.text, copy);
+        assert.equal(trial.output_truncated, true);
+        const request = seen.at(-1)!;
+        assert.equal(request.user_instruction, custom);
+        assert.equal(request.option, option_id);
+        assert.ok(request.choice_requirement);
+      }
+      assert.equal(new Set(seen.slice(-3).map(request => request.choice_requirement)).size, 3);
+    } finally { restore(); }
+  }
+}));
+
 test("a redacted copy never names its material, and the item says what was left out; other results say it in the file too", async () => fixture(async home => {
   const { asked, client } = askedModel(), reader = { extract: (source: Parameters<typeof extractMaterial>[0], options: Parameters<typeof extractMaterial>[1]) => extractMaterial(source, { ...options, limits: { ...options?.limits, maxCharacters: 40 } }) };
   const store = openTestShelfStore(home, materials, shelfAiPorts(client, reader));
@@ -189,7 +224,12 @@ test("a redacted copy never names its material, and the item says what was left 
     assert.ok(result!.material_use![0]!.reason, "read in part");
     return store.readFile(result!.item_id).bytes.toString("utf8");
   };
-  assert.match(await written("summarize"), /王小明/u);
+  const restore = installTextForTest({ locale: "ja", packs: [pagePack("workbench", "ja"), pagePack("shelf", "ja")] });
+  try {
+    const summary = await written("summarize");
+    assert.ok(summary.includes("王小明") && summary.includes(String(pagePack("shelf", "ja").messages["shelf.use.partial"])));
+    assert.ok(!summary.includes("partial"), "the saved Japanese document does not expose the reader's status code");
+  } finally { restore(); }
   assert.equal(await written("redact", "all"), "# Together");
   assert.deepEqual(asked.map(({ materials }) => materials.includes("王小明")), [true, false], "the model cannot write a name it was not told");
 }));

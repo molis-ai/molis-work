@@ -75,10 +75,10 @@ test("PG094-09: archiving a Goal is one write with the control token, and the sh
   assert.deepEqual(refused.toasts, [["这条 Goal 还没有收尾", true]]);
   assert.equal(refused.button.disabled, false);
   assert.deepEqual(refused.visited, []);
-  assert.deepEqual((await run(json(500, {}))).toasts, [["不知道这次操作有没有完成，请刷新后核对", true]]);
+  assert.deepEqual((await run(json(500, {}))).toasts, [["无法确认操作是否完成，请刷新页面后核对。", true]]);
   // No answer: the write may or may not have happened, and the toast says so instead of the browser's "Failed to fetch".
   const lost = await run(unreachable);
-  assert.deepEqual(lost.toasts, [["不知道这次操作有没有完成，请刷新后核对", true]]);
+  assert.deepEqual(lost.toasts, [["无法确认操作是否完成，请刷新页面后核对。", true]]);
   assert.equal(lost.button.disabled, false);
 });
 
@@ -125,7 +125,7 @@ test("PG094-09: a Goal document read shows the Host’s refusal, and an unreacha
 
   const lost = await run(unreachable, ["CORE"]);
   assert.deepEqual(lost.results, [false]);
-  assert.deepEqual(lost.errors, ["连不上 Molis Work 服务，请稍后重试"]);
+  assert.deepEqual(lost.errors, ["无法连接 Molis Work 服务，请稍后重试。"]);
   assert.deepEqual(gone.splice(0), [], "an unreachable Host does not say the Goal is gone");
   // A 404 that is not Goals' own "no such Goal" (a route the Host does not know, say) does not say the Goal is gone.
   const route = await run(json(404, { error: "Goal 内容不存在" }), ["CORE"]);

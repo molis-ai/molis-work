@@ -89,7 +89,7 @@ test("AC-07 a question asked before a restart is answered on its card after it, 
   const card = before.rounds.flatMap(round => round.awaiting_input).find(item => item.pending_id === fixture.pendingId);
   assert.equal(card?.answerable, true, "after the restart the card can be answered");
   assert.equal(card?.parked, true);
-  assert.equal(before.problem?.action, "回答上面的问题", "the work asks for the answer, not for a check");
+  assert.equal(before.problem?.action, "回答待处理的问题", "the work asks for the answer, not for a check");
   const recovery = (await fixture.service.recovery(fixture.workId)).rounds.find(round => round.run_id === fixture.runId);
   assert.equal(recovery?.can_close, true, "and it could be closed instead");
   const calls = fixture.bodies.length;
@@ -255,7 +255,7 @@ test("AC-07 a next round that cannot start leaves the answer queued and says why
   assert.equal(view.problem?.message, pageText("zh")("workbench.assistant-parked-answer.answered-but-next-turn-couldn-t-start", { reason: pageText("zh")("common.error.unavailable") }), "the answer was taken; the round was not");
   assert.equal(fixture.bodies.length, calls, "no model call was made");
   assert.ok(view.queued_inputs?.some(input => input.key === `answer.${fixture.pendingId}`), "the answer waits in the session, keyed by its question");
-  assert.equal((await fixture.service.read(fixture.workId)).problem?.message, "已回答，下一轮还没开始；回答留在排队里", "read again, the work still says so");
+  assert.equal((await fixture.service.read(fixture.workId)).problem?.message, "回答已排队，下一轮未开始。", "read again, the work still says so");
   refuse = false;
   await fixture.service.send({ work_id: fixture.workId, request_id: randomUUID(), text: "继续" }, { project_ref: project });
   await until(() => fixture.bodies.length > calls, "the round the person started");
@@ -268,7 +268,7 @@ test("AC-10, QA-001: on an English page the reason a next round could not start 
   const view = await runWithLocale("en", () => fixture.answer());
   assert.equal(view.problem?.message, pageText("en")("workbench.assistant-parked-answer.answered-but-next-turn-couldn-t-start", { reason: pageText("en")("common.error.model-required") }));
   assert.doesNotMatch(view.problem?.message ?? "", /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/, "no Chinese word or punctuation left");
-  assert.equal(view.problem?.action, "Say “Continue” to resume", "the action is ready for the English page to display");
+  assert.equal(view.problem?.action, "Send “Continue” to resume", "the action is ready for the English page to display");
 });
 
 test("AC-07 a session still being recovered is read once and the next round tried once more, never in a loop", { timeout: 60_000 }, async t => {
@@ -295,7 +295,7 @@ test("AC-07 busy twice, the answer stays queued: one look and one more start, th
   t.mock.method(adapter.recovery!, "inspect", async (...args: Parameters<typeof inspect>) => { inspected++; return inspect(...args); });
   const view = await fixture.answer();
   assert.deepEqual({ starts, inspected }, { starts: 2, inspected: 1 });
-  assert.match(view.problem?.message ?? "", /^已回答，下一轮没能开始：/);
+  assert.match(view.problem?.message ?? "", /^已提交回答，但下一轮未能启动：/);
   assert.ok(view.queued_inputs?.some(input => input.key === `answer.${fixture.pendingId}`));
 });
 
@@ -338,7 +338,7 @@ test("AC-07 a new message while the round is parked on its question starts nothi
   assert.equal(fixture.bodies.length, calls, "no model call was made");
   const refused = (sent as { error?: { code?: string; details?: { action?: string; work?: { draft?: string } } } }).error;
   assert.equal(refused?.code, "assistant.needs_check");
-  assert.equal(refused?.details?.action, "回答上面的问题", "the person is told to answer the question, not to check the round");
+  assert.equal(refused?.details?.action, "回答待处理的问题", "the person is told to answer the question, not to check the round");
   assert.equal(refused?.details?.work?.draft, "顺便把议程也列一下", "what they wrote stays as the draft");
   assert.equal((await fixture.answer()).problem, undefined, "the parked question is still answered on its card");
   await until(() => fixture.bodies.length > calls, "the next round's model call");

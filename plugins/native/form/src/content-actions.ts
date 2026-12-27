@@ -16,7 +16,11 @@ const station = defineWorkflowContentActions({ id: "form", title: "问卷", icon
   receive_scheduling: "concurrent", read_permissions: ["form:read"], write_permissions: ["form:read", "form:write"] });
 export const formContentActions = {
   ...station,
-  receive: refreshMetadata({ ...station.receive, action: { ...station.receive.action, permissions: [...station.receive.action.permissions, "model:invoke"], execution: { cost: "metered" } } }, afterWrite),
+  receive: refreshMetadata({ ...station.receive, action: {
+    ...station.receive.action,
+    description: "Use the configured text model to draft questions from the workflow handoff and save an editable form with the source text. Check any saved draft before retrying an incomplete result.",
+    permissions: [...station.receive.action.permissions, "model:invoke"], execution: { cost: "metered" },
+  } }, afterWrite),
   create: refreshMetadata(station.create!, { invalidates: indexedTopics, result_subject: { id: "subject.id" } }),
 };
 

@@ -183,7 +183,7 @@ for (const gap of [0, 400]) test(`S-agent-handover the person lets a part go to 
   const stopped = await h.read(id);
   assert.deepEqual([stopped.rounds[0]!.phase, stopped.unsettled_writes, stopped.reviews], ["stopped", undefined, []]);
   await h.say("再交一次", id);
-  assert.equal((await h.card(id)).summary, "把「登录页标题」交给 Coding 做");
+  assert.equal((await h.card(id)).summary, "将「登录页标题」交给 Coding 处理");
 });
 
 test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, done in Coding, its approval answered from here, the result back, and called back once", { timeout: 300_000 }, async t => {
@@ -197,8 +197,8 @@ test("S-agent-handover the Assistant's AI hands a part to Coding: asked once, do
   coding: [said => { assert.ok(said.includes(NOTE) && said.includes("字号不变"), "what the card showed is what it is told"); return paint("blue"); }, () => "按钮改成蓝色了。", said => { assert.match(said, /再深一点/u); return paint("navy"); }, () => "改成深蓝了。"] });
   const id = await h.say("把登录页按钮改成蓝色");
   const card = await h.card(id);
-  assert.deepEqual([card.kind, card.hand_over, card.decisions.keep, card.summary], ["tool-operation", {}, ["permanent"], "把「登录页按钮」交给 Coding 做"]);
-  assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["由谁做", "Coding"], ["怎么做", "直接改"], ["在哪个文件夹", "work"], ["要做的事", "把登录页按钮改成蓝色"], ["做到什么算完", "按钮是蓝色的\n- 字号不变"], ["一起交过去的 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
+  assert.deepEqual([card.kind, card.hand_over, card.decisions.keep, card.summary], ["tool-operation", {}, ["permanent"], "将「登录页按钮」交给 Coding 处理"]);
+  assert.deepEqual(card.fields.map(({ label, value }) => [label, value]), [["负责方", "Coding"], ["处理方式", "直接改"], ["目标文件夹", "work"], ["任务内容", "把登录页按钮改成蓝色"], ["完成条件", "按钮是蓝色的\n- 字号不变"], ["随附材料 · 备注", `${NOTE}\n${"很长的说明。".repeat(40)}`]]);
   assert.deepEqual([await h.sessions(), await h.parts(id)], [[], []], "nothing exists before the yes");
   // The work line has no second card with fewer words: it says what is asked and leads to this one.
   const waiting = await h.read(id), [row] = assistantBackgroundTasks([{ work: assistantStoreFor(h.f.home)().get("web-user", id), state: waiting.work.state, reviews: waiting.reviews }]);
@@ -259,7 +259,7 @@ test("S-agent-handover C-08 a no hands nothing over, and 「以后都行」 stan
   assert.equal((await h.sessions()).length, 2, "it is let for good here: nothing is asked");
   const { origin, controlToken, web } = h.f, GRANTS = "/api/settings/authorizations", page = await fetch(origin + GRANTS, { headers: { origin, "x-molis-work-control-token": controlToken } });
   const row = (await page.json() as { entries: Grant[] }).entries.find(entry => entry.owner === "plugin-handover")!;
-  assert.deepEqual([row.title, row.actor, row.project_id, row.changes], ["把活交给 Coding", "助理", h.project_id, ["revoke"]]);
+  assert.deepEqual([row.title, row.actor, row.project_id, row.changes], ["将工作交给 Coding", "助理", h.project_id, ["revoke"]]);
   await web.post(GRANTS, { owner: row.owner, id: row.id, expected: row.expected, kind: "revoke" });
   assert.deepEqual(await h.grants(), []);
   const fourth = await say();

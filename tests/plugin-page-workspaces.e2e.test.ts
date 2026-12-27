@@ -141,7 +141,7 @@ test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one 
   const elsewhereSwitch = `[data-directory-row="${elsewhereFolder.workspace_id}"] input[data-act=access]`;
   await other.wait(`!!document.querySelector(${JSON.stringify(elsewhereSwitch)})`);
   await other.evaluate(`document.querySelector(${JSON.stringify(elsewhereSwitch)}).click()`);
-  await other.wait("document.querySelector('[data-directories-status]')?.textContent.includes('改成可读写了')");
+  await other.wait("document.querySelector('[data-directories-status]')?.textContent.includes('设为可读写')");
   await browser.click("[data-page-dialog=confirm] [type=submit]");
   assert.equal(await child.evaluate("window.setReadWriteResult"), "set");
   const after = await state();

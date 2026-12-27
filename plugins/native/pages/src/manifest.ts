@@ -79,21 +79,26 @@ export const ACTION_TEXT = {
 } as const;
 
 export const PERMISSION_REASONS = {
-  "pages:read": { reason: "读取当前项目的文档与文件夹", key: "pages.permission.pages-read.reason" },
-  "pages:write": { reason: "在当前项目中新建、编辑、整理或删除文档与文件夹", key: "pages.permission.pages-write.reason" },
+  "pages:read": { reason: "读取当前空间的文档与文件夹", key: "pages.permission.pages-read.reason" },
+  "pages:write": { reason: "在当前空间新建、编辑、整理或删除文档与文件夹", key: "pages.permission.pages-write.reason" },
   "materials:read": { reason: "读取导入的文件与材料内容，用于预览、导入或基于固定版本新建文档", key: "pages.permission.materials-read.reason" },
   "model:invoke": { reason: "在你明确触发 AI 写作或整理材料时调用已配置的文字模型", key: "pages.permission.model-invoke.reason" },
-  "storage:private": { reason: "在这台电脑上保存当前项目的文档、文件夹与编辑记录", key: "pages.permission.storage-private.reason" },
-  "artifact:write": { reason: "把文档保存为成果库里的固定版本", key: "pages.permission.artifact-write.reason" },
-  "artifact:read": { reason: "读取已固定的文档版本，用于版本编号、恢复或对比改动", key: "pages.permission.artifact-read.reason" },
+  "storage:private": { reason: "在本机保存当前空间的文档、文件夹和编辑记录", key: "pages.permission.storage-private.reason" },
+  "artifact:write": { reason: "将文档保存为成果库中的固定版本", key: "pages.permission.artifact-write.reason" },
+  "artifact:read": { reason: "读取已保存的文档固定版本，用于版本编号、恢复或对比改动", key: "pages.permission.artifact-read.reason" },
   "goals:read": { reason: "项目启用「目标」时，读取目标列表以选择文档所属的目标", key: "pages.permission.goals-read.reason" },
 } as const;
 
 /** Everything Pages tells a model, as its Manifest declares it. Each body is `prompts/<prompt_id>.md`. */
 export const pagesPrompts: readonly PromptDeclaration[] = [
-  // The editor's writing helper: one command applied to the selected text, which keeps its own language. The command and the text are the call's data.
+  // Writing keeps the source language unless a translation supplies its own target.
   { prompt_id: "pages.writing-assistant", kind: "instruction", class: "editable", reply_language: "none",
     title: { key: "pages.agent-prompt.pages-writing-assistant.title" }, purpose: { key: "pages.agent-prompt.pages-writing-assistant.purpose" },
+    used_by: [{ key: "pages.agent-prompt.pages-writing-assistant.used-by-1" }],
+    skills: [{ source: { kind: "plugin", plugin_id: PAGES_PLUGIN_ID }, skill_id: "pages-writing" }] },
+  // Translations without an explicit target follow the current reply language, including for calls without a page.
+  { prompt_id: "pages.translate", kind: "instruction", class: "editable", reply_language: "follow",
+    title: { key: "pages.agent-prompt.pages-translate.title" }, purpose: { key: "pages.agent-prompt.pages-translate.purpose" },
     used_by: [{ key: "pages.agent-prompt.pages-writing-assistant.used-by-1" }],
     skills: [{ source: { kind: "plugin", plugin_id: PAGES_PLUGIN_ID }, skill_id: "pages-writing" }] },
   // A document drafted from materials the person picked in Inbox. Title, their requirements and the materials are the data.

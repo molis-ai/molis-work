@@ -94,7 +94,7 @@ test("设置 › 评测 loads only when shown and writes, changes and deletes a 
   // A change is a new version; what was typed before comes back as it was.
   await page.click(`[data-ev-question="${written.sample_id}"]`);
   await page.wait("document.querySelector('[data-ev-side-body]')?.textContent.trim() && !document.querySelector('[data-ev-side-body] .mw-loading')");
-  assert.match(await page.evaluate<string>("document.querySelector('[data-ev-side-body]').textContent"), /还没做过/u);
+  assert.match(await page.evaluate<string>("document.querySelector('[data-ev-side-body]').textContent"), /未运行/u);
   await page.click("[data-ev-edit]");
   await page.wait(`document.querySelector('[data-ev-request]')?.value === ${JSON.stringify(typed)}`);
   await page.fill('[data-ev-point="0"]', "一共 206 人");

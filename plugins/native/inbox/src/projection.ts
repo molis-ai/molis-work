@@ -55,7 +55,19 @@ export interface InboxUiEntry extends InboxSubjectRef {
   readonly suggested_behavior_ids: readonly string[];
 }
 
-export function isActiveInboxStatus(status: string): boolean {
+/** The views over the list (product-experience-polish §3.2): what is still to handle, what was handled, what was ignored, and all of it. */
+export const INBOX_VIEWS = ["open", "done", "dismissed", "all"] as const;
+export type InboxView = typeof INBOX_VIEWS[number];
+/** A view's name is the status it shows, in the words the rows use for it. */
+export const INBOX_VIEW_KEYS: Readonly<Record<InboxView, string>> = {
+  open: "inbox.projection.open", done: "inbox.projection.completed", dismissed: "inbox.projection.ignored", all: "inbox.ui.view-all",
+};
+
+export function inInboxView(status: string | undefined, view: InboxView) {
+  return view === "all" || (view === "open" ? isActiveInboxStatus(status) : status === view);
+}
+
+export function isActiveInboxStatus(status: string | undefined): boolean {
   return status === "open" || status === "in_progress";
 }
 

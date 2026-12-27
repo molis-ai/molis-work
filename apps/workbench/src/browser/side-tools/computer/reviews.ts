@@ -7,7 +7,7 @@ import { surfaceReviews } from "../reviews.js";
 interface ComputerReviews {
   state(): ComputerState | null;
   visible(): boolean;
-  sayError(error: unknown): void;
+  sayError(error: unknown, fallback?: string): void;
   routePrefix: string;
   approval: HTMLElement;
 }

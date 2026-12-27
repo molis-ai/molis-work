@@ -230,7 +230,7 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
   paste("粘".repeat(400_000)); // 1.2 MB in UTF-8, though only 400,000 characters.
   assert.deepEqual(ws.sent, [], "nothing of the oversize paste is sent");
   assert.equal(live.hidden, false);
-  assert.equal(live.textContent, "That text is too long, so it was not put on the page. Paste it in smaller parts.");
+  assert.equal(live.textContent, "That text is too long to enter at once. Paste it in smaller parts.");
   root.dispatchEvent(outside);
   paste("粘".repeat(300_000));
   assert.deepEqual(ws.sent.map(raw => JSON.parse(raw)), [{ type: "text", text: "粘".repeat(300_000) }], "a paste under the limit goes in whole");
@@ -410,11 +410,11 @@ test("G-10 the role page offers each plugin's role with its plugin's name and a 
   assert.match(row("on"), /role="switch"[^>]*checked/u);
   assert.match(row("off"), /role="switch"/u);
   assert.doesNotMatch(row("off"), /role="switch"[^>]*checked/u);
-  assert.match(row("stopped"), /Plugin turned off/u);
+  assert.match(row("stopped"), /Plugin disabled/u);
   assert.doesNotMatch(row("stopped"), /role="switch"/u, "a stopped plugin's role is not switched here");
   assert.match(html, /value="plugin:plugin-a\/on"/u, "it can be the project's default");
   assert.doesNotMatch(html, /value="plugin:plugin-a\/(?:off|stopped)"/u);
-  assert.match(html, /The default character is no longer here/u, "a default whose plugin left is said, not left blank");
+  assert.match(html, /The previous default role is no longer available/u, "a default whose plugin left is said, not left blank");
 });
 
 // ============================================================================

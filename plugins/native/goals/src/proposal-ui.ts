@@ -149,7 +149,7 @@ function renderGoalTreeProposalScenario(
   const nextStage = goal ? proposedGoalNextStage() : uiText.text("goals.proposal-ui.whether-existing-goals-can-start-still-depends-their");
   return renderDecisionScenario({
     confirmLabel: uiText.text("goals.proposal-ui.if-apply"),
-    confirmEffect: `${goalEffect}${relationEffect}${nextStage}`,
+    confirmEffect: [goalEffect, relationEffect, nextStage].filter(Boolean).join(" "),
     rejectLabel: uiText.text("goals.proposal-ui.if-send-back"),
     rejectEffect: uiText.text("goals.proposal-ui.none-goal-relationship-changes-above-written-current-goal"),
   });

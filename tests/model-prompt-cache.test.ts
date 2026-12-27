@@ -160,7 +160,7 @@ test("设置页在给不了「要求缓存支持」的格式上不摆这个选�
   assert.equal(html.includes('data-model-prompt-cache="openai"'), true);
   assert.equal(html.includes('value="required"'), false,
     "摆一个永远选不了的选项，用户学不到任何东西");
-  assert.match(html, /没有我们能打开的开关/);
+  assert.match(html, /此接口由供应商自动管理前缀缓存，无法选择「要求缓存支持」/);
 
   const anthropic = withPageText("en", [], () => renderModelSettingsDocument({
     templates: [],

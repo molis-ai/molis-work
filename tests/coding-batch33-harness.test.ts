@@ -194,12 +194,12 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
     };
     const beforeHtml = buildRoundMaterialsHtml({ frozen: baseFrozen, activity: [] });
     assert.ok(beforeHtml.includes("data-slot=\"round-materials\""));
-    assert.match(beforeHtml, /前 12,000 字/);
+    assert.match(beforeHtml, /部分内容/);
     const afterHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
       activity: [{ name: "knowledge.read@1", read_material_id: "mat-pdf", state: "completed" }],
     });
-    assert.match(afterHtml, /已接着读/);
+    assert.match(afterHtml, /已继续读取/);
     const unrelatedAction = { name: "act__gateway__0123456789ab", target: baseFrozen.text_materials[0]!.source_version_uuid, state: "completed" };
     const unrelatedToolHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
@@ -254,13 +254,13 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
       frozen: frozenShort,
       activity: [workspaceRead],
     });
-    assert.doesNotMatch(workspaceReadHtml, /已接着读/, "workspace read tool and 2-char title must not false-positive continued read");
+    assert.doesNotMatch(workspaceReadHtml, /已继续读取/, "workspace read tool and 2-char title must not false-positive continued read");
 
     const gatewayReadHtml = buildRoundMaterialsHtml({
       frozen: frozenShort,
       activity: [{ name: "read-capability", read_material_id: frozenShort.text_materials[0]!.material_id, state: "completed" }],
     });
-    assert.match(gatewayReadHtml, /已接着读/, "gateway read-capability matching subject id marks continued read");
+    assert.match(gatewayReadHtml, /已继续读取/, "gateway read-capability matching subject id marks continued read");
   });
 
   // A verified start-command receipt classifies the digest; display output alone stays unknown.

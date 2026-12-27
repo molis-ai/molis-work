@@ -65,10 +65,11 @@ export function pageOperations(before: Node, next: Node, ai: boolean): JsonValue
   return writes.map(chunk => ({ edits: chunk }));
 }
 
+type SaveConfirmation = "confirmed" | "read-only" | "offline" | "unconfirmed";
 type RoomFields = {
   title(): string;
   receiveTitle(value: string): void;
-  rejected(): void;
+  rejected(reason: "denied" | "invalid"): void;
   storageFailed?(): void;
 };
 type PagesRoom = ReturnType<typeof joinRoom>;
@@ -90,10 +91,10 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
   const peers = new Map<string, PeerCursor>();
   const titles = new Map<string, string>();
   let confirmedTitle: string | undefined;
-  const waiters = new Set<(ok: boolean) => void>();
-  function settle(ok: boolean) {
-    if (ok && (replica.pendingWrites || titles.size)) return;
-    for (const waiter of waiters) waiter(ok);
+  const waiters = new Set<(result: SaveConfirmation) => void>();
+  function settle(result: SaveConfirmation) {
+    if (result === "confirmed" && (replica.pendingWrites || titles.size)) return;
+    for (const waiter of waiters) waiter(result);
     waiters.clear();
   }
   function renderTitle() {
@@ -160,7 +161,7 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
         online = true;
         readOnly = event.readOnly;
         aiAllowed = !readOnly && event.aiAllowed === true;
-        if (readOnly) settle(false);
+        if (readOnly) settle("read-only");
         if (!aiAllowed && aiActivities) room.presence(null, true);
         own = event.participant?.id ?? own;
         if (own) peers.delete(own);
@@ -189,7 +190,7 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
         }
         titles.delete(event.id);
         confirmedTitle = roomTitle(event.value) ?? confirmedTitle;
-        if (online) { recover(); render(); renderTitle(); settle(true); }
+        if (online) { recover(); render(); renderTitle(); settle("confirmed"); }
         break;
       case "presence": {
         if (event.participant.id === own) return;
@@ -206,7 +207,7 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
       case "disconnected":
         online = false;
         stopCursorTimer();
-        settle(false);
+        settle("offline");
         peers.clear();
         renderPeers();
         break;
@@ -216,12 +217,12 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
           render();
           renderTitle();
           if (event.code === "TEAM_AI_DENIED") aiAllowed = false;
-          settle(true);
-          fields?.rejected();
+          settle("confirmed");
+          fields?.rejected(event.code === "TEAM_AI_DENIED" ? "denied" : "invalid");
         } else {
           readOnly = true;
           aiAllowed = false;
-          settle(false);
+          settle("read-only");
           setReadOnly(true);
           if (event.code === "REALTIME_DRAFT_FAILED") fields?.storageFailed?.();
         }
@@ -232,11 +233,12 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
     get checkpoint() { return replica.checkpoint; },
     get writable() { return !readOnly; },
     get canUseAi() { return online && !closed && aiAllowed; },
-    async confirm() {
-      if (closed || readOnly) return false;
-      if (!replica.pendingWrites && !titles.size) return true;
-      if (!online) return false;
-      return new Promise<boolean>(resolve => waiters.add(resolve));
+    async confirm(): Promise<SaveConfirmation> {
+      if (closed) return "unconfirmed";
+      if (readOnly) return "read-only";
+      if (!replica.pendingWrites && !titles.size) return "confirmed";
+      if (!online) return "offline";
+      return new Promise<SaveConfirmation>(resolve => waiters.add(resolve));
     },
     get applying() { return applying; },
     aiWriting: false,
@@ -268,7 +270,7 @@ function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>
     close() {
       closed = true;
       stopCursorTimer();
-      settle(false);
+      settle("unconfirmed");
       pictures?.close();
       room.close();
       peers.clear();

@@ -166,8 +166,6 @@ Use 「」 for Chinese and Japanese quotes and › for menu paths. Use sentence 
 | Workbench directory | The workbench draws [optional group controls](../platform/PLUGIN-DEVELOPMENT.md#optional-controls-on-a-directory-group) beside the group title. Search opens below that title. Active filters and their clear action stay with that group. Keep the current page in place while filtering. Plugins may keep their own navigation. |
 | List and detail | Choose a layout for the task. The optional [`renderListDetailStage`](../../packages/plugin-sdk/src/ui/boards.ts) takes `mode: "focus"` for one item or `"split"` for comparison. Its [container rules](../../packages/design-system/src/styles/workflows.ts), loaded with the `list-stage` style feature, show one side when space runs out. The caller owns navigation, tab state, selection and return. Keep the main view usable with the [directory](../platform/PLUGIN-DEVELOPMENT.md#workbench-directory) closed |
 
-The product's own surfaces (Home, creation flows, the work line, Feed, Shelf and Plugin Studio) are under [Product surfaces](#product-surfaces).
-
 ## Verification
 
 1. **Match the deliverable.** For a major interaction, try a working high-fidelity slice with realistic content first. For a narrow fix, reproduce the affected state directly. Label simulated actions and fixture data. Keep gallery-only styles, simulated data and planned APIs out of production. [Prototype kit](kit/README.md) · [Design explorations](README.md)
@@ -180,6 +178,8 @@ The product's own surfaces (Home, creation flows, the work line, Feed, Shelf and
 ## In this repository
 
 These notes bind only work inside the molis-work repository.
+
+The product's own surfaces (Home, creation flows, the work line, Feed, Shelf and Plugin Studio) are under [Product surfaces](#product-surfaces).
 
 - **Agreed behavior.** Confirm agreed behavior against the recorded product decisions (`specs/post-anticorruption-roadmap/reference/decisions.md`), the owning task and its implementation.
 - **Workbench frame.** Try it on the [component board](../../tooling/design-board/README.md) at `?chapter=workspace` and see the screens in the [whole-product prototype](whole-product/README.md). Its parts are `packages/design-system/src/primitives/workspace-frame.ts` and `packages/design-system/src/styles/chrome-layout.ts`; where they stand in the product is `apps/workbench/src/styles/workbench-frame.ts` alone. Where the conversation task board sits is in `specs/conversation-execution-ui/spec.md`.

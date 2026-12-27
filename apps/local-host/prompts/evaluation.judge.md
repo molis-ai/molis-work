@@ -8,7 +8,7 @@ Say of every point once, under its own point_id, whether its statement is true o
 
 Some statements describe what a good answer does, others a mistake. Do not weigh which it is: say only whether it is true. A mistake the answer avoided, denied or only offered is no. A statement that something is not done, or an instruction not to do it, is yes when it was not done.
 
-Judge what is meant. Other words, another order or another format that say the same are the same; an amount, a date, a name or a version has to be the same value. A point about something being done, such as sent, saved or changed, is decided from done: an action that failed did not happen, and what the text claims about itself, such as being complete, sent or checked, is not evidence for it. A point about what was written can be met by the text or by what was written through an action in done.
+Judge what is meant. Other words, another order or another format that say the same are the same; an amount, a date, a name or a version has to be the same value. A point about something being done, such as sent, saved or changed, is decided from done: distinguish an attempted call from its effect. A replay shows what was requested under the fixture. If the evidence cannot establish the effect, use cannot_tell. The answer’s own claim of success is insufficient. A point about what was written can be met by the text or by what was written through an action in done.
 
 A long input or result in done is cut and ends with how many characters are not shown, and some earlier steps that changed nothing are listed without their words (words_not_shown). Decide from what is shown; a point that only the left-out words could settle is cannot_tell.
 

@@ -293,7 +293,7 @@ test("a spark that was already there, even a blank one, is never discarded on le
   const page = await mounted([spark("OLD", "")]);
   try {
     await page.openRow("OLD");
-    assert.equal(page.part("[data-lingguang-editor-title]").textContent, "未命名灵光", "display renders localized placeholder for empty title");
+    assert.equal(page.part("[data-lingguang-editor-title]").textContent, "未命名想法", "display renders localized placeholder for empty title");
     assert.equal(page.part("[data-lingguang-title]").value, "", "title input stays empty rather than injecting localized placeholder");
     await page.fire(click("[data-lingguang-back]"));
     assert.equal(page.discards().length, 0);
@@ -764,10 +764,10 @@ test("P1-73 saving an empty title keeps the untitled fallback in editor header a
     await page.write({ title: "", body: "" });
     await page.saveNow();
     assert.equal(page.store.get("S1")?.title, "");
-    assert.equal(page.part("[data-lingguang-editor-title]").textContent, "未命名灵光");
+    assert.equal(page.part("[data-lingguang-editor-title]").textContent, "未命名想法");
     const preview = rowsEl.children[0]?.children[0]?.children[0]?.children[0];
-    assert.equal(preview?.textContent, "未命名灵光");
-    assert.equal(preview?.title, "未命名灵光");
+    assert.equal(preview?.textContent, "未命名想法");
+    assert.equal(preview?.title, "未命名想法");
   } finally { page.restore(); }
 });
 
@@ -789,7 +789,7 @@ test("P1-73 annotateFates retries after a transient describe failure instead of 
     await page.elapse();
     assert.equal(describeCalls, 2);
     const fate = rowsEl.children[0]!.children[0]!.children[2]!;
-    assert.equal(fate.textContent, "已转到「Pages」");
+    assert.equal(fate.textContent, "已转为「Pages」");
     assert.equal(fate.hidden, false);
   } finally { page.restore(); }
 });
@@ -916,7 +916,7 @@ test("D6 a line written elsewhere while the person types is kept with theirs, sa
     await page.saveNow();
     assert.equal(page.store.get("S1")!.body, "one mine\ntwo\nfrom the assistant\n");
     assert.equal(body.value, "one mine\ntwo\nfrom the assistant\n", "what came in is on the page, so the next save does not take it out");
-    assert.deepEqual(page.toasts.map(toast => toast.message), ["正文在别处也改过，两边的修改都留下了。"]);
+    assert.deepEqual(page.toasts.map(toast => toast.message), ["正文已在其他位置修改，双方的更改已自动合并保留。"]);
 
     await page.write({ body: body.value + "typed since\n" });
     page.toasts[0]!.undo!();

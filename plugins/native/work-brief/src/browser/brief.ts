@@ -2,6 +2,7 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientScope, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml as esc, icon, listArg, renderAlert, renderBadge, renderButton, renderCard, renderEmpty, renderFrame, renderPopover, renderPreviewCard,
   renderStatusMark, renderTextarea, renderToggle, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { READ_WORD } from "../model.js";
 import type { BriefChange, BriefProposal, BriefVersion, BriefVersionHead, Cite, Claim, NextMark, NextOption, SourceRow } from "../model.js";
 import type { BriefView } from "../store.js";
 
@@ -89,13 +90,6 @@ const SECTION_WORD = {
   sources: "work-brief.sec.sources",
 } as const;
 const PRODUCER_WORD = { assistant: "work-brief.version.by.assistant", person: "work-brief.version.by.person", task: "work-brief.version.by.task" } as const;
-const READ_WORD = {
-  none: "work-brief.read.none",
-  ok: "work-brief.read.ok",
-  stale: "work-brief.read.stale",
-  unauthorized: "work-brief.read.unauthorized",
-  unreadable: "work-brief.read.unreadable",
-} as const;
 const CLAIM_CHANGE_WORD = { added: "work-brief.change.claim.added", removed: "work-brief.change.claim.removed", reworded: "work-brief.change.claim.reworded" } as const;
 const CITE_CHANGE_WORD = {
   added: "work-brief.change.cite.added",

@@ -500,7 +500,7 @@ test("RAC-612 RAC-613 RAC-614 a failed or crashed project plugin's placeholder s
   // words in the page's language, never the message the start threw (113 B1 security review).
   let restore = fault(failed, "crashed");
   try {
-    for (const [locale, status, reason] of [["zh", "状态：启动失败", "插件没能启动。可以点「重启」再试一次"], ["en", "Status: Failed to start", "The plugin couldn’t start. Use Restart to try again."]]) {
+    for (const [locale, status, reason] of [["zh", "状态：启动失败", "插件启动失败，点击「重启」即可重试。"], ["en", "Status: Failed to start", "The plugin couldn’t start. Click “Restart” to try again."]]) {
       const stage = (await placeholder(locale))!;
       assert.deepEqual(button(stage), ["restart", FORM_PLUGIN_ID]);
       assert.ok(stage.includes(status) && stage.includes("plugin.start_failed") && stage.includes(reason), `${locale}: status, code and reason`);

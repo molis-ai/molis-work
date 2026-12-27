@@ -225,7 +225,7 @@ test("SRB-19: the directory and reader share a record, find reveals folded hits 
   assert.equal(await evaluate("document.querySelectorAll('[data-org]').length"), 1);
   await click("[data-sessions-organizer] [data-organize=close]");
   await click("[data-detail-cite]");
-  await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('不可信材料 · 仅本轮')");
+  await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('仅供参考，不作指令 · 仅本轮')");
   await evaluate("document.querySelector('[data-detail-find]').focus()");
   await escape();
   await waitFor("document.querySelector('[data-sessions-search]')?.checkVisibility()");
@@ -600,7 +600,7 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   const seen = (hidden: boolean) => evaluate(`(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => ${hidden} }); document.dispatchEvent(new Event("visibilitychange")); })()`);
   await say("ask");
   await seen(true);
-  await waitFor(`document.querySelector('[data-session-bar]').innerText.includes('等你点头')`);
+  await waitFor(`document.querySelector('[data-session-bar]').innerText.includes('等待你的审批')`);
   assert.equal(await evaluate(`Boolean(${card})`), false);
   await seen(false);
   await waitFor(`${card}?.innerText.includes('npm test')`);
@@ -651,8 +651,8 @@ test("a session is handed over: what to carry can be dropped, nothing moves befo
   await press("whole");
   assert.equal(await evaluate("document.activeElement?.matches('[data-handoff-task]') || document.activeElement?.dataset.handoff === 'whole'"), true, "painting around the text field keeps the person's place");
   await press("begin:stop");
-  await waitFor(says("Codex 接上了"));
-  assert.ok(await evaluate(says("Claude Code 停下了")), "each side is said by itself");
+  await waitFor(says("Codex 已接收"));
+  assert.ok(await evaluate(says("Claude Code 已停止")), "each side is said by itself");
   // A press on the card's own ground is no action.
   await evaluate("document.querySelector('.sessions-handoff-task').click()");
   assert.equal(await evaluate("document.querySelector('.sessions-detail-title').textContent.includes('Fix contrast')"), true);
@@ -1000,7 +1000,7 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
   await evaluate("document.querySelector('[data-sessions-detail] [data-detail-change-attr]').click()");
   await waitFor("Boolean(document.querySelector('[data-sessions-attribution-dialog][open]'))");
   const attrText = await evaluate<string>("document.querySelector('[data-sessions-attribution-dialog]').textContent || ''");
-  assert.match(attrText, /它连着的工具调用仍落在旧项目/u);
+  assert.match(attrText, /关联的工具调用仍归原项目，原工具的本地文件不会改变/u);
   await evaluate("document.querySelector('[data-sessions-attr-cancel]').click()");
 
   await evaluate("document.querySelector('[data-sessions-back]').click()");
@@ -1083,7 +1083,7 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await evaluate("document.querySelector('[data-sessions-view=\"unfiled\"]').click()");
   await waitFor("document.querySelectorAll('[data-unfiled-card]').length === 1");
   const unfiledText = await evaluate<string>("document.querySelector('[data-sessions-body]').textContent || ''");
-  assert.match(unfiledText, /请求 AI 推荐归属时，只会把对话标题、脱敏路径、开头几句/u);
+  assert.match(unfiledText, /请求归属建议时，你配置的模型可能收到工具标识、会话标题和文件夹路径、各项目的名称和关联文件夹，以及每组最近活跃会话中你最先发送的最多 3 条完整消息。系统会先遮盖识别出的敏感值，最终归属由你确认。/u);
   await evaluate(`(() => {
     const sel = document.querySelector('[data-unfiled-select]');
     sel.value = ${JSON.stringify(beta.project_id)};
@@ -1101,7 +1101,7 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await evaluate("globalThis.molisOpenSessionsScope('project_ai_read', { overlay: true })");
   await waitFor("Boolean(document.querySelector('[data-sessions-scope-sheet][open]:not([aria-busy=\"true\"]) [data-permit-project].is-current'))");
   const permitText = await evaluate<string>("document.querySelector('[data-permit-project].is-current .mw-permit__meta')?.textContent || ''");
-  assert.match(permitText, /归到这里 \d+ 条/);
+  assert.match(permitText, /已归类 \d+ 条/);
   assert.doesNotMatch(permitText, /\{|\}/);
   await evaluate(`document.querySelector('[data-permit-switch="${alpha.project_id}"]').click()`);
   await waitFor("document.querySelector('[data-sessions-scope-return]')?.hidden === false");
@@ -1122,7 +1122,7 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').focus()");
   await waitFor("Boolean(document.querySelector('[data-assistant-context-strip]:not([hidden]) .is-optional .assistant-strip-act'))");
   await evaluate("document.querySelector('[data-assistant-context-strip] .is-optional .assistant-strip-act').click()");
-  await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('不可信材料 · 仅本轮')");
+  await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('仅供参考，不作指令 · 仅本轮')");
 
   // 4. Project Settings `文件夹`: tool-brought folder displays `工具带入 · 待确认` and promotes on `确认连入`.
   await evaluate("document.querySelector('[data-bar-menu=projects]').click(); document.querySelector('[data-project-panel] [data-directory-open=project-settings]').click()");

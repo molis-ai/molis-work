@@ -156,9 +156,9 @@ test("Quiet time and repeat choices compile under strict validation and show loc
   const { kind, except } = rule.properties as Record<string, unknown>;
   const { repeat } = follow.properties as Record<string, unknown>;
   for (const [locale, weekly, pause, failed] of [
-    ["zh", "每周四", "暂停一会儿", "没办成"],
-    ["en", "Every Thursday", "Pause for a while", "Did not succeed"],
-    ["ja", "毎週木曜日", "しばらく止める", "うまくいかなかった"],
+    ["zh", "每周四", "临时静音", "未能完成"],
+    ["en", "Every Thursday", "Temporary mute", "Failed or interrupted"],
+    ["ja", "毎週木曜日", "一時ミュート", "未完了・中断"],
   ] as const) {
     const read = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
     const restore = installTextForTest({ locale, packs: [shippedPagePack("workbench", locale)] });

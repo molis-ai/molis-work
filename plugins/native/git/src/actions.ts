@@ -67,7 +67,7 @@ async function prepareIndexReview(platform: GitPlatform, input: GitIndexInput, b
   const { row, client } = await platform.writableFolder(input.workspace_id);
   const prepared = await prepareGitIndex(platform.readContext(client), input);
   await beforeWrite();
-  const document = indexDocument(input.action, row.display_name ?? "当前仓库", prepared);
+  const document = indexDocument(input.action, row.display_name ?? gitSays("git.review.current-repository"), prepared);
   const ticket = await platform.reviews().prepare({
     kind: "git-index", operation_id: input.operation_id, workspace_id: input.workspace_id, document,
     proposal_fingerprint: proposalFingerprint([input, prepared.index, prepared.files]), local_press: true,

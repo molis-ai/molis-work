@@ -13,7 +13,7 @@ import { drawReviewWords, drawWithPluginWords } from "../ui-text-provider.js";
 import { assistantReviewDisplay, shownInQueue } from "./assistant-present.js";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
 import type { AgentInputQuestion, AgentQueuedInput, AgentTurnSteer } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { isIrreversible, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isIrreversible, validActionResultLinkRef, validActionResultSummaryRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import { automationAdoptionActions } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { actionCardView, wallClockIn } from "@molis-ai/molis-work-plugin-sdk";
 import type { StoredCard } from "./assistant-store.js";
@@ -481,7 +481,7 @@ export function assistantCardView(card: AssistantCard, say: (text: string, value
       ...(card.status === "failed" ? { tone: "failed" as const } : ["unknown", "stale", "needs-input"].includes(card.status) ? { tone: "waiting" as const } : {}) } } : {}),
     ...(result ? { result: { title: result.title ?? resultSummary, body: result.text ?? "",
       ...(result.truncated ? { note: say("common.model.answer-truncated") } : {}),
-      ...(result.link ? { actions: [{ id: "result", label: adoption ? say("workbench.automation-adoption.open-kit") : result.link.label,
+      ...(result.link ? { actions: [{ id: "result", label: validActionResultLinkRef(result.link.label_text) ? stored.text(result.link.label_text) : adoption ? say("workbench.automation-adoption.open-kit") : result.link.label,
         href: result.link.href, variant: "primary" as const, press: CARD_RESULT_OPEN,
         // 继续接入 names what the settings must make true, so the way back waits for it (specs/draft-and-return §4, R4): never read from the address.
         ...(!adoption && result.pending_connection ? { return_setup: result.pending_connection.authorization_id } : {}) }] } : {}) } } : {}),

@@ -1,4 +1,4 @@
-import { openWork, putInput, seedWork, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
+import { openWork, putInput, seedWork, sendBarrier, sendBrowser, waitWork } from "./fixtures/assistant-send-journey.js";
 import { CODING_ON_SHOW } from "./fixtures/coding-composer.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -41,6 +41,48 @@ test("CUI-29: Home recent opens the chosen assistant conversation with its own d
   await page.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === '${work}'
     && document.querySelector('[data-assistant-composer] textarea')?.value === ${JSON.stringify(draft)}`);
   assert.ok((await page.evaluate<string>(`${thread}.innerText`)).includes(question));
+});
+
+test("CUI-29: an uncached Home conversation cannot reopen over a document after leaving Home", { timeout: 120_000 }, async t => {
+  const page = await sendBrowser(t);
+  if (!page) return;
+  const work = await seedWork(page, "核对书店交接单");
+  const plugin = builtinPluginUuid("pages");
+  const pending = await sendBarrier(page, [{ urlPattern: "*/api/assistant/works", requestStage: "Response" }]);
+  await page.command("Network.enable", {}, page.sessionId);
+  try {
+    const url = page.origin + "/projects/" + page.projectId + "/?openPlugin=" + plugin;
+    await page.navigate(() => page.command("Page.navigate", { url }, page.sessionId));
+    await page.surfaceReady(plugin);
+    const initial = await pending.next(20_000);
+    assert.equal(initial.responseStatusCode, 200);
+    const tab = await page.evaluate<string>('document.querySelector("[data-tab-id][aria-current]").dataset.tabId');
+    await page.click("[data-tab-home] .tab-item-trigger");
+    const recent = "[data-home-recent] button[data-home-control]";
+    await page.waitFor(`[...document.querySelectorAll('${recent}')].some(b => b.checkVisibility() && b.textContent.includes("核对书店交接单"))`);
+    const target = await page.evaluate<string>(`[...document.querySelectorAll('${recent}')].find(b => b.textContent.includes("核对书店交接单")).dataset.homeControl`);
+    const entry = `[data-home-recent] [data-home-control=${JSON.stringify(target)}]`;
+    // Leave after the Host has resolved the event but while the conversation is still missing from the list.
+    await page.evaluate(`document.addEventListener("molis:assistant-open", e => { if (e.detail.work_id === "${work}") window.openingRecent = true; })`);
+    await page.click(entry);
+    await page.waitFor("window.openingRecent");
+    await page.click(`[data-tab-id="${tab}"] .tab-item-trigger`);
+    await page.surfaceReady(plugin);
+    await pending.release(initial);
+    const fresh = await pending.next(20_000);
+    assert.equal(fresh.responseStatusCode, 200);
+    assert.ok(fresh.networkId);
+    const finished = Promise.withResolvers<void>();
+    const off = page.on("Network.loadingFinished", event => { if (event.requestId === fresh.networkId) finished.resolve(); });
+    try { await pending.release(fresh); await finished.promise; } finally { off(); }
+    await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    assert.equal(await page.evaluate(`document.querySelector('[data-tab-id="${tab}"]').hasAttribute("aria-current")`), true);
+    assert.equal(await page.evaluate("document.querySelector('[data-assistant-panel]').checkVisibility()"), false);
+    await page.click("[data-tab-home] .tab-item-trigger");
+    await page.waitFor(`document.querySelector(${JSON.stringify(entry)})?.checkVisibility()`);
+    await page.click(entry);
+    await page.waitFor(`document.querySelector('[data-assistant-head]')?.dataset.about === "${work}" && document.querySelector('[data-assistant-panel]').checkVisibility()`);
+  } finally { await pending.close(); }
 });
 
 // Actual Home -> Host event revalidation -> installed Coding stage, using only the isolated test browser/profile.

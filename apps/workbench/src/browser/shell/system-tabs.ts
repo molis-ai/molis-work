@@ -396,9 +396,7 @@ function handleRecordSelected(workspace: WorkItemLayoutWorkspace, detail: Record
   if (workspace.applying || !plugin || !itemId) return;
   const side = workspace.state.side.blocks.find((block) => block.kind === "pane" && block.id === paneTab);
   if (side) {
-    if (side.plugin === plugin && side.item && title && (side.item !== itemId || side.title !== title)) {
-      side.item = itemId;
-      side.title = title;
+    if (side.plugin === plugin && side.item && workspace.ops.selectSideRecord(workspace.state, side, itemId, title)) {
       workspace.sidePane!.restore();
       workspace.panes.persist();
     }

@@ -5,7 +5,7 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { homePrompts, molisWorkHostProjectReference, replyLanguage } from "@molis-ai/molis-work-app-local-host/testing";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { composePrompt, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";

@@ -5,6 +5,7 @@ import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { Drafts } from "./drafts.js";
 import { conclusionKind } from "./notes.js";
 import type { Sender } from "./outgoing.js";
+import type { Room } from "./room.js";
 import {
   conversationKey,
   el,
@@ -14,8 +15,7 @@ import {
   smallButton,
   wordsOf,
   type DiscussionState,
-  type Room,
-} from "./room.js";
+} from "./room-state.js";
 
 /** A page of its own inside the discussion: name a topic, or look at a reply before it goes to the main discussion. */
 type Step = { kind: "topic"; source: ImMessage | null } | { kind: "share"; reply: ImMessage };

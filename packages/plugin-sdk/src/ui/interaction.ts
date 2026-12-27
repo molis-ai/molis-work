@@ -1,7 +1,7 @@
 import { type AttrValue, cx, escapeHtml, renderAttrs } from "./html.js";
 import { renderButton, icon, type PluginIconName, renderStateRing } from "./state-ring.js";
 import { renderInput, renderChoice } from "./field.js";
-import { activeUiIntlLocale, format, trySharedUiText, t, uiTextOrFallback as uiDefault } from "./text.js";
+import { activeUiIntlLocale, format, trySharedUiText, t, uiTextOrFallback as uiDefault } from "#ui-text";
 import { firstDayOfWeek } from "../local-date.js";
 import type { InteractionNextStep, StateRingState, InteractionBadge, InteractionAction, InteractionOption, InteractionReference, InteractionReferenceLabels, InteractionCalendar, InteractionControl, InteractionField, InteractionEvidence, InteractionQuestionView, InteractionOperationView } from "@molis-ai/molis-work-contracts/platform/ui";
 

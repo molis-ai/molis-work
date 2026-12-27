@@ -9,7 +9,7 @@ declare global {
 }
 
 import { createHash } from "node:crypto";
-export { createExecutionLifetime, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
+export { createExecutionLifetime, untilAborted, type ExecutionLifetime, type ExecutionLifetimeOptions } from "./execution-lifetime.js";
 export { createInFlightCoalescer, type InFlightCaller, type InFlightCoalescer } from "./execution-lifetime.js";
 import { parsePluginManifest } from "./manifest.js";
 
@@ -21,7 +21,7 @@ export { manifestAdvisories, type ManifestAdvisory } from "./manifest-advisories
 export { bindPresentationOverviewHandler, collectPages, collectPagesSync, compareTupleKeys, finishCursorPage, finishMappedPage, pageByKey, pageInOrder, pageOutputSchema, pageSize, pageWindow, PAGE_REQUEST_PROPERTIES, parseJsonTupleCursor, readPages, readPresentationOverview, workflowListCursor, workflowStartPage, type JsonTupleField, type JsonTupleValues, type TupleKeyPart } from "./pagination.js";
 export { PARTITION_SCHEMA_LIMITS, partitionSchemaProblems } from "./database-declarations.js";
 export { pageCaller, pageCursor } from "./pagination.js";
-export { addLocalDays, firstDayOfWeek, localDate } from "./local-date.js";
+export { addLocalDays, firstDayOfWeek, isCalendarDate, localDate } from "./local-date.js";
 /** The calendar arithmetic of a repeat rule: which dates it falls on, and when it next comes up. */
 export { clockInstant, moveRecurrence, nextRecurrenceDates, nextRecurrenceTimes, recurrenceDates, recurrenceIncludes, recurrenceProblem, sameRecurrenceDays,
   type RecurrenceDate, type RecurrenceProblem, type RecurrenceTime } from "./recurrence.js";
@@ -91,7 +91,7 @@ export { subjectContextAction, subjectContextInput, subjectContextProblems, subj
 export { PAGE_ROUTE_LIMITS, matchDeclaredPageRoute, matchPageRoute, pageRouteProblems, stageRequestParams, type DeclaredPageRouteMatch, type PageRouteMatch } from "./routes.js";
 /** One error model: raise `ActionError`s whose codes your plugin declares once with `defineErrorCodes`; the Host's edge answers them by kind. */
 export { ActionError, actionErrorFromAvailability, defineErrorCodes, type ActionErrorKind, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
-export { actionErrorKind, actionHttpStatus, actionErrorBody, actionErrorResponse, actionErrorFromResponse, answeredFailure, isActionError, isCodedFailure, responseWords, type ActionErrorBody, type ActionErrorBodyOptions } from "./errors.js";
+export { actionErrorKind, actionHttpStatus, actionErrorBody, actionErrorResponse, actionErrorFromResponse, answeredFailure, errorCode, hasErrorCodePrefix, isActionError, isCodedFailure, responseWords, type ActionErrorBody, type ActionErrorBodyOptions } from "./errors.js";
 export { resolveActionSubject, readSubjectContext, subjectContextPage } from "./subject-pages.js";
 export { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 // A kind that can become a work item on the mainline names up to three of its own actions in its presentation declaration (`item`).
@@ -334,7 +334,7 @@ export type { PluginInstallationClient, PluginInstallationView } from "@molis-ai
 export type { PluginNotificationClient, PluginNotificationPost, PluginNotificationReceipt, PluginNotificationSettle } from "@molis-ai/molis-work-contracts/platform/plugin";
 export { arraySchema, nullableSchema, objectSchema } from "./actions.js";
 export { canonicalJsonText, canonicalJsonValue, compareCodeUnits, isIsoTimestamp, isRecord, mergeOwnFields, mergeRowExtras, parseJson, setOwnProperty } from "./json-value.js";
-export { portableCell, readFields, readRow, splitFields } from "./json-value.js";
+export { portableCell, readFields, readRow, splitFields, splitRequiredFields } from "./json-value.js";
 
 export { controlledConnectorFetch, createAccountFetch, STRIPPED_ACCOUNT_HEADERS } from "./errors.js";
 export { readPluginContext, readPluginTurn } from "./plugin-context.js";

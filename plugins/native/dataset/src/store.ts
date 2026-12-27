@@ -218,10 +218,13 @@ export class DatasetStore {
     const rows = stored.map(row => ({ ...row, cells: { ...row.cells, ...Object.fromEntries(back.flatMap(column => column.cells[row.id] === undefined ? [] : [[column.id, column.cells[row.id]!]])) } }));
     const held = this.records.heldItems(id, returning.flatMap(row => row.source_item_key ?? []));
     // From the last place to the first, so a place counted in the stored rows still holds.
-    for (const { order, source_item_key: key, ...row } of [...returning].sort((a, b) => b.order - a.order)) {
-      if (here.has(row.id)) continue;
+    for (const { order, source_item_key: rawKey, ...row } of [...returning].sort((a, b) => b.order - a.order)) {
+      if (!row.id.trim() || here.has(row.id)) continue;
+      here.add(row.id);
+      const key = rawKey?.trim() && !held.has(rawKey) ? rawKey : undefined;
+      if (key) held.add(key);
       // The item may have been added again meanwhile: a table names each item once.
-      rows.splice(this.records.countBefore(id, order), 0, { ...row, ...(key === undefined || held.has(key) ? {} : { source_item_key: key }) });
+      rows.splice(this.records.countBefore(id, order), 0, { ...row, ...(key ? { source_item_key: key } : {}) });
     }
     this.records.replace(id, columns, stampItems(stored, rows, version, sameRow));
   }

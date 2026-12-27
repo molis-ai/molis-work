@@ -256,3 +256,30 @@ for (const [method, params] of [["Page.domContentEventFired", {}], ["Page.frameS
     assert.equal(cdp.sent.slice(starts).some((sent) => /Screencast/.test(sent.method)), false, "one that runs is left alone");
   });
 }
+
+test("P1-12: resize rejects when Emulation.setDeviceMetricsOverride fails and keeps applied pixelRatio/viewport unchanged", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "molis-work-browser-page-dpr-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const cdp = new StandInCdp();
+  const send = cdp.send.bind(cdp);
+  let failOverride = false;
+  cdp.send = async (method, params, sessionId) => {
+    if (method === "Emulation.setDeviceMetricsOverride" && failOverride) throw new Error("setDeviceMetricsOverride rejected");
+    return send(method, params, sessionId);
+  };
+  const page = new StandInHost(home, cdp).page("project-1");
+  page.attach(listener(), { width: 800, height: 600, dpr: 1 });
+  await cdp.settled();
+  assert.equal(page.pixelRatio, 1);
+  assert.deepEqual(page.snapshot().viewport, { width: 800, height: 600 });
+
+  failOverride = true;
+  await assert.rejects(page.resize({ width: 900, height: 700, dpr: 2 }), /setDeviceMetricsOverride rejected/);
+  assert.equal(page.pixelRatio, 1, "failed override must not advance applied pixelRatio");
+  assert.deepEqual(page.snapshot().viewport, { width: 800, height: 600 }, "failed override must keep applied viewport");
+
+  failOverride = false;
+  await page.resize({ width: 900, height: 700, dpr: 2 });
+  assert.equal(page.pixelRatio, 2, "successful override advances applied pixelRatio");
+  assert.deepEqual(page.snapshot().viewport, { width: 900, height: 700 });
+});

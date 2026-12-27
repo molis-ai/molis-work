@@ -3,10 +3,11 @@ import { pageCaller, pageCursor, fileEntriesPage, subjectContextPage } from "@mo
 import { randomBytes, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { ActionError, bindActionHandler, fileContentOf, retainActionAuthority, type ActionClient, type ActionExecutionContext, type ActionProviderRegistration,
-  type FileEntry, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+  type ActionSubject, type FileEntry, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { PERSON_ONLY_ITEM, type ArtifactJsonValue, type ArtifactMetadata, type ArtifactReference, type ArtifactsApplicationApi, type FixedVersionRecord, type ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { ARTIFACT_SUBJECT_KIND, PERSON_ONLY_ITEM, type ArtifactJsonValue, type ArtifactMetadata, type ArtifactReference, type ArtifactsApplicationApi, type FixedVersionRecord, type ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { knowledgeErrors } from "@molis-ai/molis-work-service-knowledge";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_SCHEMA_VERSION, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_SCHEMA_VERSION, FILES_COLLECTION_TYPE,
   fileSnapshotFitsInline, parseFilePath, parseFileSnapshot, parseFileTextSelection, parseTextSelectionRange, resolveWorkspaceFileSubject, resolveWorkspaceId, workspaceFileSubjectId,
@@ -240,6 +241,18 @@ export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id"> & Pe
   return { record, content, selection: selection ? { start: (content as FileTextSelection).start, end: (content as FileTextSelection).end } : undefined };
 }
 
+/** Direct AI-exclusion check on the referenced subject and pinned version; never cascades to origin documents (§2D #2). */
+function assertMaterialNotKeptFromAi(caller: Pick<ActionExecutionContext, "kept_from_ai">, ref: MaterialRef): void {
+  if (!caller.kept_from_ai) return;
+  const subjects: ActionSubject[] = [ref.subject];
+  if (ref.pin.mode === "fixed" || ref.pin.mode === "snapshot") {
+    subjects.push({ kind: ARTIFACT_SUBJECT_KIND, id: ref.pin.version.version_uuid });
+  }
+  if (caller.kept_from_ai(subjects).length > 0) {
+    throw knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" });
+  }
+}
+
 /**
  * Reading a reference back under the caller's current authority: a pinned version exactly, a current file whole or in windows, or only
  * the whole lines its range names; a current folder as its listing.
@@ -325,6 +338,9 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
         const { record, content } = pinnedFile(caller, ports.processItems.query.getArtifactVersion(projectId, version), null, true);
         if (!content) throw new ActionError("actions.subject_unavailable", "Snapshot missing or inactive", { text_key: "workbench.materials-stage.error.snapshot-missing" });
         const subject = { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(content.workspace.workspace_id, content.path) };
+        if (caller.kept_from_ai?.([subject, { kind: ARTIFACT_SUBJECT_KIND, id: version.version_uuid }]).length) {
+          throw knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" });
+        }
         return { version, ref: { subject, pin: { mode: "snapshot" as const, version } }, title: content.path.at(-1) ?? readWorkbenchText("workbench.materials-stage.default-material-title", caller.locale), read_revision: record.content_digest };
       } catch (error) {
         if (!(error instanceof ActionError)) throw error;
@@ -453,9 +469,12 @@ export function systemMaterialsActionProvider(projectId: string, ports: SystemMa
       }),
       bindActionHandler(materialsActions.capture, (input, caller) => capture(nested(caller, materialsActions.capture), input)),
       bindActionHandler(materialsActions.pinned, (input, caller) => pinned(nested(caller, materialsActions.pinned), input.versions)),
-      bindActionHandler(materialsActions.read, (input, caller) => {
+      bindActionHandler(materialsActions.read, async (input, caller) => {
         assertMaterialRef(input.ref);
-        return readRef(nested(caller, materialsActions.read), input.ref, input.mode === "text", input.cursor);
+        assertMaterialNotKeptFromAi(caller, input.ref);
+        const result = await readRef(nested(caller, materialsActions.read), input.ref, input.mode === "text", input.cursor);
+        assertMaterialNotKeptFromAi(caller, input.ref);
+        return result;
       }),
       bindActionHandler(materialsActions.position, async (_input, caller) => {
         const position = parsePosition(values.get(positionKey(caller.actor_id)));

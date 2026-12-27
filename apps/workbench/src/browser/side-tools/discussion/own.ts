@@ -1,7 +1,8 @@
 import { composerKey, createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
-import { conversationKey, el, errorText, imApi, showError, type DiscussionState, type Room } from "./room.js";
+import type { Room } from "./room.js";
+import { conversationKey, el, errorText, imApi, showError, type DiscussionState } from "./room-state.js";
 import { focusBox, pane } from "./steps.js";
 
 /** The person's own messages after they were sent: their words can be changed where they stand, and one taken back can come again. */

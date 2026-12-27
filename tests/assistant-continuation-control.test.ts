@@ -383,7 +383,7 @@ test("ASC-36: explicit keep-connections stops and withdraws business without can
   try {
     for (const keep of [true, false]) {
       const work = store.create({ actor_id: "user", title: "Waiting connection", scope: personalPartition.project_id, project_ref: personalPartition, origin: null }); workId = work.work_id;
-      const session = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant",
+      const session = await adapter.createSession({ project_id: personalPartition.project_id, plugin_id: ASSISTANT_PLUGIN_ID, actor_id: "user", install_id: ASSISTANT_INSTALL_ID,
         title: work.title });
       store.update("user", workId, null, { session_id: session.session_id }); events.length = 0;
       const stopped = await service.control(workId, { kind: "stop", ...(keep ? { keep_connections: true } : {}) });

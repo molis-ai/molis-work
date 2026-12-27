@@ -18,7 +18,8 @@ import { connect, isIP, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { connect as tlsConnect } from "node:tls";
 import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
-import { resolveSystemAddressRecords, selectSystemProxy } from "@molis-ai/molis-work-host-base/pinned-http";
+import { resolveSystemAddressRecords, selectSystemProxy, SYSTEM_PROXY_ENV_NAMES } from "@molis-ai/molis-work-host-base/pinned-http";
+import { trustExtraCertificates } from "@molis-ai/molis-work-service-runtime-host";
 import {
   createNetworkForwarderCore,
   type ForwarderAddress, type ForwarderPorts, type ForwarderReply, type ForwarderRequest, type ForwarderStart,
@@ -88,6 +89,17 @@ process.on("message", (message: ForwarderRequest) => {
       core.revoke(message.token);
       reply({ t: "revoked", id: message.id });
       return;
+    case "env": {
+      for (const name of SYSTEM_PROXY_ENV_NAMES) {
+        const value = message.env[name];
+        if (value) process.env[name] = value;
+        else delete process.env[name];
+      }
+      const extraCa = message.env.NODE_EXTRA_CA_CERTS;
+      void (extraCa ? trustExtraCertificates(extraCa) : Promise.resolve())
+        .finally(() => reply({ t: "env_updated", id: message.id }));
+      return;
+    }
     case "close":
       void core.close().finally(() => {
         removeSocketDirectory();

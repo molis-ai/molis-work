@@ -1,6 +1,6 @@
 import { renderStatusMark, type MwStatusTone } from "./feedback.js";
 import type { StateRingState } from "./state-ring.js";
-import { t } from "./text.js";
+import { t } from "#ui-text";
 
 /**
  * How a round of an AI's work stands, as a person reads it: one name, one ring and one tone for each state, in the Assistant, in a subtask, in a

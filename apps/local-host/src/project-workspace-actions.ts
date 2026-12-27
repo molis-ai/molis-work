@@ -12,7 +12,7 @@ import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { writeDirectoryAccess } from "./directory-access.js";
 import { pickedDirectory, type pickLocalDirectory } from "./directory-picker.js";
-import { MaterialRecentUses, readMaterialOrigins, type MaterialRecentCaller } from "@molis-ai/molis-work-service-materials";
+import { createMaterialRecentUses, readMaterialOrigins, type MaterialRecentCaller } from "@molis-ai/molis-work-service-materials";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
 import { endPluginTerminalsInProject } from "./plugin-terminal-service.js";
 import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
@@ -284,7 +284,7 @@ function materialHandlers(
   withCatalog: WithCatalog,
   checkWorkspacePath?: WorkspacePathCheck,
 ): ActionHandlerBinding[] {
-  const recent = new MaterialRecentUses(materials.db, projectId);
+  const recent = createMaterialRecentUses(materials.db, projectId);
   const origins = (caller: ActionCallContext, definition: { capability_id: string }, queries: readonly MaterialOriginQuery[], compare: boolean) =>
     readMaterialOrigins(caller, queries, { compare }, {
       client: materials.client, origin: { capability_id: definition.capability_id, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, projectId,

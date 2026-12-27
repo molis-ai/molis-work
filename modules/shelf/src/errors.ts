@@ -1,4 +1,5 @@
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { hasErrorCodePrefix } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
 import type { BlobSource } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -62,8 +63,7 @@ export function jobFailureText(failure: ShelfJobFailure): string | null {
 
 /** Whether a failure is Shelf's own (read by its code, not its class: another copy of the contracts makes another class). */
 export function isShelfFailure(error: unknown): error is ShelfFailure {
-  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-  return typeof code === "string" && code.startsWith("shelf.");
+  return hasErrorCodePrefix(error, "shelf.");
 }
 
 /**

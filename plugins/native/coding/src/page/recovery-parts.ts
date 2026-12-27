@@ -366,7 +366,17 @@ export function buildRoundMaterialsHtml(run: CodingRoundMaterialsRunInput, later
         statusLabel: uiText.text("coding.material.status.truncated"),
         statusTone: "attention",
       });
-    } else if (clipped || item.delivery === "on-demand") {
+    } else if (clipped) {
+      // Terminal clipped material that may have been read by a step in this or a later round (`use === undefined`):
+      // never misreport it as directory-only `on-demand` ("listed; read on demand").
+      items.push({
+        state: "material",
+        name,
+        how: pinned,
+        statusLabel: "",
+        statusTone: "quiet",
+      });
+    } else if (item.delivery === "on-demand") {
       items.push(onDemand(item, name));
     } else {
       items.push({

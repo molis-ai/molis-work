@@ -345,7 +345,7 @@ export class AssistantWorkReads {
 
 type WorkViewLinks = {
   reads: Pick<AssistantWorkReads, "named" | "assistantPart" | "executorPart" | "publicWork" | "stateShown" | "roundObjects" | "workObjectPage">;
-  dispatcher: Pick<AssistantDispatch, "carried" | "settleUnsent" | "asksEachStep">;
+  dispatcher: Pick<AssistantDispatch, "carried" | "asksEachStep">;
   continuations: Pick<AssistantContinuations, "state">;
   delegations: Pick<AssistantDelegations, "parts" | "dispatches">;
   sdkSubtasks: Pick<AssistantSdkSubtasks, "list">;
@@ -383,7 +383,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
   const plugin = carried ? await link.reads.executorPart(work, carried) : null;
   // History spans handovers. Only the current executor receives a withdrawal.
   const queue = (work.executor.kind === "plugin" ? plugin : assistant)?.queued_inputs;
-  const rounds = link.dispatcher.settleUnsent(work, [...(assistant?.rounds ?? []), ...(plugin?.rounds ?? [])].sort((a, b) => a.started_at.localeCompare(b.started_at)));
+  const rounds = [...(assistant?.rounds ?? []), ...(plugin?.rounds ?? [])].sort((a, b) => a.started_at.localeCompare(b.started_at));
   const latest = rounds.at(-1);
   const problem = await assistantSessionLifecycleProblem(ports, work) ?? assistant?.problem ?? plugin?.problem;
   const phase = plugin?.starting ? "starting" : latest && latest.phase !== "unknown" ? latest.phase : latest ? null : undefined;

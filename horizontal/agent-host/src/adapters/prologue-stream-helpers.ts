@@ -339,6 +339,13 @@ export function applyToolFailures(activity: AgentToolActivity[], records: ToolFa
     if (index === null) continue;
     const { failure_reason, ...rest } = activity[index]!;
     const { reason = failure_reason, code, kind, fields } = records[id]!;
+    if (reason === "interrupted") {
+      if (rest.state !== "unknown" || rest.settled) continue;
+      const { error_code: _uncertain, ...step } = rest;
+      activity[index] = { ...step, state: "failed", ended_by: "round-ended", failure_reason: reason,
+        summary: `${step.name} · interrupted`, output: "", output_truncated: false };
+      continue;
+    }
     // The person said no, and the Host has it on record: it did not happen, and nothing went wrong. A browser or desktop action they
     // declined comes back as an ordinary result ("0 actions performed").
     const declined = reason === "declined" && (rest.state === "failed" || rest.state === "completed" && rest.activity_kind === "surface");

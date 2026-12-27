@@ -141,8 +141,7 @@ export async function runRound(api: Checkout, home: string, model: Model, path: 
         authority: async work => app.assistantRoundActions(local, work, () => store.disabledActions(actor),
           (offer, views) => assistant!.offers.recordOffer(work, offer, views),
           (view, input, output) => assistant!.outcomes.recordResult(work, view, input, output), undefined,
-          (view, call) => assistant!.dispatcher.trackUnsettled(work, view, call), undefined, undefined,
-          view => assistant!.dispatcher.noteDispatched(work, view)),
+          (view, call) => assistant!.dispatcher.trackUnsettled(work, view, call)),
       }, actor);
       const sent = await assistant.send({ text: sample.text, request_id: randomUUID() }, { project_ref: project });
       const work = store.get(actor, sent.work.work_id);

@@ -122,8 +122,6 @@ export function assistantRoundActions(
   memory?: AgentMemoryTools,
   /** Changes the person wants confirmed each time even though they could be undone (action keys). */
   confirmAlways?: () => ReadonlySet<string>,
-  /** Told the moment a change is really handed to its owner (a stopped round's step that never was reads as not run). */
-  dispatched?: (view: ActionView) => void,
   /** What the Assistant knows of the turn itself (`assistantTurnContext`); what the Agent host knows of the round joins it when the round starts. */
   turn?: PluginContextReader,
   locale?: WebLocale,
@@ -202,7 +200,7 @@ export function assistantRoundActions(
           assertActionInput(view.action.input_schema, input);
         },
         invoke: (action, input, signal, memorySelection, review, holdRead, step) => invokeRoundAction({
-          localHost, reference, base, sessionId, validate, catalog, currentContext, accountChoice, supplemented, unsettled, dispatched, changed,
+          localHost, reference, base, sessionId, validate, catalog, currentContext, accountChoice, supplemented, unsettled, changed,
         }, action, input, signal, memorySelection, review, holdRead, step),
       };
     },
@@ -398,10 +396,9 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
 async function invokeRoundAction(deps: RoundActionCallBase & {
   validate: (() => void | Promise<void>) | undefined;
   unsettled?: (view: Omit<ActionView, "availability">, call: Promise<unknown>, step?: AgentActionStep) => void;
-  dispatched?: (view: ActionView) => void;
   changed?: (view: ActionView, input: unknown, output: unknown, step?: AgentActionStep) => void;
 }, action: ActionReference, input: unknown, signal: AbortSignal | undefined, memorySelection: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[3], review: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[4], holdRead: Parameters<NonNullable<Awaited<ReturnType<NonNullable<AgentStartAuthority["actions"]>>>["invoke"]>>[5], step?: AgentActionStep) {
-  const { localHost, reference, base, sessionId, catalog, currentContext, accountChoice, supplemented, unsettled, dispatched, changed } = deps;
+  const { localHost, reference, base, sessionId, catalog, currentContext, accountChoice, supplemented, unsettled, changed } = deps;
   const { knownViews, accepted, service } = catalog;
   memorySelection?.assert_current();
   const stoppedBeforeDispatch = (view: Omit<ActionView, "availability">) => {
@@ -433,7 +430,6 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
     return await stoppedBeforeDispatch(view);
   }
   review?.assertCurrent();
-  if (view && view.operation === "command") dispatched?.(view);
   const assertCurrent: NonNullable<ActionCallContext["assert_authority_current"]> = (ref, required) => {
     memorySelection?.assert_current(); review?.assertCurrent(); caller.assert_authority_current?.(ref, required);
   };

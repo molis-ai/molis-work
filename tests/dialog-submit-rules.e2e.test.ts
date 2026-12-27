@@ -1,3 +1,4 @@
+import type { PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
@@ -233,26 +234,27 @@ interface Submitted { lines: string[]; twice: string[]; lost: string[]; submitte
  * opens again, say) changes anything. Between `hold()` and `refuse()` the requests are kept instead, to be counted first.
  */
 async function refusingChanges({ command, sessionId, on, origin, projectId }: Browser) {
-  type Held = { requestId: string; line: string };
+  type Held = { requestId: string; line: string; body: string | undefined };
   const held: Held[] = [];
   let holding = false;
   const answer = (requestId: string) => command("Fetch.fulfillRequest", { requestId, responseCode: 500, responseHeaders: [{ name: "Content-Type", value: "application/json" }],
     body: Buffer.from(JSON.stringify({ error: "VUX-29 测试：这次请求被拒绝", code: "vux29.refused" })).toString("base64") }, sessionId).catch(() => undefined);
   const off = on("Fetch.requestPaused", (event, session) => {
     if (session !== sessionId) return;
-    const request = event.request as { method: string; url: string };
+    const request = event.request as { method: string; url: string; postData?: string };
     // Reads, and the page's own lifecycle (an isolated plugin page registers and leaves; the page subscribes to Home events),
     // go through. Stage reads also verify page authority before and after the read, even though the check uses POST.
     const path = new URL(request.url).pathname;
     const check = request.method === "POST" && path === `/projects/${projectId}/api/host/plugin-page-check`;
     if (check || /^(GET|HEAD|OPTIONS)$/.test(request.method) || /\/api\/(host\/plugin-pages|home\/events)(\/|$)/.test(path)) { void command("Fetch.continueRequest", { requestId: event.requestId }, sessionId).catch(() => undefined); return; }
-    if (holding) held.push({ requestId: String(event.requestId), line: `${request.method} ${path}` });
+    if (holding) held.push({ requestId: String(event.requestId), line: `${request.method} ${path}`, body: request.postData });
     else void answer(String(event.requestId));
   });
   await command("Fetch.enable", { patterns: [{ urlPattern: `${origin}/*`, requestStage: "Request" }] }, sessionId);
   return {
     /** What was kept since `hold()`, as "METHOD /path". */
     sent: () => held.map((request) => request.line),
+    firstBody: () => held[0]?.body,
     hold: () => { held.length = 0; holding = true; },
     refuse: async () => { holding = false; for (const request of held.splice(0)) await answer(request.requestId); },
     stop: async () => { off(); holding = false; for (const request of held.splice(0)) await answer(request.requestId); await command("Fetch.disable", {}, sessionId); },
@@ -267,7 +269,7 @@ async function submitAudit(browser: Browser) {
   const enter = (type: "keyDown" | "keyUp") => command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId);
   const result: Submitted = { lines: [], twice: [], lost: [], submitted: 0, refusedWithInput: 0, confirms: [] };
 
-  const read = async (where: string, inspect: Evaluate = evaluate, point?: View["point"], outlinePath?: string) => {
+  const read = async (where: string, inspect: Evaluate = evaluate, point?: View["point"], replacement?: { path: string; version: number }) => {
     const form = await inspect<{ fields: number; buttons: number; primary: string | null; firstIsInput: boolean } | null>(FORM);
     // A confirmation has nothing to type and at most a close mark, Cancel and the one button that goes ahead; a chooser (a grid of templates) is not one.
     const confirmation = !form?.fields && (form?.buttons ?? 9) <= 3;
@@ -289,12 +291,18 @@ async function submitAudit(browser: Browser) {
           await inspect("document.querySelector('[data-ov-layer] [data-vux-field]').focus()");
           await Promise.all([enter("keyDown"), enter("keyUp"), enter("keyDown"), enter("keyUp")]);
         }
-        if (outlinePath) {
-          await untilPasses(() => assert.ok(requests.sent().includes("POST " + outlinePath), where), { timeout: 10_000 });
+        if (replacement) {
+          await untilPasses(() => assert.ok(requests.sent().includes("POST " + replacement.path), where), { timeout: 10_000 });
         }
         await pause(500);
         const sent = requests.sent();
-        if (outlinePath) assert.deepEqual(sent, ["POST " + outlinePath], "one replacement despite two presses");
+        if (replacement) {
+          assert.deepEqual(sent, ["POST " + replacement.path], "one replacement despite two presses");
+          const body = requests.firstBody();
+          assert.ok(body);
+          assert.equal(typed.length, 1);
+          assert.partialDeepStrictEqual(JSON.parse(body), { text: typed[0], replace: true, read_version: replacement.version });
+        }
         // VUX-29: a dialog with nothing to type (a delete's "are you sure") is still open and busy while its request is out, and
         // Esc then does not pretend to cancel what is on its way.
         const during = confirmation && sent.length ? await inspect<{ open: boolean; busy: boolean }>(AFTER) : null;
@@ -449,8 +457,9 @@ test("VUX-29: a dialog's submit sent twice goes out once, and a refused submit k
     const { presentation } = await browser.web.post<{ presentation: { id: string } }>(decks, { title: "已保存的演示文稿" });
     const deck = decks + "/" + presentation.id;
     await browser.web.post(deck, { slides: [{ title: "保留这一页", bullets: ["已有内容"], notes: "" }] });
-    const stored = async () => (await browser.web.get<{ presentation: unknown }>(deck)).presentation;
+    const stored = async () => (await browser.web.get<{ presentation: PptRecord }>(deck)).presentation;
     const original = await stored();
+    assert.deepEqual(original.slides.map(slide => slide.title), ["保留这一页"]);
     const path = `/projects/${browser.projectId}/?openPlugin=${ppt}&openItem=${presentation.id}`;
     const view = viewFor(path);
     assert.ok(view);
@@ -458,7 +467,7 @@ test("VUX-29: a dialog's submit sent twice goes out once, and a refused submit k
     await readDirect(browser, view, ["ppt 「替换已有内容」", path, ["[data-ppt-outline-open]"]], async where => {
       await view.click("[data-ppt-outline-replace]");
       assert.equal(await view.evaluate("document.querySelector('[data-ppt-outline-replace]').checked"), true);
-      await audit.read(where, view.evaluate, view.point, deck + "/outline");
+      await audit.read(where, view.evaluate, view.point, { path: deck + "/outline", version: original.version });
       assert.equal(await view.evaluate("document.querySelector('[data-ppt-outline-replace]').checked"), true);
     });
     assert.equal(audit.result.refusedWithInput, before + 1);

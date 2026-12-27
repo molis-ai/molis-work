@@ -1,6 +1,5 @@
 import { escapeHtml as esc, icon, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { PullDetail, PullTalk, PullThread } from "../pull-schemas.js";
-import type { PullSend, SendAsk } from "../pull-send-schemas.js";
+import type { PullDetail, PullSend, PullTalk, PullThread, SendAsk } from "../schemas.js";
 
 const uiText = globalThis.t;
 export const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);

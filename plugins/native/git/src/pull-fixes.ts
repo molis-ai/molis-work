@@ -7,9 +7,8 @@ import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { gitErrors, gitRefusal, gitSays, vcsUnavailable } from "./errors.js";
 import { parsePorcelainStatus } from "./porcelain.js";
 import { GIT_PLUGIN_ID } from "./manifest.js";
-import { bestTaker, checkOf, fixBlock, type FixBlock } from "./pull-fix-block.js";
-import type { PullFix, PullFixes } from "./schemas.js";
-import type { PullCheck, PullDetail, PullMessage, PullThread } from "./pull-schemas.js";
+import { bestTaker, checkOf, fixBlock, type FixBlock } from "./changes.js";
+import type { PullCheck, PullDetail, PullFix, PullFixes, PullMessage, PullThread } from "./schemas.js";
 import { unseen, type gitPulls } from "./pulls.js";
 import { apartFrom, COMMITS_BACK, folder, headCommit, optionalGit, reaches, remoteBranch, runGit, statusWithoutHelpers, type GitPlatform } from "./vcs.js";
 

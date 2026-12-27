@@ -566,7 +566,11 @@ test("BL-360: GET carries current decisions and POST rechecks an owner lost afte
     const response = await fetch(`${item.base}/api/agent/reviews/decide`, { method: "POST", headers: { "content-type": "application/json", "accept-language": "en" },
       body: JSON.stringify({ review_id: "availability", version: "proposal-1", decision: "approve" }) });
     assert.equal(response.status, 409);
-    assert.match(await response.text(), /original wait has ended/);
+    assert.deepEqual(await response.json(), {
+      error: "This request is no longer awaiting approval. Submit it again if needed.",
+      code: "agent.pending_not_open",
+      text_key: "workbench.agent-review.no-waiter",
+    });
     const after = await (await fetch(`${item.base}/api/agent/reviews`)).json() as { html: string };
     assert.doesNotMatch(after.html, /data-agent-review-approve|data-agent-review-reject/);
     assert.equal(calls, 0); assert.equal(queue.receipt("availability")?.status, "pending");

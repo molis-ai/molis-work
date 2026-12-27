@@ -1,10 +1,11 @@
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { ActionError, actionErrorFromAvailability, bindActionHandler, defineErrorCodes, defineSearchEntriesAction, defineSubjectContextAction, searchText,
+import { ActionError, actionErrorFromAvailability, assertCallerCurrent, bindActionHandler, defineErrorCodes, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { planPromptMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindDirectoryListHandler, bindSearchEntriesHandler, collectPagesSync, createActionDefinition, createInFlightCoalescer, objectSchema as object, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ENTERED_VIA, ISSUE_TYPES, ISSUES_PLUGIN_ID, captureInput, createInput, creationToken, cursor, deleteInput, description,
@@ -83,14 +84,13 @@ interface CoalescedLane<T> {
 const missingDraft = () => new ActionError("actions.conflict", "Issue draft is no longer held", { text_key: "issues.error.capture-expired" });
 const abortError = () => new DOMException("The operation was aborted", "AbortError");
 const fitsOptionalText = (value: unknown, max: number) => value === null || (typeof value === "string" && [...value].length <= max);
-const assertCallerCurrent = (caller: ActionExecutionContext) => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); };
 const createLane = <T>(): CoalescedLane<T> => ({ coalescer: createInFlightCoalescer(), waiters: new Map(), committer: new Map() });
 
 /** Failures of a shared naming call after its model answer arrived; see `IssueCaptures.name`. */
 const answeredFailures = new WeakSet<object>();
 
 function isPeerScopedEnd(error: unknown): boolean {
-  if (error instanceof Error && error.name === "AbortError") return true;
+  if (isAbortError(error)) return true;
   return error instanceof ActionError && (
     error.code === "actions.cancelled"
     || error.code === "actions.forbidden"

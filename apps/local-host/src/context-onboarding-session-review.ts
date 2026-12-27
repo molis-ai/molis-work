@@ -1,8 +1,43 @@
+import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { EXTERNAL_SESSION_KEY_PATTERN, type ExternalSessionHistoryAuthorizeInput } from "@molis-ai/molis-work-contracts/services/sessions";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { HostTextCommitResult } from "@molis-ai/molis-work-service-models";
+import {
+  hostTextGeneration,
+  openConfiguredModels,
+  selectConfiguredTextModel,
+  type HostTextCommitResult,
+  type HostTextRequestOptions,
+} from "@molis-ai/molis-work-service-models";
+import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
+import { SESSIONS_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import { contextOnboardingErrors, readStagedText, type ContextJourney, type ContextReference, type SessionSummaryItem } from "./context-onboarding-store.js";
 import type { SessionPosition } from "./context-onboarding-sources.js";
+
+export interface TextModelPort {
+  runtimeLabel?: string;
+  completeText?: (prompt: PromptCall, options?: Pick<HostTextRequestOptions, "signal" | "beforeDispatch" | "structured" | "text_materials">) => Promise<HostTextCommitResult>;
+}
+
+/** The person's own text model for the review of chosen external sessions; no `completeText` when none is set up. */
+export async function sessionReviewModel(homeDirectory: string, injected?: (home: string) => Promise<TextModelPort>): Promise<TextModelPort> {
+  if (injected) return injected(homeDirectory);
+  const catalog = openConfiguredModels(homeDirectory);
+  try {
+    const selected = catalog && selectConfiguredTextModel(homeDirectory, catalog.store);
+    if (!selected) return {};
+    // Named, so that it stays with the model the person was shown before they agreed to send: the backup would be another recipient.
+    const complete = hostTextGeneration({ homeDirectory, selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id } });
+    return {
+      runtimeLabel: `${selected.provider.display_name} · ${selected.model.display_name ?? selected.model.model_id}`,
+      ...(complete ? {
+        completeText: (prompt, request) => {
+          const sent = preparePrompt(homeDirectory, { material_notice_offsets: [0], owner_id: SESSIONS_ORGANIZE.owner_id, prompt_id: prompt.prompt_id, data: prompt.data, caller: SESSIONS_ORGANIZE.owner_id });
+          return complete(sent.user, promptRequest(sent, request));
+        },
+      } : {}),
+    };
+  } finally { catalog?.storage.close(); }
+}
 
 const invalid = (message: string) => contextOnboardingErrors.invalid(message, { key: "common.error.invalid" });
 const sessionKey = new RegExp(EXTERNAL_SESSION_KEY_PATTERN, "u");

@@ -8,7 +8,7 @@ import { FORM_ACTION_PERMISSIONS, FORM_PLUGIN_ID, formActions } from "@molis-ai/
 import { partitionInstallation } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
-import { personNotifications } from "../apps/local-host/dist/notifications/list.js";
+import { personNotifications } from "../apps/local-host/dist/notifications/person-notices.js";
 
 async function openForm(t: TestContext) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });

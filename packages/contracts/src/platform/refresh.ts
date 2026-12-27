@@ -106,11 +106,11 @@ export const PAGE_REQUEST_PROPERTIES = { cursor: { type: ["string", "null"] }, p
 export const NEXT_CURSOR_SCHEMA = { type: ["string", "null"] } as const;
 export const OMITTED_SCHEMA = { type: "integer", minimum: 1 } as const;
 
-/** A positive safe integer. The owner supplies the default and can accept a different size on the next page. */
+/** A positive safe integer, clamped to `Number.MAX_SAFE_INTEGER - 1` so `size + 1` lookahead fetches never overflow safe integers. The owner supplies the default and can accept a different size on the next page. */
 export function pageSize(value: unknown, defaultSize: number): number {
   const size = value === undefined ? defaultSize : value;
   if (typeof size !== "number" || !Number.isSafeInteger(size) || size < 1) throw new ActionError("actions.input_invalid", "Invalid page_size", { text_key: "common.error.invalid" });
-  return size;
+  return Math.min(size, Number.MAX_SAFE_INTEGER - 1);
 }
 
 /** Finish a `size + 1` page fetch cleanly: never crashes on empty rows and emits `next_cursor` only when a row past `size` exists. */

@@ -21,8 +21,9 @@ export function directoryList(sections: readonly DirectoryListSection[], limit: 
 /** Return sections alone or opt into group tools. Count any rows omitted by a bounded store query separately. */
 export type DirectoryContents = readonly DirectoryListSection[] | {
   sections: readonly DirectoryListSection[];
-  tools: DirectoryTools;
+  tools?: DirectoryTools;
   more?: number;
+  partial?: boolean;
 };
 export function bindDirectoryListHandler(definition: ActionDefinition<DirectoryListInput, DirectoryList>,
   list: (caller: ActionCallContext, input: DirectoryListInput) => DirectoryContents | Promise<DirectoryContents>): ActionHandlerBinding {
@@ -30,7 +31,8 @@ export function bindDirectoryListHandler(definition: ActionDefinition<DirectoryL
     const result = await list(caller, input);
     if (!("sections" in result)) return directoryList(result, input.limit);
     const shown = directoryList(result.sections, input.limit);
-    return { sections: shown.sections, tools: result.tools, more: shown.more + (result.more ?? 0) };
+    return { sections: shown.sections, more: shown.more + (result.more ?? 0),
+      ...(result.tools && { tools: result.tools }), ...(result.partial && { partial: true }) };
   });
 }
 

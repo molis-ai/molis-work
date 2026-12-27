@@ -285,15 +285,17 @@ export function pageWindow(
   cursorSpec: readonly JsonTupleField[] | ((raw: unknown) => unknown),
   fail?: (reason: "page_size" | "cursor") => never,
 ): { readonly size: number; readonly after: unknown } {
-  const requested = request.page_size ?? defaultSize;
-  if (typeof requested !== "number" || !Number.isSafeInteger(requested) || requested < 1) {
+  let size: number;
+  try {
+    size = pageSize(request.page_size ?? defaultSize, defaultSize);
+  } catch (error) {
     if (fail) fail("page_size");
-    throw new ActionError("actions.input_invalid", "Invalid page_size", { text_key: "common.error.invalid" });
+    throw error;
   }
   const after = typeof cursorSpec === "function"
     ? parseJsonTupleCursor(request.cursor, cursorSpec, fail ? () => fail("cursor") : undefined)
     : parseJsonTupleCursor(request.cursor, cursorSpec, fail ? () => fail("cursor") : undefined);
-  return { size: Math.min(requested, Number.MAX_SAFE_INTEGER - 1), after };
+  return { size, after };
 }
 
 /** Lexicographically compare two tuple keys using deterministic UTF-16 code unit order for strings. */

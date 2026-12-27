@@ -211,7 +211,7 @@ test("IMETA-01 home install is scoped, idempotent, and produces the complete cur
     const first = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: source });
     assert.equal(first.status, "installed");
     assert.equal(first.runtime_layout, "self_contained");
-    assert.match(first.next_steps.message, /没有创建项目/);
+    assert.match(first.next_steps.message, /未创建项目，未改动外部工具配置和项目文件/);
     assert.deepEqual(first.next_steps.web_command, [first.launchers.web, "--home", home]);
     assert.equal((await lstat(join(first.release_directory, "node_modules"))).isSymbolicLink(), false);
     assert.deepEqual(first.removed_paths, []);
@@ -887,9 +887,9 @@ test("IMETA-02 IMETA-03 product-version upgrade and rollback preserve the existi
 
     const upgraded = await hostInstaller.installHome({ homeDirectory: home, sourceDirectory: sourceTwo });
     assert.equal(upgraded.status, "upgraded");
-    assert.match(upgraded.next_steps.message, /needs_repair/);
-    assert.match(upgraded.next_steps.message, /service_install_command/);
-    assert.match(upgraded.next_steps.message, /service_restart_command/);
+    assert.match(upgraded.next_steps.message, /needs_repair 时，用安装结果中的服务安装命令修复/);
+    assert.match(upgraded.next_steps.message, /仅当状态为 running 或 unhealthy 且只需载入新内容时，才使用服务重启命令/);
+    assert.deepEqual(upgraded.next_steps.service_install_command, [upgraded.launchers.cli, "service", "install", "--home", home, "--confirm"]);
     assert.deepEqual(upgraded.next_steps.service_restart_command, [upgraded.launchers.cli, "service", "restart", "--home", home]);
     assert.equal(
       (JSON.parse(await readFile(join(home, "config", "installation.json"), "utf8")) as { version: string }).version,

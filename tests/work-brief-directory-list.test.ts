@@ -41,6 +41,6 @@ test("the directory places the home brief among dated topics and marks attention
     save("new", "Launch", "2026-09-12T12:00:00Z");
   });
   assert.deepEqual(await boundActions.invoke(workBriefActions.directoryList, { limit: 10 }), { sections: [{ rows: [
-    { id: "new", title: "Launch", kind: "brief", state: "waiting" }, { id: "main", title: "项目简报", kind: "brief" }, { id: "old", title: "Budget", kind: "brief" },
+    { id: "new", title: "Launch", kind: "brief", state: "waiting" }, { id: "main", title: "首页简报", kind: "brief" }, { id: "old", title: "Budget", kind: "brief" },
   ] }], more: 0 });
 });

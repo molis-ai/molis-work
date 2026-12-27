@@ -30,7 +30,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { ProjectDeletedDeferred, projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { AGENT_SESSIONS_OWNER, agentSessionsOwnerWithoutService } from "./project-deletion-service.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { bindSavedHistory } from "./configured-text-port.js";
+import { bindSavedHistory } from "./home-side.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
 /**

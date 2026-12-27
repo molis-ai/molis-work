@@ -47,7 +47,13 @@ export interface DirectoryListSection {
   title_text?: TextRef;
   rows: DirectoryListRow[];
 }
-export interface DirectoryList { sections: DirectoryListSection[]; more: number; tools?: DirectoryTools }
+export interface DirectoryList {
+  sections: DirectoryListSection[];
+  more: number;
+  /** Some sources could not be read. The rows are usable, but the total and completeness are unknown. */
+  partial?: boolean;
+  tools?: DirectoryTools;
+}
 
 const text = { type: "string", minLength: 1 } as const;
 export const DIRECTORY_LIST_INPUT_SCHEMA = closed({
@@ -58,7 +64,7 @@ inputSchemaFor<DirectoryListInput>()(DIRECTORY_LIST_INPUT_SCHEMA);
 export const DIRECTORY_LIST_OUTPUT_SCHEMA: ActionSchema = closed({
   sections: { type: "array", items: closed({ title: text, title_text: TEXT_REF_SCHEMA,
     rows: { type: "array", items: closed({ id: text, title: { type: "string" }, retained: { type: "boolean" }, kind: text, opens: { enum: ["collection"] }, state: { enum: ["waiting", "running"] } }, ["id", "title"]) } }, ["rows"]) },
-  more: { type: "integer", minimum: 0 },
+  more: { type: "integer", minimum: 0 }, partial: { type: "boolean" },
   tools: closed({
     search: TEXT_REF_SCHEMA,
     filters: { type: "array", items: closed({

@@ -1,6 +1,6 @@
 {
   "revision": "994095ea81eb6fecc757a2dd611a03fd54d75177",
-  "generatedAt": "2026-12-27T23:14:28Z",
+  "generatedAt": "2026-12-27T23:27:32Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10441,6 +10441,10 @@
     {
       "number": 4344,
       "title": "修复关闭联网时遗漏或停错命令的问题，识别循环的上级任务"
+    },
+    {
+      "number": 4345,
+      "title": "fix(sessions): 让归属建议、列表和原文接受相同的完整理由"
     }
   ]
 }

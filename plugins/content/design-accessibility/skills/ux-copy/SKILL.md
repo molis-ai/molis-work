@@ -1,8 +1,8 @@
 ---
 name: ux-copy
-description: "Write and revise interface text: buttons, headings, empty states, errors, confirmations, notices, loading, permission requests and onboarding. Write to say what happened and what can be done next, keep the same words throughout, follow the conventions of each supported language, and never join half-sentences or force a count into a sentence. Use it when someone writes or revises interface copy, finds a phrase awkward or unclear, wants the words in one feature made consistent, or needs interface text in another supported language."
-when_to_use: "There is specific interface text or a specific interface to write for, revise or check, including making a whole flow’s words consistent and comparing translations across supported languages."
-when_not_to_use: "Writing marketing articles, long help documents or announcements; judging the overall design (use design-critique); checking accessibility (use accessibility-review, which also points out problems with names and error messages)."
+description: "Write and revise interface copy, from buttons and errors to onboarding. Use consistent terms and make it clear what happened and what people can do next in each supported language."
+when_to_use: "Use this to draft or review interface text, align terms across a flow or compare translations."
+when_not_to_use: "When writing marketing articles, long help docs, or announcements; critiquing overall design (use “Design critique”); or auditing accessibility (use “Accessibility review”, which also flags label and error-message issues)."
 argument_hint: "Interface text to write or revise, or the screen it appears on"
 applies_to: both
 ---

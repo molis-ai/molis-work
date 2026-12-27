@@ -12,6 +12,8 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wb-h:focus-visible{outline:var(--focus-stroke);outline-offset:var(--focus-stroke-inset);border-radius:3px}
 .wb-frame{min-width:0;max-width:960px;margin-inline:auto}
 .wb .wb-frame :is(.mw-frame__header,.mw-frame__panel){padding-inline:0}
+/* Versions open within the header. On a wrapped header the first action is at its left edge. */
+.wb-frame .mw-frame__header{position:relative}
 .wb-frame .mw-frame__panel{display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:28px}
 .wb-frame .mw-items{width:100%;grid-template-columns:minmax(0,1fr);align-content:start}
 .wb-frame .mw-empty{justify-items:center;text-align:center}
@@ -27,7 +29,6 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wb-claims{margin:0;padding:0 0 0 20px;display:grid;gap:12px}
 .wb-claims>li{padding-left:4px;position:relative;border-radius:var(--r-control)}
 .wb-claims>li::marker{color:var(--muted);font-size:12px}
-.wb-claims .wb-anchor{position:static}
 .wb-claim__text{max-width:60ch;min-width:0;overflow-wrap:anywhere;font-size:var(--type-reading-size);line-height:var(--type-reading-line-height);color:var(--ink)}
 .wb-claim__text .mw-badge{margin-inline-end:6px;vertical-align:1px}
 .wb-claim__edit{margin-inline-start:4px;vertical-align:middle;opacity:0;transition:opacity var(--dur-hover) var(--ease-quint)}
@@ -38,13 +39,13 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wb-thennow{display:flex}
 .wb-basis{margin:4px 0 0;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
 .wb-basis svg{width:var(--icon-sm);height:var(--icon-sm);flex:none}
-.wb-anchor{position:relative;display:inline-block}
+.wb-anchor{display:inline-block}
 .wb-fn{margin-inline-start:4px;height:18px;min-width:22px;padding:0 5px;border:0;border-radius:var(--r-tag);background:var(--accent-soft);color:var(--accent);font:500 11px/18px inherit;font-variant-numeric:tabular-nums;vertical-align:2px;cursor:pointer;transition:background var(--dur-hover) var(--ease-quint)}
 .wb-fn:hover,.wb-fn[aria-expanded=true]{background:color-mix(in srgb,var(--accent) 22%,transparent)}
 .wb-fn[data-stale]{background:var(--surface-soft);color:var(--muted);box-shadow:inset 0 0 0 1px var(--line-strong)}
 .wb-fn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .wb-pop{position:absolute;z-index:30;top:calc(100% + 6px);left:0;right:0;width:auto;max-width:360px;transform-origin:top left;animation:craft-drop var(--dur-move) var(--ease-quint) both;display:grid;gap:10px;padding:12px}
-.wb-pop--end{left:auto;right:0;width:max-content;max-width:min(420px,calc(100cqi - 32px));max-height:65vh;overflow-y:auto;overscroll-behavior:contain;transform-origin:top right}
+.wb-pop--end{left:auto;right:0;width:max-content;max-width:min(420px,100%);max-height:65vh;overflow-y:auto;overscroll-behavior:contain;transform-origin:top right}
 .wb-pop .mw-preview-card{box-shadow:none;padding:0;background:none}
 .wb-pop-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .wb-pop-foot>.wb-slot{flex:1 1 100%}
@@ -80,6 +81,7 @@ export const WORK_BRIEF_STYLES = READING_INDEX_STYLES.base + READING_INDEX_STYLE
 .wb .wb-frame .mw-frame__panel{padding-bottom:72px}
 .wb-conflict__pair{grid-template-columns:1fr}
 .wb-head-actions{justify-content:flex-start}
+.wb-pop--end{left:0;right:auto;transform-origin:top left}
 .wb-frame .mw-frame__header{flex-wrap:wrap}
 .wb-frame .mw-frame__header>:first-child{flex:1 1 100%}
 .wb-frame .mw-frame__action{min-width:0;max-width:100%}

@@ -1,8 +1,8 @@
 ---
 name: design-critique
-description: "Give a structured design critique of an interface, a flow or a design: first learn whom it helps do what, then look for problems in whether the task can be completed, visual hierarchy, consistency, states and feedback, and density, writing for each the evidence, the impact and a concrete fix, and separating what must change from what to consider. Use it when someone asks for a design review, asks what is wrong with a page or prototype, wants to compare options, or wants a changed interface picked apart."
-when_to_use: "There is something to look at (a screenshot, a design, a prototype, a page that opens or interface code), and you want to know where people will stumble, fail to see or feel lost, and what to fix first."
-when_not_to_use: "You only want an accessibility check against WCAG, criterion by criterion (use accessibility-review); you only want text changed (use ux-copy); you want a final design written up for developers to build (use design-handoff); there is no sketch yet, only an idea of what to make."
+description: "Review a screen, flow or design, compare options or check a revision. Identify who needs to do what. Check task completion, visual hierarchy, consistency, states, feedback and information density. Give evidence, impact and a fix for each finding. Separate required changes from suggestions."
+when_to_use: "When you have a screenshot, design, prototype, working page, or UI code and want to identify confusing steps, visual hierarchy issues, and top-priority fixes."
+when_not_to_use: "When you only want a WCAG accessibility audit (use “Accessibility review”), only want copy revisions (use “UX writing”), want developer specs (use “Design handoff”), or have no sketch yet."
 argument_hint: "Interface, flow or design and the problem it should solve"
 applies_to: both
 ---

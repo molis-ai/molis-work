@@ -195,7 +195,7 @@ test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the p
   answer(request, { results: [{ provider_id: "system.connectors", switched: ["feed:1", "assistant:1"], refused: [{ usage_id: "slot:1", code: "connector.plugin_slots.project_required" }] }], failed: [] });
   const result = `document.querySelector('${row(WORK)} [data-connection-result]')`;
   await page.wait(`${result} && !${result}.hidden && ${result}.textContent.includes('已切换 2 处')`);
-  assert.match(await text(page, result), /已切换 2 处，1 处未切换：.*Coding 仓库：请到它所在的项目里/);
+  assert.match(await text(page, result), /已切换 2 处，1 处未切换：.*Coding 仓库：请打开对应项目，在插件的连接设置中改选此连接/);
   assert.ok(!(await text(page, result)).includes(word("zh", ORIGINAL_STAYS)), "with uses left over, it does not claim all is well");
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(WORK)}'))`), true, "the account switched from stays");
   // After the switch every account of the service reads who uses it again, and focus is back on this account's 换账号, not in the

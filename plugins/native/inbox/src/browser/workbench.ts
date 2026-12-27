@@ -130,6 +130,7 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
           <label>${uiText("inbox.ui.document-title")}<input class="mw-input" name="title" placeholder="${uiText("inbox.client.research-draft")}" autocomplete="off"></label>
           <label>${uiText("inbox.ui.instructions")}<textarea class="mw-textarea" data-fit name="instructions" required rows="4" placeholder="${uiText("inbox.ui.example-write-ai-product-observation-separating-facts-inferences")}"></textarea></label>
           <p role="status" data-inbox-compose-status></p>
+          <div data-inbox-drafts></div>
           <section data-inbox-compose-results aria-label="${uiText("inbox.ui.decision-history")}"></section>
         </div>
         <footer class="mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-inbox-compose-close>${uiText("inbox.ui.continue-later")}</button><button class="mw-btn mw-btn--primary" type="submit" data-inbox-compose-submit>${uiText("inbox.ui.generate-document")}</button></footer>

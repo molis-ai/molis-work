@@ -7,6 +7,7 @@ import { codingInteractionData, codingManifest } from "@molis-ai/molis-work-plug
 import type { InteractionOperationView, InteractionStepRow } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderInteractionOperation } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stepRow } from "../plugins/native/coding/dist/browser/run-parts.js";
+import { pageText } from "./fixtures/page-text.js";
 import type { ActionCard } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
@@ -42,9 +43,13 @@ const codingNextSteps = async (round: Run, cards: Card[] = []) => ids(await codi
 test("AC-25: a waiting round's steps are its question, derived as the Assistant's are", async () => {
   assert.deepEqual(await codingNextSteps(run("awaiting-input", { awaiting_input: [question([pick])] })),
     [NEXT_STEP.choose("p1", "q0", "0"), NEXT_STEP.choose("p1", "q0", "1")], "one single choice is answered from the row");
-  const two = await codingStepRow(run("awaiting-input", { awaiting_input: [question([pick, { ...pick, index: 1, required: false }])] }));
-  assert.deepEqual(ids(two), [NEXT_STEP.question("p1")]);
-  assert.match(two, /去回答（2 题）/, "anything else only leads to the card");
+  const round = run("awaiting-input", { awaiting_input: [question([pick, { ...pick, index: 1, required: false }])] });
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const two = await codingStepRow(round, [], locale);
+    assert.deepEqual(ids(two), [NEXT_STEP.question("p1")], "multiple questions only lead to the card");
+    const label = pageText(locale)("workbench.agent-next-steps.answer-questions", { count: 2 });
+    assert.ok(label.includes("2") && two.includes(label), "the question count includes the optional one");
+  }
 });
 
 test("AC-25, 91-4: what follows an ended round is on its card alone, and a live round has nothing to follow yet", async () => {

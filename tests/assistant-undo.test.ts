@@ -282,6 +282,7 @@ test("two undo requests at once run the owner's undo once and agree on the outco
     const running = f.service.outcomes.undo(workId, fresh.undo_id);
     f.service.outcomes.recordResult(work, view, { note_id: "note-gone" }, { removed: true });
     const settled = await running;
+    assert.deepEqual(f.removes, ["note-1"], "the round spent the undo while opening the action, before a second removal could be sent");
     assert.deepEqual(settled.undoable!.find(undo => undo.undo_id === fresh.undo_id)!.state, "undone", "the owner's later 'not found' did not turn a spent undo into a failed one");
     // A genuine failure is still a failure, and can be tried again.
     f.service.outcomes.recordResult(work, { ...add, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as never, { text: "y" }, { note: { id: "note-gone-2" } });

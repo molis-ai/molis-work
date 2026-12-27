@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { type ActionReference, type ActionView, declaredUndo, type ExactActionReference, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentActionStep } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionStep, AgentCapabilityWords } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { HomeTables, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { assistantErrors, savedFailure, type SavedFailure } from "./assistant/assistant-errors.js";
+import type { CapabilityStepReader } from "./action-words.js";
 
 /**
  * Changes an AI made without asking, because the person can take them back: one rule for which those are, one record of how each is undone, and one
@@ -25,6 +26,8 @@ type HomeDatabase = ReturnType<typeof openHomeBlockDatabase>;
 /** A change that can be taken back: what the person sees, and the exact undo to run. */
 export interface ChangeUndo extends AssistantUndoable {
   action: ExactActionReference;
+  /** Only the display declaration, never the action's schemas or arguments. */
+  words?: AgentCapabilityWords;
   reference: ExactActionReference;
   input: Record<string, unknown>;
   failure?: SavedFailure;
@@ -90,7 +93,11 @@ export function changeIdentity(view: Omit<ActionView, "availability">) {
 /** The record of a change that declares how it is undone, with the exact input its output gives; none for any other. */
 export function undoOf(view: ActionView, output: unknown, now: Date, more: Partial<Pick<ChangeUndo, "made" | "step" | "what">> = {}): ChangeUndo | null {
   const undo = declaredUndo(view, output);
-  return undo && { undo_id: randomUUID(), ...changeIdentity(view), state: "available", created_at: now.toISOString(), ...more, ...undo };
+  if (!undo) return null;
+  const { action: { title, title_text }, provider: { provider_id, kind, title: provider, title_text: name, title_args, text_prefix, plugin_id } } = view;
+  const words = kind === "system" || title_text || name
+    ? { title, title_text, provider: { provider_id, kind, title: provider, title_text: name, title_args, text_prefix, plugin_id } } : undefined;
+  return { undo_id: randomUUID(), ...changeIdentity(view), ...(words && { words }), state: "available", created_at: now.toISOString(), ...more, ...undo };
 }
 
 /**
@@ -99,17 +106,26 @@ export function undoOf(view: ActionView, output: unknown, now: Date, more: Parti
  */
 export function spentUndos(undos: readonly ChangeUndo[], view: ActionView, input: unknown, now: Date): ChangeUndo[] {
   const given = input && typeof input === "object" && !Array.isArray(input) ? input as Record<string, unknown> : {};
-  return undos.filter(({ state, reference, input: exact }) => state === "available" && reference.capability_id === view.capability_id && reference.provider_id === view.provider.provider_id
+  return undos.filter(({ state, reference, input: exact }) => state !== "undone" && reference.capability_id === view.capability_id && reference.provider_id === view.provider.provider_id
     && Object.entries(exact).every(([field, value]) => isDeepStrictEqual(given[field], value))).map(undo => undone(undo, now));
 }
 
 const undone = (undo: ChangeUndo, now: Date, detail?: string): ChangeUndo => ({ ...undo, state: "undone", failure: undefined, undone_at: now.toISOString(), detail });
 
-/** What the person sees of a record: none of how it is undone. */
-export const undoView = ({ action: _action, reference, input: _input, told: _told, failure, step: _step, what: _what, shown_in: _shown, ...view }: ChangeUndo, words: (failure: SavedFailure) => string): AssistantUndoable =>
-  ({ ...view, capability_id: reference.capability_id, ...(failure ? { detail: words(failure) } : {}) });
+type Titles = CapabilityStepReader["titles"];
+function undoTitle({ action, words, title }: ChangeUndo, titles?: Titles): string {
+  if (!words || !titles) return title;
+  const named = titles(action.capability_id, words);
+  return `${named.provider.title} · ${named.title}`;
+}
 
-export interface UndoRecord { read(): ChangeUndo | undefined; save(undo: ChangeUndo): void }
+/** What the person sees of a record: none of how it is undone. */
+export function undoView(undo: ChangeUndo, say: (failure: SavedFailure) => string, titles?: Titles): AssistantUndoable {
+  const { action: _action, words: _words, reference, input: _input, told: _told, failure, step: _step, what: _what, shown_in: _shown, ...view } = undo;
+  return { ...view, title: undoTitle(undo, titles), capability_id: reference.capability_id, ...(failure ? { detail: say(failure) } : {}) };
+}
+
+export interface UndoRecord { read(): ChangeUndo | undefined; save(undo: ChangeUndo): void; titles?: Titles }
 
 /** The person takes a change back: the owner's own undo, run once as the person's choice. */
 export class TakingBack {
@@ -122,22 +138,33 @@ export class TakingBack {
    */
   take(undoId: string, record: UndoRecord, open: () => Promise<(undo: ChangeUndo) => Promise<string | undefined>>, assertCurrent?: () => void): Promise<void> {
     const kept = record.read();
-    if (!kept) return Promise.reject(assistantErrors.invalid("No undo record for this change", { key: "workbench.assistant.error.no-undo" }));
+    const unavailable = () => assistantErrors.invalid("No undo record for this change", { key: "workbench.assistant.error.no-undo" });
+    if (!kept) return Promise.reject(unavailable());
     if (kept.state === "undone") return Promise.reject(assistantErrors.state("Change already undone", { key: "workbench.assistant.error.undone" }));
     // Claimed before anything is sent.
     const claimed = this.#running.get(undoId);
     if (claimed) return claimed;
     const running = (async () => {
       const run = await open();
+      // Opening the person's action can take time. The round may have made this exact change or the work may have gone.
+      const spent = () => {
+        const current = record.read();
+        if (current?.state === "undone") return true;
+        if (!isDeepStrictEqual(current, kept)) throw unavailable();
+        return false;
+      };
+      if (spent()) return;
+      assertCurrent?.();
       let detail: string | undefined;
       try { detail = await run(kept); } catch (error) {
         assertCurrent?.();
         // Spent meanwhile (the round made that very change itself): it is undone, whatever the owner said to this call.
-        if (record.read()?.state === "undone") return;
+        if (spent()) return;
         record.save({ ...kept, state: "failed", failure: savedFailure(error) });
-        throw assistantErrors.failed("Undo action failed", { key: "workbench.assistant.error.undo-failed", args: { title: kept.title } });
+        throw assistantErrors.failed("Undo action failed", { key: "workbench.assistant.error.undo-failed", args: { title: undoTitle(kept, record.titles) } });
       }
-      record.save(undone(kept, this.now(), detail));
+      // Keep a committed undo even after a disconnect, but never replace an earlier receipt or repeat its notice.
+      if (!spent()) record.save(undone(kept, this.now(), detail));
     })();
     this.#running.set(undoId, running);
     return running.finally(() => { if (this.#running.get(undoId) === running) this.#running.delete(undoId); });

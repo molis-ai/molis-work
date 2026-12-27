@@ -87,8 +87,8 @@ export async function projectActionLocaleReaders(
 
 /** Reads a run's views as one page's reader sees them: its capability steps with their titles in the page's language, and what of them the person can take back. */
 export async function runReader(host: Partial<Pick<HostProjects, "withProject">> & Pick<HostHomeParts, "shelf">, home: string, reference?: LocalHostProjectReference): Promise<(run: AgentRunView) => AgentRunView> {
-  const read = capabilityStepReader({ host, projectReaders: await projectActionLocaleReaders(host, reference) });
-  const undos = undoReader(home);
+  const read = capabilityStepReader({ host, homeDirectory: home, projectReaders: await projectActionLocaleReaders(host, reference) });
+  const undos = undoReader(home, read);
   return run => undos({ ...run, activity: [...read(run.activity)] });
 }
 

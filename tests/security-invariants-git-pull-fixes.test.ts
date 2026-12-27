@@ -181,7 +181,7 @@ test("S-agent-handover C-08 the first time, the person is asked on the platform'
   const pressed = s.fix("check", name, CODER), { reviews } = s.coding.agentHost, waits = () => reviews.list(s.project.project_id, "pending");
   for (const last = Date.now() + 20_000; !waits().length; await new Promise(resolve => setTimeout(resolve, 25))) assert.ok(Date.now() < last, "the card");
   const [card] = waits(), shown = JSON.stringify(card!.document);
-  assert.match(shown, /Coder/u); assert.match(shown, /修好 PR #18 里没过的一项检查/u);
+  assert.match(shown, /Coder/u); assert.match(shown, /请修复 PR #18 中失败的一项检查/u);
   assert.deepEqual([(await s.coding.rounds()).length, card!.plugin_id], [0, builtinPluginUuid("git")]);
   // The person worked on while they were asked: what is theirs is told apart by how the folder is as the fix begins.
   await writeFile(join(s.root, "order.ts"), "one\nmine\n");

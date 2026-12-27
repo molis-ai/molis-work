@@ -186,7 +186,7 @@ test("Inbox lists Attention reason, related object, and next step without copyin
   assert.match(detail, /你手工加入/);
   assert.match(detail, /GitHub/);
   assert.match(detail, /data-inbox-origin-slot[^>]*data-origin-id="item-1"/);
-  assert.match(detail, /暂无正文预览/);
+  assert.match(detail, /没有正文预览/);
   assert.match(detail, /data-inbox-action="dismissed"/);
   assert.match(detail, /data-inbox-action="done"/);
   assert.doesNotMatch(workbench, /当前状态|mw-presentation--chip/, "the status is not said again in the page, nor by a chip by the title");

@@ -95,7 +95,7 @@ export const riskActions = {
     "local_write", object({ risk_id: id, status, note: text }, ["risk_id", "status"]), statusSet,
     { concurrent: true, result: "record", undo: { capability_id: "risk.status.restore", input: { risk_id: "risk.risk_id", status: "previous_status", resume_review: "review_paused" } } }),
   restoreStatus: define<RiskStatusSet>()("risk.status.restore", "撤销风险状态的改动",
-    "Take a status change back, using exactly what risk.status.set returned: put the previous status back, and resume the scheduled review when that change paused it. Report review_left if present: that review is still paused, usually because its time has passed, and needs a new time.",
+    "Undo a status change with the previous_status and review_paused values returned by risk.status.set. If review_left is present, report that the status was restored but the review could not be confirmed as resumed. Check risk.review.get before suggesting a new time.",
     "local_write", object({ risk_id: id, status, resume_review: { type: "boolean" } }), statusSet, { concurrent: true, result: "record" }),
   addLink: define<{ risk_id: string; revision: number; links: RiskLink[] }>()("risk.links.add", "给风险关联内容",
     "Link any item with an owner-provided reader after checking it exists and is accessible. A repeated link is not duplicated.",
@@ -248,6 +248,11 @@ function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerBinding[
     if (!found) throw riskErrors.not_found("The risk has no review scheduled", { key: "risk.error.review-not-scheduled" });
     return found;
   };
+  const confirmed = async (riskId: string, taskId: string) => {
+    const review = await current(riskId);
+    if (review?.task_id !== taskId) throw riskErrors.review_unavailable("The scheduler no longer has this review", { key: "risk.error.review-missing" });
+    return review;
+  };
   return [
     // The detail shows its review section either way: without Schedule it says where reviews come from instead of failing the page.
     bindActionHandler(riskReviewActions.get, async ({ risk_id }) => {
@@ -266,18 +271,17 @@ function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerBinding[
       const fields = { title: risk.title, instructions: words, at, subject: { kind: RISK_KIND, id: risk_id } };
       const task = await reviewTask(ports, risk_id);
       await caller.beforeEffect();
-      if (task) await ask(ports, SCHEDULE_TASKS.update, { task_id: task.id, ...fields });
-      else await ask(ports, SCHEDULE_TASKS.create, fields);
-      const review = await current(risk_id);
-      if (!review) throw riskErrors.review_unavailable("The scheduler no longer has the review", { key: "risk.error.review-missing" });
-      return { risk_id, review };
+      const { item } = task
+        ? await ask<{ item: ScheduleTask }>(ports, SCHEDULE_TASKS.update, { task_id: task.id, ...fields })
+        : await ask<{ item: ScheduleTask }>(ports, SCHEDULE_TASKS.create, fields);
+      return { risk_id, review: await confirmed(risk_id, item.id) };
     })),
     bindActionHandler(riskReviewActions.enabled, async ({ risk_id, enabled }, caller) => oneAtATime(risk_id, async () => {
       const found = await existing(risk_id);
       if (enabled && ports.read(store => store.get(risk_id)).status === "closed") throw riskErrors.closed("The risk is closed; its review resumes once it is reopened", { key: "risk.error.closed-review" });
       await caller.beforeEffect();
       await ask(ports, SCHEDULE_TASKS.enabled, { id: found.task_id, enabled });
-      return { risk_id, review: (await current(risk_id)) ?? found };
+      return { risk_id, review: await confirmed(risk_id, found.task_id) };
     })),
     bindActionHandler(riskReviewActions.cancel, async ({ risk_id }, caller) => oneAtATime(risk_id, async () => {
       ports.read(store => store.get(risk_id));

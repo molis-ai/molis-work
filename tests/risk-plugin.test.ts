@@ -10,7 +10,7 @@ import { pageClientScript } from "./fixtures/page-client-script.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference, pluginSyncNamespace } from "@molis-ai/molis-work-app-local-host/testing";
@@ -399,7 +399,7 @@ test("RISK-05 other plugins read risks through the public source: reader, search
     assert.equal(await code(call(riskActions.findLinks, { query: "上线延期", page_size: 8 }, { ...finder, audience, principal: simulatedPrincipal(audience) })), "actions.forbidden", `${audience} is not offered risk.links.find`);
 });
 
-test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, moved, paused, read with its grant state, cancelled, and deleted on close", { timeout: 60_000 }, async t => {
+test("RISK-07 a risk's one-off Schedule task is deleted on cancellation and paused on close, subject to the caller's grants", { timeout: 60_000 }, async t => {
   const { call, here } = await fixture(t);
   const scheduler = person([...RISK_WRITE, "schedule:read", "schedule:write"], here.project_id);
   const as = <O>(definition: { capability_id: string }, input: unknown) => call<O>(definition, input, scheduler);
@@ -576,6 +576,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
   interface StubTask { kind: "task"; repeat: null; updated_at: string; operation: null; id: string; title: string; instructions: string; run_at: string | null; next_at: string | null; state: "on" | "paused"; subject: { kind: string; id: string } | null; set_by: string; runs: [] }
   const tasks = new Map<string, StubTask>();
   const deletedIds: string[] = [];
+  let removedAfterToggle = false;
   let seq = 0;
 
   const scheduleView = (def: typeof scheduleActions.list | typeof scheduleActions.create | typeof scheduleActions.setEnabled | typeof scheduleActions.remove): ActionView => ({
@@ -635,6 +636,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
         invoke: (raw) => {
           const { id, enabled } = raw as { id: string; enabled: boolean }, item = tasks.get(id)!;
           item.state = enabled ? "on" : "paused"; item.next_at = enabled ? item.run_at : null;
+          if (removedAfterToggle) tasks.delete(id);
           return { item };
         },
       },
@@ -659,6 +661,7 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
           makeView(riskActions.restoreStatus),
           makeView(riskReviewActions.get),
           makeView(riskReviewActions.schedule),
+          makeView(riskReviewActions.enabled),
           makeView(riskReviewActions.cancel),
         ],
         invoke: (reference, input, caller) => {
@@ -738,6 +741,12 @@ test("RISK-07 isolated harness: cancel deletes the Schedule task and close pause
   const third = await harness.boundActions.invoke(riskReviewActions.schedule, { risk_id: long.risk_id, at }) as { review: RiskReview };
   assert.equal(tasks.get(third.review.task_id)?.title, long.title);
   assert.ok([...long.title].length > 80);
+
+  // RISK-07: if another writer removes the task between toggling and reading, the previous state is no longer an answer.
+  removedAfterToggle = true;
+  assert.deepEqual(await refusal(harness.boundActions.invoke(riskReviewActions.enabled, { risk_id: long.risk_id, enabled: false })),
+    ["risk.review_unavailable", "risk.error.review-missing"]);
+  assert.deepEqual(await harness.boundActions.invoke(riskReviewActions.get, { risk_id: long.risk_id }), { state: "ok", review: null });
 });
 
 test("RISK-07 C-08 closing a risk can be taken back, so other callers do it without asking; only deleting its review still asks", { timeout: 60_000 }, async t => {
@@ -1035,6 +1044,7 @@ test("Risk UI: setStatus offers an Undo toast that restores previous status and 
   };
   let nextReviewPaused = true;
   let nextReviewLeft: { task_id: string | null } | undefined;
+  let restoreReviewLeft: { task_id: string | null } | undefined;
   let restoreError: unknown = null;
   const calls: Array<{ capability: string; input: Record<string, unknown> }> = [];
   const toasts: Array<{ message: string; options?: { tone?: string; undo?: () => void } }> = [];
@@ -1092,7 +1102,7 @@ test("Risk UI: setStatus offers an Undo toast that restores previous status and 
         if (restoreError) throw restoreError;
         const previous_status = riskRecord.status;
         riskRecord.status = input.status as RiskRecord["status"];
-        return { risk: { ...riskRecord }, previous_status, review_paused: false };
+        return { risk: { ...riskRecord }, previous_status, review_paused: false, ...(restoreReviewLeft ? { review_left: restoreReviewLeft } : {}) };
       }
       return {};
     },
@@ -1142,6 +1152,21 @@ test("Risk UI: setStatus offers an Undo toast that restores previous status and 
   assert.equal(riskRecord.status, "open");
   assert.equal(toasts.length, 2);
   assert.equal(toasts[1]!.options?.undo, undefined, "undo confirmation toast does not nest another undo");
+
+  // RISK-07: the status can be restored even when Schedule could not resume the review.
+  for (const task_id of ["t1", null]) {
+    restoreReviewLeft = { task_id };
+    toasts.length = 0;
+    for (const fn of bodyListeners.get("click") ?? []) fn({ target: closeBtn, preventDefault() {} });
+    await settle();
+    toasts[0]!.options!.undo!();
+    await settle();
+    assert.equal(riskRecord.status, "open");
+    assert.equal(toasts.length, 2);
+    assert.equal(toasts[1]!.options?.tone, "error");
+    assert.equal(toasts[1]!.message, pageText("zh", "risk")("risk.review.resume-failed"));
+  }
+  restoreReviewLeft = undefined;
 
   // When review_left is reported on close, the warning toast still carries Undo and restores with resume_review: false.
   nextReviewPaused = false;

@@ -65,7 +65,7 @@ export interface RiskPageState {
 }
 
 /** The review picker's own date: the day picked (`YYYY-MM-DD`, empty until one is), the month it shows and the time of day typed. */
-export interface ReviewPick { day: string; year: number; month: number; time: string }
+export interface ReviewPick { day: string; year: number; month: number; time: string; focus: string }
 
 /** What the edit form holds. */
 export interface RiskDraft { title: string; statement: string; impact: RiskLevel; likelihood: RiskLevel; treatment: string; owner_name: string }
@@ -139,6 +139,7 @@ const REVIEW_WORD = { scheduled: "risk.review.scheduled", running: "risk.review.
 const PRESET_WORD = { 3: "risk.review.in-3", 7: "risk.review.in-7", 14: "risk.review.in-14" } as const;
 
 export const statusLabel = (status: RiskStatus) => globalThis.t.text(STATUS_WORD[status]);
+export const reviewLabel = (state: RiskReview["state"]) => globalThis.t.text(REVIEW_WORD[state]);
 const levelLabel = (level: RiskLevel) => globalThis.t.text(LEVEL_WORD[level]);
 const axisLabel = (axis: keyof typeof AXIS_WORD) => globalThis.t.text(AXIS_WORD[axis]);
 
@@ -332,7 +333,9 @@ function overviewBody(page: RiskPage): string {
       action: act(globalThis.t.text("risk.overview.show-closed"), "filter-status", { value: "closed" }) });
   }
   if (!state.rows.length) {
-    return top + renderEmpty({ icon: "filter", title: globalThis.t.text("risk.overview.no-match"), body: globalThis.t.text("risk.overview.no-match-body"), action: act(globalThis.t.text("risk.overview.clear"), "clear-filter") });
+    const action = filtered(page) ? act(globalThis.t.text("risk.overview.clear"), "clear-filter")
+      : act(globalThis.t.text("risk.overview.show-all"), "filter-status", { value: "all" });
+    return top + renderEmpty({ icon: "filter", title: globalThis.t.text("risk.overview.no-match"), body: globalThis.t.text("risk.overview.no-match-body"), action });
   }
   return top + overviewGroups(page);
 }
@@ -352,11 +355,8 @@ const REVIEW_MARK: Record<RiskReview["state"], { tone: "progress" | "hold" | "do
 const REVIEW_PRESETS = [3, 7, 14] as const;
 const pad = (value: number) => String(value).padStart(2, "0");
 const DEFAULT_TIME = "09:00";
-export function reviewAt(days: number, now = new Date()): string {
-  const at = new Date(now);
-  at.setDate(at.getDate() + days);
-  at.setHours(9, 0, 0, 0);
-  return at.toISOString();
+export function reviewAt(days: number, now = new Date()): string | null {
+  return customAt(addLocalDays(localDate(now), days), DEFAULT_TIME);
 }
 
 /** 9, 930, 9:30 and 09:30 are all a time of day; anything else is not. */
@@ -364,11 +364,15 @@ export function clock(text: string): string | null {
   return parseClockTime(text);
 }
 
-/** A picked day (`YYYY-MM-DD`) and time of day (`HH:MM`) on this computer, as an instant with its zone; none gives null. */
-export function customAt(day: string, time: string): string | null {
+const localClock = (date: Date) => `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+
+/** Reject a skipped hour instead of silently scheduling later. Keep the original instant if the same clock time occurs twice. */
+export function customAt(day: string, time: string, previous?: string | null): string | null {
   if (!day || !time) return null;
+  const matches = (at: Date) => Number.isFinite(at.getTime()) && localDate(at) === day && localClock(at) === time;
+  if (previous && matches(new Date(previous))) return previous;
   const at = new Date(`${day}T${time}:00`);
-  return Number.isNaN(at.getTime()) ? null : at.toISOString();
+  return matches(at) ? at.toISOString() : null;
 }
 
 /** Where the picker opens: on the review's own day and time while it is still ahead, else on this month with no day picked. */
@@ -376,7 +380,7 @@ export function reviewPick(review: RiskReview | null, now = new Date()): ReviewP
   const ahead = review?.at && Date.parse(review.at) > now.getTime() ? new Date(review.at) : null;
   const shown = ahead ?? now;
   return { day: ahead ? localDate(ahead) : "", year: shown.getFullYear(), month: shown.getMonth(),
-    time: ahead ? `${pad(ahead.getHours())}:${pad(ahead.getMinutes())}` : DEFAULT_TIME };
+    time: ahead ? localClock(ahead) : DEFAULT_TIME, focus: review?.focus ?? "" };
 }
 
 /** A day already gone by, which Schedule would refuse. */
@@ -420,9 +424,9 @@ function reviewPicker(page: RiskPage, review: RiskReview | null): string {
     esc(globalThis.t.text(PRESET_WORD[days]))}</button>`).join("");
   return renderPopover({ preview: true, className: "rk-pop rk-pop--form", body: `<form class="rk-review-form" data-rk-form="review" novalidate>
     <label class="rk-label" for="rk-review-focus">${esc(globalThis.t.text("risk.review.focus"))}</label>
-    <input class="mw-input mw-input--sm" id="rk-review-focus" name="focus" autocomplete="off" value="${esc(review?.focus ?? "")}"
-      placeholder="${esc(globalThis.t.text("risk.review.focus-hint"))}">
-    <span class="rk-label">${esc(globalThis.t.text("risk.review.when"))}</span><div class="rk-actions">${presets}</div>
+    ${renderTextarea({ id: "rk-review-focus", name: "focus", rows: 2, size: "sm", value: pick.focus,
+      placeholder: globalThis.t.text("risk.review.focus-hint"), attrs: { autocomplete: "off" } })}
+    <span class="rk-label">${esc(globalThis.t.text("risk.review.when", { time: DEFAULT_TIME }))}</span><div class="rk-actions">${presets}</div>
     <span class="rk-label" id="rk-review-custom">${esc(globalThis.t.text("risk.review.custom"))}</span>${reviewCalendar(pick)}
     <div class="rk-review-time"><label class="rk-label" for="rk-review-time">${esc(globalThis.t.text("risk.review.time"))}</label>
       <input class="mw-input mw-input--sm" id="rk-review-time" name="time" inputmode="numeric" autocomplete="off" maxlength="5" value="${esc(pick.time)}" placeholder="${DEFAULT_TIME}">${
@@ -464,7 +468,7 @@ export function renderReview(page: RiskPage, risk: RiskRecord): string {
     : !answer ? loading()
     : answer.state === "unavailable" ? renderAlert({ tone: "info", title: globalThis.t.text("risk.review.unavailable"), body: globalThis.t.text("risk.review.unavailable-body") })
     : !answer.review ? `<p class="rk-muted">${esc(globalThis.t.text(risk.status === "closed" ? "risk.review.none-closed" : "risk.review.none"))}</p><div class="rk-actions">${reviewControls(page, null, risk)}</div>`
-    : `<div class="rk-review"><div class="rk-review__line">${renderStatusMark({ label: globalThis.t.text(REVIEW_WORD[answer.review.state]), plain: true, ...REVIEW_MARK[answer.review.state] })}${
+    : `<div class="rk-review"><div class="rk-review__line">${renderStatusMark({ label: reviewLabel(answer.review.state), plain: true, ...REVIEW_MARK[answer.review.state] })}${
         answer.review.at ? `<span class="rk-review-at">${esc(when(answer.review.at))}</span>` : ""}</div>${
         answer.review.focus.trim() ? `<p class="rk-review-focus"><span class="rk-label">${esc(globalThis.t.text("risk.review.focus"))}</span>${esc(answer.review.focus)}</p>` : ""}${
         reviewOutcome(answer.review)}<div class="rk-actions">${reviewControls(page, answer.review, risk)}</div></div>`;

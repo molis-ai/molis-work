@@ -5,7 +5,7 @@ import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-draf
 import { escapeHtml as esc, mountPluginStage, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { RISK_PAGE_SIZE, RISK_PLUGIN_ID } from "../model.js";
 import { blankDraft, changes, clock, customAt, draftOf, linkedKinds, pastDay, readDraft, renderDraftForm, renderOverview,
-  renderRecord, renderReview, reviewAt, reviewCalendar, reviewPick, settleCalendar, statusLabel, stepDay,
+  renderRecord, renderReview, reviewAt, reviewCalendar, reviewLabel, reviewPick, settleCalendar, statusLabel, stepDay,
   type ReviewPick, type RiskDraft, type RiskEvent, type RiskHost, type RiskLevel, type RiskLink, type RiskPage,
   type RiskPageState, type RiskRecord, type RiskReview, type RiskRow, type RiskStatus, type RiskStatusSet } from "./views.js";
 
@@ -170,7 +170,7 @@ function draw(page: RiskPage, refresh = false): void {
   placeLinks(page);
   settleShownCalendar(page);
   const popFocus = state.pop && state.pop !== "status" ? POP_FOCUS[state.pop] : null;
-  if (popFocus) body.querySelector<HTMLInputElement>(popFocus)?.focus();
+  if (popFocus) body.querySelector<HTMLElement>(popFocus)?.focus();
   else if (focused) body.querySelector<HTMLElement>(`[data-rk-focus="${CSS.escape(focused)}"]`)?.focus();
   else if (activeField?.form && activeField.name) {
     const restored = body.querySelector<HTMLInputElement | HTMLTextAreaElement>(
@@ -379,12 +379,13 @@ async function setStatus(page: RiskPage, status: RiskStatus): Promise<void> {
       });
       if (!page.scope.alive) return;
       if (!restored) { page.render(); return; }
-      const message = globalThis.t.text("risk.record.status-set", { status: statusLabel(answer.previous_status) });
+      const message = restored.review_left ? globalThis.t.text("risk.review.resume-failed")
+        : globalThis.t.text("risk.record.status-set", { status: statusLabel(restored.risk.status) });
+      page.toast(message, Boolean(restored.review_left));
       if (page.state.view === "record" && page.state.record?.risk.risk_id === risk.risk_id) {
-        await reread(page, message);
+        await reread(page);
         await loadReview(page);
       } else {
-        page.toast(message);
         if (page.state.view === "overview") await loadOverview(page);
         else page.render();
       }
@@ -409,19 +410,20 @@ async function schedule(page: RiskPage, form: HTMLFormElement, submitter: HTMLEl
     const typed = form.elements.namedItem("time") as HTMLInputElement | null, time = clock(typed?.value ?? "");
     if (!page.state.reviewPick?.day) { page.toast(globalThis.t.text("risk.review.pick-day"), true); return; }
     if (!time) { page.toast(globalThis.t.text("risk.review.time-invalid"), true); typed?.focus(); return; }
-    at = customAt(page.state.reviewPick.day, time);
+    at = customAt(page.state.reviewPick.day, time, page.state.review?.review?.at);
     // Today at a time already gone by: said here, as Schedule would refuse it.
     if (at && Date.parse(at) <= Date.now()) { page.toast(globalThis.t.text("risk.review.time-past"), true); typed?.focus(); return; }
   } else at = reviewAt(Number(days));
   if (!at) { page.toast(globalThis.t.text("risk.review.pick-time"), true); return; }
-  const focus = ((form.elements.namedItem("focus") as HTMLInputElement | null)?.value ?? "").trim();
+  const focus = page.state.reviewPick?.focus.trim();
   const answer = await writeOnRecord<{ review: RiskReview }>(page, "risk.review.schedule", { risk_id: risk.risk_id, at, ...(focus ? { focus } : {}) });
   if (!answer) return;
   page.state.review = { state: "ok", review: answer.review };
   page.state.pop = "";
   page.state.reviewPick = null;
-  page.toast(answer.review.state === "scheduled" ? globalThis.t.text("risk.review.scheduled-at", { when: globalThis.format.date(at, "datetime") })
-    : globalThis.t.text(answer.review.state === "paused" ? "risk.review.paused" : "risk.review.done"));
+  const saved = answer.review;
+  page.toast(saved.state === "scheduled" && saved.at ? globalThis.t.text("risk.review.scheduled-at", { when: globalThis.format.date(saved.at, "datetime") })
+    : reviewLabel(saved.state));
   page.render();
 }
 
@@ -718,6 +720,7 @@ function bindEvents(page: RiskPage): void {
     else if ((kind === "new" || kind === "edit") && target.form) readDraft(page, target.form);
     else if (kind === "note" && target.name === "note") page.state.noteDraft = target.value;
     else if (kind === "review" && target.name === "time" && page.state.reviewPick) page.state.reviewPick.time = target.value;
+    else if (kind === "review" && target.name === "focus" && page.state.reviewPick) page.state.reviewPick.focus = target.value;
   });
   scope.listen(body, "submit", event => onSubmit(page, event as SubmitEvent));
   scope.listen(root, "molis-work:select-item", event => {
@@ -734,7 +737,7 @@ export function mountRisk(host: RiskHost): void {
   if (!page) return;
   // An open risk is read again as it is, its edit left open; anything else is looked for in the overview.
   page.recheck = async () => {
-    if (page.state.view === "record" && page.state.record) { await reread(page); return; }
+    if (page.state.view === "record" && page.state.record) { await reread(page); await loadReview(page); return; }
     page.state.view = "overview";
     await loadOverview(page);
   };

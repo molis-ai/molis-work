@@ -570,7 +570,7 @@ async function sourceArticle(b: Browser, name: string, title = name) {
   const { source } = await service.register({ kind: "web_query", query: name, name });
   const { item } = service.feed.ingestItem({ source, externalId: name, title, summary: name, body: name,
     occurredAt: new Date().toISOString(), attention: false });
-  return { name, source: source.source_id, item: item.item_id };
+  return { name, source: source.source_id, item: item.item_id, record: source };
 }
 
 test("Directory tools search and filter Feed without a second list beside the reader", { timeout: 90_000 }, async t => {
@@ -638,9 +638,8 @@ test("Opening an unread result preserves the reading position and updates the co
   await b.waitFor(`document.querySelector('${row} mark')?.textContent === '报价'`);
 
   // The installed plugin runs under its database permissions. Exercise a full page there as well.
-  const feed = createLocalFeedSourceService(b.store.db, b.projectId!).feed;
-  const source = feed.sources.stored(b.projectId!).find(entry => entry.source_id === article.source)!;
-  feed.ingestItem({ source, externalId: "later", title: "报价更新", summary: "", body: "",
+  const feed = createLocalFeedApplication(b.store.db, undefined, b.projectId!);
+  feed.ingestItem({ source: article.record, externalId: "later", title: "报价更新", summary: "", body: "",
     occurredAt: new Date().toISOString(), attention: false });
   const { groups } = await b.web.post<{ groups: { sections: { rows: { id: string; retained?: boolean }[] }[]; more: number }[] }>(
     `/projects/${b.projectId}/api/directory/list`, {

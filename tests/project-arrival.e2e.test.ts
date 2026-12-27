@@ -60,7 +60,11 @@ async function openChooser(t: TestContext) {
     [others[0]!]: { last_opened_at: hoursAgo(30), description: null },
     [others[1]!]: { last_opened_at: hoursAgo(200), description: null },
   } };
-  writeFileSync(join(homeDirectory, PROJECT_ARRIVAL_RELATIVE_PATH), JSON.stringify(memory));
+  /** The list's memory as it was at first: what was read since is forgotten. */
+  const remember = () => writeFileSync(join(homeDirectory, PROJECT_ARRIVAL_RELATIVE_PATH), JSON.stringify(memory));
+  remember();
+  /** Opens a project in the Host the way its page's own requests do, without a visit the list would remember. */
+  const openInHost = (id: string) => browser.web.post(`/projects/${id}/api/mainline/items/view`, {});
   const { command, sessionId, evaluate, waitFor, navigate, origin } = browser;
   const press = async (key: string, modifiers = 0) => {
     const codes: Record<string, number> = { Enter: 13, Escape: 27, ArrowDown: 40, ArrowUp: 38, k: 75 };
@@ -72,17 +76,19 @@ async function openChooser(t: TestContext) {
     command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 }, sessionId),
     command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }, { name: "prefers-color-scheme", value: scheme }] }, sessionId),
   ]);
-  // The reading of the open projects' lines, which the page is told to hold, fail, or let through. Installed before the page's own
+  // The reading of the open projects' lines, which the page is told to hold, fail, or let through. Let through, it brings every line but
+  // the seeded project's: that one is open here too, and these look at the line that was kept of it. Installed before the page's own
   // scripts run, and switchable in the page that is open (a retry after a failure reads the real one).
   let installed: string | null = null;
   const briefs = async (mode: "pass" | "hold" | "fail") => {
     if (installed) await command("Page.removeScriptToEvaluateOnNewDocument", { identifier: installed }, sessionId);
-    installed = mode === "pass" ? null : (await command<{ identifier: string }>("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+    installed = (await command<{ identifier: string }>("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
       window.__briefMode = ${JSON.stringify(mode)};
       const real = window.fetch.bind(window);
       window.fetch = (input, init) => {
         const url = String(input?.url ?? input);
-        if (!url.endsWith('/api/projects/lines') || window.__briefMode === 'pass') return real(input, init);
+        if (!url.endsWith('/api/projects/lines')) return real(input, init);
+        if (window.__briefMode === 'pass') return real(input, init).then(async answer => Response.json({ lines: (await answer.json()).lines.filter(line => line.project_id !== ${JSON.stringify(projectId)}) }));
         if (window.__briefMode === 'fail') return Promise.resolve(Response.json({ error: ${JSON.stringify(lineFailure)}, code: 'actions.service_unavailable', text_key: 'workbench.project-arrival-http.can-t-read-project-summary-right-now', call_id: '00000000-0000-4000-8000-0000000000ff' }, { status: 503 }));
         return new Promise(() => {});
       };
@@ -94,7 +100,7 @@ async function openChooser(t: TestContext) {
     await navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
   };
   const settled = () => waitFor("document.querySelector('#chooser-line :is(.credits-say, .mt-line)') && !document.querySelector('#chooser-line [aria-busy=true]')", 20_000);
-  return { ...browser, projectId: projectId!, others, press, view, briefs, open, settled, homeDirectory };
+  return { ...browser, projectId: projectId!, others, press, view, briefs, open, settled, homeDirectory, remember, openInHost };
 }
 
 /** The space the input speaks to; and the name in focus, which is only what the person is looking at. */
@@ -305,9 +311,11 @@ test("the pointer brings a name into focus by stopping on it, not by passing ove
   // Synthetic moves in one browser task: how fast the pointer goes is what is tested, and CDP round trips or a busy runner would set the speed.
   const move = (speed: "passing" | "resting") => evaluate(`(() => {
     const from = document.querySelector('.credit[aria-current]').getBoundingClientRect(), to = document.querySelector('#chooser-line').getBoundingClientRect();
-    const x = from.left + 40, rows = [...document.querySelectorAll('.credit')], end = ${JSON.stringify(speed)} === 'passing' ? to.bottom - 4 : (r => r.top + r.height / 2)(rows[2].getBoundingClientRect());
-    for (let y = from.top + 10; y < end; y += 30) {
-      document.elementFromPoint(x, y)?.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y, pointerType: 'mouse' }));
+    const passing = ${JSON.stringify(speed)} === 'passing', rows = [...document.querySelectorAll('.credit')], third = rows[2].getBoundingClientRect();
+    const start = { x: from.left + 40, y: from.top + 10 }, stop = passing ? { x: to.left + 60, y: to.bottom - 4 } : { x: start.x, y: third.top + third.height / 2 }, end = stop.y, x = start.x;
+    for (let step = 0; step <= 12; step++) {
+      const at = { clientX: start.x + (stop.x - start.x) * step / 12, clientY: start.y + (stop.y - start.y) * step / 12 };
+      document.elementFromPoint(at.clientX, at.clientY)?.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, ...at, pointerType: 'mouse' }));
     }
     if (${JSON.stringify(speed)} === 'resting') rows[2].dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: end, pointerType: 'mouse' }));
   })()`);
@@ -459,13 +467,18 @@ test("BCS-01 BCS-02 BCS-03: ⌘K and 找 open the one search: projects first, th
 test("on a phone every name, what waits and the search are 44px targets, and a name opens with one tap", { timeout: 60_000 }, async t => {
   const chooser = await openChooser(t);
   if (!chooser) return;
-  const { evaluate, navigate, click, view, open, settled, others } = chooser;
+  const { evaluate, waitFor, navigate, click, view, open, settled, command, sessionId, others } = chooser;
   await view(390, 844);
   await chooser.command("Emulation.setTouchEmulationEnabled", { enabled: true }, chooser.sessionId);
   await open("/");
   await settled();
   assert.ok(await evaluate("matchMedia('(pointer: coarse)').matches"));
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.credit, .credits-line a, .arrival-tools .mw-btn, .mw-bar-circle')].filter(one => one.checkVisibility()).filter(one => { const r = one.getBoundingClientRect(); return r.width < 44 || r.height < 44; }).map(one => one.id || one.className)`), []);
+  await evaluate(`${input}.focus()`);
+  await command("Input.insertText", { text: "把周五的发布清单整理出来" }, sessionId);
+  await waitFor("!document.querySelector('#chooser-line').checkVisibility({ visibilityProperty: true })");
+  await open("/");
+  await settled();
   await navigate(() => click(`#row-${others[0]}`));
   assert.equal(await evaluate("location.pathname"), `/projects/${others[0]}/`);
 });
@@ -504,8 +517,9 @@ test("reading the open projects again fails quietly over what was kept; a line t
   if (!chooser) return;
   const { evaluate, waitFor, navigate, press, click, view, open, briefs, command, sessionId, projectId, others } = chooser;
   await view(1440);
-  // A project open in this Host whose line was never kept: made just now, and not looked at since.
-  await (await fetch(`${chooser.origin}/projects/${others[2]}/`)).text();
+  // A project open in this Host whose line was never kept.
+  await chooser.openInHost(others[2]!);
+  chooser.remember();
   await open("/", "fail");
   await press("End");
   await waitFor(`${lineText}.includes(${JSON.stringify(lineFailure)}) && document.querySelector('#chooser-line [data-act=retry-line]')?.checkVisibility()`);
@@ -569,11 +583,7 @@ test("UIC-14: the input keeps speaking to one space whatever is looked at, and i
   assert.equal(await evaluate(shown), others[2]);
   await write("把周五的发布清单整理出来");
   await waitFor(`(${tag}) === '目录交互验证'`);
-  const lineSeen = () => evaluate("document.querySelector('#chooser-line').checkVisibility({ visibilityProperty: true })");
-  assert.equal(await lineSeen(), true, "the line stands beside the names, out of the way of what is being written");
-  await view(390, 844);
-  await waitFor("!document.querySelector('#chooser-line').checkVisibility({ visibilityProperty: true })");
-  await view(1440);
+  assert.equal(await evaluate("document.querySelector('#chooser-line').checkVisibility({ visibilityProperty: true })"), true, "the line stands beside the names, out of the way of what is being written");
   await aimAt(chooser, others[0]!);
   await waitFor(`${input}.value === '把周五的发布清单整理出来' && (${tag}) === 'Coding 开发沙盒'`);
   assert.equal(await evaluate(shown), others[0], "and the name comes into focus");
@@ -705,6 +715,7 @@ test("every state of the project list lays out cleanly at every width, in light 
   if (!chooser) return;
   const { evaluate, waitFor, press, view, open, settled, command, sessionId, others } = chooser;
   await markWideWindowNative(command, sessionId);
+  await chooser.openInHost(others[2]!);
   for (const scheme of ["light", "dark"] as const) {
     for (const { name, width, height } of SCREENS) {
       const where = (state: string) => `${state} · ${name} · ${scheme}`;
@@ -728,10 +739,12 @@ test("every state of the project list lays out cleanly at every width, in light 
       assert.deepEqual(await evaluate(`(() => { const dialog = document.querySelector('[data-global-search-dialog]'), box = dialog.getBoundingClientRect();
         return [box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight, [...dialog.querySelectorAll('*')].filter(one => one.checkVisibility() && one.getBoundingClientRect().right > box.right + 1).map(one => one.className)]; })()`), [true, []], where("nothing found"));
       // A project that is open and was never read is the only one with something to wait for.
+      chooser.remember();
       await open("/", "hold");
       await press("End");
       await waitFor("document.querySelector('#chooser-line [aria-busy=true]')");
       await assertLayoutClean(evaluate, where("line on its way"));
+      chooser.remember();
       await open("/", "fail");
       await press("End");
       await waitFor("document.querySelector('#chooser-line [data-act=retry-line]')");

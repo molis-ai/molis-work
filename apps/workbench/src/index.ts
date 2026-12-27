@@ -36,14 +36,8 @@ export {
   renderAccountSameOriginEntry,
   type ChooserArrival,
 } from "./arrival/shell.js";
-export {
-  composeProjectBrief,
-  type BriefEvent,
-  type BriefProgressItem,
-  type ProjectBriefInput,
-  type ProjectBriefModel,
-  type ProjectBriefSummary,
-} from "./arrival/project-brief.js";
+export { PROJECT_LINE_ROWS, projectLineRunning, renderProjectLine, type ProjectLine, type ProjectLineRow, type ProjectLineView } from "./arrival/project-line.js";
+export { placeOf, titleOf } from "./matters-words.js";
 export type { CapabilitiesView, CapabilitySection } from "./settings-capability-library.js";
 export { renderMcpAccessRows, type McpAccessModel, type McpAccessEntry } from "./settings-runtimes.js";
 export type { MolisWorkWebView, PreparedStageView } from "./document-shell.js";

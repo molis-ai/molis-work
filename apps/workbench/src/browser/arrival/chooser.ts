@@ -1,5 +1,4 @@
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { ProjectBriefSummary } from "../../arrival/project-brief.js";
 import type { Host } from "../assistant/types.js";
 import { createAssistant } from "../assistant/island.js";
 import { mountAttention } from "../shell/attention.js";
@@ -26,10 +25,9 @@ const PERSONAL = "personal";
 /** Set for the rest of this window's session once the opening has played, or the person has gone in. */
 const ARRIVED = "molis-work:arrived";
 const CHOOSER_SEARCH_ASSET = "/assets/molis-work-chooser-search.js";
-const SETTLE_MS = 160;
 
 const $ = <E extends HTMLElement = HTMLElement>(selector: string, scope: ParentNode = document) => scope.querySelector<E>(selector)!;
-const $$ = (selector: string, scope: ParentNode = document) => [...scope.querySelectorAll<HTMLElement>(selector)];
+const $$ = <E extends HTMLElement = HTMLElement>(selector: string, scope: ParentNode = document) => [...scope.querySelectorAll<E>(selector)];
 
 function readStorage(kind: "local" | "session", key: string): string | null {
   try {
@@ -97,10 +95,6 @@ function setLetters(words: HTMLElement, name: string): number {
   return letters.length;
 }
 
-interface Brief {
-  html: string;
-  summary: ProjectBriefSummary;
-}
 interface CreditsHost {
   line: HTMLElement;
   arrival: ArrivalMotion;
@@ -108,18 +102,13 @@ interface CreditsHost {
   rowOf(id: string): HTMLAnchorElement | null;
   shown(): string;
 }
+interface LineRead { project_id: string; html: string; waiting: number; running: boolean }
 
-/** The small column (when each was opened, kept true), the counts of what waits, and the one line under the names. */
+/** The small column (when each was opened, kept true), what waits there, and the line of matters at the right of the one shown. */
 function createCredits({ line, arrival, rows, rowOf, shown }: CreditsHost) {
   let pending: AbortController | null = null;
-  const cacheKey = (id: string) => "molis-work:brief:v2:" + currentLocale() + ":" + id;
-  const readCache = (id: string): (Brief & { at: number }) | null => {
-    try {
-      return JSON.parse(readStorage("local", cacheKey(id)) || "null");
-    } catch {
-      return null;
-    }
-  };
+  /** Every name's line is in the page: going from name to name asks nobody and waits for nothing. */
+  const kept = (id: string) => $$<HTMLTemplateElement>("template[data-line-of]").find((one) => one.dataset.lineOf === id);
   /** Set letter by letter, a name is read out as the words it is. */
   const speak = (row: HTMLElement) => {
     const name = row.dataset.name!, when = $(".credit-when", row).textContent!, n = Number($("[data-waiting]", row).textContent);
@@ -129,88 +118,48 @@ function createCredits({ line, arrival, rows, rowOf, shown }: CreditsHost) {
     if (row.dataset.openedAt) $(".credit-when", row).textContent = formatAgo(row.dataset.openedAt);
     speak(row);
   });
-  const paintCount = (summary: ProjectBriefSummary) => {
-    const row = rowOf(summary.project_id);
+  const paintCount = ({ project_id, waiting, running }: LineRead) => {
+    const row = rowOf(project_id);
     if (!row) return;
     const count = $("[data-waiting]", row);
-    count.hidden = !summary.waiting;
-    count.textContent = summary.waiting ? String(summary.waiting) : "";
+    count.hidden = !waiting;
+    count.textContent = waiting ? String(waiting) : "";
+    $("[data-running]", row).hidden = !running || waiting > 0;
     speak(row);
   };
-  const say = (content: DocumentFragment) => {
+  const show = (id: string, { still = false } = {}) => {
+    const template = kept(id);
+    if (!template) return;
     // Someone on a control here stays on the same one, or goes to the name it is about; never to nowhere.
     const held = line.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-    line.replaceChildren(content);
+    line.replaceChildren(document.importNode(template.content, true));
+    line.scrollTop = 0;
     if (held) ([...line.querySelectorAll<HTMLElement>("a, button")].find((one) => one.dataset.act === held.dataset.act && one.getAttribute("href") === held.getAttribute("href")) ?? rowOf(shown()))?.focus({ preventScroll: true });
-    [...line.children].forEach((part, index) => arrival.arrive(part, [{ opacity: 0 }, { opacity: 1 }], { duration: 420, delay: 70 + index * 90, easing: "ease-out" }));
+    if (!still) $$(".mt-stop, .credits-say", line).forEach((part, index) => arrival.arrive(part, [{ opacity: 0 }, { opacity: 1 }], { duration: 340, delay: 40 + index * 45, easing: "ease-out" }));
   };
-  const fragment = (html: string) => {
-    const holder = document.createElement("template");
-    holder.innerHTML = html;
-    return holder.content;
-  };
-  const template = (name: "loading" | "error") => document.importNode($<HTMLTemplateElement>('template[data-tpl="' + name + '"]').content, true);
-  const load = async (id: string, { force = false, immediate = false } = {}) => {
+  /** Reads the open projects' lines again. What is there stays until it comes, and what reads the same is left alone. */
+  const refresh = async () => {
     pending?.abort();
     const controller = new AbortController();
     pending = controller;
-    const fixed = rowOf(id)?.dataset.line;
-    if (fixed !== undefined) {
-      const words = document.createElement("span"), sentence = document.createElement("p"), holder = document.createDocumentFragment();
-      sentence.className = "credits-say"; words.textContent = fixed; sentence.append(words); holder.append(sentence);
-      say(holder);
-      return;
+    let read: LineRead[];
+    try { ({ lines: read } = await molisWorkRequest<{ lines: LineRead[] }>("/api/projects/lines", { signal: controller.signal })); }
+    catch {
+      // What was kept stands. Only a line that never came has nothing to stand on, and says so.
+      read = controller.signal.aborted ? [] : $$<HTMLTemplateElement>("template[data-line-of]").filter((one) => one.content.querySelector("[aria-busy]"))
+        .map((one) => ({ project_id: one.dataset.lineOf!, html: $<HTMLTemplateElement>("template[data-line-failed]").innerHTML, waiting: 0, running: false }));
     }
-    const cached = readCache(id);
-    if (cached?.html) {
-      say(fragment(cached.html));
-      paintCount(cached.summary);
-    } else say(template("loading"));
-    // Moving down the names asks the Host for nothing until the person stops on one (it opens the project to read it).
-    // What was read before shows at once; the first look and a retry do not wait.
-    if (!immediate && !force) {
-      await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
-      if (controller.signal.aborted || shown() !== id) return;
-    }
-    // What was read before stays, and says how old it is.
-    const sayOlder = (at: number, failed: DocumentFragment, sentence: HTMLElement, words: HTMLElement) => {
-      const note = document.createElement("span");
-      note.dataset.briefCachedAt = "";
-      note.textContent = globalThis.t.text("workbench.chooser-client.cached-at", { time: new Date(at).toLocaleString(currentLocale()) });
-      words.after(note);
-      sentence.dataset.aside = "";
-      line.querySelector("[data-aside]")?.remove();
-      line.append(failed);
-    };
-    try {
-      const result = await molisWorkRequest<Brief>("/api/projects/" + encodeURIComponent(id) + "/brief", { signal: controller.signal });
-      if (controller.signal.aborted || shown() !== id) return;
-      if (result.summary.partial && cached?.html && !cached.summary.partial) {
-        // Part of it could not be read: a count from the rest would say fewer things wait than there are.
-        const failed = template("error"), sentence = $(".credits-say", failed), words = $("span", sentence);
-        words.textContent = "";
-        sayOlder(cached.at, failed, sentence, words);
-        return;
-      }
-      paintCount(result.summary);
-      if (!result.summary.partial) writeStorage("local", cacheKey(id), JSON.stringify({ html: result.html, summary: result.summary, at: Date.now() }));
-      // The line that is already there is left alone when nothing changed.
-      if (cached?.html !== result.html) say(fragment(result.html));
-    } catch (error) {
-      if (controller.signal.aborted || shown() !== id) return;
-      const failed = template("error"), sentence = $(".credits-say", failed), words = $("span", sentence);
-      molisWorkRequest.show(words, error, words.textContent!);
-      if (cached?.html) {
-        sayOlder(cached.at, failed, sentence, words);
-      } else say(failed);
+    if (controller.signal.aborted) return;
+    for (const one of read) {
+      const template = kept(one.project_id);
+      if (!template) continue;
+      paintCount(one);
+      const before = template.innerHTML;
+      template.innerHTML = one.html;
+      if (one.project_id === shown() && template.innerHTML !== before) show(one.project_id, { still: true });
     }
   };
-  return {
-    load,
-    refreshTimes,
-    /** What was read before says how many wait, until the person stops there and it is read again. */
-    restoreCounts: () => rows().forEach((row) => { const summary = readCache(row.dataset.id!)?.summary; if (summary) paintCount(summary); }),
-  };
+  return { show, refresh, refreshTimes };
 }
 
 /**
@@ -287,7 +236,7 @@ export function chooserAssistantHost(ui: Pick<ShellUi, "interaction" | "receipts
   };
 }
 
-/** How the pointer is told to have stopped on a name rather than to be passing over it, on its way down to the line under them. */
+/** How the pointer is told to have stopped on a name rather than to be passing over it, on its way across to the line at their right. */
 const PASSING_SPEED = 0.35;
 const REST_MS = 80;
 
@@ -343,13 +292,13 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
   let shown = rows()[0]!.dataset.id!;
   const credits = createCredits({ line, arrival, rows, rowOf, shown: () => shown });
 
+  const readAgain = () => { credits.refreshTimes(); if (!data.loadError) void credits.refresh(); };
   const settle = () => {
     rows().forEach((row) => {
       if ($(".credit-letter", row)) return;
       const letters = setLetters($(".credit-words", row), row.dataset.name!);
       $(".credit-tail", row).style.setProperty("--i", String(letters));
     });
-    credits.restoreCounts();
     credits.refreshTimes();
   };
   const show = (id: string, { focus = false } = {}) => {
@@ -364,7 +313,7 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
       });
       arrival.arrive($(".credit-words", row), [{ filter: "blur(2.5px)", opacity: 0.7 }, { filter: "blur(0)", opacity: 1 }], { duration: 480, easing: "cubic-bezier(.2,.7,.2,1)" });
       // A list that could not be read says so until it is read again.
-      if (!data.loadError) void credits.load(id);
+      if (!data.loadError) credits.show(id);
     }
     // The keyboard's place goes with the name in focus, so Enter opens the one that says ↵.
     if (!focus && !list.contains(document.activeElement)) return;
@@ -393,7 +342,7 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
 
   // A conversation that opens (a message just sent, one gone back to) is about one of the names: that one comes into focus with it.
   const conversation = document.querySelector<HTMLElement>("[data-assistant-panel]");
-  if (conversation) new MutationObserver(() => { if (!conversation.hidden) show(stage.dataset.selected!); }).observe(conversation, { attributes: true, attributeFilter: ["hidden"] });
+  if (conversation) new MutationObserver(() => { if (conversation.hidden) readAgain(); else show(stage.dataset.selected!); }).observe(conversation, { attributes: true, attributeFilter: ["hidden"] });
 
   /* ───────── Going in: the other names leave first, and the one that was opened stays until its page is there ───────── */
   let back: ReturnType<typeof setTimeout> | undefined;
@@ -416,6 +365,8 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
       stage.dataset.selected = freshStage.dataset.selected ?? PERSONAL;
       stage.dataset.projects = freshStage.dataset.projects ?? "0";
       list.replaceChildren(...[...names.children].map((node) => document.importNode(node, true)));
+      $$("template[data-line-of]").forEach((one) => one.remove());
+      document.body.append(...[...fresh.querySelectorAll("template[data-line-of]")].map((node) => document.importNode(node, true)));
       line.replaceChildren(...[...freshLine.children].map((node) => document.importNode(node, true)));
       const freshTools = fresh.querySelector(".arrival-tools"), currentTools = root.querySelector(".arrival-tools");
       if (freshTools && currentTools) currentTools.replaceChildren(...[...freshTools.children].map((node) => document.importNode(node, true)));
@@ -423,7 +374,7 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
       settle();
       assistant?.setProject(target());
       fade();
-      void credits.load(shown, { immediate: true });
+      void credits.refresh();
     } catch {
       button.disabled = false;
     }
@@ -433,7 +384,7 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
     const link = (event.target as Element).closest<HTMLElement>('.credit, [data-act="enter-item"], [data-act="new"]');
     if (link && !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) { leave(link); return; }
     const button = (event.target as Element).closest<HTMLButtonElement>("[data-act]");
-    if (button?.dataset.act === "retry-brief") void credits.load(shown, { force: true });
+    if (button?.dataset.act === "retry-line") void credits.refresh();
     else if (button?.dataset.act === "reload-list") void readListAgain(button);
   });
   followPointer(list, show);
@@ -470,12 +421,11 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
       rowOf(shown)?.click();
     }
   });
-  window.addEventListener("focus", credits.refreshTimes);
+  window.addEventListener("focus", readAgain);
   window.addEventListener("pageshow", (event) => {
     if (!event.persisted) return;
     stay();
-    credits.refreshTimes();
-    if (!data.loadError) void credits.load(shown);
+    readAgain();
   });
   // A list longer than its place fades at its ends.
   const fade = () => {
@@ -493,5 +443,5 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
   delete document.documentElement.dataset.arriving;
   if (cold) playOpening(rows(), line, arrival);
   else arrival.arrive(stage, [{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: "ease-out" });
-  if (!data.loadError) void credits.load(shown, { immediate: true });
+  if (!data.loadError) void credits.refresh();
 }

@@ -333,11 +333,10 @@ export function assertIdUnowned(id: string, owners: Pick<PluginOwners, "ids">): 
  * the listed package of its UUID).
  */
 export function assertOwnedNames(manifest: Pick<PluginManifest, "plugin_uuid" | "ui" | "judgment_uses">, owners: Pick<PluginOwners, "ruleKeyOwners" | "textPrefixOwners">): void {
-  const ruleKeys = owners.ruleKeyOwners();
-  const taken = (manifest.judgment_uses ?? []).flatMap(use => {
-    const key = use.default_rule?.function_key, owner = key === undefined ? undefined : ruleKeys.get(key);
-    return key !== undefined && owner !== undefined && owner !== manifest.plugin_uuid ? [key] : [];
-  });
+  const declared = (manifest.judgment_uses ?? []).flatMap(use => use.default_rule ? [use.default_rule.function_key] : []);
+  // Whose the keys are is read from every open project's declarations, and every start asks: only for a plugin that declares one.
+  const ruleKeys = declared.length ? owners.ruleKeyOwners() : undefined;
+  const taken = declared.filter(key => ruleKeys!.has(key) && ruleKeys!.get(key) !== manifest.plugin_uuid);
   if (taken.length) throw pluginErrors.rule_key_reserved(`Default rule keys already owned by another plugin: ${taken.join(", ")}`,
     { key: "workbench.plugin-runtime.error.rule-conflict", args: { count: taken.length } });
   const prefix = manifest.ui?.locales?.text_prefix, prefixes = owners.textPrefixOwners();

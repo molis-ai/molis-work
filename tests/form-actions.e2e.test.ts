@@ -657,7 +657,10 @@ test("123-2 Form: answers go into a table that is there or a new one, by themsel
   // A new table takes every answer so far and leaves the other one alone.
   await pick(words("form.table.new", { plugin: "数据表" }));
   await click("[data-form-table-new]");
-  await waitFor(`${choice}.selectedOptions[0].textContent === "报名表" && ${choice}.options.length === 3`, 20_000);
+  await waitFor(`${choice}.selectedOptions[0]?.textContent === "报名表" && ${choice}.options.length === 4`, 20_000);
+  const labels = await evaluate(`[...${choice}.options].map(option => option.textContent)`) as string[];
+  assert.deepEqual(labels.sort(), ["报名表", "放映会报名问卷 · " + words("form.result.response-word"), words("form.table.none"), words("form.table.new", { plugin: "数据表" })].sort());
+  assert.equal((await web.get<{ link: { item_id: string } }>(`${forms}/${form.id}/table`)).link.item_id, dataset.id);
   const { items } = await web.get<{ items: { id: string; row_count: number }[] }>(tables);
   assert.deepEqual([items.length, items.find(item => item.id !== dataset.id)?.row_count, (await rows()).length], [2, 2, 3]);
   assert.equal(await evaluate("document.querySelector('[data-form-table-automatic]').checked"), true, "the chosen table still takes new answers");

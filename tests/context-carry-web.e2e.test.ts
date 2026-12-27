@@ -85,6 +85,7 @@ test("a link in a page goes by itself: to the message box with its address, into
   assert.ok(ways.includes("发送给助理") && ways.includes("置物架") && ways.includes("入场指引 · 作为链接插入"), ways.join(" | "));
   await evaluate("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === '发送给助理').click()");
   await waitFor(`${taken} === 1`);
+  assert.match((await evaluate<string[]>(strip))[0]!, /报名说明/);
   await undo();
 
   // In the document being edited a link's words are selected first, all of them: lifted, they are that link and not only its words.

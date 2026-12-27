@@ -183,6 +183,20 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
     }
     await page.setViewport(width, width === 390 ? 844 : 900, width === 390);
     await waitFor(`innerWidth === ${width} && document.querySelector('[data-assistant-panel][data-max]')?.checkVisibility()`);
+    if (width === 390 && withDiscussion) {
+      // Dismissing the reader uncovers the discussion. It must not take over the conversation.
+      const trigger = `[data-round="${r2}"] [data-made-open]`, back = "[data-side-files-action=back]";
+      for (const exit of ["back", "escape", "close"]) {
+        await click(trigger);
+        await waitFor(`document.querySelector('${intoPlugin}')?.checkVisibility() && document.activeElement === document.querySelector('${back}')`);
+        if (exit === "escape") await key("Escape", 27);
+        else await click(exit === "back" ? back : "[data-side-block=files] [data-side-close]");
+        await waitFor(`!document.querySelector('${intoPlugin}')?.checkVisibility() && ${discussionOpen}`);
+        assert.equal(await evaluate(`document.activeElement === document.querySelector('${trigger}')
+          && document.querySelector('[data-assistant-panel][data-max]')?.checkVisibility()`), true, exit);
+      }
+      await shot(page, "returned-to-round-390");
+    }
     await viaMaterials(width, withDiscussion);
     const [left, top] = await linePoint();
     await waitFor(`(() => {

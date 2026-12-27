@@ -378,12 +378,13 @@ function bindSideShown(rt: FilesRuntime): void {
         }
         rt.show(false);
       }
+      const trigger = document.activeElement;
       const request = (rt.current = { source: target.source || "", kind: target.subject.kind, id: target.subject.id });
       await rt.load();
       if (rt.current !== request) return;
       const source =
         target.source || rt.sources.find((item) => item.kinds.some((kind) => kind.kind === request.kind))?.id;
-      if (source)
+      if (source) {
         void rt.openFile(
           source,
           target.subject.kind,
@@ -392,7 +393,10 @@ function bindSideShown(rt: FilesRuntime): void {
           target.origin,
           detail.restore,
         );
-      else
+        // The sheet can hide its opener. Give Escape to the preview unless the person has moved on.
+        if (target.origin && (document.activeElement === trigger || document.activeElement === document.body))
+          rt.back.focus({ preventScroll: true });
+      } else
         rt.openGiven(
           {
             title: target.title || globalThis.t.text("workbench.side-panel-files.content"),

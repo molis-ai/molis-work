@@ -25,6 +25,8 @@ export type SideShown<T = never> = CustomEvent<{
   restore?: RestoreSide;
   /** Nothing was opened: this is what the work it stands beside is about now. */
   follow?: true;
+  /** Dismissing another block uncovered this one. The person did not open a new tool. */
+  revealed?: true;
 }>;
 
 export type SurfaceReview = AgentReviewRow & { request: { document: AgentToolOperationReviewDocument } };

@@ -2,7 +2,7 @@ import { renderSideBlock } from "@molis-ai/molis-work-design-system/workspace-fr
 import { renderButton, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing, motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ClosedTab, SideHost, SideRequest, Tab } from "./ports.js";
-import type { RestoreSide } from "../side-tools/reviews.js";
+import type { RestoreSide, SideShown } from "../side-tools/reviews.js";
 import { mountDiscussion } from "../side-tools/discussion/entry.js";
 import {
   bindSideContext,
@@ -206,11 +206,12 @@ function loadSideFrame(c: SideCtx, key: string) {
   frame.src = frame.dataset.src!;
 }
 
-function saySideShown(key: string, open: boolean, target: unknown = null, restore?: RestoreSide, follow?: true) {
-  document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target, open, restore, follow } }));
+function saySideShown(key: string, open: boolean, options: Omit<SideShown<unknown>["detail"], "tab" | "open"> = {}) {
+  document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target: null, open, ...options } }));
 }
 
-function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: RestoreSide; pressed?: boolean }, moved = false) {
+function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: RestoreSide; pressed?: boolean }, change?: "show" | "dismiss") {
+  const moved = change !== undefined;
   const { panel, views, phone, host } = c;
   const side = sideState(c);
   const here = side.open
@@ -297,8 +298,8 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
         whenLoaded(frame, () =>
           frame.contentWindow?.postMessage({ type: "molis:side-target", target: asked.target }, location.origin),
         );
-      saySideShown(key, true, asked.target, asked.restore);
-    } else if (!before.has(key)) saySideShown(key, true);
+      saySideShown(key, true, { target: asked.target ?? null, restore: asked.restore });
+    } else if (!before.has(key)) saySideShown(key, true, change === "dismiss" ? { revealed: true } : {});
   }
 }
 
@@ -323,10 +324,10 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
       // On a phone the column covers the main pane. Keep the former block ready behind the toggle.
       if (!visible || (destination === "main" && c.phone.matches)) ops.setSideOpen(getState(), false);
     }
-    drawSidePanel(c, undefined, true);
+    drawSidePanel(c, undefined, "dismiss");
     c.save();
   };
-  drawSidePanel(c, { key, target, restore: target ? restore : undefined, pressed }, true);
+  drawSidePanel(c, { key, target, restore: target ? restore : undefined, pressed }, "show");
   if (focus) focusSideBlock(c, key, focus === "content");
   c.save();
   if (target !== undefined && target !== null) requestTransfer({ to: { kind: "side-panel", tab: key } });
@@ -336,7 +337,7 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
 function reopenSideBlock(c: SideCtx, record: ClosedTab) {
   if (!c.host.ops.reopenSide(c.host.getState(), record)) return false;
   c.back = null;
-  drawSidePanel(c, undefined, true);
+  drawSidePanel(c, undefined, "show");
   c.save();
   return true;
 }
@@ -346,7 +347,7 @@ function closeSideBlock(c: SideCtx, key: string) {
     record = tab && c.host.ops.closeSide(c.host.getState(), tab.id);
   if (!record) return false;
   const held = c.views.block(key)?.contains(document.activeElement);
-  drawSidePanel(c, undefined, true);
+  drawSidePanel(c, undefined, "dismiss");
   if (held) giveSideFocusBack(c, key);
   else
     c.back =
@@ -363,7 +364,7 @@ function toggleAllSide(c: SideCtx) {
   const held = c.panel.contains(document.activeElement),
     front = c.host.ops.sideFront(c.host.getState())?.itemId;
   c.host.ops.setSideOpen(c.host.getState(), !sideState(c).open);
-  drawSidePanel(c, undefined, true);
+  drawSidePanel(c, undefined, "show");
   if (sideState(c).open) {
     c.back = null;
     focusSideBlock(c, front!);
@@ -381,7 +382,7 @@ function requestSideBlock(c: SideCtx, { tab, view, target, focus, close: shut, f
   if (shut) return closeSideBlock(c, key!);
   if (follow) {
     if (!key || !sideShows(c, key)) return false;
-    saySideShown(key, true, target, undefined, true);
+    saySideShown(key, true, { target: target ?? null, follow: true });
     return true;
   }
   if (key && c.views.tool(key)?.hasAttribute("data-side-context-owner")) c.ctx.sync();

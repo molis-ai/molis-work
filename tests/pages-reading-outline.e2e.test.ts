@@ -37,6 +37,9 @@ test("PTOC-01/02/03 Pages follows reading, reveals the chosen heading and releas
     { type: "toc" }, heading(1, "甲"), ...text, ...text, heading(1, "乙"), ...text,
   ] } });
   const short = store.create({ title: "随手记", body: { type: "doc", content: [paragraph("明早再看")] } });
+  const folded = store.create({ title: "入场单", body: { type: "doc", content: [
+    heading(1, "入场安排"), { type: "toggle", attrs: { open: false }, content: [paragraph("详情"), heading(2, "车辆清单")] },
+  ] } });
   const minutes = store.create({ title: "复盘记录", body: { type: "doc",
     content: Array.from({ length: 40 }, (_, i) => heading(2, `第 ${i + 1} 次讨论`)),
   } });
@@ -124,6 +127,18 @@ test("PTOC-01/02/03 Pages follows reading, reveals the chosen heading and releas
   await page.waitFor("document.querySelector('.ProseMirror')?.textContent === '明早再看'");
   assert.equal(await page.evaluate(`document.querySelector('${toggle}').checkVisibility()`), false);
   assert.equal(nodeFromUnknown(store.get(sample.id).body).child(15).textContent, "再次开始试用");
+  await page.click("[data-pages-back]");
+  await page.click(`button[data-page-id="${folded.id}"]`);
+  await browser.setViewport(600, 900);
+  await page.waitFor(`${compact}.checkVisibility() && ${current} === '入场安排'`);
+  await page.click(toggle);
+  await page.click(list + " button:last-child");
+  await page.waitFor(`${current} === '车辆清单' && document.querySelector('.pages-toggle h2')?.checkVisibility()`);
+  assert.equal(await page.evaluate(`${pane}.scrollTop`), 0);
+  await page.click(".pages-toggle-caret");
+  await page.waitFor(`!document.querySelector('.pages-toggle h2')?.checkVisibility() && ${current} === '入场安排' && ${compact}.textContent === '入场安排'`);
+  assert.equal(await page.evaluate(`${pane}.scrollTop`), 0);
+  await browser.setViewport(1320, 820);
   await page.click("[data-pages-back]");
   await page.click(`button[data-page-id="${inline.id}"]`);
   await page.waitFor("document.querySelectorAll('.pages-toc-jump').length === 2");

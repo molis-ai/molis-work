@@ -148,11 +148,13 @@ test("Cognia reads a material with the platform's Markdown and opens the one its
 test("PTOC-05 Cognia indexes the rendered article and its links, without carrying chapters into raw text or editing", { timeout: 90_000 }, async t => {
   const { browser, library, create, enter } = await libraryPage(t);
   await create("场地平面图");
+  const maps = Array.from({ length: 30 }, (_, i) => `摊位布置图 ${i + 1}`);
+  for (const map of maps) await create(map);
   const title = "冬日市集筹备手记";
   const notes = "早上先让餐车从北门进场，靠近河边的小路留给行人。下午风大，试吃桌移到长廊下。";
   const { material: guide } = await browser.web.post<{ material: Material }>(library + "/materials", { title, body: [
     "# " + title, "## 摊位和动线", "在 [[场地平面图]] 里标出餐车的进出口。", notes,
-    "### 北门入口", ...Array(8).fill(notes), "## 雨天安排", ...Array(18).fill(notes), "## 闭市清点", notes,
+    "### 北门入口", ...Array(8).fill(notes), "## 雨天安排", ...Array(18).fill(notes), "## 闭市清点", notes, maps.map(map => `[[${map}]]`).join("、"),
   ].join("\n\n") });
   await browser.web.post(library + "/materials", { title: "志愿者交接", body: "明天先核对 [[" + title + "]]。" });
   const frame = await enter();
@@ -173,6 +175,18 @@ test("PTOC-05 Cognia indexes the rendered article and its links, without carryin
   await frame.waitFor(`${current} === '雨天安排' && ${reader}.scrollTop > 0 && document.activeElement.textContent === '雨天安排'`);
   await frame.evaluate(`${reader}.scrollBy(0, 50)`);
   await frame.waitFor("getComputedStyle(document.querySelector('.cognia-aside')).position === 'sticky'");
+  const lastLink = "document.querySelector('.cognia-aside section:last-child h2')";
+  const articleTop = await frame.evaluate(`${reader}.scrollTop`);
+  assert.ok(await frame.evaluate(`${lastLink}.getBoundingClientRect().top > ${reader}.getBoundingClientRect().bottom`));
+  await frame.click(toggle);
+  await frame.click(list + " button:last-child");
+  await frame.waitFor(`document.activeElement === ${lastLink} && ${current} === ${JSON.stringify(links[1])} && (() => {
+    const title = ${lastLink}.getBoundingClientRect(), side = document.querySelector('.cognia-aside').getBoundingClientRect();
+    return title.top >= side.top && title.bottom <= Math.min(side.bottom, ${reader}.getBoundingClientRect().bottom);
+  })()`);
+  assert.equal(await frame.evaluate(`${reader}.scrollTop`), articleTop, "reading the links leaves the article in place");
+  await frame.evaluate(`${reader}.scrollBy(0, 20)`);
+  await frame.waitFor(`${current} === '雨天安排'`);
   await browser.setViewport(390, 844);
   await frame.waitFor(`${visible(".mw-reading-index__chapter")} && ${current} === '雨天安排'`);
   await frame.click(toggle);

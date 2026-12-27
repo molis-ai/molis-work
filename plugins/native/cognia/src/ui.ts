@@ -166,7 +166,8 @@ body.immersive-workbench .cognia-list > [data-cognia-empty] > .mw-empty { margin
   .cognia-link { text-decoration-color: transparent; }
 }
 @container plugin-stage (min-width: 1160px) {
-  .cognia-aside { grid-area: 1 / 3; align-self: start; position: sticky; top: 0; max-width: 240px; margin: 68px 0 0 48px; padding-right: 16px; }
+  .cognia-reading { container-type: size; }
+  .cognia-aside { grid-area: 1 / 3; align-self: start; position: sticky; top: 0; max-width: 248px; max-height: max(44px, 100cqh - 68px); margin: 68px 0 0 40px; padding: 0 16px 0 8px; overflow: auto; }
   .mw-heading-index:not([hidden]) + .cognia-reading .cognia-aside { padding-right: 52px; }
 }
 .cognia-note {

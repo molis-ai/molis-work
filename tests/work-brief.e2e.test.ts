@@ -9,7 +9,7 @@ import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { captureIndex } from "./fixtures/reading-index.js";
 
-test("PTOC-06 Work Brief navigates the visible version and keeps a sentence being edited across chapter jumps", { timeout: 90_000 }, async t => {
+test("PTOC-06 Work Brief keeps a draft across chapter and version changes and clips rows at the header", { timeout: 90_000 }, async t => {
   const home = await serveHomeRuntime(t);
   const project = await home.project("冬日市集", [WORK_BRIEF_PLUGIN_ID, RISK_PLUGIN_ID]);
   const action = bindActionClient(home.host.actionClient(project.reference), () => person([...WORK_BRIEF_WRITE, ...RISK_WRITE], project.project_id));
@@ -73,14 +73,49 @@ test("PTOC-06 Work Brief navigates the visible version and keeps a sentence bein
     await captureIndex(client, "work-brief-narrow");
     await frame.click(toggle);
     await frame.click(list + " button:nth-child(2)");
-    await frame.click("[data-wb-act=cancel-edit]");
+    const editor = "document.querySelector('[data-wb-focus=editor]')";
+    const draft = () => frame.evaluate(`[${editor}.value, ${editor}.selectionStart, ${editor}.selectionEnd]`);
+    await frame.evaluate(`${editor}.setSelectionRange(2, 5)`);
+    await frame.click("[data-wb-value=ver]");
+    await frame.waitFor("document.querySelector('[data-wb-act=version]')");
+    for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await frame.waitFor("!document.querySelector('.wb-pop')");
+    assert.deepEqual(await draft(), ["改从东门进场，待确认。", 2, 5]);
     await frame.click("[data-wb-value=ver]");
     await frame.click('[data-wb-act=version][data-wb-value="1"]');
     await frame.waitFor("document.querySelector('[data-wb-act=back]')");
     assert.deepEqual(await sections(), chapters.slice(0, 2));
+    assert.equal(await frame.evaluate(editor), null);
+    assert.ok(await frame.evaluate("document.querySelector('.wb-claims').innerText.includes('原计划从北门进场。')"));
     await frame.click("[data-wb-act=back]");
     await frame.waitFor("document.querySelector('#wb-next')");
     assert.deepEqual(await sections(), chapters);
+    assert.deepEqual(await draft(), ["改从东门进场，待确认。", 2, 5]);
+    const unchanged = (await action.invoke(workBriefActions.get, {})).version;
+    assert.equal(unchanged?.version, version.version);
+    assert.equal(unchanged?.claims[0]?.text, version.claims[0]?.text);
+    await frame.click("[data-wb-act=refresh]");
+    await frame.waitFor("document.querySelector('.mw-frame__panel > .mw-alert') && !document.querySelector('[data-wb-act=refresh]').disabled");
+    assert.deepEqual(await draft(), ["改从东门进场，待确认。", 2, 5]);
+    await frame.click("[data-wb-act=cancel-edit]");
+    await frame.click(".wb-claim__edit");
+    await frame.waitFor(`${editor}?.value === ${JSON.stringify(version.claims[0]!.text)}`);
+    await frame.click("[data-wb-act=cancel-edit]");
+
+    // The same row is half visible before and after a single scroll, on opposite edges.
+    await page.viewport(390, 420);
+    await frame.waitFor("innerHeight < 420");
+    const row = "document.querySelector('[data-wb-slot=attention]')";
+    const panel = "document.querySelector('.mw-frame__panel')";
+    const atEdge = async (edge: "top" | "bottom") => {
+      const delta = `(${row}.getBoundingClientRect().top + ${row}.getBoundingClientRect().height / 2 - ${panel}.getBoundingClientRect().${edge})`;
+      await frame.evaluate(`${panel}.scrollTop += ${delta}`);
+      await frame.waitFor(`${row}.offsetHeight > 0 && Math.abs(${delta}) <= 1 && ${row}.checkVisibility({visibilityProperty:true}) === ${edge === "bottom"}`);
+    };
+    await atEdge("bottom");
+    await atEdge("top");
+    await frame.evaluate(`${panel}.scrollTop -= ${row}.offsetHeight`);
+    await frame.waitFor(`${row}.checkVisibility({visibilityProperty:true})`);
     await page.viewport(1024, 820);
     await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
     await frame.waitFor("document.querySelector('.mw-reading-index__marks').checkVisibility()");

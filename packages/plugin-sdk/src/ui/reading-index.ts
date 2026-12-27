@@ -28,9 +28,10 @@ function revealSection(scroll: HTMLElement, item: ReadingIndexItem): void {
   const { target } = item;
   target.tabIndex = -1;
   target.focus({ preventScroll: true });
-  const area = scroll.getBoundingClientRect(), heading = target.getBoundingClientRect();
-  if (beside(item) && heading.top >= area.top && heading.bottom <= area.bottom) return;
-  scroll.scrollTop += heading.top - area.top - 16;
+  const reader = beside(item) && item.sidebar ? item.sidebar : scroll;
+  const area = reader.getBoundingClientRect(), heading = target.getBoundingClientRect();
+  if (reader !== scroll && heading.top >= area.top && heading.bottom <= area.bottom) return;
+  reader.scrollTop += heading.top - area.top - 16;
 }
 
 /** One indicator outside the scrollable content. A heading opens the whole outline, a turn previews one exchange. */
@@ -152,6 +153,8 @@ export function mountReadingIndex(scroll: HTMLElement, options: ReadingIndexOpti
       index.style.setProperty("--index-room", Math.max(0, room - 16) + "px");
       index.style.setProperty("--index-width-limit", Math.max(0, pane.clientWidth - 70) + "px");
       const start = scroll.getBoundingClientRect().top;
+      // Folding can keep the heading node and the same scroll position, but take away its layout.
+      if (chosen && !items[chosen.at]?.target.getClientRects().length) chosen = undefined;
       // Wrapping at a new pane width must not send a document reader back to the preceding section.
       if (resized && chosen && !beside(items[chosen.at]!) && items[chosen.at] !== anchor?.item) {
         // The selected reference moved from beside the text to below it.

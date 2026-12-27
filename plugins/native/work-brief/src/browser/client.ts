@@ -186,6 +186,8 @@ async function refreshView(page: BriefPage, { signal, target }: RefreshEvent): P
 /** What is on the page: the markup last drawn, and the shell's place for each object of another plugin. */
 interface Drawn {
   markup: string;
+  /** Only the current brief's editor. Historical versions never render the draft. */
+  draft?: { claim: string; text: string; start: number; end: number; direction: HTMLTextAreaElement["selectionDirection"] };
   placed: Map<HTMLElement, ReturnType<WorkBriefHost["view"]["surfaceSlot"]>>;
   outline?: ReturnType<typeof mountReadingIndex>;
   rows?: ReturnType<typeof watchRows>;
@@ -195,6 +197,7 @@ interface Drawn {
 function watchRows(page: BriefPage, panel: HTMLElement, popup: HTMLElement) {
   const visible = new Set<Element>();
   const check = () => {
+    if (!visible.size) return;
     const top = panel.getBoundingClientRect().top;
     const menu = popup.hidden ? null : popup.getBoundingClientRect();
     const rows = [...visible].map(row => ({ row, box: row.getBoundingClientRect() }));
@@ -213,7 +216,8 @@ function watchRows(page: BriefPage, panel: HTMLElement, popup: HTMLElement) {
   const size = new ResizeObserver(check);
   size.observe(popup);
   size.observe(panel);
-  page.scope.listen(panel, "scroll", () => { if (!popup.hidden) check(); });
+  // A large scroll can move a partly visible row from one edge to the other without crossing a threshold.
+  page.scope.listen(panel, "scroll", check);
   page.scope.own(() => { seen.disconnect(); size.disconnect(); visible.clear(); });
   return {
     add(row: HTMLElement) { seen.observe(row); },
@@ -226,6 +230,10 @@ function draw(page: BriefPage, drawn: Drawn): void {
   const { state, body } = page, { placed } = drawn;
   const active = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement : null;
   const field = body.querySelector<HTMLTextAreaElement>('[data-wb-focus="editor"]');
+  if (drawn.draft?.claim !== state.editing) drawn.draft = undefined;
+  if (state.old && field && field.form?.dataset.wbValue === state.editing) {
+    drawn.draft = { claim: state.editing, text: field.value, start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection };
+  }
   const markup = renderBrief(page);
   // A repaint (a background refresh, an answer arriving) changes only what differs: the head's buttons, the field in hand and the place stay.
   // Compared with what was drawn, not with the page: the platform adds to the marks it finds there. A failure's words are added below.
@@ -272,7 +280,13 @@ function draw(page: BriefPage, drawn: Drawn): void {
     });
   }
   const editor = body.querySelector<HTMLTextAreaElement>('[data-wb-focus="editor"]');
-  if (editor && editor !== field) { editor.focus(); editor.setSelectionRange(editor.value.length, editor.value.length); }
+  if (editor && editor !== field) {
+    const draft = drawn.draft;
+    drawn.draft = undefined;
+    if (draft) editor.value = draft.text;
+    editor.focus();
+    editor.setSelectionRange(draft?.start ?? editor.value.length, draft?.end ?? editor.value.length, draft?.direction);
+  }
   if (!active || document.activeElement === active) return;
   if (active.isConnected) active.focus({ preventScroll: true });
   else if (active.dataset.wbFocus) body.querySelector<HTMLElement>(`[data-wb-focus="${CSS.escape(active.dataset.wbFocus)}"]`)?.focus({ preventScroll: true });
@@ -319,6 +333,7 @@ async function openBrief(page: BriefPage, briefId: string | null, signal?: Abort
   const { state } = page;
   const nextId = briefId && briefId.trim() ? briefId.trim() : null;
   if (state.briefId !== nextId) {
+    state.historyRead++;
     Object.assign(state, { briefId: nextId, old: null, pop: "", editing: "", picks: {}, delta: null, history: null, error: null });
   }
   const loaded = await loadHead(page, { ...(signal ? { signal } : {}) });
@@ -328,11 +343,14 @@ async function openBrief(page: BriefPage, briefId: string | null, signal?: Abort
 async function openVersion(page: BriefPage, version: number): Promise<void> {
   const { state } = page, brief = briefOf(page);
   if (!brief) return;
+  const request = ++state.historyRead;
   state.pop = "";
   if (version === brief.current_version) { state.old = null; page.render(); return; }
-  state.old = await page.call<BriefView>("work-brief.briefs.get", { brief_id: brief.brief_id, version });
+  page.render();
+  const old = await page.call<BriefView>("work-brief.briefs.get", { brief_id: brief.brief_id, version });
+  if (page.scope.signal.aborted || request !== state.historyRead || briefOf(page)?.brief_id !== brief.brief_id) return;
+  state.old = old;
   state.thenNow = "then";
-  state.editing = "";
   page.render();
 }
 
@@ -406,8 +424,8 @@ function closeLayer(page: BriefPage): void {
   const { state } = page;
   const trigger = state.pop ? `pop:${state.pop}` : state.editing ? `edit:${state.editing}` : "";
   if (!trigger) return;
-  state.pop = "";
-  state.editing = "";
+  if (state.pop) state.pop = "";
+  else state.editing = "";
   page.render();
   page.body.querySelector<HTMLElement>(`[data-wb-focus="${CSS.escape(trigger)}"]`)?.focus();
 }
@@ -429,12 +447,12 @@ async function onAct(page: BriefPage, action: string, value: string): Promise<vo
     case "versions-more": await loadVersions(page, true); return;
     case "versions-retry": await loadVersions(page); return;
     case "then-now": state.thenNow = value === "now" ? "now" : "then"; page.render(); return;
-    case "back": state.old = null; state.pop = ""; page.render(); return;
+    case "back": state.historyRead++; state.old = null; state.pop = ""; page.render(); return;
     case "refresh": await refresh(page); return;
     case "version": await openVersion(page, Number(value)); return;
     case "fix": await fix(page, Number(value)); return;
     case "edit-claim": state.editing = value; state.pop = ""; page.render(); return;
-    case "cancel-edit": closeLayer(page); return;
+    case "cancel-edit": state.pop = ""; closeLayer(page); return;
     case "remove-claim": await saveClaim(page, value, null); return;
     case "pick": { const at = value.indexOf(":"), take = value.slice(0, at), claimId = value.slice(at + 1); if (claimId && (take === "mine" || take === "theirs")) state.picks[claimId] = take; page.render(); return; }
     case "resolve": await resolve(page, false); return;
@@ -472,7 +490,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
   ime.bind(document, scope.signal);
   scope.listen(document, "keydown", event => {
     const key = event as KeyboardEvent;
-    if (key.key !== "Escape" || ime.isActive(key) || (!state.pop && !state.editing)) return;
+    if (key.key !== "Escape" || ime.isActive(key) || (!state.pop && (state.old || !state.editing))) return;
     key.preventDefault();
     closeLayer(page);
   });

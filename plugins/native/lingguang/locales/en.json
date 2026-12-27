@@ -51,7 +51,6 @@
     "lingguang.convert.jelly": "Jelly note",
     "lingguang.convert.jelly-hint": "Create a Jelly note citing this idea as its source. The original idea stays unchanged.",
     "lingguang.convert.jelly-note": "The Jelly note cites this idea as its source. The original idea remains here until you remove it.",
-    "lingguang.convert.todo": "To-do",
     "lingguang.convert.menu": "Turn into",
     "lingguang.copy.done": "Copied",
     "lingguang.copy.failed": "Couldn’t copy",
@@ -183,6 +182,8 @@
     "lingguang.permission.materials-fetch.reason": "Read text from web pages, documents, or video captions you provide",
     "lingguang.permission.materials-read.reason": "Extract text from files and images you upload",
     "lingguang.permission.model-invoke.reason": "Use your configured text model to generate replies about selected ideas",
-    "lingguang.permission.storage-private.reason": "Store your Lingguang ideas and conversation history on this computer"
+    "lingguang.permission.storage-private.reason": "Store your Lingguang ideas and conversation history on this computer",
+    "lingguang.convert.other": "Something else…",
+    "lingguang.convert.other-note": "The new item records that it came from this spark. The spark stays; discard it once you’re sure"
   }
 }

@@ -24,7 +24,7 @@ Read exact field types in `PluginManifest` (`@molis-ai/molis-work-contracts/plat
   - `ui.views[].toolbar_actions`: workbench-rendered header buttons dispatched via `action_id` or `host.onToolbarAction`.
   - **Lazy frame mounting** (`C-10`). Each plugin view runs in its own isolated `srcdoc` frame. Declare the main view once. The host can split it, move its tab to the right or [embed a target object](ui.md#objects-and-host-controls-in-your-page) without another Manifest entry. The target keeps its own permissions and DOM.
 - **Public web access (`materials:fetch`)**: Once the person consents to network reading, plugins may read any public web page without per-site allowlist prompts; `C-04` blocks private/intranet/metadata destinations unconditionally.
-- **Partition database**: Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). Never touch foreign tables or attempt cross-DB transactions.
+- **Partition database**: Declare `databases.partition` (`CREATE TABLE IF NOT EXISTS` only, WAL SQLite; same-UUID replacement does not lock schema — add incremental tables/columns on open). For an action with a `request_id`, do the work in `tx.requests.once({ operation, key, input }, make)` (or `madeOnce` from the SDK for something with an id): a repeated request gets what the first one made, another use of the id is refused, and you keep no table of requests. Never touch foreign tables or attempt cross-DB transactions.
 
 ## Side views
 

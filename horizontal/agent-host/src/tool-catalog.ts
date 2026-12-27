@@ -200,6 +200,9 @@ export function mayWriteFiles(name: string): boolean {
   return FILE_WRITING_TOOLS.has(name);
 }
 
+/** Whether a role that is given this tool changes files of the round's directory with it, and does not only run commands there. */
+export const changesFiles = (name: string): boolean => BY_NAME.get(name)?.activity === "file-change";
+
 const READING_TOOLS: ReadonlySet<string> = new Set(AGENT_TOOLS.filter(entry => !entry.writes).flatMap(entry => [entry.name, entry.runtime_name ?? entry.name]));
 
 /** Whether a call of this tool, by the name its step carries, changes nothing. False for one the catalog does not know. */

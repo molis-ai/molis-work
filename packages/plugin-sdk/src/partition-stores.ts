@@ -2,9 +2,10 @@ import { randomBytes } from "node:crypto";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   PluginDatabase,
-  PluginDatabaseReader,
   PluginDatabaseTransaction,
   PluginModelClient,
+  PluginRequest,
+  PluginRequestWriter,
   PluginSqlValue,
   PluginWriteOptions,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -26,8 +27,14 @@ export interface PartitionStoresOptions<S> {
 }
 
 /** Wrap a `PluginDatabaseReader` as a `PluginDatabaseTransaction` whose write methods throw an internal refusal. */
-export function readOnlyPluginDatabase(database: PluginDatabaseReader, label = "plugin"): PluginDatabaseTransaction {
+export function readOnlyPluginDatabase(database: Pick<PluginDatabase, "get" | "all" | "requests">, label = "plugin"): PluginDatabaseTransaction {
   return {
+    requests: {
+      done: (operation, key) => database.requests.done(operation, key),
+      once: () => {
+        throw new ActionError("actions.execution_failed", `Cannot do a request through a read-only ${label} store`, { text_key: "common.error.internal" });
+      },
+    },
     get: (sql, parameters) => database.get(sql, parameters),
     all: (sql, parameters) => database.all(sql, parameters),
     run: () => {
@@ -62,6 +69,18 @@ export function createPartitionStores<S>(
       return result;
     },
   };
+}
+
+/**
+ * A request that makes one thing, done once (`PluginRequestWriter.once`): the first time what `make` made, and from then on that same thing as `get` reads it
+ * by its id now. Without a key it is made each time.
+ */
+export function madeOnce<T extends { readonly id: string }>(requests: PluginRequestWriter, request: Omit<PluginRequest, "key"> & { readonly key: string | undefined }, make: () => T, get: (id: string) => T): T {
+  const { key } = request;
+  if (!key) return make();
+  let made: T | undefined;
+  const { value } = requests.once({ ...request, key }, () => (made = make()).id);
+  return made ?? get(value);
 }
 
 /** The same two methods over a store the caller opened itself (a test or maintenance), with no platform call to recheck. */

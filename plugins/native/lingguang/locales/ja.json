@@ -51,7 +51,6 @@
     "lingguang.convert.jelly": "Jelly メモ",
     "lingguang.convert.jelly-hint": "このアイデアを出典とする Jelly メモを作成します。元のアイデアはそのまま残ります。",
     "lingguang.convert.jelly-note": "Jelly メモにこのアイデアが出典として記録されました。元のアイデアは残るため、不要になったら一覧から外せます。",
-    "lingguang.convert.todo": "ToDo",
     "lingguang.convert.menu": "変換",
     "lingguang.copy.done": "コピーしました",
     "lingguang.copy.failed": "コピーできませんでした",
@@ -182,6 +181,8 @@
     "lingguang.permission.materials-fetch.reason": "指定したウェブページ、ドキュメント、動画字幕のテキストを読み取ります",
     "lingguang.permission.materials-read.reason": "アップロードしたファイルや画像からテキストを読み取ります",
     "lingguang.permission.model-invoke.reason": "設定済みのテキストモデルを使って、選択したアイデアに関する返答を作成します",
-    "lingguang.permission.storage-private.reason": "Lingguang のアイデアと会話履歴をこのコンピューターに保存します"
+    "lingguang.permission.storage-private.reason": "Lingguang のアイデアと会話履歴をこのコンピューターに保存します",
+    "lingguang.convert.other": "その他…",
+    "lingguang.convert.other-note": "作成したものにはこのひらめきが元であることが記録されます。元のひらめきは残るので、不要になったら破棄できます"
   }
 }

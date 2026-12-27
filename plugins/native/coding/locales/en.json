@@ -2030,15 +2030,6 @@
     "coding.permission.materials-read.reason": "Save added or pasted images as conversation attachments. Images are sent to the model when you include them in a message.",
     "coding.permission.model-read.reason": "Read available models from global model settings for each turn without making model calls",
     "coding.permission.model-invoke.reason": "Optional: draft commit messages, and name untitled sessions",
-    "coding.permission.notifications-write.reason": "Notify you when the AI asks a question, or when a turn finishes or fails to complete",
-    "coding.notice.asks": "Needs your response",
-    "coding.notice.asks-about": "When the AI asks a question or waits for your decision to continue",
-    "coding.notice.round-done": "Turn ended",
-    "coding.notice.round-done-about": "When a Coding turn finishes or stops early",
-    "coding.notice.asking": "“{title}” has a question for you",
-    "coding.notice.held": "“{title}” is waiting for you to decide whether to continue.",
-    "coding.notice.finished": "“{title}” finished this turn",
-    "coding.notice.unfinished": "“{title}” didn’t finish this turn",
     "coding.action.round-materials.title": "Update the goal for a continuing Coding turn",
     "coding.action.round-materials.description": "When a Coding conversation continues automatically, passes the goal you updated while waiting into the next turn. Read-only.",
     "coding.action.subtasks-conversation.title": "View sub-task conversation",
@@ -2345,6 +2336,14 @@
     "coding.agent-prompt.rerun-check.title": "Rerun a verified check",
     "coding.agent-prompt.rerun-check.purpose": "Verify the original command and the current project, then rerun just that check.",
     "coding.change.reader.check-record": "Return to Coding to check this turn’s record",
-    "coding.wait.any-of": "any of {items}"
+    "coding.wait.any-of": "any of {items}",
+    "coding.skill.coding-diagnose-fix.when-to-use": "A bug, a failing test, or behavior that differs from what is expected.",
+    "coding.skill.coding-diagnose-fix.when-not-to-use": "New behavior is to be built (use Implement a requirement).",
+    "coding.skill.coding-git-delivery.when-to-use": "Work is to be committed, pushed, opened as a pull request or prepared for delivery.",
+    "coding.skill.coding-git-delivery.when-not-to-use": "Only a commit message is needed (use Commit messages).",
+    "coding.skill.coding-implement-change.when-to-use": "A feature or a change in behavior that touches more than one part of the code.",
+    "coding.skill.coding-implement-change.when-not-to-use": "A small edit, or a problem whose cause is still unknown (use Find and fix a problem).",
+    "coding.skill.coding-review-change.when-to-use": "Code, a diff, a branch or a pull request is to be reviewed.",
+    "coding.skill.coding-review-change.when-not-to-use": "The problems are to be fixed as well (use Find and fix a problem)."
   }
 }

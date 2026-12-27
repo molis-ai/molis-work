@@ -95,7 +95,7 @@ async function prepareSources(
     let content: string, partial: ShelfUseReason | undefined;
     if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html" || format?.office) {
       const extracted = await materials.extract({ file_name: kind === "pdf" ? "source.pdf" : path.posix.basename(relative), blob },
-        { signal: control.signal, pdfMode: "text", textFormat: "markdown", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
+        { signal: control.signal, textFormat: "markdown", limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
       content = extracted.text;
       if (!content.trim()) throw noText("No text extracted from material");
       partial = partialReason(extracted);

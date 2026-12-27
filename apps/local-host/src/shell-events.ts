@@ -5,6 +5,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshInput } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { isInvalidateTopic, mergeInvalidateTargets, type PlatformShellTopic, type ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import type { UiTransferHint } from "@molis-ai/molis-work-contracts/platform/ui-transfer";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { LOCAL_JSON_CONTROL_BYTES } from "./native-plugin-http.js";
 import type { PageActionRequest } from "./plugin-actions-client.js";
 
@@ -117,8 +118,8 @@ export class AggregateSlices {
         // An earlier HTTP request on the same page session may have been cancelled or superseded while THIS request is still live.
         // Re-verify THIS caller's authority/signal/owner first, then fall through to run a fresh load.
         check();
-        const cancelled = error instanceof Error
-          && (error.name === "AbortError" || (error as { code?: unknown }).code === "actions.cancelled");
+        const cancelled = isAbortError(error)
+          || (error instanceof Error && (error as { code?: unknown }).code === "actions.cancelled");
         if (!cancelled) throw error;
       }
       if (collection.get(previousKey) === previous) collection.delete(previousKey);

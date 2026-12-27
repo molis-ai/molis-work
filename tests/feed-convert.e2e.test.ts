@@ -62,10 +62,10 @@ test("124-6 a message turned into a goal, or into something of a plugin Feed doe
   }
 
   // A card on the work line is text too: tables are not offered for it, and naming one is refused.
-  const line = (path: string, body: object) => browser.evaluate<{ targets?: { station: string }[]; code?: string }>(`molisWorkRequest(${JSON.stringify(`/projects/${projectId}/api/mainline/${path}`)}, { body: ${JSON.stringify(body)} }).catch(error => ({ code: error.code }))`);
-  const stations = (await line("receive/targets", {})).targets!.map(target => target.station);
-  assert.ok(stations.includes("jelly") && !stations.includes("dataset"), stations.join());
-  assert.equal((await line("receive", { title, text: "你好，\n有折叠椅，还有幕布，还有音响", station: "dataset", source: { kind: "feed_item", id: message!.item_id } })).code, "placement.target_unavailable");
+  const line = (path: string, body: object) => browser.evaluate<{ targets?: { place: string }[]; code?: string }>(`molisWorkRequest(${JSON.stringify(`/projects/${projectId}/api/mainline/${path}`)}, { body: ${JSON.stringify(body)} }).catch(error => ({ code: error.code }))`);
+  const places = (await line("receive/targets", {})).targets!.map(target => target.place);
+  assert.ok(places.includes("station:jelly") && !places.includes("station:dataset"), places.join());
+  assert.equal((await line("receive", { title, text: "你好，\n有折叠椅，还有幕布，还有音响", place: "station:dataset", source: { kind: "feed_item", id: message!.item_id } })).code, "placement.target_unavailable");
 
   // The choices read in the person's language.
   for (const [lang, names] of [["en", ["Form", "Jelly Notes", "Pages", "Presentation", "Work item"]], ["ja", ["フォーム", "Jelly メモ", "Pages", "プレゼンテーション", "事項"]]] as const) {

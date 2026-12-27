@@ -935,6 +935,8 @@
     "git.sync.behind": "{count} 件遅れ",
     "git.sync.both": "{ahead} 件先行、{behind} 件遅れ",
     "git.commit.draft.title-merge": "{branch} をマージ",
-    "git.review.current-repository": "現在のリポジトリ"
+    "git.review.current-repository": "現在のリポジトリ",
+    "git.fix.start-with": "{executor}に直してもらう",
+    "git.fix.again-with": "{executor}にもう一度直してもらう"
   }
 }

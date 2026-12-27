@@ -52,7 +52,6 @@
     "form.error.changed": "问卷内容已更新，请重新加载并核对后再试。",
     "form.error.choice-invalid": "请从「{title}」的选项中选择，同一项只能选一次。",
     "form.error.conflict": "问卷已在别处被修改，你当前输入的内容已保留。请先复制需要保留的部分，再重新加载。",
-    "form.error.copy-conflict": "该副本来自另一版本。如需基于当前版本创建副本，请重新另存。",
     "form.error.date-invalid": "请填写有效的日期。",
     "form.error.destination-conflict": "目标位置已有这份问卷，内容或答卷有差异。原有问卷和答卷都没有被覆盖。",
     "form.error.drafting": "正在根据这些回答生成题目，请稍等。",

@@ -110,7 +110,7 @@ function seed(home: string, projectId: string): void {
 function held(home: string, projectId: string): Record<string, number> {
   return {
     pages: countIn(home, projectId, "pages", "SELECT COUNT(*) n FROM pages") + countIn(home, projectId, "pages", "SELECT COUNT(*) n FROM folders"),
-    pageReceipts: countIn(home, projectId, "pages", "SELECT COUNT(*) n FROM page_imports") + countIn(home, projectId, "pages", "SELECT COUNT(*) n FROM page_generations"),
+    pageReceipts: countIn(home, projectId, "pages", "SELECT COUNT(*) n FROM idempotency_records") + countIn(home, projectId, "pages", "SELECT COUNT(*) n FROM page_generations"),
     forms: countIn(home, projectId, "form", "SELECT COUNT(*) n FROM forms"),
     answers: countIn(home, projectId, "form", "SELECT COUNT(*) n FROM submissions"),
     datasets: countIn(home, projectId, "dataset", "SELECT COUNT(*) n FROM datasets"),

@@ -6,7 +6,7 @@ import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesActio
   type ActionExecutionContext, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowItemRef, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { attentionEntryKey, type PluginAttentionEntryRecord } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { format, t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { FEED_PLUGIN_ID, GOALS_PLUGIN_ID, INBOX_PLUGIN_ID } from "./identity.js";
 import { inboxOrigin, inboxStatusLabel, isActiveInboxStatus, isInboxFeedItem, isInboxSourceFault, sortWaitingEntries } from "./projection.js";
@@ -61,7 +61,7 @@ const REASON_KEYS = {
   source_rule: "inbox.presentation.source_rule",
 } as const;
 
-type ContentEntry = Omit<AttentionEntryRecord, "project_id">;
+type ContentEntry = Omit<AttentionEntryRecord, "project_id"> & Pick<PluginAttentionEntryRecord, "asks">;
 
 /** What Feed shows an item an entry points at (`feed.briefs.read`): its name and where it came from, never its text. */
 export interface InboxItemBrief { item_id: string; title: string; source_label: string | null; source_kind: string | null; category: ConnectionServiceCategory; summary: string; disposition: string }
@@ -129,12 +129,13 @@ function createInboxHomeEventsHandler(ports: InboxContentPorts) {
         : { kind: "item" as const, surface: INBOX_PLUGIN_ID, id: key, title, label: uiText.text("inbox.work-event.view-item") };
       return { event_kind: "attention-created", event_id: "inbox:" + key, subject: { kind: "inbox_entry", id: key }, occurred_at: entry.created_at, placement: "active",
         category: (sourceFault ? source?.category : item?.category) ?? DEFAULT_CONNECTION_SERVICE_CATEGORY,
-        title, summary: sourceFault ? uiText.text("inbox.work-event.source-needs-attention") : goal ? uiText.text("inbox.work-event.waiting-decision") : item?.summary || sourceLabel,
+        title, summary: sourceFault ? uiText.text("inbox.work-event.source-needs-attention") : entry.asks === "needs_decision" ? uiText.text("inbox.work-event.waiting-decision") : item?.summary || sourceLabel,
         content: sourceFault && typeof entry.detail?.user_action === "string" ? entry.detail.user_action
           : related?.content || uiText.text("inbox.work-event.original-unavailable"),
         facts: [[uiText.text("inbox.work-event.fact-from"), sourceLabel], [uiText.text("inbox.work-event.fact-state"), inboxStatusLabel(entry.status, uiText.text)],
           [uiText.text("inbox.work-event.fact-attached"), goalLabel]],
-        needs_attention: true, open: target };
+        // What its owner says it asks: a decision or an acceptance has stopped for the person, and so has what failed; a message put here to look at has not.
+        ...(entry.asks ? { state: entry.asks === "failed" ? "failed" as const : "answer" as const } : {}), needs_attention: true, open: target };
     }));
     return { source: { surface: INBOX_PLUGIN_ID, title: "Inbox", icon: "inbox" }, events: events.filter((event): event is WorkEvent => event !== null) };
   });

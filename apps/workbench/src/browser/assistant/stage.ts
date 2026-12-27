@@ -1,4 +1,4 @@
-import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { collectPages, motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string | null): HTMLElementTagNameMap[K];
 export function el(tag: string, className?: string, text?: string | null): HTMLElement;
@@ -64,13 +64,13 @@ export async function readCursorPages<T>(
   fetchPage: (cursor: string | null) => Promise<{ items: T[]; next_cursor: string | null }>,
   onPage?: (items: T[], hasMore: boolean) => boolean | void,
 ) {
-  let cursor: string | null = null;
-  do {
-    const page = await fetchPage(cursor);
-    cursor = page.next_cursor;
-    if (onPage && onPage(page.items, Boolean(cursor)) === false) return false;
-  } while (cursor);
-  return true;
+  let stopped = false;
+  await collectPages(fetchPage, {
+    onPage: (page, hasMore) => {
+      if (onPage && onPage(page.items as T[], hasMore) === false) { stopped = true; return false; }
+    },
+  });
+  return !stopped;
 }
 
 /** Keep the sheets above the dock and share its resting height with the bar. */

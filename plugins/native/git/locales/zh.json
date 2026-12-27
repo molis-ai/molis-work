@@ -915,6 +915,8 @@
     "git.sync.behind": "落后 {count} 个提交",
     "git.sync.both": "领先 {ahead}，落后 {behind}",
     "git.commit.draft.title-merge": "合并 {branch}",
-    "git.review.current-repository": "当前仓库"
+    "git.review.current-repository": "当前仓库",
+    "git.fix.start-with": "让 {executor} 修复",
+    "git.fix.again-with": "让 {executor} 重新修复"
   }
 }

@@ -130,6 +130,11 @@ export function withPluginWork(prior: readonly PieceOfWork[] | undefined, plugin
   return piecesOnce([...(prior ?? []).map(piece => piece.plugin_uuid === pluginUuid && !piece.led ? { ...piece, led: true as const } : piece), { plugin_uuid: pluginUuid, work }]);
 }
 
+/** What the platform adds to the pieces where nobody was there to set the work off: a schedule, a plugin's job, work let run by itself. Like the others it goes on to whatever comes of that work, and it only ever holds back. */
+const BY_ITSELF: PieceOfWork = Object.freeze({ plugin_uuid: "platform", work: "by-itself", led: true });
+export const setOffByItself = (prior: readonly PieceOfWork[] | undefined): readonly PieceOfWork[] => piecesOnce([...prior ?? [], BY_ITSELF]);
+export const wasSetOffByItself = (pieces: readonly PieceOfWork[] | undefined): boolean => pieces?.some(({ plugin_uuid, work }) => plugin_uuid === BY_ITSELF.plugin_uuid && work === BY_ITSELF.work) === true;
+
 /** Supplied by the authenticated host, never taken from model/tool arguments. */
 export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSource {
   /** Host-only capture for one exact subject-state call; never business input. */

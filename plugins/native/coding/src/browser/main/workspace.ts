@@ -1,4 +1,4 @@
-import { isAbort, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbortError, svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { status, api, sessionPath } from "./helpers.js";
 import type { Page } from "./page.js";
@@ -67,7 +67,7 @@ export function readChangeTally(page: Page, run: RunView, redraw: () => void): v
     if (page.lifetime.alive && page.s.current === sessionId) redraw();
   }, error => {
     // Switching sessions or hiding the tab aborts the read: clear asked so returning to this session asks once.
-    if (signal?.aborted || page.s.current !== sessionId || (error instanceof Error && error.name === "AbortError")) own.asked.delete(id);
+    if (signal?.aborted || page.s.current !== sessionId || isAbortError(error)) own.asked.delete(id);
   });
 }
 
@@ -144,7 +144,7 @@ export async function commitRound(page: Page, target: HTMLButtonElement): Promis
   try {
     const [provider_id, model_id] = JSON.parse(refs.composerModels.value() || "[]") as [string?, string?];
     try { draft = await api(page, sessionPath(id, run.ref.run_id) + "/commit-draft", "POST", { provider_id, model_id }); }
-    catch (error) { if (isAbort(error)) return; unwritten = error; }
+    catch (error) { if (isAbortError(error)) return; unwritten = error; }
     if (here()) await hand();
   } finally { target.disabled = false; }
 }

@@ -172,23 +172,6 @@ export function materialLabels(items: readonly Labelled[]): (string | undefined)
   });
 }
 
-export const BUILTIN_METHOD_WORDS: Readonly<Record<string, { name: string; description: string }>> = {
-  "coding-review-change": { name: "coding.skill.coding-review-change.name", description: "coding.skill.coding-review-change.description" },
-  "coding-diagnose-fix": { name: "coding.skill.coding-diagnose-fix.name", description: "coding.skill.coding-diagnose-fix.description" },
-  "coding-implement-change": { name: "coding.skill.coding-implement-change.name", description: "coding.skill.coding-implement-change.description" },
-  "coding-git-delivery": { name: "coding.skill.coding-git-delivery.name", description: "coding.skill.coding-git-delivery.description" },
-};
-
-export function ownMethodText(id: string, field: "name" | "description", original: string): string {
-  const words = BUILTIN_METHOD_WORDS[id];
-  return words ? tryUiText(words[field]) ?? original : original;
-}
-
-/** Another plugin can reuse a method ID. Resolve display words only for methods of this installation. */
-export function methodLabel(skill: Pick<AgentFrozenSkill, "name" | "origin" | "ref">): string {
-  return skill.origin === "own" ? ownMethodText(skill.ref.skill_id, "name", skill.name) : skill.name;
-}
-
 type DisplaySkill = Pick<AgentFrozenSkill, "name" | "ref">;
 
 /** Project the current menu's words onto the Host's picks. Never infer a match from an ID alone or write them back to a run. */

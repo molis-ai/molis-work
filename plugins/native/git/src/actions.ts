@@ -392,7 +392,7 @@ export function gitActionHandlers(context: PluginStartContext, platform: GitPlat
     bindOwnerPluginAction(context, gitActions.pullsFile, async input => pulls.file((await scope.workspace(input.workspace_id)).workspace_id, input.number, input.path, input.position)),
     bindOwnerPluginAction(context, gitActions.pullsCheck, input => pulls.check(input.id)),
     bindOwnerPluginAction(context, gitActions.pullsHandle, async (input, beforeWrite) => { await beforeWrite(); await pulls.handle(input.comment_id, input.handled); return { handled: input.handled }; }),
-    bindOwnerPluginAction(context, gitActions.pullsFix, async (input, beforeWrite) => ({ fix: await fixes.start((await scope.workspace(input.workspace_id)).workspace_id, input.number, { kind: input.kind, target: input.target }, beforeWrite) }), browsing),
+    bindOwnerPluginAction(context, gitActions.pullsFix, async (input, beforeWrite) => ({ fix: await fixes.start((await scope.workspace(input.workspace_id)).workspace_id, input.number, { kind: input.kind, target: input.target }, beforeWrite, input.plugin_id) }), browsing),
     bindOwnerPluginAction(context, gitActions.pullsFixes, async input => {
       const { workspace_id } = await scope.workspace(input.workspace_id), found = await pulls.remote(workspace_id);
       return { ...await fixes.list(workspace_id, input.number), notes: notes.on(found ? `${found.where.owner}/${found.where.repository}`.toLowerCase() : "", input.number) };

@@ -42,7 +42,6 @@
     "ppt.empty.title": "还没有演示稿",
     "ppt.error.color-invalid": "请按 #336699 这样的格式填写颜色。",
     "ppt.error.conflict": "演示稿已在其他位置修改。请先复制需要保留的内容，再重新加载并保存。",
-    "ppt.error.copy-conflict": "已基于其他版本创建了演示稿，请重新选择要继续编辑的版本。",
     "ppt.error.destination-conflict": "目标位置已有这份演示稿，内容不同，没有覆盖。",
     "ppt.error.fixed-required": "请选择一份可打开的演示稿固定版本。",
     "ppt.error.fixed-unavailable": "当前暂时无法保存固定版本，原稿未改动。",

@@ -1,7 +1,7 @@
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ComposerDraftAdapter, ComposerHeldMessage, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, statusOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { workApiPath } from "./stage.js";
 import type { Host, Session, Api, Store, ReadText } from "./types.js";
 
@@ -46,6 +46,7 @@ export interface OpenWindows { readonly id: string; readonly tab: string; others
 
 export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   write(text: string): Promise<unknown>;
+  reconnected?(): void;
   savedEdit?: string;
   /** What the box last held for this draft: words not sent yet, without those of a send on its way. */
   left?: string;
@@ -298,20 +299,25 @@ function createWorkDraft(
   const path = workApiPath(id, "/draft");
   let edited = false;
   const current = () => session.works.find(row => row.work_id === id);
-  let interrupted: string | undefined;
+  // A rejected draft must survive a list refresh, but only an interrupted save can resume on reconnect.
+  let unsaved: { text: string; reason: "lost" } | { text: string; reason: "refused"; receipt: Promise<number> }
+    | { text: string; reason: "conflict"; revision: number } | undefined;
   // Keep the base through the edit timer, queued writes, a conflict and Send's prepare/restore.
-  let offlineEdit: { revision: number } | undefined;
+  let protectedRevision: number | undefined;
+  // Only receipts from this writer can advance a queued edit past the version it started from.
+  let confirmed = 0;
   let unowned: { text: string; revision: number } | undefined;
   let saved: { text: string; base: string | undefined } | undefined;
   let previous: { text: string; base: string | undefined } | undefined;
   let typed: { value: string; base: string } | undefined;
   let sendingBase: { text: string; base: string | undefined } | undefined;
   const known = new Map<string, HeldMessage>();
-  const protect = (revision = current()?.draft_revision) => {
-    if (!offlineEdit && revision !== undefined) offlineEdit = { revision };
+  const protect = (revision: number | undefined) => {
+    if (protectedRevision === undefined && revision !== undefined) protectedRevision = Math.max(revision, confirmed);
   };
   const cleared = (revision: number) => {
-    if (offlineEdit) offlineEdit.revision = Math.max(offlineEdit.revision, revision);
+    confirmed = Math.max(confirmed, revision);
+    if (protectedRevision !== undefined) protectedRevision = Math.max(protectedRevision, confirmed);
   };
   const baseOf = (text: string): string | undefined => {
     if (typed?.value === text) return typed.base;
@@ -340,7 +346,7 @@ function createWorkDraft(
       if (!pending && work?.draft === text && (!evidence || (saved ? saved.text === text && saved.base === base : base === undefined))) return Promise.resolve(work.draft_revision);
     }
     edited = false;
-    interrupted = undefined;
+    unsaved = undefined;
     if (evidence) {
       previous = saved;
       saved = text ? { text, base } : undefined;
@@ -349,10 +355,11 @@ function createWorkDraft(
     if (work) work.draft = text;
     const route = workAddress(path);
     const offline = globalThis.navigator?.onLine === false;
-    if (offline) protect();
-    const edit = offlineEdit;
+    const baseRevision = work?.draft_revision;
+    if (offline) protect(baseRevision);
     const save = async () => {
-      const expected = edit?.revision;
+      // A preceding write can lose its acknowledgement while this edit waits in the queue.
+      const expected = protectedRevision;
       const result = await api<DraftResult>("", "POST", { draft: text, ...(expected === undefined ? {} : { expected_draft_revision: expected }), ...(base === undefined ? {} : { base }) }, route);
       const savedWork = savedDraft(result, id, host.translate);
       if (expected !== undefined && savedWork.draft !== text) throw new DraftChanged(expected);
@@ -363,21 +370,28 @@ function createWorkDraft(
       return unowned?.revision ?? savedWork.draft_revision;
     };
     const run: Promise<number> = pending ? pending.promise.then(save, save) : save();
-    const done = (failed: boolean) => {
+    const done = (failed: boolean, error?: unknown) => {
+      // Protect the whole queue even if a newer edit already owns its last position.
+      const lost = failed && (statusOf(error) === 0 && codeOf(error) === UI_HOST_CLIENT_CODES.outcomeUnknown
+        || (!codeOf(error) && (offline || globalThis.navigator?.onLine === false)));
+      if (lost) protect(baseRevision);
       if (writing.get(id)?.promise !== run) return;
-      if (failed && (offlineEdit || offline || globalThis.navigator?.onLine === false)) {
-        protect(work?.draft_revision);
-        if (!edited && offlineEdit) interrupted = text;
-      }
-      if (!failed && !edited) offlineEdit = undefined;
-      if (failed) edited = true;
+      if (failed) {
+        if (!edited) unsaved = error instanceof DraftChanged
+          ? { text, reason: "conflict", revision: error.revision }
+          : lost && protectedRevision !== undefined ? { text, reason: "lost" }
+          : { text, reason: "refused", receipt: run };
+        edited = true;
+      } else if (!edited) protectedRevision = undefined;
       writing.delete(id);
     };
     writing.set(id, { text, ...(base === undefined ? {} : { base }), promise: run });
-    void run.then(() => done(false), () => done(true));
+    void run.then(() => done(false), error => done(true, error));
     return run;
   };
-  const write = (text: string) => writeText(text);
+  // The delayed composer save can outlive a team capture's refusal. A new edit clears it; Send uses prepare.
+  const write = (text: string) => evidence && unsaved?.reason === "refused" && unsaved.text === text
+    ? unsaved.receipt : writeText(text);
   const changeHeld = async (held: { keep: HeldMessage } | { drop: string }) => {
     const savedWork = savedDraft(await api("", "POST", { held }, workAddress(workApiPath(id, "/held-draft"))), id, host.translate);
     const cached = session.works.find(row => row.work_id === id);
@@ -419,7 +433,7 @@ function createWorkDraft(
       },
     },
     async sent() {
-      interrupted = undefined; offlineEdit = undefined; unowned = undefined; edited = false;
+      unsaved = undefined; protectedRevision = undefined; unowned = undefined; edited = false;
       if (!evidence) return;
       const was = sendingBase?.text;
       sendingBase = undefined;
@@ -427,11 +441,13 @@ function createWorkDraft(
     },
     cleared,
     retryWrite() {
-      if (interrupted === undefined || writing.has(id)) return;
-      return write(interrupted).then(() => undefined);
+      if (!unsaved || unsaved.reason === "refused" || writing.has(id)) return;
+      // Reconnect can precede our own Send receipt. Only that confirmed clear can advance the failed edit's base.
+      if (unsaved.reason === "conflict" && (protectedRevision === undefined || protectedRevision <= unsaved.revision)) return;
+      return write(unsaved.text).then(() => undefined);
     },
     read: () => later.has(id) ? Promise.resolve(later.get(id)!) : going.has(id) ? Promise.resolve("")
-      : worksIn.then(() => writing.get(id)?.text ?? session.works.find((work) => work.work_id === id)?.draft ?? ""),
+      : worksIn.then(() => writing.get(id)?.text ?? unsaved?.text ?? current()?.draft ?? ""),
     async settle(revision: number) {
       sendingBase = undefined;
       const result = await api<DraftResult>("", "POST", { draft: "", expected_draft_revision: revision }, workAddress(path));
@@ -440,8 +456,8 @@ function createWorkDraft(
       syncCached(savedWork, !writing.has(id));
     },
     capture(text?: string, beforeText?: string) {
-      edited = true; interrupted = undefined;
-      if (globalThis.navigator?.onLine === false) protect();
+      edited = true; unsaved = undefined;
+      if (globalThis.navigator?.onLine === false) protect(current()?.draft_revision);
       if (!evidence || text === undefined) return;
       if (!going.has(id)) sendingBase = undefined;
       if (beforeText !== undefined) typed = { value: text, base: baseOf(beforeText) ?? beforeText };
@@ -480,8 +496,16 @@ export function createDrafts(options: Options) {
       options.windows, Boolean(host.teamComposerDrafts), handedOver);
   const draftFor = (id: string | null) => {
     const key = id || newDraftKey();
-    if (!draftAdapters.has(key)) draftAdapters.set(key, makeDraft(id));
-    return draftAdapters.get(key)!;
+    const existing = draftAdapters.get(key);
+    if (existing) return existing;
+    const draft = makeDraft(id);
+    // The first Send promotes this object in place. Its editor and subscription stay mounted.
+    draft.onReconnect = (retry, signal) => {
+      draft.reconnected = retry;
+      signal.addEventListener("abort", () => { if (draft.reconnected === retry) delete draft.reconnected; }, { once: true });
+    };
+    draftAdapters.set(key, draft);
+    return draft;
   };
   // Capture the person's edit before the view can close. A programmatic fill alone carries no recovery evidence.
   let beforeEdit: { draft: Draft | null; value: string } | undefined;

@@ -291,7 +291,7 @@ export class PrologueApprovalBridge {
         if (input.decision === "approve") {
           requireSynchronous(approval?.beforeAnswer?.());
           if (hold) { hold.activate(); activated = true; }
-          else if (receipt.source?.kind === "delegation" || receipt.source?.kind === "policy" && receipt.source.owner === "agent.assistant-reversible") {
+          else if (receipt.source?.kind === "delegation" || receipt.source?.kind === "policy" && receipt.source.owner === "agent.reversible") {
             if (!approval?.automatic) throw agentErrors.review_not_permitted("The original automatic permission is unavailable", { key: "workbench.agent-review.authority-ended" });
             approval.automatic.activate();
           }

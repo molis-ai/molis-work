@@ -10,6 +10,7 @@ import { KIT_AGENT_DEFINITIONS_PROVIDER_ID, KIT_AGENT_MCP_PROVIDER_ID, KIT_AGENT
 import { SKILLS_PROVIDER_ID, type SkillSceneChoice } from "@molis-ai/molis-work-contracts/services/skills";
 import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { PLUGIN_INSTALL_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 
 // The AI kit's gatherer (specs/archive/capability-pack/contract-design.md §4.6, §4.7): it finds the owners' reports in the caller's own
 // directory, calls each once, stamps where each entry comes from and which pack it is in, and reads every pack's state from what it
@@ -107,7 +108,7 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
       return { reporter, report };
     } catch (error) {
       caller.signal?.throwIfAborted();
-      if (error instanceof Error && error.name === "AbortError") throw error;
+      if (isAbortError(error)) throw error;
       return { reporter, issue: issue(view, error instanceof ActionError ? error.code : "actions.unavailable") };
     } finally {
       caller.signal?.removeEventListener("abort", onAbort);

@@ -52,7 +52,6 @@
     "form.error.changed": "This form was updated. Reload it and check the changes before trying again.",
     "form.error.choice-invalid": "Choose from the options for “{title}”. Select each option only once.",
     "form.error.conflict": "This form changed elsewhere, and your current edits are still kept on this page. Copy what you want to keep before reloading.",
-    "form.error.copy-conflict": "That copy was created from a different version. Create a new copy to use this version.",
     "form.error.date-invalid": "Enter a valid date.",
     "form.error.destination-conflict": "This form is already at the destination with different content or responses. Nothing was overwritten.",
     "form.error.drafting": "Questions are already being drafted from these answers. Please wait.",

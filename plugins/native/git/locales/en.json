@@ -1200,6 +1200,8 @@
     },
     "git.sync.both": "{ahead} ahead, {behind} behind",
     "git.commit.draft.title-merge": "Merge {branch}",
-    "git.review.current-repository": "Current repository"
+    "git.review.current-repository": "Current repository",
+    "git.fix.start-with": "Have {executor} fix it",
+    "git.fix.again-with": "Have {executor} try again"
   }
 }

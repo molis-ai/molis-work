@@ -44,13 +44,10 @@ export interface PluginDispatchPorts {
    * `part` are the same. `since`: it has been so since then, with nobody here to tell it. What is no news any more by now is not told anew.
    */
   tell(of: DispatchConversation, part: DispatchConversation, news: WorkExecutorNews | null, since?: string): void;
-  /**
-   * There for a plugin whose own conversations the platform answers for: it has no code to hear what they come to, so the platform tells the person that
-   * as well, in the plugin's name, whoever began them. Left out only for one that keeps its conversations itself and tells of them. `changed`: one began, or stands otherwise than before, and its pages read them again.
-   */
-  readonly answered?: { changed(): void };
-  /** The conversations of its own at a piece of its work that is not over (`services.agents`). */
-  atWork(): readonly string[];
+  /** How the last round of one of the plugin's own ended is old news: another began, or the person put it away. */
+  passed(of: DispatchConversation): void;
+  /** One of the plugin's own conversations began a round, or stands otherwise than before: its pages read them again. */
+  changed(): void;
   /** What it may start now, outside any call of its own. `part`: for a round of that part, whose role may have rules of its own. */
   authorize(part?: DispatchConversation): Promise<AgentStartAuthority>;
   /**
@@ -60,7 +57,7 @@ export interface PluginDispatchPorts {
   chosenFor?(part: DispatchConversation): Pick<AgentStartRequest, "model_selection" | "reasoning_effort" | "budget"> | undefined;
   /**
    * Has a round of a part start, as far as the work it is for may still go on: `undefined`, with nothing started, once what another plugin handed over
-   * (S-executor-handed) was stopped or taken back. `round`: that of the conversation the part works for.
+   * (S-agent-works) was stopped or taken back. `round`: that of the conversation the part works for.
    */
   onward<T>(round: AgentRunRef, start: () => Promise<T>): Promise<T | undefined>;
 }
@@ -172,7 +169,6 @@ export async function queuedAnswerOf(state: PluginSceneState, id: string, run_id
  * read as held for them. That is kept nowhere: given leave again, it is as ready as before (S-continuation-start).
  */
 export function heldView(state: PluginSceneState, view: AgentCollaborationSessionView): AgentCollaborationSessionView {
-  if (!state.ports.answered) return view;
   try { state.ports.assertMayStart(); return view; } catch (error) {
     if ((error as { code?: unknown }).code !== "actions.plugin_permission") throw error;
     const theirs = <One extends AgentCollaborationOpenWait>(one: One): One => one.continuation?.state === "eligible" && !one.continuation.reason ? { ...one, continuation: { ...one.continuation, reason: { code: "actions.plugin_permission" } } } : one;
@@ -181,32 +177,29 @@ export function heldView(state: PluginSceneState, view: AgentCollaborationSessio
 }
 
 /** The runtime's record of its own conversations, read so. */
-export function recordAdapter(state: PluginSceneState): Pick<AgentRuntimeAdapter, "readSession" | "collaboration"> {
-  const { collaboration } = state.adapter;
-  return { readSession: session => state.adapter.readSession(session), collaboration: collaboration && { ...collaboration, read: async (...given) => (await collaboration.read(...given)).map(view => heldView(state, view)) } };
-}
-
-export function tellsOfFrozen(state: PluginSceneState, { caller_tells, one_call }: AgentRunView["frozen"]): boolean {
-  return !one_call && (caller_tells !== undefined || state.ports.answered !== undefined);
+export function recordAdapter(state: PluginSceneState): Pick<AgentRuntimeAdapter, "readSession" | "read" | "collaboration" | "subagents"> {
+  const { collaboration, subagents } = state.adapter;
+  return { readSession: session => state.adapter.readSession(session), read: run => state.adapter.read(run), subagents, collaboration: collaboration && { ...collaboration, read: async (...given) => (await collaboration.read(...given)).map(view => heldView(state, view)) } };
 }
 
 /**
  * What there is to tell of one of its own, and by whom. Of work the platform had it do (`caller_tells`), whoever asked for that tells what it said it
- * would (`caller`), and the platform the rest. Of any other round the platform tells too, but for a plugin that tells of its conversations itself
- * (`answered`). One of a single call is told of by that call.
+ * would (`caller`), and the platform the rest, as it does of any other round. One of a single call is told of by that call.
  */
 export async function toldOfOwn(state: PluginSceneState, id: string): Promise<{ readonly news: WorkExecutorNews; readonly at: string; readonly caller: boolean; readonly here: boolean } | undefined> {
   const told = await newsHere(recordAdapter(state), state.ports.owner.project_id, id);
   if (!told) return undefined;
   const { frozen } = await state.adapter.read(told.run), caller = frozen.caller_tells !== undefined && callerTells(told.news, frozen.caller_tells);
-  return tellsOfFrozen(state, frozen) ? { news: told.news, at: told.at, caller, here: !caller } : undefined;
+  return frozen.one_call ? undefined : { news: told.news, at: told.at, caller, here: !caller };
 }
+/** What there is to tell of one of its own now and is for whoever handed it over to tell. */
+export async function newsForCallerOf(state: PluginSceneState, id: string): Promise<WorkExecutorNews | null> { const told = await toldOfOwn(state, id); return told?.caller ? told.news : null; }
 
-/** Where one of its own stands, how its next round starts, and what whoever handed it the work is left to tell the person of it. */
-export async function standingOfOwn(state: PluginSceneState, { id, space }: DispatchConversation): Promise<{ readonly state: WorkExecutorSessionState; readonly role_id?: string; readonly directory?: string; readonly for_caller: WorkExecutorNews | null }> {
-  const { state: standing } = await standsAt(recordAdapter(state), space, id), told = await toldOfOwn(state, id), { latest_run } = await state.adapter.readSession(sessionRef(id));
+/** Where one of its own stands, and how its next round starts. */
+export async function standingOfOwn(state: PluginSceneState, { id, space }: DispatchConversation): Promise<{ readonly state: WorkExecutorSessionState; readonly role_id?: string; readonly directory?: string }> {
+  const { state: standing } = await standsAt(recordAdapter(state), space, id), { latest_run } = await state.adapter.readSession(sessionRef(id));
   const next = nextOf(state.boards.handouts, id), role_id = next?.role_id ?? latest_run?.frozen.role_id, directory = (next?.directory ?? latest_run?.frozen.directory)?.canonical_path;
-  return { state: standing, ...(role_id ? { role_id } : {}), ...(directory ? { directory } : {}), for_caller: told?.caller ? told.news : null };
+  return { state: standing, ...(role_id ? { role_id } : {}), ...(directory ? { directory } : {}) };
 }
 
 /** A conversation of this plugin's as it stands now: what it waits for, as that can go on (`heldView`), and what its parts ask the person. */
@@ -243,27 +236,27 @@ export async function approvalsOfRun(state: PluginSceneState, run: AgentRunRef |
   });
 }
 
-/** The plugin's own conversations, as they are listed (`agent.sessions.list`). One that cannot be read is left out, and why is written once. */
-async function listOwnConversations(state: PluginSceneState): Promise<DispatchConversation[]> {
-  const { handouts } = state.boards, { sessions } = await state.adapter.sessionsOf!(state.ports.owner);
-  return (await Promise.all(sessions.map(async ({ session_id: id }) => {
-    try { await handouts.load(id); return ownConversation(state, id) ?? []; } catch (error) { state.ports.failures.failed(id, error); return []; }
-  }))).flat();
+/** The name its plugin has given it since its round began, where that plugin keeps names of its own. Empty while there is none: it is told of without one. */
+async function nameThere({ ports: { takers, owner } }: PluginSceneState, { space, item_id }: DispatchConversation): Promise<string> {
+  if (item_id === undefined) return "";
+  return (await takers?.read(space, { plugin_id: owner.plugin_id, session_id: item_id }).catch(() => undefined))?.title.trim() ?? "";
 }
 
-/** Its own conversations the platform tells the person of: all of them where it answers for the plugin, else those at a piece of the plugin's work. */
-export async function toldOfNow(state: PluginSceneState): Promise<readonly string[]> {
-  return state.ports.answered ? (await listOwnConversations(state)).map(of => of.id) : state.ports.atWork();
+/** One after the other for each conversation, so that what is told of it stands as it happened. */
+export function inTurn(state: PluginSceneState, id: string, tell: () => void | Promise<void>): void {
+  const told = (state.telling.get(id) ?? Promise.resolve()).then(tell).catch(error => { if (!state.closed) state.ports.failures.failed(id, error); });
+  state.telling.set(id, told);
+  void told.finally(() => { if (state.telling.get(id) === told) state.telling.delete(id); });
 }
 
 /** `late`: nobody was here to tell it as it happened, so only what is news still is told (`tell`). */
 export function tellNews(state: PluginSceneState, id: string, late = false): void {
-  const told = (state.telling.get(id) ?? Promise.resolve()).then(async () => {
-    const own = ownConversation(state, id), part = own ?? conversationOf(state, id), ownNews = own && await toldOfOwn(state, id);
+  inTurn(state, id, async () => {
+    const mine = ownConversation(state, id), ownNews = mine && await toldOfOwn(state, id), own = mine && { ...mine, title: mine.title || (ownNews?.here ? await nameThere(state, mine) : "") }, part = own ?? conversationOf(state, id);
     // One of its own is opened by its id, which is all a plugin without code knows it by.
     const of = own ? { item_id: id, ...own } : part && state.dispatches.scene.parentOf(part);
     if (!part || !of || state.closed) return;
-    const news = own ? ownNews?.here ? ownNews.news : null : await newsOfPart({ adapter: state.adapter, boards: state.boards, returns: state.dispatches.returns, ...(state.ports.takers ? { takers: state.ports.takers } : {}) }, part);
+    const news = own ? ownNews?.here ? ownNews.news : null : await newsOfPart({ adapter: state.adapter, boards: state.boards, returns: state.dispatches.returns, forCaller: session => state.host.newsForCaller(sessionRef(session)) }, part);
     if (state.closed) return;
     state.ports.tell(of, part, news, late ? ownNews?.at : undefined);
     const wait = (await openThere(state.adapter, part.space, id))?.wait;
@@ -271,9 +264,7 @@ export function tellNews(state: PluginSceneState, id: string, late = false): voi
     if (!wait || state.closed) return;
     const offs = [part.handed_on, state.boards.handouts.session(id)?.board].flatMap(board => board ? [state.boards.watch(board, () => tellNews(state, id))] : []);
     state.waiting.set(id, () => { for (const off of offs) off(); });
-  }).catch(error => { if (!state.closed) state.ports.failures.failed(id, error); });
-  state.telling.set(id, told);
-  void told.finally(() => { if (state.telling.get(id) === told) state.telling.delete(id); });
+  });
 }
 
 /** A round that was told what a part asks is over: what it left unanswered is the person's. */

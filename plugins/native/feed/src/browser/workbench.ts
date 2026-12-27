@@ -54,8 +54,7 @@ function renderFeedStageDirectory(model: FeedUiModel): string {
   const total = entries.length;
   const rows = entries.map((entry) => renderFeedStageItem(entry, model)).join("");
   const details = entries.map((entry) => renderFeedStageDetailPane(entry, model)).join("");
-  // The column keeps Feed's own classes, not the platform's `plugin-stage-list` / `plugin-stage-chrome`: those hide a list once a
-  // record is open (one record, one page), and Feed keeps its list beside the article it is reading (DESIGN「Feed」).
+  // With no shared directory beside the page, a wide Feed keeps this list next to the reader.
   return `<div class="feed-column" data-feed-column>
     ${renderFeedColumnHead(model)}${renderFeedStageToolbar(model)}
     <div class="mw-stage-list mw-stage-tree" data-feed-list><div class="feed-stage-rows" role="list" aria-label="${uiText("feed.ui.messages")}" data-feed-rows>${rows}</div><div class="feed-list-empty mw-empty" data-feed-empty${total ? " hidden" : ""}><span class="mw-empty__mark">${p.icon("rss")}</span><strong data-feed-empty-title>${uiText(model.sources.length ? "feed.ui.messages-will-appear-here-after-first-pull" : "feed.ui.no-sources-yet")}</strong><button class="mw-btn mw-btn--secondary" type="button" data-feed-clear-filters hidden>${uiText("feed.ui.show-all")}</button><button class="mw-btn mw-btn--secondary" type="button" data-feed-add-toggle>${p.icon("plus")}${uiText("feed.ui.add-source")}</button></div></div>

@@ -7,7 +7,7 @@ import {
   createWorkbenchProjectBriefRenderer,
   currentBriefItem,
   type BriefEvent,
-  type BriefProgressItem,
+  type BriefProgressItem, type BriefWaiting,
   type ProjectBriefInput,
 } from "../apps/workbench/src/arrival/project-brief.js";
 import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
@@ -19,11 +19,12 @@ const NOW = "2026-10-01T10:00:00.000Z";
 const hours = (n: number) => new Date(Date.parse(NOW) - n * 3_600_000).toISOString();
 
 const goal = (id: string, status: BriefProgressItem["work_status"], hoursAgo: number, extra: Partial<BriefProgressItem> = {}): BriefProgressItem =>
-  ({ item_id: id, title: `目标 ${id}`, work_status: status, next_hint: "", pending_decision_count: 0, updated_at: hours(hoursAgo), ...extra });
+  ({ item_id: id, title: `目标 ${id}`, work_status: status, next_hint: "", updated_at: hours(hoursAgo), ...extra });
 const event = (id: string, placement: BriefEvent["placement"], hoursAgo: number, extra: Partial<BriefEvent> = {}): BriefEvent =>
-  ({ event_id: id, recent: placement == "occurred", title: `事项 ${id}`, summary: "", occurred_at: hours(hoursAgo), placement, needs_attention: false, open: null, source_title: "来源", ...extra });
+  ({ event_id: id, recent: placement == "occurred", title: `事项 ${id}`, summary: "", occurred_at: hours(hoursAgo), placement, waiting: false, open: null, source_title: "来源", ...extra });
 const input = (extra: Partial<ProjectBriefInput> = {}): ProjectBriefInput =>
-  ({ project_id: "p1", personal: false, opened_at: null, description: null, progress: [], events: [], now: NOW, ...extra });
+  ({ project_id: "p1", personal: false, opened_at: null, description: null, progress: [], events: [], waiting: [], now: NOW, ...extra });
+const wait = (id: string, hoursAgo: number, extra: Partial<BriefWaiting> = {}): BriefWaiting => ({ title: `事项 ${id}`, caption: "来源", since: hours(hoursAgo), open: null, ...extra });
 
 const packs = chinesePagePacks();
 const inChinese = <T>(draw: () => T): T => withPagePacks("zh", packs, draw);
@@ -63,20 +64,16 @@ test("what could not be read is not an empty project", () => {
 });
 
 test("what waits on the person is listed by itself, newest first, three at most, and counted in full", () => {
-  const events = [
-    event("w1", "occurred", 9, { needs_attention: true }), event("w2", "today", 1, { needs_attention: true, summary: "明早九点前" }),
-    event("w3", "active", 3, { needs_attention: true, summary: "", source_title: "待办" }), event("w4", "today", 12, { needs_attention: true }), event("quiet", "today", 2),
-  ];
-  const model = composed({ events, opened_at: hours(4) });
-  assert.deepEqual(model.waits.map(wait => [wait.title, wait.caption]), [["事项 w2", "明早九点前"], ["事项 w3", "待办"], ["事项 w1", "来源"]], "a summary wins over the source's name");
+  const events = [event("w1", "occurred", 9, { waiting: true }), event("w2", "today", 1, { waiting: true }), event("quiet", "today", 2)];
+  const model = composed({ events, waiting: [wait("w1", 9), wait("w2", 1, { caption: "明早九点前" }), wait("w3", 3, { caption: "待办" }), wait("w4", 12)], opened_at: hours(4) });
+  assert.deepEqual(model.waits.map(({ title, caption }) => [title, caption]), [["事项 w2", "明早九点前"], ["事项 w3", "待办"], ["事项 w1", "来源"]]);
   assert.deepEqual(model.summary, { project_id: "p1", waiting: 4, opened_at: hours(4), partial: false });
   assert.deepEqual(model.line, { kind: "next", title: "事项 quiet" }, "what waits is not said twice");
 });
 
-test("the count reads Home's events, and the decisions of open progress only when the events are unreadable", () => {
-  const progress = [goal("a", "open", 1, { pending_decision_count: 2 }), goal("b", "open", 2, { pending_decision_count: 1 }), goal("c", "completed", 3, { pending_decision_count: 5 })];
-  assert.equal(composed({ progress, events: [event("e", "today", 1, { needs_attention: true })] }).summary.waiting, 1);
-  assert.equal(composed({ progress, events: null }).summary.waiting, 3, "decisions of open progress only");
+test("when what waits could not be read, the brief says a part is missing instead of a number of its own", () => {
+  const { summary } = composed({ progress: [goal("a", "open", 1)], waiting: null });
+  assert.deepEqual([summary.waiting, summary.partial], [0, true]);
 });
 
 test("time reads as people say it: just now, minutes, hours, yesterday, days, then a date", () => inChinese(() => {
@@ -96,8 +93,8 @@ test("time reads as people say it: just now, minutes, hours, yesterday, days, th
 
 test("the line says what is in play and what waits, leads to each, and escapes what a person typed", () => inChinese(() => {
   const progress = [goal("g1", "completed", 50), goal("g2", "open", 2, { title: "整理 <b>发布</b> 清单", next_hint: "先核对版本号" })];
-  const events = [event("e1", "today", 1, { title: "周五前回复 <i>邮件</i>", needs_attention: true, summary: "等了两天", open: { surface: builtinPluginUuid("inbox"), id: "m 1", title: "邮件" } })];
-  const html = drawn({ progress, events });
+  const waiting = [wait("e1", 1, { title: "周五前回复 <i>邮件</i>", caption: "等了两天", open: { surface: builtinPluginUuid("inbox"), id: "m 1", title: "邮件" } })];
+  const html = drawn({ progress, waiting });
   assert.match(html, /<p class="credits-say"><span>正在进行「整理 &lt;b&gt;发布&lt;\/b&gt; 清单」：先核对版本号<\/span><\/p>/, "the item's own next hint, when nothing more is known");
   assert.match(html, /等你决定/, "what the mark means is read out");
   assert.match(html, /<strong>周五前回复 &lt;i&gt;邮件&lt;\/i&gt;<\/strong><small>等了两天<\/small>/);

@@ -17,7 +17,8 @@ import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host/testing";
-import { actionKey, assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
+import { assistantRoundActions } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
+import { actionKey } from "../apps/local-host/dist/change-undos.js";
 import { observeRoundCatalog, roundMaterial, roundParts, roundSourceTexts } from "./fixtures/round-parts.js";
 import { answeringTitles } from "./fixtures/background-calls.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
@@ -126,7 +127,7 @@ test("a change that can be undone runs when asked without a confirmation, and th
     await assert.rejects(service.outcomes.undo(sent.work.work_id, done.undoable![0]!.undo_id), { code: "assistant.state", text_key: "workbench.assistant.error.undone" });
     // What became of a change stays with the round that made it, however many come after.
     const kept = store.undos("web-user", sent.work.work_id)[0]!;
-    for (let n = 0; n < 12; n++) store.saveUndo("web-user", { ...kept, undo_id: `later-${n}`, state: "available" });
+    for (let n = 0; n < 12; n++) store.saveUndo(store.get("web-user", sent.work.work_id), { ...kept, undo_id: `later-${n}`, state: "available" });
     assert.deepEqual((await service.read(sent.work.work_id)).undoable!.slice(0, 1).map(item => [item.undo_id, item.state]), [[kept.undo_id, "undone"]]);
     // The next round of the work hears it was taken back, once.
     await service.send({ text: "好", request_id: "undo-send-1b", work_id: sent.work.work_id }, {});

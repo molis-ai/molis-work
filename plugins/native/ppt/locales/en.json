@@ -42,7 +42,6 @@
     "ppt.empty.title": "No presentations yet",
     "ppt.error.color-invalid": "Enter a six-digit color code, such as #336699.",
     "ppt.error.conflict": "This presentation changed elsewhere. Copy the edits you want to keep, then reload and save.",
-    "ppt.error.copy-conflict": "A copy was already made from a different version. Select the version you want to edit again.",
     "ppt.error.destination-conflict": "The destination has a different copy of this presentation. It wasn’t overwritten.",
     "ppt.error.fixed-required": "Choose a fixed version of the presentation you can open.",
     "ppt.error.fixed-unavailable": "Can’t save a fixed version right now. Your draft is unchanged.",

@@ -61,7 +61,7 @@ export type CallerProbe = ReturnType<typeof registerProbe>;
  * a plugin without it is refused. It always declares and holds its private storage and reading the probe.
  */
 export function callerPlugin(name: string, permissions: Readonly<Record<string, boolean>> = {},
-  agent?: Pick<PluginDefinition, "agent_skills"> & { prompts?: readonly PromptDefinition[]; block: NonNullable<PluginDefinition["manifest"]["agent"]> }) {
+  agent?: { prompts?: readonly PromptDefinition[]; block: NonNullable<PluginDefinition["manifest"]["agent"]> }) {
   const contexts: PluginStartContext[] = [];
   const declared = { "storage:private": true, [CALLERS_READ]: true, ...permissions };
   const manifestPermissions = Object.keys(declared).map(permission => ({ permission, reason: "动作网关探针" }));
@@ -71,7 +71,7 @@ export function callerPlugin(name: string, permissions: Readonly<Record<string, 
     permissions: manifestPermissions, ...declaredReviews(name, manifestPermissions),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] }, routes: [], ...(agent ? { agent: agent.block, prompts: declarationsOf(agent.prompts ?? []) } : {}) },
-    ...(agent?.prompts ? { prompt_bodies: bodiesOf(agent.prompts) } : {}), ...(agent?.agent_skills ? { agent_skills: agent.agent_skills } : {}),
+    ...(agent?.prompts ? { prompt_bodies: bodiesOf(agent.prompts) } : {}),
   async start(context) { contexts.push(context); return {}; } };
   const context = (projectId?: string) => {
     const found = contexts.filter(item => (item.project_id ?? undefined) === projectId).at(-1);

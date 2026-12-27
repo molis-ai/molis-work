@@ -51,7 +51,6 @@
     "lingguang.convert.jelly": "Jelly 随手记",
     "lingguang.convert.jelly-hint": "新建 Jelly 随手记，并注明此想法为来源；原想法保持不变。",
     "lingguang.convert.jelly-note": "随手记已记录此想法为来源。原想法仍会保留，不再需要时可移出列表。",
-    "lingguang.convert.todo": "待办",
     "lingguang.convert.menu": "转为",
     "lingguang.copy.done": "已复制",
     "lingguang.copy.failed": "复制失败",
@@ -177,6 +176,8 @@
     "lingguang.permission.materials-fetch.reason": "读取你提供的网页、文档或视频字幕中的文字",
     "lingguang.permission.materials-read.reason": "从你上传的文件或图片中提取文字内容",
     "lingguang.permission.model-invoke.reason": "调用已配置的文字模型，围绕所选想法生成对话回复",
-    "lingguang.permission.storage-private.reason": "在本机保存你的灵光想法与对话历史"
+    "lingguang.permission.storage-private.reason": "在本机保存你的灵光想法与对话历史",
+    "lingguang.convert.other": "其他…",
+    "lingguang.convert.other-note": "新生成的内容会记录源自这条想法；原想法会保留，确认后可移出。"
   }
 }

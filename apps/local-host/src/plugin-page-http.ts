@@ -379,7 +379,7 @@ async function handlePluginPageStreamOrDirect(
       throw new ActionError("actions.forbidden", "Run stream requires the current plugin page", { text_key: "common.error.forbidden" });
     markSyncUnchanged(response);
     await context.agentReady();
-    await followPluginRun(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, { session_id: session, run_id: run }, response, await runReader(localHost, project));
+    await followPluginRun(page, context.agentHost.adapter(runtime), { runtime_id: runtime, session_id: session }, { session_id: session, run_id: run }, response, await runReader(localHost, homeDirectory, project));
     return true;
   }
   if (routes.runPicture) {

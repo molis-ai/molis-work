@@ -17,8 +17,9 @@ import { outlivesCall } from "./extension-host/marshal.js";
 import { pluginAgentRuntime, type PluginPlatformHome } from "./home-side.js";
 import { pageLocale, readText, runWithLocale } from "@molis-ai/molis-work-host-base";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
-import { onHomePermissionRevoked } from "./permission-host.js";
+import { homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
 import { ACTIONS_DELEGATE_PERMISSION, AGENT_RUN_PERMISSION } from "./plugin-callers.js";
+import { unattendedGrant } from "./plugin-unattended.js";
 import { runBackgroundWorkIn } from "./product-home.js";
 import { installHostUiText } from "./ui-text-provider.js";
 import { isWebLocale } from "./web-locale.js";
@@ -66,6 +67,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
     const current = record();
     if (!active || !generation || !current || current.installation_generation !== generation || current.state !== "running") throw refused.lost();
   };
+  const named = (id: unknown) => { const asked = typeof id === "object" && id && (id as { request_id?: unknown }).request_id; return typeof asked === "string" ? { request_id: asked } : String(id); };
   const works = () => { const runtime = pluginAgentRuntime(home); if (!runtime) throw refused.unserved(); return runtime.works; };
   const client = Object.freeze<PluginAgentClient>({
     async start(given, control) {
@@ -76,10 +78,13 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       const own = typeof named === "string" ? named : named?.kind === "plugin" && named.plugin_id === plugin_id ? named.role_id : undefined;
       const role = own === undefined ? undefined : manifest.agent && withDefaults(manifest.agent).roles.find(item => item.role_id === own);
       if (own !== undefined && !role) throw refused.role();
-      // A role of the plugin's own spends for whoever calls the action, so that lists it. What leaves the plugin is the person's to press.
-      if (own !== undefined ? "definition" in scope && !scope.definition.action.permissions.includes(permission) : !pressedByPerson(scope.caller)) throw own === undefined ? refused.person() : refused.call();
+      // A role of the plugin's own spends for whoever calls the action, so that lists it. What leaves the plugin is the person's to press, or goes to the
+      // plugin their card named for work with nobody there (S-unattended-work).
+      const work = own === undefined && scope.caller.principal.kind === "workflow" && !scope.caller.judgment_use ? scope.caller.principal.workflow_id : undefined, to = typeof named === "object" && named.kind === "plugin" ? named.plugin_id : undefined;
+      const let_go = () => work !== undefined && to !== undefined && unattendedGrant(homePermissionServiceFor(home.directory), project_id, plugin_id, work)?.coverage.hands?.some(one => one.plugin_id === to) === true;
+      if (own !== undefined ? "definition" in scope && !scope.definition.action.permissions.includes(permission) : !pressedByPerson(scope.caller) && !let_go()) throw own === undefined ? refused.person() : refused.call();
       const needs = own === undefined ? [permission, ACTIONS_DELEGATE_PERMISSION] : [permission], signals = [scope.signal, control?.signal].filter(signal => signal !== undefined), signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
-      const assertCurrent = () => { signal?.throwIfAborted(); holds(...needs); assertCapturedPluginActionCurrent(scope, context); requireSynchronous(control?.assert_authority_current?.(), "Final authority check must be synchronous"); };
+      const assertCurrent = () => { signal?.throwIfAborted(); holds(...needs); if (work !== undefined && !let_go()) throw refused.person(); assertCapturedPluginActionCurrent(scope, context); requireSynchronous(control?.assert_authority_current?.(), "Final authority check must be synchronous"); };
       const beforeEffect = async () => {
         assertCurrent();
         if ("definition" in scope) await scope.caller.beforeEffect(); else await scope.caller.validate_permissions?.([permission]);
@@ -88,7 +93,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       };
       assertCurrent();
       const pieces_of_work = control?.work ? withPluginWork(scope.caller.pieces_of_work, plugin_id, control.work) : scope.caller.pieces_of_work;
-      return works().start(caller, { request_id, title, task, goal, workspace_id, materials, caller_tells, ...(pieces_of_work?.length ? { pieces_of_work } : {}), asked_in: scope.caller.runtime_session_id,
+      return works().start(caller, { request_id, title, task, goal, workspace_id, materials, caller_tells, ...(pieces_of_work?.length ? { pieces_of_work } : {}), asked_in: scope.caller.runtime_session_id, work,
         by: role ? ownRole(role) : { ...(named === undefined ? {} : { role: named as CharacterTaskSelection }) } }, { beforeEffect, assertCurrent, signal });
 
       function ownRole(role: OwnRole["own"]): OwnRole {
@@ -108,10 +113,19 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       // As whoever called: the plugin tells nobody of a role they may not read themselves (C-11).
       return works().roles(whose, () => reach.invoke<CharacterRoleCatalog>(characterRoleActions.list, {}));
     },
-    async read(id) { holds(); assertPluginReadCurrent(context); return works().read(whose, String(id)); },
-    async stop(id) {
+    async read(id, change) {
+      holds(); assertPluginReadCurrent(context);
+      if (!change) return works().read(whose, named(id));
+      const signals = [currentPluginInvocation()?.signal, change.signal].filter(signal => signal !== undefined);
+      const at = await works().readAfter(whose, named(id), change.after, signals.length ? AbortSignal.any(signals) : undefined);
+      holds(); assertPluginReadCurrent(context);
+      return at;
+    },
+    async stop(id, also) {
       await awaitPluginEffect(); assertPluginActionCurrent(context); holds();
-      await works().stop(whose, String(id), { beforeEffect: async () => { await awaitPluginEffect(); }, assertCurrent: () => { holds(); assertPluginActionCurrent(context); } });
+      // What the person does there themselves ends at their own press alone.
+      if (also && !pressedByPerson(currentPluginInvocation()!.caller)) throw refused.person();
+      await works().stop(whose, named(id), { beforeEffect: async () => { await awaitPluginEffect(); }, assertCurrent: () => { holds(); assertPluginActionCurrent(context); } }, also && { theirs: true });
     },
   });
   return { client, dispose() { active = false; } };

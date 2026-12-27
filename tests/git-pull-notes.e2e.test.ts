@@ -45,7 +45,7 @@ test("115-9 the person turns on being heard on GitHub where Git's settings are, 
   const zh = pageText("zh", "git");
   const title = card.indexOf(zh("git.notes.card.title")), trigger = card.indexOf(zh("git.notes.card.read", { account: "linwan" }));
   assert.ok(title >= 0 && trigger > title, card);
-  assert.match(card.slice(trigger), /委派给可修改项目文件的插件\s*Coder[\s\S]*提交、推送/u);
+  assert.match(card.slice(trigger), /将工作交给 Coder[\s\S]*提交、推送/u);
   await shot("card");
   await press(`${CARD} [data-framed-control="later"]`);
   await shows(`document.querySelector('${SWITCH}')?.disabled === false && !document.querySelector('[data-git-notes-card]')`);
@@ -84,6 +84,6 @@ test("115-9 the person turns on being heard on GitHub where Git's settings are, 
   await git.click(SWITCH);
   await shows(`document.querySelector('${SWITCH}')?.checked === false && !document.querySelector('${SWITCH}').disabled`);
   await wait("true");
-  for (const end = Date.now() + 20_000; !s.coding.stops.length; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the round is stopped");
+  for (const end = Date.now() + 20_000; !await s.coding.stopped(); await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "the round is stopped");
   assert.equal((await view()).on, false);
 });

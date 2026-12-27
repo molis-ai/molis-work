@@ -339,6 +339,8 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
   const b = await open(t);
   if (!b) return;
   await b.plugin(PAGES);
+  const tab = "[data-titlebar-tabs] .tab-item[aria-current]";
+  const before = await b.box(tab);
   const tools = await b.evaluate<string[]>("[...document.querySelectorAll('[data-side-tool]:not([hidden])')].map(node => node.dataset.sideTool)");
   assert.ok(tools.length >= 4, tools.join());
   // Which named motions the page plays, from here and after the reload below. A driven browser keeps pages still
@@ -358,7 +360,9 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
   }
   assert.ok((await b.box("[data-tab-pane-body]")).right < (await b.box("[data-side-panel]")).left, "the work gave way");
   const column = await b.box("[data-side-panel]");
-  assert.ok(column.top === 8 && blocks[0]!.top === 8, "the cards float from the top of the window");
+  assert.deepEqual(await b.box(tab), before, "opening the column leaves the selected tab in place");
+  assert.equal(column.top, before.top, "the column starts at the top of the selected tab");
+  assert.equal(blocks[0]!.top, before.top, "the first card keeps that edge even when folded");
   assert.ok((await b.box("[data-layout-open]")).right <= column.left, "the split key stands clear of them");
   assert.ok(await b.evaluate(`(() => { const r = document.querySelector('[data-side-block="${open4[0]}"] [data-side-fold]').getBoundingClientRect(); return document.elementFromPoint(r.left + 4, r.top + r.height / 2)?.closest('[data-side-block]') !== null; })()`), "the top strip leaves the first card to the pointer");
   assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way').length"), 1, "the sheet glided aside once, as the column came");
@@ -373,7 +377,13 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
   await b.waitFor("document.querySelectorAll('[data-side-block]:not([hidden])').length === 4");
   await b.settle();
   assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way')"), [], "the column restored with the page stands in its place");
-  for (const tool of open4) await b.click(`[data-side-tool="${tool}"]`);
+  for (const [at, tool] of open4.entries()) {
+    await b.click(`[data-side-tool="${tool}"]`);
+    await b.settle();
+    const [first] = await state();
+    assert.equal(first?.key, open4[at + 1], "the next card is now first");
+    if (first) assert.equal(first.top, before.top, "the next card takes the same top edge");
+  }
   await b.waitFor("document.querySelector('[data-side-panel]').hidden");
   assert.equal(await b.evaluate("document.body.dataset.sideOpen"), "false");
   assert.deepEqual(await b.evaluate("window.motions.filter(id => id === 'mw-give-way').length"), 1, "and glides back as the last block goes");
@@ -541,6 +551,11 @@ test("a split stands in the top strip: each pane's tabs over its own sheet, clea
   await b.click('[data-side-tool="files"]');
   await b.waitFor("document.querySelector('[data-side-body=files]')?.checkVisibility()");
   await b.settle();
+  const tab = await b.box("[data-tab-pane].is-focused .tab-item[aria-current]");
+  const card = await b.box('[data-side-block="files"]');
+  assert.equal(card.top, tab.top, "a single card lines up with the top row of split tabs");
+  const title = await b.box('[data-side-block="files"] [data-side-fold]');
+  assert.ok(Math.abs(title.top + title.height / 2 - tab.top - tab.height / 2) <= 1, "the card name and tab share a center line");
   const pages = await pluginFrameBrowser(t, b, PAGES);
   const todo = await pluginFrameBrowser(t, b, TODO);
   await todo.click("[data-todo-quick-input]");

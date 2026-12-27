@@ -9,6 +9,8 @@ export function checkTarget(checks: Checks, { id, name }: Checks[number]): strin
 }
 /** A name can hold anything, a new line too, so a target is not taken apart to find its check. */
 export const checkOf = (checks: Checks, target: string): Checks[number] | undefined => checks.find(check => checkTarget(checks, check) === target);
+/** The one that can do it here now, else the first, which says why not. */
+export const bestTaker = <T extends { readonly problem: string | null }>(takers: readonly T[], here: (taker: T) => boolean): T | undefined => takers.find(taker => taker.problem === null && here(taker)) ?? takers[0];
 /** For the person to read. */
 export const checkNameOf = (target: string): string => target.replace(/\n#\d+$/u, "");
 
@@ -18,7 +20,7 @@ export const checkNameOf = (target: string): string => target.replace(/\n#\d+$/u
  * on by one: its own version of those rules would be the one in the folder.
  */
 export type FixBlock = "rules" | "unread" | "fork" | "taker" | "folder" | "branch" | "merging" | "behind";
-export function fixBlock(pull: Pick<PullDetail, "rules" | "files" | "files_total" | "from_fork" | "here" | "head_sha">, { taker, local }: { readonly taker: NonNullable<PullFixes["taker"]>; readonly local: PullFixes["local"] }): FixBlock | null {
+export function fixBlock(pull: Pick<PullDetail, "rules" | "files" | "files_total" | "from_fork" | "here" | "head_sha">, { taker, local }: { readonly taker: PullFixes["takers"][number]; readonly local: PullFixes["local"] }): FixBlock | null {
   if (pull.rules.length) return "rules";
   // GitHub gives the first hundred: the rules may be among those that were not read.
   if (pull.files.length < pull.files_total) return "unread";

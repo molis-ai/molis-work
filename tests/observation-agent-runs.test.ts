@@ -62,7 +62,7 @@ async function round(t: test.TestContext, observeRun: (start: { owner: typeof ow
     text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_version_uuid: "e560a65c-956d-4321-b7e7-3b31fb123a47" }],
     role: { role_id: "reader", execution: "read-only", host_tools: ["context-remaining"],
       prompts: [resolvedPrompt("reader.base", "Read carefully; answer in one line.")],
-      skills: [{ ref: skill, origin: "own", name: "Release notes", tools: [], named: true, body: "Group the notes by area." }] } }, { call_id: "call-start-1" });
+      skills: [{ ref: skill, name: "Release notes", tools: [], named: true, body: "Group the notes by area." }] } }, { call_id: "call-start-1" });
   return { home, handle, received, view: await finished(adapter, handle) };
 }
 

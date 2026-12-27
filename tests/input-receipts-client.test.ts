@@ -65,7 +65,8 @@ function receipts(locale = "zh") {
     addEventListener: (type: string, listener: (event: object) => void) => { pointer.set(type, [...pointer.get(type) ?? [], listener]); } };
   const point = (type: string, target: Node) => { for (const listener of pointer.get(type) ?? []) listener({ type, target, pointerType: "mouse" }); };
   const program = vm.runInNewContext(`(${INPUT_RECEIPTS_CLIENT_SCRIPT})`, {
-    document: { createElement: (tag: string) => new Node(tag), body, get activeElement() { return focus.on; } }, window, Node, clearTimeout, queueMicrotask, crypto: { randomUUID: () => `key-${++keys}` },
+    document: { createElement: (tag: string) => new Node(tag), body, get activeElement() { return focus.on; } },
+    window, Node, Element: Node, clearTimeout, queueMicrotask, crypto: { randomUUID: () => `key-${++keys}` },
   }) as (read: Translate) => { release(owner: object): void; line(owner: object, turn: Turn, round?: object, act?: Actions): Node | null; tray(owner: object, queued: object[] | undefined, round?: object, act?: Pick<Actions, "withdraw">): Node | null;
     link(owner: object, inputId: string): Node | null; step(state: string): string; added(owner: object, inputId: string): string;
     source(owner: object, run_id: string, read_by: string): { text: string; open(): void } | undefined; redraw(owner: object): void };

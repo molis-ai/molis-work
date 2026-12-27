@@ -8,6 +8,8 @@ import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
   AgentMcpLibrary,
@@ -794,12 +796,13 @@ test("review replay preserves consumed approval and refuses changed content unde
   assert.equal(queue.get(request.review_id)?.project_id, request.project_id);
 });
 
-test("selected own Skills freeze only declared bodies and reject undeclared, duplicate, wider or ignored selections", async () => {
+test("chosen Skills freeze as the catalog has them, whatever the request says of them, and reject missing, duplicate or ignored selections", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService({ cautious: [BOARD] }) });
-  const definition = { skill_id: "read-method", version: 1, name: "Read", summary: "Read evidence", tools: ["read-file"], body: "Use actual source evidence." };
-  const source = { source: { kind: "plugin" as const, plugin_id: PLUGIN }, install_id: "install-1" };
-  const own = { ...source, skill_id: definition.skill_id };
-  const granted = { ...authority, skill_source: source, manifest: { ...manifest, roles: [{role_id: "reader", name: "Reader", host_tools: ["read-file"]}], skills: [definition] }, skills: [definition] };
+  const chosen = { source: { kind: "plugin" as const, plugin_id: PLUGIN }, install_id: "install-1", skill_id: "read-method" }, kept = { body: "Use actual source evidence." };
+  const skillCatalog = { named: [], consumer: "agent", list: async (_consumer: string, refs: (typeof chosen)[]) => refs.map(ref => ({ ref, tools: ["read-file"], resources: [] })),
+    readBodies: async (_consumer: string, refs: (typeof chosen)[]) => refs.map(ref => ref.skill_id === chosen.skill_id ? { ok: true, ref, name: "Read", body: kept.body } : { ok: false, ref, reason: "not_current" }) } as never;
+  const granted = { ...authority, skillCatalog, manifest: { ...manifest, roles: [{role_id: "reader", name: "Reader", host_tools: ["read-file"]}] } };
   let received: AgentStartRequest | undefined;
   let starts = 0;
   const adapter = adapterFor({ runtimeId: "prologue", supported: ["skills"] });
@@ -807,17 +810,14 @@ test("selected own Skills freeze only declared bodies and reject undeclared, dup
   adapter.start = async request => { starts++; received = request; const handle = await start(request);
     handle.frozen.skills = (request.role?.skills ?? []).map(({body: _body, ...skill})=>skill);return handle; };
   host.register(adapter);
-  const request = {...startRequest("reader"), skills: [own], role: {role_id: "reader", execution: "read-only" as const, host_tools: [], prompts: [], skills: [{ref: own, origin: "own" as const, name: "forged", tools: [], named: true, body: "malicious replacement"}]} };
+  const request = {...startRequest("reader"), skills: [chosen], role: {role_id: "reader", execution: "read-only" as const, host_tools: [], prompts: [], skills: [{ref: chosen, name: "forged", tools: [], named: true, body: "malicious replacement"}]} };
   const run = await host.start("prologue", request, granted);
-  assert.equal(received?.role?.skills?.[0]?.body, definition.body);
-  assert.deepEqual(run.frozen.skills[0], { ref: own, origin: "own", name: "Read", tools: ["read-file"], named: false });
-  definition.body = "changed after start";
+  assert.deepEqual(run.frozen.skills[0], { ref: chosen, name: "Read", tools: ["read-file"], named: false });
+  kept.body = "changed after start";
   assert.equal(received?.role?.skills?.[0]?.body, "Use actual source evidence.");
-  // A Skill this plugin does not declare is no own Skill; with no catalog bound, nothing else can resolve it.
-  await assert.rejects(host.start("prologue", {...request,skills:[{...own,skill_id:"other-method"}]},granted),{ code: "agent.capability_unavailable" });
+  await assert.rejects(host.start("prologue", {...request,skills:[{...chosen,skill_id:"other-method"}]},granted),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-refused" });
   await assert.rejects(host.start("prologue", {...request,skills:[...request.skills,...request.skills]},granted),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-duplicate" });
-  const wider = {...definition,tools:["run-command"]};
-  await assert.rejects(host.start("prologue",request,{...granted,manifest:{...granted.manifest,skills:[wider]},skills:[wider]}),{ code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.skill-tools", text_args: { name: "Read" } });
+  await assert.rejects(host.start("prologue",request,{...granted,skillCatalog:undefined}),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.no-skill-catalog" });
   assert.equal(starts,1,"invalid methods never reach a runtime");
   adapter.start = start;
   await assert.rejects(host.start("prologue",request,granted),{ code: "agent.role_execution_exceeded", text_key: "common.error.invalid" });

@@ -42,7 +42,6 @@
     "ppt.empty.title": "プレゼンテーションがまだありません",
     "ppt.error.color-invalid": "色は #336699 のような形式で指定してください。",
     "ppt.error.conflict": "このプレゼンテーションは別の場所で更新されました。残したい変更をコピーしてから、再読み込みして保存してください。",
-    "ppt.error.copy-conflict": "別の版からすでにコピーを作成しました。編集したい版を選び直してください。",
     "ppt.error.destination-conflict": "移動先に内容の異なる同じプレゼンテーションがあるため、上書きしませんでした。",
     "ppt.error.fixed-required": "このプレゼンテーションの固定版のうち、開けるものを選んでください。",
     "ppt.error.fixed-unavailable": "ここでは現在、固定版を保存できません。下書きはそのままです。",

@@ -144,7 +144,7 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
     return { text: [missing, item.preview_text].filter(Boolean).join("\n"), truncated: true };
   }
   if (copy.item.sensitive || copy.item.reference_only) return { text: "" };
-  if ("bytes" in copy) return { text: copy.bytes.toString("utf8") };
+  if ("bytes" in copy) return { text: fileText(copy.bytes) ?? (tryUiText("shelf.error.convert-to-text") ?? "") };
   if (!documents?.extract) return { text: tryUiText("shelf.subject.unavailable") ?? "Unable to read text: extraction service is unavailable." };
   const { extract, signal } = documents;
   signal?.throwIfAborted();
@@ -265,7 +265,8 @@ export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promis
       const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash, item.relative_path]);
       const { bytes } = readFile(item.item_id), page = item.kind === "url" || item.kind === "website";
       const file = { subject, revision, title: item.name, media_type: page && !media.startsWith("text/") ? "text/plain" : media };
-      return { ...fileContentOf(page || media.startsWith("text/") ? { ...file, text: bytes.toString("utf8") } : { ...file, bytes: new Uint8Array(bytes) }),
+      const text = page || media.startsWith("text/") ? fileText(bytes) : null;
+      return { ...fileContentOf(text === null ? { ...file, bytes: new Uint8Array(bytes) } : { ...file, text }),
         sensitive: item.sensitive === true };
     }),
   ];

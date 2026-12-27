@@ -33,6 +33,8 @@ export interface MaterialExtraction {
     processed_pages: number;
     total_pages: number;
     issues: string[];
+    /** Only for a PDF with pages that hold no text of their own: they were recognized (`used`), or why they could not be. */
+    recognition?: "used" | "unavailable" | "timeout" | "failed";
   };
 }
 export interface MaterialLimits {
@@ -48,6 +50,7 @@ export interface MaterialExtractionOptions {
   startPage?: number;
   timeoutMs?: number;
   textFormat?: "text" | "markdown";
+  /** Left out, a PDF gives its own text, and pages that hold none (a scan) are recognized. `text` stops at its own text; `ocr` goes to the recognizer at once. */
   pdfMode?: "text" | "ocr";
   /** Explicit BCP 47 recognition languages, in order. Otherwise the native engine auto-detects, preferring the active UI language. */
   ocrLanguages?: readonly string[];

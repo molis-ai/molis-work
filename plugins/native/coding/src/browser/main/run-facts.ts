@@ -1,5 +1,5 @@
 import { toldSince } from "../../page/round-reading.js";
-import { catalogLabels, isRoundDirectory, materialLabels, methodLabel } from "../../words.js";
+import { catalogLabels, isRoundDirectory, materialLabels } from "../../words.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { format, listArg, icon, t as uiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingUsageSummary } from "../../words.js";
@@ -18,7 +18,7 @@ function factsOf(page: Page, run: RunView): { values: Fact[]; unused: string[] }
   values.push([readText("coding.facts.role"), page.s.ROLE_NAMES[f.role_id] ?? f.role_id]);
   if (f.skills.length) {
     const label = catalogLabels(page.s.state.skills ?? []);
-    values.push([readText("coding.facts.methods"), format.list.text(f.skills.map(skill => skill.origin === "own" ? methodLabel(skill) : label(skill)))]);
+    values.push([readText("coding.facts.methods"), format.list.text(f.skills.map(label))]);
   } else unused.push(readText("coding.attach.method"));
   // Everything on in the space reaches a round; its Character may leave some of it out.
   if (f.action_gateway) values.push([readText("coding.facts.actions"), readText(f.character?.action_tools ? "coding.facts.actions-limited" : "coding.facts.actions-open")]);

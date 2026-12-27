@@ -1736,15 +1736,6 @@
     "coding.permission.materials-read.reason": "将添加或粘贴的图片保存为会话附件。带图发送时，图片会交给模型。",
     "coding.permission.model-read.reason": "读取全局模型设置里可用的模型，供每一轮选用；不发起模型请求",
     "coding.permission.model-invoke.reason": "可选：起草提交说明，并给未命名的对话起标题",
-    "coding.permission.notifications-write.reason": "在 AI 提问、本轮完成或执行未完成时向你发送通知",
-    "coding.notice.asks": "等待你的回复",
-    "coding.notice.asks-about": "AI 提问或等待你决定是否继续时",
-    "coding.notice.round-done": "本轮已结束",
-    "coding.notice.round-done-about": "Coding 一轮执行完成或中途停止时",
-    "coding.notice.asking": "「{title}」有需要回答的问题",
-    "coding.notice.held": "「{title}」正等你决定是否继续",
-    "coding.notice.finished": "「{title}」本轮已完成",
-    "coding.notice.unfinished": "「{title}」本轮未完成",
     "coding.action.round-materials.title": "为 Coding 自动续做的轮次更新目标",
     "coding.action.round-materials.description": "Coding 对话自动续做时，将你在等待期间修改过的目标传给新一轮。仅读取，不修改。",
     "coding.action.subtasks-conversation.title": "查看子任务对话",
@@ -2045,6 +2036,14 @@
     "coding.agent-prompt.rerun-check.title": "重新运行已核实的检查",
     "coding.agent-prompt.rerun-check.purpose": "核实原命令和当前项目后，只重新运行这项检查。",
     "coding.change.reader.check-record": "回到 Coding 查看本轮记录",
-    "coding.wait.any-of": "{items} 中的任一项"
+    "coding.wait.any-of": "{items} 中的任一项",
+    "coding.skill.coding-diagnose-fix.when-to-use": "有缺陷、测试没过，或行为和预期不一样时。",
+    "coding.skill.coding-diagnose-fix.when-not-to-use": "要做新功能时（用「实现需求」）。",
+    "coding.skill.coding-git-delivery.when-to-use": "要提交、推送、开 PR，或整理成果准备交付时。",
+    "coding.skill.coding-git-delivery.when-not-to-use": "只需要写一条提交说明时（用「提交说明」）。",
+    "coding.skill.coding-implement-change.when-to-use": "一个功能或一处行为改动牵涉到多处代码时。",
+    "coding.skill.coding-implement-change.when-not-to-use": "只改一小处，或原因还没找到时（用「定位并修复问题」）。",
+    "coding.skill.coding-review-change.when-to-use": "要审查一段代码、一组改动、一条分支或一个 PR 时。",
+    "coding.skill.coding-review-change.when-not-to-use": "还要把问题一起改掉时（用「定位并修复问题」）。"
   }
 }

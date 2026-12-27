@@ -1,4 +1,5 @@
 import type { UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbortError as defaultIsAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "../page/decision-actions.js";
 import { responseFailure } from "./dom.js";
@@ -29,7 +30,7 @@ export interface EventDocumentReading {
 }
 
 export interface EventSubmissionHost {
-  readonly isAbortError: (error: unknown) => boolean;
+  readonly isAbortError?: (error: unknown) => boolean;
   readonly showError?: (fallback: string, error?: unknown) => void;
   readonly showStatus?: (message: string) => void;
   readonly projectReview?: UiProjectReviewPort;
@@ -168,7 +169,7 @@ function createRecoveryFlow(
   clearDecision: (form: HTMLFormElement) => void,
   reread: (goal: string, restore: EventRestore) => Promise<boolean | null>,
 ) {
-  const { isAbortError, showError, showStatus, drafts } = host;
+  const { isAbortError = defaultIsAbortError, showError, showStatus, drafts } = host;
   const readEventState = async (goal: string): Promise<EventState> => {
     try { return await molisWorkRequest<EventState | null>(goalPath(goal, "/event-state")) ?? {}; }
     catch { /* The conflict still shows; only its current values are left out. */ return {}; }

@@ -513,9 +513,10 @@ test("plugin stores move with the same id, copy independently and receive handed
   ppt.close(); pptQ4.close();
 
   const datasets = openDatasetStore(home, "personal"), datasetsQ4 = openDatasetStore(home, "q4");
-  const table = datasets.receiveCsv("d-1", "答卷", "提交时间,整体满意度\n2026-09-28,4\n2026-09-28,5");
+  const csv = "提交时间,整体满意度\n2026-09-28,4\n2026-09-28,5", table = datasets.receiveCsv("d-1", "答卷", csv);
   assert.deepEqual([table.columns.length, table.rows.length], [2, 2]);
-  assert.equal(datasets.receiveCsv("d-1", "答卷", "x").id, table.id);
+  assert.equal(datasets.receiveCsv("d-1", "答卷", csv).id, table.id);
+  assert.throws(() => datasets.receiveCsv("d-1", "答卷", "x"), { code: "actions.request_reused" });
   const movedTable = carry(datasets, datasetsQ4, table.id);
   assert.deepEqual([movedTable.id, movedTable.version], [table.id, table.version]);
   datasets.close(); datasetsQ4.close();

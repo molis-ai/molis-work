@@ -1,4 +1,5 @@
 // A table's rows are records of their own: read a page at a time, saved a cell at a time, added up in code, and synced whole.
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +16,7 @@ function openStore(t: TestContext) {
   const db = openTestSqlite(":memory:"), writes: string[] = [];
   t.after(() => { db.close(); });
   db.exec(DATASET_DATABASE.schema);
-  const store = new DatasetStore({
+  const store = new DatasetStore({ requests: requestsOver(db),
     get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
     run: (sql, params = []) => { const result = db.prepare(sql).run(...params); writes.push(`${/dataset_rows/u.test(sql) ? "rows" : "table"}:${result.changes}`); return result; },

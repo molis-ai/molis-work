@@ -17,6 +17,7 @@ import {
   conversationOf,
   forWorkOfPart,
   handedInRound,
+  inTurn,
   ownConversation,
   PARKED_TASK,
   queuedAnswerOf,
@@ -24,8 +25,6 @@ import {
   sessionRef,
   STOPS_WITHIN_MS,
   tellNews,
-  tellsOfFrozen,
-  toldOfNow,
   worksForPart,
   type OwnCall,
   type OwnControl,
@@ -117,12 +116,18 @@ export async function controlOwnRound(state: PluginSceneState, of: DispatchConve
 
 /** A round was taken by the runtime, whoever started it (`AgentHost.start`): one of its own is followed to its end. A part is followed where it is started. */
 export function beganOwnRound(state: PluginSceneState, { ref: run, frozen }: AgentRunHandle): void {
-  if (!tellsOfFrozen(state, frozen) || !ownConversation(state, run.session_id)) return;
-  let last: AgentRunPhase | undefined;
+  const own = ownConversation(state, run.session_id);
+  if (frozen.one_call || !own) return;
+  // After what is still being told of the round before it, or that would be told once this one has begun. A round is taken, whether or not this can be written.
+  inTurn(state, run.session_id, () => { if (!state.closed) state.ports.passed(own); });
+  watchOwnRound(state, run);
+}
+/** Told of as it stands, each time that is otherwise, until it is over. `last`: how it stood as it was told of already. */
+function watchOwnRound(state: PluginSceneState, run: AgentRunRef, last?: AgentRunPhase): void {
   const off = state.adapter.observe(run, ({ phase }) => {
     if (phase === last) return;
     last = phase;
-    if (!state.closed) { tellNews(state, run.session_id); state.ports.answered?.changed(); }
+    if (!state.closed) { tellNews(state, run.session_id); state.ports.changed(); }
     if (isTerminalAgentPhase(phase)) queueMicrotask(() => off());
   });
 }
@@ -163,9 +168,9 @@ export async function holdPartStopped(state: PluginSceneState, { id }: DispatchC
 export async function underPartAuthority(state: PluginSceneState, part: DispatchConversation, also: PartStart = {}) {
   const { starts } = state.dispatches, { owner, slots } = state.ports, { check, accepted } = await starts.guardRound(part, also.person !== undefined);
   const round = await handedInRound(state, part), { frozen } = round;
-  // What the call that handed it out carried is that call's: the person's words in it, what a schedule or an outside task told it, who made it,
+  // What the call that handed it out carried is that call's: the person's words in it, what a schedule or an outside task told it, who made it and whether anybody was there,
   // whose work that call was, and the side panel, which no part has (S-surface-round).
-  const { original_input: _words, round_instructions: _told, executor_task: _task, startedBy: _starter, sidePanel: _panel, pieces_of_work: _of, ...authority } = await state.ports.authorize(part);
+  const { original_input: _words, round_instructions: _told, executor_task: _task, startedBy: _starter, nobody_there: _alone, sidePanel: _panel, pieces_of_work: _of, ...authority } = await state.ports.authorize(part);
   const current = (purpose?: "stop-record") => { state.ports.assertActive(); check(purpose); };
   const under: AgentStartAuthority = { ...authority, ...await forWorkOfPart(state, part, also), within: frozen, ...(authority.actions ? { actions: async (runtime, r) => ({ ...withinCharacter(await authority.actions!(runtime, r), frozen.character), reader: "work" as const }) } : {}),
     ...(also.task_instruction ? { task_instruction: also.task_instruction } : {}),
@@ -388,10 +393,17 @@ export async function attachPluginDispatches(state: PluginSceneState, signal?: A
  * other ended was told then. No round waits for this look, and one that cannot be read keeps no other from it.
  */
 export async function lookAgainAtOwn(state: PluginSceneState, signal?: AbortSignal): Promise<void> {
+  const { handouts } = state.boards, { sessions } = await state.adapter.sessionsOf!(state.ports.owner);
   const waiting = new Set((await state.adapter.collaboration!.read(state.ports.owner.project_id)).flatMap(view => openWaits(view).length ? [view.session_id] : []));
-  for (const id of await toldOfNow(state)) try {
-    const phase = (await state.adapter.readSession(sessionRef(id))).latest_run?.phase;
+  for (const { session_id: id } of sessions) try {
+    const phase = waiting.has(id) ? undefined : (await state.adapter.readSessionStatus!(sessionRef(id))).status.latest_phase;
     if (signal?.aborted) return;
-    if (waiting.has(id) || phase === "cancelled" || phase !== undefined && !isTerminalAgentPhase(phase)) tellNews(state, id, true);
+    if (phase === null || phase !== undefined && phase !== "cancelled" && isTerminalAgentPhase(phase)) continue;
+    await handouts.load(id);
+    if (!ownConversation(state, id) || signal?.aborted) continue;
+    tellNews(state, id, true);
+    // One that still asks is answered, or closed with what it asks, from here on.
+    const open = (await state.adapter.readSession(sessionRef(id))).latest_run;
+    if (open && !isTerminalAgentPhase(open.phase) && !signal?.aborted) watchOwnRound(state, open.ref, open.phase);
   } catch (error) { state.ports.failures.failed(id, error); }
 }

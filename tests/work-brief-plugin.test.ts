@@ -414,7 +414,7 @@ test("WBR-03 WBR-07 a saved brief freezes what each sentence stood on; BP work-b
   assert.deepEqual(await call<BriefSaved>(workBriefActions.save, { request_id: "r-1", draft }), saved, "the same request returns the same result");
   assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1]);
   assert.deepEqual(await refusal(call(workBriefActions.save, { request_id: "r-1", draft: { claims: [{ text: "另一份", supplied_by: "owner" }] } })),
-    ["work_brief.conflict", "common.error.conflict"]);
+    ["actions.request_reused", "common.error.request-reused"]);
   assert.deepEqual(await refusal(call(workBriefActions.save, { request_id: once(), draft: { claims: [{ text: "口述却带依据。", supplied_by: "owner", cites: [cite] }] } })),
     ["work_brief.invalid", "work-brief.error.owner-citations"]);
   assert.deepEqual((await allVersions(page => call(workBriefActions.versions, page))).map(head => head.version), [1], "a told sentence that carries cites saves nothing");

@@ -1,6 +1,6 @@
 import { isTerminalOrReconcilingAgentPhase, type AgentSavedHistoryRun } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { bindDiffFolds } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { bindReadingChanges, paintReading, setOriginalReply } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
+import { bindReadingChanges, bindTakeBack, paintReading, setOriginalReply } from "@molis-ai/molis-work-plugin-sdk/conversation-reading";
 import { renderStateRing, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RoundOutcomes } from "../../rounds.js";
 import { createRoundReading, roundMenuHtml, spell, type ReadContext, type ReadRun, type StepAnswer } from "../../page/round-reading.js";
@@ -169,7 +169,9 @@ export function createRoundView(page: Page) {
       failed: error => molisWorkRequest.text(error, uiText.text("coding.reading.changes-failed")), empty: uiText.text("coding.change.reader.no-text-review") },
   });
   bindDiffFolds(turns, { signal: lifetime.signal });
-  lifetime.own(() => { changes.dispose(); menu.remove(); });
+  const takeBack = bindTakeBack(turns, { host: page.host, failed: error => status(page, { error }), settled: () => { void page.s.ports.refresh(); },
+    session: () => page.s.runtimeId && page.s.runtimeSessionId ? { runtime_id: page.s.runtimeId, session_id: page.s.runtimeSessionId } : null });
+  lifetime.own(() => { changes.dispose(); takeBack.dispose(); menu.remove(); });
 
   return { draw, drawSaved, tick, explainFailure: reading.explainFailure };
 }

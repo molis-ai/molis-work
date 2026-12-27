@@ -15,13 +15,18 @@ export interface WorkspaceFileQuery {
    * `services.actions`): the person, the Agent, workflows, MCP clients and a generated
    * (sandbox) plugin, which calls as the plugin audience without that identity, are all refused.
    */
-  kind: "directory" | "text" | "bytes";
-  /** Optional byte budget for this caller's single file read. */
+  /**
+   * `text` is the file's own UTF-8 text, exact enough to write back. `words` is what the file says, for reading alone: a text in whatever encoding
+   * it was saved, or the words the platform's document reader finds in a PDF or an Office file (scanned pages recognized).
+   */
+  kind: "directory" | "text" | "words" | "bytes";
+  /** Optional byte budget for this caller's single file read; a document read for its words has the document reader's own. */
   max_bytes?: number;
 }
 export type WorkspaceFileResult =
   | { outcome: "directory"; entries: readonly { name: string; path: readonly string[]; kind: "file" | "directory" | "other" }[]; truncated: boolean }
-  | { outcome: "text"; text: string; fingerprint: string; mode?: GitFileMode }
+  /** Only for `words`: `truncated`, the document says more than was read out of it; `issues`, how it was read and what is missing, in the reader's language. */
+  | { outcome: "text"; text: string; fingerprint: string; mode?: GitFileMode; truncated?: true; issues?: readonly string[] }
   /** The file's bytes, base64. */
   | { outcome: "bytes"; data: string; bytes: number; fingerprint: string }
   | { outcome: "too-large"; bytes: number; limit: number }
@@ -488,10 +493,10 @@ export const workspaceReadActions = {
       }, required: ["workspace_id", "path"] }), ["plugin"]),
   } as ActionDefinition<{ workspace_id: string; path: readonly string[] }, WorkspaceSymbols>,
   file: { capability_id: "projects.workspace.files.read", operation: "query",
-    action: /* @__PURE__ */ workspaceRead("Read a project workspace file", "List a directory or read text in a linked project workspace using a relative path. Use kind=directory or text. Whole-file bytes for image or PDF previews require a host-run plugin with workspace:read. People, built-in agents, workflows, MCP clients and generated sandbox plugins receive actions.forbidden for bytes. Read only.",
+    action: /* @__PURE__ */ workspaceRead("Read a project workspace file", "List a directory or read a file in a linked project workspace using a relative path. Use kind=directory, kind=text for a UTF-8 text file, or kind=words for what a PDF, an Office file or a text in another encoding says. Whole-file bytes for image or PDF previews require a host-run plugin with workspace:read. People, built-in agents, workflows, MCP clients and generated sandbox plugins receive actions.forbidden for bytes. Read only.",
       /* @__PURE__ */ inputSchemaFor<WorkspaceFileQuery>()({ type: "object", properties: { workspace_id: { type: "string", minLength: 1, title: "Working folder" }, path: { type: "array", items: { type: "string", minLength: 1 }, maxItems: 256, title: "Path" },
         max_bytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
-        kind: { enum: ["directory", "text", "bytes"], title: "Read a directory, text or a whole file. Only host-run plugins may request bytes." } }, required: ["workspace_id", "path", "kind"] })),
+        kind: { enum: ["directory", "text", "words", "bytes"], title: "Read a directory, a UTF-8 text, the words of any document, or a whole file. Only host-run plugins may request bytes." } }, required: ["workspace_id", "path", "kind"] })),
   } as ActionDefinition<WorkspaceFileQuery, WorkspaceFileResult>,
 } as const;
 

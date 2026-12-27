@@ -23,7 +23,6 @@ import { rethrowIfCancelledOrDenied } from "./errors.js";
 import { checkCarried, checkPicks, codingMaterialKey, leftOutMentions, worktreeReads, worktreeSplit } from "./materials.js";
 import type { CodingExecution } from "./routes.js";
 import { checkRoundNotices, chosenEffort, chosenModel, text } from "./run-inputs.js";
-import { sessionNotices } from "./notices.js";
 import english from "../locales/en.json" with { type: "json" };
 import { KNOWLEDGE_CATALOG_RELATED, KNOWLEDGE_CATALOG_WHOLE_PIECES, KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeCatalogText, knowledgeCatalogWhole } from "@molis-ai/molis-work-contracts/services/knowledge";
 
@@ -50,10 +49,6 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
   async function followRound(control: PluginJobControl, round: NonNullable<Parameters<typeof begin>[0]>) {
     const { run } = round;
     let since: string | null = null, shape = "";
-    // A call refused after its Run was accepted has nothing told in its name.
-    const notices = round.receipted ? sessionNotices(context, sessionId, () => execution.sessions.get(projectId, sessionId)) : undefined;
-    // The last round's end is old news once another starts.
-    await notices?.over();
     for (;;) {
       // As the installation (R8): the job's signal ends the wait, and its check drops an answer that arrives after the job lost its authority.
       const waited: { version: string; view: AgentRunView } = await context.services!.actions!.invoke(agent.waitRun, [session, run, since, 25_000],
@@ -72,7 +67,6 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
           && current.runtime_session_id === session.session_id && current.state !== "queued"
           && (over || (!current.archived && current.updated_at === record.updated_at)));
       }
-      await notices?.asks(view);
       if (!over) continue;
       // Notification only: terminal does not mean every tool succeeded or that a file changed.
       // The activation-owned events client rejects publication after stop/revocation.
@@ -85,11 +79,6 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       if (view.phase !== "reconcile-required" && await openWait().catch(openWait).catch(() => undefined)) {
         const latest = execution.sessions.get(projectId, sessionId);
         await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", nextUpdatedAt(latest.updated_at));
-      } else if (notices) {
-        // Looked at after what it waits for: a round that took that up is the latest by then, and that the one before it ended is no news.
-        const goneOn = await context.services!.actions!.invoke(agent.readSession, [session], { signal: control.signal, beforeEffect: control.beforeEffect })
-          .then(({ latest_run }) => latest_run !== null && latest_run.ref.run_id !== run.run_id, () => control.signal.aborted);
-        if (!goneOn) await notices.ended(view);
       }
       try {
         if (round.receipted) await learnFrom(a, execution, codingJobWrite(control), view);
@@ -398,7 +387,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     // The Goal this round went by becomes the conversation's with it: a start that failed leaves the next one to say the Goal had changed.
     if (goal) { goal.link(); execution.goalTitles.remember(record.goal_id!, goal.snapshot.goal.title); }
     saveRound(context.services!.storage!, run.ref, { ...receipt, ...(goal?.changed ? { goal_changed: true as const } : {}),
-      ...(tree ? { in_worktree: true as const } : {}), ...(body.caller_tells === undefined ? {} : { caller_tells: body.caller_tells as CodingRound["caller_tells"] }) });
+      ...(tree ? { in_worktree: true as const } : {}) });
     receipted = true;
     return { run, ...(cleared_input_revision===undefined?{}:{cleared_input_revision}) };
   } finally {

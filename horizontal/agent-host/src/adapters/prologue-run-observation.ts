@@ -254,7 +254,7 @@ function recordRunStartFacts(ctx: RunObservationContext, start: RunObservationSt
       detail: { count: start.offered_skills.length } });
   }
   for (const skill of start.skills) {
-    const named = { work, subjects: [...subjects, { kind: "skill", ...skillSubject(skill) }], detail: { origin: skill.origin, picked: skill.named ? "named" : "role" } };
+    const named = { work, subjects: [...subjects, { kind: "skill", ...skillSubject(skill) }], detail: { picked: skill.named ? "named" : "role" } };
     put({ fact: "agent.skill", outcome: "succeeded", stage: "selected", ...named });
     put({ fact: "agent.skill", outcome: "succeeded", stage: "effective", ...named, evidence: [text("body", skill.body)] });
   }

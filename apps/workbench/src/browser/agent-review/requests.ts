@@ -1,6 +1,6 @@
 import { UI_HOST_CLIENT_CODES, type UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AgentReviewReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbortError, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { FrameScope } from "../plugin-frame/types.js";
 import type { ReviewDecision } from "./decisions.js";
 import type { ReviewMemory } from "./memory.js";
@@ -14,7 +14,7 @@ export interface ReviewRecoveryReply { readonly view: { readonly receipt: AgentR
 interface Page { route(path: string): string; headers(): Record<string, string>; decide?(input: ReviewDecision, signal: AbortSignal): Promise<{ receipt: AgentReviewReceipt }> }
 interface SubmissionReply { readonly results?: readonly ReviewResult[]; readonly not_saved?: readonly { review_id: string; version: string }[] }
 
-export const isAbort = (error: unknown) => (error as Partial<Error> | null)?.name === "AbortError";
+export const isAbort = isAbortError;
 const codeOf = (error: unknown) => (error as Partial<UiRequestFailure> | null)?.code;
 /** A write whose reply was lost, unreadable or left open: it may be saved. */
 const isLost = (error: unknown) => stepOf(error) === "check_result";

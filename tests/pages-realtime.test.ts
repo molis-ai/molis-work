@@ -1,4 +1,5 @@
 /// <reference path="../packages/plugin-sdk/tooling/hosted-browser-text.d.ts" />
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -92,7 +93,7 @@ test("a teammate with an empty library joins by ID, materializes the accepted lo
   const id = crypto.randomUUID(), from = page(["b", "start"]), next = page(["b", "start writing"]);
   const db = new DatabaseSync(":memory:");
   db.exec(PAGES_DATABASE.schema);
-  const store = new PagesStore({
+  const store = new PagesStore({ requests: requestsOver(db),
     get: (sql, args = []) => db.prepare(sql).get(...args),
     all: (sql, args = []) => db.prepare(sql).all(...args),
     run: (sql, args = []) => db.prepare(sql).run(...args),

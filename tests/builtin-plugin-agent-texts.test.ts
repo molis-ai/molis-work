@@ -14,7 +14,7 @@ import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { BUILTIN_DEFINITIONS, SHIPPED_PARTS } from "./fixtures/builtin-definitions.js";
 
 /**
- * A Manifest names its prompts and methods; the plugin's definition ships their bodies beside it (`prompt_bodies`, `agent_skills`,
+ * A Manifest names its prompts and methods; the plugin's definition ships their bodies beside it (`prompt_bodies`, `methods`,
  * PG-051). A declared prompt without a body starts an Agent with an empty role, and nothing fails until someone reads the transcript.
  * The other way round is as quiet: a prompt file no Manifest declares is never registered, so it never reaches the person's settings.
  */
@@ -48,7 +48,6 @@ test("129-6 each preinstalled package ships the prompts, methods and skills its 
     const packaged = packageAgentBodies(preinstalledRelease(entry)), id = manifest.plugin_uuid;
     assert.deepEqual(packaged.prompt_bodies ?? {}, definition.prompt_bodies ?? {}, `${id}: prompts`);
     assert.deepEqual(packaged.methods ?? [], definition.methods ?? [], `${id}: methods`);
-    assert.deepEqual(packaged.agent_skills ?? [], definition.agent_skills ?? [], `${id}: agent skills`);
     compared += 1;
   }
   assert.equal(compared, listed.size, "every preinstalled package is compared");
@@ -68,10 +67,6 @@ test("RAC-192 every built-in Agent declaration's definition ships a body for eac
     if (!declared) continue;
     const summary = declared.conversation?.full?.prompt_id;
     if (summary) assert.ok(body(summary), `${id} declares the summary prompt ${summary} without a body`);
-    for (const skill of declared.skills ?? []) {
-      const method = definition.agent_skills?.find(s => s.skill_id === skill.skill_id);
-      assert.ok(method?.body.trim(), `${id} declares method ${skill.skill_id} without a body`);
-    }
   }
 });
 
@@ -79,7 +74,6 @@ test("RAC-192 a built-in definition whose Manifest declares no Agent ships no Ag
   for (const definition of BUILTIN_DEFINITIONS.filter(item => item.manifest.agent === undefined)) {
     const id = definition.manifest.plugin_uuid;
     assert.deepEqual((definition.manifest.prompts ?? []).filter(prompt => prompt.kind === "agent"), [], `${id} declares role prompts without declaring an Agent`);
-    assert.deepEqual(definition.agent_skills ?? [], [], `${id} ships Agent methods without declaring an Agent`);
   }
 });
 

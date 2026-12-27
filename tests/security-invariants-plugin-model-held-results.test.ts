@@ -1,3 +1,4 @@
+import { requestRecords } from "./fixtures/plugin-requests.js";
 import { declarationsOf, instructionPrompt, promptCall } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -165,6 +166,7 @@ test("PR-41 / P0-31: real-Host pluginDatabaseClient rejects SQLite writes after 
         permission => context.requireGrant(permission),
         gate as never,
         () => false,
+        requestRecords(sqlite),
       );
       return {
         actions: [{

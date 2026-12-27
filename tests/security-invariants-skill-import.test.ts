@@ -125,6 +125,7 @@ test("SKC-10 S-skill-import the preview lists every Skill found, each that canno
     const outside = join(h.root, "elsewhere");
     await writeSkill(h.skills, "notes", good("notes"), { "references/template.md": "## 模板\n", "scripts/run.sh": "echo hi\n" });
     await writeSkill(h.skills, "multi", skillMd(["name: multi", "description: >", "  两行", "  的说明", "applies_to: both"]));
+    await writeSkill(h.skills, "nested", skillMd(["name: nested", "description: 嵌套。", "applies_to: both", "metadata:", "  author: x"]));
     await writeSkill(h.skills, "hinted", good("hinted", ["argument-hint: <周期>"]));
     await writeSkill(h.skills, "loose", good("loose"), { "reference.md": "放错了地方\n" });
     await writeSkill(h.skills, "unscoped", skillMd(["name: unscoped", "description: 没写适用范围。"]));
@@ -138,17 +139,18 @@ test("SKC-10 S-skill-import the preview lists every Skill found, each that canno
 
     const preview = await h.service.preview({ source: { kind: "runtime", runtime_id: "claude-code" } }, who);
     const by = new Map(preview.candidates.map(candidate => [candidate.skill_id, candidate]));
-    assert.deepEqual([...by.keys()].sort(), ["hinted", "leaky", "linked", "loose", "multi", "notes", "undescribed", "unscoped"]);
-    assert.deepEqual(preview.candidates.filter(item => item.importable).map(item => item.skill_id).sort(), ["leaky", "notes", "unscoped"]);
+    assert.deepEqual([...by.keys()].sort(), ["hinted", "leaky", "linked", "loose", "multi", "nested", "notes", "undescribed", "unscoped"]);
+    assert.deepEqual(preview.candidates.filter(item => item.importable).map(item => item.skill_id).sort(), ["leaky", "multi", "notes", "unscoped"]);
     assert.deepEqual([by.get("notes")!.file_count, by.get("notes")!.runs_scripts, by.get("notes")!.change], [3, true, "new"]);
-    assert.match(by.get("multi")!.reason!, /multi-line/u);
+    assert.equal(by.get("multi")!.description, "两行 的说明\n", "a description over several lines is read whole");
+    assert.match(by.get("nested")!.reason!, /nesting is not supported/u);
     assert.match(by.get("hinted")!.reason!, /argument-hint must be written as argument_hint/u);
     assert.match(by.get("loose")!.reason!, /reference\.md：Not under references\/, scripts\/, assets\/:/u);
     // A SKILL.md without `applies_to` is importable, for whom the person chooses; one without `description` still is not.
     assert.deepEqual([by.get("unscoped")!.applies_to, by.get("unscoped")!.applies_to_from, by.get("unscoped")!.reason], ["both", "suggested", undefined]);
     assert.deepEqual([by.get("notes")!.applies_to, by.get("notes")!.applies_to_from], ["both", "file"]);
     assert.match(by.get("undescribed")!.reason!, /description/u);
-    assert.deepEqual([by.get("multi")!.applies_to, by.get("multi")!.applies_to_from], [undefined, undefined], "a Skill that cannot be imported says no 「给谁用」");
+    assert.deepEqual([by.get("nested")!.applies_to, by.get("nested")!.applies_to_from], [undefined, undefined], "a Skill that cannot be imported says no 「给谁用」");
     assert.equal(preview.applies_to, "both", "the platform names no plugin's scene: an unscoped Skill pre-selects everyone (BL-b44-coding-scene-enum)");
     assert.match(by.get("linked")!.reason!, /符号链接/u);
     assert.equal(by.get("leaky")!.file_count, 1, "a resource linking out of its Skill is not read");

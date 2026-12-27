@@ -1,6 +1,6 @@
 import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { listArg, tryUiText, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { isRoundDirectory, materialLabels, methodLabel, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
+import { catalogLabels, isRoundDirectory, materialLabels, explainCodingFailure, codingUsageSummary, codingGoalVersionLabel, childStepLabel, codingErrors, codingText } from "./words.js";
 import { capabilityStepName, isTerminalAgentPhase, type AgentCommandOutput, type AgentRunView, type AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { roundRequest, type CodingRunView, personalSupplement } from "./rounds.js";
 import { checkWords, delegated, roundChecks, writeCheckWords, type WriteCheck } from "./round-checks.js";
@@ -95,6 +95,8 @@ export function createCodingExecutionReport(input: {
   steps?: CodingReportSteps;
   goal?: CodingExecutionReport["goal"];
   goal_source_error?: CodingExecutionReport["goal_source_error"];
+  /** The Skills in use now, in the reader's language: what the round froze is the model's own copy of their names. */
+  skills?: Parameters<typeof catalogLabels>[0];
 }): CodingExecutionReport {
   const { run } = input;
   if (!isTerminalAgentPhase(run.phase)) {
@@ -197,7 +199,7 @@ export function createCodingExecutionReport(input: {
         codingText("coding.report.doc.config-model", { model: frozen.model_id }),
         codingText("coding.report.doc.config-role", { role: frozen.role_id }),
         codingText("coding.report.doc.config-prompts", { prompts: listArg(frozen.prompts.map(p => `${p.layer}: ${p.prompt_id}${p.user_revision === undefined ? "" : ` r${p.user_revision}`}`)) }),
-        codingText("coding.report.doc.config-skills", { skills: listed(frozen.skills.map(methodLabel)) }),
+        codingText("coding.report.doc.config-skills", { skills: listed(frozen.skills.map(catalogLabels(input.skills ?? []))) }),
         codingText("coding.report.doc.config-mcp-sources", { sources: listed((frozen.mcp_sources ?? []).map(s => `${s.server} ${codingText("coding.report.doc.config-version", { version: String(s.configuration_version) })}`)) }),
         codingText("coding.report.doc.config-materials", { materials: listed(materialLabels(materials).map((label, at) => label || (materials[at]!.source_version_uuid ? codingText("coding.turn.material") : materials[at]!.material_id))) }),
       ].join("\n"))),

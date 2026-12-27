@@ -224,7 +224,7 @@ export interface SkillImportCandidate {
   file_count: number;
   bytes: number;
   /**
-   * Whether this Skill can be imported. One that cannot (a SKILL.md the declaration reading refuses, such as a multi-line value or a
+   * Whether this Skill can be imported. One that cannot (a SKILL.md the declaration reading refuses, such as a nested value or a
    * hyphenated key; a file outside `references/`, `scripts/`, `assets/`; a folder that is a link) is listed with `reason` and leaves the
    * others importable (batch 08, 08-8). A SKILL.md that writes no `applies_to` can be imported: the person chooses it at confirmation.
    */

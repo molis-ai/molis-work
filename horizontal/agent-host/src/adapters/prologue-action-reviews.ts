@@ -114,7 +114,7 @@ export class PrologueActionReviews {
       if (!client.direct?.(view)) throw agentErrors.review_not_permitted("The reversible action no longer qualifies for direct execution", { key: "workbench.authorization.candidate.confirmation-required" });
     };
     assertCurrent();
-    return { source: (policy: PolicySnapshot): AutomaticSource => ({ kind: "policy", owner: "agent.assistant-reversible", id: policy.ref.id,
+    return { source: (policy: PolicySnapshot): AutomaticSource => ({ kind: "policy", owner: "agent.reversible", id: policy.ref.id,
       revision: policy.ref.revision, set_by: "molis-work", set_at: new Date(policy.takenAtMs).toISOString() }),
     assertCurrent, beforeEffect: async () => { assertCurrent(); await control.beforeEffect(); assertCurrent(); } };
   }

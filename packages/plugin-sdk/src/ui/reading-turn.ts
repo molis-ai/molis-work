@@ -1,7 +1,7 @@
 import { renderMadeList, renderProcessLine, renderUnsettled, type MwMadeRow, type MwProcessLineOptions, type MwProcessStep, type MwUnsettledOptions } from "./reading.js";
 import type { MwButtonOptions, PluginIconName } from "./state-ring.js";
 import { t } from "#ui-text";
-import type { AgentActivityKind, AgentMaterialDeliveryMode, AgentMaterialUse } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActivityKind, AgentMaterialDeliveryMode, AgentMaterialUse, AgentStepUndo } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { MATERIALS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { KNOWLEDGE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -47,6 +47,8 @@ export interface ReadingStep {
   readonly matters?: boolean;
   /** A row under the answer already says what this step did. A step that deleted or published what an earlier one edited is not said by the edit's row. */
   readonly shown?: boolean;
+  /** What it changed that the person can take back, or has (`AgentToolActivity.undos`), each a row of its own under the answer. */
+  readonly undos?: readonly AgentStepUndo[];
   /** The same call on the same object, by the record of both. Which action it was is not enough: two reminders are two things. A later one that is done makes good an earlier failure, and one that ran, or was refused again, speaks for an earlier refusal. */
   readonly same?: string;
   /** Work of its own, such as a subtask in the background: the turn may be over while it goes on. The line then says so. It also `matters`. */
@@ -66,7 +68,7 @@ export interface ReadingStep {
 }
 
 export interface ReadingTurn {
-  /** Ends a turn's keys, so two turns on one page never share one. */
+  /** Ends a turn's keys, so two turns on one page never share one. Of a turn whose steps have `undos`, its round's id. */
   readonly id: string;
   /** `stopped`: the person ended it. `broken`: it ended by itself before it was finished. */
   readonly phase: "live" | "waiting" | "paused" | "ended" | "stopped" | "broken";
@@ -156,10 +158,21 @@ function refusal(steps: readonly ReadingStep[], good: ReadonlySet<ReadingStep>):
   return declined.length === 1 ? t.text("common.reading.declined", { what: declined[0]!.words.short ?? declined[0]!.words.name }) : t.text("common.reading.declined-many", { n: declined.length });
 }
 
+/** What was changed, as a row or a line names it. */
+export const changeName = ({ title, what }: Pick<AgentStepUndo, "title" | "what">): string => what ? t.text("common.reading.change-of", { action: title, what }) : title;
+/** One change that the person can take back, or has: said where it was made, with the one press that undoes it (`bindTakeBack`). */
+const undoRow = (run: string, { undo_id, title, what, state, detail }: AgentStepUndo): MwMadeRow => ({ name: changeName({ title, ...(what ? { what } : {}) }), attrs: { "data-reading-key": `undo:${undo_id}` },
+  verb: t.text(state === "undone" ? "common.reading.undone" : "common.reading.changed"),
+  ...(state === "failed" ? { meta: detail || t.text("common.reading.undo-failed"), attention: true } : {}),
+  ...(state === "undone" ? {} : { actions: [{ variant: "ghost" as const, label: t.text("common.reading.undo"), attrs: { "data-agent-undo": undo_id, "data-agent-undo-run": run } }] }) });
+
 /** The parts of one turn, from what is on record. Every step is judged on its own: the last one's success never covers an earlier one. */
 export function readTurn(given: ReadingTurn): ReadingParts {
   const over = given.phase === "ended" || given.phase === "stopped" || given.phase === "broken";
-  const turn = over ? { ...given, steps: given.steps.map(step => step.outlives ? step : step.outcome === "running" ? { ...step, outcome: "unknown" as const } : step.outcome === "waiting" ? { ...step, outcome: "not-run" as const } : step) } : given;
+  const undos = given.phase === "live" ? [] : given.steps.flatMap(step => (step.undos ?? []).map(undo => undoRow(given.id, undo))), 
+    // Its row says what it did. How a step went that did not come to its end, or a sub-task, is still said of itself.
+    steps = undos.length ? given.steps.map(step => step.undos?.length && step.outcome === "done" && !step.outlives ? { ...step, shown: true } : step) : given.steps;
+  const turn = over ? { ...given, steps: steps.map(step => step.outlives ? step : step.outcome === "running" ? { ...step, outcome: "unknown" as const } : step.outcome === "waiting" ? { ...step, outcome: "not-run" as const } : step) } : given;
   const good = new Set(turn.steps.filter(madeGood));
   const running = turn.phase === "live" ? turn.steps.filter(step => step.outcome === "running").at(-1) : undefined;
   const text = turn.phase === "waiting" ? t.text("common.reading.waiting") : turn.phase === "paused" ? t.text("common.reading.paused") : over ? endedLine(turn, good)
@@ -170,7 +183,7 @@ export function readTurn(given: ReadingTurn): ReadingParts {
   const process: MwProcessLineOptions | null = !turn.steps.length && (turn.phase === "ended" || turn.phase === "live" && turn.writing) ? null
     : { state: turn.phase === "waiting" || turn.phase === "paused" || turn.phase === "live" ? turn.phase : "ended", text, ...(wrong ? { amiss: wrong } : {}), ...(declined ? { declined } : {}), ...(over && turn.seconds !== undefined ? { time: readingTime(turn.seconds) } : {}), ...(turn.phase === "live" && turn.since ? { since: turn.since } : {}),
       steps: turn.steps.map(step => stepLine(step, good.has(step))), ...(running && turn.tail?.length ? { tail: turn.tail } : {}), attrs: { "data-reading-key": `process:${turn.id}` } };
-  if (!over) return { process, made: [], results: [], unsettled: [] };
+  if (!over) return { process, made: undos, results: [], unsettled: [] };
   const failures = turn.steps.filter(step => (step.matters || step.action) && step.outcome === "failed" && !step.shown && !good.has(step) && step.checked === undefined);
   const failed = failures.map((step): MwMadeRow => ({
     mark: "failed", name: step.words.name, meta: step.reason ?? t.text("common.reading.step-failed"), attention: true, ...(step.action ? { actions: [{ variant: "secondary", ...step.action }, ...(step.alternative ? [{ variant: "ghost" as const, ...step.alternative }] : [])] } : {}), attrs: { "data-reading-key": step.id } }));
@@ -184,7 +197,7 @@ export function readTurn(given: ReadingTurn): ReadingParts {
   // Only receipts decide this. A failed lookup may have a recovery button, and a way on may need attention even when the outcome is unknown.
   const incomplete = failures.some(step => step.matters) || turn.checks?.some(row => row.mark === "failed")
     || unsettled.some(one => one.state === "settled" && one.happened === false);
-  return { process, made: turn.made ?? [], results: [...turn.checks ?? [], ...failed], unsettled,
+  return { process, made: [...turn.made ?? [], ...undos], results: [...turn.checks ?? [], ...failed], unsettled,
     ...(incomplete ? { originalReply: t.text("common.reading.original-reply") } : {}) };
 }
 

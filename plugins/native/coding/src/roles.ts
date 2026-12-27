@@ -1,8 +1,6 @@
-import { skillBodyPath } from "@molis-ai/molis-work-plugin-sdk";
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { plannerResultSchema } from "./active-steps.js";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { codingSkills } from "./skills.js";
 import { assistantMethod } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CODING_PLUGIN_ID, codingRoundMaterials } from "./contract.js";
 
@@ -41,7 +39,6 @@ export const codingAgentManifest: AgentManifest = {
     materials_action: codingRoundMaterials.capability_id,
   },
   mcp: true,
-  skills: codingSkills.map(({ body: _body, ...declaration }) => ({ ...declaration, body: skillBodyPath(declaration.skill_id) })),
   roles: [
     {
       role_id: CODING_PLANNER_ROLE, name: "规划者", execution: "read-only",

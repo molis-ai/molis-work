@@ -8,8 +8,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginContinuation, PluginJobControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_ROUNDS_ALONE, agentCollaborationActions as collaboration, openWait, openWaits, queuedByPerson, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentHostCapabilities as agent, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { characterNow, type CodingRoleRef, roleAsKept } from "./characters.js";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingSessionRecord } from "./store.js";
@@ -54,10 +53,6 @@ const holdOf = (view: CodingWaitView): [why: keyof typeof HOLD_WORDS, fallback: 
   return undefined;
 };
 export const holdReason = (view: CodingWaitView): string | undefined => { const hold = holdOf(view); return hold && waitWord(HOLD_WORDS[hold[0]], hold[1], hold[2]); };
-/** The same, for a notification: the sentence follows the person's language. */
-export const heldWhy = (view: CodingWaitView): TextRef | undefined => { const hold = holdOf(view); return hold && { key: HOLD_WORDS[hold[0]], ...(hold[2] ? { args: textArgs(hold[2]) } : {}) }; };
-/** Only the person can have it go on, and they do not know it yet: not so of a round they queued themselves, nor where they stopped the conversation. */
-export const heldForThem = (view: CodingWaitView): boolean => !queuedByPerson(view.wait) && holdOf(view) !== undefined && view.continuation?.reason?.code !== "agent.stopped_by_person";
 type Capabilities = NonNullable<NonNullable<PluginStartContext["services"]>["actions"]>;
 
 interface CodingWaitDeps<Execution> {

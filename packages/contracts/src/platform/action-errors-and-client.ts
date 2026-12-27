@@ -157,6 +157,8 @@ export const ACTION_ERROR_KINDS = {
   "actions.offer_changed": K_CONFLICT, "actions.offer_invalid": K_CONFLICT, "actions.offer_source_changed": K_CONFLICT,
   "actions.event_changed": K_CONFLICT, "actions.event_invalid": K_CONFLICT, "actions.event_source_changed": K_CONFLICT,
   "actions.judgment_use_reserved": K_CONFLICT,
+  // The id of a request that was done is used for something else: what is asked now needs an id of its own.
+  "actions.request_reused": K_CONFLICT,
   // The input or the declaration is wrong.
   "actions.input_invalid": K_INVALID, "actions.project_required": K_INVALID, "actions.reference_invalid": K_INVALID,
   "actions.binding_invalid": K_INVALID, "actions.transport_invalid": K_INVALID, "actions.usage_invalid": K_INVALID, "actions.schema_invalid": K_INVALID,

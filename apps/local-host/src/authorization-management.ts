@@ -435,7 +435,8 @@ function unattendedAuthorization(ports: AuthorizationManagementPorts, grant: Per
   return {
     owner: "unattended-work", id: grant.grantId, expected: grant.grantId, project_id: projectId,
     title: subjectLabel && "literal" in subjectLabel && subjectLabel.literal ? subjectLabel.literal : grant.subjectKey, actor: coverage.plugin_uuid,
-    scope: [...(coverage.reads ? [t.text("workbench.grant-card.project")] : []), ...new Set(coverage.uses.map(({ action }) => actionTitle(ports, action, projectId, "workflow")))],
+    scope: [...(coverage.reads ? [t.text("workbench.grant-card.project")] : []), ...new Set(coverage.uses.map(({ action }) => actionTitle(ports, action, projectId, "workflow"))),
+      ...(coverage.hands ?? []).map(({ title }) => t.text("workbench.authorization.plugin-handover-to", { plugin: title }))],
     mode: "automatic", lifetime: "ongoing", expires_at: null, status: "active", source: personSource(grant), recent_use_at: null, changes: ["revoke"],
   };
 }

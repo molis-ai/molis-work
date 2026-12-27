@@ -674,7 +674,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     assert.equal(found.locator.field, "summary");
     assert.equal(found.open?.id, `/artifacts/versions/${version.version_uuid}`);
     const receive = "/projects/" + project.project_id + "/api/mainline/receive";
-    const targets = await home.web.post<{ targets: Array<{ station: string; title: string }> }>(receive + "/targets", {});
+    const targets = await home.web.post<{ targets: Array<{ place: string; title: string }> }>(receive + "/targets", {});
     const station = targets.targets.find(target => target.title === "Card collection");
     assert.ok(station);
     await addProjectPlugin(home.web, project.project_id, builtinPluginUuid("feed"));
@@ -702,7 +702,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     await page.wait(`document.querySelector('${card} [data-card-body]')?.textContent.includes(${JSON.stringify(sendTitle)})`);
     const menuButton = card + " [data-event-receive-more]";
     await page.click(menuButton);
-    const receiver = card + ' [data-event-receive-menu] [data-event-receive="' + station.station + '"]';
+    const receiver = card + ' [data-event-receive-menu] [data-event-receive="' + station.place + '"]';
     await page.wait("document.querySelector(" + JSON.stringify(receiver) + ")?.textContent.includes('Card collection')");
     await page.command("Network.enable");
     const [receipt] = await Promise.all([
@@ -784,10 +784,10 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
 
   // Use the actual card menu route and read back the receiver's persisted content through its own subject reader.
   const menu = "/projects/" + project.project_id + "/api/mainline/receive";
-  const targets = await home.web.post<{ targets: Array<{ station: string; title: string }> }>(menu + "/targets", {});
+  const targets = await home.web.post<{ targets: Array<{ place: string; title: string }> }>(menu + "/targets", {});
   const destination = targets.targets.find(target => target.title === "Card collection");
   assert.ok(destination);
-  const receipt = await home.web.post<{ object: { id: string } }>(menu, { station: destination.station, source: { kind: "sandbox_card", id: "card-1" }, title: "Delivered", text: "Body from the Workbench" });
+  const receipt = await home.web.post<{ object: { id: string } }>(menu, { place: destination.place, source: { kind: "sandbox_card", id: "card-1" }, title: "Delivered", text: "Body from the Workbench" });
   const ownerRead = byId("cards.read");
   const delivered = await projectClient.invoke(person, { capability_id: ownerRead.capability_id, provider_id: ownerRead.provider.provider_id }, { subject_id: receipt.object.id }) as { content: string };
   assert.equal(delivered.content, "Body from the Workbench");

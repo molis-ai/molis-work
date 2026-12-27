@@ -182,6 +182,8 @@ export function renderTrendChart(options: {
   end: string;
   /** A value the first series is read against, with its name and figure: “预算 100 次”. */
   reference?: { value: number; label: string };
+  /** Where each observation stands between the start (0) and the end (1), when they are not evenly spaced. */
+  positions?: readonly number[];
   className?: string;
   attrs?: Record<string, AttrValue>;
 }): string {
@@ -189,7 +191,7 @@ export function renderTrendChart(options: {
   const low = Math.min(...all), high = Math.max(...all), span = high - low || 1;
   // The plot keeps a tenth of its height clear above and below, so a line at an extreme is not drawn on the frame.
   const y = (value: number) => round(90 - ((value - low) / span) * 80);
-  const x = (at: number, count: number) => round(count > 1 ? (at / (count - 1)) * 100 : 50);
+  const x = (at: number, count: number) => round((options.positions?.[at] ?? (count > 1 ? at / (count - 1) : 0.5)) * 100);
   const lines = options.series.map((series, index) => unbroken(series.values).map(run => {
     const points = run.map(({ at, value }) => `${x(at, series.values.length)},${y(value)}`);
     // One observation between two gaps is a point: a line of no length with a round cap.
@@ -228,12 +230,14 @@ export function renderShareBar(options: {
   attrs?: Record<string, AttrValue>;
 }): string {
   const segments = options.parts.map((part, index) => part.share > 0 ? `<i class="mw-share__seg mw-share__seg--${(index % 5) + 1}" style="flex-grow:${round(part.share * 100)}"></i>` : "").join("");
+  // What the parts leave of the whole is an empty length, so a bar of parts that do not reach it is not read as all of it. A rounding error is not one.
+  const left = 1 - options.parts.reduce((sum, part) => sum + part.share, 0), rest = left > 0.005 ? `<i class="mw-share__rest" style="flex-grow:${round(left * 100)}"></i>` : "";
   const rows = options.parts.map((part, index) =>
     `<li><i class="mw-share__key mw-share__seg--${(index % 5) + 1}" aria-hidden="true"></i><span>${escapeHtml(part.name)}</span><span class="mw-num">${escapeHtml(part.value)}</span><strong class="mw-num">${escapeHtml(part.shareLabel)}</strong></li>`).join("");
   return `<figure class="${cx("mw-chart", "mw-share", options.className)}"${renderAttrs(options.attrs)}>
     <figcaption>${escapeHtml(options.caption)}</figcaption>
     <p class="mw-share__total">${escapeHtml(options.total)}</p>
-    <div class="mw-share__bar" aria-hidden="true">${segments}</div>
+    <div class="mw-share__bar" aria-hidden="true">${segments}${rest}</div>
     <ul class="mw-share__rows">${rows}</ul>
   </figure>`;
 }

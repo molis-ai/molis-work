@@ -343,6 +343,7 @@ export const CHART_STYLES = `
   .mw-share__total { margin: 0; color: var(--muted); font-size: 12px; line-height: 18px; }
   .mw-share__bar { display: flex; gap: 2px; block-size: 8px; }
   .mw-share__seg { flex: 0 0 0; min-inline-size: 3px; border-radius: 4px; }
+  .mw-share__rest { flex: 0 0 0; border-radius: 4px; background: color-mix(in srgb, var(--ink) 5%, var(--paper)); }
   .mw-share__seg--1 { background: var(--ink); }
   .mw-share__seg--2 { background: color-mix(in srgb, var(--ink) 58%, var(--paper)); }
   .mw-share__seg--3 { background: color-mix(in srgb, var(--ink) 36%, var(--paper)); }

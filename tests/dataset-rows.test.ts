@@ -245,4 +245,16 @@ test("a table gives its counts by group and its figures as display blocks, each 
   const recent = await tally({ subject: { kind: "dataset", id: dated.id }, choice: day });
   assert.deepEqual([recent.points.length, recent.points[0]?.at, recent.points.at(-1)?.at, recent.rest, recent.total], [24, "2026-11-07", "2026-11-30", 6, 30], "days end with the latest");
   assert.deepEqual(presentationBlockProblems({ gives: "series" }, {}, recent), []);
+
+  // One row without a day does not turn days into names: they stay in time, and the row stays in the total.
+  const gap = store.importCsv(store.create({ title: "到场" }).id, "日期,人\n2026-12-02,a\n2026-12-02,b\n,c\n2026-12-01,d"), on = gap.columns[0]!.id;
+  store.update(gap.id, { columns: gap.columns.map(column => column.id === on ? { ...column, type: "date" as const } : column) });
+  const days = await tally({ subject: { kind: "dataset", id: gap.id }, choice: on });
+  assert.deepEqual([days.points.map(point => [point.at, point.value]), days.rest, days.total], [[["2026-12-01", 1], ["2026-12-02", 2]], 1, 4]);
+  assert.deepEqual(presentationBlockLooks("series", days), ["columns", "trend", "total", "list"]);
+
+  // More names than a chart can be read with are counted, not listed.
+  const long = store.importCsv(store.create({ title: "名单" }).id, `姓名\n${Array.from({ length: 600 }, (_, at) => `n${at}`).join("\n")}`);
+  const names = await tally({ subject: { kind: "dataset", id: long.id }, choice: long.columns[0]!.id });
+  assert.deepEqual([names.points.length, names.rest, names.total], [24, 576, 600]);
 });

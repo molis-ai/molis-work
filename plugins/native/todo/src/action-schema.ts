@@ -1,5 +1,5 @@
 import type { DeepReadonly, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { PAGE_REQUEST_PROPERTIES, pageSize as contractPageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
 import { OFFSET_TIMESTAMP_FORMAT, arraySchema as array, defineErrorCodes, finishMappedPage, isCalendarDate, isIsoTimestamp, nullableSchema as nullable, objectSchema as object, pageOutputSchema, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
@@ -46,7 +46,7 @@ export const pageOutput = (item: object) => pageOutputSchema(item);
 
 /** Read a page plus one lookahead row. Fifty is Todo's default, not a collection limit. */
 export function pageSize(request: PageRequest): number {
-  return Math.min(request.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
+  return contractPageSize(request.page_size, 50);
 }
 
 export function cursorKey(request: PageRequest, length?: number): string[] | null {

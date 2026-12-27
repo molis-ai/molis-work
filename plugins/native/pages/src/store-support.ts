@@ -3,7 +3,7 @@ import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PRESENTATION_VALUES_INPUT_SCHEMA, definePresentationOverviewAction, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { PresentationDeclaration, PresentationOverview, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { PagesSql, PagesSqlValue } from "./store.js";
-import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { PAGE_REQUEST_PROPERTIES, pageSize as contractPageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { collectPagesSync, finishMappedPage, pageOutputSchema, parseJsonTupleCursor, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { MAX_BODY_CHARS, generationErrors, generationWords, pagesErrors } from "./document.js";
@@ -151,7 +151,7 @@ export const pageFields = PAGE_REQUEST_PROPERTIES;
 export const pageOutput = (item: object) => pageOutputSchema(item);
 
 export function pageSize(input: PageRequest): number {
-  return Math.min(input.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
+  return contractPageSize(input.page_size, 50);
 }
 
 type Row = Readonly<Record<string, unknown>>;

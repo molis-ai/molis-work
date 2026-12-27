@@ -164,6 +164,7 @@ type ChoiceBinding = {
   sync(receipt?: Choice, origin?: HTMLSelectElement, snapshot?: Promise<Choice>): Promise<boolean>;
   redraw(): void;
   editing(): boolean;
+  retainLock(): (() => void) | undefined;
   cancelUndo(): void;
 };
 // A sent request can finish after the settings shell replaces its root. The
@@ -354,6 +355,13 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   view.choices[use] = {
     sync, recheck, observe, invalidateAfter, redraw,
     editing: () => editing() || calibrating === field(),
+    // Background HTML can complete between preflight and receipt, including
+    // on cache return. Transfer the live lock before redrawing the new backup.
+    // A manual page reload still starts an independent editing context.
+    retainLock: () => editing() ? () => {
+      active = field() ?? undefined;
+      if (active) active.disabled = true;
+    } : undefined,
     resume: () => { if (retry) recheck(); else redraw(); },
     cancelUndo: () => undoing?.controller.abort(),
   };
@@ -465,11 +473,15 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       if (cancellation) view.otherTabs?.removeEventListener("message", onPeerWrite);
       if (undoing?.controller === cancellation) undoing = undefined;
       if (serial === issued) {
+        const held = active;
         active = undefined;
-        if (!view.busy || !root.contains(control)) control.disabled = false;
-        else if (!view.locked.includes(control)) view.locked.push(control);
+        for (const node of new Set([control, held])) {
+          if (!node) continue;
+          if (!view.busy || !root.contains(node)) node.disabled = false;
+          else if (!view.locked.includes(node)) view.locked.push(node);
+        }
         if (live()) {
-          if (control === field()) guardBackup(rollback());
+          if (held && held === field()) guardBackup(rollback());
           flushChoices(view);
         }
       }
@@ -916,6 +928,8 @@ function applyManagedPage(root: HTMLElement, replacement: HTMLElement) {
 }
 
 function applyModelRows(root: HTMLElement, replacement: HTMLElement) {
+  const view = bound.get(root);
+  const locks = Object.values(view?.choices ?? {}).map(binding => binding.retainLock());
   const currentUses = root.querySelector<HTMLElement>("[data-model-uses]");
   const nextUses = replacement.querySelector<HTMLElement>("[data-model-uses]");
   if (currentUses && nextUses) {
@@ -941,7 +955,7 @@ function applyModelRows(root: HTMLElement, replacement: HTMLElement) {
       bindFallback(root);
     }
   }
-  const view = bound.get(root);
+  for (const lock of locks) lock?.();
   if (view) for (const binding of Object.values(view.choices)) binding.redraw();
   const judgment = replacement.querySelector("[data-judgment-settings]");
   if (judgment && !judgmentKey(root)) root.querySelector("[data-judgment-settings]")?.replaceWith(judgment);

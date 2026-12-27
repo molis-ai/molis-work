@@ -1,6 +1,6 @@
 {
-  "revision": "0720f026bd08984a440422d5a55e0a42993afe21",
-  "generatedAt": "2026-12-27T01:14:05Z",
+  "revision": "9dcb9e6f82a4173a776314d59dd75bc81e9958f7",
+  "generatedAt": "2026-12-27T02:00:38Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8957,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0720f026bd08984a440422d5a55e0a42993afe21/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/9dcb9e6f82a4173a776314d59dd75bc81e9958f7/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10137,10 +10137,6 @@
     {
       "number": 4175,
       "title": "refactor(browser): 拆分讨论阅读状态与目标事件文档两个 P1 巨型模块（Card-P1-12、Card-P1-15）"
-    },
-    {
-      "number": 4176,
-      "title": "包归位：「等你处理」独立成包，几处规则回到主人那里，宿主给测试单开入口"
     },
     {
       "number": 4177,

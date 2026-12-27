@@ -20,7 +20,7 @@ test("LKT-01 Link requires the adopted archive and keeps the same whiteboard in 
   assert.equal(installed.assets.size, adopted.assets.size);
   for (const path of adopted.boardAssets) assert.deepEqual(installed.assets.get(path), adopted.assets.get(path));
   bytes[bytes.length - 1] ^= 1;
-  await assert.rejects(readLinkKit(bytes));
+  await assert.rejects(readLinkKit(bytes), { name: "Error", message: "Link Kit does not match the adopted distribution" });
 });
 
 test("LKT-02 Work only serves the opted-in board to its sandbox and keeps networking assets and the controller off the Work origin", async t => {
@@ -125,7 +125,7 @@ test("LKT-01 even an independently pinned candidate rejects ambiguous paths, ext
     await assert.rejects(readLinkKit(packed, {
       version, commit, modified, sha256: digest(packed),
       manifestSha256: digest(JSON.parse(text).manifest), uncompressedBytes: Buffer.byteLength(text),
-    }));
+    }), { name: "Error", message: "Link Kit does not match the adopted distribution" });
   }
 });
 
@@ -195,5 +195,5 @@ test("LKT-09 project snapshots contain only the shared drawing and its reference
   assert.equal(shared.pages[0].elements[3].to.id, "card");
   assert.deepEqual(shared.blobs, { included: { data: "image-bytes", mime: "image/png" } });
   assert.equal(copy, projectBoardCopy(saved), "retries carry the same bytes");
-  assert.throws(() => projectBoardCopy(saved.replace('"docVersion":3', '"docVersion":4')));
+  assert.throws(() => projectBoardCopy(saved.replace('"docVersion":3', '"docVersion":4')), { name: "Error", message: "Unsupported board" });
 });

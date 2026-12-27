@@ -334,8 +334,8 @@ test("LKT-08 board drafts follow a person and space across restarts, with ordere
     assert.equal(await start.hasDrafts(), true);
     await start.clear(false);
     assert.ok(![...saved.keys()].some(name => name.endsWith(":temporary:drafts")));
-    await assert.rejects(board.put(key, new Response("late")));
-    await assert.rejects(project("one"));
+    await assert.rejects(board.put(key, new Response("late")), { name: "Error", message: "Account page has expired" });
+    await assert.rejects(project("one"), { name: "Error", message: "Account page has expired" });
     for (const other of ["bob-personal", "alice-team"]) {
       const alone = page("lease-other", other);
       assert.equal(await read("one"), undefined);
@@ -359,7 +359,7 @@ test("LKT-08 board drafts follow a person and space across restarts, with ordere
       const pending = writing.put(key, new Response("pending"));
       await putStarted.promise;
       const cleared = again.clear(true);
-      await assert.rejects(writing.put(key, new Response("too late")));
+      await assert.rejects(writing.put(key, new Response("too late")), { name: "Error", message: "Account page has expired" });
       assert.equal(await readCache(writing, key), "kept");
       resumePut.resolve();
       await Promise.all([pending, cleared]);

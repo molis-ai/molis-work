@@ -84,11 +84,8 @@ const surelyRefused = (error: unknown): boolean => {
 
 /** Work a step started that its owner says did not succeed: known, so it can be tried again. */
 const endedBadly = new WeakSet<object>();
-/** Whether something may have been changed although the call failed: nobody answered in time, or the answer says to look first. */
-const mayHaveHappened = (error: unknown): boolean => {
-  const { code, recovery } = error as { code?: unknown; recovery?: unknown };
-  return code === "actions.outcome_unknown" || code === "actions.timeout" || recovery === "check_result";
-};
+/** Whether something may have been changed although the call failed: nobody answered in time, or the answer says to look first. The platform says so of both. */
+const mayHaveHappened = (error: unknown): boolean => (error as { recovery?: unknown }).recovery === "check_result";
 
 /** The run, or one thing in it, as it is stored. */
 type Stored = (store: WorkflowsStore) => WorkflowRun;

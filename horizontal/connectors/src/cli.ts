@@ -13,7 +13,7 @@ import {
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import type { PluginCliMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { type ConnectorMethodOption, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { parseJson as parseJsonOr, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
+import { parseJson, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { oauthPointerTokens } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import {
   LOCAL_SEARCH_PATH_SYNTAX,
@@ -68,10 +68,6 @@ function valueAt(value: unknown, pointer: string): unknown {
   return value;
 }
 
-function parseJson(raw: string): unknown {
-  return parseJsonOr(raw, undefined);
-}
-
 function publicValue(value: unknown): string | undefined {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
   return accountText(value) ? value.trim() : undefined;
@@ -90,7 +86,7 @@ function lineValue(lines: string[], fields: readonly string[]): string | undefin
 }
 
 export async function cliIdentity(spec: PluginCliMethodDeclaration, raw: string, follow: (args: readonly string[]) => Promise<string>) {
-  const data = parseJson(raw);
+  const data = parseJson<unknown>(raw, undefined);
   const lines = raw.split(/\r?\n/u).map(line => line.trim()).filter(Boolean);
   const read = (fields: readonly string[]) => {
     if (fields[0]?.startsWith("line:")) return lineValue(lines, fields);
@@ -121,7 +117,7 @@ export async function cliIdentity(spec: PluginCliMethodDeclaration, raw: string,
   }
   if (shape.follow_up) {
     const { args, match, id } = shape.follow_up;
-    const rows = parseJson(await follow(args));
+    const rows = parseJson<unknown>(await follow(args), undefined);
     if (!Array.isArray(rows)) return null;
     const found = rows.filter(row => valueAt(row, match) === label);
     const key = found.length === 1 && publicValue(valueAt(found[0], id));
@@ -210,7 +206,7 @@ function safeValue(value: unknown): unknown {
 
 /** The client holds its own credentials. Refuse echoed secrets before releasing any service data. */
 function readData(raw: string, call: CliCall): unknown {
-  const data = parseJson(raw);
+  const data = parseJson<unknown>(raw, undefined);
   if (call.echoed(raw) || containsSecret(data === undefined ? raw : JSON.stringify(withoutReferenceNames(data))))
     throw new ConnectorCliError("CLI response contains credentials", { key: "common.error.invalid" });
   return data === undefined ? clean(raw) : safeValue(data);

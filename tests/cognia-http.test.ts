@@ -7,7 +7,7 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { COGNIA_ACTION_PERMISSIONS, cogniaActions } from "@molis-ai/molis-work-plugin-cognia";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { homePrompts, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";

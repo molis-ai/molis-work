@@ -277,10 +277,11 @@ export function renderSceneReview(page: ReturnType<typeof sceneReviewPage>, stat
       // The owner may be offline or its new installation may no longer name the original setting.
       const title = part.title && "owner" in part.title && part.title.owner !== "workbench" && part.title.fallback === undefined
         ? name({ ...part.title, fallback: words("workbench.scene.position", { n: index + 1, total: parts.length }) }) : titleOf(part);
-      row.append(node("summary", title + " · " + words(SCENE_WORD[stepState])));
+      const kept = step?.state === "skipped" && (step.reason === "revision_changed" || step.reason === "shared");
+      row.append(node("summary", title + " · " + words(SCENE_WORD[kept ? step.reason : stepState])));
       if (step?.state === "needs_connection") row.append(link(words("workbench.scene.connect"), "/settings/connections"));
       if (step?.state === "failed") row.append(node("p", failureWords(step.error)));
-      if (step?.state === "skipped") row.append(node("p", words(SCENE_WORD[step.reason])));
+      if (step?.state === "skipped" && !kept) row.append(node("p", words(SCENE_WORD[step.reason])));
       if (step?.state === "pending_verification" && step.current)
         row.append(node("p", page.words(step.current === "owner_replaced" ? "workbench.scene.pending-owner-replaced" : "workbench.scene.pending-owner-unavailable")));
       if (part.proposal.kind === "setting") row.append(node("p", words("workbench.scene.proposed") + " · " + page.values.describe(part.proposal.key, part.proposal.value)));

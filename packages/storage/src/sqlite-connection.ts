@@ -607,6 +607,74 @@ export function deferSqliteAfterCommit(db: unknown, effect: () => void): boolean
   return db instanceof ProjectConnection ? db.queueAfterCommit(effect) : false;
 }
 
+/** Minimal synchronous SQLite handle accepted by `runImmediateTransaction`: `DatabaseSync`, `SqliteDatabase`, or a bare `SqliteBaselineDatabase`. */
+export interface ImmediateTransactionDatabase {
+  exec(sql: string): unknown;
+  readonly isTransaction?: boolean;
+  readonly inTransaction?: boolean;
+  readonly isOpen?: boolean;
+  readonly open?: boolean | (() => void);
+  transaction?<T>(operation: () => T): (() => T) & { immediate(): T };
+}
+
+export interface ImmediateTransactionOptions {
+  /** How to handle an already-open transaction: `"savepoint"` (default) nests via `SAVEPOINT`; `"reject"` throws. */
+  readonly nested?: "savepoint" | "reject";
+  /** Prefix for generated savepoint names (`[A-Za-z_][A-Za-z0-9_]*`). Defaults to `"_storage_tx"`. */
+  readonly savepointPrefix?: string;
+}
+
+const SAVEPOINT_PREFIX = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+const immediateSavepointDepth = new WeakMap<object, number>();
+
+/**
+ * Runs `work` inside one synchronous immediate SQLite transaction (`BEGIN IMMEDIATE` / `COMMIT` / `ROLLBACK`), automatically
+ * nesting via `SAVEPOINT` when `db` is already inside a transaction (or when a bare connection does not expose transaction state).
+ * Delegates to `db.transaction(work).immediate()` when available so `ProjectConnection` preserves after-commit hooks.
+ */
+export function runImmediateTransaction<T>(
+  db: ImmediateTransactionDatabase,
+  work: () => T,
+  options: ImmediateTransactionOptions = {},
+): T {
+  const nestedMode = options.nested ?? "savepoint";
+  const inTx = db.isTransaction ?? db.inTransaction;
+  if (nestedMode === "reject" && (inTx === true || (immediateSavepointDepth.get(db) ?? 0) > 0)) {
+    throw new Error("Nested SQLite transaction is not allowed");
+  }
+  if (typeof db.transaction === "function") {
+    return db.transaction(work).immediate();
+  }
+  const prefix = options.savepointPrefix ?? "_storage_tx";
+  if (!SAVEPOINT_PREFIX.test(prefix)) {
+    throw new TypeError(`Invalid SQLite savepoint prefix: ${JSON.stringify(prefix)}`);
+  }
+  // When a bare database handle does not report `isTransaction`/`inTransaction`, SAVEPOINT works both standalone and nested.
+  const useSavepoint = inTx !== false;
+  const depth = immediateSavepointDepth.get(db) ?? 0;
+  const name = `${prefix}_${depth}`;
+  db.exec(useSavepoint ? `SAVEPOINT ${name}` : "BEGIN IMMEDIATE");
+  immediateSavepointDepth.set(db, depth + 1);
+  try {
+    const result = work();
+    if (result && typeof (result as { then?: unknown }).then === "function") {
+      throw new TypeError("Transaction function cannot return a promise");
+    }
+    db.exec(useSavepoint ? `RELEASE ${name}` : "COMMIT");
+    return result;
+  } catch (error) {
+    rollbackPreservingError(error, () => {
+      if (db.isOpen === false || db.open === false) return;
+      if ((db.isTransaction ?? db.inTransaction) === false) return;
+      db.exec(useSavepoint ? `ROLLBACK TO ${name}; RELEASE ${name}` : "ROLLBACK");
+    });
+    throw error;
+  } finally {
+    if (depth === 0) immediateSavepointDepth.delete(db);
+    else immediateSavepointDepth.set(db, depth);
+  }
+}
+
 /** Opens only the connection. Schema setup, WAL and foreign-key policy belong to the store using it. */
 export function openSqliteConnection(path: string, options: SqliteOpenOptions = {}): SqliteDatabase {
   // `node:sqlite` spells this one `readOnly` and ignores any other spelling, which leaves the connection writable.

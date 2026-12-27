@@ -52,6 +52,7 @@ export interface Preview {
   local_access?: { files: boolean; network: boolean; reason: string };
   memory?: { brings: { name: string; cards: string[] }[]; reads: { from: string; category: string; reason: string }[] };
   turns_on?: readonly string[];
+  turns_on_ids?: readonly string[];
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   closed_permissions?: readonly ClosedPluginPermission[];
 }
@@ -216,7 +217,7 @@ export function restoreChoices(page: PluginPage, refresh: Refresh) {
         } catch (error) {
           pending.delete(key);
           const failure = error as UiRequestFailure;
-          if (failure?.recovery === "check_result" || failure?.status === 0) unknown.add(key);
+          if (failure?.recovery === "check_result") unknown.add(key);
           else molisWorkRequest.show(note, failure);
           if (failure?.code === "plugin.package_invalid") {
             action.remove();
@@ -245,10 +246,23 @@ export function restoreChoices(page: PluginPage, refresh: Refresh) {
   };
 }
 
+/** Companions not already listed as `included` in `dependencies` (deduplicated by plugin_uuid). */
+function extraTurnsOn(shown: Preview): readonly string[] {
+  if (!shown.turns_on?.length) return [];
+  const dependencies = shown.preview.dependencies;
+  if (!dependencies?.length) return shown.turns_on;
+  const includedIds = new Set(dependencies.filter((row) => row.status === "included" && row.plugin_id).map((row) => row.plugin_id!));
+  if (!includedIds.size) return shown.turns_on;
+  return shown.turns_on_ids?.length === shown.turns_on.length
+    ? shown.turns_on.filter((_, index) => !includedIds.has(shown.turns_on_ids![index]!))
+    : shown.turns_on.filter((name) => !dependencies.some((row) => row.status === "included" && row.name === name));
+}
+
 function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boolean) {
   const readText = globalThis.t.text;
   const { group, row, permissions, jobs, artifactReads } = page;
   const view = shown.preview;
+  const extra = extraTurnsOn(shown);
   const panel = el("div", "plugin-trust-facts");
   const heading = el("div", "plugin-trust-source");
   heading.append(el("h3", "", shown.name),
@@ -259,6 +273,9 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
   if (!shown.already_installed_here) heading.insertAdjacentHTML("afterend", installDetails(readText, view, "settings"));
   if (shown.already_installed) {
     panel.append(el("p", "", readText(shown.already_installed_here ? "workbench.install-review.here" : "workbench.install-review.joined")));
+    if (!shown.already_installed_here && extra.length) {
+      panel.append(el("p", "", readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...extra]) })));
+    }
     return { panel, inheritPredecessorCheckbox: null };
   }
   if (shown.runtime_scope === "home") {
@@ -336,7 +353,7 @@ function buildInstallReview(page: PluginPage, shown: Preview, fromRelease: boole
   if (view.permissions.length || shown.local_access || shown.memory?.reads.length) {
     panel.append(el("p", "settings-muted", readText("workbench.install-review.lasting")));
   }
-  if (shown.turns_on?.length) panel.append(el("p", "", readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...shown.turns_on]) })));
+  if (extra.length) panel.append(el("p", "", readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...extra]) })));
   const accountAddresses = [
     ...(shown.origins || []),
     ...(shown.auth_pins || []).map((pin) => ({ title: pin.title + " · " + pin.method, origins: pin.addresses, added: pin.added })),
@@ -383,16 +400,18 @@ export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
     $("choose").focus();
   };
   const finish = (shown: Preview, selected: InstallSpace) => {
+    const here = shown.already_installed_here;
+    const together = !here && shown.turns_on?.length
+      ? " " + readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...shown.turns_on]) })
+      : "";
     if (shown.already_installed && selected.project_id === origin) {
-      const here = shown.already_installed_here;
       close();
       load(here ? undefined : shown);
-      const together = !here && shown.turns_on?.length ? " " + readText("workbench.package-install-card.turns-on", { list: globalThis.listArg([...shown.turns_on]) }) : "";
       toast(readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join") + together);
       return;
     }
     load(selected.project_id === origin ? shown : undefined);
-    toast(readText("workbench.install-review.complete", { plugin: shown.name, space: selected.display_name }));
+    toast(readText("workbench.install-review.complete", { plugin: shown.name, space: selected.display_name }) + together);
     if (!shown.skills?.length || shown.already_installed) close();
     else return enableSkills(preview, selected.project_id, shown.preview.plugin_id, close).catch(failure => { close(); fail(failure); });
   };

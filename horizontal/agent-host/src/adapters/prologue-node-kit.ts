@@ -1,6 +1,6 @@
 import { DEFAULT_ASSISTANT_BUDGETS, type AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AsyncLocalStorage } from "node:async_hooks";
-import { CODING_TOOLS, SYSTEM_TOOL_NAMES, type ExactRef, type ModelDispatchAttempt, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime } from "@prologue/sdk";
+import { CODING_TOOLS, SYSTEM_TOOL_NAMES, type Effect, type ExactRef, type ModelDispatchAttempt, type ModelEvent, type ModelRequestObserved, type PolicySnapshot, type Runtime } from "@prologue/sdk";
 import type { createNodeHost } from "@prologue/sdk/node";
 import type { McpDispatch, RoundMcp } from "./prologue-mcp-dispatch.js";
 import type { AgentStartExecution, AgentWriteChecks, AgentImageMaterial, AgentRoundSkill, AgentSessionOwner, AgentTextMaterial, AgentRuntimeAdapter, AgentRecalledMemory, AgentMemoryUseReceipt, AgentMcpLibrary, AgentMcpToolRef, AgentMcpSourceRef, AgentCommandOutput, AgentWriteCheckResult, AgentCommandOutputRef, AgentCreateSessionRequest, AgentRunControl, AgentRunRef, AgentSubagentView, AgentRunView, AgentRuntimeCapabilityMatrix, AgentSessionView, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -114,17 +114,17 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   resolveMcpConnection?: (connectionId: string, endpoint: string, control?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMcpOperationControl) => HostMcpConnection | Promise<HostMcpConnection>;
   saveMcpConnection?: SaveMcpConnection;
   subscribeMcpConnections?: (listener: (connectionId: string) => void) => () => void;
-  /** Managed platform gateway only: retry decision/backoff owned by managed-models.ts for agent runtime model calls. */
-  managedModelRetry?: import("./prologue-managed-metadata.js").ManagedModelRetryControl;
 }
 
 export type NodeHost = ReturnType<typeof createNodeHost>;
 
 export type DispatchGuard = NonNullable<AgentStartExecution["beforeDispatch"]>;
 
-export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard; bindModelDispatch?(callId: string, idle: () => boolean): (() => void) | undefined;
+export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispatch; readonly modelIdleMs?: number; prepareDispatch?: DispatchGuard; bindModelDispatch?(callId: string): (() => void) | undefined;
   /** A single call's check of the exact target before each model send (104-1): a backup's binding is rechecked as the primary's is. */
-  approveModelAttempt?(attempt: ModelDispatchAttempt): Promise<void> };
+  approveModelAttempt?(attempt: ModelDispatchAttempt): Promise<void>;
+  /** A round's own look, before each of its model sends, at whether what it was told may still be sent. What it takes back is not in that send. */
+  recheckTold?(): Promise<void> };
 
 export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
 
@@ -140,6 +140,14 @@ export class SettledRuns {
   readonly #listeners = new Map<string, Set<() => void>>();
   /** Hears of every such run: a round read back after a restart has no control of its own to tell it. */
   readonly any = new Set<(run: string, step?: SettledStep) => void>();
+  /** Writes being settled by the word of the person or the board, who tell of them with that word: the runtime's own notice of it is not passed on besides. */
+  readonly #answering = new Set<string>();
+  async answered<T>(effect: string, settle: () => Promise<T>): Promise<T> {
+    this.#answering.add(effect);
+    try { return await settle(); } finally { this.#answering.delete(effect); }
+  }
+  /** The runtime settled one: by whoever sent it, who learned late how it ended, or by the Host's own record of it. */
+  settled({ ref, proposal: { origin } }: Pick<Effect, "ref" | "proposal">): void { if (origin?.run && !this.#answering.has(ref.id)) this.add(origin.run); }
   has(run: string): boolean { return this.#runs.has(run); }
   add(run: string, step?: SettledStep): void {
     this.#runs.add(run);
@@ -360,8 +368,6 @@ export interface PrologueModelConfiguration {
   reasoning_effort?: true;
   /** What the model settings say about seeing images. Absent means unknown — never guessed. */
   vision?: boolean;
-  /** Managed gateway response metadata is enabled only for the selected managed model. */
-  managed_response_metadata?: true;
   /** What the catalog knows of how this service reads a request. Absent: nothing beyond the protocol. */
   wire?: import("../model-dispatch.js").ModelWireTraits;
 }
@@ -411,7 +417,7 @@ export interface PrologueControlPort extends RoundInputs {
   /** What this round's model may look at in the side panel (`RoundSight`): another model takes over what it was given. */
   readonly sight?: RoundSight;
   /** Later model calls of this Run go to this target, from its next model boundary. Absent where the runtime cannot. */
-  switchModel?(target: Pick<PrologueModelConfiguration, "protocol" | "endpoint" | "model" | "credential_ref" | "managed_response_metadata"> & { provider_id: string }, beforeAccept: () => void): Promise<void>;
+  switchModel?(target: Pick<PrologueModelConfiguration, "protocol" | "endpoint" | "model" | "credential_ref"> & { provider_id: string }, beforeAccept: () => void): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 
@@ -429,6 +435,7 @@ export interface PrologueStartInput {
   revocationSignal?: AgentStartExecution["revocationSignal"];
   readHeldText?: AgentStartExecution["readHeldText"];
   goneSources?: AgentStartExecution["goneSources"];
+  keptFromAi?: AgentStartExecution["keptFromAi"];
   delivered_questions?: AgentStartExecution["delivered_questions"];
   delegation?: AgentStartExecution["delegation"];
   disposeDispatch?: AgentStartExecution["disposeDispatch"];

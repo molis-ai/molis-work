@@ -206,7 +206,7 @@ test("F-modules-server-16/17 artifact_source dedupes across empty project_path w
       deleteCopy: id => store.deleteCopy(id), runJob: i => store.runJob(i), tryRecipe: i => store.tryRecipe(i), cancelJob: id => store.cancelJob(id),
       useAsMaterial: id => store.useAsMaterial(id), addClipboard: (b, e) => store.addClipboard(b, e),
       clipboardToMaterial: id => store.clipboardToMaterial(id), deleteClipboard: id => store.deleteClipboard(id),
-      writeCopy: (id, t, h) => store.writeCopy(id, t, h), readFile: id => store.readFile(id),
+      writeCopy: (id, t, h) => store.writeCopy(id, t, h), readFile: id => store.readFile(id), openFile: id => store.openFile(id),
     });
     const admitFolderHandler = handlers.find(h => h.capability_id === shelfActions.admitFolder.capability_id)!;
     const caller = { actor_id: "user", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [], beforeEffect: async () => {} };
@@ -424,7 +424,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
       selected_id: "item_pdf",
   }));
   assert.doesNotMatch(workbench, new RegExp(String.raw`data-directory-panel="${SHELF_PLUGIN_ID.replace(".", "\\.")}"`));
-  assert.match(workbench, /data-shelf-stage-shell/);
+  assert.match(workbench, /data-shelf-stage-shell[^>]*data-expanded="false"/);
   assert.match(workbench, /data-shelf="directory"/);
   assert.match(workbench, /data-shelf-stage-group="materials"/);
   assert.match(workbench, /data-shelf-stage-group="results"/);
@@ -496,6 +496,12 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
         body: "https://cdn.example.com/file.pdf",
         created_at: "2026-09-17T00:00:00.000Z",
         fingerprint: "u:demo",
+      }, {
+        clip_id: "clip_reference",
+        kind: "text",
+        body: "原文 https://cdn.example.com/file.pdf",
+        created_at: "2026-09-17T00:00:00.000Z",
+        fingerprint: "t:reference",
       }],
       current_clip_id: "clip_now",
       selected_id: "clip_now",
@@ -506,6 +512,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   assert.match(withClip, /class="shelf-name">本周待办：完善文件预览与结果对照。<\/span>/, "a short text is listed as it is");
   assert.match(withClip, /data-shelf-clip="clip_url"[^>]*data-shelf-name="cdn\.example\.com"/, "a link is listed by its site");
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /href="#icon-/);
+  assert.ok(withClip.includes('<span class="shelf-name">原文 https://cdn.example.com/file.pdf</span>'), "a URL in text stays whole even when it ends in a file extension");
   // The build may keep a name it uses often once, as a word of its own.
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-expanded|dataset\.expanded|"expanded"/);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-collapse/);

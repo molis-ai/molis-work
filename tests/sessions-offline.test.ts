@@ -41,10 +41,11 @@ test("RAC-210 the Work package and every `sessions` plugin entry are gone", () =
   assert.doesNotMatch(text("apps/workbench/src/plugin-catalog.ts"), /plugin-work["']|workRegistration/u);
 });
 
-test("RAC-211 the private work context module keeps only Runtime context bindings", () => {
-  const files = readdirSync(join(root, "modules/private-work-context/src")).sort();
+test("RAC-211 the runtime context bindings folded into projects keep only Runtime context bindings", () => {
+  assert.equal(existsSync(join(root, "modules/private-work-context")), false);
+  const files = readdirSync(join(root, "modules/projects/src/runtime-bindings")).sort();
   assert.deepEqual(files, [
-    "context-bindings.ts", "index.ts", "project-binding-commands.ts", "project-binding-validation.ts", "project-resolution.ts",
+    "context-bindings.ts", "project-binding-commands.ts", "project-binding-validation.ts", "project-resolution.ts", "runtime-context-module.ts",
   ]);
   const contract = text("packages/contracts/src/modules/private-work-context.ts");
   assert.doesNotMatch(contract, /WorkSession|sessionErrors|PrivateWorkContextApplicationApi/u);

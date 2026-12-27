@@ -2,6 +2,7 @@ import type { ImMessage, ImSearchPage, ImThread } from "@molis-ai/molis-work-con
 import { composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { Reading } from "./reading.js";
+import type { Room } from "./room.js";
 import {
   accessEnded,
   el,
@@ -12,10 +13,9 @@ import {
   titleOf,
   wordsOf,
   type DiscussionState,
-  type Room,
   type Search,
   type Stop,
-} from "./room.js";
+} from "./room-state.js";
 import { atRest, drawerFor, focusBox, onPhone, pane, setDrawer, showMessages, uncover, type Steps } from "./steps.js";
 
 const input = () => document.querySelector<HTMLInputElement>("[data-discussion-search]");

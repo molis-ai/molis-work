@@ -21,12 +21,10 @@ export {
   readTextOrNull,
   statOrNull,
   trackHostListener,
-  trackHostPort,
   untilAborted,
   type HostProcess,
 } from "./host-runtime.js";
 export {
-  captureHostLog,
   eachListener,
   hostLog,
   logLinkSubjectsFailure,
@@ -53,14 +51,18 @@ export {
 } from "./home-tables.js";
 export {
   endProgram,
-  OWN_PROCESS_GROUP,
+  processGroupRunning,
   PROGRAM_STOP_GRACE_MS,
   programRunning,
+  programsEndWithHost,
   ProgramStopped,
   runProgram,
+  signalProcessGroup,
   signalProgram,
+  startProgram,
   type ProgramResult,
   type ProgramRun,
+  type ProgramWarden,
 } from "./local-program.js";
 export {
   NativeHelperConnection,
@@ -86,7 +88,6 @@ export {
 } from "./public-https.js";
 export { checkedAddress, readSource, sourceUrl } from "./source-https.js";
 export {
-  bindSocketAuthority,
   bindWebSocketAuthority,
   receiveUpgrades,
   upgradePath,

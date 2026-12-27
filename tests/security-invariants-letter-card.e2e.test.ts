@@ -49,8 +49,10 @@ test("S-plugin-letter-card a page that keeps changing the letter gets no press, 
   const { note, steady, press } = sender(browser), text = () => browser.evaluate<string>(`document.querySelector('${CARD} [data-letter="text"]').value`);
   await browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled`);
   assert.equal(await text(), "第 0 版", "an update that names anything but the subject and the text is no update");
+  await steady();
   await page.evaluate(`(() => { clearInterval(changing); let n = 0; window.changing = setInterval(() => card.update({ subject: "s", text: window.version = "第 " + ++n + " 版" }), 120); })()`);
   await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value !== '第 0 版'`);
+  await browser.waitFor(`document.querySelector('${CARD}')?.hasAttribute("data-unready")`);
   // Pressed just after the page changed a word: how soon the page's next change and the press itself reach the shell is up to the machine, when it was made is not.
   await browser.evaluate(`void (() => { const box = document.querySelector('${CARD} [data-letter="text"]'), value = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value"), since = () => performance.timeOrigin + performance.now();
     Object.defineProperty(box, "value", { configurable: true, get() { return value.get.call(this); }, set(words) { value.set.call(this, words); window.changedAt = since(); } });
@@ -64,7 +66,7 @@ test("S-plugin-letter-card a page that keeps changing the letter gets no press, 
     const late = await browser.evaluate<number>("madeAt") - when;
     assert.ok(Math.abs(late) < 20, `the press landed on Send, made when it says: ${late} ms off`);
   };
-  await press(() => assert.equal(sent.length, 0), justAfter);
+  await justAfter();
   assert.equal(await note(), "信刚刚变过，再看一眼再点。");
   assert.equal(sent.length, 0);
   await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value === ${JSON.stringify(await page.evaluate<string>("(clearInterval(changing), version)"))}`);
@@ -228,4 +230,36 @@ test("S-plugin-letter-card slow mailbox read, undrawn update frame, and untruste
   await mouse("mouseReleased");
   assert.equal(await note(), "信刚刚变过，再看一眼再点。", "untrusted pointerdown cannot forge pressedAt");
   assert.equal(sent.length, 0);
+});
+
+test("S-plugin-letter-card a page that left while its letter was on the way comes back to a card that says the letter went out", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"], requireChrome: true });
+  assert.ok(browser, "Chrome is required for the letter card's security test");
+  const { homeDirectory, projectId, origin, command, sessionId } = browser, { authorize, sent, asked, hold } = await mailbox(t, homeDirectory, origin);
+  await authorize();
+  await browser.setViewport(1440, 960);
+  browser.observePageClient(TODO, "window.pageHost=host;");
+  const page = await pluginFrameBrowser(t, browser, TODO), { note, press } = sender(browser);
+  const open = async (to: string) => {
+    await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
+    await page.waitFor("window.pageHost && document.querySelector('[data-todo-loading]').hidden", 30_000);
+    await page.evaluate(`(() => {
+      const place = document.createElement("div"); place.style.cssText = "position:fixed;left:24px;top:24px;width:560px;z-index:9"; document.body.append(place);
+      window.card = pageHost.letter(place, { to: ${JSON.stringify(to)}, subject: "露台", text: "您好" }); card.sent.catch(() => {});
+    })()`);
+    await browser.waitFor(`document.querySelector('${SEND}') && !document.querySelector('${SEND}').disabled`);
+  };
+  const release = hold();
+  await open("a@b.example");
+  assert.equal(await note(), "发出后收不回来。");
+  await press();
+  await until(asked, count => count === 1, "the letter on its way");
+  // Gone, and back while it is still on its way; then once more, after the service took it.
+  await open("a@b.example");
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]').textContent === "给 a@b.example 的「露台」正在发。"`);
+  release();
+  await until(async () => { await open("a@b.example"); return note(); }, said => /已经给 a@b\.example 发过「露台」。$/u.test(said), "the letter called sent");
+  assert.equal(sent.length, 1);
+  await open("someone@else.example");
+  assert.equal(await note(), "发出后收不回来。", "nobody else was written to");
 });

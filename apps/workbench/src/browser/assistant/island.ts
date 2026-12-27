@@ -346,11 +346,7 @@ function wireIslandPanels(nodes: NonNullable<ReturnType<typeof queryIslandNodes>
   const workItem = createWorkItem({ readText, compose, choices, targeting, store, scoped, showWork, session, editorState, heading, input });
   /** What is in the box goes along to another space: a new conversation's words do; a conversation's own draft, and a message whose fate is not known yet stay where they are. */
   const carries = () => !session.curId && !drafts.draftFor(null).sending;
-  const toastUnread = () => {
-    const text = readText("workbench.assistant-send.draft-unread");
-    if (host.showToast) host.showToast(text, true);
-    else window.molisToast?.(text, { tone: "error" });
-  };
+  const toastUnread = () => { host.showToast?.(readText("workbench.assistant-send.draft-unread"), true); };
   /** Turns the input to another space (the project list); words that go along come after what was already written there. */
   const carryTo = async (id: string) => {
     if (!carries()) { host.moveTo?.(id); input.focus({ preventScroll: true }); return; }

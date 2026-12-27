@@ -1,4 +1,4 @@
-import { connectorSwitchLeft as switchLeft } from "../../../scripts/connector-replacement.js";
+import { connectorSwitchLeft as switchLeft } from "../../../scripts/settings-helpers.js";
 import type { Connected, ConnectionPage, SwitchReport, UsageRead } from "./page.js";
 
 type KeyForm = HTMLFormElement & { molisRetry?: ReturnType<typeof setTimeout> };

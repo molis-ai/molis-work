@@ -13,14 +13,13 @@ import { createFileSecretStore, LocalSqliteStorage, resetSecretStoreCache, runWi
 import { keepModelSetting } from "./fixtures/model-settings.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { DEMO_PROJECT_ID, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
+import { DEMO_PROJECT_ID, molisWorkHostProjectReference, seedDemoBoard, recordInstallConsent } from "@molis-ai/molis-work-app-local-host/testing";
 import { JUDGMENT_MODEL_SETTING, type ModelChoiceSetting } from "@molis-ai/molis-work-contracts/services/models";
 import { configuredRunModel, openConfiguredModels, selectConfiguredTextModel, resolvePrologueInference, type HostCompleteText, type HostTextReceipt, judgmentModelOptions, judgmentModelStatus } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
 import { UNMARKED_IMAGES, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { recordInstallConsent } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { lingguangActions, LINGGUANG_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-lingguang";

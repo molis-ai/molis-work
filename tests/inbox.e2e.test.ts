@@ -11,6 +11,57 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
 
+test("BL-003 opening the receipt for an Inbox task names its tab from the created item and retains its source", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox", "todo"], chrome });
+  if (!b) return;
+  const { store, projectId, command, sessionId, origin } = b;
+  const feed = createLocalFeedApplication(store.db);
+  const { source } = await createLocalFeedSourceService(store.db, projectId!).register({
+    kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "example-news" },
+  });
+  const title = "周五前确认第二版报价";
+  const { item } = feed.ingestItem({ source, externalId: "quote", title, summary: title, body: null, occurredAt: new Date().toISOString(), attention: false });
+  feed.ensureInboxEntryForFeedItem(projectId!, item.item_id, "manual");
+  const inboxId = builtinPluginUuid("inbox"), inbox = await pluginFrameBrowser(t, b, inboxId);
+  const todo = await pluginFrameBrowser(t, b, builtinPluginUuid("todo"));
+  const url = origin + "/projects/" + projectId + "/?openPlugin=" + inboxId;
+  await b.setViewport(780, 493);
+  await b.navigate(() => command("Page.navigate", { url }, sessionId));
+  await inbox.waitFor("document.querySelector('[data-inbox-row]')?.checkVisibility()");
+  await inbox.click("[data-inbox-row]");
+  const make = "[data-inbox-detail] [data-context-intake=todo]";
+  await inbox.waitFor(`document.querySelector('${make}')?.checkVisibility()`);
+  // The original is drawn by the parent, outside the plugin's scrolling document. It must leave the footer clickable.
+  const checkOriginal = async () => {
+    await inbox.waitFor("document.querySelector('[data-inbox-origin-slot]')?.getBoundingClientRect().height > 0");
+    const edge = await inbox.evaluate<{ top: number; bottom: number }>("document.querySelector('.inbox-scroll').getBoundingClientRect().toJSON()");
+    await b.waitFor(`(() => {
+      const frame = document.querySelector('iframe[data-plugin-frame="${inboxId}"]');
+      const card = document.querySelector('[data-framed-area]:has(.surface-slot-body)');
+      const holder = card?.getBoundingClientRect(), content = card?.firstElementChild?.getBoundingClientRect();
+      if (!frame || !holder?.height || !content?.height) return false;
+      const start = frame.getBoundingClientRect().top + frame.clientTop;
+      return Math.abs(holder.top - Math.max(start + ${edge.top}, content.top)) <= 1
+        && Math.abs(holder.bottom - Math.min(start + ${edge.bottom}, content.bottom)) <= 1;
+    })()`);
+  };
+  await checkOriginal();
+  await inbox.click(make);
+  const open = ".placement-toast .mw-toast__action--primary";
+  await b.waitFor(`document.querySelector('${open}')?.checkVisibility()`);
+  await b.click(open);
+  await todo.waitFor(`document.querySelector('[data-todo-stage-workspace]')?.innerText.includes(${JSON.stringify(title)})`);
+  const label = "document.querySelector('[data-tab-kind=item][aria-current] .tab-item-trigger')?.ariaLabel";
+  assert.equal(await b.evaluate(label), title);
+  await todo.waitFor("document.querySelector('[data-todo-sources] button')?.checkVisibility()");
+  await todo.click("[data-todo-sources] button");
+  await inbox.waitFor(`document.querySelector('${make}')?.checkVisibility()`);
+  assert.equal(await b.evaluate(label), title);
+  await b.setViewport(1280, 900);
+  await inbox.waitFor("innerHeight > 493");
+  await checkOriginal();
+});
+
 test("91B-2 Inbox: views and search share their counts, the list picks by keyboard, handling takes effect at once with undo, the reading page moves on, and a refused write leaves it as it was", { timeout: 150_000 }, async t => {
   // An empty goal board, no sample goals: this project holds only the Feed messages below.
   const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox"], chrome });

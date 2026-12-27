@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createWorkbenchUiHost, artifactReferenceUiContribution } from "@molis-ai/molis-work-app-workbench";
+import { createWorkbenchUiHost } from "@molis-ai/molis-work-app-workbench";
+import { artifactReferenceUiContribution } from "@molis-ai/molis-work-app-workbench/testing";
 import { isProjectReference, renderArtifactReference } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";

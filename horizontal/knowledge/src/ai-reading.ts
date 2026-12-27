@@ -9,6 +9,36 @@ import { knowledgeErrors, uniqueSubjects } from "./context.js";
 type Metadata = ActionDefinition["action"];
 type Item = Readonly<Record<string, unknown>>;
 type Kept = readonly ActionSubject[];
+export type SameContentResolver = (projectId: string) => ((subject: ActionSubject) => (other: ActionSubject) => boolean) | undefined;
+
+interface KeptSet {
+  readonly pieces: Kept;
+  matches(candidate: ActionSubject): boolean;
+  matchesId(kind: string, id: string | undefined): boolean;
+  matchesVersion(versionUuid: string | undefined): boolean;
+}
+
+const EMPTY_KEPT: KeptSet = { pieces: [], matches: () => false, matchesId: () => false, matchesVersion: () => false };
+
+function keptSetOf(pieces: Kept, resolveSameContent?: () => ((subject: ActionSubject) => (other: ActionSubject) => boolean) | undefined): KeptSet {
+  if (!pieces.length) return EMPTY_KEPT;
+  let sameMatchers: Array<(other: ActionSubject) => boolean> | undefined;
+  const sameOf = () => {
+    if (!sameMatchers) {
+      const same = resolveSameContent?.();
+      sameMatchers = same ? pieces.map(piece => same(piece)) : [];
+    }
+    return sameMatchers;
+  };
+  const matches = (candidate: ActionSubject): boolean =>
+    isKept(pieces, candidate) || sameOf().some(same => same(candidate));
+  return {
+    pieces,
+    matches,
+    matchesId: (kind, id) => id !== undefined && matches({ kind, id }),
+    matchesVersion: versionUuid => versionUuid !== undefined && pieces.some(piece => piece.kind === ARTIFACT_SUBJECT_KIND && piece.id === versionUuid),
+  };
+}
 
 /** The one refusal of a piece the person keeps from AI (`knowledge.card.exclude`), whichever way it is read. */
 export function assertGivenToAi(card: { readonly excluded: boolean } | null): void {
@@ -32,6 +62,8 @@ function namedByInput(action: Metadata, input: unknown): ActionSubject[] {
 
 /** An id that goes on after a kept piece's own names a part of it: one day of a repeating entry, one place in a file. */
 const isOrPart = (id: string, whole: string): boolean => id.startsWith(whole) && (id.length === whole.length || "@#:/".includes(id[whole.length]!));
+/** Whether an object is one of the kept pieces, or part of one. */
+export const isKept = (pieces: readonly ActionSubject[], { kind, id }: ActionSubject): boolean => pieces.some(piece => piece.kind === kind && isOrPart(id, piece.id));
 /** The fields an id of this kind goes by: the kind's own name, and what is left of it without its owner's words (`cognia_material` is `material_id` too). */
 const idFields = (kind: string): string[] => kind.split("_").map((_, from, words) => `${words.slice(from).join("_")}_id`);
 
@@ -73,11 +105,22 @@ const ofAction = (action: Metadata, record: Item): boolean => action.subject_kin
  * action has to be about that kind, or the record has no `id` of its own, for then it is what is told of the piece. What else a record points at
  * is another thing's. A fixed version is the platform's, and has one name everywhere.
  */
-function isOf(action: Metadata, record: Item, piece: ActionSubject): boolean {
-  const about = action.subject_kinds.includes(piece.kind), names = (id: string | undefined) => id !== undefined && isOrPart(id, piece.id);
-  const same = (value: unknown) => { const subject = asSubject(value); return subject?.kind === piece.kind && names(subject.id); };
-  return about && ownIds(action, record).some(names) || (about || text(record.id) === undefined) && idFields(piece.kind).some(field => names(text(record[field])))
-    || same(record) || !ofAction(action, record) && same(record.subject) || piece.kind === ARTIFACT_SUBJECT_KIND && text(record.version_uuid) === piece.id;
+function holdsKept(action: Metadata, record: Item, kept: KeptSet): boolean {
+  if (!kept.pieces.length) return false;
+  const own = ownIds(action, record);
+  if (own.length && action.subject_kinds.some(kind => own.some(id => kept.matches({ kind, id })))) return true;
+  if (action.subject_kinds.some(kind => idFields(kind).some(field => kept.matchesId(kind, text(record[field]))))) return true;
+  if (text(record.id) === undefined && kept.pieces.some(piece => idFields(piece.kind).some(field => {
+    const id = text(record[field]);
+    return id !== undefined && isOrPart(id, piece.id);
+  }))) return true;
+  const self = asSubject(record);
+  if (self && kept.matches(self)) return true;
+  if (!ofAction(action, record)) {
+    const subject = asSubject(record.subject);
+    if (subject && kept.matches(subject)) return true;
+  }
+  return kept.matchesVersion(text(record.version_uuid));
 }
 /** A record that is some object's, whichever: what is inside it is told by that object. */
 const identified = (action: Metadata, record: Item): boolean => ownIds(action, record).length > 0 || ofAction(action, record)
@@ -89,10 +132,10 @@ const identified = (action: Metadata, record: Item): boolean => ownIds(action, r
  * without its text (`pointed`), as does whatever only points at the piece. The very answer when it holds none, and what it holds is never
  * changed in place. An answer that is the piece itself is refused.
  */
-function without(action: Metadata, value: unknown, keptOf: (record: Item, inherited: Kept) => Kept): unknown {
-  const holds = (record: Item, kept: Kept) => kept.some(piece => isOf(action, record, piece));
-  const said = (part: unknown, kept: Kept): part is Item => isItem(part) && holds(part, keptOf(part, kept));
-  const walk = (node: unknown, inherited: Kept, within: boolean): unknown => {
+function without(action: Metadata, value: unknown, keptOf: (record: Item, inherited: KeptSet) => KeptSet): unknown {
+  const holds = (record: Item, kept: KeptSet) => holdsKept(action, record, kept);
+  const said = (part: unknown, kept: KeptSet): part is Item => isItem(part) && holds(part, keptOf(part, kept));
+  const walk = (node: unknown, inherited: KeptSet, within: boolean): unknown => {
     if (Array.isArray(node)) {
       const left = node.flatMap(entry => {
         if (!isItem(entry)) return [walk(entry, inherited, within)];
@@ -107,9 +150,9 @@ function without(action: Metadata, value: unknown, keptOf: (record: Item, inheri
     const walked = entries.map(([, part]) => !said(part, kept) ? walk(part, kept, inside) : inside || isReference(part) ? pointed(part) : null);
     return walked.every((part, index) => part === entries[index]![1]) ? node : Object.fromEntries(entries.map(([key], index) => [key, walked[index]]));
   };
-  const kept = keptOf(isItem(value) ? value : {}, []);
+  const kept = keptOf(isItem(value) ? value : {}, EMPTY_KEPT);
   if (isItem(value) && !isReference(value) && holds(value, kept)) assertGivenToAi({ excluded: true });
-  return walk(value, keptOf({}, []), false);
+  return walk(value, keptOf({}, EMPTY_KEPT), false);
 }
 
 /**
@@ -132,11 +175,14 @@ function charsGiven(action: Metadata, operation: ActionDefinition["operation"], 
  * answers no model, are not asked.
  */
 export function aiReadingAuthority(cards: Pick<KnowledgeCardStorePort, "get" | "excluded" | "addReceipt">, caller: ActionCallContext, definition: ActionDefinition, input: unknown,
-  now: () => Date = () => new Date()): ActionInputAuthority | undefined {
+  now: () => Date = () => new Date(), sameContent?: SameContentResolver): ActionInputAuthority | undefined {
   if (!answersModel(caller)) return undefined;
   const { action, operation } = definition, project = caller.project_id ?? null, named = project === null ? [] : namedByInput(action, input);
   // A platform service that reads on its way (project knowledge, search, a move) says itself what of it was given.
-  const kept = (partition: string) => cards.excluded(partition);
+  const kept = (partition: string) => {
+    const pieces = cards.excluded(partition);
+    return keptSetOf(pieces, pieces.length && sameContent ? () => sameContent(partition) : undefined);
+  };
   // A question that a model answers takes in what it names, as a command does: there is no leaving it out afterwards.
   const acted = (operation === "command" || action.execution?.cost === "metered") && project !== null && action.subject_kinds.length ? namesGiven(input) : [];
   const direct = !("current_action" in caller && caller.current_action);
@@ -149,21 +195,25 @@ export function aiReadingAuthority(cards: Pick<KnowledgeCardStorePort, "get" | "
   };
   return {
     assertCurrent: () => {
-      if (named.length + acted.length && kept(project!).some(piece => named.some(({ kind, id }) => kind === piece.kind && isOrPart(id, piece.id))
-        || action.subject_kinds.includes(piece.kind) && acted.some(name => isOrPart(name, piece.id)))) assertGivenToAi({ excluded: true });
+      if (!(named.length + acted.length)) return;
+      const current = kept(project!);
+      if (!current.pieces.length) return;
+      if (named.some(subject => current.matches(subject))
+        || action.subject_kinds.some(kind => acted.some(name => current.matches({ kind, id: name })))) assertGivenToAi({ excluded: true });
     },
     kept: subjects => {
-      const pieces = project === null ? [] : kept(project);
-      return subjects.filter(({ kind, id }) => pieces.some(piece => piece.kind === kind && isOrPart(id, piece.id)));
+      if (project === null || !subjects.length) return [];
+      const current = kept(project);
+      return current.pieces.length ? subjects.filter(subject => current.matches(subject)) : [];
     },
     deliver: result => {
       recorded(result);
       if (result === null || typeof result !== "object") return result;
-      const partitions = new Map<string, Kept>();
-      const keptIn = (partition: string): Kept => {
-        let pieces = partitions.get(partition);
-        if (!pieces) partitions.set(partition, pieces = kept(partition));
-        return pieces;
+      const partitions = new Map<string, KeptSet>();
+      const keptIn = (partition: string): KeptSet => {
+        let current = partitions.get(partition);
+        if (!current) partitions.set(partition, current = kept(partition));
+        return current;
       };
       const here = project === null ? undefined : keptIn(project);
       // A search across the person's projects says which one each hit is of.

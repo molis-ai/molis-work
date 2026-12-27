@@ -7,7 +7,7 @@ import { PRESENTATION_FORM_KINDS, type FieldRole, type FormKind, type OwnedPrese
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-lookup.js";
-import { say } from "./ui/text.js";
+import { say } from "#ui-text";
 import { tryOwnedTextRef } from "./ui/text-lookup.js";
 import { sentTextOwner } from "./ui/text-lookup.js";
 

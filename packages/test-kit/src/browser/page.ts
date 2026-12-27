@@ -73,6 +73,62 @@ const EXIT_GRACE_MS = 100;
  * the pipe for seconds. */
 const HELPERS_GRACE_MS = 500;
 
+const activeCleanups = new Set<() => void>();
+let cleanupListenersAttached = false;
+
+function detachCleanupListeners(): void {
+  if (!cleanupListenersAttached) return;
+  cleanupListenersAttached = false;
+  process.off("exit", onExitCleanup);
+  process.off("SIGINT", onSigint);
+  process.off("SIGTERM", onSigterm);
+}
+
+function runActiveCleanups(): void {
+  const callbacks = [...activeCleanups].reverse();
+  activeCleanups.clear();
+  detachCleanupListeners();
+  for (const cleanup of callbacks) {
+    try { cleanup(); } catch { /* Best-effort synchronous teardown during process exit or signal. */ }
+  }
+}
+
+function onExitCleanup(): void {
+  runActiveCleanups();
+}
+
+function onSignalCleanup(signal: NodeJS.Signals): void {
+  runActiveCleanups();
+  if (process.listenerCount(signal) === 0) {
+    try { process.kill(process.pid, signal); }
+    catch { process.exit(signal === "SIGINT" ? 130 : 143); }
+  }
+}
+
+const onSigint = (): void => onSignalCleanup("SIGINT");
+const onSigterm = (): void => onSignalCleanup("SIGTERM");
+
+function attachCleanupListeners(): void {
+  if (cleanupListenersAttached) return;
+  cleanupListenersAttached = true;
+  process.on("exit", onExitCleanup);
+  process.on("SIGINT", onSigint);
+  process.on("SIGTERM", onSigterm);
+}
+
+/**
+ * Registers synchronous teardown (orphan Chrome kill, temp profile removal) for `exit`/`SIGINT`/`SIGTERM`.
+ * Runs in LIFO order so processes are terminated before their profile directories are removed.
+ */
+export function registerChromeCleanup(cleanup: () => void): () => void {
+  activeCleanups.add(cleanup);
+  attachCleanupListeners();
+  return () => {
+    if (!activeCleanups.delete(cleanup)) return;
+    if (activeCleanups.size === 0) detachCleanupListeners();
+  };
+}
+
 /** Request normal shutdown without treating a protocol reply or a disconnected socket as a process exit. */
 function requestBrowserClose(debuggerUrl: string, rejected: () => void): () => void {
   let socket: WebSocket | undefined, sent = false, failed = false;
@@ -129,6 +185,10 @@ export async function launchHeadlessChrome(options: LaunchHeadlessChromeOptions)
   const child = spawn(options.executable,
     launchArgs(options.profileDirectory, options.extraArgs ?? []),
     { stdio: ["ignore", "ignore", "pipe"] });
+  const unregister = registerChromeCleanup(() => {
+    if (child.pid !== undefined && child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  });
+  child.once("exit", unregister);
   let debuggerUrl: string;
   try {
     debuggerUrl = await new Promise<string>((resolve, reject) => {
@@ -146,11 +206,11 @@ export async function launchHeadlessChrome(options: LaunchHeadlessChromeOptions)
       });
     });
   } catch (error) {
-    await shutdown(child);
+    try { await shutdown(child); } finally { unregister(); }
     throw error;
   }
   let closing: Promise<void> | undefined;
-  return { debuggerUrl, close: () => closing ??= shutdown(child, debuggerUrl) };
+  return { debuggerUrl, close: () => closing ??= shutdown(child, debuggerUrl).finally(unregister) };
 }
 
 /** A measured element box in the page's viewport coordinates. */

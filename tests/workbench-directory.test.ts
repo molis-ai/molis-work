@@ -110,6 +110,112 @@ test("workbench-directory-http returns localized 405 without hardcoded Chinese a
   assert.ok(refusedBody.error && !/[\u4e00-\u9fff]/u.test(refusedBody.error));
 });
 
+function directoryReader() {
+  const list = Object.assign(new EventTarget(), {
+    innerHTML: "", dataset: {}, querySelector: () => null, querySelectorAll: () => [],
+    closest: () => null, toggleAttribute() {}, contains: (node: { dataset: Record<string, string> }) => Boolean(node.dataset.directoryRow),
+  });
+  const document = Object.assign(new EventTarget(), {
+    activeElement: null, body: { dataset: {} },
+    querySelector: (s: string) => s === "[data-directory-list]" ? list : s.startsWith("meta[name=\"molis-work-page-session") ? { content: "a.b.session" } : null,
+  });
+  const window = Object.assign(new EventTarget(), { document, setTimeout, clearTimeout });
+  type Query = { search?: string; opened?: string; filters?: { id: string; value: string }[] };
+  const requests: Array<{ query: Query; reply(...ids: string[]): Promise<void> }> = [];
+  const controls = { search: "Find", filters: [{ id: "status", label: "Status",
+    choices: [{ value: "all", label: "All" }, { value: "unread", label: "Unread" }] }] };
+  const dir = browserModule("shell/directory", {
+    window, document, Node: Object, HTMLElement: class {}, AbortController, setTimeout, clearTimeout, CSS: { escape: String },
+    addEventListener: window.addEventListener.bind(window), BroadcastChannel: class { postMessage() {} },
+    navigator: { locks: { request: () => new Promise(() => {}) } },
+    t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
+    molisWorkRequest: (_url: string, { body }: { body: { queries: Query[] } }) => {
+      const request = Promise.withResolvers<{ groups: unknown[] }>();
+      requests.push({ query: body.queries[0]!, async reply(...ids) {
+        request.resolve({ groups: [{ plugin: "notes", tools: controls, sections: [{ rows: rows(...ids) }], more: 0 }] });
+        await new Promise<void>(resolve => setImmediate(resolve));
+      } });
+      return request.promise;
+    },
+  });
+  let item: string | null = null;
+  const visit = (id: string | null) => { item = id; document.dispatchEvent(new Event("molis-work:place-changed")); };
+  const handle = dir.mountDirectoryList({
+    route: (path: string) => path, open: () => true, front: () => ({ plugin: "notes", item }),
+    places: () => ({ home: { surface: "home", name: "Home" }, personal: [], groups: [{ surface: "notes", name: "Notes" }] }),
+    openRow: (_plugin: string, row: { id: string }) => visit(row.id), chosen() {},
+  }, () => null);
+  const send = (type: string, dataset: Record<string, string>, value = "", keys = {}) => {
+    const target = { dataset, value, hasAttribute: (name: string) => name === "data-dir-query" && "dirQuery" in dataset,
+      closest: (s: string): unknown => s === "button" ? target : s === "[data-dir-owner]" && !dataset.directoryRow ? { dataset: { dirOwner: "notes" } } : null };
+    const event = Object.assign(new Event(type, { cancelable: true }), keys);
+    Object.defineProperty(event, "target", { value: target });
+    if (type === "click" || type.startsWith("pointer")) window.dispatchEvent(event);
+    list.dispatchEvent(event);
+    return event;
+  };
+  handle.refresh();
+  return { list, requests, visit, send, refresh: () => handle.refresh(true) };
+}
+
+test("an opened result belongs only to the displayed filter and expires on leaving, even during a refresh", async () => {
+  const { list, requests, visit, send, refresh } = directoryReader();
+  await requests.shift()!.reply("Already read", "New note", "Other");
+  send("click", { dirFilter: "status", dirValue: "unread" });
+  const filtered = requests.shift()!;
+  send("click", { directoryPlugin: "notes", directoryRow: "Already read" });
+  await filtered.reply("New note", "Other");
+  assert.ok(!list.innerHTML.includes("Already read"));
+  send("click", { directoryPlugin: "notes", directoryRow: "New note" });
+  refresh();
+  const reading = requests.shift()!;
+  assert.equal(reading.query.opened, "New note");
+  visit(null);
+  await reading.reply("New note", "Other");
+  const latest = requests.shift()!;
+  assert.equal(latest.query.opened, undefined);
+  await latest.reply("Other");
+  assert.ok(list.innerHTML.includes("Other") && !list.innerHTML.includes("New note"));
+  visit("New note");
+  refresh();
+  assert.equal(requests.shift()!.query.opened, undefined);
+});
+
+test("a row held under the pointer while filtered results arrive cannot become a retained match", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { list, requests, send, refresh } = directoryReader();
+  await requests.shift()!.reply("Read earlier", "New note");
+  send("click", { dirFilter: "status", dirValue: "unread" });
+  const previous = { directoryPlugin: "notes", directoryRow: "Read earlier" };
+  send("pointerdown", previous);
+  await requests.shift()!.reply("New note");
+  assert.ok(list.innerHTML.includes("Read earlier"), "the pressed row stays in place until release");
+  send("pointerup", previous, "", { pointerType: "mouse" });
+  send("click", previous);
+  t.mock.timers.runAll();
+  assert.ok(!list.innerHTML.includes("Read earlier"));
+  refresh();
+  assert.equal(requests.shift()!.query.opened, undefined);
+});
+
+test("directory refresh waits for committed IME text and candidate confirmation does not open a row", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { requests, send, refresh } = directoryReader();
+  await requests.shift()!.reply("First");
+  send("click", { dirSearch: "" });
+  const input = { dirQuery: "" };
+  send("compositionstart", input);
+  send("input", input, "ni");
+  refresh();
+  assert.equal(requests.length, 0);
+  send("compositionend", input, "你");
+  const enter = send("keydown", input, "你", { key: "Enter", keyCode: 229, isComposing: false });
+  assert.equal(enter.defaultPrevented, false);
+  assert.equal(requests.length, 0);
+  t.mock.timers.runAll();
+  assert.equal(requests.shift()!.query.search, "你");
+});
+
 test("#3329 floating directory reopen keeps stagger without synchronous data-redrawn, and leaving Settings refreshes after closed invalidation", async () => {
   type DirEl = EventTarget & {
     dataset: Record<string, string>;

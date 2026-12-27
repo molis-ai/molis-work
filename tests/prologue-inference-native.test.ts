@@ -414,7 +414,7 @@ test("C-04 an image source that is, or resolves to, a private or metadata addres
   const none = () => undefined;
   // The Runtime Work builds (prologue-node-port.ts), so the network settings checked are Work's own.
   const runtime = await createNodeRuntime({ app: { appId: "0d3c6c0e-5d1c-4f6e-9f2c-5a1b7e3d9c42", appVersion: "1.0.0" } } as never, effects, async () => {}, none,
-    { forRun: none, onAdmitted: async () => {} } as never, {} as never, { authority: undefined } as never, new Set() as never, { current: none } as never, () => false, () => false, async () => ({ status: "met" as const }));
+    { forRun: none, onAdmitted: async () => {} } as never, {} as never, { authority: undefined } as never, new Set() as never, { current: none } as never, () => false, () => false, async () => ({ status: "met" as const }), none as never);
   const resolveCredential = async () => "fixture-key";
   const bridge = new PrologueCredentialBridge({ host: { writeCredential: input => runtime.credentials.write(input) }, resolve: resolveCredential });
   const inference = createPrologueInference(runtime, async (input, signal) => ({ ref: await bridge.prologueRefFor(input.credential_ref, input.resolveCredential, signal), assertCurrent: async () => {} }),

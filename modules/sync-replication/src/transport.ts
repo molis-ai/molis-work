@@ -1,6 +1,7 @@
 import { ActionError, defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
 import { parseRetryAfter } from '@molis-ai/molis-work-plugin-sdk';
+import { untilAborted } from '@molis-ai/molis-work-plugin-sdk/execution';
 import type { SyncAuthority } from './index.js';
 import { syncError, syncQuotaError, syncResponseCode, syncResponseDetails, syncResponseKeys } from './sync-errors.js';
 
@@ -56,22 +57,6 @@ export function syncTransportBackoff() {
       notBefore = 0;
     },
   };
-}
-
-/**
- * Stop waiting the moment the request is cancelled, whatever the injected `fetch` does with its signal: a device stop or
- * sign-out waits for the operation holding the sync lock, so a response that never comes must not hold that lock.
- */
-function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) {
-    pending.catch(() => undefined);
-    return Promise.reject(signal.reason);
-  }
-  return new Promise<T>((resolve, reject) => {
-    const stop = () => reject(signal.reason);
-    signal.addEventListener('abort', stop, { once: true });
-    pending.finally(() => signal.removeEventListener('abort', stop)).then(resolve, reject);
-  });
 }
 
 // A rejected atomic batch has no committed members. Isolate its item-level error on retry.

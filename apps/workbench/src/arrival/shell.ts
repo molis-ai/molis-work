@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { SESSION_CLIENT_SCRIPT } from "../scripts/control.js";
-import { ACCOUNT_CLIENT_SCRIPT } from "../scripts/account.js";
+import { ACCOUNT_CLIENT_SCRIPT, SESSION_CLIENT_SCRIPT } from "../browser-assets.js";
 import { t as uiText, escapeHtml, icon, renderButton, renderEmpty, renderKbd, renderSpinner, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ARRIVAL_MOTION_CLIENT_SCRIPT,
@@ -296,7 +295,7 @@ export function renderPersonalAccountEntry(controlToken: string, message?: strin
         <div class="login-body">
           ${LOGIN_PROVIDER_MARKS}
           <template data-login-mark="login">${icon("key")}</template>
-          <template data-login-mark="signup">${icon("mail")}</template>
+          <template data-login-mark="email">${icon("mail")}</template>
           <template data-login-mark="phone">${icon("message")}</template>
           <template data-login-mark="submit">${icon("arrow")}${renderSpinner()}</template>
           <p role="status" data-account-entry-status>${escapeHtml(message ?? (installationLogin ? "" : uiText.text("workbench.shell.opening-sign-in")))}</p>

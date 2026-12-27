@@ -8,7 +8,7 @@ import test, { type TestContext } from "node:test";
 import { readMaterialLocalPage, readOriginalFile, readOriginalRange, registerOriginalFile, releaseOriginalFile } from "@molis-ai/molis-work-service-materials";
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { ORIGINAL_RANGE_MAX_BYTES } from "@molis-ai/molis-work-service-materials/testing";
-import { trackHostPort } from "@molis-ai/molis-work-host-base";
+import { trackHostPort } from "@molis-ai/molis-work-host-base/testing";
 import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createPluginMaterialsClient, type PluginMaterialsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { codePackageServices, SERVICES_PLUGIN_ID, serviceAction, servicesCode } from "./fixtures/code-package-services.js";

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { requireSynchronous, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import { AGENT_REVIEW_REMEMBER } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type {
   AgentParentAnswer,
   AgentReviewRequest,
@@ -11,7 +12,7 @@ import type {
   AgentSubagentView,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSdkSubtaskReview } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, type AssistantSdkSubtaskReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import {
   deliverSubagentAnswer,
@@ -23,22 +24,13 @@ import {
   unsupportedFact,
   verifiedAnswer,
 } from "@molis-ai/molis-work-service-agent-host";
+import { checkAssistantOwner, forgetStoppedChild, listChildren } from "./assistant-sdk-children.js";
+import { waitForSubagent } from "../subagent-queue.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantErrors, assistantFailureWords } from "./assistant-errors.js";
 import { type AssistantServicePorts, conversationOf, ownerOf, sessionRef, workPartition } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { assistantWorkPermission, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
-
-/** The work record binds the session. Its runtime owner must still match the
- * installation, account and project before either work or child events leave. */
-export async function checkAssistantOwner(adapter: AgentRuntimeAdapter, work: StoredWork) {
-  if (!work.session_id) throw assistantErrors.scope("The work has no Assistant session.", { key: "workbench.assistant.error.session-unreadable" });
-  const owner = (await adapter.sessionLifecycle?.read(sessionRef(work)))?.owner;
-  if (!owner || owner.actor_id !== work.actor_id || owner.project_id !== ownerOf(work)
-    || owner.plugin_id !== ASSISTANT_PLUGIN_ID || owner.install_id !== ASSISTANT_INSTALL_ID) {
-    throw assistantErrors.scope("The session does not belong to this Assistant work.", { key: "workbench.agent-host.error.handout-scope" });
-  }
-}
 
 const resultNoticeKey = (parent: AgentRunRef, childId: string, attemptId: string) =>
   `sdk-subtask-result:${JSON.stringify([parent.session_id, parent.run_id, childId, attemptId])}`;
@@ -60,6 +52,7 @@ interface SdkSubtaskEnv {
   readonly actorId: string;
   readonly ports: SdkPorts;
   readonly delegations: SdkDelegations;
+  readonly signal: AbortSignal;
   readonly result: (parent: StoredWork, title: string, key: string) => void;
   readonly watchSubagent?: (parentRun: AgentRunRef, workId: string) => void;
 }
@@ -161,7 +154,8 @@ async function scanSdkSubtaskResults(env: SdkSubtaskEnv): Promise<void> {
 async function collectPendingSdkSubtasks(env: SdkSubtaskEnv) {
   const parents = listActiveSessions(env), { subagents } = (await env.ports.host()).adapter("prologue");
   const capacity = env.delegations.slots;
-  return (subagents?.queueCandidates?.(new Set(parents.keys())) ?? []).flatMap(item => {
+  if (!subagents?.queueCandidates) return [];
+  return subagents.queueCandidates(new Set(parents.keys())).flatMap(item => {
     const work = parents.get(item.parent_run.session_id);
     if (!work || work.continuation_hold) return [];
     const key = "subagent:" + item.child_run.session_id;
@@ -171,7 +165,7 @@ async function collectPendingSdkSubtasks(env: SdkSubtaskEnv) {
       const check = () => {
         assertWorkCurrent(env, work);
         env.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
-        if (!capacity.reserved(key) || capacity.closed) throw assistantErrors.stale("Slot withdrawn", { key: "workbench.assistant-board.stale" });
+        if (env.signal.aborted || !capacity.reserved(key) || capacity.closed) throw assistantErrors.stale("Slot withdrawn", { key: "workbench.assistant-board.stale" });
       };
       check();
       port.assertCurrent(run!, item.subagent_id, item.child_run);
@@ -187,16 +181,16 @@ async function collectPendingSdkSubtasks(env: SdkSubtaskEnv) {
       env.watchSubagent?.(run!, work.work_id);
       env.store.subtasksChanged(work.work_id);
     };
-    return [{ accepted: item.accepted_at, recover: () => capacity.wait(key, { accepted: item.accepted_at, grant: () => {
+    return [{ accepted: item.accepted_at, recover: () => waitForSubagent(subagents, capacity, item, env.signal, () => {
       void resume().catch(error => {
         capacity.forget(key);
-        if (!capacity.closed) {
-          subagents?.queueUnconfirmed?.(item.parent_run, item.subagent_id, item.child_run);
+        if (!env.signal.aborted && !capacity.closed) {
+          subagents.queueUnconfirmed?.(item.parent_run, item.subagent_id, item.child_run);
           env.store.subtasksChanged(work.work_id);
           hostLog.warn("assistant", "subtask_start_unconfirmed", error);
         }
       });
-    } }) }];
+    }) }];
   });
 }
 
@@ -237,18 +231,17 @@ export class AssistantSdkSubtasks {
   private noticing?: Promise<void>;
   private readonly env: SdkSubtaskEnv;
   constructor(store: AssistantStore, actorId: string, ports: SdkPorts,
-    delegations: SdkDelegations,
+    delegations: SdkDelegations, signal: AbortSignal,
     result: (parent: StoredWork, title: string, key: string) => void,
     watchSubagent?: (parentRun: AgentRunRef, workId: string) => void) {
-    this.env = { store, actorId, ports, delegations, result, watchSubagent };
+    this.env = { store, actorId, ports, delegations, signal, result, watchSubagent };
   }
 
   async list(workId: string): Promise<AgentSubagentView[]> {
     const work = this.env.store.get(this.env.actorId, workId);
     if (!work.session_id) return [];
     const { session, port } = await readOriginalSubtask(this.env, workId);
-    const children = port.listForRuns ? await port.listForRuns(session.runs)
-      : (await Promise.all(session.runs.map(run => port.list(run)))).flat();
+    const children = await listChildren(port, session.runs);
     return children.map(child => {
       if (!child.child_run) return child;
       return this.env.delegations.slots.waiting("subagent:" + child.child_run.session_id) ? { ...child, queued: true } : child;
@@ -394,7 +387,7 @@ export class AssistantSdkSubtasks {
       if (!review || review.project_id !== ownerOf(work) || review.run?.run_id !== child.child_run.run_id || review.run.session_id !== child.child_run.session_id)
         throw assistantErrors.scope("Review belongs to another subtask", { key: "common.error.forbidden" });
       if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("Approval decision required", { key: "workbench.assistant.error.decision-required" });
-      if (input.remember !== undefined && input.remember !== "permanent") throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
+      if (input.remember !== undefined && !AGENT_REVIEW_REMEMBER.includes(input.remember)) throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
       if (input.lifespan !== undefined && input.lifespan !== "permanent" && input.lifespan !== "once") throw assistantErrors.invalid("Approval scope not supported by original review", { key: "workbench.assistant.error.approval-scope" });
       const authority = await this.env.ports.authority(work), parent = await adapter.read(run!);
       if (!child.host_tools) throw assistantErrors.stale("Cannot verify original subtask role", { key: "common.error.conflict" });
@@ -433,15 +426,8 @@ export class AssistantSdkSubtasks {
         beforeStart: async () => { await caller.beforeEffect(); await execution.beforeStart?.(); assertInput(); },
         assertBeforeStart: () => { proof?.assertCurrent(); requireSynchronous(caller.assertCurrent(), "Final authority check must be synchronous"); execution.assertBeforeStart?.(); assertInput(); },
       } });
-      // Live runs release their own slot at settlement. Recovered reservations have no live observer.
-      // A replayed stop receipt for an earlier attempt must never remove a successor's waiting callback.
-      if (input.kind === "stop" && outcome.state === "applied" && port.assertCurrent) {
-        const key = "subagent:" + input.child_run.session_id;
-        if (this.env.delegations.slots.waiting(key)) {
-          try { port.assertCurrent(run!, childId, input.child_run); }
-          catch { return outcome; }
-          this.env.delegations.slots.forget(key);
-        }
+      if (input.kind === "stop" && outcome.state === "applied") {
+        forgetStoppedChild(this.env.delegations.slots, port, run!, childId, input.child_run);
       }
       return outcome;
     });

@@ -18,7 +18,8 @@ import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { executorProviders, type WorkExecutor } from "../work-executor.js";
 import { identity } from "./assistant-relations.js";
 
-export { AssistantSdkSubtasks, checkAssistantOwner } from "./assistant-sdk-subtasks.js";
+export { checkAssistantOwner } from "./assistant-sdk-children.js";
+export { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
 
 // A lost acknowledgement or a failed refresh must lead back to the original receipt, never another command.
 
@@ -129,7 +130,7 @@ export class AssistantWorkSubtasks {
       } catch (error) {
         if (!handed && outcome === "stopped") ledger.recordStop(this.actor, requestId, id, "not-sent", run);
         else if (!handed || controlRefused(error)) ledger.releaseRequest(this.actor, requestId);
-        else if (!(error instanceof ActionError) || error.code === "actions.outcome_unknown" || error.code === "agent.control_failed") throw pendingSubtaskReceipt(error);
+        else if (!(error instanceof ActionError) || error.recovery === "check_result" || error.code === "agent.control_failed") throw pendingSubtaskReceipt(error);
         throw error;
       } finally { dispose?.(); }
     }

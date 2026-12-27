@@ -178,6 +178,31 @@ bindDirectoryListHandler(directoryList, () => [
 - Use `title` for a group name the person chose, and `title_text` for the plugin's own words. When grouping means nothing, give only one group.
 - Write actions keep writing `invalidates` as usual, or notify with `services.ui.invalidate`; an open directory reads again by itself. No polling and no separate copy.
 
+### Optional controls on a directory group
+
+A plugin may keep its own navigation and choose any subset of search, filters and add. Return sections alone for plain groups. To opt in, return `{ sections, tools }` from the same handler, including when there are no matches. The workbench draws the controls beside the group name, keeps each group's input separate and sends only that group's terms to its read action.
+
+```ts
+bindDirectoryListHandler(directoryList, (_caller, { search, filters }) => {
+  const saved = filters?.some(f => f.id === "status" && f.value === "saved") ?? false
+  const rows = store.findArticles({ search, saved }).map(item => ({ id: item.id, title: item.title }))
+  return { sections: [{ rows }], tools: {
+    search: { key: "reader.search" },
+    filters: [{ id: "status", label: { key: "reader.status" }, choices: [
+      { value: "all", label: { key: "reader.all" } },
+      { value: "saved", label: { key: "reader.saved" } },
+    ] }],
+    add: { target: "view", id: "new", label: { key: "reader.add" } },
+  } }
+})
+```
+
+- Give each filter a stable ID and each choice a stable value. The first choice is the default and is omitted from the query. The first filter is shown directly in the menu. Later filters open one level deeper. Use plugin text keys or literal user-provided names.
+- Apply your normal read permissions. Match and order before limiting. When limiting at the store, return `more` for matches the store omitted. The SDK counts any additional rows it clips.
+- Opening a result can itself remove a match (for example, marking a message read). When the workbench passes `input.opened` for that result, you may keep it in the same authorized query and mark the row `retained: true` to exclude it from the count. Search, other filters and access checks still apply.
+- Add opens your own view (with an optional `panel`) or your own declared intake (`target: "intake"` and its ID). The directory read never creates anything.
+- When a directory column is beside the page, the frame sets `html[data-directory-beside]`. A reader may hide its local list during reading, as [Feed](../../plugins/native/feed/src/styles.ts) does. A floating directory does not set this attribute. Keep the page usable on its own.
+
 If all objects the directory returns are on the page, you can declare a row selector and the object id's `id_dataset` with `ui.record_row`, as in the [note sample](../../examples/plugin-sample/client.mjs). When the same page also declares `ui.search_row`, opening a record tab looks for the record row by id first, then for the search row by the same id. If an object may be on the next page or outside the filter, listen for `molis-work:select-item` on the root node; when the target arrives, call `event.preventDefault()` and read the object by `detail.itemId`. Keep the existing filter and position when going back to the list. A row declared either way is also what the person drags as that object, by a button or beside its words; a row your page drags itself (`draggable="true"`) stays yours. With the row itself focused, M lists the same places; a key your page handles (`preventDefault`) stays yours. In a list with `aria-multiselectable="true"`, a row with `aria-selected="true"` brings the other selected rows along. A button of your page can do the same without a drag: raise `SURFACE_PUT_EVENT` (`services/contextual`) on it, bubbling, while the person's press is being handled, with the objects by id and title; leave `to` out to have the person choose where. In the desktop app a row dragged to the edge of the window raises `SURFACE_CARRY_OUT_EVENT` on it: a page with files of its own calls `preventDefault()` and `host.nativeFiles.drag(...)` at once, and the drag goes on into other apps.
 
 When the page itself opens a collection or an object, use the existing open entries.
@@ -389,6 +414,7 @@ await services.notifications.send({
 - **`key` is this one occurrence.** The same key with the same words changes nothing (`outcome: "same"`), so repeat it safely after a stop; with other words it is unseen again, without a second banner (`"changed"`). The next occurrence has another key. If none may be lost, keep what is still to be said in the same transaction as the record, and say it again at the next start.
 - **Words.** Give a person's own words as a string, whole. Give your own sentence as a reference to your dictionary, so it follows the language they read in.
 - **`open`** is the object it opens: your own page, or that of another plugin installed in this partition. `title` is the object's name as the person knows it, and its tab carries it until your page has read the object and names the tab itself (`recordSelected`); for an object without one, give what your own page calls it. The `open` of a due time's `reminder` takes no `title`: the reminder's own is the object's name.
+- **`waits: true`** is for what goes on only once the person has done something: a question, a step that stands still for them. It counts on the badge and stays in their list until you take it down, also when they have looked at it, so it needs `open`; settle it in whatever answers, stops or deletes the object. Something that is only urgent does not wait: leave it out.
 - **Take it down when it is over**: `settle({ id })` closes everything you said about that object, reminders included, in this partition. When only one thing about it is over, `settle({ id, key_prefix })` closes just what you sent under keys that begin so. Any call of yours that may write can do it, without `notifications:write`: do it in the action that deletes the object, too. Once the person has opened the object, from the notification or on your own page, it counts as seen. Your page says which object is open (`data-assistant-context`), under the same id as `open.id`, or gives that id as `open_id` when the object it names is another one (a repeating entry has one object and many days); until then the banner comes also while your page is in front.
 - **Choosing `recommended`.** `strong` is for what cannot wait until they next look, `gentle` for a result they asked for, `silent` for what the page itself already shows. What waits for a permission needs no kind: the platform tells that for every plugin.
 - **A reminder needs no kind and no permission**: put `remind_at` in the overview row, and it is told as “Due reminder”, which such a plugin has by itself. When the time says something else, `onDue` answers `reminder: { channel_id, title, body, open }` with one of your kinds. A time you registered yourself (`services.due`) always names one. What was told is taken down by itself when the row loses or changes its time, and when you cancel your entry or register it at another time.
@@ -1486,7 +1512,7 @@ requires: [{ capability_id: "com.example.notes.list", reason: "Reads your notes 
 | A is switched off or removed while B runs | B keeps running and its calls to A fail as unavailable, so handle that in B. The next time B would start, it does not; “Settings › Plugins” shows it failed because a feature it needs is unavailable. |
 | A comes back | B starts by itself. |
 
-The compact install sheet inside a page (`host.packageInstall`) does not list requirements; it only says that a feature the plugin needs is unavailable when confirming is refused.
+Both the install preview in “Settings › Plugins” and the in-place install sheet (`host.packageInstall`) share `PluginInstallDetails`: both list live requirements and declared state machines for the selected target space and recalculate when the person switches spaces (see [UI-PLATFORM.md](UI-PLATFORM.md#browser-requests) and [S-package-install-sheet](../system/security-invariants/S-package-install-sheet.md)).
 
 With `optional: true`, the preview still lists the capability, but its absence never keeps B from installing or starting. In a plugin with only declarations, `requires` never holds it back either; its Skills show as unavailable until the capability is there. To turn A on together with B when both are installed, also name A in [`dependencies`](#unified-work-partitions-and-manifest-extension-declarations).
 

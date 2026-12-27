@@ -11,6 +11,7 @@ export { queuedInput } from "./adapters/prologue-recovery.js";
 export { supplementContext, supplementIdentity, type SupplementContext } from "./material-instructions.js";
 export { createRoundState, type NodeHost } from "./adapters/prologue-node-kit.js";
 export { createPendingPort, restoreReviewHistory } from "./adapters/prologue-review-documents.js";
+export { saidSinceLastRound } from "./adapters/prologue-unknown-writes.js";
 export { createSessionMessages, sessionsReach } from "./adapters/prologue-messages.js";
 export { attachStartedRound, roundHandle, watchRoundLifecycle } from "./adapters/prologue-round-lifecycle.js";
 export { watchReplyIds } from "./adapters/prologue-reply-ids.js";

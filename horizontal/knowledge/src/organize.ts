@@ -321,7 +321,9 @@ export class KnowledgeOrganizer {
       piece.assertCurrent?.();
       const card = cards.get(subjectKey(piece.subject));
       cards.delete(subjectKey(piece.subject));
-      const next = card ? cardSeen(card, piece) : { ...cardFor(projectId, piece), excluded: keptWith(piece.subject) };
+      const next = card
+        ? (card.excluded ? cardSeen(card, piece) : { ...cardSeen(card, piece), excluded: keptWith(piece.subject) })
+        : { ...cardFor(projectId, piece), excluded: keptWith(piece.subject) };
       if (!card || !sameFields(card, next)) store.put(next);
     }
     let yielded = false;

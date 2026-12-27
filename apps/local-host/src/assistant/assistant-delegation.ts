@@ -1,5 +1,5 @@
-import { textArgs, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { Dispatches, eachRound, openPart, replyIn, stopThere, theirOwn, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentCollaborationWait, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentRoundOver, isTerminalAgentPhase, stoppedByPerson, type AgentActionReviewControl, type AgentDelivery, type AgentDelegatedAcceptance, type AgentDelegation, type AgentHandoutInput, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -108,7 +108,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       // them (the platform's delivery report is the Assistant's rounds'), so they are what counts as done there.
       const { there } = input, listed = (there ? [] : input.requirements ?? []).map((item, index) => ({ id: `r${index + 1}`, statement: item.statement, ...(item.expected ? { expected: item.expected } : {}), requires_person: item.requires_person === true }));
       const child = store.create({ actor_id: actorId, title: input.title, scope: parent.scope.project_id, ...(parent.scope_title ? { scope_title: parent.scope_title } : {}),
-        origin: { surface: "assistant", title: `${origin ? `${origin.title} · ` : ""}${readWorkbenchText("workbench.assistant.delegation-origin", undefined, textArgs({ title: parent.title }))}` }, project_ref: workReference(parent),
+        origin: { surface: "assistant", title: parent.title }, project_ref: workReference(parent),
         delegated_by: { taskboard_id: from.board!, node_id: input.node_id, title: parent.title, acceptance: input.acceptance, ...(listed.length ? { requirements: listed.length } : {}), ...(there && input.as ? { taken: { plugin_id: there.plugin_id, role: { id: roleKey(input.as.ref)!, character_id: input.as.character_id } } } : {}), ...(origin ? { origin_character: origin } : {}) },
         ...(there ? { executor: { kind: "plugin" as const, plugin_id: there.plugin_id, title: there.title, session_id: null } } : {}),
         // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).
@@ -150,9 +150,8 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     async stop(part, assertCurrent) {
       const child = work(part), agents = await host(), adapter = agents.adapter(RUNTIME);
       if (part.taken) {
-        let run: string | undefined;
-        try { if (await stopThere(adapter, { takers: takers!, actor_id: undefined }, part, { beforeEffect: async () => assertCurrent(), assertCurrent }, "part", ({ run_id }) => { stopping.add(run = run_id); }) === "wait") await ended(part); }
-        catch (error) { if (run) stopping.delete(run); throw error; }
+        const mark = ({ run_id }: { readonly run_id: string }) => { stopping.add(run_id); return () => { stopping.delete(run_id); }; };
+        if (await stopThere(adapter, { takers: takers!, actor_id: undefined }, part, { beforeEffect: async () => assertCurrent(), assertCurrent }, "part", mark) === "wait") await ended(part);
         return;
       }
       const latest = part.session_id ? (await adapter.readSession({ runtime_id: RUNTIME, session_id: part.session_id })).latest_run : null;

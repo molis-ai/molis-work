@@ -1,6 +1,6 @@
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import type { ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { el, type DiscussionState } from "./room.js";
+import { el, type DiscussionState } from "./room-state.js";
 
 /** A message and where it stood in the view: pixels below the top edge, or the share of it already scrolled past. */
 export interface Place {

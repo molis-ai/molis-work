@@ -654,7 +654,7 @@ async function handleModels(request, env, requestId) {
   return jsonResponse({ object: 'list', models, data: models });
 }
 
-async function handleStatus(request, env, url, requestId) {
+async function handleStatus(request, env, url, requestId, admit) {
   const spaceKind = url.searchParams.get('spaceKind');
   if (spaceKind !== 'local' && spaceKind !== 'personal' && spaceKind !== 'team') {
     throw new GatewayError(400, 'INVALID_REQUEST');
@@ -663,14 +663,16 @@ async function handleStatus(request, env, url, requestId) {
   if (spaceKind === 'team' && (!teamId || teamId.length > 512)) {
     throw new GatewayError(400, 'INVALID_REQUEST');
   }
-  await admitIp(request, env);
   const bearer = request.headers.get('Authorization');
+  // A team's own check limits the caller itself; every other call is limited here, by address and then by account.
+  const member = teamId ? await admitTeamAi(request, admit, teamId) : await admitIp(request, env);
   const subject = await verifySubject(env, {
     authorization: bearer,
     teamId: teamId ?? undefined,
     requestId,
   });
-  await admitAccount(env, subject.userId);
+  if (!teamId) await admitAccount(env, subject.userId);
+  else if (member !== subject.userId) throw new GatewayError(403, 'FORBIDDEN');
   const owner = spaceKind === 'team'
     ? { kind: 'TENANT', id: teamId }
     : { kind: 'USER', id: subject.userId };
@@ -1062,7 +1064,7 @@ export async function aiGateway(request, env, ctx, admit) {
     }
     if (url.pathname === '/v1/ai/status') {
       if (request.method !== 'GET') throw new GatewayError(405, 'METHOD_NOT_ALLOWED');
-      return await handleStatus(request, env, url, requestId);
+      return await handleStatus(request, env, url, requestId, admit);
     }
     const route = matchChatRoute(url.pathname);
     if (route) {

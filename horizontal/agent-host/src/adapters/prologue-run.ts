@@ -1,4 +1,4 @@
-import { markManagedCredentialRef } from "./prologue-managed-metadata.js";
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { AgentRoundOrigin } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { prepareToolClauses, type ActionLabels } from "./prologue-round-setup.js";
@@ -145,6 +145,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
   readonly childRoles: Map<string, ChildRole>; readonly childMaterials: ChildMaterials; readonly childDispatches: ChildDispatches;
   readonly runTools: string[];
   readonly isRevoked: () => boolean;
+  readonly revocationSignal?: AbortSignal;
   /** `watchChild`: a helper's run holds what the round's sends are checked by until it is over. */
   readonly holds: (run: Run) => void;
   readonly usePolicy: (id: string, assertCurrent: () => void) => void;
@@ -181,7 +182,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
     ...(childRoles.size ? { subagents: {
       ...(input.childSlot && { admission: "app" as const, dispatchAs: DELEGATION_TOOLS.start, childScope: parts.childScope }),
       onStarted: watchChild(deps, input, index, parts.attemptIndex, {
-        roles: childRoles, materials: parts.childMaterials, dispatches: parts.childDispatches, root, work: parts.work, isRevoked: parts.isRevoked, usePolicy: parts.usePolicy, holds: parts.holds,
+        roles: childRoles, materials: parts.childMaterials, dispatches: parts.childDispatches, root, work: parts.work, isRevoked: parts.isRevoked, revocationSignal: parts.revocationSignal, usePolicy: parts.usePolicy, holds: parts.holds,
       }),
     } } : parts.runTools.includes(DELEGATION_TOOLS.start) ? {
       // Keep the SDK's pre-pruning argument check even when this Character has no native child role.
@@ -327,6 +328,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     if (goingOn && !input.queued_wait_id && !stillThere(runtime, goingOn)) throw agentErrors.queue_given_up("What the session was to go on from was given up or taken up", { key: "workbench.agent-host.error.wait-given-up" });
   };
   const runDone = new AbortController();
+  const allDone = new AbortController();
   let aborted = false;
   let revoked = false;
   let accepted: Started | undefined;
@@ -341,21 +343,53 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
   const onAborted = () => { aborted = true; };
   // What the round's sends are checked by is let go when the round and every helper it sent are over: a helper's sends pass the same checks, and one
   // sent off in the background goes on after the round.
-  const sending = new Set(["round"]), over = (who: string) => { if (sending.delete(who) && !sending.size) input.disposeDispatch?.(); };
-  const holds = (run: Run) => { sending.add(run.ref.id); run.subscribe(event => { if (isTerminalEventType(event.type)) over(run.ref.id); }); };
+  const activeHelpers = new Map<string, Run>();
+  const sending = new Set(["round"]);
+  const finishAll = () => {
+    if (allDone.signal.aborted) return;
+    allDone.abort();
+    work?.release();
+    input.disposeDispatch?.();
+  };
+  const over = (who: string) => {
+    activeHelpers.delete(who);
+    if (sending.delete(who) && !sending.size) finishAll();
+  };
+  const holds = (run: Run) => {
+    const id = run.ref.id;
+    sending.add(id);
+    activeHelpers.set(id, run);
+    let settled = false, unsub: (() => void) | undefined;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      queueMicrotask(() => { unsub?.(); });
+      over(id);
+    };
+    unsub = run.subscribe(event => { if (isTerminalEventType(event.type)) done(); });
+    if (settled) unsub();
+    else if (revoked) {
+      state.actionControllers.get(id)?.abort();
+      void stopSdkRun(run).catch(() => undefined);
+    }
+  };
   const onRevocation = () => {
     if (revoked) return;
     revoked = true;
     onAborted();
     actionController?.abort();
     if (accepted) void stopSdkRun(accepted.run).catch(() => undefined);
+    for (const [id, helperRun] of [...activeHelpers]) {
+      state.actionControllers.get(id)?.abort();
+      void stopSdkRun(helperRun).catch(() => undefined);
+    }
   };
-  const revocationSignals = [input.revocationSignal, pluginRevocationSignal(deps.options.permissions, index.owner, runDone.signal)]
+  const revocationSignals = [input.revocationSignal, pluginRevocationSignal(deps.options.permissions, index.owner, allDone.signal)]
     .filter((signal): signal is AbortSignal => Boolean(signal));
   const combinedRevocation = revocationSignals.length > 1 ? AbortSignal.any(revocationSignals) : revocationSignals[0];
   if (combinedRevocation) {
     if (combinedRevocation.aborted) onRevocation();
-    else combinedRevocation.addEventListener("abort", onRevocation, { once: true, signal: runDone.signal });
+    else combinedRevocation.addEventListener("abort", onRevocation, { once: true, signal: allDone.signal });
   }
   const assertCallerCurrent = () => {
     if (revoked) throw agentErrors.review_not_permitted("Run authority revoked", { key: "workbench.prologue.error.run-revoked" });
@@ -375,7 +409,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // The Skills the round picks for itself get a share of this model's window as their text budget (D-15), not a fixed count.
     const windowTokens = input.provenance.frozen.model_context?.window_tokens;
     if (windowTokens) for (const client of new Set([input.action_gateway?.client, input.actions?.client])) client?.budgetSkills?.(skillAutoChars(windowTokens));
-    const gateway = roundGateway(deps, input, reach.bare, () => stopping.current !== undefined || aborted, work, mcp, DEFAULT_ROUND_EXTENSIONS);
+    const gateway = roundGateway(deps, input, reach.bare, () => stopping.current !== undefined || aborted, work, mcp, DEFAULT_ROUND_EXTENSIONS, undefined, openings);
     actionController = gateway.actionController;
     actionReviews = gateway.reviews;
     gatewayHookId = gateway.hookId;
@@ -405,10 +439,13 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const childDispatches: ChildDispatches = { prepared: new Map(), runs: new Map() };
     const labels = new Map<string, ActionLabels>();
     if (actionTools) labels.set(input.session_id, actionTools.effects);
-    let idleRun: string | undefined;
     const dispatchGuard = { assertCurrent: assertDispatchCurrent, mcp: mcp?.dispatch, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), prepareDispatch,
-      bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels, runId => { idleRun = runId; }, runDone.signal),
+      bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels, allDone.signal),
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
+    const { goneSources, keptFromAi = () => false } = input, stopped = () => runDone.signal.aborted || stopping.current !== undefined || aborted;
+    const recheckTold = goneSources && (async () => { for (const { whole } of await openings.recheck({ goneSources, keptFromAi, stopped, assertCurrent: assertDispatchCurrent })) if (whole) originals.delete(whole.id); });
+    /** What the caller said its held texts repeat, by the id each is read by. */
+    const heldQuotes = new Map<string, readonly MaterialRef[]>();
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, wholeOf(item)]));
     const submitResult = input.character.result_schema
       ? resultSubmissionTool(input.character.result_schema, input.session_id, dispatchGuard.beforeEffect, input.selectPrompt) : undefined;
@@ -419,7 +456,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const resolveCheck = await roundChecks(deps, input, index);
     const bindActions = !reach.bare && (!!input.actions || !!input.action_gateway || state.actionToolSessions.has(input.session_id) || hasExtensionTools);
     // The gateway also declares, on its capability tools, the capabilities this round called with an input of the wrong shape (`declaredCapabilities`).
-    const dynamicTools = bindActions ? bindRoundTools(actionTools!.tools, actionTools!.executors, parameterBranches, deps.network.attempt) : undefined;
+    const dynamicTools = bindActions ? bindRoundTools(actionTools!.tools, actionTools!.executors, parameterBranches, deps.network.attempt, gateway.results.answerFrom) : undefined;
     // A pure inference round in a session an earlier round gave actions clears the session's tools: it is given none.
     const clearTools = reach.bare && state.actionToolSessions.has(input.session_id);
     const session = ref === undefined ? undefined : await runtime.sessions.open(ref, dynamicTools ? { tools: dynamicTools } : clearTools ? { tools: [] } : undefined);
@@ -463,8 +500,9 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       const fence = await prepareDispatch();
       runDone.signal.throwIfAborted();
       fence();
-      const original = originals.get(id), past = pastTasks.get(id);
-      const text = original?.text ?? past?.text ?? await input.readHeldText?.(id, runDone.signal);
+      const original = originals.get(id), past = pastTasks.get(id), kept = original || past ? undefined : await input.readHeldText?.(id, runDone.signal);
+      if (kept?.quotes) heldQuotes.set(id, kept.quotes);
+      const text = original?.text ?? past?.text ?? kept?.text;
       runDone.signal.throwIfAborted();
       fence();
       if (text !== undefined) {
@@ -484,7 +522,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       runDone.signal.throwIfAborted();
       fence();
       return earlier && gateway.results.page(earlier.text, offset, length, earlier.kind === "step" ? { source: "untrusted-earlier-result" } : {});
-    }, index.ref.id, input.selectPrompt) : undefined;
+    }, index.ref.id, input.selectPrompt, id => {
+      const quotes = heldQuotes.get(id);
+      return originals.has(id) ? openings.whole(id) : quotes ? openings.of(subject => quotes.some(quote => quote.subject.kind === subject.kind && quote.subject.id === subject.id)) : gateway.results.from(id);
+    }) : undefined;
     // A round the person queued, started because its wait is over or because they start it now anyway: it is taken out of the queue
     // here, before the round's intent is recorded and long before a tool can run, so nothing starts it a second time and the cell does
     // not keep the conversation waiting on them. One no longer there was given up meanwhile: this start is refused (C-09). A start
@@ -545,7 +586,6 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const referenceKinds = await roundReferenceKinds(deps.options, index.owner);
     // Exchange our reference for one Prologue can resolve, before the Run is started rather than when it first calls out.
     const credentialRef = await deps.credentials.modelRefFor(input.model.credential_ref);
-    if (input.model.managed_response_metadata === true) markManagedCredentialRef(credentialRef);
     // A reminder an earlier round never got the answer to may wait in the session's queue: it is not carried into this round. Taken
     // out under the start's own check, before its intent is recorded, so a failure here leaves no attempt behind.
     if (input.queued || Object.values(index.supplements ?? {}).some(item => item.reminder)) {
@@ -562,7 +602,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       ...(input.delivered_questions?.length ? { delivered_questions: [...input.delivered_questions] } : {}),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}) }, openings);
     const dispatchCompaction = <T>(send: () => Promise<T>) =>
-      deps.dispatchGuards.run({ ...dispatchGuard, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen.compaction!.prompt_id) }, send);
+      deps.dispatchGuards.run({ ...dispatchGuard, recheckTold, bindModelDispatch: () => () => input.onModelDispatch?.(input.provenance.frozen.compaction!.prompt_id) }, send);
     state.replyScopes.set(input.session_id, { actions: reach.actions, reader: input.action_gateway?.client.reader ?? "person", task: input.task });
     const compactionConnection: CompactionConnection = { current: {
       protocol: input.model.protocol, endpoint: input.model.endpoint, model: input.model.model, credentialRef } };
@@ -572,7 +612,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         compactionConnection,
         childScope: enter => deps.dispatchGuards.run({ ...dispatchGuard, assertCurrent: assertChild,
           prepareDispatch: () => prepare(assertChild), beforeEffect: async () => (await prepare(assertChild))() }, enter),
-        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, isRevoked: () => revoked, holds, usePolicy: (id, assert) => { appliedPolicies.set(id, assert); }, ...prepared, work, reader, readOpening, submitResult, textResources: [...materials.textResources, ...ended], binding, referenceKinds,
+        attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, isRevoked: () => revoked, revocationSignal: combinedRevocation, holds, usePolicy: (id, assert) => { appliedPolicies.set(id, assert); }, ...prepared, work, reader, readOpening, submitResult, textResources: [...materials.textResources, ...ended], binding, referenceKinds,
         ...(resolveCheck ? { resolveCheck } : {}),
         ...(modelIdleMs === undefined ? {} : { modelIdleMs }),
         repeatNotice: switches.repeat_notice,
@@ -582,7 +622,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       return runtime.startAgentRun(compact ? { ...config, compactor: request => dispatchCompaction(() => compact(request)) } : config);
     };
     const started = await deps.memoryAuthority.forAttempt(input.session_id, attemptIndex, () =>
-      deps.dispatchGuards.run(dispatchGuard, async () => {
+      deps.dispatchGuards.run({ ...dispatchGuard, recheckTold }, async () => {
         try { return await start(); }
         catch (error) {
           // The SDK packs the actual history before accepting a run. Only this pre-dispatch refusal may retry.
@@ -598,7 +638,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
           await recordMaterials(input.provenance.frozen.text_materials, openings.told);
           return start();
         }
-      }), prepareDispatch, () => over("round")).catch(async (error: unknown) => {
+      }), prepareDispatch, () => over("round"), undefined, allDone.signal).catch(async (error: unknown) => {
       onAborted(); actionController?.abort();
       // Not accepted by the SDK: refused while the context was still being packed (the runtime creates the run only after
       // that) is a settled refusal; anything else, or a caller no longer current, takes the intent back.
@@ -640,7 +680,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     if (childRoles.size) state.childAdmissions.set(started.run.ref.id, async request => {
       const role = childGrant(childRoles, request.character);
       if (!role) throw agentErrors.role_not_declared("No authorized subagent role", { key: "common.error.invalid" });
-      attachChildTail(runtime, request.childSessionId, role, runDone.signal, input.selectPrompt, request.character ? undefined : helper?.instructions);
+      attachChildTail(runtime, request.childSessionId, role, allDone.signal, input.selectPrompt, request.character ? undefined : helper?.instructions);
       const originals = childMaterials.get(role)?.originals;
       const dispatch = state.childPromptDispatch?.(index.owner.plugin_id, role);
       if (dispatch) {
@@ -677,7 +717,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     work?.assertCurrent();
     const desktopTargets = [...new Set([...index.attempts.flatMap(item => item.desktop_target ? [item.desktop_target] : []),
       ...(surface.desktop_target ? [surface.desktop_target] : [])])];
-    return { ...roundHandle(deps, input, { started, session, compactionConnection, attemptIndex, actionController, surface, stopping, onAborted, actionReviews, idleRun: () => idleRun, hostStop: lifecycle.hostStop }),
+    return { ...roundHandle(deps, input, { started, session, compactionConnection, attemptIndex, actionController, surface, stopping, onAborted, actionReviews, hostStop: lifecycle.hostStop }),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}),
       skill_read_pages: gateway.results.skill_read_pages, capability_words: gateway.capability_words, step_subjects: gateway.step_subjects,
       ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}), ...(instructions ? { instructions } : {}), ...(code_intelligence ? { code_intelligence } : {}) };
@@ -685,6 +725,11 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     runDone.abort();
     onAborted();
     actionController?.abort();
+    for (const [id, helperRun] of [...activeHelpers]) {
+      state.actionControllers.get(id)?.abort();
+      void stopSdkRun(helperRun).catch(() => undefined);
+    }
+    if (!accepted) over("round");
     const startFailures: unknown[] = [error];
     let lifecycleDisposed = false;
     let cancelFailed = false;

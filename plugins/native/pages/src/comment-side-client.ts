@@ -177,7 +177,7 @@ function createCommentView(
 function createSideContextMessenger(
   host: CommentSideHost,
   q: <K extends keyof CommentElements>(name: K) => CommentElements[K],
-  contextPanel: HTMLElement,
+  scrollHost: () => HTMLElement,
   state: CommentState,
   callbacks: {
     error(text: string): void;
@@ -203,7 +203,7 @@ function createSideContextMessenger(
     commands.set(request_id, waiting);
     ask(request_id, waiting);
   });
-  host.messages.listen(message => {
+  const stopListening = host.messages.listen(message => {
     const data = message as UiPageMessage & { context_epoch: number; context: UiSideContext | null; target: CommentOpening; request_id: string; object_id: string; stale?: boolean; error?: string; callId?: string; recovery?: string | null } & CommentCommandResult;
     if (data?.type === "molis:side-context") {
       if (data.context_epoch < state.epoch) return;
@@ -215,7 +215,7 @@ function createSideContextMessenger(
       q("title").title = q("title").textContent!;
       callbacks.paintMode();
       if (id !== state.context?.object_ref.id) {
-        state.beforeScope = contextPanel.scrollTop = 0;
+        state.beforeScope = scrollHost().scrollTop = 0;
         state.loadSeq++;
         q("picker").open = false;
         state.choice++;
@@ -252,7 +252,15 @@ function createSideContextMessenger(
       data.error ? waiting.reject(Object.assign(new Error(data.error), { callId: data.callId, recovery: data.recovery })) : waiting.resolve(data);
     }
   });
-  return { command };
+  const dispose = () => {
+    stopListening();
+    for (const waiting of commands.values()) {
+      clearTimeout(waiting.timeout);
+      waiting.reject(new Error(uiText.text("pages.comments.no-answer")));
+    }
+    commands.clear();
+  };
+  return { command, dispose };
 }
 
 function createCommentSubmitter(
@@ -260,6 +268,7 @@ function createCommentSubmitter(
   state: CommentState,
   drafts: CommentDraftStore,
   deps: {
+    scrollHost(): HTMLElement;
     pagePath(id: string): string;
     request<T>(address: string, body?: object, signal?: AbortSignal): Promise<T>;
     command(value: object): Promise<CommentCommandResult>;
@@ -297,7 +306,14 @@ function createCommentSubmitter(
       if (offer) { offer.thread.message_id = d.message_id; window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: offer })); if (before === drafts.draftKey()) state.handed = true; }
       if (drafts.savedDraft(before)?.request_id === d.request_id) drafts.deleteDraft(before);
       drafts.persist();
-      if (before === drafts.draftKey()) { view.paintDraft(); await load(); if (before === drafts.draftKey()) q("discussion").scrollTop = q("discussion").scrollHeight; }
+      if (before === drafts.draftKey()) {
+        view.paintDraft();
+        await load();
+        if (before === drafts.draftKey()) {
+          const target = deps.scrollHost();
+          target.scrollTop = target.scrollHeight;
+        }
+      }
     } catch (e) {
       if (before === drafts.draftKey()) { showFailure(e); if (d.message_id) await load(); }
       else if (state.context?.object_ref.id === id) showFailure(e, () => void choose(threadId, true));
@@ -318,6 +334,7 @@ export function mountComments(host: CommentSideHost): void {
   const q = <K extends keyof CommentElements>(name: K) => root.querySelector("[data-comment-" + name + "]") as CommentElements[K];
   const projectId = () => typeof host.projectId === "function" ? host.projectId() : host.projectId;
   const contextPanel = root.querySelector<HTMLElement>(".pages-comment-context")!;
+  const scrollHost = () => getComputedStyle(contextPanel).display === "contents" ? q("discussion") : contextPanel;
   const state: CommentState = {
     context: null, threads: [], handed: false, opening: null, epoch: 0, active: "", mode: "comments",
     busy: false, loadSeq: 0, lastOpening: null, loaded: null, posting: null, choice: 0, beforeScope: 0,
@@ -347,7 +364,7 @@ export function mountComments(host: CommentSideHost): void {
     if (drafts.activePages[id] !== state.active) { drafts.activePages[id] = state.active; drafts.remember(id); }
     q("picker").open = false;
     view.paint();
-    q("discussion").scrollTop = 0;
+    state.beforeScope = scrollHost().scrollTop = 0;
     if (state.mode !== "comments") return;
     if (focusDraft) q("draft").focus();
     else if (fromPicker) q("picker").querySelector("summary")?.focus();
@@ -396,7 +413,7 @@ export function mountComments(host: CommentSideHost): void {
       if (signal?.aborted || seq !== state.loadSeq || state.context?.object_ref.id !== id) return;
       const items = await readAllPages(pagePath(id), path => request<Page<PagesCommentThread>>(path, undefined, signal), signal);
       if (signal?.aborted || seq !== state.loadSeq || state.context?.object_ref.id !== id) return;
-      const top = q("discussion").scrollTop, selection = drafts.selections[id]!;
+      const top = scrollHost().scrollTop, selection = drafts.selections[id]!;
       state.threads = items; state.loaded = id;
       for (const thread of items) delete selection.pending[thread.thread_id];
       if (!state.active) state.active = drafts.activePages[id] || "";
@@ -404,7 +421,7 @@ export function mountComments(host: CommentSideHost): void {
       else if (items.length) await choose(items[0]!.thread_id);
       else fresh(null, undefined, false);
       if (signal?.aborted || seq !== state.loadSeq || state.context?.object_ref.id !== id) return;
-      q("discussion").scrollTop = top;
+      scrollHost().scrollTop = top;
       applyOpening();
     } catch (e) {
       if (signal?.aborted || seq !== state.loadSeq || state.context?.object_ref.id !== id) return;
@@ -412,7 +429,7 @@ export function mountComments(host: CommentSideHost): void {
       if (statusOf(e) === 403 || statusOf(e) === 404 || !state.loaded) { state.threads = []; state.loaded = null; view.paint(); }
     }
   };
-  const messenger = createSideContextMessenger(host, q, contextPanel, state, {
+  const messenger = createSideContextMessenger(host, q, scrollHost, state, {
     error, paint: view.paint, paintDraft: view.paintDraft, paintMode: view.paintMode, applyOpening, load,
     loadNotes: (signal, preserveDrafts) => notesPanel.load(signal, preserveDrafts),
     resetNotes: () => notesPanel.reset(),
@@ -422,13 +439,13 @@ export function mountComments(host: CommentSideHost): void {
     command: messenger.command, button: linkButton, error, showFailure, onDraftFailed: draftFailed,
   });
   const send = createCommentSubmitter(q, state, drafts, {
-    pagePath, request, command: messenger.command, view, error, showFailure, draftFailed, load, choose,
+    scrollHost, pagePath, request, command: messenger.command, view, error, showFailure, draftFailed, load, choose,
   });
   q("draft").addEventListener("input", () => { const d = drafts.draft(), area = q("draft"); d.body = area.value; q("send").disabled = state.busy || view.needsSave() || !d.body.trim(); delete d.message_id; d.request_id = crypto.randomUUID(); drafts.persistComment(); });
   q("ai").addEventListener("click", () => {
-    if (!drafts.draft().ai) state.beforeScope = contextPanel.scrollTop;
+    if (!drafts.draft().ai) state.beforeScope = scrollHost().scrollTop;
     drafts.draft().ai = !drafts.draft().ai; drafts.persistComment(); view.paintDraft();
-    if (!drafts.draft().ai) contextPanel.scrollTop = state.beforeScope;
+    if (!drafts.draft().ai) scrollHost().scrollTop = state.beforeScope;
     else if (q("unsaved").hidden) q("scope").scrollIntoView({ block: "nearest" });
   });
   q("include-draft").addEventListener("change", () => { drafts.draft().includeDraft = q("include-draft").checked; drafts.persistComment(); view.paintDraft(); });
@@ -445,6 +462,7 @@ export function mountComments(host: CommentSideHost): void {
     if (state.mode === "notes") void notesPanel.load(undefined, true); else void load();
   });
   const scope = host.mountPluginClient?.(root);
+  scope?.own(messenger.dispose);
   const off = host.onRefresh?.(async ({ signal, target }) => {
     const id = state.context?.object_ref.id;
     if (!id || signal.aborted) return;

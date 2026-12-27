@@ -105,6 +105,21 @@ test("rejects a Plugin's ./testing entry from production sources: another packag
     .has("plugin-testing-entry-import"));
 });
 
+test("rejects the Host's ./testing entry from production sources: another package's, or the Host's own modules", () => {
+  const target = boundaryPackage("@molis-ai/molis-work-app-local-host", "apps/local-host", "app", [], [".", "./testing"]);
+  const importer = boundaryPackage("@molis-ai/molis-work-app-desktop", "apps/desktop", "app", [target.name]);
+  const refused = observation => violationCodes(observation).has("host-testing-entry-import");
+
+  assert.ok(refused({ importer, target, specifier: `${target.name}/testing`, sourceFile: "apps/desktop/src/web-host.ts" }));
+  assert.ok(refused({ importer: target, specifier: "./testing.js", sourceFile: "apps/local-host/src/index.ts" }));
+  assert.ok(refused({ importer: target, specifier: "../testing.js", sourceFile: "apps/local-host/src/assistant/assistant-store.ts" }));
+  // The Host's own entry is what production code takes, and another package's `./testing` is that package's to decide.
+  assert.ok(!refused({ importer, target, specifier: target.name, sourceFile: "apps/desktop/src/web-host.ts" }));
+  assert.ok(!refused({ importer: target, specifier: "./index.js", sourceFile: "apps/local-host/src/testing.ts" }));
+  const models = boundaryPackage("@molis-ai/molis-work-service-models", "horizontal/models", "horizontal", [], [".", "./testing"]);
+  assert.ok(!refused({ importer: target, target: models, specifier: `${models.name}/testing`, sourceFile: "apps/local-host/src/model-host.ts" }));
+});
+
 test("rejects direct database drivers in Apps", () => {
   const importer = boundaryPackage(
     "@molis-ai/molis-work-app-workbench",

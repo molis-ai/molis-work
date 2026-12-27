@@ -230,7 +230,7 @@ export type ProjectSettingsPage = (typeof PLATFORM_PROJECT_SETTINGS_REGISTRY)[nu
  * the extra variables by name; the workbench keeps those and drops the rest. A plugin's own settings page (from its Manifest) only reads the
  * selectors every settings page is rendered with.
  *
- * The shell (`browser/shell/settings-directory.ts`) and the standalone Home model settings (`scripts/settings.ts`) both inject
+ * The shell (`browser/shell/settings-directory.ts`) and the standalone Home model settings (`browser-assets.ts`) both inject
  * these declarations and their own copy of the filter; `tests/security-invariants-plugin-pages.test.ts` holds both to them.
  */
 

@@ -14,7 +14,7 @@ import { ASSISTANT_PLUGIN_ID, type AssistantWorkView } from "@molis-ai/molis-wor
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { assistantServiceFor, closeAssistantService, ensureSystemAgentService, QUESTION_CARD_TYPES, type AssistantHttpPorts } from "@molis-ai/molis-work-app-local-host/testing";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { currentCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";

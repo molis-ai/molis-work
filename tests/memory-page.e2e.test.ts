@@ -227,8 +227,12 @@ test("what changes elsewhere is on the page; nothing the person wrote or can tak
   t.mock.method(MemoryService.prototype, "change", async function(this: MemoryService, ...args: Parameters<MemoryService["change"]>) { if (args[1].action === "update" && refuse) throw new Error("The store is not there"); return change.apply(this, args); });
   await f.page.evaluate(`(() => { const node = ${f.at(field)}; node.focus(); getSelection().selectAllChildren(node); })()`); await f.page.command("Input.insertText", { text: "第一条，写长了" });
   await f.page.click(f.row(second.memory_id) + " .memory-row__open");
-  await f.until(`${f.at(field)}?.textContent === "第二条" && document.body.textContent.includes(${JSON.stringify(say("not-saved", { why: "" }).split("：")[0]!)})`);
+  await f.until(`${f.at(field)}?.textContent === "第二条" && document.querySelector('.mw-toast.is-visible.is-error')?.textContent`);
+  const notice = await f.page.evaluate<string>("document.querySelector('.mw-toast.is-visible.is-error').textContent");
   await f.page.click(f.row(first.memory_id) + " .memory-row__open"); await f.until(`${f.at(f.beside("save-again"))} && ${f.at(field)}.textContent === "第一条，写长了"`);
+  const why = await f.page.evaluate<string>(`${f.at(field + " + [role=alert]")}.textContent`);
+  assert.ok(why.trim());
+  assert.ok(notice.includes(say("not-saved", { why })), notice);
   refuse = false; await f.page.click(f.beside("save-again")); await f.until(`${f.at(f.row(first.memory_id))}?.textContent.includes("写长了")`);
   // What it said before is there to go back to.
   await f.until(`${side}.textContent.includes(${JSON.stringify(say("earlier"))})`); await f.page.click(f.beside("go-back")); await f.until(`${f.at(field)}?.textContent === "第一条"`);
@@ -248,20 +252,22 @@ test("what changes elsewhere is on the page; nothing the person wrote or can tak
 });
 
 test("words refused while the press that leads away is still down: the person is told once they are elsewhere, and only once", { timeout: 120_000 }, async t => {
-  const f = await opened(t), first = await f.write("第一条"), second = await f.write("第二条"), field = '[data-side-memory] [data-memory-edit="text"]', words = say("not-saved", { why: "" }).split("：")[0]!;
+  const f = await opened(t), first = await f.write("第一条"), second = await f.write("第二条"), field = '[data-side-memory] [data-memory-edit="text"]';
   await f.open(); await f.show(first.memory_id);
   t.mock.method(MemoryService.prototype, "change", async () => { throw new Error("The store is not there"); });
-  await f.page.evaluate(`(() => { const node = ${f.at(field)}; node.focus(); getSelection().selectAllChildren(node); window.__told = 0; const toast = window.molisToast; window.molisToast = (text, ...rest) => { if (text.includes(${JSON.stringify(words)})) window.__told++; return toast(text, ...rest); }; })()`);
+  await f.page.evaluate(`(() => { const node = ${f.at(field)}; node.focus(); getSelection().selectAllChildren(node); window.__told = []; const toast = window.molisToast; window.molisToast = (text, ...rest) => { if (rest[0]?.tone === "error") window.__told.push(text); return toast(text, ...rest); }; })()`);
   await f.page.command("Input.insertText", { text: "第一条，写长了" });
   const at = await f.page.evaluate<{ x: number; y: number }>(`(() => { const box = ${f.at(f.row(second.memory_id) + " .memory-row__open")}.getBoundingClientRect(); return { x: box.x + 20, y: box.y + box.height / 2 }; })()`);
   await f.page.command("Input.dispatchMouseEvent", { type: "mousePressed", ...at, button: "left", clickCount: 1 });
   await f.until(f.at(f.beside("save-again"))!);
-  assert.equal(await f.page.evaluate("window.__told"), 0, "still there, it is said where the words are");
+  const why = await f.page.evaluate<string>(`${f.at(field + " + [role=alert]")}.textContent`);
+  assert.ok(why.trim());
+  assert.deepEqual(await f.page.evaluate("window.__told"), [], "still there, it is said where the words are");
   await f.page.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...at, button: "left", clickCount: 1 });
-  await f.until(`${f.at(field)}?.textContent === "第二条" && window.__told === 1`);
+  await f.until(`${f.at(field)}?.textContent === "第二条" && window.__told.length === 1`);
   await f.page.click(f.row(first.memory_id) + " .memory-row__open"); await f.until(`${f.at(f.beside("save-again"))} && ${f.at(field)}.textContent === "第一条，写长了"`);
   await f.page.click(f.row(second.memory_id) + " .memory-row__open"); await f.until(`${f.at(field)}?.textContent === "第二条"`);
-  assert.equal(await f.page.evaluate("window.__told"), 1);
+  assert.deepEqual(await f.page.evaluate("window.__told"), [say("not-saved", { why })]);
 });
 
 test("some words erased are gone from every version, shown first as they will be", { timeout: 120_000 }, async t => {

@@ -52,21 +52,30 @@ test("Terminal PTY supports attach, input, process exit cleanup, and a fresh rec
 
 test("Terminal PTY forwards Ctrl-C and killAll terminates every active process", async () => {
   const output = new Map<string, string>();
-  const exited = new Set<string>();
+  const exited = new Map<string, { exitCode: number; signal: number }>();
   const host = new MolisWorkPtyHost({
     onData(id, data) { output.set(id, (output.get(id) ?? "") + data); },
-    onExit(id) { exited.add(id); },
+    onExit(id, exit) { exited.set(id, exit); },
   });
   const tick = () => new Promise<void>(resolve => setTimeout(resolve, 25));
   try {
     host.spawn({
       panelId: "interrupt", command: "/bin/sh", cwd: os.tmpdir(),
-      args: ["-c", "trap 'printf interrupted; exit 0' INT; printf ready; while :; do sleep 1; done"],
+      // Keep the signal handler alive until the Host sees its output. The shell builtin
+      // blocks without starting another process in the terminal's foreground group.
+      args: ["-c", `trap 'printf interrupted; IFS= read -r ack && [ "$ack" = finish ] && exit 0; exit 2' INT
+        printf ready
+        IFS= read -r unexpected
+        exit 3`],
     });
     await waitUntil(() => (output.get("interrupt") ?? "").includes("ready"), tick);
     host.write("interrupt", "\u0003");
-    await waitUntil(() => exited.has("interrupt"), tick);
+    await waitUntil(() => (output.get("interrupt") ?? "").includes("interrupted") || exited.has("interrupt"), tick);
     assert.match(output.get("interrupt") ?? "", /interrupted/);
+    assert.equal(host.alive("interrupt"), true);
+    host.write("interrupt", "finish\n");
+    await waitUntil(() => exited.has("interrupt"), tick);
+    assert.deepEqual(exited.get("interrupt"), { exitCode: 0, signal: 0 });
     assert.equal(host.alive("interrupt"), false);
 
     for (const id of ["one", "two"]) {

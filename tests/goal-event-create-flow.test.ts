@@ -670,7 +670,7 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
   const readStatus = form.querySelector("[data-deliverable-read-status]")!;
   form.querySelector('input[name="deliverable-pin"]')!.checked = true;
   form.dispatchEvent({ type: "submit" });
-  await first.wait(() => formStatus.textContent.includes("暂时不确定是否固定成功") && !submitBtn.disabled, "unknown pin status shown");
+  await first.wait(() => formStatus.textContent.includes("无法确认固定版本是否已保存（系统不会自动重试），请先核对交付物列表再继续。") && !submitBtn.disabled, "unknown pin status shown");
   assert.deepEqual(versions(), [1]);
   assert.deepEqual(await linked(), pinnedIds());
   assert.equal(pinPosts, 1);
@@ -683,7 +683,7 @@ test("W2-18-GOAL-PIN-RETRY-01: a lost real Pages/Goal pin receipt must be reconc
   // 3. A failed reconcile read keeps the pin blocked.
   rejectDeliverableRead = true;
   reconcileBtn.click();
-  await first.wait(() => readStatus.textContent.includes("没能读回交付物清单") && !reconcileBtn.disabled, "failed reconcile read reported");
+  await first.wait(() => readStatus.textContent.includes("暂时无法读取交付物列表，已有记录未受影响，请重试。") && !reconcileBtn.disabled, "failed reconcile read reported");
   form.dispatchEvent({ type: "submit" });
   await first.wait(() => !submitBtn.disabled, "still blocked after failed read");
   assert.equal(pinPosts, 1, "a failed read cannot unblock the original pin");

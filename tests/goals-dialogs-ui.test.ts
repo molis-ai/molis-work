@@ -37,8 +37,8 @@ test("empty create and recoverable trash dialogs retain independent creation; BP
   const trash = renderer.renderGoalTrashDialog();
   assert.doesNotMatch(trash, /name="reason"[^>]*maxlength/);
   assert.doesNotMatch(trash, /name="reason"[^>]*required/);
-  assert.match(trash, /仍有未结束的活动/);
-  assert.match(trash, /历史记录完整保留/);
+  assert.match(trash, /还有未结束的事项，系统会提示需先处理哪些项目/);
+  assert.match(trash, /历史记录会完整保留，关联关系会暂停/);
   assert.match(trash, /data-goal-trash-error role="alert" hidden/);
   for (const hook of ["data-goal-trash-form", "data-goal-trash-title", "data-goal-trash-description", "data-goal-trash-target-title", "data-goal-trash-target-id", "data-goal-trash-note", "data-goal-trash-reason-label", "data-goal-trash-submit", "data-close-goal-trash"]) assert.ok(trash.includes(hook));
   const english = withGoalLocale("en", () => renderer.renderCreateDialog([]));

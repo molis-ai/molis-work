@@ -138,6 +138,12 @@ abstract class ToolRun implements SessionControlRun {
     for (const { id, text } of this.queued.splice(0)) this.hand(id, text);
   }
 
+  inputState(): "open" | "done" | "closed" {
+    if (this.killed || this.interrupted) return "closed";
+    if (this.outcome === "done") return "done";
+    return this.outcome || (this.child && !this.child.stdin.writable) ? "closed" : "open";
+  }
+
   send(id: string, text: string): void {
     if (this.ready) this.hand(id, text);
     else this.queued.push({ id, text });

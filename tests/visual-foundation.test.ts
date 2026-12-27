@@ -378,7 +378,8 @@ test("inbox detail title uses full detail width and its rules load on demand", (
   const shared = renderMolisWorkWorkbenchStylesheet();
   assert.doesNotMatch(shared, /\[data-inbox-workbench\]/, `Inbox-only rules load on demand in /assets/molis-work-plugins/${builtinPluginUuid("inbox")}.css`);
   const withPlugins = renderMolisWorkWorkbenchWithPluginStylesheets();
-  assert.match(withPlugins, /\[data-inbox-workbench\] \.inbox-col > h1 \{ width: 100%; max-width: none; \}/);
+  // inbox.e2e measures the rendered width. Only the on-demand sheet removes the shared heading cap.
+  assert.match(withPlugins, /\[data-inbox-workbench\] \.inbox-col > h1\s*\{[^}]*\bmax-width:\s*none\b/);
 });
 
 test("modifier enter submits the focused enabled button and leaves other dialogs on the plain request", () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -9,6 +9,7 @@ import { pressReadLost } from "@molis-ai/molis-work-test-kit/browser";
 import { ARRANGEMENT_PROVIDER_ID, arrangementActions as tools } from "@molis-ai/molis-work-contracts/services/arrangement";
 import { withContextJourneys, type ContextJourney } from "../apps/local-host/dist/context-onboarding-store.js";
 import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { contentBundle } from "./fixtures/content-package.js";
@@ -440,6 +441,8 @@ test("118-3 a ready-made scene asks its one thing without a model, keeps the ans
 });
 
 const PLAN_WORDS = "document.querySelector('.ob-plan').textContent", CHOOSE = ".ob-plan [data-code-folder]";
+const zh = pageText("zh");
+const defaultCodeFolder = `${PLAN_WORDS}.includes(${JSON.stringify(zh("workbench.arrange.plan.code-folder", { folder: zh("workbench.arrange.talk.folder-pick") }))})`;
 /** Where the project's work goes by default, as its settings say. */
 const defaultFolder = async ({ evaluate, web }: JourneyPage) => {
   const at = (await evaluate<string>("location.pathname")).split("/")[2]!;
@@ -456,16 +459,16 @@ test("118-3 the code of a scene goes in the default folder, or in the person's o
   await installScene(page, { uuid, name: "写程序", plugins: [builtinPluginUuid("coding"), todo], first: "读一遍代码" });
   await go(NEW); await waitFor(on("ask"));
   await click(PICKED(uuid)); await waitFor(on("plan"));
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里'), ${text("[data-where]")}]`), ["读一遍代码", true, "新项目"]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${defaultCodeFolder}, ${text("[data-where]")}]`), ["读一遍代码", true, "新项目"]);
   await everyWidth("scene-no-folder");
 
   await click(CHOOSE); await waitFor(on("plan"));
-  assert.equal(await evaluate(`${PLAN_WORDS}.includes('代码将保存在默认文件夹中')`), true, "the window was closed");
+  assert.equal(await evaluate(defaultCodeFolder), true, "the window was closed");
   const dir = await mkdtemp(join(tmpdir(), "molis-scene-code-")), folder = join(dir, "放映站"); t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(folder); await writeFile(join(folder, "index.html"), "<h1>放映站</h1>\n");
   chooses(folder);
   await click(CHOOSE); await waitFor(`${on("plan")} && ${PLAN_WORDS}.includes('放映站')`);
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里'), ${text("[data-take-next]")}]`), ["读一遍代码", false, "用 Coding 打开"]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${defaultCodeFolder}, ${text("[data-take-next]")}]`), ["读一遍代码", false, "用 Coding 打开"]);
   await everyWidth("scene-folder");
   // Out of the plan, the plugin takes no folder; back in it, it does.
   const coding = `[data-part="${builtinPluginUuid("coding")}"]`;
@@ -506,7 +509,7 @@ test("118-3 a plan of the Assistant's own choice takes a code folder too, stays 
   await go(NEW); await waitFor(on("ask"));
   await write("#ob-wish", "写个小工具，别放 Git"); await press("Enter");
   await waitFor(on("plan"), 20_000);
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码将保存在默认文件夹中')]`), ["先读一遍，再搭好目录", true]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${defaultCodeFolder}]`), ["先读一遍，再搭好目录", true]);
   await everyWidth("own-plan-no-folder");
   const dir = await mkdtemp(join(tmpdir(), "molis-own-plan-")), folder = join(dir, "小工具"), asked = model.bodies.length; t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(folder); chooses(folder);
@@ -538,12 +541,16 @@ test("118-3 the coding scene is all set without a folder and without an account,
   const { go, waitFor, evaluate, click, press, everyWidth } = page;
   await go(NEW); await waitFor(on("ask"));
   await click(PICKED("4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4")); await waitFor(on("plan"));
+  const firstTask = await evaluate<string>(text("#ob-first-word"));
+  const scene = JSON.parse(await readFile(new URL("../plugins/content/coding-project/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> };
+  assert.ok(firstTask.trim());
+  assert.equal(firstTask, scene.messages["coding-project.task.input"], "the chosen scene supplies the first instruction");
   await press("Enter"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
   assert.deepEqual(await evaluate(`[${text("#ob-title")}, ${text(".ob-sub")}, ${text(".ob-continue [data-slot=button-label]")}, !!document.querySelector('.ob-ticks [data-state=failed], .cx-error')]`),
     ["工作台设置完成", "首条消息会填入输入框，确认后再发送。", "打开工作台", false]);
   await everyWidth("scene-coding-ready");
   await enter(page);
-  await waitFor("[...document.querySelectorAll('textarea')].some(field => field.value.startsWith('看一遍代码'))", 20_000);
+  await waitFor(`!sessionStorage.getItem('molis-work:first-task') && document.querySelector('[data-assistant-island] textarea')?.value === ${JSON.stringify(firstTask)}`, 20_000);
   assert.match(await evaluate<string>("location.pathname"), /^\/projects\/project-/u);
 });
 

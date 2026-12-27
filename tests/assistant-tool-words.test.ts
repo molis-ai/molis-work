@@ -424,7 +424,7 @@ test("CUI-10: a directory and two same-name originals keep distinct, translated 
   const ids = [...catalog, ...materials.map(item => roundMaterialId("material", item.material_id)), "unavailable", "constructor"];
   const labels = new Set<string>();
   for (const language of ["zh", "en", "ja"] as const) runWithLocale(language, () => {
-    const state = runStreamState(false, {}, { text_materials: ids.map(material_id => ({ material_id, title: "Summary" })) } as never);
+    const state = runStreamState({}, { text_materials: ids.map(material_id => ({ material_id, title: "Summary" })) } as never);
     ids.forEach((id, i) => {
       const call = { id: String(i), name: "read-round-text", input: { id, offset: 0 } };
       applyRunEvent(state, { type: "tool-call", call }, null);
@@ -450,7 +450,7 @@ test("CUI-10: a directory and two same-name originals keep distinct, translated 
 
 test("CUI-16: concurrent same-id reads keep the material of each call in SDK receipt order", () => {
   const materials = ["old", "current"].map(material_id => ({ material_id, title: "Summary" }));
-  const state = runStreamState(false, {}, { text_materials: materials } as never);
+  const state = runStreamState({}, { text_materials: materials } as never);
   for (const material of materials) applyRunEvent(state, { type: "tool-call",
     call: { name: "read-round-text", id: "same", input: { id: material.material_id, offset: 0 } } }, null);
   for (const item of materials) applyRunEvent(state, { type: "tool-result", callId: "same", name: "read-round-text",

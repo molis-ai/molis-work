@@ -4,10 +4,10 @@
   "locale": "en",
   "messages": {
     "brave-search.connection.auth-help": "Create an API key in the Brave Search API dashboard. Connecting runs one test search that may count against your quota. Check your plan for prices and limits.",
-    "brave-search.connection.inbound": "Web search (when it is the default)",
+    "brave-search.connection.inbound": "Use Brave Search for web searches when it’s set as the default.",
     "brave-search.connection.summary": "Uses Brave’s own web index. Pricing depends on your plan.",
     "brave-search.connection.token-label": "Brave Search API key",
-    "brave-search.setup.open-brave-search-api-keys": "Open Brave Search API keys",
+    "brave-search.setup.open-brave-search-api-keys": "Manage Brave Search API keys",
     "brave-search.permission.network.reason": "Use Brave Search for web search and account checks",
     "brave-search.permission.connections.reason": "Use the account you choose to search the web",
     "brave-search.permission.secret.reason": "Use your securely stored Brave Search connection credentials"

@@ -4,8 +4,8 @@
   "locale": "ja",
   "messages": {
     "tavily.connection.auth-help": "Tavily ダッシュボードから tvly- で始まる API キーをコピーしてください。接続時は検索せず、利用状況を取得してキーを確認します。",
-    "tavily.connection.inbound": "Web 検索（既定に設定した場合に使用）",
-    "tavily.connection.summary": "AI 向けのウェブ検索です。利用上限と料金は Tavily のプランによって異なります。",
+    "tavily.connection.inbound": "既定の検索サービスに設定すると、Tavily でウェブを検索します。",
+    "tavily.connection.summary": "ウェブを検索し、該当するページの抜粋を取得します。利用上限と料金は Tavily のプランによって異なります。",
     "tavily.connection.token-label": "Tavily API キー",
     "tavily.setup.open-tavily-api-keys": "Tavily ダッシュボードを開く",
     "tavily.permission.network.reason": "Tavily でのウェブ検索とアカウント確認に使用します",

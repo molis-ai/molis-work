@@ -14,13 +14,13 @@
     "intercom.contact.list": "List contacts",
     "intercom.contact.list.description": "List Intercom contacts with their names and email addresses.",
     "intercom.connection.auth-help": "Use an Intercom access token. Enable read access to conversations or people in Developer Hub. To reply, close or reopen a conversation, enable Write conversations.",
-    "intercom.connection.inbound": "Feed starts with customer conversations updated in the past 24 hours, then tracks changes",
-    "intercom.connection.summary": "Customer conversations.",
+    "intercom.connection.inbound": "Sync customer conversations updated in the past 24 hours, then only changes",
+    "intercom.connection.summary": "Customer conversations and contacts.",
     "intercom.connection.token-label": "Intercom access token",
     "intercom.guide.mcp-connected-note": "The official MCP service currently supports US-hosted workspaces only.",
     "intercom.guide.mcp-link": "View the official Intercom MCP",
     "intercom.guide.oauth-link": "View Intercom OAuth",
-    "intercom.guide.token-note": "Connect only your own private app. For a public app, follow the official OAuth requirements.",
+    "intercom.guide.token-note": "Use an access token only for your own private app. For a public app, use OAuth.",
     "intercom.oauth.note": "For your own Intercom app, enter its registered HTTPS callback URL. If prompted, paste the full return URL after authorization.",
     "intercom.setup.open-intercom-developer-hub": "Open Intercom Developer Hub",
     "intercom.permission.network.reason": "Search and read Intercom conversations and list contact names and email addresses. With permission, reply to, close, or reopen conversations",
@@ -29,7 +29,7 @@
     "intercom.conversation.search": "Search conversations",
     "intercom.conversation.search.description": "Search Intercom conversations by the initial message’s subject or body, or by conversation status.",
     "intercom.does.things": "customer conversations and contacts",
-    "intercom.does.writes": "replying, closing or reopening",
+    "intercom.does.writes": "replying to, closing or reopening conversations",
     "intercom.does.watches": "customer conversations"
   }
 }

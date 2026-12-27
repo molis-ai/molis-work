@@ -3,7 +3,7 @@ import { keepDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/pag
 import type { ComposerChip, ComposerChoiceMention, InteractionClient, InteractionClientHost, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { questionDraft } from "./drafts.js";
 import { el } from "./stage.js";
-import type { Api, Host, Problem, Question, ReadText, RecordElement, Round, Session, View } from "./types.js";
+import type { Api, Host, Problem, Question, ReadText, RecordElement, Session, View } from "./types.js";
 import { workUrl } from "./work-stream.js";
 
 const readOrWrite = (folder: AssistantFolder, say: ReadText) => folder.access === "read" ? say("workbench.project-directories-section.read-only") : say("workbench.project-directories-section.read-write");
@@ -86,7 +86,7 @@ interface Options {
   host: Host;
   readText: ReadText;
   drawn(card: RecordElement, html: string, handlers: InteractionClientHost, key: string): InteractionClient;
-  reaskQuestion(work: AssistantWork, round: Round, question: Question): Promise<void>;
+  reaskQuestion(work: AssistantWork, run_id: string, question: Question): Promise<void>;
   showError(error: unknown): void;
   adoptView(id: string, view: View, surfaceProblem?: boolean): boolean;
   poll(): void;
@@ -99,7 +99,7 @@ interface UnsavedQuestion {
 
 function mountQuestionCard(
   ctx: Options & { unsaved: Map<string, UnsavedQuestion>; submitDraft: Parameters<typeof questionDraft>[2] },
-  card: RecordElement, work: AssistantWork, round: Round, question: Question, id: string, key: string,
+  card: RecordElement, work: AssistantWork, run_id: string, question: Question, id: string, key: string,
 ) {
   const { session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll, refresh, unsaved, submitDraft } = ctx;
   const original = question.delegated_from;
@@ -107,7 +107,7 @@ function mountQuestionCard(
   const prior = unsaved.get(id);
   const closed = question.answerable === false;
   const restored = prior?.work === work.work_id && (!closed || question.unavailable_code === "closed") ? prior : undefined;
-  const target = { run_id: original?.run_id ?? round.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision };
+  const target = { run_id, pending_id: question.pending_id, pending_revision: question.pending_revision };
   const draft = restored?.draft ?? questionDraft(path, target, submitDraft);
   const current = () => !session.signal.aborted && session.curId === work.work_id && card.isConnected && card.ix === client;
   let timer = 0, showingLocal = false;
@@ -116,7 +116,7 @@ function mountQuestionCard(
     onAction: async (action, button) => {
       if (action !== "reask" || button.disabled || !current()) return;
       button.disabled = true;
-      try { if (await ready() && current()) await reaskQuestion(work, round, question); }
+      try { if (await ready() && current()) await reaskQuestion(work, run_id, question); }
       finally { button.disabled = showingLocal; }
     },
     // The existing card autosave pause only coalesces typing. A transition or an explicit submission saves now.
@@ -209,7 +209,7 @@ function mountQuestionCard(
     note.replaceChildren(readText("common.conversation.draft-unsaved"), " ", retry);
   }
   return {
-    card, flush, ready, run: round.run_id,
+    card, flush, ready, run: run_id,
     // The card can go while the person types (another sub-task came back): what is typed so far is saved first.
     destroy() { if (timer) flush(); stop(); client.destroy(); delete card.ix; delete card.ixKey; },
   };
@@ -238,8 +238,9 @@ export function questionEditors(options: Options) {
       editor.destroy(); questions.delete(id);
     }
   };
-  const renderQuestion = (card: RecordElement, work: AssistantWork, round: Round, question: Question) => {
-    const id = JSON.stringify([round.run_id, question.pending_id, question.pending_revision]);
+  /** `run_id`: the round that asks, a sub-task's for a question of its own. */
+  const renderQuestion = (card: RecordElement, work: AssistantWork, run_id: string, question: Question) => {
+    const id = JSON.stringify([run_id, question.pending_id, question.pending_revision]);
     const key = JSON.stringify([id, question.answerable, question.unavailable_code, work.executor.kind]);
     if (card.ixKey === key) return;
     // Closing in another window can also replace an editor before its autosave.
@@ -247,18 +248,18 @@ export function questionEditors(options: Options) {
     if (previous?.card === card) previous.flush();
     releaseQuestions(card);
     const folder = folderQuestion(question.questions);
-    if (folder && question.answerable && work.executor.kind === "assistant" && !work.delegated_by && !work.reply_target && work.scope.project_id) {
+    if (folder && question.answerable && !question.delegated_from && work.executor.kind === "assistant" && !work.delegated_by && !work.reply_target && work.scope.project_id) {
       const current = () => !session.signal.aborted && session.curId === work.work_id && card.isConnected && card.dataset.folder === key;
       void askFolder(card, key, folder.prompt, api, readText, async workspace_id => {
         if (!current()) return;
-        const next = await api("", "POST", { pending_id: question.pending_id, run_id: round.run_id,
+        const next = await api("", "POST", { pending_id: question.pending_id, run_id,
           pending_revision: question.pending_revision, ...(workspace_id ? { workspace_id } : { answers: [] }) }, workUrl(work, session, host.route, "/answer"));
         if (current() && adoptView(work.work_id, next, true)) poll();
       }, cause => { if (current()) showError(cause); });
       return;
     }
     delete card.dataset.folder;
-    questions.set(id, mountQuestionCard(ctx, card, work, round, question, id, key));
+    questions.set(id, mountQuestionCard(ctx, card, work, run_id, question, id, key));
   };
   return { renderQuestion, releaseQuestions, flushQuestions, saveRound, forgetQuestions };
 }

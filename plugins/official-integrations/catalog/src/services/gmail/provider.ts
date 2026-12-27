@@ -2,9 +2,9 @@ import type { IntegrationProviderPort, IntegrationProviderSyncResult } from "@mo
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { controlledConnectorFetch, parseRetryAfter } from "@molis-ai/molis-work-plugin-sdk";
 import { catalogAction } from "../../fallback-text.js";
-import { decideGmailScopeChangeRecovery, decideGmailSyncFromCursor } from "./history-cursor.js";
+import { decideGmailScopeChangeRecovery, decideGmailSyncFromCursor, normalizeAccountEmail } from "./history-cursor.js";
 import { GMAIL_HOST, locateAttachment, PROFILE_PATH, runFullSync, runIncremental, type GmailFetchContext } from "./provider-sync.js";
-import { classifyGmailHttpBoundaryFailure, invalidCursorFailure, liveFailure, normalizeGmailScope, safeFetchUnavailableFailure, type GmailScope } from "./scope.js";
+import { classifyGmailHttpBoundaryFailure, invalidCursorFailure, liveFailure, networkFailure, normalizeGmailScope, type GmailScope } from "./scope.js";
 
 export { classifyGmailForbiddenPayload, type GmailForbiddenDisposition } from "./scope.js";
 
@@ -20,10 +20,9 @@ export async function gmailHealthResponse(response: Response, now = Date.now()):
   try { profile = await response.json(); }
   catch { return { ok: false, status: "error", message: "Gmail health returned malformed response" }; }
   if (!profile || typeof profile !== "object" || Array.isArray(profile)) return { ok: false, status: "error", message: "Gmail health returned malformed profile" };
-  const address = "emailAddress" in profile && typeof profile.emailAddress === "string" ? profile.emailAddress.trim() : "";
-  return { ok: true, status: "connected", message: `Gmail live ${address}`.trim(),
-    ...(address ? { account: { login: address.toLowerCase() } } : {}),
-  };
+  const address = "emailAddress" in profile && normalizeAccountEmail(profile.emailAddress);
+  if (!address) return { ok: false, status: "error", message: "Gmail health profile has no valid email" };
+  return { ok: true, status: "connected", message: `Gmail live ${address}`, account: { login: address } };
 }
 
 /**
@@ -109,28 +108,26 @@ async function checkGmailHealth(operations: GmailProviderOperations, control: Co
     }
     return { ok: false, status: "disconnected", message: "Gmail credentials missing", action: catalogAction("catalog.error.connect") };
   }
-  if (!fetchImpl) return { ok: true, status: "connected", message: "Token bound (fetch unavailable)" };
+  if (!fetchImpl) return healthFailure(networkFailure("profile"));
   try {
     const res = await fetchImpl(`https://${GMAIL_HOST}${PROFILE_PATH}`, { headers: { Authorization: `Bearer ${usable.accessToken}` }, redirect: "error" });
     const boundaryFailure = await classifyGmailHttpBoundaryFailure(res, "profile", () => operations.getNowMs?.() ?? Date.now());
-    if (boundaryFailure) {
-      return {
-        ok: false,
-        status: boundaryFailure.failure === "needs_auth" ? "needs_auth" : "error",
-        message: boundaryFailure.message,
-        action: boundaryFailure.action,
-        ...(boundaryFailure.failure === "rate_limited"
-          ? { failure: "rate_limited" as const, ...(boundaryFailure.retryAfterAt ? { retryAfterAt: boundaryFailure.retryAfterAt } : {}) }
-          : boundaryFailure.failure === "configuration" ? { failure: "configuration" as const } : {}),
-      };
-    }
+    if (boundaryFailure) return healthFailure(boundaryFailure);
     const result = await gmailHealthResponse(res);
     await control.beforeEffect(); control.current();
     return result;
-  } catch {
+  } catch (error) {
     await control.beforeEffect(); control.current();
-    return { ok: false, status: "error", message: "Gmail health network error" };
+    const failure = networkFailure("profile", error);
+    // A Host conflict can also be a transient refresh failure. Only a response from Gmail proves this 401.
+    if (failure.failure === "needs_auth") return { ok: false, status: "error", message: "Gmail account status unavailable" };
+    return healthFailure(failure);
   }
+}
+
+function healthFailure(result: Extract<IntegrationProviderSyncResult, { ok: false }>): Awaited<ReturnType<IntegrationProviderPort["health"]>> {
+  const { failure, message, action, retryAfterAt } = result;
+  return { ok: false, status: failure === "needs_auth" ? "needs_auth" : "error", message, action, failure, ...(retryAfterAt ? { retryAfterAt } : {}) };
 }
 
 async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: Parameters<IntegrationProviderPort["sync"]>[0], control: ConnectorCallControl): Promise<IntegrationProviderSyncResult> {
@@ -142,8 +139,8 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: 
     if (usable.status === "needs_auth") return liveFailure("needs_auth", usable.message, { action: usable.action });
     return liveFailure("needs_auth", "Gmail credentials missing", { action: catalogAction("catalog.error.connect") });
   }
-  if (!fetchImpl) return safeFetchUnavailableFailure();
-  const baseDecision = decideGmailSyncFromCursor(mode === "rebuild_cursor" ? null : cursor);
+  if (!fetchImpl) return networkFailure("profile");
+  const baseDecision = decideGmailSyncFromCursor(mode === "rebuild_cursor" || mode === "preview" ? null : cursor);
   const decision = baseDecision.decision === "incremental" && baseDecision.cursor.scope !== operations.scope
     ? decideGmailScopeChangeRecovery()
     : baseDecision;
@@ -154,6 +151,7 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: 
     const result = decision.decision === "full_sync" ? await runFullSync(ctx, from)
       : decision.decision === "incremental" ? await runIncremental(ctx, decision.cursor) : invalidCursorFailure(decision.message);
     await control.beforeEffect(); control.current();
+    if (mode === "preview" && result.ok) return { ok: true, mode: result.mode, items: result.items, cursor: {} };
     return result;
   } catch (e) {
     await control.beforeEffect(); control.current();

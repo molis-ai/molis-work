@@ -155,3 +155,69 @@ test("P1-27 C-04 all Gmail fetch calls set redirect: 'error' across health, full
   assert.ok(seenRedirects.length >= 5, "exercised all Gmail fetch paths");
   assert.ok(seenRedirects.every(entry => entry.redirect === "error"), JSON.stringify(seenRedirects));
 });
+
+test("Gmail only resumes a listing or a history position for the same mailbox", async () => {
+  let emailAddress = "a@example.test", historyId = "500";
+  const paths: (string | null)[] = [];
+  const provider = createGmailProvider({ accessToken: "fixture", fetchImpl: async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/profile")) return Response.json({ historyId, emailAddress });
+    if (url.pathname.endsWith("/history")) { paths.push("history"); return Response.json({ historyId }); }
+    const page = url.searchParams.get("pageToken"); paths.push(page);
+    return Response.json(page ? {} : { nextPageToken: "next" });
+  } });
+  const first = await provider.sync({ cursor: null }, connectorControl()); assert.ok(first.ok);
+  historyId = "600";
+  const second = await provider.sync({ cursor: first.cursor }, connectorControl()); assert.ok(second.ok);
+  assert.equal((second.cursor as { historyId: string }).historyId, "500", "preserve the position before the first page");
+  emailAddress = "b@example.test";
+  for (const cursor of [first.cursor, second.cursor]) {
+    const fresh = await provider.sync({ cursor }, connectorControl()); assert.ok(fresh.ok);
+    const next = fresh.cursor as { account_email: string; historyId: string };
+    assert.deepEqual([next.account_email, next.historyId, fresh.more], [emailAddress, "600", true]);
+  }
+  assert.deepEqual(paths, [null, "next", null, null]);
+});
+
+test("Gmail previews list current messages and keep neither a position nor a continuation", async () => {
+  const paths: string[] = [];
+  const provider = createGmailProvider({ accessToken: "fixture", fetchImpl: async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/profile")) return Response.json({ historyId: "500", emailAddress: "a@example.test" });
+    paths.push(url.pathname.split("/").at(-1)!);
+    return Response.json(url.pathname.endsWith("/history") ? { historyId: "500" } : { nextPageToken: "next" });
+  } });
+  const cursor = { v: 1, historyId: "100", mode: "live", at: "2026-09-02T08:00:00.000Z", provenance: "history", scope: "in:inbox is:unread" };
+  const result = await provider.sync({ cursor, mode: "preview" }, connectorControl()); assert.ok(result.ok);
+  assert.deepEqual([paths, result.cursor, result.more], [["messages"], {}, undefined]);
+});
+
+test("Gmail cannot report a connection without a usable profile", async () => {
+  for (const profile of [{}, { emailAddress: "mailbox" }]) {
+    const provider = createGmailProvider({ accessToken: "fixture", fetchImpl: async () => Response.json(profile) });
+    assert.equal((await provider.health(connectorControl())).ok, false);
+  }
+});
+
+test("Gmail cannot advance over a malformed change", async () => {
+  const paths: string[] = [];
+  let change: Record<string, unknown> = {};
+  const provider = createGmailProvider({ accessToken: "fixture", fetchImpl: async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/profile")) return Response.json({ historyId: "200", emailAddress: "me@example.test" });
+    if (url.pathname.endsWith("/messages")) return Response.json({});
+    if (url.pathname.endsWith("/history")) return Response.json({ historyId: "202", history: [{ id: "201", ...change }] });
+    paths.push(url.pathname); return new Response("", { status: 404 });
+  } });
+  const first = await provider.sync({ cursor: null }, connectorControl()); assert.ok(first.ok);
+  for (change of [{ messagesAdded: [{ message: {} }] }, { labelsAdded: {} }, { labelsAdded: [{ message: { id: ".." } }] }]) {
+    const next = await provider.sync({ cursor: first.cursor }, connectorControl());
+    assert.equal(next.ok, false);
+    assert.ok(!("cursor" in next));
+  }
+  assert.deepEqual(paths, []);
+  change = { messages: [{ id: "duplicate" }], messagesDeleted: [{ message: { id: "gone" } }] };
+  const next = await provider.sync({ cursor: first.cursor }, connectorControl());
+  assert.ok(next.ok);
+  assert.deepEqual([next.items, paths], [[], []]);
+});

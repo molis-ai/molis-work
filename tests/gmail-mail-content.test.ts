@@ -3,6 +3,7 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
 import { connectorControl } from "./fixtures/connector-control.js";
+import { connectorDefinition, connectorText } from "./fixtures/connector-text.js";
 
 const text = (value: string) => Buffer.from(value).toString("base64url");
 const headers = [{ name: "Subject", value: "Set list" }, { name: "From", value: "Chen Mo <chen@example.com>" }, { name: "To", value: "me@example.com" }];
@@ -47,7 +48,7 @@ test("a synced mail carries its whole text and its files' names and sizes, asked
   assert.deepEqual(first!.attachments, [
     { attachment_id: "1", name: "布景清单.pdf", media_type: "application/pdf", byte_length: 1_234_567 },
     { attachment_id: "2", name: "note.txt", media_type: "text/plain", byte_length: 5 },
-    { attachment_id: "3", name: "noname", media_type: "application/octet-stream", byte_length: null },
+    { attachment_id: "3", name: connectorText(connectorDefinition("gmail"))({ key: "gmail.mail.unnamed" }), media_type: "application/octet-stream", byte_length: null },
     { attachment_id: "4.0", name: "../../evil.zip", media_type: "application/zip", byte_length: 9 },
   ]);
   assert.deepEqual([second!.body, second!.attachments, second!.body_omitted], ["Plain words", undefined, undefined]);
@@ -71,7 +72,7 @@ test("words are words and files are files, however the sender wrote the mail", a
   const result = await provider.sync({ cursor: null }, connectorControl());
   assert.ok(result.ok);
   assert.deepEqual(result.items.map(item => [item.externalId, item.body, item.attachments?.map(file => file.name)]),
-    [["gmail-msg-blank", "From the HTML", undefined], ["gmail-msg-unnamed", "Read the file", ["noname"]], ["gmail-msg-whole", undefined, ["scan.pdf"]]]);
+    [["gmail-msg-blank", "From the HTML", undefined], ["gmail-msg-unnamed", "Read the file", [connectorText(connectorDefinition("gmail"))({ key: "gmail.mail.unnamed" })]], ["gmail-msg-whole", undefined, ["scan.pdf"]]]);
   const [file] = result.items[2]!.attachments!;
   assert.deepEqual(await provider.attachment!({ item_id: "gmail-msg-whole", attachment_id: file!.attachment_id }, connectorControl()),
     { url: "https://gmail.googleapis.com/gmail/v1/users/me/messages/whole/attachments/A-0", json_field: { name: "data", encoding: "base64url" } });
@@ -152,4 +153,26 @@ test("a file is found by its part, whatever Google calls the download today", as
   assert.equal(f.asked.length, asked, "an id that is not one is asked nowhere");
   gone = true;
   assert.equal(await locate("1"), null);
+});
+
+test("only a listed file from this message can be located, even when another message has the same part ID", async () => {
+  const f = rig(() => Response.json(message));
+  const locate = (item_id: string, attachment_id: string) => f.provider.attachment!({ item_id, attachment_id }, connectorControl());
+  assert.equal(await locate("gmail-msg-m2", "1"), null);
+  assert.equal(await locate("gmail-msg-m1", "0.0"), null, "message body");
+  assert.equal(await locate("gmail-msg-m1", "0.1"), null, "inline picture");
+  const mismatched = await f.provider.sync({ cursor: null }, connectorControl());
+  assert.equal(mismatched.ok, false);
+  assert.ok(!("cursor" in mismatched));
+});
+
+test("Gmail reads MIME types case-insensitively and flags a partially read body at the depth limit", async () => {
+  const plain = { mimeType: "TEXT/Plain; charset=UTF-8", body: { data: text("First") } };
+  let deep: object = plain;
+  for (let level = 0; level < 13; level++) deep = { mimeType: "multipart/mixed", parts: [deep] };
+  const f = rig(url => Response.json(url.pathname.endsWith("/m1")
+    ? { ...message, payload: { headers, mimeType: "Multipart/Alternative", parts: [plain, { mimeType: "Text/HTML", body: { data: text("<p>Other</p>") } }] } }
+    : { ...message, id: "m2", payload: { headers, mimeType: "multipart/mixed", parts: [plain, deep] } }));
+  const result = await f.provider.sync({ cursor: null }, connectorControl()); assert.ok(result.ok);
+  assert.deepEqual(result.items.map(row => [row.body, row.body_omitted]), [["First", undefined], ["First", "too_large"]]);
 });

@@ -13,7 +13,7 @@ import { mayGoOnAlone } from "@molis-ai/molis-work-service-agent-host";
 import type { PermissionChange } from "@molis-ai/molis-work-service-permissions";
 import { servesSyncCollection } from "./declared-plugin-sync.js";
 import { pluginReachDirectory } from "./effective-plugin-manifests.js";
-import { HomeConsentLedger } from "./home-plugin-store.js";
+import { homeConsentLedger } from "./home-plugin-store.js";
 import { everyShippedPluginWithoutCatalog } from "./home-side.js";
 import { installedLocalePacks } from "./installed-code-definition.js";
 import {
@@ -210,7 +210,7 @@ export class PartitionPluginHost {
   preinstall(registry?: SurfaceInstallRegistry): void {
     if (this.closed) return;
     ensurePreinstalled(
-      { key: this.home, db: installDatabaseOf(this.state), home: this.home, consents: new HomeConsentLedger(this.home), ...(registry ? { registry } : {}) },
+      { key: this.home, db: installDatabaseOf(this.state), home: this.home, consents: homeConsentLedger(this.home), ...(registry ? { registry } : {}) },
       { marked: installId => installationMarked(this.home, installId), changed: installId => installationChanged(this.home, installId) },
     );
   }

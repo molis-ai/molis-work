@@ -6,6 +6,7 @@ import type {
   SurfaceFocus,
   SurfaceLanding,
 } from "@molis-ai/molis-work-contracts/services/contextual";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import {
   newRequestId,
   visible,
@@ -283,7 +284,7 @@ export function rank(candidates: Candidates, current: ActiveFocus, bar: Bar, err
       judgment = "done";
       bar.render(out, current, "judged");
     } catch (reason) {
-      if (signal.aborted || (reason as Error)?.name === "AbortError") return;
+      if (signal.aborted || isAbortError(reason)) return;
       judgment = "failed";
       bar.judgeFailed(current);
     }

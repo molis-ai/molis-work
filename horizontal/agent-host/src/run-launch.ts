@@ -33,8 +33,7 @@ import { attachedImages, conversationText, materialInstructions, trustedOriginal
 import { modelDispatch, promptDispatch } from "./model-dispatch.js";
 import type { AgentReviewQueue } from "./reviews.js";
 import { ROUND_CATALOGUE, roundCatalogue } from "./rounds/catalogue.js";
-import { completed, picksOf, type AgentDeclaration, type Completed } from "./rounds/going-on.js";
-import { roundLookups, roundMemory } from "./rounds/memory.js";
+import { completed, picksOf, roundLookups, roundMemory, type AgentDeclaration, type Completed } from "./rounds/going-on.js";
 import {
   ASSIGNMENT,
   CHARACTER_IMPORT,

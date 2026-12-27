@@ -10,7 +10,7 @@ import {
   type MaterialExtraction, type MaterialSource,
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { activeLocale, defaultPlatformLocale, isHostEndpointPort, pageLocale, platformLanguage, readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { blobFromBytes, createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
+import { blobFromBytes, createExecutionLifetime, isAbortError } from "@molis-ai/molis-work-plugin-sdk";
 import { extractHomeMaterial, extractMaterial, materialErrors, type HomeMaterialOptions } from "./material-extraction.js";
 import { decodePageText } from "./material-text-core.js";
 import { DEFAULT_SOURCE_BYTES, fetchMaterialPublicBytes, materialHTMLArticle, readMaterialPublicBody, validateMaterialPublicURL, type MaterialPublicFetchOptions, type MaterialPublicResponse } from "./material-source-reader.js";
@@ -187,7 +187,7 @@ function checkAborted(options: MaterialSourceOptions): void {
 
 function isSourceControlFailure(error: unknown): boolean {
   if (isProxyConfigurationError(error)) return true;
-  if (error instanceof Error && error.name === "AbortError") return true;
+  if (isAbortError(error)) return true;
   if (error instanceof ActionError && (error.kind === "forbidden" || error.kind === "cancelled")) return true;
   const code = (error as { code?: unknown } | null)?.code;
   if (typeof code !== "string") return false;

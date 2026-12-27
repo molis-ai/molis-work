@@ -9,7 +9,7 @@ import { openCharacters } from "./fixtures/characters-store.js";
 import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 import { cogniaManifest } from "@molis-ai/molis-work-plugin-cognia";
 import { MolisWorkLocalHost, MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
-import { HOME_DATABASE_TABLES, HomeConsentLedger, homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host/testing";
+import { HOME_DATABASE_TABLES, homeConsentLedger, homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host/testing";
 
 const shape = (sql: string) => { const db = new DatabaseSync(":memory:"); try { db.exec(sql); return describeSqliteSchema(db); } finally { db.close(); } };
 const libraries = homeStores().stores.flatMap(store => store.library ? [[store.path, store.library.baseline] as const] : []);
@@ -81,7 +81,7 @@ test("W3-06-F-04 SLIM-05 Home plugin runtime tables live in unified home/home.db
 test("RAR-01 repeated Home consent reads and revocations do not rebuild the expected schema", t => {
   const home = mkdtempSync(join(tmpdir(), "home-shape-cost-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const ledger = new HomeConsentLedger(home);
+  const ledger = homeConsentLedger(home);
   ledger.consents("missing");
   ledger.revoke("missing", "now");
   const execute = DatabaseSync.prototype.exec, ddl: string[] = [];

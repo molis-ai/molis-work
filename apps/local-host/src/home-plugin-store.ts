@@ -197,11 +197,10 @@ export function registerHomePermissionServiceReader(reader: (home: string) => Lo
   readHomePermissions = reader;
 }
 
-export class HomeConsentLedger extends PermissionConsentLedger {
-  constructor(home: string) {
-    super(() => {
-      if (!readHomePermissions) throw new Error("Home permission service is not registered");
-      return readHomePermissions(home);
-    });
-  }
+/** Opens a `PermissionConsentLedger` backed by this Home's Unified Permission Service (S-77). */
+export function homeConsentLedger(home: string): PermissionConsentLedger {
+  return new PermissionConsentLedger(() => {
+    if (!readHomePermissions) throw new Error("Home permission service is not registered");
+    return readHomePermissions(home);
+  });
 }

@@ -1835,7 +1835,6 @@
     "workbench.memory-page.kept-on": "Saved on {date}",
     "workbench.memory-page.keys": "↑↓ move · Enter open · {select} select · / search · Delete forget",
     "workbench.memory-page.last-used": "Last used in {what} ({date})",
-    "workbench.memory-page.navigation-hint": "View, edit, and manage the preferences, conventions, and context AI remembers",
     "workbench.memory-page.new-everywhere-hint": "New memories apply in Personal Space and all projects. Existing memories keep their current scope.",
     "workbench.memory-page.new-here": "Current space",
     "workbench.memory-page.new-here-hint": "New memories belong to the project or Personal Space where they were saved. If cross-space sharing is enabled, authorized readers in the linked space may also access them.",

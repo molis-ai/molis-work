@@ -593,8 +593,10 @@ test("a late preference snapshot cannot change a confirmation or replay a write 
     }, request);
     state.select('fallback', 'two');
   })()`);
+  assert.equal(await page.evaluate("choices.field('fallback').disabled"), true);
   await page.click(confirm);
   await page.wait("choices.writes.length === 1");
+  assert.equal(await page.evaluate("choices.field('fallback').disabled"), true);
   await page.click(modelRoot + " [data-model-refresh]");
   await wait("status", managed + "?fresh=1");
   await page.wait("choices.snapshots.length === 1 && choices.field('fallback').disabled");
@@ -674,7 +676,7 @@ test("settings keep the latest preference, draft and unique billing rows across 
         const send = window.molisWorkRequest;
         const field = () => document.querySelector('[data-model-${use}-choice]');
         const state = window.race = {
-          field, value: () => JSON.parse(field().value)[1], writes: [], notices: [], gate: Promise.withResolvers(),
+          field, realToast: window.molisToast, value: () => JSON.parse(field().value)[1], writes: [], notices: [], gate: Promise.withResolvers(),
           pages: 0, finished: 0,
           stopRead(name) { this.nextRead = this[name] = Promise.withResolvers(); },
           stopWrite(n) { this.firstSend = this.send; this.before = Promise.withResolvers(); this.block = n; this.send = this.before; },
@@ -722,9 +724,11 @@ test("settings keep the latest preference, draft and unique billing rows across 
           if (state.block === n) { state.sending = true; await state.send.promise; }
           if (state.refuse) {
             if (state.pauseRefusal) state.stopRead('recovery');
+            if (state.failRecovery) state.unreadable = true;
             throw Object.assign(Error('refused'),{status:400,code:'settings.invalid'});
           }
           const result = await send(path,init);
+          if (state.pauseSuccess) state.stopRead('calibration');
           if (state.hold === n) { state.committed = true; await state.gate.promise; state.released = true; }
           return result;
         }, send);
@@ -945,6 +949,107 @@ test("settings keep the latest preference, draft and unique billing rows across 
         await page.wait(refusal);
         await settled("one", count += 2);
       }
+
+      const writeOther = (id: string) => home.web.post("/api/settings/model-preferences", {
+        key, layer: "personal", change: { set: value(id) }, request_id: crypto.randomUUID(),
+      });
+      const check = async (id: string, stored = id) => {
+        assert.deepEqual(await page.evaluate(`[race.value(), JSON.parse([...race.field().options].find(o=>o.defaultSelected).value)[1]]`), [id, id]);
+        assert.deepEqual(await saved(), value(stored));
+        assert.equal(await page.evaluate("race.writes.length"), count);
+      };
+      const choose = async (id: string) => {
+        await page.evaluate(`race.startNotices = race.notices.length; race.pick('${id}')`);
+        await page.wait("race.notices.length > race.startNotices && !race.field().disabled");
+        count++;
+        await check(id);
+      };
+      const leave = async () => {
+        await page.evaluate("race.cached = race.field(); race.panel = race.cached.closest('[data-model-settings]'); void 0");
+        await open("appearance");
+        await page.wait("!race.cached.isConnected");
+      };
+      const back = async () => {
+        await open("models");
+        await page.wait("race.panel.isConnected && race.field()?.disabled === false");
+      };
+      // Leaving before a save has started must not leave an optimistic cached selection.
+      await refresh(++version);
+      await page.evaluate("race.pause(); race.stopRead('leaving'); race.pick('two')");
+      await page.wait("race.leaving.snapshot");
+      await leave();
+      await page.evaluate("race.leaving.resolve()");
+      await page.wait("race.leaving.done && !race.cached.disabled");
+      assert.equal(await page.evaluate("JSON.parse(race.cached.value)[1]"), "one");
+      await back();
+      await check("one");
+
+      // The old POST was already sent. The replacement panel may itself be in cache.
+      for (const cached of [true, false]) {
+        await page.evaluate("race.pause(); race.oldField = race.field(); race.pick('two')");
+        await page.wait("race.sending");
+        count++;
+        await open("models?provider=timing");
+        await page.wait("!race.oldField.isConnected && document.querySelector('[data-model-detail]')");
+        await open("models");
+        await page.wait("race.field()?.disabled === false");
+        await choose("three");
+        if (cached) await leave();
+        await page.evaluate("race.offline = true; race.send.resolve()");
+        await page.wait("race.committed");
+        await page.evaluate("race.release()");
+        await page.wait("race.released && !race.oldField.disabled");
+        if (cached) await back();
+        await page.wait("race.value() === 'two'");
+        await check("two");
+        await page.evaluate("race.offline = false");
+      }
+
+      // Calibration and refusal snapshots cannot undo a later manual refresh.
+      for (const rejected of [false, true]) {
+        await page.evaluate(`race.pause(); race.block = race.hold = 0; race.calibration = race.recovery = null;
+          race.refuse = race.pauseRefusal = ${rejected}; race.pauseSuccess = ${!rejected}; race.oldField = race.field(); race.pick('one')`);
+        await page.wait(rejected ? "race.recovery?.snapshot" : "race.calibration?.snapshot");
+        count++;
+        await writeOther(rejected ? "two" : "three");
+        await refresh(++version);
+        await page.evaluate("race.pauseSuccess = race.pauseRefusal = race.refuse = false; race.offline = true; (race.calibration ?? race.recovery).resolve()");
+        await page.wait("(race.calibration ?? race.recovery).done && !race.oldField.disabled");
+        await check(rejected ? "two" : "three");
+        assert.equal(await page.evaluate("race.notices.length === race.startNotices"), true);
+        await page.evaluate("race.offline = false");
+      }
+
+      // The same value at a new revision is a different choice. Stop the delayed undo.
+      await choose("one");
+      await choose("two");
+      await page.evaluate("race.pause(); race.hold = 0; race.checking = race.undo(); void 0");
+      await page.wait("race.sending");
+      count++;
+      await refresh(++version);
+      await choose("three");
+      await choose("two");
+      await page.evaluate("race.send.resolve(); race.checking");
+      await check("two");
+
+      // Exercise the real shared toast, including restoration of a removed preference.
+      await writeOther("removed");
+      await refresh(++version);
+      await check("one", "removed");
+      await page.evaluate("window.molisToast = race.realToast; race.pick('two')");
+      const undoButton = ".is-visible [data-toast-action]";
+      await page.wait(`document.querySelector('${undoButton}') && !race.field().disabled`);
+      count++;
+      await check("two");
+      await page.evaluate("race.offline = true; race.atUndo = race.pages");
+      await page.click(undoButton);
+      await page.wait("race.pages > race.atUndo && race.missed && !race.field().disabled");
+      count++;
+      await check("one", "removed");
+      await page.evaluate("race.refuse = race.failRecovery = true; race.pick('three')");
+      await page.wait(refusal);
+      count++;
+      await check("one", "removed");
     });
   }
   await t.test("retries overlapping cursor pages once, retaining unique ledger and order rows", async child => {

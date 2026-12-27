@@ -25,11 +25,25 @@ test("BL-003 opening the receipt for an Inbox task names its tab from the create
   const inboxId = builtinPluginUuid("inbox"), inbox = await pluginFrameBrowser(t, b, inboxId);
   const todo = await pluginFrameBrowser(t, b, builtinPluginUuid("todo"));
   const url = origin + "/projects/" + projectId + "/?openPlugin=" + inboxId;
+  await b.setViewport(780, 493);
   await b.navigate(() => command("Page.navigate", { url }, sessionId));
   await inbox.waitFor("document.querySelector('[data-inbox-row]')?.checkVisibility()");
   await inbox.click("[data-inbox-row]");
   const make = "[data-inbox-detail] [data-context-intake=todo]";
   await inbox.waitFor(`document.querySelector('${make}')?.checkVisibility()`);
+  // The original is drawn by the parent, outside the plugin's scrolling document. It must leave the footer clickable.
+  const checkOriginal = async () => {
+    await inbox.waitFor("document.querySelector('[data-inbox-origin-slot]')?.getBoundingClientRect().height > 0");
+    const edge = await inbox.evaluate<{ top: number; bottom: number }>("document.querySelector('.inbox-scroll').getBoundingClientRect().toJSON()");
+    await b.waitFor(`(() => {
+      const frame = document.querySelector('iframe[data-plugin-frame="${inboxId}"]');
+      const holder = document.querySelector('[data-framed-area]:has(.surface-slot-body)')?.getBoundingClientRect();
+      if (!frame || !holder?.height) return false;
+      const start = frame.getBoundingClientRect().top + frame.clientTop;
+      return holder.top >= start + ${edge.top} - 1 && holder.bottom <= start + ${edge.bottom} + 1;
+    })()`);
+  };
+  await checkOriginal();
   await inbox.click(make);
   const open = ".placement-toast .mw-toast__action--primary";
   await b.waitFor(`document.querySelector('${open}')?.checkVisibility()`);
@@ -41,6 +55,9 @@ test("BL-003 opening the receipt for an Inbox task names its tab from the create
   await todo.click("[data-todo-sources] button");
   await inbox.waitFor(`document.querySelector('${make}')?.checkVisibility()`);
   assert.equal(await b.evaluate(label), title);
+  await b.setViewport(1280, 900);
+  await inbox.waitFor("innerWidth > 780");
+  await checkOriginal();
 });
 
 test("91B-2 Inbox: views and search share their counts, the list picks by keyboard, handling takes effect at once with undo, the reading page moves on, and a refused write leaves it as it was", { timeout: 150_000 }, async t => {

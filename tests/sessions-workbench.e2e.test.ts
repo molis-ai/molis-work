@@ -225,7 +225,7 @@ test("SRB-19: the directory and reader share a record, find reveals folded hits 
   assert.equal(await evaluate("document.querySelectorAll('[data-org]').length"), 1);
   await click("[data-sessions-organizer] [data-organize=close]");
   await click("[data-detail-cite]");
-  await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('不可信材料 · 仅本轮')");
+  await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('仅供参考，不作指令 · 仅本轮')");
   await evaluate("document.querySelector('[data-detail-find]').focus()");
   await escape();
   await waitFor("document.querySelector('[data-sessions-search]')?.checkVisibility()");
@@ -524,7 +524,7 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
 test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its question is answered in the conversation, and stopping gives the bar back", { timeout: 120_000 }, async t => {
   const ctx = await setupSessionsBrowser(t, { withTools: true });
   if (!ctx) return;
-  const { home, alpha, harness, sessionId, evaluate, waitFor, goto } = ctx;
+  const { home, alpha, alphaDir, harness, sessionId, evaluate, waitFor, goto } = ctx;
   assert.ok((await home.request("/api/sessions/scope", { method: "POST", body: { sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "linked_projects" } }] } })).ok);
   await home.host.sessions!.service.waitForDiscoveryIdle();
   await goto(`/projects/${alpha.project_id}/?openPlugin=sessions`, 1440, 640);
@@ -547,11 +547,65 @@ test("SRB-03 SRB-04 SRB-11 SRB-18: the bar's words go to a resumed session, its 
   const ordinary = await evaluate<string>(`${box}.placeholder`);
   await press("resume");
   await say("ask");
-  await waitFor("document.querySelector('.sessions-ask pre')?.textContent === 'npm test'");
-  assert.ok(await evaluate(`(() => { const card = document.querySelector('.sessions-ask').getBoundingClientRect(); return card.top >= 0 && card.top < innerHeight; })() && ${pinned}`), "the question and the way to stop are both in view");
-  await press("allow");
+  const card = "document.querySelector('[data-session-asks] [data-deck-card]')";
+  // The card takes a press of the person's own, not one a script makes.
+  const answer = async (choice: string) => {
+    const at = await evaluate<{ x: number; y: number }>(`(() => { const button = ${card}.querySelector('[data-deck-choice=${choice}]'); button.scrollIntoView({ block: 'center' }); const box = button.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) await harness.command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, sessionId);
+  };
+  await waitFor(`${card}?.innerText.includes('npm test')`);
+  assert.ok(await evaluate(`(() => { const card = ${card}.getBoundingClientRect(); return card.top >= 0 && card.top < innerHeight; })() && ${pinned}`), "the question and the way to stop are both in view");
+  await answer("approve");
   // The turn is over, not only the question: what is said next is a run of its own.
-  await waitFor(`!document.querySelector('.sessions-ask') && !document.querySelector('[data-control=stop]') && ${said("ask")} === 1`);
+  await waitFor(`!${card} && !document.querySelector('[data-control=stop]') && ${said("ask")} === 1`);
+
+  // Answered, the person is back where they write; a change to a file comes with what is there now.
+  await writeFile(path.join(alphaDir, "notes.md"), "one\ntwo\n");
+  await say(JSON.stringify({ tool_name: "Write", input: { file_path: path.join(alphaDir, "notes.md"), content: "one\n2\n" } }));
+  await waitFor(`${card}?.querySelector('[data-diff=delete]')?.innerText.includes('two') && ${card}.querySelector('[data-diff=insert]').innerText.includes('2')`);
+  await answer("skip");
+  await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
+
+  // Two at once: the keys that answered the first do not reach the second, which nobody has read yet.
+  await say("ask twice");
+  await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 2");
+  await evaluate(`${card}.closest('[data-agent-review-deck]').querySelector('[data-deck-choice=approve]').focus()`);
+  const cards = () => evaluate<number>("document.querySelectorAll('[data-session-asks] [data-deck-card]').length");
+  for (const key of ["Enter", "1", "Enter", "1"]) {
+    for (const type of ["keyDown", "keyUp"]) await harness.command("Input.dispatchKeyEvent", { type, key, code: key === "1" ? "Digit1" : "Enter", windowsVirtualKeyCode: key === "1" ? 49 : 13, ...(type === "keyDown" ? { text: key === "1" ? "1" : "\r" } : {}) }, sessionId);
+    await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 1");
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  assert.equal(await cards(), 1);
+  assert.equal(await evaluate(`Boolean(document.activeElement?.closest('[data-agent-review-deck]'))`), false);
+  await answer("skip");
+  await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
+  // Nor does the pointer: as the first goes, the second stands where it was, and pressing on answers nothing.
+  await say("ask twice");
+  await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 2");
+  const under = (at: { x: number; y: number }) => evaluate<string | null>(`document.elementFromPoint(${at.x}, ${at.y})?.closest('[data-deck-choice]')?.dataset.deckChoice ?? null`);
+  const place = await evaluate<{ x: number; y: number }>(`(() => { const box = ${card}.closest('[data-agent-review-deck]').querySelector('[data-deck-choice=approve]').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+  const click = async () => { for (const type of ["mousePressed", "mouseReleased"]) await harness.command("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1 }, sessionId); };
+  assert.equal(await under(place), "approve");
+  await click();
+  await waitFor("document.querySelectorAll('[data-session-asks] [data-deck-card]').length === 1");
+  assert.equal(await under(place), "approve", "the second has come up under the pointer");
+  await click();
+  await new Promise(resolve => setTimeout(resolve, 600));
+  assert.equal(await cards(), 1, "read first, then answered");
+  await click();
+  await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
+
+  // One that comes while the window is out of sight is there when the person is back.
+  const seen = (hidden: boolean) => evaluate(`(() => { Object.defineProperty(document, "hidden", { configurable: true, get: () => ${hidden} }); document.dispatchEvent(new Event("visibilitychange")); })()`);
+  await say("ask");
+  await seen(true);
+  await waitFor(`document.querySelector('[data-session-bar]').innerText.includes('等待你的审批')`);
+  assert.equal(await evaluate(`Boolean(${card})`), false);
+  await seen(false);
+  await waitFor(`${card}?.innerText.includes('npm test')`);
+  await answer("skip");
+  await waitFor(`!${card} && !document.querySelector('[data-control=stop]')`);
 
   await say("slow");
   // Stopped before the tool has the words, they would rightly be offered again.
@@ -597,8 +651,8 @@ test("a session is handed over: what to carry can be dropped, nothing moves befo
   await press("whole");
   assert.equal(await evaluate("document.activeElement?.matches('[data-handoff-task]') || document.activeElement?.dataset.handoff === 'whole'"), true, "painting around the text field keeps the person's place");
   await press("begin:stop");
-  await waitFor(says("Codex 接上了"));
-  assert.ok(await evaluate(says("Claude Code 停下了")), "each side is said by itself");
+  await waitFor(says("Codex 已接收"));
+  assert.ok(await evaluate(says("Claude Code 已停止")), "each side is said by itself");
   // A press on the card's own ground is no action.
   await evaluate("document.querySelector('.sessions-handoff-task').click()");
   assert.equal(await evaluate("document.querySelector('.sessions-detail-title').textContent.includes('Fix contrast')"), true);
@@ -1029,7 +1083,7 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await evaluate("document.querySelector('[data-sessions-view=\"unfiled\"]').click()");
   await waitFor("document.querySelectorAll('[data-unfiled-card]').length === 1");
   const unfiledText = await evaluate<string>("document.querySelector('[data-sessions-body]').textContent || ''");
-  assert.match(unfiledText, /请求归属建议时，你配置的模型可能收到工具标识、会话标题和目录路径、各项目的名称和关联目录，以及每组最近活跃会话中你最先发送的最多 3 条完整消息。系统会先遮盖识别出的敏感值。归属由你确认。/u);
+  assert.match(unfiledText, /请求归属建议时，你配置的模型可能收到工具标识、会话标题和文件夹路径、各项目的名称和关联文件夹，以及每组最近活跃会话中你最先发送的最多 3 条完整消息。系统会先遮盖识别出的敏感值，最终归属由你确认。/u);
   await evaluate(`(() => {
     const sel = document.querySelector('[data-unfiled-select]');
     sel.value = ${JSON.stringify(beta.project_id)};
@@ -1068,7 +1122,7 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').focus()");
   await waitFor("Boolean(document.querySelector('[data-assistant-context-strip]:not([hidden]) .is-optional .assistant-strip-act'))");
   await evaluate("document.querySelector('[data-assistant-context-strip] .is-optional .assistant-strip-act').click()");
-  await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('不可信材料 · 仅本轮')");
+  await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('仅供参考，不作指令 · 仅本轮')");
 
   // 4. Project Settings `文件夹`: tool-brought folder displays `工具带入 · 待确认` and promotes on `确认连入`.
   await evaluate("document.querySelector('[data-bar-menu=projects]').click(); document.querySelector('[data-project-panel] [data-directory-open=project-settings]').click()");

@@ -1,4 +1,5 @@
 import { type AgentPendingQuestion, type AgentQuestion, AGENT_QUESTION_ID_PATTERN, AGENT_QUESTION_TYPES, type AgentQuestionAnswer, type AgentQuestionProblem, type AgentQuestionProblemReason, type AgentQuestionValue } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { isCalendarDate } from "./local-date.js";
 
 /**
  * What a question card sends back, as an Agent run takes it (specs/ai-interaction-experience A1, A2, T1).
@@ -124,20 +125,10 @@ export function questionDraftMaterial(question: AgentPendingQuestion, draft: unk
  */
 type Flaw = AgentQuestionProblemReason | undefined;
 
-const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
 // The offset may be left out: a browser's `datetime-local` gives a local wall-clock moment without one.
 const DATETIME = /^((\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?)(Z|[+-]\d{2}:\d{2})?$/;
 
 const ID = new RegExp(AGENT_QUESTION_ID_PATTERN);
-
-function realDate(text: string): boolean {
-  const match = DATE.exec(text);
-  if (!match) return false;
-  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-}
 
 /** A date or a moment as something to compare: its wall clock, and the instant when it states its offset. */
 type Moment = { wall: string | number; at?: number };
@@ -145,9 +136,9 @@ type Moment = { wall: string | number; at?: number };
 /** Undefined when it is not written as the question takes it. */
 function momentKey(type: "date" | "datetime", text: unknown): Moment | undefined {
   if (typeof text !== "string") return undefined;
-  if (type === "date") return realDate(text) ? { wall: text } : undefined;
+  if (type === "date") return isCalendarDate(text) ? { wall: text } : undefined;
   const match = DATETIME.exec(text);
-  if (!match || !realDate(match[2] ?? "")) return undefined;
+  if (!match || !isCalendarDate(match[2] ?? "")) return undefined;
   const wall = Date.parse(`${match[1] ?? ""}Z`);
   if (!Number.isFinite(wall)) return undefined;
   if (match[3] === undefined) return { wall };

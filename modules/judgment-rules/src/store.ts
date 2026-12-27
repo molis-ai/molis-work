@@ -7,7 +7,7 @@ import {
   ruleFunctionKey, type JudgmentRulePreviewRecord,
   type JudgmentRuleRecord, type JudgmentRuleSample, type JudgmentRuleOptionMap,
 } from "@molis-ai/molis-work-contracts/modules/functions";
-import { homeSqlitePath, openExistingHomeBlockDatabase, openHomeBlockDatabase, rollbackPreservingError } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openExistingHomeBlockDatabase, openHomeBlockDatabase, runImmediateTransaction } from "@molis-ai/molis-work-storage";
 import { assertFunctionKey, declaredRuleId, declaredRuleIdPrefix, declarerOf, functionsErrors, hashFunctionConfig, suggestFunctionKey } from "./keys.js";
 import {
   assertAvailableKey, assertUseReference, buildRecord, defaultCriteria, fromRow, insertRuleRow,
@@ -51,26 +51,9 @@ export const HOME_DOCK_INSTRUCTIONS = internalPrompt("system:judgment-rules", "h
 /** The next `updated_at`: always later, even within one millisecond. It moves only when the definition changes. */
 const laterThan = (previous: string) => new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
 const hasFunctionsTable = (db: DatabaseSync) => Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'judgment_rules'").get());
-const savepointDepth = new WeakMap<DatabaseSync, number>();
 
 function runImmediate<T>(db: DatabaseSync, operation: () => T): T {
-  const nested = db.isTransaction;
-  const depth = savepointDepth.get(db) ?? 0;
-  const name = `_fn_tx_${depth + 1}`;
-  db.exec(nested ? `SAVEPOINT ${name}` : "BEGIN IMMEDIATE");
-  savepointDepth.set(db, depth + 1);
-  try {
-    const result = operation();
-    db.exec(nested ? `RELEASE ${name}` : "COMMIT");
-    return result;
-  } catch (error) {
-    rollbackPreservingError(error, () => {
-      if (db.isTransaction) db.exec(nested ? `ROLLBACK TO ${name}; RELEASE ${name}` : "ROLLBACK");
-    });
-    throw error;
-  } finally {
-    savepointDepth.set(db, depth);
-  }
+  return runImmediateTransaction(db, operation, { savepointPrefix: "_fn_tx" });
 }
 
 function withExistingFunctions<T>(homeDirectory: string, run: (db: DatabaseSync) => T): T | undefined {

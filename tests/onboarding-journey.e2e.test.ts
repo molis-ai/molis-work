@@ -298,7 +298,7 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await press("Enter");
   await waitFor(on("materials"));
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-group]')].map(node => [node.dataset.group, node.textContent.trim(), node.getAttribute('aria-pressed')])"),
-    [["kind:document", "3 份文稿", "true"], ["kind:table", "1 张表", "true"], ["kind:secret", "1 份可能包含密码的文件", "true"]]);
+    [["kind:document", "3 份文档", "true"], ["kind:table", "1 份表格", "true"], ["kind:secret", "1 份可能包含密码的文件", "true"]]);
   assert.equal(await evaluate(text("[data-action=read] [data-slot=button-label]")), "读取所选资料", "group count is not the number of selected files");
   await click("[data-group='kind:table']");
   await waitFor("document.querySelector('[data-group=\"kind:table\"]').getAttribute('aria-pressed') === 'false'");
@@ -366,6 +366,29 @@ async function installScene({ web }: JourneyPage, scene: { uuid: string; name: s
   await web.post(`${trust}/confirm`, { preview_id, consent: true });
 }
 const PICKED = (uuid: string) => `[data-pack="${uuid}"]`;
+
+test("111-3a the personal home resumes the chosen scene after the WebView loses its welcome state", { timeout: 120_000 }, async t => {
+  const page = await openPage(t, { model: false });
+  if (!page) return;
+  const { go, waitFor, evaluate, click, press, navigate } = page;
+  const uuid = "14bc9380-ba41-495a-b87a-53a4ab9ff159";
+  await installScene(page, { uuid, name: "整理采购单", plugins: [pages], first: "检查交货日期" });
+  await go("/onboarding");
+  await waitFor(`${on("opening")} && document.querySelector('.opening')?.classList.contains('is-done')`);
+  await press("Enter"); await waitFor(on("language"));
+  await press("Enter"); await waitFor(on("appearance"));
+  await press("Enter"); await waitFor(on("ask"));
+  await click(PICKED(uuid)); await waitFor(on("plan"));
+  const journey = await evaluate("new URL(location.href).searchParams.get('journey')");
+  assert.ok(journey);
+  await evaluate("sessionStorage.clear(); localStorage.removeItem('molis-work:onboarding-intro')");
+  await go("/");
+  await waitFor("document.querySelector('[data-first-run-start]')?.checkVisibility()");
+  await navigate(() => click("[data-first-run-start]"));
+  await waitFor(on("plan"));
+  assert.deepEqual(await evaluate(`[new URL(location.href).searchParams.get('journey'), document.body.dataset.onboardingMode, ${text("#ob-first-word")}]`),
+    [journey, "first_run", "检查交货日期"]);
+});
 
 test("118-3 a ready-made scene asks its one thing without a model, keeps the answer as it was given, and goes where it says", { timeout: 180_000 }, async t => {
   const page = await openPage(t, { model: false });

@@ -1,6 +1,6 @@
 import { cx, escapeHtml, renderAttrs, type AttrValue } from "./html.js";
 import { renderStateRing, type StateRingState } from "./state-ring.js";
-import { t } from "./text.js";
+import { t } from "#ui-text";
 
 /** How one thing that was asked for came out, as its receipt says. `unknown`: it was sent, and no receipt says what became of it. */
 export type MwOutcome = "completed" | "failed" | "not-dispatched" | "unknown";

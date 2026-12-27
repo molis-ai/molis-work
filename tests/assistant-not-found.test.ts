@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { PlatformDueOwner } from "../apps/local-host/dist/partition-platform-services.js";
 import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 
 /**
  * BL-810: where the Assistant reads a work it may have lost meanwhile, only `assistant.not_found` means the work is gone. A store that

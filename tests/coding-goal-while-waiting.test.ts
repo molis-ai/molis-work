@@ -22,7 +22,7 @@ async function waiting(t: TestContext) {
     const before = c.requests.length;
     await writeFile(join(c.f.directory, "ready"), "ready");
     await untilPasses(() => assert.equal(c.script.length, 1), { timeout: 30_000 });
-    // Coding takes the round in as its page looks at the sessions.
+    // Only the background observer records the round. The page reads that record.
     const runs = await untilPasses(async () => {
       await c.f.call(c.project, `${c.coding}?archived=false`);
       const { runs } = (await c.f.call<{ runs: (AgentRunView & { round?: { goal_changed?: true; goal_passed_over?: true } })[] }>(c.project, page)).body;

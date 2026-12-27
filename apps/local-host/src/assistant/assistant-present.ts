@@ -472,7 +472,8 @@ export function projectAssistantReview(request: AgentReviewRequest, titleOf: (va
   const { document } = request;
   const raw = describeReview(document), display = displayReview(document, raw, titleOf);
   const pending: AssistantPendingReview = { review_id: request.review_id, version: request.reference.version, reference: request.reference, decisions, kind: document.kind, run_id: request.run?.run_id ?? null, ...raw,
-    requested_at: request.requested_at, ...(document.kind === "tool-operation" && document.tool === "delegate-work" ? { hand_over: document.folders ? { folders: document.folders } : {} } : {}) };
+    requested_at: request.requested_at, ...(document.kind === "tool-operation" && document.tool === "delegate-work" ? { hand_over: document.folders ? { folders: document.folders } : {} } : {}),
+    ...(document.kind === "command" && document.same_files ? { same_files: document.same_files } : {}) };
   displays.set(pending, display);
   return pending;
 }

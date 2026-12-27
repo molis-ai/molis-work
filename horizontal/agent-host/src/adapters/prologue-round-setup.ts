@@ -521,11 +521,11 @@ export function createRoundResourceExpiry(runtime: Pick<Runtime, "resources" | "
  * When a child shares the parent's authority only the exact run may release its pending pages.
  */
 export function modelReceipts(state: Pick<RoundState, "modelRequests">, session: string, parent?: Sent,
-  children?: ReadonlyMap<string, Sent>, labels?: ReadonlyMap<string, ActionLabels>, onIdle?: (runId: string) => void, cleanupSignal?: AbortSignal) {
+  children?: ReadonlyMap<string, Sent>, labels?: ReadonlyMap<string, ActionLabels>, cleanupSignal?: AbortSignal) {
   const lastTools = new WeakMap<Sent, string>();
-  return (callId: string, idle: () => boolean) => {
+  return (callId: string) => {
     const branched = Boolean(children?.size);
-    if (!parent && !branched && !onIdle) return;
+    if (!parent && !branched) return;
     if (cleanupSignal?.aborted) return;
     let written = false, deliver: (() => void) | undefined;
     const drop = () => {
@@ -535,8 +535,6 @@ export function modelReceipts(state: Pick<RoundState, "modelRequests">, session:
     const match = (request: ModelRequestObserved) => {
       if (request.callId !== callId) return;
       drop();
-      // Host 5 serializes only SDK error fields. Attribute a watchdog cancellation by the exact settled call.
-      if (request.sessionId === session && idle()) onIdle?.(request.runId);
       if (request.status === "not-dispatched") return;
       const sent = request.sessionId === session ? parent : children?.get(request.runId);
       if (!sent) return;

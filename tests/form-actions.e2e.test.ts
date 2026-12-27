@@ -188,11 +188,11 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await input('[data-form-ai-prompt]','本地问题');await click('[data-form-generate]');await idle();assert.equal(modelCalls,0);
   await input('[data-form-ai-prompt]','常用工具');await click('[data-form-generate-ai]');await idle();assert.equal(modelCalls,1);
   await waitFor("document.querySelector('[data-form-draft-ask] [data-ix-question]') && !document.querySelector('[data-form-draft-ask]').hidden");
-  assert.match(await evaluate<string>("document.querySelector('[data-form-draft-ask]').textContent"),/给谁填？[\s\S]*回答后接着生成题目/);
+  assert.match(await evaluate<string>("document.querySelector('[data-form-draft-ask]').textContent"),/给谁填？[\s\S]*提交回答后将继续生成题目/);
   await waitFor("document.activeElement?.closest('[data-form-draft-ask]')");
   await screenshot('draft-ask');
   await click('[data-form-draft-ask] [data-ix-action=answer]');
-  await waitFor("/这一题需要回答/.test(document.querySelector('[data-form-draft-ask]').textContent)");assert.equal(modelCalls,1,'an unanswered card does not reach the model');
+  await waitFor("/请回答此题/.test(document.querySelector('[data-form-draft-ask]').textContent)");assert.equal(modelCalls,1,'an unanswered card does not reach the model');
   await click('[data-form-draft-ask] [data-ix-option="0"]');await click('[data-form-draft-ask] [data-ix-action=answer]');
   await waitFor("document.querySelector('[data-form-draft-ask]').hidden");await idle();assert.equal(modelCalls,2);
   assert.equal(read().forms[0]!.questions.at(-1)!.title,'你最常用的工具是什么？');
@@ -240,7 +240,7 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   const kept=read().forms[0]!.questions.filter(q=>q.type!=='rating');
   const removing=openFormStore(homeDirectory,projectId!);try{removing.update(id,{questions:kept});}finally{removing.close();}
   await click('[data-form-submit]');await idle();assert.equal(read().submissions.length,2);
-  assert.match(await evaluate<string>("document.querySelector('[data-form-note]').textContent"),/题目刚在别处改过，这份答案没有提交/);
+  assert.match(await evaluate<string>("document.querySelector('[data-form-note]').textContent"),/题目已在别处修改，本次答卷未提交/);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(answer('text'))}).value`),'尚未提交的答案');
   await screenshot('conflict');
   // Reloading with unsent answers asks first: cancelling keeps them, confirming shows the other client's form.

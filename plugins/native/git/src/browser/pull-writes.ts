@@ -1,5 +1,5 @@
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
-import type { PullFixes } from "../pull-fix-schemas.js";
+import type { PullFixes } from "../schemas.js";
 import type { PullDetail, PullTalk } from "../pull-schemas.js";
 import type { PullSend, SendAsk } from "../pull-send-schemas.js";
 import { inFolder, request, type GitPage } from "./page.js";

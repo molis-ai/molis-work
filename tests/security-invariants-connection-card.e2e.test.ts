@@ -283,7 +283,7 @@ test("ASC-70 BL-917 S-plugin-connection-card a source the person adds without an
   const { browser, child } = p;
   const config = (id: string) => `[data-feed-task-config="${id}"]`;
   const picker = (id: string) => `${config(id)} [data-feed-account-picker]`;
-  const DIALOG = 'dialog[aria-label="请选择账号连接"]';
+  const DIALOG = 'dialog[aria-label="请选择要使用的账号"]';
 
   // A source added before, with no account anywhere: its settings keep the picker; the picker shows the card after itself, not a dialog.
   await child.evaluate(`pageHost.openView({ surface: "workbench", id: ${JSON.stringify(p.source)}, panel: "settings", intent: "open" })`);
@@ -888,7 +888,7 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
   })`);
   assert.equal(await browser.evaluate<boolean>("document.querySelector('[data-framed-area-cramped]').hidden"), true, "the card is above its floor: it does not say the window is too small");
   assert.equal(await card.pressAccount(), true, "the card was not ready when the pointer went down");
-  await browser.waitFor("/刚移动过/.test(document.querySelector('[data-connection-need-area] [role=status]')?.textContent ?? '')");
+  await browser.waitFor("/位置刚发生变化/.test(document.querySelector('[data-connection-need-area] [role=status]')?.textContent ?? '')");
   assert.equal(await browser.evaluate<string>("document.querySelector('[data-connection-need-area]').dataset.stage"), "choose", "a press on a card that keeps moving binds nothing");
   assert.equal(await child.evaluate<string>("window.cnOutcome ?? ''"), "", "the page heard no answer");
   const under = Math.floor(parts.fixed + parts.least / 2);
@@ -896,7 +896,7 @@ test("ASC-71 the room a page reports only lowers its connection card: more, zero
   await forge(String(under));
   await browser.waitFor("document.querySelector('[data-framed-area-cramped]')?.hidden === false");
   assert.equal(await browser.evaluate<boolean>("document.querySelector('[data-connection-need-area]').inert"), true);
-  assert.match(await browser.evaluate<string>("document.querySelector('[data-framed-area-cramped]').textContent"), /窗口太小/);
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-framed-area-cramped]').textContent"), /窗口过小/);
   await browser.evaluate(`new Promise(resolve => setTimeout(resolve, ${STEADY_MS + 200}))`);
   await card.pressAccount();
   await browser.evaluate(`new Promise(resolve => setTimeout(resolve, ${STEADY_MS * 0.6}))`);

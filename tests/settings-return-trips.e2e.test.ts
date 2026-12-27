@@ -276,7 +276,7 @@ test("DRT-10 the Assistant's 继续接入 opens the connections page for the wor
     box.requestSubmit(); })()`);
   await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 20_000);
   assert.equal(await browser.evaluate(CURRENT_WORK), offered.work_id, "the Assistant shows the work again");
-  assert.match(await browser.evaluate<string>("document.querySelector('[data-toast]')?.textContent || ''"), /已经连上，回到「助理」/u);
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-toast]')?.textContent || ''"), /已连接，正在返回「助理」/u);
   assert.equal(await browser.evaluate("sessionStorage.getItem('molis-work:return-trips')"), null, "the trip is settled and gone");
   assert.equal((await readWork(browser, offered.work_id)).work.work_id, offered.work_id);
 });
@@ -415,7 +415,7 @@ test("DRT-20 the return and dismissal share the input width, with no banner in t
   await browser.waitFor("document.querySelector('[data-model-settings] [data-model-template]')", 15_000);
   assert.equal(await browser.evaluate("!!document.querySelector('[data-settings-stage-body] [data-return-bar]')"), false);
   assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back]').getAttribute('aria-label')"), "返回 自动");
-  assert.match(await browser.evaluate<string>("document.querySelector('[data-return-bar-back]').getAttribute('aria-description')"), /配好模型后自动回去。你写的都还在/u);
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-return-bar-back]').getAttribute('aria-description')"), /配置好模型后将自动返回。你输入的内容已保留。/u);
   for (const [width, left] of before) {
     const expanded = await sendPosition(width);
     assert.ok(Math.abs(left - expanded) < 1, `Send at ${width}px moved from ${left} to ${expanded}`);
@@ -495,7 +495,7 @@ test("DRT-23 and DRT-03 the person closes the settings themselves: read once, th
   // DRT-03: already set up when it opened, the bar says to go back when done, and saving does not close the settings.
   await go(source, { kind: "model" }, CARRY);
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'look'", 15_000);
-  assert.match(await browser.evaluate<string>("document.querySelector('[data-settings-return-bar]').textContent"), /看完后可返回原来的页面/u);
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-settings-return-bar]').textContent"), /完成后可返回原页面/u);
   assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back] [data-slot=button-label]').textContent"), "返回 自动");
   // Wait for model settings to finish hydrating and flush animation frames/microtasks — settings must stay open in look state.
   await browser.waitFor("Boolean(document.querySelector('[data-model-settings]'))", 15_000);

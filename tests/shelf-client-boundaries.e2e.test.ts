@@ -1,6 +1,6 @@
 import "./fixtures/host-provisions.js";
 import { fileURLToPath } from "node:url";
-import { STYLES as BASE_STYLES } from "@molis-ai/molis-work-app-workbench";
+import { STYLES as BASE_STYLES } from "@molis-ai/molis-work-app-workbench/testing";
 import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { COPY_FEEDBACK_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MEDIA_ZOOM_STYLES } from "@molis-ai/molis-work-design-system";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
@@ -710,7 +710,7 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-save]').disabled"), true);
   assert.deepEqual(await evaluate("(node => [node.value, node.placeholder])(document.querySelector('[data-shelf-recipe-name]'))"), ["", "翻译并保留格式"], "its own title is only shown, so a draft kept in one language does not become its name in another");
   await type("recipe-prompt", "译得口语一点。");
-  await edit("summarize", "总结文件");
+  await edit("summarize", "总结材料");
   // Another window saves other words for it meanwhile, and this page hears of it: what was typed here is still what comes back.
   await saveShelfSettings(shelf, { shortcuts: [{ id: "elsewhere", name: "", kinds: [], prompt: "另一个窗口存的。", replaces: "translate" }] });
   await press('[data-shelf-action-slot="summarize"] [data-shelf-action-move=down]');

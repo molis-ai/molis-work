@@ -2,7 +2,7 @@ import type { DeepReadonly, InferActionInput } from "@molis-ai/molis-work-contra
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { recurrenceRuleSchema } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
-import { OFFSET_TIMESTAMP_FORMAT, arraySchema as array, defineErrorCodes, finishMappedPage, isIsoTimestamp, nullableSchema as nullable, objectSchema as object, pageOutputSchema, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
+import { OFFSET_TIMESTAMP_FORMAT, arraySchema as array, defineErrorCodes, finishMappedPage, isCalendarDate, isIsoTimestamp, nullableSchema as nullable, objectSchema as object, pageOutputSchema, parseJsonTupleCursor } from "@molis-ai/molis-work-plugin-sdk";
 
 /**
  * Todo's own error codes, every one `todo.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
@@ -22,15 +22,11 @@ export const todoModelRequired = () => ({
 } as const);
 
 /** Calendar dates are YYYY-MM-DD in the person's own time zone (this computer's). */
-const DATE = /^\d{4}-\d{2}-\d{2}$/u;
 const TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/u;
 const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/u;
 
 export function isTodoDate(value: unknown): value is string {
-  if (typeof value !== "string" || !DATE.test(value)) return false;
-  const [year, month, day] = value.split("-").map(Number) as [number, number, number];
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  return isCalendarDate(value);
 }
 
 export function isTodoTime(value: unknown): value is string {

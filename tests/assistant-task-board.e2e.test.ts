@@ -333,7 +333,7 @@ test("a step that was left standing offers to go on right under it, beside the c
   const list = async (open: boolean) => { if (open) { await click(".mw-task-glance"); await waitFor("one('.assistant-main .mw-tasks')?.offsetWidth"); } else { await click(".assistant-records [data-current] [data-record-close]"); await waitFor("one('.mw-task-glance')?.offsetWidth"); } };
   await setViewport(1440, 780);
   await waitFor(`JSON.stringify(ways()) === '["one"]'`);
-  assert.match(await evaluate<string>("one('.mw-step-said').innerText"), /AI 现在停着，点「接着做」/);
+  assert.match(await evaluate<string>("one('.mw-step-said').innerText"), /AI 已暂停，选择「继续执行」/);
   await setViewport(360, 740);
   await waitFor("one('.mw-task-glance')?.offsetWidth");
   await list(true);

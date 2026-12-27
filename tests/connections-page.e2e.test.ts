@@ -194,8 +194,8 @@ test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the p
   assert.ok(reads.slice(before).includes(WORK), "the uses are read again right before the switch");
   answer(request, { results: [{ provider_id: "system.connectors", switched: ["feed:1", "assistant:1"], refused: [{ usage_id: "slot:1", code: "connector.plugin_slots.project_required" }] }], failed: [] });
   const result = `document.querySelector('${row(WORK)} [data-connection-result]')`;
-  await page.wait(`${result} && !${result}.hidden && ${result}.textContent.includes('换过去 2 处')`);
-  assert.match(await text(page, result), /换过去 2 处，1 处没换：.*Coding 仓库：请到它所在的项目里/);
+  await page.wait(`${result} && !${result}.hidden && ${result}.textContent.includes('已切换 2 处')`);
+  assert.match(await text(page, result), /已切换 2 处，1 处未切换：.*Coding 仓库：请到它所在的项目里/);
   assert.ok(!(await text(page, result)).includes(word("zh", ORIGINAL_STAYS)), "with uses left over, it does not claim all is well");
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(WORK)}'))`), true, "the account switched from stays");
   // After the switch every account of the service reads who uses it again, and focus is back on this account's 换账号, not in the
@@ -213,7 +213,7 @@ test("ASC-73 ASC-74 ASC-77: a connection is a line; its service opens over the p
   assert.equal(second.url, `/api/settings/connectors/connections/${WORK}/switch`);
   answer(second, { results: [], failed: [] });
   const outcome = `document.querySelector('${row(HOME)} [data-connection-result]')`;
-  await page.wait(`${outcome}?.textContent.includes('不用换')`);
+  await page.wait(`${outcome}?.textContent.includes('无需切换')`);
   assert.equal(await page.evaluate(`${outcome}.textContent`), word("zh", NOTHING_TO_SWITCH) + word("zh", ORIGINAL_STAYS));
   assert.deepEqual(exceptions, []);
 });
@@ -229,10 +229,10 @@ test("ASC-74 ASC-77: a switch with places it could not check or plugins that fai
   await page.click(`${row(WORK)} [data-connection-switch-go]`);
   answer(await next(), { results: [{ provider_id: "system.connectors", switched: ["slot:1", "assistant:1"], refused: [] }], failed: [{ provider_id: "921e6bc3-a4f0-45fd-b5bf-a3933c62761f", code: "connector.switch.target_unavailable" }] });
   const result = `document.querySelector('${row(WORK)} [data-connection-result]')`;
-  await page.wait(`${result}?.textContent.includes('没能全部查到或换到')`);
+  await page.wait(`${result}?.textContent.includes('另有部分位置未能检查或切换')`);
   const said = await text(page, result);
-  assert.match(said, /换过去 2 处，没能全部查到或换到：.*没能查：Feed 暂时没回答.*另有 1 项切换失败，可能仍在使用原连接/);
-  assert.doesNotMatch(said, /不用换|已切换全部/, "with places unchecked or a plugin failed, it never says all is well");
+  assert.match(said, /已切换 2 处，另有部分位置未能检查或切换：.*未能检查：Feed 暂时没回答.*另有 1 项切换失败，可能仍在使用原连接/);
+  assert.doesNotMatch(said, /无需切换|已切换全部/, "with places unchecked or a plugin failed, it never says all is well");
   assert.ok(!said.includes(word("zh", ORIGINAL_STAYS)), "with places unchecked or a plugin failed, it never says the account keeps working");
 
   // A switch that fails (it may have timed out after the service moved some uses) reads the service's uses again.
@@ -334,7 +334,7 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   // Checking says so on the line, and the page stays as it is.
   usages.set(HOME, { usages: [], issues: ["one plugin did not answer"] });
   await page.click(`${line(HOME)} .connection-line__more`);
-  await page.wait(`document.querySelector('${line(HOME)} [data-line-usages]').textContent === '没能全部查到'`);
+  await page.wait(`document.querySelector('${line(HOME)} [data-line-usages]').textContent === '未能检查所有位置'`);
   await page.click(`${line(HOME)} [data-line-act="check"]`);
   const check = await next();
   assert.equal(check.url, `/api/settings/connectors/connections/${HOME}/verify`);
@@ -360,7 +360,7 @@ test("a local program's line says how far it reaches; letting it out of the isol
   await open("mcp-bearer");
   await page.click("[data-connector-item=mcp-bearer] [data-source-dialog-close]");
   await page.click(`${own} .connection-line__more`);
-  assert.match(await text(page, `document.querySelector('${own} .connection-more__facts')`), /能联网；只能改工作目录和它自己的文件夹/);
+  assert.match(await text(page, `document.querySelector('${own} .connection-more__facts')`), /可联网；仅限修改工作文件夹和程序专用文件夹/);
   await page.click(`${own} [data-line-act="free"]`);
   const asked = `document.querySelector('${own} [data-more-free]')`;
   assert.equal(await page.evaluate(`!${asked}.hidden && ${asked}.closest('[popover]').matches(':popover-open')`), true, "said in the same place, before anything is done");
@@ -411,7 +411,7 @@ test("124-2: the box finds a service by name, asks an address for its header and
   assert.equal(await page.evaluate(shown("wechat")), true);
   assert.equal(await page.evaluate(shown("notion")), false, "one way to connect at a time");
   await page.fill(`${box} [data-box-input]`, "场地系统");
-  assert.match(await text(page, below("none")), /还没有「场地系统」现成的连接/);
+  assert.match(await text(page, below("none")), /暂未内置「场地系统」的连接方式/);
   assert.equal(await page.evaluate(shown("wechat")), false);
 
   await page.fill(`${box} [data-box-input]`, "https://mcp.riverside.example/mcp");
@@ -490,15 +490,15 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   const choose = (id: string) => page.evaluate(`(${pick}.value = '${id}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
   // The chosen source is gone: the sentence says searches wait, until another one is chosen.
   assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /所选来源暂不可用，网页搜索已暂停/);
-  assert.match(await text(page, "document.querySelector('[data-web-search-settings]')"), /上一次是 AI 搜的，.*，用的自带搜索。/);
-  assert.equal(await text(page, `${pick}.querySelector('option[data-state=needs_attention]')`), "DeepSeek（账号要先处理）");
+  assert.match(await text(page, "document.querySelector('[data-web-search-settings]')"), /上次搜索由 AI 发起，时间 .*，来源 内置搜索。/);
+  assert.equal(await text(page, `${pick}.querySelector('option[data-state=needs_attention]')`), "DeepSeek（需先处理账号）");
   await choose("builtin:anysearch");
   const first = await next();
   assert.equal(await page.evaluate(`${pick}.disabled`), true, "a second choice waits for the first");
   answer(first, { default_source: "builtin:anysearch" });
   await page.wait(`!${pick}.disabled`);
   assert.equal(await page.evaluate("document.querySelector('.connection-say.is-needed')"), null);
-  assert.equal(await text(page, said), "网页搜索改用自带搜索了");
+  assert.equal(await text(page, said), "网页搜索已切换为 内置搜索。");
   await choose(HOME);
   answer(await next(), { error: "没有存上", code: "storage.failed" }, 500);
   await page.wait("!document.querySelector('[data-web-search-error]').hidden");
@@ -524,7 +524,7 @@ test("124-2: the search source changes in its sentence; one without a key asks f
   setSearch({ default_source: KEY, default_unusable: false, last_use: null, sources: [{ ...builtin, is_default: false }, { source_id: KEY, kind: "connection", service_id: "tavily", title: "Tavily", state: "ready", is_default: true }] });
   answer(chosen, { default_source: KEY });
   await page.wait(`document.querySelector('${line(KEY)}') && ${pick}.value === '${KEY}'`);
-  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('网页搜索改用Tavily了'))");
+  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('网页搜索已切换为 Tavily。'))");
   await page.wait(`!${engine}.disabled`);
   assert.equal(await page.evaluate(`${engine}.selectedOptions[0].textContent`), "DuckDuckGo", "the browser's own search engine is still filled in");
   assert.deepEqual(exceptions, []);
@@ -539,7 +539,7 @@ test("the built-in search that ran out of its free quota stops saying so as soon
   await open("notion");
   const pick = "document.querySelector('[data-web-search-pick]')", builtin = `${pick}.querySelector('option[value="builtin:anysearch"]')`;
   const choose = () => page.evaluate(`(${pick}.value = '${HOME}', ${pick}.dispatchEvent(new Event('change', { bubbles: true })))`);
-  assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /自带搜索的免费额度已用完/);
+  assert.match(await text(page, "document.querySelector('.connection-say.is-needed')"), /内置搜索的免费额度已用完/);
   assert.equal(await text(page, builtin), word("zh", "workbench.connection-lines.builtin-search-used-up"));
   await choose();
   answer(await next(), { error: "没有存上", code: "storage.failed" }, 500);
@@ -624,7 +624,7 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   rows.push(account(KEY, "wechat", "微信", null, "token"));
   answer(again, { connection: rows.at(-1), verification: { available: true, result: { connection_id: KEY, ok: true, checked_at: new Date().toISOString() } } }, 201);
   await page.wait(`Boolean(document.querySelector('${line(KEY)}'))`);
-  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('密钥检查通过，已经存好。'))");
+  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('密钥验证通过，已保存。'))");
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(KEY)}'))`), true);
   assert.deepEqual(exceptions, []);
 });
@@ -694,7 +694,7 @@ test("ASC-76: 高级 is folded at the foot of the service; its unsaved settings 
   await open("gitlab");
   const draft = "document.querySelector('[data-connector-detail=gitlab] [data-connector-draft]')";
   await page.wait(draft);
-  assert.match(await text(page, draft), /「高级」里有上次没保存的改动.*密钥不会留下，要重新填/);
+  assert.match(await text(page, draft), /「高级」中有未保存的更改.*密钥不会保留，需重新填写/);
   const stored = await page.evaluate<string>("sessionStorage.getItem('molis-connectors-draft:gitlab') || ''");
   assert.match(stored, /https:\/\/gitlab\.example\.test\/group"/);
   assert.doesNotMatch(stored, /fixture-only-app-secret/, "a secret is never kept");

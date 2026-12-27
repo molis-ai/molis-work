@@ -28,7 +28,7 @@ import { openCogniaStore } from "./fixtures/plugin-home-stores.js";
 
 const LONG_NAME = "一个名字特别特别长的项目——用来确认目录里的名字不会顶到右边的计数和状态，也不会把整行撑破";
 /** Words the page itself says, in Chinese: none of them may show in English. */
-const CHINESE_CHROME = ["新建项目", "还没打开过", "只有你能看到", "后台任务", "个人空间", "在做", "接下来", "最近", "重试"];
+const CHINESE_CHROME = ["新建项目", "还未打开过", "仅自己可见", "后台任务", "个人空间", "在做", "接下来", "最近", "重试"];
 /** What someone might look for and not find: long enough to test how the dialog wraps it. */
 const LONG_QUERY = "没有这个项目的名字，也没有任何和它沿着相近的叫法".repeat(2);
 const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
@@ -152,7 +152,7 @@ test("OPENFIX-02 a workbench page that gets 503 explains the failure and can be 
     if (type === "Document" && result.url === url) documents.push({ status: result.status, mimeType: result.mimeType });
   }));
   const words = {
-    zh: ["本机服务暂时不可用", "稍等片刻后重试。如果还是打不开，请重新打开 Molis Work。", "重试"],
+    zh: ["本机服务暂时不可用", "稍等片刻后重试。如果仍无法打开，请重新打开 Molis Work。", "重试"],
     en: ["The local service is temporarily unavailable", "Wait a moment and try again. If the page still won’t open, reopen Molis Work.", "Retry"],
   };
   for (const [lang, width, scheme] of [["zh", 1440, "light"], ["en", 680, "light"], ["en", 390, "dark"]] as const) {
@@ -193,8 +193,8 @@ test("FSS-36 the project list opens sign-in methods in its own language", { time
     };
   })()` }, browser.sessionId);
   for (const [locale, modes, providers, reset, back] of [
-    ["en", ["Password", "Email code", "Phone code"], ["Sign in with Google", "Sign in with GitHub"], "Reset password", "Back to sign in"],
-    ["zh", ["账号密码", "邮箱验证", "手机验证"], ["使用 Google 登录", "使用 GitHub 登录"], "找回密码", "返回登录"],
+    ["en", ["Password", "Email code", "SMS code"], ["Sign in with Google", "Sign in with GitHub"], "Reset password", "Back"],
+    ["zh", ["密码登录", "邮箱验证码", "短信验证码"], ["使用 Google 登录", "使用 GitHub 登录"], "找回密码", "返回上一步"],
   ] as const) {
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/locale?lang=${locale}&next=%2F` }, browser.sessionId));
     await browser.waitFor("document.querySelector('.chooser') && document.querySelector('[data-unified-account-link]')");
@@ -271,7 +271,7 @@ test("the arrow keys bring another name into focus and the line follows; what th
   await press("ArrowDown");
   assert.equal(await evaluate(shown), "personal", "down moves to the next name, from anywhere on the page");
   assert.equal(await evaluate("document.activeElement.dataset.id"), "personal", "and the focus is there");
-  await waitFor(`${lineText}.includes('不属于任何项目的资料和工作')`);
+  await waitFor(`${lineText}.includes('不属于任何项目的资料与临时工作')`);
   assert.equal(await evaluate(selected), projectId, "looking is not choosing");
   await press("End");
   assert.equal(await evaluate(shown), others[2]);
@@ -507,7 +507,7 @@ test("a line that cannot be read says so where it would be, the project still op
   await open("/", "fail");
   await waitFor("document.querySelector('#chooser-line [data-brief-cached-at]')");
   assert.equal(await evaluate("document.querySelector('#chooser-line .credits-say > span').textContent"), said);
-  assert.match(await evaluate<string>("document.querySelector('#chooser-line [data-aside]').textContent"), /近况没读到，照样能打开。[\s\S]*刷新失败，当前显示/);
+  assert.match(await evaluate<string>("document.querySelector('#chooser-line [data-aside]').textContent"), /未能读取项目近况，仍可直接打开项目。[\s\S]*刷新失败，当前显示/);
   assert.equal(await evaluate("document.querySelector('#chooser-line [data-aside] [data-molis-call-id]')?.dataset.molisCallId"), "00000000-0000-4000-8000-0000000000ff", "the failure can still be reported by its ID");
   await assertLayoutClean(evaluate, "a line that is no longer fresh");
   // Only part of it could be read this time: what was read whole stays, with how old it is, and so does its count.
@@ -649,7 +649,7 @@ test("a project list that could not be read still opens on the personal space, a
     await evaluate(`document.open(); document.write(${JSON.stringify(html)}); document.close();`);
     await waitFor("document.querySelector('#row-personal .credit-letter')");
     assert.deepEqual(await evaluate(rowIds), ["personal"], "not a claim that there are no projects");
-    assert.match(await evaluate<string>("document.querySelector('#chooser-line [role=alert]').textContent"), /项目列表没读到，个人空间照常能用。/);
+    assert.match(await evaluate<string>("document.querySelector('#chooser-line [role=alert]').textContent"), /未能读取项目列表，个人空间仍可正常使用。/);
     assert.equal(await evaluate("!!document.querySelector('#chooser-line [data-act=reload-list]')"), true, "with a way to try again");
     await assertLayoutClean(evaluate, `the list could not be read · ${width}`);
   }
@@ -704,7 +704,7 @@ test("every state of the project list lays out cleanly at every width, in light 
       await settled();
       await assertLayoutClean(evaluate, where("project in focus"));
       await press("ArrowDown");
-      await waitFor(`${lineText}.includes('不属于任何项目的资料和工作')`);
+      await waitFor(`${lineText}.includes('不属于任何项目的资料与临时工作')`);
       await assertLayoutClean(evaluate, where("personal space in focus"));
       // The long name wraps in its own column.
       await press("ArrowDown"); await press("ArrowDown");

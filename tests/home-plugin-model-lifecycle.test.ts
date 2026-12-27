@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 
 import type { HostCompleteText, HostTextRequestOptions } from "@molis-ai/molis-work-service-models";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { deferred, homeProbe, person } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { PENDING, within } from "./fixtures/stopped-calls.js";

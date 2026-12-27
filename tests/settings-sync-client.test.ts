@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 import { setImmediate as settle } from 'node:timers/promises';
-import { renderMolisWorkKnowledgeClientScript, settingsClientAsset, SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
+import { renderMolisWorkKnowledgeClientScript, settingsClientAsset } from '@molis-ai/molis-work-app-workbench';
+import { SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench/testing';
 import { numberArg } from '@molis-ai/molis-work-plugin-sdk/ui';
 import { SYNC_INDICATOR_SCRIPT } from '../apps/workbench/dist/page-assets.js';
 import { pageText } from './fixtures/page-text.js';
@@ -211,7 +212,7 @@ test('the sync indicator says the running transfer as one sentence', async () =>
     async molisWorkRequest(){ return { available:true, running:true, progress:{}, transfer:{done:1_200_000,total:5_000_000} }; },
   });
   await settle();
-  assert.equal(indicator.title, 'View synchronization details · Syncing… 1.2 / 5 MB');
+  assert.equal(indicator.title, 'View sync details · Syncing… 1.2 / 5 MB');
 });
 
 test('workbench client scripts avoid fixed polling loops and membership shell reloads', () => {

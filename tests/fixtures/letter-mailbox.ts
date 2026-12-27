@@ -14,7 +14,7 @@ export async function mailbox(t: TestContext, homeDirectory: string, origin: str
     return start.connection_id;
   };
   const sent: string[] = [];
-  let held: Promise<void> | undefined;
-  oauthNetwork(t, async (_url, init) => { await held; sent.push(Buffer.from((JSON.parse(init.body) as { raw: string }).raw, "base64url").toString()); return Response.json({ id: "m", threadId: "t" }); });
-  return { authorize: async () => connect(await connect()), sent, hold: () => { let release!: () => void; held = new Promise(resolve => { release = resolve; }); return release; } };
+  let held: Promise<void> | undefined, asked = 0;
+  oauthNetwork(t, async (_url, init) => { asked += 1; await held; sent.push(Buffer.from((JSON.parse(init.body) as { raw: string }).raw, "base64url").toString()); return Response.json({ id: "m", threadId: "t" }); });
+  return { authorize: async () => connect(await connect()), sent, asked: () => asked, hold: () => { let release!: () => void; held = new Promise(resolve => { release = resolve; }); return release; } };
 }

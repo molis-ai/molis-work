@@ -64,8 +64,8 @@ test("each use of a model is one line: the default the person picked, the first 
   const judges = (view: ReturnType<typeof judging>) => { const html = list({ judgment: view }); return html.slice(html.indexOf("data-judgment-settings")); };
   assert.doesNotMatch(judges(judging("alpha-large", ["alpha-large"])), /disabled selected/);
   const offered = judges(judging(null, ["alpha-large"]));
-  assert.match(offered, /现在没有判断用的模型/);
-  assert.match(offered, /<option value="" disabled selected>选一个模型<\/option>/, "nothing is shown as chosen");
+  assert.match(offered, /还未选择判断模型/);
+  assert.match(offered, /<option value="" disabled selected>选择模型<\/option>/, "nothing is shown as chosen");
   assert.doesNotMatch(judges(judging(null, [])), /data-judgment-pick/);
 });
 

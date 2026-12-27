@@ -1,7 +1,7 @@
 import { RECURRENCE_VALUE, type RecurrenceRule, type RecurrenceTiming } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { localDate } from "../local-date.js";
 import { clockInstant, recurrenceProblem } from "../recurrence.js";
-import { activeUiIntlLocale, t } from "./text.js";
+import { activeUiIntlLocale, t } from "#ui-text";
 import { dateArg, listArg } from "./text-lookup.js";
 
 const NTH = { 1: "common.recurrence.nth-1", 2: "common.recurrence.nth-2", 3: "common.recurrence.nth-3", 4: "common.recurrence.nth-4", 5: "common.recurrence.nth-5", [-1]: "common.recurrence.nth-last" } as const;

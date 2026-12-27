@@ -157,5 +157,5 @@ test("closing the chooser stops the conversion and leaves nothing behind; what a
   await browser.waitFor("!document.querySelector('dialog.placement-dialog')", 10_000);
   await browser.evaluate("window.failCopy()");
   await browser.waitFor("document.querySelector('.placement-toast--error')?.checkVisibility()", 10_000);
-  assert.match((await browser.evaluate<string[]>(cards)).join(), /暂时处理不了/u);
+  assert.match((await browser.evaluate<string[]>(cards)).join(), /暂时无法处理/u);
 });

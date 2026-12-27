@@ -13,7 +13,7 @@ import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
-import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
+import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench/testing";
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 import { renderGoalDocumentFragment, renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";

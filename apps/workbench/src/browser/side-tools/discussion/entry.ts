@@ -9,16 +9,15 @@ import { createConclusionList } from "./conclusions.js";
 import { createNotes } from "./notes.js";
 import { createOutgoing, createSender, type Sender } from "./outgoing.js";
 import type { ImMessage } from "@molis-ai/molis-work-contracts/services/im";
+import { createRoom, type Room } from "./room.js";
 import {
-  createRoom,
   createState,
   imApi,
   projectId,
   titleOf,
   wordsOf,
   type DiscussionState,
-  type Room,
-} from "./room.js";
+} from "./room-state.js";
 import { createOwn } from "./own.js";
 import { createSteps, drawerFor, focusBox, onPhone, pane, setDrawer, showMessages, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";

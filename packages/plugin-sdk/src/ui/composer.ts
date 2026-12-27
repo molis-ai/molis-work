@@ -4,7 +4,7 @@ import { renderButton, icon, type StateRingState, renderStateRing } from "./stat
 import { renderStatusMark, type MwStatusTone } from "./feedback.js";
 import { renderSelect } from "./field.js";
 import { type AttrValue, escapeHtml, renderAttrs, cx } from "./html.js";
-import { t as uiText, uiTextOrFallback } from "./text.js";
+import { t as uiText, uiTextOrFallback } from "#ui-text";
 
 /**
  * The unified input's first screen (specs/unified-input-voice/implementation-plan.md §3.1, slice K0c, UIC-13): the composer's

@@ -12,7 +12,7 @@ import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
 
 import {
   islandEntries, pluginMarketCards, railEntries,
-} from "@molis-ai/molis-work-app-workbench";
+} from "@molis-ai/molis-work-app-workbench/testing";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { LINGGUANG_UI_CONTRIBUTION_ID, LINGGUANG_PLUGIN_ID, lingguangActions, lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";

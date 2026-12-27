@@ -16,9 +16,8 @@ import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { openTestHome } from "./fixtures/test-home.js";
 
 import { placeFloating, scrollShouldFollow } from "@molis-ai/molis-work-plugin-sdk/browser";
-import {
-  deferredSurfaceClients, pluginMarketCards, pluginWorkbenchClientAsset, railEntries,
-} from "@molis-ai/molis-work-app-workbench";
+import { pluginWorkbenchClientAsset } from "@molis-ai/molis-work-app-workbench";
+import { deferredSurfaceClients, pluginMarketCards, railEntries } from "@molis-ai/molis-work-app-workbench/testing";
 import {
   pagesManifest,
   PAGES_STYLES,

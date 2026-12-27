@@ -29,7 +29,7 @@ test("a push that was cut off is checked on its card in Git's page, and going on
   await browser.click("[data-agent-review-inspect]");
   await browser.waitFor("document.querySelector('[data-review-acknowledge]')?.checkVisibility() && !document.querySelector('[data-review-acknowledge]').disabled", 30_000);
   const card = await browser.evaluate<string>("document.querySelector('[data-review-recovery-view]').innerText");
-  assert.match(card, /即本次要推送的提交/u); assert.match(card, /我看过了，继续用这个文件夹/u);
+  assert.match(card, /即本次要推送的提交/u); assert.match(card, /已核对当前内容，继续使用此文件夹/u);
   await shot("2-how-it-stands");
   // Within reach as the card opens, not under the message box.
   await browser.waitFor("(() => { const button = document.querySelector('[data-review-acknowledge]'), box = button.getBoundingClientRect(); return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)); })()");

@@ -7,8 +7,8 @@ import test from "node:test";
 import { HOST_ASSISTANT_WORK_CHANGED_EVENT } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { readFileSync } from "node:fs";
 import { registration, workbench } from "@molis-ai/molis-work-plugin-goals/registration";
-import { workbenchClientSource,
-  renderMolisWorkCapabilitiesClientScript } from "@molis-ai/molis-work-app-workbench";
+import { renderMolisWorkCapabilitiesClientScript } from "@molis-ai/molis-work-app-workbench";
+import { workbenchClientSource } from "@molis-ai/molis-work-app-workbench/testing";
 import { renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchClientScript, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 
 // PG-060 (T-115) & PEQ-08: the workbench takes Goals' styles and browser scripts from the plugin's own workbench entry, through the channels

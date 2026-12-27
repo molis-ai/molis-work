@@ -160,7 +160,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
     await waitFor(`!document.querySelector('[data-side-materials-tools]').hidden && (document.querySelector('[data-side-materials-window]')?.textContent ?? '').startsWith(${JSON.stringify(text)})`, 15_000);
     await click('[data-side-materials="pin"]');
     await click(`[data-side-materials-menu] [data-port="${port}"]`);
-    await waitFor(`(document.querySelector('[data-side-materials-held]:not([hidden]) span')?.textContent ?? '').includes(${JSON.stringify(port === "before" ? "对比前" : "对比后")})`, 10_000);
+    await waitFor(`(document.querySelector('[data-side-materials-held]:not([hidden]) span')?.textContent ?? '').includes(${JSON.stringify(port === "before" ? "修改前版本" : "修改后版本")})`, 10_000);
     // Escape in the side panel puts it away, as the person would before going back to the page under it.
     await evaluate("document.querySelector('[data-side-materials=pin]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
     await waitFor("document.body.dataset.sideOpen === 'false'");

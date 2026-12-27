@@ -78,7 +78,7 @@ test("a chart keeps its figures when the table changes, says so, and takes the n
   await frame.click("[data-ppt-chart-dialog] [type=submit]");
   await frame.waitFor("!document.querySelector('[data-ppt-chart-dialog]').open && document.querySelector('.ppt-card .ppt-chart svg')");
   await frame.waitFor("document.querySelector('[data-ppt-chart-state=current]')");
-  assert.equal(await text("[data-ppt-chart-state] p"), "图表与《报名表》一致");
+  assert.equal(await text("[data-ppt-chart-state] p"), "图表与「报名表」一致");
   const placed = (await deck()).slides[0]!;
   assert.deepEqual([placed.title, placed.chart!.total, placed.chart!.points.map(({ label, value }) => [label, value])], ["周六各场", "206", [["黄昏场", "75"], ["夜场", "41"], ["露天场", "90"]]], "what was typed is stored with it");
 
@@ -86,14 +86,14 @@ test("a chart keeps its figures when the table changes, says so, and takes the n
   // Coming back to the slides asks again; nothing on them moves by itself.
   await frame.evaluate("document.querySelector('[data-ppt=workbench]').dispatchEvent(new PointerEvent('pointerenter'))");
   await frame.waitFor("document.querySelector('[data-ppt-chart-refresh]')?.checkVisibility()");
-  assert.equal(await text("[data-ppt-chart-state] p"), "《报名表》已更新，图表还保留原数据。");
+  assert.equal(await text("[data-ppt-chart-state] p"), "「报名表」已更新，图表仍显示较早数据。");
   assert.ok(await frame.evaluate("Boolean(document.querySelector('.ppt-slide-row .ppt-slide-fresh'))"), "the slide is marked in the list");
   assert.ok((await frame.evaluate<string>("document.querySelector('.ppt-card .ppt-chart').textContent")).includes("206"));
   await shot("chart-old");
 
   await frame.click("[data-ppt-artifact-bar]");
   await frame.waitFor("document.querySelector('[data-ppt-final-dialog]').open");
-  assert.match(await text("[data-ppt-final-note]"), /^有 1 张图表的数据已经更新/u);
+  assert.match(await text("[data-ppt-final-note]"), /^有 1 张图表的数据表已有更新/u);
   await shot("final");
   await frame.click("[data-ppt-final-dialog] [data-ppt-dialog-close]");
   await frame.click("[data-ppt-chart-refresh]");
@@ -220,5 +220,5 @@ test("a deck of many pictures draws its slides once; a photo from this computer 
   await saved();
   await frame.evaluate("window.letGo()");
   await frame.waitFor("document.querySelector('[data-ppt-chart-state=changed]')");
-  assert.equal(await text("[data-ppt-chart-state] p"), "《报名表》已更新，图表还保留原数据。");
+  assert.equal(await text("[data-ppt-chart-state] p"), "「报名表」已更新，图表仍显示较早数据。");
 });

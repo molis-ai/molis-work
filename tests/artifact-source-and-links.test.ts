@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION, placementActions } from "@molis-ai/molis-work-contracts/services/placement";
@@ -40,22 +40,22 @@ test("a pinned document shows when the original changed or was deleted, and whic
   const created = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages", { title: "季度计划", markdown: "第一稿" })).document as { id: string; version: number };
   const pinned = (await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + created.id + "/pin", {})).artifact as { version_uuid: string };
   const fresh = await detail(pinned.version_uuid);
-  assert.doesNotMatch(fresh, /原文已改|原对象已经删除/);
+  assert.doesNotMatch(fresh, /原文已更新|原对象已经删除/);
   assert.match(fresh, /在「文档」打开原对象/);
   assert.ok(fresh.includes(`openPlugin=${builtinPluginUuid("pages")}`) && fresh.includes(`openItem=${created.id}`), "the way back opens the pinned document in Pages");
   // No Goal uses it yet.
-  assert.match(fresh, /被谁引用[\s\S]*还没有引用这一版的对象/);
+  assert.match(fresh, /引用来源[\s\S]*还没有引用这一版的对象/);
 
   // Starring changes the document's revision but not its content: still the same.
   let current = (await (await fetchProject(`${origin}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${created.id}`)).json() as { document: { version: number } }).document;
   await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + created.id, { starred: true, expected_version: current.version });
-  assert.doesNotMatch(await detail(pinned.version_uuid), /原文已改/);
+  assert.doesNotMatch(await detail(pinned.version_uuid), /原文已更新/);
 
   // Editing the content is a change; the pinned version itself stays as it was.
   current = (await (await fetchProject(`${origin}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${created.id}`)).json() as { document: { version: number } }).document;
   await post("/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/" + created.id, { markdown: "第二稿", expected_version: current.version });
   const changed = await detail(pinned.version_uuid);
-  assert.match(changed, /原文已改，这里仍是第 1 版/);
+  assert.match(changed, /原文已更新，此处仍为第 1 版/);
   assert.match(changed, /第一稿/);
 
   // Goals that take it as input or hand it in are listed under 「被谁引用」 in Goals' group, named by Goals' own link-subjects

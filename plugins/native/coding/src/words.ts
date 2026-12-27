@@ -8,7 +8,8 @@ import type { MaterialNotices, MaterialText } from "@molis-ai/molis-work-contrac
 import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 
 export const codingErrors = defineErrorCodes("coding", { invalid: "invalid" });
-export const codingText = t.text;
+// A factory can be inspected outside a page. Rendering always requires the frame's text tools.
+export const codingText = t?.text;
 
 /** What each role is called where the page names a round's or a subtask's role. */
 export function roleNames(): Record<string, string> {

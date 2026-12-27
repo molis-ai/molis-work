@@ -150,9 +150,8 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
     async stop(part, assertCurrent) {
       const child = work(part), agents = await host(), adapter = agents.adapter(RUNTIME);
       if (part.taken) {
-        let run: string | undefined;
-        try { if (await stopThere(adapter, { takers: takers!, actor_id: undefined }, part, { beforeEffect: async () => assertCurrent(), assertCurrent }, "part", ({ run_id }) => { stopping.add(run = run_id); }) === "wait") await ended(part); }
-        catch (error) { if (run) stopping.delete(run); throw error; }
+        const mark = ({ run_id }: { readonly run_id: string }) => { stopping.add(run_id); return () => { stopping.delete(run_id); }; };
+        if (await stopThere(adapter, { takers: takers!, actor_id: undefined }, part, { beforeEffect: async () => assertCurrent(), assertCurrent }, "part", mark) === "wait") await ended(part);
         return;
       }
       const latest = part.session_id ? (await adapter.readSession({ runtime_id: RUNTIME, session_id: part.session_id })).latest_run : null;

@@ -968,7 +968,7 @@ for (const width of [1440, 390]) {
       assert.match(JSON.stringify(page.body), /今天讨论/);
       assert.doesNotMatch(JSON.stringify(page.body), /整理后的文稿/, "candidate requires user confirmation");
     } finally { store.close(); }
-    await evaluate(`[...document.querySelectorAll('.pages-pop button')].find(button => button.textContent.trim() === "插到后面").click()`);
+    await evaluate(`[...document.querySelectorAll('.pages-pop button')].find(button => button.textContent.trim() === "插入到后方").click()`);
     await waitFor("document.querySelector('[data-pages-editor] .ProseMirror').textContent.includes('整理后的文稿') && " + stored);
     const saved = openPagesStore(homeDirectory, projectId!);
     const savedPage = (() => {

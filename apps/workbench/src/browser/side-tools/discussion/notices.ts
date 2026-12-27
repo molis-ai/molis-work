@@ -1,6 +1,6 @@
 import type { Drafts, NoteDraft } from "./drafts.js";
 import type { Outgoing, Sender } from "./outgoing.js";
-import { el, replaceChanged, saidIn, showError, smallButton, titleOf, wordsOf, type DiscussionState } from "./room.js";
+import { el, replaceChanged, saidIn, showError, smallButton, titleOf, wordsOf, type DiscussionState } from "./room-state.js";
 import { focusBox } from "./steps.js";
 
 type Action = [label: string, run: (button: HTMLButtonElement) => void];

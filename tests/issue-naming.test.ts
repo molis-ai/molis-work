@@ -9,7 +9,8 @@ import { textModelAvailability } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { homeAgentDefinitions, LOCALE_COOKIE, openPartitionPluginDatabase, partitionPluginScope, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
-import { captureHostLog, type HostLogEntry, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { IssueStore, IssueCaptures, ISSUES_PLUGIN_ID,
   createIssuesPlugin, issueActionHandlers, issuesActions, issuesManifest, issuesSkills, ISSUE_BODY_BYTES, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";

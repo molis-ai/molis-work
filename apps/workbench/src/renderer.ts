@@ -17,7 +17,7 @@ import { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import { createWorkbenchSettingsRenderer } from "./settings-renderer.js";
 import { renderSideViewDocument as renderSideView, type SideViewDocumentInput } from "./side-view-document.js";
 import type { WorkbenchAppearancePorts } from "./settings-appearance.js";
-import { OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT } from "./scripts/control.js";
+import { OWNER_UNAVAILABLE_COPY_CLIENT_SCRIPT } from "./browser-assets.js";
 import { renderOwnerUnavailableCard, type OwnerUnavailableCard } from "./unavailable-plugin-stage.js";
 export interface WorkbenchRendererPorts {
   locale: RendererLocale;

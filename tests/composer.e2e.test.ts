@@ -929,7 +929,7 @@ test("§3.1: the program is one shared file fetched on the first mount; one that
   await c.load(true);
   assert.equal(await page.evaluate("typeof globalThis.molisComposerProgram"), "undefined");
   await page.wait("document.querySelector('[data-assistant-composer] .mw-composer__status')");
-  assert.match(await page.evaluate<string>("document.querySelector('[data-assistant-composer] .mw-composer__status').textContent"), /现在用不了/, "the Assistant's first screen stays and says so");
+  assert.match(await page.evaluate<string>("document.querySelector('[data-assistant-composer] .mw-composer__status').textContent"), /当前无法使用/, "the Assistant's first screen stays and says so");
   await page.evaluate("document.querySelector('[data-assistant-composer]').remove()");
   const first = renderComposer({ kind: "plain", labels: COMPOSER_PLAIN_LABELS, placeholder: "写评论…" });
   await page.evaluate(`(() => { const root = document.createElement("div"); root.id = "composer-first"; root.style.cssText = "position:fixed;left:16px;right:16px;bottom:16px;z-index:2147483000";
@@ -1342,7 +1342,7 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
 
   const MENU = "document.querySelector('[data-assistant-send-to]')";
   const pick = (label: string) => browser.evaluate(`[...${MENU}.querySelectorAll('[role=menuitemradio]')].find(item => item.querySelector('[data-slot=menu-item-label] > span').textContent === ${JSON.stringify(label)}).click()`);
-  const LINE = "线上的事件", rowsOutsideLine = `[...${MENU}.querySelectorAll('[role=menuitemradio]')].filter(item => item.closest('[role=group]').getAttribute('aria-label') !== ${JSON.stringify(LINE)})`;
+  const LINE = "事项线上的事件", rowsOutsideLine = `[...${MENU}.querySelectorAll('[role=menuitemradio]')].filter(item => item.closest('[role=group]').getAttribute('aria-label') !== ${JSON.stringify(LINE)})`;
   const openMenu = async () => { await browser.evaluate(`${RECEIVER_BAR}.querySelector('[data-composer-receiver]').click()`); await browser.waitFor(`${MENU}.matches(':popover-open')`); };
   // The page is selectable before project roles arrive. Check its name in both states.
   const roles = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/characters*", requestStage: "Response" }]);

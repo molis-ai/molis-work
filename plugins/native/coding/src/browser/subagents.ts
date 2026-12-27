@@ -1,6 +1,6 @@
-import { type FailureFacts, codingComposerLabels, roleNames } from "../words.js";
+import { type FailureFacts, codingComposerLabels, codingText as text, roleNames } from "../words.js";
 import { renderRichText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
-import { listArg, format, renderTaskAttemptBudget, t as uiText, t, renderInteractionQuestion, type MwSubtaskConversationLabels, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, format, renderTaskAttemptBudget, t, renderInteractionQuestion, type MwSubtaskConversationLabels, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readStoredText, setContentHtml, writeStoredText } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { agentUsageFieldCoverage, type AgentActivityKind, type AgentRunUsage, type AgentSubagentBudgetView, type AgentSubagentView, type AgentSubagentConversation, type AgentSubagentRequestResult, type AgentUsageCoverage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { el, type FailureExplanation, type PagePorts, type Lifetime } from "./dom.js";
@@ -9,8 +9,6 @@ import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/servic
 import type { InteractionQuestionView } from "@molis-ai/molis-work-contracts/platform/ui";
 import { hostRequest } from "./main/helpers.js";
 import type { CodingHost } from "./main/helpers.js";
-
-const text = uiText.text;
 
 interface Activity { readonly name: string; readonly activity_kind?: AgentActivityKind; readonly state: string; readonly target?: string; readonly at?: string | null }
 

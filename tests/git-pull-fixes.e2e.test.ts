@@ -45,10 +45,10 @@ test("115-9 a thread is fixed, committed and pushed under it, with the person's 
   await shows("document.querySelector('[data-pull-do=fix]')");
   await git.click('[data-pull-anchor="item:talk"]');
   await git.click(act("fix", "thread:t1"));
-  await works("Coder 在修");
+  await works("Coder 正在修复");
   const at = (phase: string, more: object = {}) => { coding.runs = coding.runs.map(one => ({ ...one, phase, ...more })); };
   at("running", { activity: [{ state: "started", activity_kind: "file-change", target: "src/OrderPanel.tsx" }] });
-  await works("在改 OrderPanel.tsx");
+  await works("修改 OrderPanel.tsx");
 
   // Done while the person was on another page; and they have work of their own, some of it staged.
   await page.evaluate("document.querySelector('[data-tab-home] .tab-item-trigger').click()");
@@ -57,7 +57,7 @@ test("115-9 a thread is fixed, committed and pushed under it, with the person's 
   await writeFile(join(root, "fixed.ts"), "fixed\n");
   at("completed", { activity: [], turn_changes: [{ turn: 0, sequence: 0, at: null, files: [{ path: "fixed.ts", digest: "1", byte_length: 1, checkpoint_id: "c" }] }] });
   await page.evaluate(`document.querySelector('[data-tab-kind="plugin"][data-plugin="${GIT}"] .tab-item-trigger').click()`);
-  await works("Coder 改了 1 个文件");
+  await works("Coder 修改了 1 个文件");
 
   // The message is the person's to change; the card stands under it and shows the one file.
   await git.click("[data-fix-message]");

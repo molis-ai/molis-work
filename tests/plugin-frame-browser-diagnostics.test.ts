@@ -1654,7 +1654,7 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
     await tick();
     assert.ok(requests.some(call => call.url.endsWith("/api/search/query") && (call.body as { query?: string }).query === typedMention));
     assert.equal(overlay3.querySelectorAll("[data-composer-picker-item]").length, 2);
-    assert.deepEqual(overlay3.querySelectorAll("[data-composer-picker-item]").map(button => button.children[1]?.textContent), ["Notes · Editorial", "Feed · Personal space"]);
+    assert.deepEqual(overlay3.querySelectorAll("[data-composer-picker-item]").map(button => button.children[1]?.textContent), ["Notes · Editorial", "Feed · Personal Space"]);
     overlay3.querySelector("[data-composer-picker-item='0']")!.click();
     const mentioned = await mentionPromise;
     assert.deepEqual(JSON.parse(JSON.stringify(mentioned)), {

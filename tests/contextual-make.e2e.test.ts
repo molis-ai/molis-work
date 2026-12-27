@@ -155,7 +155,7 @@ test("selected words open what will be made, with what it needs; made on one pre
   await shot("many-zh");
   await evaluate(`(() => { const field = ${dates}[0]; field.value = "2026-12-25"; field.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await act("make");
-  await waitFor(`${CARD}?.textContent.includes('建好 2 条')`, 20_000);
+  await waitFor(`${CARD}?.textContent.includes('已创建 2 项')`, 20_000);
   assert.deepEqual(todos().map(item => [item.title, item.due_date ?? null]).sort(), [[LINES[0], "2026-12-25"], [LINES[1], null]].sort());
   await evaluate(`[...${CARD}.querySelectorAll('button')].find(button => button.textContent === '撤销').click()`);
   await waitFor(`${CARD}?.textContent.includes('已撤销')`);

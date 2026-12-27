@@ -11,7 +11,7 @@ export type { InboxStageData, InboxActionPorts, InboxActionEntry, InboxPagesResu
 export { INBOX_PLUGIN_ID, INBOX_NEXT_USE_ID, INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID,
   INBOX_COMPOSE_OPTION_ID, INBOX_VERIFY_OPTION_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY, defaultInboxNextOptionIds } from "./identity.js";
 export { inboxManifest } from "./manifest.js";
-export { inboxNextUse, inboxJudgmentTrigger, INBOX_DATABASE, InboxJudgmentSlots, createInboxJudgments, judgmentContent } from "./judgments.js";
+export { inboxNextUse, inboxJudgmentTrigger, INBOX_DATABASE, readInboxJudgmentSlot, saveInboxJudgmentSlot, createInboxJudgments, judgmentContent } from "./judgments.js";
 export type { InboxSql, InboxFeedContent, InboxJudgmentEntry, InboxJudgmentSlot, InboxJudgmentOptions } from "./judgments.js";
 export { createInboxPlugin } from "./plugin.js";
 export { inboxContentActions, createInboxContentHandlers } from "./content-actions.js";

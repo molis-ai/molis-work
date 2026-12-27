@@ -24,7 +24,7 @@ import {
   today,
   wordsOf,
   type DiscussionState,
-} from "./room.js";
+} from "./room-state.js";
 import type { Own } from "./own.js";
 import { focusBox, inView, pane, type Steps } from "./steps.js";
 import { sortDiscussionTopics as sortTopics } from "./topics.js";

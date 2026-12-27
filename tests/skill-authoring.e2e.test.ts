@@ -123,10 +123,10 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
 
   // 修改：在表单里改，保存前 AI 照旧用现在的；已知答案跟着已保存的技能，加了就记下。
   await page.click(act("skill-edit"));
-  await page.wait("document.querySelector('#sk-title')?.innerText.includes('修改「每周周报」')", { describe: state });
-  assert.match(await text(".sk-work__live"), /保存后马上生效/);
+  await page.wait("document.querySelector('#sk-title')?.innerText.includes('编辑「每周周报」')", { describe: state });
+  assert.match(await text(".sk-work__live"), /保存后立即生效/);
   await page.fill("#au-body", "# 每周周报\n\n改过的做法。");
-  assert.match(await text("[data-sk-bar] [data-save-status]"), /还没保存/);
+  assert.match(await text("[data-sk-bar] [data-save-status]"), /有未保存的修改/);
   assert.equal(await bodyOf((await mine())[0]), "# 每周周报\n\n1. 列出完成的事。\n2. 列出卡住的事。", "a change is not in use until it is saved");
   await page.click(act("sk-case-add"));
   await page.wait("document.activeElement?.id === 'sk-case-title'");
@@ -156,14 +156,14 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.wait("!!document.querySelector('.sk-compare .sk-diff')", { describe: state });
   assert.equal(await page.evaluate("document.querySelector('.sk-side-tabs [aria-selected=true]').id"), "sk-side-compare");
   assert.equal(await page.evaluate("document.querySelector('.sk-panel').getAttribute('aria-labelledby')"), "sk-side-compare");
-  assert.match(await text(".sk-what"), /正在改的 · 助理 的结果 → 你认可的结果/);
+  assert.match(await text(".sk-what"), /编辑中 · 助理 的结果 → 预期结果/);
   await page.click(act("sk-compare", "how"));
-  await page.wait("document.querySelector('.sk-what')?.innerText.includes('现在生效的 → 正在改的')", { describe: state });
+  await page.wait("document.querySelector('.sk-what')?.innerText.includes('当前生效 → 编辑中')", { describe: state });
   await shot("compare-1440");
   await page.click(act("sk-side", "try"));
   await page.wait("document.querySelectorAll('.sk-case [data-kit-act=sk-run]').length === 2", { describe: state });
   await page.evaluate("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]').click()");
-  await page.wait("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]')?.innerText.includes('再回放')", { describe: state });
+  await page.wait("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]')?.innerText.includes('重新测试')", { describe: state });
   judgeAnswer = '请核对 <原文>\n{"results":[]}\n这是我的判断。';
   await page.evaluate("document.querySelectorAll('.sk-case')[1].querySelector('[data-kit-act=sk-run]').click()");
   await page.wait("!!document.querySelector('[data-sk-replay] [data-slot=alert] p')", { describe: state });
@@ -172,7 +172,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   judgeAnswer = undefined;
   assert.equal(await bodyOf((await mine())[0]), "# 每周周报\n\n1. 列出完成的事。\n2. 列出卡住的事。", "a replay leaves the saved Skill unchanged");
   await page.click(save);
-  await page.wait(noticeHas("已保存，下一次用到时就用新的"), { describe: state });
+  await page.wait(noticeHas("已保存，下次调用时将使用新版本。"), { describe: state });
   [skill] = await mine();
   assert.deepEqual([await bodyOf(skill), skill?.state], ["# 每周周报\n\n改过的做法。", "auto"], "saving keeps the person's choice of state");
 
@@ -223,7 +223,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.equal(await page.evaluate("document.activeElement?.id"), "au-body", "the refresh does not take the focus from the field being typed in");
   await page.command("Input.insertText", { text: "的做法" });
   await page.click(save);
-  await page.wait(noticeHas("已保存，下一次用到时就用新的"), { describe: state });
+  await page.wait(noticeHas("已保存，下次调用时将使用新版本。"), { describe: state });
   [skill] = await mine();
   assert.equal((await api<SkillAuthoredSource>("source", { ref: skill!.ref })).body, "# 页面里保存的做法");
 
@@ -304,7 +304,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.fill('[data-sk-placeholder="~~聊天工具"]', "Slack");
   assert.match(await page.evaluate<string>("document.querySelector('#au-body').value"), /结论发到 Slack，任务记进 Jira，别改项目进度。/);
   assert.doesNotMatch(await page.evaluate<string>("document.querySelector('#au-body').value"), /项目群进度|~~聊天工具进度|~~项目管理/);
-  assert.equal(await page.evaluate(`document.querySelector('[data-sk-placeholder="~~聊天工具"]').getAttribute('aria-label')`), "把 ~~聊天工具 换成");
+  assert.equal(await page.evaluate(`document.querySelector('[data-sk-placeholder="~~聊天工具"]').getAttribute('aria-label')`), "将 ~~聊天工具 替换为");
   await shot("copy-1440");
   await page.click(".au-more summary");
   await page.fill("#au-argument_hint", "补充目标");
@@ -403,7 +403,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.wait("document.querySelector('#au-body')?.offsetWidth > 0");
   await page.fill("#au-body", longBody);
   await page.click(save);
-  await page.wait(noticeHas("已保存，下一次用到时就用新的"), { describe: state });
+  await page.wait(noticeHas("已保存，下次调用时将使用新版本。"), { describe: state });
   assert.equal(await bodyOf(copy), longBody);
   const visit = async (lang: string, entry: SkillCatalogEntry, action: string) => {
     const to = new URL(linkTo(entry));

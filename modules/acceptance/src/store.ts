@@ -10,7 +10,7 @@ import type {
   AcceptanceView,
 } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
-import { rollbackPreservingError, type SqliteBaselineDatabase } from "@molis-ai/molis-work-storage";
+import { runImmediateTransaction, type SqliteBaselineDatabase } from "@molis-ai/molis-work-storage";
 
 // ── state.ts ──
 
@@ -128,15 +128,8 @@ export function acceptanceView(subject: AcceptanceSubject, rows: SubjectRows, vo
 type Row = Record<string, unknown>;
 const text = (value: unknown) => (typeof value === "string" ? value : null);
 
-type TransactionalDatabase = SqliteBaselineDatabase & {
-  transaction?<T>(operation: () => T): (() => T) & { immediate(): T };
-  readonly isOpen?: boolean;
-  readonly isTransaction?: boolean;
-};
-
 /** The acceptance tables of one project library. It appends and reads; what the rows mean is in `acceptanceView` and `index.ts`. */
 export class AcceptanceStore {
-  private depth = 0;
   constructor(readonly db: SqliteBaselineDatabase, readonly projectId: string) {}
 
   /**
@@ -144,24 +137,7 @@ export class AcceptanceStore {
    * transaction on a `ProjectConnection`) when the connection supports it, and falls back to SAVEPOINT on bare connections.
    */
   write<T>(work: () => T): T {
-    const transactional = this.db as TransactionalDatabase;
-    if (typeof transactional.transaction === "function") return transactional.transaction(work).immediate();
-    const name = `acceptance_write_${this.depth}`;
-    this.db.exec(`SAVEPOINT ${name}`);
-    this.depth += 1;
-    try {
-      const result = work();
-      this.db.exec(`RELEASE ${name}`);
-      return result;
-    } catch (error) {
-      rollbackPreservingError(error, () => {
-        if (transactional.isOpen === false || transactional.isTransaction === false) return;
-        this.db.exec(`ROLLBACK TO ${name}; RELEASE ${name}`);
-      });
-      throw error;
-    } finally {
-      this.depth -= 1;
-    }
+    return runImmediateTransaction(this.db, work, { savepointPrefix: "acceptance_write" });
   }
 
   subjectNo(subject: AcceptanceSubject, create: { at: string } | null): number | null {

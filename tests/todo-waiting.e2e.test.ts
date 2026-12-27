@@ -97,7 +97,7 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   await browser.evaluate(`(() => { const to = document.querySelector('${CARD} [data-letter="to"]'); to.value = "chen@riverside.example"; to.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await steady();
   await browser.click(SEND);
-  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]').textContent === '正在发…'`);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]').textContent === '正在发送…'`);
   await page.click("[data-todo-side-close]");
   await browser.waitFor(`!document.querySelector('${CARD}')`);
   release();

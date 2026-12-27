@@ -17,6 +17,10 @@
     "./pinned-http": {
       "types": "./dist/pinned-http.d.ts",
       "import": "./dist/pinned-http.js"
+    },
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "import": "./dist/testing.js"
     }
   },
   "files": [

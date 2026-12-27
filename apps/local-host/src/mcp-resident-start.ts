@@ -7,6 +7,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { untilAborted } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { actionGatewayHomeId } from "./action-gateway.js";
 import { mcpErrors } from "./mcp-authority.js";
 import { residentHostOrigin } from "./resident-host-request.js";
@@ -27,18 +28,9 @@ interface Attempt { controller: AbortController; promise: Promise<void>; waiters
 /** Races a shared in-flight promise against one caller's independent abort signal without leaking listeners. */
 export async function waitForAttempt<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   signal.throwIfAborted();
-  let abort: () => void = () => {};
-  const cancelled = new Promise<never>((_resolve, reject) => {
-    abort = () => reject(signal.reason);
-    signal.addEventListener("abort", abort, { once: true });
-  });
-  try {
-    const value = await Promise.race([promise, cancelled]);
-    signal.throwIfAborted();
-    return value;
-  } finally {
-    signal.removeEventListener("abort", abort);
-  }
+  const value = await untilAborted(promise, signal);
+  signal.throwIfAborted();
+  return value;
 }
 
 /** How long one look waits for a listener to answer. Whoever keeps looking looks again; an account connection looks once and waits longer. */

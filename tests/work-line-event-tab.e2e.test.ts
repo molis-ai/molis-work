@@ -724,7 +724,7 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
 
   // At now the Assistant is ticked; the project's discussion has its own box, in the side panel.
   await open();
-  assert.deepEqual(await evaluate(`[...${MENU}.querySelectorAll('.mw-menu__label')].map(node => node.textContent)`), ["现在", "线上的事件"]);
+  assert.deepEqual(await evaluate(`[...${MENU}.querySelectorAll('.mw-menu__label')].map(node => node.textContent)`), ["现在", "事项线上的事件"]);
   const listed = await evaluate<string[]>(rows);
   assert.deepEqual(listed.slice(0, 2), ["true:助理", "false:严格的编辑"]);
   const onLine = await evaluate<string[]>("[...document.querySelectorAll('[data-work-lists] [data-work-event]:not([data-work-line-retry]) .work-event-name')].map(node => node.textContent)");

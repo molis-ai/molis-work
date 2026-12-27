@@ -158,7 +158,7 @@ test("115-9 a reply, a merge that is cut off, a review and a new pull request go
   await frame.click("[data-pull-do=merge]");
   world.nextWrite = "lost-after";
   await send();
-  await frame.waitFor("document.querySelector('[data-pull-anchor=\"row:16\"]').innerText.includes('合并了')");
+  await frame.waitFor("document.querySelector('[data-pull-anchor=\"row:16\"]').innerText.includes('已合并')");
   assert.equal(world.writes.length, 2);
 
   // A review asked of the person: a note under its line, and everything as one. Cut off, it is looked for, and never sent a second time.

@@ -6,7 +6,8 @@ import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderPaletteTokens, renderPluginTintBindings } from "../packages/design-system/dist/palette.js";
-import { railEntries, pluginMarketCards, renderPluginRail } from "@molis-ai/molis-work-app-workbench";
+import { renderPluginRail } from "@molis-ai/molis-work-app-workbench";
+import { railEntries, pluginMarketCards } from "@molis-ai/molis-work-app-workbench/testing";
 import { groupedGlobalSettingsSections } from "../apps/workbench/dist/settings-navigation.js";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 

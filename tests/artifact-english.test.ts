@@ -38,7 +38,7 @@ test("RAC-776 the 成果库 shows a type's name in its owner's English and its o
   const typeRow = (html: string) => html.match(/<dt>[^<]*<\/dt><dd>[\s\S]*?<\/dd>/gu)?.[0] ?? "";
 
   const english = await detail("en");
-  assert.match(typeRow(english), /<dt>Result type<\/dt><dd>Dataset<\/dd>/u, "the type is named by its owner, in the owner's English; the label is Artifacts' own");
+  assert.match(typeRow(english), /<dt>Artifact type<\/dt><dd>Dataset<\/dd>/u, "the type is named by its owner, in the owner's English; the label is Artifacts' own");
   assert.doesNotMatch(typeRow(english), /[一-鿿]/u, typeRow(english));
-  assert.match(typeRow(await detail("zh")), /<dt>结果类型<\/dt><dd>数据表<\/dd>/u, "the Chinese page shows the declared name");
+  assert.match(typeRow(await detail("zh")), /<dt>成果类型<\/dt><dd>数据表<\/dd>/u, "the Chinese page shows the declared name");
 });

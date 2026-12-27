@@ -189,7 +189,7 @@ test("S-ui-text-page FSS-37 C-10 Coding receives only its own text pack and neve
   await child.clientReady(25000);
   assert.deepEqual(await child.evaluate("[!!document.querySelector('[data-coding-workbench]'), !document.querySelector('[data-git-browser]'), !!document.querySelector('[data-coding-home]'), !document.querySelector('[data-files-browser]')]"), [true, true, true, true]);
   const words = "[t.text('git.commit.label'),t.text('coding.home.search'),t.text('files.reader.copy'),t.text('issues.when.minutes-ago',{count:1})]";
-  assert.deepEqual(await child.evaluate(words), ["这句话暂时显示不了", "找一条对话", "这句话暂时显示不了", "这句话暂时显示不了"]);
+  assert.deepEqual(await child.evaluate(words), ["暂时无法显示此内容", "找一条对话", "暂时无法显示此内容", "暂时无法显示此内容"]);
   await chooseEnglishInSettings(t, b);
   // Rule 93: the frame loads again. Its new document is English as served, before its client has put the words (`t`) in place
   // and connected; on a slow machine that is a while, so the words are read once the client is there, as they were at first.
@@ -275,7 +275,7 @@ test("FSS-20 FSS-34 FSS-37 the catalog loads again in the chosen language withou
   await waitFor("document.readyState === 'complete' && document.querySelector('[data-board-lang=en]') && document.querySelector('[data-look-fade-to]')");
   assert.equal(await evaluate("document.documentElement.lang"), "zh-CN");
   await evaluate("document.querySelector('[data-look-fade-to]').click(); document.querySelector('[data-catalog-media-zoom]').click()");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === '正在用 暖色草稿' && document.querySelector('[data-catalog-media-zoom]').textContent === '适应窗口'");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === '当前使用：暖色草稿' && document.querySelector('[data-catalog-media-zoom]').textContent === '适应窗口'");
   const switchTo = async (tag: "zh" | "en" | "ja") => {
     await b.navigate(() => evaluate(`window.catalogBefore = true; document.querySelector('[data-board-lang=${tag}]').click()`));
     await waitFor(`document.readyState === 'complete' && !window.catalogBefore && document.documentElement.lang === ${JSON.stringify(tag === "zh" ? "zh-CN" : tag)}
@@ -291,12 +291,12 @@ test("FSS-20 FSS-34 FSS-37 the catalog loads again in the chosen language withou
   await evaluate("document.querySelector('[data-look-fade-back]').click(); document.querySelector('[data-catalog-media-zoom]').click()");
   await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Using Pure Studio' && document.querySelector('[data-catalog-media-zoom]').textContent === 'Actual size'");
   await switchTo("ja");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Pure Studioを使用中'");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'Pure Studio を使用中'");
   await evaluate("document.querySelector('[data-look-fade-to]').click()");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === '温かみのある下書きを使用中'");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === 'ウォームドラフト を使用中'");
   await switchTo("zh");
   await evaluate("document.querySelector('[data-look-fade-to]').click()");
-  await waitFor("document.querySelector('[data-look-fade-now]').textContent === '正在用 暖色草稿'");
+  await waitFor("document.querySelector('[data-look-fade-now]').textContent === '当前使用：暖色草稿'");
   assert.match(await evaluate<string>("document.cookie"), /molis_work_locale=zh/u);
   assert.equal(writes, 0, "the catalog keeps its language in the address, not in the Home preference");
 
@@ -541,7 +541,7 @@ test("FSS-35 approved library titles and Assistant settings words preserve exact
     ["account.tenant.leave", "system.account", "退出租户", "Leave tenant"],
     ["dataset.create", "2c190cf4-acdf-4090-b805-ddfbc6327da3", "新建数据表", "Create data table"],
     ["goals.list", "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "目标目录", "List goals"],
-    ["todo.reminders.due", "e09bb1cc-e709-492a-a1f8-b27ed89514c8", "到点提醒", "List due reminders"],
+    ["todo.reminders.due", "e09bb1cc-e709-492a-a1f8-b27ed89514c8", "列出到期提醒", "List due reminders"],
   ];
   const ids = cases.map(([id, provider]) => `library-index-${provider}:${id}`);
   const detail = `library-detail-${cases[1][1]}:dataset.create`;

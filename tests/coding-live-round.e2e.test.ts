@@ -207,10 +207,10 @@ test("the screenshots a round took show under its reply: three, the rest behind 
   await page.waitFor(`${row} && ${thumbs}.length===3 && ${thumbs}.every(img=>img.naturalWidth>0)`, 30_000);
   assert.deepEqual(asked.toSorted(), ["p1", "p2", "p3"], "what is folded away is not read");
   assert.equal(await page.evaluate(`${row}.previousElementSibling.dataset.kind`), "assistant", "right under the reply");
-  assert.deepEqual(await page.evaluate(`${buttons}.map(button=>button.title||button.textContent)`), ["第 1 张截图 · shop.example", "第 2 张截图", "第 3 张截图 · shop.example", "再看 2 张"]);
+  assert.deepEqual(await page.evaluate(`${buttons}.map(button=>button.title||button.textContent)`), ["第 1 张截图 · shop.example", "第 2 张截图", "第 3 张截图 · shop.example", "再查看 2 张"]);
   assert.equal(await page.evaluate(`(()=>{const box=${row}.getBoundingClientRect();return ${buttons}.every(button=>{const at=button.getBoundingClientRect();return at.left>=box.left-1&&at.right<=box.right+1;});})()`), true, "inside the reading column");
   await page.evaluate(`${buttons}.at(-1).click()`);
-  await page.waitFor(`${thumbs}.length===4 && ${row}.textContent.includes('第 5 张截图 · shop.example 读不出来了')`, 15_000);
+  await page.waitFor(`${thumbs}.length===4 && ${row}.textContent.includes('无法读取 第 5 张截图 · shop.example')`, 15_000);
   assert.equal(await page.evaluate(`${buttons}.length`), 5, "nothing is left to unfold");
   assert.equal(await page.evaluate(`document.activeElement===${buttons}[3]`), true, "the keyboard goes on at the first one that came");
   // Drawn again, the row stays as it was: unfolded, and nothing read twice.

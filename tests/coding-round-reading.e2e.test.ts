@@ -79,12 +79,12 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
 
   // CUI-28, decision ②: the look before the change is only counted; what ran after it is listed, and the refusal is the person's own.
   const line = await frame.evaluate<string>(words(within(".mw-process__line")));
-  assert.match(line, /运行 \d+ 条命令，1 条没通过/); assert.match(line, /你拒绝了.*git push.*没有执行/);
+  assert.match(line, /运行 \d+ 条命令，1 项未通过/); assert.match(line, /已拒绝「.*git push.*」，未执行/);
   const rows = await frame.evaluate<string[]>(`[...document.querySelectorAll('${within("[data-coding-after] .mw-made__item")}')].map(row=>row.innerText.replace(/\\s+/g,' ').trim())`);
   assert.match(rows[0]!, /^已修改 2 个文件 \+3 draft-store\.ts、composer\.ts 查看改动/);
   // Decision ③: the commit is counted by what the repository gained, and nobody is said to have made it.
   assert.match(rows[1]!, /^本轮新增 1 个提交 查看提交/);
-  assert.match(rows[2]!, /未通过 · 退出 2/); assert.match(rows.slice(3).join(" "), /通过/);
+  assert.match(rows[2]!, /未通过 · 退出码 2/); assert.match(rows.slice(3).join(" "), /通过/);
   assert.equal(await frame.evaluate(`document.querySelectorAll('${within(".mw-unsettled")}').length`), 0);
   // CUI-25: what the model was sent beside the words is not in the conversation; what the person attached is, by name.
   const said = await frame.evaluate<string>(words(at));
@@ -93,7 +93,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   assert.deepEqual(await frame.evaluate(`[...document.querySelector('${at}').children].filter(node=>node.checkVisibility()).map(node=>node.dataset.kind??Object.keys(node.dataset)[0])`), ["user", "codingGiven", "codingProcess", "assistant", "codingAfter"], "top to bottom");
   await shot(conversation, "round-1440");
 
-  assert.match(said, /未通过 · 退出 2/);
+  assert.match(said, /未通过 · 退出码 2/);
   assert.doesNotMatch(said, /全部检查都通过了/);
   const original = within("[data-kind=assistant] [data-reading-original] > summary");
   await frame.click(original, 1, "center", 30_000);
@@ -131,7 +131,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   // The report judges the round as the page does, and closing it returns keyboard focus to the round menu button that opened it.
   await frame.evaluate(`document.querySelector('${more}').click()`);
   await frame.click("#coding-round-menu [data-coding-report-open]", 1, "center", 30_000);
-  await frame.waitFor("document.querySelector('[data-coding-report-body]')?.innerText.includes('未通过 · 退出 2')", 30_000);
+  await frame.waitFor("document.querySelector('[data-coding-report-body]')?.innerText.includes('未通过 · 退出码 2')", 30_000);
   await frame.click("[data-coding-report-close]", 1, "center", 30_000);
   await frame.waitFor(`document.activeElement===document.querySelector('${more}')`, 30_000);
 
@@ -168,7 +168,7 @@ test("one round: what it did in a line, then its answer, its files, the commit, 
   // So does a report asked for there: it is read where the conversation is.
   await frame.click("[data-coding-results-open]", 1, "center", 30_000);
   await frame.click(outcome + " [data-coding-report-open]", 1, "center", 30_000);
-  await frame.waitFor("document.querySelector('[data-coding-report-reader]').checkVisibility() && document.querySelector('[data-coding-report-body]').innerText.includes('未通过 · 退出 2')", 30_000);
+  await frame.waitFor("document.querySelector('[data-coding-report-reader]').checkVisibility() && document.querySelector('[data-coding-report-body]').innerText.includes('未通过 · 退出码 2')", 30_000);
   await frame.click("[data-coding-report-close]", 1, "center", 30_000);
   await frame.waitFor(`document.querySelector('${at}').checkVisibility()`, 30_000);
   assert.deepEqual(await frame.evaluate(STILL), [0, 0], "only the conversation scrolls: the page around it, with its heading, stays where it is");
@@ -197,7 +197,7 @@ test("CUI-10: a long answer keeps saying at its end what is going on, and that a
   decide(t, conversation);
   const ref = await start("查一下为什么丢草稿。"), at = `[data-run="${ref.run_id}"]`, now = `document.querySelector('${at} > [data-coding-now] > .coding-now-line')`;
   await frame.waitFor(`${now}?.checkVisibility()`, 60_000);
-  assert.match(await frame.evaluate<string>(`${now}.textContent`), /正在运行 node.*1 条没通过/);
+  assert.match(await frame.evaluate<string>(`${now}.textContent`), /正在运行 node.*1 项未通过/);
   const seen = () => frame.evaluate<boolean>(`(box=>box.bottom>0&&box.top<innerHeight)(document.querySelector('${at} > [data-coding-process]').getBoundingClientRect())`);
   assert.equal(await seen(), false, "the round's own line is far above");
   await shot(conversation, "long-answer-now");
@@ -220,7 +220,7 @@ test("CUI-26: a write nobody saw end is asked about by itself, in place, once, a
   const ref = await start("改一下发送。"), at = `[data-run="${ref.run_id}"]`, strip = `${at} .mw-unsettled`, check = `${strip} [data-coding-check-step]`;
   await home.ended(ref); await page.evaluate("window.cut=true;0"); await back(conversation);
   await frame.waitFor(`document.querySelector('${check}')`, 60_000);
-  assert.match(await frame.evaluate<string>(words(strip)), /「写入 composer\.ts」有没有做成，还不能确认 核对/);
+  assert.match(await frame.evaluate<string>(words(strip)), /「写入 composer\.ts」的执行结果还未确认 核对/);
   assert.ok(await frame.evaluate(`Boolean(document.querySelector('${at} [data-coding-recover-continue]'))`), "going on closes the round first");
   await shot(conversation, "cut-off");
   await page.evaluate("sent.length=0;window.outcome=undefined;0");
@@ -231,10 +231,10 @@ test("CUI-26: a write nobody saw end is asked about by itself, in place, once, a
     await page.wait("typeof window.letAnswer==='function'"); await page.evaluate("letAnswer();delete window.letAnswer;0");
   };
   await ask(undefined);
-  await frame.waitFor(`document.querySelector('${strip}')?.innerText.includes('还查不到结果') && document.querySelector('${check}')`, 30_000);
+  await frame.waitFor(`document.querySelector('${strip}')?.innerText.includes('还未核实') && document.querySelector('${check}')`, 30_000);
   await ask("not-dispatched");
   await frame.waitFor(`document.querySelector('${strip}')?.dataset.state==='settled'`, 30_000);
-  assert.match(await frame.evaluate<string>(words(strip)), /写入 composer\.ts 没有执行$/);
+  assert.match(await frame.evaluate<string>(words(strip)), /已核对，未执行 · 写入 composer\.ts$/);
   assert.deepEqual(await page.evaluate("sent.filter(one=>one!=='outcomes'&&/\\/(runs|recover|control)/.test(one))"), [], "nothing is sent, closed or done again");
   assert.equal(await page.evaluate("sent.filter(one=>one==='outcomes').length"), 2, "asked once a press");
   assert.match(await frame.evaluate<string>(words(`${at} > [data-coding-after]`)), /可从中断处继续/, "nothing is left to check first");

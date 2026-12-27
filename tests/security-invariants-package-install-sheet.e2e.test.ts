@@ -193,7 +193,7 @@ test("S-package-install-sheet PBU-47-7 the person's press installs once, with ev
   await browser.setViewport(1440, Math.floor(top + whole - 60));
   await browser.waitFor(`${cramped}?.hidden === false`);
   assert.equal(await browser.evaluate<boolean>(`${sheet}.inert`), true, "the sheet takes no press");
-  assert.match(await browser.evaluate<string>(`${cramped}.textContent`), /窗口太小/u);
+  assert.match(await browser.evaluate<string>(`${cramped}.textContent`), /窗口过小/u);
   const under = await p.centre(p.control("confirm"));
   // Past the steady time, so the press is refused for the window and not for the sheet having just changed.
   await p.settle(STEADY_MS + 200);

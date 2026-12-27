@@ -1,5 +1,5 @@
 import "./fixtures/own-home.js";
-import { CONTEXT_ONBOARDING_CLIENT } from "../apps/workbench/dist/scripts/context-onboarding.js";
+import { CONTEXT_ONBOARDING_CLIENT } from "@molis-ai/molis-work-app-workbench/testing";
 import { writeWebTestInstallation } from "./fixtures/web-test-installation.js";
 import { buildMolisWorkWebView, cachedMolisWorkWebView } from "./fixtures/web-view.js";
 
@@ -257,7 +257,7 @@ test("Web first-run onboarding can be skipped without creating a project or Runt
     assert.match(card, /data-first-run-later/);
     // A round left part-way is what the card takes up.
     const journey = withContextJourneys(homeDirectory, store => store.save({ ...store.create(randomUUID()), phase: "review", summary: { title: "周六的放映会", body: "", truncated: false, references: [] } }));
-    assert.match(await personalPage(), new RegExp(`继续创建：周六的放映会[\\s\\S]*href="/onboarding\\?journey=${journey.id}"`, "u"));
+    assert.match(await personalPage(), new RegExp(`「周六的放映会」的设置未完成[\\s\\S]*href="/onboarding\\?journey=${journey.id}"`, "u"));
     // Back from connecting an account it is still the first run.
     assert.match(await (await webFetch(`${origin}/onboarding?journey=${journey.id}&oauth=connected`)).text(), /data-onboarding-mode="first_run"/);
     // 「所有项目」 would only lead back here: it waits for the card to be put away.

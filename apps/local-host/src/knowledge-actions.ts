@@ -27,7 +27,7 @@ import type { SearchService } from "@molis-ai/molis-work-service-search";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { KNOWLEDGE_LOCATE, KNOWLEDGE_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import { hostTextGeneration, hostTextOrigin, type HostTextGeneration, type HostTextObservationOrigin } from "@molis-ai/molis-work-service-models";
-import { onAttentionChangeOf } from "./attention-reader.js";
+import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
 import { onPluginChanged } from "./partition-plugin-scope.js";
 import { matchingActions, selectedActionClient, type HostActionClient } from "./local-host-project-line.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";

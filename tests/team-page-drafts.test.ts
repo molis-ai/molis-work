@@ -3,7 +3,7 @@ import {copyFileSync, mkdtempSync, realpathSync, rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import test from 'node:test';
-import {AssistantService, AssistantStore, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME} from '@molis-ai/molis-work-app-local-host';
+import {AssistantService, AssistantStore, ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME} from '@molis-ai/molis-work-app-local-host/testing';
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, readSqliteStore, releaseHeldHomeSqlite, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {recoverAssistantDrafts} from '../apps/local-host/dist/assistant/assistant-store.js';

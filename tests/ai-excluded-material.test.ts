@@ -11,7 +11,7 @@ import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/
 import { materialsActions, type MaterialsCaptureResult, type MaterialsPinnedResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { knowledgeActions, knowledgeManageActions, type KnowledgeReceiptsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ARTIFACT_ACTIONS, artifactsActions } from "@molis-ai/molis-work-module-artifacts";

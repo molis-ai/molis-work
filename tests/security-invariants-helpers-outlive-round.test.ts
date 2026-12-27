@@ -185,3 +185,55 @@ test("P1-5 & P2-1: a queued clone helper starting after the parent round ends ke
   assert.match(secondBlocks.join("\n"), /## Task board/, "queued helper keeps task-board instructions from attachChildTail");
   assert.match(JSON.stringify(secondRequests[0]), /VERIFY_TAX_LEDGER_2026/, "outliving clone helper recalls project memory after parent round ends without memory_read_changed");
 });
+
+test("P1-5: narrowing a work delegation after the parent round ends stops an actively running outliving Assistant helper", { timeout: 180_000 }, async t => {
+  const over = Promise.withResolvers<void>();
+  t.after(() => over.resolve());
+  let helper = 0, sent = false;
+  const f = await codingProductHost(t, async request => {
+    if (!request.tools?.length) return cogniaScriptedResponse(undefined, "{}");
+    const said = JSON.stringify(request.messages);
+    if (said.includes("CHECK_DELEGATION_REVOKE") && !said.includes("START_DELEGATION_REVOKE")) {
+      if (++helper === 1) await over.promise;
+      return cogniaScriptedResponse(undefined, "Should not complete after delegation narrowed.");
+    }
+    if (!said.includes("START_DELEGATION_REVOKE")) return cogniaScriptedResponse(undefined, "Nothing to do.");
+    if (!sent) {
+      sent = true;
+      return cogniaScriptedResponse({ name: "delegate-work", input: { subagent: { instruction: "CHECK_DELEGATION_REVOKE of March.", idempotencyKey: "figures-work-revoke", background: true } } });
+    }
+    return cogniaScriptedResponse(undefined, "The helper is on it.");
+  }, { memoryExtractAside: true });
+  const project = f.project.project_id;
+  const { body } = await f.call<{ work: { work_id: string } }>(project, "/api/assistant/send", { text: "START_DELEGATION_REVOKE", request_id: randomUUID(), workspace_id: f.workspaceId }, "zh");
+  const session = await until(async () => (await f.call<{ work: { session_id?: string } }>(project, `/api/assistant/works/${body.work.work_id}`, undefined, "zh")).body.work.session_id);
+  const adapter = () => ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue");
+  const runs = async () => {
+    const view = await adapter().readSession({ runtime_id: "prologue", session_id: session });
+    return Promise.all(view.runs.map(run => adapter().read(run)));
+  };
+  const parent = await until(async () => { const all = await runs(); return all[0]?.ended_at && helper === 1 ? all[0] : undefined; });
+  assert.equal(parent.phase, "completed");
+
+  // Narrow the work delegation AFTER the parent round has ended while the helper is actively running.
+  const delegations = ensureSystemAgentService(f.host, f.home).agentHost.workDelegations?.("prologue");
+  assert.ok(delegations, "Prologue work delegation store is wired");
+  const entry = (await delegations.list()).find(item => item.subject.kind === "work" && item.subject.work.id === body.work.work_id);
+  assert.ok(entry, "Assistant work has an active delegation record");
+  await delegations.grant(entry.subject, {
+    expected_version: entry.storage_version, mode: "read-only", scopes: [], expires_at: null,
+  }, { assertCurrent() {}, beforeEffect() {} });
+
+  try {
+    const stopped = await until(async () => {
+      const subs = await adapter().subagents!.list(parent.ref);
+      const sub = subs[0];
+      return sub && !["queued", "running", "awaiting_approval", "awaiting_input"].includes(sub.state) ? sub : undefined;
+    });
+    assert.notEqual(stopped.state, "completed", "work delegation narrowing must stop an actively running outliving helper");
+  } finally {
+    over.resolve();
+  }
+  assert.equal(helper, 1, "stopped helper must not execute further model turns");
+  assert.equal((await runs()).length, 1, "stopped helper must not trigger a continuation round");
+});

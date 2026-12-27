@@ -77,7 +77,6 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     children.dispatches.prepared.delete(observed.childSession.ref.id);
     if (dispatch) children.dispatches.runs.set(observed.run.ref.id, dispatch.sent);
     children.holds(observed.run);
-    children.work?.follow(observed.run);
     let subagentDone = false;
     let unsubSubagent: (() => void) | undefined;
     const outputs: ExactRef<"resource">[] = [];
@@ -160,8 +159,24 @@ export function watchChild(deps: RunDeps, input: PrologueStartInput, index: Sess
     if (slot) {
       observeChildSlot(state, observed.childSession.ref.id, observed, slot, children.revocationSignal ?? input.revocationSignal);
       const permit = slot.enter();
-      if (slot.waiting()) observed.defer(slot.reservation, permit);
-      else (await permit)();
+      if (slot.waiting()) {
+        // Track the child under work-delegation selection changes only once admitted to run, so a deferred/queued
+        // helper preserves its restart/reconcile-required contract while still fenced synchronously by `fence()`.
+        // The SDK invokes the deferred check twice around clearing the queued mark, so guard against double-follow.
+        let followed = false;
+        observed.defer(slot.reservation, permit.then(fence => () => {
+          fence();
+          if (!followed) {
+            followed = true;
+            children.work?.follow(observed.run);
+          }
+        }));
+      } else {
+        (await permit)();
+        children.work?.follow(observed.run);
+      }
+    } else {
+      children.work?.follow(observed.run);
     }
     // A child with operations to review is tracked by the Host: one that may operate in the round's folder, and one that acts through the
     // parent's gateway. A read-only child has nothing to review.

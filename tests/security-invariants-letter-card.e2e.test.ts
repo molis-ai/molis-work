@@ -237,6 +237,7 @@ test("S-plugin-letter-card a page that left while its letter was on the way come
   assert.ok(browser, "Chrome is required for the letter card's security test");
   const { homeDirectory, projectId, origin, command, sessionId } = browser, { authorize, sent, asked, hold } = await mailbox(t, homeDirectory, origin);
   await authorize();
+  await browser.setViewport(1440, 960);
   browser.observePageClient(TODO, "window.pageHost=host;");
   const page = await pluginFrameBrowser(t, browser, TODO), { note, press } = sender(browser);
   const open = async (to: string) => {

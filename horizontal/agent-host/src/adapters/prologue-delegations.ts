@@ -138,14 +138,59 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
   // `ended`: the person ended the work (its stop); `withdrawn`: its permission changed or was revoked. Only the first lets a
   // stopped round still record its step's end (S-subtask-stop-record).
   const active = new Set<Run>();
+  const tracked = new WeakSet<Run>();
   let invalidated = false, ended = false, withdrawn = false;
   const done = new AbortController();
-  const track = (run: Run) => {
+  const track = (run: Run, suspendOnInput: boolean) => {
+    if (done.signal.aborted || tracked.has(run)) return;
+    tracked.add(run);
     active.add(run);
+    const openInputs = new Set<string>();
+    const openApprovals = new Set<string>();
     let settled = false, unsub: (() => void) | undefined;
-    const drop = () => { if (settled) return; settled = true; active.delete(run); queueMicrotask(() => { unsub?.(); }); };
-    unsub = run.subscribe(event => { if (isTerminalEventType(event.type)) drop(); });
-    if (settled) unsub();
+    const drop = () => {
+      if (settled) return;
+      settled = true;
+      openInputs.clear();
+      openApprovals.clear();
+      active.delete(run);
+      done.signal.removeEventListener("abort", drop);
+      if (unsub) {
+        const off = unsub;
+        unsub = undefined;
+        queueMicrotask(off);
+      }
+    };
+    done.signal.addEventListener("abort", drop, { once: true });
+    unsub = run.subscribe(event => {
+      if (settled) return;
+      if (suspendOnInput) {
+        if (event.type === "awaiting-approval") {
+          openApprovals.add(event.pendingRef.id);
+          active.add(run);
+        } else if (event.type === "awaiting-input" && event.kind !== "effect-approval") {
+          openInputs.add(event.pendingRef.id);
+          if (openApprovals.size === 0) active.delete(run);
+        } else if (event.type === "pending-settled" || event.type === "pending-expired" || event.type === "pending-cancelled") {
+          const hadInput = openInputs.delete(event.pendingRef.id);
+          const hadApproval = openApprovals.delete(event.pendingRef.id);
+          if (hadInput || hadApproval) {
+            if (openInputs.size === 0 || openApprovals.size > 0) {
+              if (invalidated) void stopSdkRun(run).catch(() => undefined);
+              else active.add(run);
+            } else {
+              active.delete(run);
+            }
+          }
+        }
+      }
+      if (isTerminalEventType(event.type)) drop();
+    });
+    if (settled && unsub) {
+      const off = unsub;
+      unsub = undefined;
+      off();
+    }
   };
   const assertCurrent = () => {
     if (invalidated) throw agentErrors.delegation_changed("Work permissions changed after delegation", { key: "workbench.agent-host.error.restart-permission-changed" });
@@ -174,9 +219,12 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
   return { store, permission, assertCurrent,
     /** The person ended this work, and nothing withdrew or changed its permission (S-subtask-stop-record). */
     endedByPerson: () => ended && !withdrawn,
-    accept(run: Run) { assertCurrent(); track(run); },
-    /** Track a helper run sharing this work's delegation so revoking or narrowing stops it immediately. */
-    follow(run: Run) { if (invalidated) { void stopSdkRun(run).catch(() => undefined); return; } track(run); },
+    accept(run: Run) { assertCurrent(); track(run, false); },
+    /**
+     * Track an admitted helper run sharing this work's delegation so revoking or narrowing stops actively running
+     * (and approval-waiting) helpers immediately while keeping open `ask-user` questions intact until settled.
+     */
+    follow(run: Run) { if (invalidated) { void stopSdkRun(run).catch(() => undefined); return; } track(run, true); },
     release() { active.clear(); done.abort(); release(); },
   };
 }

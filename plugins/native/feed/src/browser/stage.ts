@@ -1,5 +1,5 @@
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
-import { composing, readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { composing, isAbortError, readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { FEED_PAGE_SIZE } from "../constants.js";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FeedStageData, FeedReaderData } from "../query-actions.js";
@@ -209,7 +209,7 @@ async function loadPersistedDetail(
     publish();
     return detail;
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") return null;
+    if (isAbortError(error)) return null;
     if (state.selected === id && state.detailRequest === controller) {
       try { check(); if (hadDetail) page.error(error); else showDetailPlaceholder(page, molisWorkRequest.text(error, uiText.text("feed.stage.could-not-load-item")), true); }
       catch { /* A departed reader keeps no late result. */ }

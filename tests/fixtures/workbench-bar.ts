@@ -68,7 +68,9 @@ export async function selectMatter(browser: Workbench, id: string, name: string)
   }
   await browser.waitFor(visible);
   await browser.click(row);
-  // A refresh can paint the new title before the switch's view transition closes the panel.
+  // A refresh can paint the title early. The switch closes the panel inside the view transition's
+  // update callback, while the old picture can still cover the next press on the project circle.
   await browser.waitFor(`${panel}.hidden && document.querySelector('${row}')?.ariaCurrent === 'page'
-    && document.querySelector('[data-bar-menu=projects]').ariaLabel.includes(${JSON.stringify(name)})`);
+    && document.querySelector('[data-bar-menu=projects]').ariaLabel.includes(${JSON.stringify(name)})
+    && !document.documentElement.matches(':active-view-transition')`);
 }

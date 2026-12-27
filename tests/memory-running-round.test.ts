@@ -10,6 +10,7 @@ import { grantMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { memoryServiceHome, originalMemorySources, scriptedMemoryExtraction } from "./fixtures/memory-service-home.js";
+import { createMemoryPromotion } from "../horizontal/memory/dist/forgetting.js";
 import { roundLookups } from "../horizontal/agent-host/dist/rounds/memory.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 
@@ -129,7 +130,7 @@ test("what a round looked up stands until the person takes it back from this rea
   await service.change(ai, { memory_id: byAi, action: "disable" }); await service.change(person, { memory_id: reworded, action: "update", text: "海报用深蓝" });
   assert.deepEqual([stands(byAi), stands(reworded)], [true, true]);
   await service.forget({ ...person, operation_id: "forget-it" }, [byAi]);
-  await service.change(person, { memory_id: reworded, action: "spaces", spaces: ["there"] });
+  await service.change({ ...person, project_id: null }, { memory_id: reworded, action: "spaces", spaces: ["there"] });
   await service.change(person, { memory_id: stopped, action: "disable" });
   await service.change(person, { memory_id: limited, action: "spaces", spaces: ["here"], character: mina });
   assert.deepEqual([stands(byAi), stands(reworded), stands(stopped), stands(limited), stands(limited, { ...ai, character: mina })], [false, false, false, false, true]);
@@ -181,4 +182,78 @@ test("assertStands stops a plugin reader on card downgrade full->usual and bridg
   const { memory_kind: _kind, ...unknown } = env.ledger().changesOf(promotedId)[0]!, assistantHere = { ...assistant, session_id: "talk", spaces: ["*", "here", PERSONAL] };
   env.ledger().saveChange({ ...unknown, change_id: "no-kind", memory_id: "no-kind" });
   assert.deepEqual([plugin, { ...assistantHere, for_plugin: CODING }, assistantHere].map(reader => stands("no-kind", reader)), [false, false, true]);
+});
+
+test("P1-14 assertStands enforces character_id across write, update/reclassify/renew, replace, partial erase, candidate accept, and promotion", { timeout: 60_000 }, async t => {
+  let now = Date.parse("2026-11-04T08:00:00Z");
+  const originals = originalMemorySources(["here"]), extraction = scriptedMemoryExtraction();
+  const env = await memoryServiceHome(t, { projects: ["here"], sources: originals.port, generate: extraction.generate, now: () => new Date(now) }), service = await env.open();
+  const mina = { id: "mina", title: "米娜" }, leo = { id: "leo", title: "里奥" };
+  const person: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "ui", person: true, current_scene: "common", purpose: "management" };
+  const baseAi: MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "here", consumer: "assistant", current_scene: "assistant", session_id: "talk", spaces: ["*", "here"] };
+  const aiMina: MemoryCaller = { ...baseAi, character: mina }, aiLeo: MemoryCaller = { ...baseAi, character: leo };
+  const stands = (id: string, reader: MemoryCaller) => {
+    try { service.assertStands(reader, [id]); return true; }
+    catch (error) { assert.equal((error as { code: string }).code, "memory.forbidden"); return false; }
+  };
+  const assertMinaOnly = (id: string, label: string) => {
+    assert.equal(env.ledger().changesOf(id)[0]?.character_id, mina.id, `${label}: latest change records character_id`);
+    assert.deepEqual([stands(id, aiMina), stands(id, aiLeo), stands(id, baseAi)], [true, false, false], label);
+  };
+
+  // 1) Direct write with for_character: true (writes.ts commitApproved created path).
+  const written = await service.write(aiMina, { for_character: true, text: "米娜记住：开头先问好", said: "米娜记住：开头先问好" }, { originals: ["米娜记住：开头先问好"] });
+  const writtenId = written.memory!.memory_id;
+  assertMinaOnly(writtenId, "direct character write");
+
+  // 2) Mutations: update, reclassify, disable/enable preserve character_id on the latest change record.
+  await service.change(person, { memory_id: writtenId, action: "update", text: "米娜记住：开头简短问好" });
+  assertMinaOnly(writtenId, "after update");
+  await service.change(person, { memory_id: writtenId, action: "reclassify", kind: "preference", classification: { scenes: ["common"], lifecycle: "long-term" } });
+  assertMinaOnly(writtenId, "after reclassify");
+  await service.change(person, { memory_id: writtenId, action: "disable" });
+  await service.change(person, { memory_id: writtenId, action: "enable" });
+  assertMinaOnly(writtenId, "after disable/enable");
+
+  // 2b) Renew on a short-term character memory preserves character_id.
+  const shortTerm = await service.write(aiMina, { for_character: true, text: "米娜本周活动用蓝色", said: "米娜本周活动用蓝色", expires_at: new Date(now + 1000).toISOString() }, { originals: ["米娜本周活动用蓝色"] });
+  const shortId = shortTerm.memory!.memory_id;
+  assertMinaOnly(shortId, "short-term character write");
+  now += 2000;
+  await service.change(person, { memory_id: shortId, action: "renew", expires_at: new Date(now + 86_400_000).toISOString() });
+  assertMinaOnly(shortId, "after renew");
+
+  // 3) Replacement write (writes.ts commitApproved replaced path) preserves target's character_id.
+  const toReplace = (await service.write(aiMina, { for_character: true, text: "米娜记住：先写结论", said: "米娜记住：先写结论" }, { originals: ["米娜记住：先写结论"] })).memory!.memory_id;
+  const replaced = await service.write(person, { replaces: toReplace, text: "米娜记住：先写结论再列编号2580" });
+  assert.equal(replaced.outcome, "replaced");
+  const replacedId = replaced.memory!.memory_id;
+  assertMinaOnly(replacedId, "replaced character write");
+
+  // 4) Partial erase creates a successor carrying character_id (writes.ts erase path).
+  const erased = await service.change(person, { action: "erase", memory_id: replacedId, passage: "2580" });
+  assert.ok(erased.memory?.memory_id);
+  assertMinaOnly(erased.memory.memory_id, "partial erase successor");
+
+  // 5) Candidate accept preserves character_id (candidates.ts accept path).
+  const candidate = await service.propose({ ...aiMina, operation_id: "char-cand" }, { text: "米娜待审批偏好", kind: "preference", basis: "inferred", why: "提过", from: "work", character_id: mina.id });
+  const accepted = await service.accept(person, candidate.candidate_id, { expected_version: candidate.version });
+  assertMinaOnly(accepted.memory!.memory_id, "accepted character candidate");
+
+  // 6) Auto-promoted character memory (forgetting.ts recordPromoted path).
+  const promoCand = await service.propose({ ...aiMina, operation_id: "char-promo-cand" }, { text: "米娜自动偏好", kind: "preference", basis: "explicit", why: "提过", from: "work", character_id: mina.id });
+  const promotion = createMemoryPromotion({ ledger: env.ledger(), now: () => new Date(now), prefsIn: (actor, space) => service.prefsFor(actor, space === "*" ? "personal" : "project", space === "*" ? null : space), cardEverywhere: () => false });
+  const promoMemId = "mem-promoted-mina";
+  promotion.recordPromoted({ actor_id: LOCAL_PERSON_ACTOR_ID }, {
+    operation_id: "promo-op-mina",
+    candidate_id: promoCand.candidate_id,
+    entry: {
+      memory_id: promoMemId, version: 1, text: "米娜自动偏好", origin: "auto", tags: [], tombstoned: false,
+      created_at_ms: now, updated_at_ms: now,
+      meta: { kind: "preference", source: "auto", basis: "explicit", applies_when: { spaces: ["here"], characters: [mina.id] } },
+    },
+    policy: { policy: "molis-memory-gate", version: 1 },
+    at: new Date(now).toISOString(),
+  });
+  assertMinaOnly(promoMemId, "recordPromoted character memory");
 });

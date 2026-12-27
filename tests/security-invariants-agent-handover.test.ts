@@ -1550,8 +1550,9 @@ for (const spoke of [false, true]) test(`S-agent-handout S-continuation-start C-
   await w.adapter.collaboration!.control(OWNER.project_id, { kind: "cancel-wait", wait_id: wait.wait_id }, OWNER.actor_id);
   held.resolve();
   await until(async () => (await stepsOf(w))[0] === "succeeded");
-  await new Promise(resolve => setTimeout(resolve, 2_500));
-  assert.deepEqual([(await w.rounds()).length, told.length], [before, 0]);
+  await w.restart();
+  assert.equal(openWait((await w.adapter.collaboration!.read(OWNER.project_id, w.session.session_id))[0]), undefined);
+  assert.deepEqual([(await w.rounds()).length, told.length, w.answers.length], [before, 0, 0]);
   await w.ended((await w.start("WRITE_THE_REPORT: go on.")).ref);
   assert.match(told[0]!, /March is right/u);
   assert.deepEqual(w.failures, []);

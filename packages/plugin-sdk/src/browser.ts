@@ -218,16 +218,21 @@ export function afterPress(inside: (target: Node) => boolean, signal?: AbortSign
   // and then; what waited is drawn after it.
   const over = (event?: Event) => {
     clearTimeout(timer);
+    if (!held && !waiting.size) return;
     timer = window.setTimeout(flush, event?.type === "pointerup" && (event as PointerEvent).pointerType !== "mouse" ? tapMs : 0);
   };
   window.addEventListener("pointerdown", event => {
+    if (typeof event.button === "number" && event.button !== 0) return;
     clearTimeout(timer);
-    if (event.target instanceof Node && inside(event.target)) held = true;
+    const target = event.target;
+    const select = (target instanceof Element ? target : target instanceof Node ? target.parentElement : null)?.closest("select");
+    if (!select && target instanceof Node && inside(target)) held = true;
     else flush();
   }, { capture: true, signal });
   window.addEventListener("click", () => { held = false; over(); }, { capture: true, signal });
-  for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, over, { capture: true, signal });
+  for (const type of ["pointerup", "pointercancel", "contextmenu", "dragstart"]) window.addEventListener(type, over, { capture: true, signal });
   window.addEventListener("blur", event => { if (event.target === window) over(); }, { signal });
+  if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => over(), { signal });
   return draw => {
     if (held) waiting.add(draw);
     else {
@@ -253,7 +258,7 @@ export function pressOver(inside: (target: Node) => boolean, signal?: AbortSigna
 /** Self-contained CJK IME guard factory (zero outer references, safe to serialize via `.toString()`). */
 export function createImeGuard(tailMs = 500): ImeGuard {
   let active = false, endedAt = -1;
-  const stamp = (at?: number) => Number.isFinite(at) ? (at as number) : Date.now();
+  const stamp = (at?: number) => Number.isFinite(at) ? (at as number) : performance.now();
   const recent = (at?: number) => endedAt >= 0 && (at = stamp(at)) >= endedAt && at - endedAt < tailMs;
   const plain = (e: ImeGuardKeyEvent) => !e.metaKey && !e.ctrlKey && !e.altKey;
   const start = () => { active = true; endedAt = -1; };
@@ -265,7 +270,7 @@ export function createImeGuard(tailMs = 500): ImeGuard {
       const e = event || {}, k = e.key;
       if (active || e.isComposing || e.keyCode === 229 || k === "Process") return true;
       if (plain(e) && (k == null || ["Enter", "Escape", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(k)) && recent(e.timeStamp)) return true;
-      if (k == null || !["Shift", "Control", "Meta", "Alt", "CapsLock"].includes(k)) endedAt = -1;
+      if (k != null && !["Shift", "Control", "Meta", "Alt", "CapsLock"].includes(k)) endedAt = -1;
       return false;
     },
     enter(event): boolean {

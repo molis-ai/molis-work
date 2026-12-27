@@ -216,6 +216,48 @@ export const ACTIVITY_PREVIEW_CHARS = 16_384;
 
 const desktopSurfaces = new WeakMap<PrologueStreamState, Set<string>>();
 const desktopObservations = new WeakMap<PrologueStreamState, Set<string>>();
+const streamRoots = new WeakMap<PrologueStreamState, string>();
+const streamFileNumbers = new WeakMap<PrologueStreamState, Map<string, number>>();
+
+/** Canonical POSIX form for matching file-change paths across write calls and `turn-changes`, before redaction. */
+export function normalizeWritePath(raw: string, root?: string): string {
+  const slash = raw.trim().replaceAll("\\", "/");
+  if (!slash) return "";
+  const collapse = (input: string): string => {
+    const abs = input.startsWith("/");
+    const parts: string[] = [];
+    for (const segment of input.split("/")) {
+      if (!segment || segment === ".") continue;
+      if (segment === "..") {
+        if (parts.length && parts.at(-1) !== "..") parts.pop();
+        else if (!abs) parts.push("..");
+      } else parts.push(segment);
+    }
+    return (abs ? "/" : "") + parts.join("/");
+  };
+  let normalized = collapse(slash);
+  if (root) {
+    const normalizedRoot = collapse(root.trim().replaceAll("\\", "/")).replace(/\/+$/u, "");
+    if (normalizedRoot && normalized.startsWith(`${normalizedRoot}/`)) normalized = normalized.slice(normalizedRoot.length + 1);
+  }
+  return normalized.replace(/^(?:\.\/)+/u, "").replace(/\/+$/u, "");
+}
+
+function fileNumberFor(state: PrologueStreamState, rawPath: string): number | undefined {
+  const key = normalizeWritePath(rawPath, streamRoots.get(state));
+  if (!key) return undefined;
+  let files = streamFileNumbers.get(state);
+  if (!files) {
+    files = new Map<string, number>();
+    streamFileNumbers.set(state, files);
+  }
+  let id = files.get(key);
+  if (id === undefined) {
+    id = files.size;
+    files.set(key, id);
+  }
+  return id;
+}
 
 function remember(map: WeakMap<PrologueStreamState, Set<string>>, state: PrologueStreamState, id: string): void {
   const ids = map.get(state) ?? new Set<string>();
@@ -239,7 +281,7 @@ export interface RoundDesk {
  * A run's stream state before its first event, the same for a run just started and one restored. A call to any desk target
  * this session was given is a desktop step whether or not the round listed the surfaces.
  */
-export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, frozen?: Pick<AgentFrozenStart, "text_materials" | "action_tools">): PrologueStreamState {
+export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, frozen?: Pick<AgentFrozenStart, "text_materials" | "action_tools"> & Partial<Pick<AgentFrozenStart, "directory">>): PrologueStreamState {
   const state = emptyPrologueStreamState();
   state.prompt_includes_cache = promptIncludesCache;
   if (desk.skill_read_pages) state.skill_read_pages = desk.skill_read_pages;
@@ -248,6 +290,7 @@ export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, fr
   if (desk.pictures?.length) state.pictures = desk.pictures;
   if (desk.switched_to) { state.model_requested = desk.switched_to.model_id; state.model_requested_provider = desk.switched_to.provider_id; }
   if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen);
+  if (frozen?.directory?.canonical_path) streamRoots.set(state, frozen.directory.canonical_path);
   if (desk.desktop_target) remember(desktopSurfaces, state, desk.desktop_target);
   for (const id of desk.desktop_targets ?? []) remember(desktopSurfaces, state, id);
   return state;
@@ -308,6 +351,7 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
   const nested = call.name === DELEGATION_TOOLS.start && call.input && Object.hasOwn(call.input, "subagent");
   const kind = agentToolActivityKind(nested ? "dispatch-subagent" : call.name);
   const path = kind === "file-change" ? call.input?.path ?? call.input?.file_path : undefined;
+  const fileNumber = typeof path === "string" ? fileNumberFor(state, path) : undefined;
   const file = typeof path === "string" ? redactText(path) : undefined;
   const named = file !== undefined ? clip(file) : call.name === "ask-user" ? askedOf(call.input) ?? target(call.input) : target(call.input);
   if (file !== undefined && file !== named) state.pending_write_paths.set(sequence, file);
@@ -316,6 +360,7 @@ function noteToolCall(state: PrologueStreamState, event: Extract<PrologueEvent, 
     name: call.name,
     ...(kind ? { activity_kind: kind } : {}),
     target: named,
+    ...(fileNumber !== undefined ? { file_number: fileNumber } : {}),
     ...(call.input?.capability_id === named && typeof call.input?.provider_id === "string" && { provider_id: call.input.provider_id }),
     ...(desktopCall(state, call.name, call.input) ? { surface: "desktop" as const } : {}),
     state: "started",
@@ -423,7 +468,8 @@ function applyTurnChanges(state: PrologueStreamState, event: PrologueEvent, at: 
   state.turn_changes = [...state.turn_changes, { turn: changed.turn, sequence: state.next_sequence++, at,
     files: changed.changes.map(file => {
       const shown = redactText(file.path);
-      return { path: file.path, ...(shown !== file.path ? { display_path: shown } : {}), byte_length: file.byteLength, digest: file.digest, checkpoint_id: file.checkpointId };
+      const fileNumber = fileNumberFor(state, file.path);
+      return { path: file.path, ...(shown !== file.path ? { display_path: shown } : {}), ...(fileNumber !== undefined ? { file_number: fileNumber } : {}), byte_length: file.byteLength, digest: file.digest, checkpoint_id: file.checkpointId };
     }) }];
   return true;
 }

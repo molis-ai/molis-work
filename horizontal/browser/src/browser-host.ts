@@ -269,7 +269,9 @@ export class BrowserHost {
       flatten: true,
       filter: [{ type: "page", exclude: false }],
     }).then(() => true, () => false);
-    await cdp.send("Browser.setDownloadBehavior", { behavior: "allowAndName", downloadPath: this.downloadDir, eventsEnabled: true });
+    await cdp.send("Browser.setDownloadBehavior", this.options.onlyOrigins
+      ? { behavior: "deny" }
+      : { behavior: "allowAndName", downloadPath: this.downloadDir, eventsEnabled: true });
     cdp.on("Target.targetInfoChanged", params => this.route(params, (page, info) => page.targetInfo(info)));
     cdp.on("Target.attachedToTarget", params => {
       const info = params.targetInfo as { targetId?: string; type?: string; openerId?: string } | undefined;

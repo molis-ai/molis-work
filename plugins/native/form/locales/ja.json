@@ -311,6 +311,7 @@
     "form.table.title": "データテーブルに保存",
     "form.table.target": "保存先",
     "form.table.choose": "データテーブルを選択",
+    "form.table.none": "データ表に保存しない（連携を解除）",
     "form.table.new": "新規 · {plugin}",
     "form.table.make": "新しいテーブルに保存",
     "form.table.automatic": "未追加の回答と新しい回答を自動で追加",

@@ -165,6 +165,7 @@ export interface ShelfActionPorts {
   writeCopy(itemId: string, text: string, expectedContentHash?: string): ShelfItemRecord | Promise<ShelfItemRecord>;
   findItem?(itemId: string): ShelfItemRecord | undefined;
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer };
+  openFile: import("../service.js").ShelfService["openFile"];
   extract?: ShelfMaterialPorts["extract"];
 }
 
@@ -302,7 +303,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     bindActionHandler(shelfActions.clip, async input => ({ clip: await ports.addClipboard(input.text, { concealed: input.concealed === true, types: input.types ?? [] }) })),
     bindActionHandler(shelfActions.deleteClip, async input => { await ports.deleteClipboard(input.clip_id); return { deleted: true as const }; }),
     bindActionHandler(shelfActions.clipToMaterial, async (input, caller) => ({ item: await ports.clipboardToMaterial(input.clip_id, captureControl(caller)) })),
-    ...createShelfSearchHandlers(() => ports.snapshot(), itemId => ports.readFile(itemId), ports.extract),
+    ...createShelfSearchHandlers(() => ports.snapshot(), itemId => ports.readFile(itemId), itemId => ports.openFile(itemId), ports.extract),
   ];
 }
 

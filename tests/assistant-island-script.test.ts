@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { buildSync } from "esbuild";
+import { fileURLToPath } from "node:url";
 import { showFailureWords } from "./fixtures/page-request.js";
 import test from "node:test";
 import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { browserBundle, browserModule } from "./fixtures/workbench-browser-module.js";
 import { runInNewContext } from "node:vm";
 import { isConnectionLoginUrl } from "../apps/workbench/dist/connection-need-card.js";
+import { renderPathRail, renderPathStrip } from "../apps/workbench/dist/matters-parts.js";
 import { NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-app-desktop";
 import { assistantWorkFixture } from "./fixtures/assistant-browser-contract.js";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -1523,7 +1527,816 @@ test("P1-14: Edge Wheel handoff and molis:assistant-open with files or materials
   assert.equal(editorState.boundPage, null, "file handoff detaches bound page receiver");
   assert.equal(panelOpen, true);
   assert.equal(attachedFiles.at(-1)?.name, "spec.txt");
+  assert.equal(requests.length, 3);
   assert.deepEqual(requests, ["", "items/f1/file", "items/f1/delete"], "transit file leaves Shelf once attached");
   assert.deepEqual(toasts, [], "no contradictory error toast on bound page handoff");
   activeReceiver = null;
+});
+
+test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act finally, not when settled to line", async () => {
+  const tr = pageText("en");
+  const flush = async () => {
+    for (let i = 0; i < 6; i++) await new Promise<void>(resolve => setImmediate(resolve));
+  };
+
+  class StubNode {
+    className = "";
+    innerHTML = "";
+    value = "";
+    textContent = "";
+    dataset: Record<string, string> = {};
+    attrs = new Map<string, string>();
+    listeners = new Map<string, Array<(event: unknown) => void>>();
+    children: StubNode[] = [];
+    parent: StubNode | null = null;
+    constructor(readonly tag: string) {}
+    setAttribute(name: string, value: string) { this.attrs.set(name, value); }
+    append(...nodes: StubNode[]) { for (const n of nodes) { n.parent = this; this.children.push(n); } }
+    contains(other: unknown): boolean {
+      for (let cur = other as StubNode | null; cur; cur = cur.parent) if (cur === this) return true;
+      return false;
+    }
+    addEventListener(type: string, fn: (event: unknown) => void) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    dispatch(type: string, event: Record<string, unknown>) {
+      for (const fn of [...(this.listeners.get(type) ?? [])]) fn(event);
+    }
+    closest(selector: string): StubNode | null {
+      for (let cur: StubNode | null = this; cur; cur = cur.parent) {
+        if (selector === "[data-framed-control]" && cur.dataset.framedControl) return cur;
+      }
+      return null;
+    }
+    querySelector(selector: string): StubNode | null {
+      if (selector === ".connection-need-area__note") return noteNode;
+      return null;
+    }
+    focus() {}
+  }
+
+  const noteNode = new StubNode("p");
+  const readers = new Set<{ frame(frame: { kind: string; topic?: string; seq: number }): void }>();
+  const streams = new Map<string, unknown>();
+  streams.set(JSON.stringify(["molis-work-events", undefined, "/api/events"]), {
+    readers,
+    rendered: new Set(),
+    start: noop,
+    stop: noop,
+    catchUp: noop,
+    reconnect: noop,
+  });
+
+  let hostHandler!: (body: Record<string, unknown>) => Promise<unknown>;
+  let settingsHandler!: (path: string, init?: { body?: unknown; method?: string }) => Promise<unknown>;
+
+  const molisWorkRequest = Object.assign(
+    async (url: string, init?: { body?: Record<string, unknown>; method?: string }) => {
+      if (url.startsWith("/api/settings/connectors/")) {
+        return settingsHandler(url.slice("/api/settings/connectors/".length), init);
+      }
+      return hostHandler(init?.body ?? {});
+    },
+    { show: (node: StubNode, _err: unknown, fallback?: string) => { node.textContent = fallback ?? ""; } },
+  );
+
+  const win = Object.assign(new EventTarget(), {
+    molisShellStreams: streams,
+    open: () => ({ opener: null, closed: false, close: noop, location: { replace: noop } }),
+  });
+
+  const { pageConnectionNeed } = browserModule("plugin-frame/connection-need", {
+    URL,
+    DOMException,
+    encodeURIComponent,
+    document: { activeElement: null, querySelector: () => null },
+    window: win,
+    molisWorkRequest,
+    molisWorkOpenExternalUrl: async () => {},
+    t: { text: tr },
+  });
+
+  const mountCard = () => {
+    const surface = new StubNode("section");
+    let mountFn: ((s: StubNode) => void) | null = null;
+    let unreadCount = 0;
+    let settled = true;
+    const area = {
+      surface: null as StubNode | null,
+      shown: true,
+      height: 200,
+      layout() {
+        if (!area.surface && mountFn) {
+          area.surface = surface;
+          mountFn(surface);
+        }
+      },
+      redraw(html: string) { surface.innerHTML = html; },
+      unread() { unreadCount++; settled = false; },
+      gate() { return settled ? null : { reason: "moved" as const }; },
+      close() { area.surface = null; },
+    };
+    const posted: unknown[] = [];
+    const receive = pageConnectionNeed(
+      { postMessage: (msg: unknown) => posted.push(msg) },
+      { alive: true, visible: true, own: noop, listen: () => noop },
+      { open(opts: { mount(s: StubNode): void }) { mountFn = opts.mount; return area; } },
+      "page-1",
+      (p: string) => p,
+      tr,
+      "Plugin",
+      noop,
+    );
+    const press = (controlName: string) => {
+      settled = true;
+      const btn = new StubNode("button");
+      btn.dataset.framedControl = controlName;
+      surface.append(btn);
+      surface.dispatch("click", { isTrusted: true, target: btn, preventDefault: noop });
+    };
+    return { surface, area, receive, press, unread: () => unreadCount, isSettled: () => settled };
+  };
+
+  // 1. OAuth watch fallback for cancelled / failed / expired each calls area.unread().
+  for (const terminal of ["cancelled", "failed", "expired"] as const) {
+    let authStatus: string = "pending";
+    hostHandler = async body => {
+      if (body.operation === "read") return { service_id: "slack", service_title: "Slack", connection: null };
+      if (body.operation === "prepare") {
+        return { service_id: "slack", service_title: "Slack", authorization: { authorization_id: "a-" + terminal, status: "pending", url: "", method: "oauth" } };
+      }
+      throw new Error("unexpected host op: " + String(body.operation));
+    };
+    settingsHandler = async path => {
+      if (path.startsWith("connections?service_id=")) return { connections: [] };
+      if (path === "methods/oauth/start") return { authorization_url: "https://slack.example/oauth" };
+      if (path.startsWith("authorizations/")) return { status: authStatus };
+      throw new Error("unexpected settings path: " + path);
+    };
+    const card = mountCard();
+    card.receive({ type: "connection-need-open", id: 1, target: { kind: "slot", slot_id: "slack" } });
+    await flush();
+    card.receive({ type: "connection-need-layout", id: 1, box: { x: 0, y: 0, width: 400, height: 200 } });
+    card.press("connect");
+    await flush();
+    assert.equal(card.surface.dataset.stage, "running");
+    const beforeFallback = card.unread();
+    authStatus = terminal;
+    for (const reader of [...readers]) reader.frame({ kind: "platform", topic: "connections", seq: 2 });
+    await flush();
+    assert.equal(card.surface.dataset.stage, "ask", `${terminal} returns stage to ask`);
+    assert.equal(card.unread(), beforeFallback + 1, `${terminal} watch fallback calls area.unread()`);
+    assert.equal(card.isSettled(), false, `${terminal} marks area unready`);
+  }
+
+  // 2. c.act finally calls area.unread() for stage="unsupported".
+  {
+    hostHandler = async body => {
+      if (body.operation === "read") return { service_id: "slack", service_title: "Slack", connection: null };
+      if (body.operation === "prepare") throw Object.assign(new Error("unsupported"), { code: "connector.setup.unsupported" });
+      throw new Error("unexpected op");
+    };
+    settingsHandler = async () => ({ connections: [] });
+    const card = mountCard();
+    card.receive({ type: "connection-need-open", id: 2, target: { kind: "slot", slot_id: "slack" } });
+    await flush();
+    card.receive({ type: "connection-need-layout", id: 2, box: { x: 0, y: 0, width: 400, height: 200 } });
+    const beforeUnsupported = card.unread();
+    card.press("connect");
+    await flush();
+    assert.equal(card.surface.dataset.stage, "unsupported");
+    assert.equal(card.unread(), beforeUnsupported + 1, "unsupported transition calls area.unread() in c.act finally");
+  }
+
+  // 3. c.act finally calls area.unread() for stage="other" (relogin connected a different account).
+  {
+    let authStatus = "pending";
+    hostHandler = async body => {
+      if (body.operation === "read") {
+        return {
+          service_id: "slack",
+          service_title: "Slack",
+          connection: { connection_id: "c1", label: "Old", auth_method: "oauth", state: "reauth_required" },
+        };
+      }
+      if (body.operation === "prepare") {
+        return {
+          service_id: "slack",
+          service_title: "Slack",
+          authorization: { authorization_id: "a-relogin", status: "pending", url: "", method: "oauth" },
+        };
+      }
+      throw new Error("unexpected op");
+    };
+    settingsHandler = async path => {
+      if (path.startsWith("connections?service_id=")) {
+        return { connections: [{ connection_id: "c2", account_label: "New", display_name: "New", state: "connected" }] };
+      }
+      if (path === "methods/oauth/start") return { authorization_url: "https://slack.example/relogin" };
+      if (path.startsWith("authorizations/")) return { status: authStatus, connection_id: "c2" };
+      throw new Error("unexpected settings path: " + path);
+    };
+    const card = mountCard();
+    card.receive({ type: "connection-need-open", id: 3, target: { kind: "slot", slot_id: "slack" } });
+    await flush();
+    card.receive({ type: "connection-need-layout", id: 3, box: { x: 0, y: 0, width: 400, height: 200 } });
+    card.press("relogin");
+    await flush();
+    const beforeOther = card.unread();
+    authStatus = "connected";
+    for (const reader of [...readers]) reader.frame({ kind: "platform", topic: "connections", seq: 3 });
+    await flush();
+    assert.equal(card.surface.dataset.stage, "other");
+    assert.equal(card.unread(), beforeOther + 1, "stage=other transition calls area.unread() in c.act finally");
+  }
+
+  // 4. Settling into stage="line" does NOT call area.unread() in c.act finally.
+  {
+    hostHandler = async body => {
+      if (body.operation === "read") {
+        return {
+          service_id: "slack",
+          service_title: "Slack",
+          disabled: true,
+          connection: { connection_id: "c1", label: "Work", auth_method: "oauth", state: "disconnected" },
+        };
+      }
+      if (body.operation === "enable") {
+        return {
+          service_id: "slack",
+          service_title: "Slack",
+          connection: { connection_id: "c1", label: "Work", auth_method: "oauth", state: "connected" },
+        };
+      }
+      throw new Error("unexpected op");
+    };
+    settingsHandler = async () => ({ connections: [] });
+    const card = mountCard();
+    card.receive({ type: "connection-need-open", id: 4, target: { kind: "slot", slot_id: "slack" } });
+    await flush();
+    card.receive({ type: "connection-need-layout", id: 4, box: { x: 0, y: 0, width: 400, height: 200 } });
+    const beforeEnable = card.unread();
+    card.press("enable");
+    await flush();
+    assert.equal(card.surface.dataset.stage, "line");
+    assert.equal(card.unread(), beforeEnable, "settled line stage does not re-arm area.unread()");
+  }
+});
+
+test("P1-17: afterPress and pressOver ignore non-primary buttons and <select>, release on contextmenu/dragstart/visibilitychange, and serialize standalone", async () => {
+  const sdkCode = buildSync({
+    entryPoints: [fileURLToPath(new URL("../packages/plugin-sdk/src/browser.ts", import.meta.url))],
+    bundle: true, platform: "browser", format: "iife", globalName: "sdkBrowser", write: false,
+  }).outputFiles[0]!.text;
+
+  const makeHarness = (mode: "bundle" | "toString") => {
+    class FakeNode {
+      parentElement: FakeElement | null = null;
+    }
+    class FakeElement extends FakeNode {
+      constructor(readonly tagName: string) { super(); }
+      closest(selector: string): FakeElement | null {
+        for (let cur: FakeElement | null = this; cur; cur = cur.parentElement) {
+          if (cur.tagName.toLowerCase() === selector.toLowerCase()) return cur;
+        }
+        return null;
+      }
+    }
+    const win = Object.assign(new EventTarget(), {
+      setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms),
+    });
+    const doc = new EventTarget();
+    const globals: Record<string, unknown> = {
+      window: win,
+      document: doc,
+      Node: FakeNode,
+      Element: FakeElement,
+      setTimeout,
+      clearTimeout,
+    };
+    runInNewContext(sdkCode, globals);
+    const exported = globals.sdkBrowser as {
+      afterPress: (inside: (target: unknown) => boolean, signal?: AbortSignal, tapMs?: number) => (draw: () => void) => void;
+      pressOver: (inside: (target: unknown) => boolean, signal?: AbortSignal) => () => Promise<void>;
+    };
+    let afterPressFn = exported.afterPress;
+    if (mode === "toString") {
+      // Verify standalone `.toString()` serialization used by INPUT_RECEIPTS_CLIENT_SCRIPT has zero outer references.
+      const bareGlobals: Record<string, unknown> = {
+        window: win, document: doc, Node: FakeNode, Element: FakeElement, setTimeout, clearTimeout,
+      };
+      afterPressFn = runInNewContext(`(${exported.afterPress.toString()})`, bareGlobals) as typeof exported.afterPress;
+    }
+    const button = new FakeElement("button");
+    const select = new FakeElement("select");
+    const option = new FakeElement("option");
+    option.parentElement = select;
+    const optionText = new FakeNode();
+    optionText.parentElement = option;
+    const pointerDown = (target: FakeNode, buttonCode?: number) => {
+      const ev = new Event("pointerdown");
+      Object.defineProperty(ev, "target", { value: target });
+      Object.assign(ev, { pointerType: "mouse", ...(buttonCode !== undefined ? { button: buttonCode } : {}) });
+      win.dispatchEvent(ev);
+    };
+    return { win, doc, button, select, option, optionText, pointerDown, afterPress: afterPressFn, pressOver: exported.pressOver };
+  };
+
+  for (const mode of ["bundle", "toString"] as const) {
+    const h = makeHarness(mode);
+    const ac = new AbortController();
+    const settled = h.afterPress(() => true, ac.signal, 20);
+    let draws = 0;
+
+    // Non-primary buttons (right-click button: 2, middle-click button: 1) must not hold redraws.
+    for (const code of [1, 2]) {
+      h.pointerDown(h.button, code);
+      settled(() => { draws++; });
+      assert.equal(draws, code, `${mode}: pointerdown with button=${code} must not defer draws`);
+    }
+
+    // Native <select>, <option>, and text node inside <option> must not hold redraws.
+    for (const target of [h.select, h.option, h.optionText]) {
+      const before = draws;
+      h.pointerDown(target, 0);
+      settled(() => { draws++; });
+      assert.equal(draws, before + 1, `${mode}: pointerdown on select/option must not defer draws`);
+    }
+
+    // Primary press on a regular button holds draws; contextmenu, dragstart, and document.visibilitychange each release it.
+    for (const [label, release] of [
+      ["contextmenu", () => h.win.dispatchEvent(new Event("contextmenu"))],
+      ["dragstart", () => h.win.dispatchEvent(new Event("dragstart"))],
+      ["visibilitychange", () => h.doc.dispatchEvent(new Event("visibilitychange"))],
+    ] as const) {
+      const before = draws;
+      h.pointerDown(h.button, 0);
+      settled(() => { draws++; });
+      assert.equal(draws, before, `${mode}: primary button press holds draw before ${label}`);
+      release();
+      await new Promise<void>(resolve => setTimeout(resolve, 15));
+      assert.equal(draws, before + 1, `${mode}: ${label} releases held draw`);
+    }
+
+    ac.abort();
+  }
+
+  // pressOver shares afterPress: resolves immediately on right-click / <select>, and releases on contextmenu.
+  const h = makeHarness("bundle");
+  const ac = new AbortController();
+  const wait = h.pressOver(() => true, ac.signal);
+  h.pointerDown(h.button, 2);
+  await wait();
+  h.pointerDown(h.select, 0);
+  await wait();
+  let resolved = false;
+  h.pointerDown(h.button, 0);
+  const pending = wait().then(() => { resolved = true; });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(resolved, false, "pressOver waits while primary button is held");
+  h.win.dispatchEvent(new Event("contextmenu"));
+  await pending;
+  assert.equal(resolved, true, "pressOver resolves on contextmenu");
+  ac.abort();
+});
+
+test("P2-12: Matters rail and strip distinguish data-mt-back from data-mt-go, keeping focus across redraws and opening place on click", async () => {
+  const nowView = {
+    key: "k1",
+    lead: "Now",
+    why: "Waiting on review",
+    title: "Draft launch brief",
+    state: "now" as const,
+    actions: "",
+    canPutOff: true,
+  };
+
+  // 1. Rendered HTML uses data-mt-go on .mt-title and distinct data-mt-back on "back to this" when here=false.
+  const [railHtml, stripHtml] = withPageText("en", [], () => [
+    renderPathRail({ settled: [], now: nowView, next: [] }, false, "line"),
+    renderPathStrip(nowView, false),
+  ]);
+  for (const [label, html] of [["rail", railHtml], ["strip", stripHtml]] as const) {
+    assert.equal((html.match(/data-mt-go="k1"/g) ?? []).length, 1, `${label}: exactly one data-mt-go="k1" (title button)`);
+    assert.equal((html.match(/data-mt-back="k1"/g) ?? []).length, 1, `${label}: distinct data-mt-back="k1" (back-to-this button)`);
+  }
+
+  // 2. Real createMatters preserves focus on [data-mt-back] across drawBeside() redraws and routes clicks to host.openPlace.
+  const toCamel = (name: string) => name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+  const escapeCss = (value: string) => value.replace(/["\\]/g, "\\$&");
+
+  class MattersNode {
+    className = "";
+    textContent = "";
+    dataset: Record<string, string> = {};
+    attrMap = new Map<string, string>();
+    children: MattersNode[] = [];
+    parentElement: MattersNode | null = null;
+    listeners = new Map<string, Array<(event: unknown) => void>>();
+    private _html = "";
+    constructor(readonly tagName: string) {}
+    get attributes() { return [...this.attrMap.entries()].map(([name, value]) => ({ name, value })); }
+    get isConnected() { return this.parentElement !== null; }
+    setAttribute(name: string, value: string) {
+      this.attrMap.set(name, String(value));
+      if (name.startsWith("data-")) this.dataset[toCamel(name)] = String(value);
+    }
+    getAttribute(name: string) {
+      if (name.startsWith("data-")) {
+        const key = toCamel(name);
+        if (key in this.dataset) return this.dataset[key]!;
+      }
+      return this.attrMap.get(name) ?? null;
+    }
+    hasAttribute(name: string) { return this.getAttribute(name) !== null; }
+    removeAttribute(name: string) {
+      this.attrMap.delete(name);
+      if (name.startsWith("data-")) delete this.dataset[toCamel(name)];
+    }
+    toggleAttribute(name: string, force?: boolean) {
+      const on = force ?? !this.hasAttribute(name);
+      if (on) this.setAttribute(name, ""); else this.removeAttribute(name);
+      return on;
+    }
+    append(...nodes: MattersNode[]) {
+      for (const n of nodes) { n.parentElement = this; this.children.push(n); }
+    }
+    before(node: MattersNode) {
+      node.parentElement = this.parentElement;
+      if (this.parentElement) this.parentElement.children.unshift(node);
+    }
+    remove() {
+      if (!this.parentElement) return;
+      const idx = this.parentElement.children.indexOf(this);
+      if (idx >= 0) this.parentElement.children.splice(idx, 1);
+      this.parentElement = null;
+    }
+    contains(other: unknown): boolean {
+      for (let cur = other as MattersNode | null; cur; cur = cur.parentElement) if (cur === this) return true;
+      return false;
+    }
+    matches(selector: string): boolean {
+      if (selector === "button,a,input") return ["BUTTON", "A", "INPUT"].includes(this.tagName);
+      const attrMatch = /^\[([a-z0-9-]+)(?:="((?:\\.|[^"\\])*)")?\]$/i.exec(selector.trim());
+      if (attrMatch) {
+        const val = this.getAttribute(attrMatch[1]!);
+        return attrMatch[2] === undefined ? val !== null : val === attrMatch[2].replace(/\\(.)/g, "$1");
+      }
+      return false;
+    }
+    closest(selector: string): MattersNode | null {
+      for (let cur: MattersNode | null = this; cur; cur = cur.parentElement) {
+        if (cur.matches(selector)) return cur;
+      }
+      return null;
+    }
+    querySelectorAll(selector: string): MattersNode[] {
+      const found: MattersNode[] = [];
+      const walk = (root: MattersNode) => {
+        for (const child of root.children) {
+          if (child.matches(selector)) found.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return found;
+    }
+    querySelector(selector: string): MattersNode | null { return this.querySelectorAll(selector)[0] ?? null; }
+    addEventListener(type: string, fn: (event: unknown) => void) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    dispatch(type: string, event: Record<string, unknown>) {
+      for (const fn of [...(this.listeners.get(type) ?? [])]) fn(event);
+    }
+    getClientRects() { return [{ width: 320, height: 600 }]; }
+    getBoundingClientRect() { return { left: 0, top: 0, right: 320, bottom: 600, width: 320, height: 600 }; }
+    focus() { doc.activeElement = this; }
+    get innerHTML() { return this._html; }
+    set innerHTML(html: string) {
+      this._html = html;
+      this.children = [];
+      const unesc = (s: string) => s.replace(/&quot;/g, "\"").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+      for (const match of html.matchAll(/<button\b([^>]*)>/g)) {
+        const btn = new MattersNode("BUTTON");
+        for (const attr of match[1]!.matchAll(/\b(data-mt-[a-z-]+)(?:="([^"]*)")?/g)) {
+          btn.setAttribute(attr[1]!, unesc(attr[2] ?? ""));
+        }
+        this.append(btn);
+      }
+    }
+  }
+
+  const head = new MattersNode("HEAD");
+  const body = new MattersNode("BODY");
+  const dir = new MattersNode("DIV");
+  const col = new MattersNode("DIV");
+  dir.append(col);
+  body.append(dir);
+
+  const doc = Object.assign(new EventTarget(), {
+    head,
+    body,
+    documentElement: { lang: "en" },
+    activeElement: null as MattersNode | null,
+    createElement: (tag: string) => new MattersNode(tag.toUpperCase()),
+    querySelector: () => null,
+  });
+  const win = Object.assign(new EventTarget(), {
+    setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms),
+    clearTimeout,
+    matchMedia: () => ({ matches: true }),
+    requestAnimationFrame: (fn: () => void) => { fn(); return 1; },
+  });
+  const storage = new Map<string, string>([[`molis.matters.beside:p1`, JSON.stringify({ side: "line" })]]);
+  const sessionStorage = {
+    getItem: (k: string) => storage.get(k) ?? null,
+    setItem: (k: string, v: string) => { storage.set(k, v); },
+    removeItem: (k: string) => { storage.delete(k); },
+  };
+
+  const { createMatters } = runInNewContext(
+    pageTextScript("en") + "\n" + browserBundle("browser/matters/entry"),
+    {
+      document: doc,
+      window: win,
+      HTMLElement: MattersNode,
+      Element: MattersNode,
+      Node: MattersNode,
+      CSS: { escape: escapeCss },
+      sessionStorage,
+      setTimeout,
+      clearTimeout,
+      addEventListener: (type: string, fn: EventListener) => win.addEventListener(type, fn),
+      requestAnimationFrame: win.requestAnimationFrame,
+      matchMedia: win.matchMedia,
+    },
+  );
+
+  let itemTitle = "Draft launch brief";
+  let lineChanged: (() => void) | null = null;
+  const openedPlaces: unknown[] = [];
+  const stepKey = JSON.stringify(["pages_document", "doc-1"]);
+  const makeView = () => ({
+    mainline: {
+      revision: "r1",
+      items: [{ item_id: "i1", name: itemTitle, source: { kind: "pages_document", id: "doc-1" } }],
+      groups: [],
+      completed: [],
+      completed_total: 0,
+      first: null,
+    },
+    resolved: {
+      i1: {
+        title: itemTitle,
+        state: "ok",
+        light: false,
+        plugin_title: "Pages",
+        source: { kind: "pages_document", id: "doc-1" },
+        open: { surface: "pages", id: "doc-1", title: itemTitle },
+      },
+    },
+    subject_items: { "pages_document:doc-1": "i1" },
+    task_items: {},
+    sources: [],
+    makes: [],
+  });
+  const makeLine = () => ({
+    ready: true,
+    events: [{
+      id: "ev-1",
+      subject: { kind: "pages_document", id: "doc-1" },
+      title: itemTitle,
+      summary: "Waiting on review",
+      wing: "now",
+      placement: "active",
+      rank: 0,
+      occurred_at: "2026-12-25T10:00:00.000Z",
+      needs_attention: true,
+      waiting: true,
+      origin: { icon: "file-text", title: "Pages" },
+      open: { kind: "item", surface: "pages", id: "doc-1", title: itemTitle },
+      tasks: { running: 0, waiting: 0, refs: [] },
+    }],
+    tasks: [],
+    putOffs: [],
+  });
+
+  const matters = createMatters({
+    projectId: "p1",
+    view: { read: makeView, state: () => "ready", refresh: async () => {}, changed: noop },
+    line: {
+      read: makeLine,
+      whole: noop,
+      changed: (fn: () => void) => { lineChanged = fn; },
+      questions: () => "",
+      putOff: noop,
+      passOver: noop,
+      takeBack: noop,
+    },
+    column: { list: col, isOpen: () => true, lend: noop, changed: noop },
+    front: () => ({ surface: "notes", id: "other-page" }),
+    pluginTitle: (s: string) => s,
+    call: async () => ({}),
+    openPlace: (place: unknown) => { openedPlaces.push(place); },
+    openObject: async () => {},
+    openPage: noop,
+    putIn: noop,
+    ask: noop,
+    toast: noop,
+    undoable: noop,
+  });
+
+  matters.beside();
+  const rail = dir.children.find(n => "mattersRail" in n.dataset);
+  assert.ok(rail, "rail element must be mounted beside directory column");
+  const backSel = `[data-mt-back="${escapeCss(stepKey)}"]`;
+  const goSel = `[data-mt-go="${escapeCss(stepKey)}"]`;
+  const backBtn = rail.querySelector(backSel);
+  const titleBtn = rail.querySelector(goSel);
+  assert.ok(backBtn && titleBtn && backBtn !== titleBtn, "rail has distinct title (data-mt-go) and back (data-mt-back) buttons");
+
+  // Focus the back button and trigger a live redraw with an updated title.
+  backBtn.focus();
+  assert.equal(doc.activeElement, backBtn);
+  itemTitle = "Draft launch brief (updated)";
+  lineChanged!();
+  const backBtnAfter = rail.querySelector(backSel);
+  const titleBtnAfter = rail.querySelector(goSel);
+  assert.ok(backBtnAfter && titleBtnAfter);
+  assert.equal(doc.activeElement, backBtnAfter, "focus must remain on [data-mt-back] rather than jumping to [data-mt-go]");
+
+  // Clicking [data-mt-back] opens the step's place.
+  rail.dispatch("click", { target: backBtnAfter, preventDefault: noop, stopImmediatePropagation: noop });
+  assert.deepEqual(structuredClone(openedPlaces), [{ kind: "item", surface: "pages", id: "doc-1", title: "Draft launch brief (updated)" }]);
+});
+
+test("P2-13: roomForCard lends --assistant-card-room for [data-unsettled], tracks unsettled ids in asks(), and releases on removal", () => {
+  class CardNode {
+    className = "";
+    dataset: Record<string, string> = {};
+    attrMap = new Map<string, string>();
+    children: CardNode[] = [];
+    parentElement: CardNode | null = null;
+    listeners = new Map<string, Array<(event: unknown) => void>>();
+    offsetHeight = 320;
+    clientHeight = 200;
+    scrollHeight = 220;
+    scrollTop = 0;
+    rect = { top: 40, bottom: 240, height: 200, left: 0, right: 320, width: 320 };
+    props = new Map<string, string>();
+    style = {
+      setProperty: (name: string, value: string) => { this.props.set(name, value); },
+      removeProperty: (name: string) => { this.props.delete(name); },
+      getPropertyValue: (name: string) => this.props.get(name) ?? "",
+    };
+    constructor(readonly tagName = "DIV") {}
+    setAttribute(name: string, value: string) {
+      this.attrMap.set(name, String(value));
+      if (name.startsWith("data-")) {
+        const key = name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+        this.dataset[key] = String(value);
+      }
+    }
+    getAttribute(name: string) {
+      if (name.startsWith("data-")) {
+        const key = name.slice(5).replace(/-([a-z])/g, (_, ch: string) => ch.toUpperCase());
+        if (key in this.dataset) return this.dataset[key]!;
+      }
+      return this.attrMap.get(name) ?? null;
+    }
+    hasAttribute(name: string) { return this.getAttribute(name) !== null; }
+    append(...nodes: CardNode[]) {
+      for (const n of nodes) { n.parentElement = this; this.children.push(n); }
+    }
+    remove() {
+      if (!this.parentElement) return;
+      const idx = this.parentElement.children.indexOf(this);
+      if (idx >= 0) this.parentElement.children.splice(idx, 1);
+      this.parentElement = null;
+    }
+    matches(selector: string): boolean {
+      return selector.split(",").map(s => s.trim()).some(part => {
+        if (part === ".assistant-card--review[data-review]") {
+          return this.className.split(/\s+/).includes("assistant-card--review") && this.hasAttribute("data-review");
+        }
+        const m = /^\[([a-z0-9-]+)\]$/i.exec(part);
+        return m ? this.hasAttribute(m[1]!) : false;
+      });
+    }
+    closest(selector: string): CardNode | null {
+      for (let cur: CardNode | null = this; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
+      return null;
+    }
+    querySelectorAll(selector: string): CardNode[] {
+      const found: CardNode[] = [];
+      const walk = (root: CardNode) => {
+        for (const child of root.children) {
+          if (child.matches(selector)) found.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return found;
+    }
+    querySelector(selector: string): CardNode | null { return this.querySelectorAll(selector)[0] ?? null; }
+    getClientRects() { return [this.rect]; }
+    getBoundingClientRect() { return this.rect; }
+    addEventListener(type: string, fn: (event: unknown) => void) {
+      const list = this.listeners.get(type) ?? [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    dispatch(type: string, event: Record<string, unknown>) {
+      for (const fn of [...(this.listeners.get(type) ?? [])]) fn(event);
+    }
+  }
+
+  let onMutation!: (records: Array<{ target: unknown; attributeName: string | null; oldValue: string | null }>) => void;
+  class FakeMutationObserver {
+    constructor(cb: typeof onMutation) { onMutation = cb; }
+    observe() {}
+    disconnect() {}
+  }
+  class FakeResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+
+  const panel = new CardNode("DIV");
+  const conversation = new CardNode("DIV");
+  conversation.setAttribute("data-follow", "following");
+  conversation.rect = { top: 40, bottom: 240, height: 200, left: 0, right: 320, width: 320 };
+  panel.append(conversation);
+
+  const followCalls: string[] = [];
+  const ac = new AbortController();
+  const { roomForCard } = assistantModule("card-room", {
+    MutationObserver: FakeMutationObserver,
+    ResizeObserver: FakeResizeObserver,
+    KeyboardEvent: class {},
+    performance: { now: () => 10_000 },
+    getComputedStyle: () => ({ bottom: "16px" }),
+    window: {
+      molisFollow: () => ({
+        release: () => followCalls.push("release"),
+        toLatest: () => followCalls.push("toLatest"),
+        resume: () => followCalls.push("resume"),
+      }),
+    },
+  });
+
+  const controller = roomForCard(panel, ac.signal);
+
+  // 1. Inserting an unsettled recovery card lends --assistant-card-room on the panel.
+  const unsettled1 = new CardNode("DIV");
+  unsettled1.setAttribute("data-unsettled", "rev-1");
+  unsettled1.rect = { top: 60, bottom: 240, height: 180, left: 0, right: 320, width: 320 };
+  conversation.append(unsettled1);
+  onMutation([{ target: conversation, attributeName: null, oldValue: null }]);
+  assert.ok(panel.style.getPropertyValue("--assistant-card-room").endsWith("px"), "unsettled card lends panel room");
+
+  // 2. Detached conversation ignores card until arrive(unsettledCard) brings the person to it.
+  unsettled1.remove();
+  onMutation([{ target: conversation, attributeName: null, oldValue: null }]);
+  assert.equal(panel.style.getPropertyValue("--assistant-card-room"), "", "removing unsettled card releases room");
+
+  conversation.setAttribute("data-follow", "detached");
+  conversation.append(unsettled1);
+  onMutation([{ target: conversation, attributeName: null, oldValue: null }]);
+  assert.equal(panel.style.getPropertyValue("--assistant-card-room"), "", "detached reader is left alone before arrive()");
+
+  controller.arrive(unsettled1);
+  assert.ok(panel.style.getPropertyValue("--assistant-card-room").endsWith("px"), "arrive() on [data-unsettled] lends room");
+
+  // 3. Replacing unsettled rev-1 with unsettled rev-2 while stayed scrolls to bring rev-2 into view (distinct asks() ids).
+  conversation.setAttribute("data-follow", "following");
+  conversation.scrollHeight = 900;
+  conversation.scrollTop = 0;
+  // Mark person stayed on rev-1 via click, then redraw same rev-1 (same asks() id -> no scroll).
+  panel.dispatch("click", { target: unsettled1 });
+  unsettled1.rect = { top: 440, bottom: 620, height: 180, left: 0, right: 320, width: 320 };
+  onMutation([{ target: conversation, attributeName: null, oldValue: null }]);
+  assert.equal(conversation.scrollTop, 0, "redraw of same data-unsettled id is not treated as a new card");
+
+  // Now replace rev-1 with rev-2: asks() sees "unsettled:rev-2" != "unsettled:rev-1", so it brings rev-2 into view.
+  unsettled1.remove();
+  const unsettled2 = new CardNode("DIV");
+  unsettled2.setAttribute("data-unsettled", "rev-2");
+  unsettled2.rect = { top: 440, bottom: 620, height: 180, left: 0, right: 320, width: 320 };
+  conversation.append(unsettled2);
+  onMutation([{ target: conversation, attributeName: null, oldValue: null }]);
+  assert.equal(conversation.scrollTop, 384, "new data-unsettled id scrolls into view (440 - 40 - GAP 16 = 384)");
+  assert.deepEqual(followCalls, ["release"]);
+
+  // 4. Removing the final unsettled card releases --assistant-card-room and returns follow to latest.
+  unsettled2.remove();
+  onMutation([{ target: conversation, attributeName: null, oldValue: null }]);
+  assert.equal(panel.style.getPropertyValue("--assistant-card-room"), "", "room cleared after unsettled card resolves");
+  assert.deepEqual(followCalls, ["release", "toLatest"]);
+  ac.abort();
 });

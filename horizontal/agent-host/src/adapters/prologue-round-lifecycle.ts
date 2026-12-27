@@ -260,7 +260,6 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     void at.codeIntelligence?.close().catch(() => undefined);
     // Nothing more is computed for the round, and its reminders it never read are taken back (62-4B-1f).
     void at.reminders?.dispose().catch(() => undefined);
-    at.work?.release();
     at.onSettled?.();
     void deps.roundResources.expire(outputs).catch(() => undefined);
     roundEnded(deps, at, type);

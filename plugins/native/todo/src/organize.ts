@@ -544,13 +544,30 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
     for (const [part, pieces] of parts.entries()) {
       caller.signal?.throwIfAborted();
       caller.on_progress?.({ stage: "organizing", progress: part / Math.max(parts.length, 1) });
+      const kept = caller.kept_from_ai?.([
+        ...existing.map(item => ({ kind: TODO_SUBJECT_KIND, id: item.id })),
+        ...pieces.flatMap(piece => { const s = input.materials[piece.index]?.subject; return s ? [s] : []; }),
+      ]) ?? [];
+      const isKept = (kind: string, id: string) => kept.some(entry => entry.kind === kind && entry.id === id);
+      const visibleExisting = kept.length ? existing.filter(item => !isKept(TODO_SUBJECT_KIND, item.id)) : existing;
+      const visibleById = kept.length ? new Map(visibleExisting.map(item => [item.id, item])) : byId;
+      const visiblePieces = kept.length ? pieces.filter(piece => {
+        const s = input.materials[piece.index]?.subject;
+        if (s && isKept(s.kind, s.id)) {
+          unorganized.set(piece.index, "permission");
+          failure ??= new ActionError("knowledge.excluded", "Knowledge source excluded from AI access", { kind: "forbidden", text_key: "common.error.forbidden" });
+          return false;
+        }
+        return true;
+      }) : pieces;
+      if (!visiblePieces.length) continue;
       let parsed, reason: TodoMaterialFailure = "other", unread: Omit<TodoRawReply, "materials"> | undefined, replyValidate: (() => void) | undefined;
       try {
-        const { prompt, text_materials } = organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me });
+        const { prompt, text_materials } = organizePrompt(method, { materials: input.materials, pieces: visiblePieces, existing: visibleExisting, today, request: input.request, me: input.me });
         const reply = await ports.complete(prompt, { signal: caller.signal, ...(organizer ? { system: basic } : {}), output: { schema: TODO_ORGANIZE_REPLY_SCHEMA, name: "todo_organize" }, ...(text_materials ? { text_materials } : {}) });
         replyValidate = reply.validateResult;
         if (reply.json_invalid || reply.truncated) unread = { text: reply.text, ...replyFlags(reply) };
-        else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, byId, today);
+        else parsed = organizeCandidates(reply.value as TodoOrganizeReply, input.materials, visibleById, today);
       } catch (error) {
         caller.signal?.throwIfAborted();
         failure = error;
@@ -559,12 +576,12 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       }
       if (replyValidate) { replyValidate(); validators.push(replyValidate); }
       if (!parsed) {
-        const indexes = pieces.map(piece => piece.index);
+        const indexes = visiblePieces.map(piece => piece.index);
         for (const index of indexes) unorganized.set(index, reason);
         if (unread) rawReplies.push({ materials: indexes.map(index => index + 1), ...unread });
         continue;
       }
-      for (const piece of pieces) organized.add(piece.index);
+      for (const piece of visiblePieces) organized.add(piece.index);
       drafts.push(...parsed.candidates.map(draft => ({ ...draft, ref: `p${part}-${draft.ref}`, depends_on: draft.depends_on.map(ref => `p${part}-${ref}`) })));
       reference.push(...parsed.reference_only);
     }

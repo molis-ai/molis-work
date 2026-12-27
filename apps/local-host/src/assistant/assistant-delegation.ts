@@ -1,4 +1,4 @@
-import { textArgs, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
 import { Dispatches, eachRound, openPart, replyIn, stopThere, theirOwn, worksFor, type AgentHost, type DispatchConversation, type DispatchPlace, type DispatchRole, type DispatchScene, type DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentCollaborationWait, AgentConversationBoardPort, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -108,7 +108,7 @@ function assistantScene(ports: DelegationPorts, { hear, stopping, ended }: { hea
       // them (the platform's delivery report is the Assistant's rounds'), so they are what counts as done there.
       const { there } = input, listed = (there ? [] : input.requirements ?? []).map((item, index) => ({ id: `r${index + 1}`, statement: item.statement, ...(item.expected ? { expected: item.expected } : {}), requires_person: item.requires_person === true }));
       const child = store.create({ actor_id: actorId, title: input.title, scope: parent.scope.project_id, ...(parent.scope_title ? { scope_title: parent.scope_title } : {}),
-        origin: { surface: "assistant", title: `${origin ? `${origin.title} · ` : ""}${readWorkbenchText("workbench.assistant.delegation-origin", undefined, textArgs({ title: parent.title }))}` }, project_ref: workReference(parent),
+        origin: { surface: "assistant", title: parent.title }, project_ref: workReference(parent),
         delegated_by: { taskboard_id: from.board!, node_id: input.node_id, title: parent.title, acceptance: input.acceptance, ...(listed.length ? { requirements: listed.length } : {}), ...(there && input.as ? { taken: { plugin_id: there.plugin_id, role: { id: roleKey(input.as.ref)!, character_id: input.as.character_id } } } : {}), ...(origin ? { origin_character: origin } : {}) },
         ...(there ? { executor: { kind: "plugin" as const, plugin_id: there.plugin_id, title: there.title, session_id: null } } : {}),
         // Done for the event the round named; else, unless it is registered as an event of its own, for the event this work is (or is done for).

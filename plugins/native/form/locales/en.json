@@ -323,6 +323,7 @@
     "form.table.title": "Save to a table",
     "form.table.target": "Destination",
     "form.table.choose": "Choose a table",
+    "form.table.none": "None (unlink table)",
     "form.table.new": "New · {plugin}",
     "form.table.make": "Save to a new table",
     "form.table.automatic": "Automatically add pending and new responses",

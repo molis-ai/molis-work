@@ -58,6 +58,9 @@ test("a letter nobody knows was sent is asked about at the end of the conversati
     assert.match(await page.evaluate<string>(`${answer}.closest("[data-agent-review-item]").innerText`), /The hall opens at nine/, "which letter it asks about can be read on it");
     await shot("asked");
     await page.click('[data-review-said="not-happened"]');
+    const confirmBtn = "[data-page-dialog=confirm][open] [type=submit]";
+    await page.wait(`document.querySelector(${JSON.stringify(confirmBtn)})?.checkVisibility() || !${answer}`, { timeoutMs: 30_000 });
+    if (await page.evaluate<boolean>(`document.querySelector(${JSON.stringify(confirmBtn)}) !== null`)) await page.click(confirmBtn);
     await page.wait(`!${answer}`, { timeoutMs: 30_000 });
     await frame.waitFor(`!document.querySelector("[data-coding-inline-review]")`, 30_000);
     await frame.waitFor(`/执行失败/.test(document.querySelector('.mw-unsettled[data-state=settled]')?.innerText ?? "")`, 30_000);

@@ -1,6 +1,7 @@
 import { attemptPictures, forgetKept } from "./prologue-pictures.js";
-import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput, buildExport, isPrologueError, readExport, redactText, type SessionExport, type ModelEvent, type PurgePreview, type Effect, type UnknownForHandoff } from "@prologue/sdk";
-import { type PrologueEvent, turnChangeFacts } from "./prologue-stream.js";
+import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput, buildExport, isPrologueError, isTerminalEventType, readExport, redactText, type SessionExport, type ModelEvent, type PurgePreview, type Effect, type UnknownForHandoff } from "@prologue/sdk";
+import { normalizeWritePath, type PrologueEvent, turnChangeFacts } from "./prologue-stream.js";
+import { agentToolActivityKind } from "../tool-catalog.js";
 import { originalInputOf } from "./prologue-model-switch.js";
 import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
 import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
@@ -322,6 +323,8 @@ export interface PrologueSavedHistoryPort {read(sessionId:string,owner:SavedHist
 type SavedRoundRecord = { request?: string; materials: AgentSavedHistoryRun["materials"][number][]; started_at: string; /** The round acted through actions: internal ids are kept out of its answer. */ acts?: true;
   /** Run-local ordinals in receipt order, only when export redaction would merge different files. */
   file_numbers?: number[];
+  /** Run-local ordinals for `file-change` tool-calls in event order, paired with `file_numbers` when export redaction collides paths. */
+  write_file_numbers?: number[];
   /** Per-call outcomes only. A saved copy never carries the local decision, effect handle or authority to act. */
   settled_steps?: readonly SettledStep[];
   /** What the round's events cannot say of its steps: who refused one and why, and how a command ended by its receipt. */
@@ -333,16 +336,36 @@ interface SavedRoundReads { failures(run: AgentRunRef): Promise<ToolFailureRecor
 type SavedHistory = Omit<SessionExport, "runs"> & { runs: Array<SessionExport["runs"][number] & { round: SavedRoundRecord }> };
 
 /** Preserve equality only. Do not send the unredacted path or a fingerprint of it to another device. */
-function fileNumbers(events: readonly ModelEvent[]): Pick<SavedRoundRecord, "file_numbers"> {
-  const files = new Map<string, number>(), shown = new Set<string>(), numbers: number[] = [];
-  for (const event of events) if (event.type === "turn-changes") for (const { path } of event.changes) {
-    if (!files.has(path)) {
-      files.set(path, files.size);
-      shown.add(redactText(path));
+function fileNumbers(events: readonly ModelEvent[], root?: string): Pick<SavedRoundRecord, "file_numbers" | "write_file_numbers"> {
+  const files = new Map<string, number>(), shown = new Set<string>(), numbers: number[] = [], writeNumbers: number[] = [], seenTurns = new Set<number>();
+  const numberOf = (rawPath: string) => {
+    const key = normalizeWritePath(rawPath, root);
+    if (!key) return undefined;
+    if (!files.has(key)) {
+      files.set(key, files.size);
+      shown.add(normalizeWritePath(redactText(rawPath), root));
     }
-    numbers.push(files.get(path)!);
+    return files.get(key)!;
+  };
+  for (const event of events) {
+    if (isTerminalEventType(event.type)) break;
+    if (event.type === "tool-call") {
+      if (agentToolActivityKind(event.call.name) !== "file-change") continue;
+      const input = event.call.input as Record<string, unknown> | undefined;
+      const rawPath = input?.path ?? input?.file_path;
+      const id = typeof rawPath === "string" ? numberOf(rawPath) : undefined;
+      if (id !== undefined) writeNumbers.push(id);
+      continue;
+    }
+    if (event.type !== "turn-changes") continue;
+    if (!Number.isSafeInteger(event.turn) || !Array.isArray(event.changes) || !event.changes.length || seenTurns.has(event.turn)) continue;
+    seenTurns.add(event.turn);
+    for (const { path } of event.changes) {
+      const id = numberOf(path);
+      numbers.push(id ?? files.size);
+    }
   }
-  return shown.size < files.size ? { file_numbers: numbers } : {};
+  return shown.size < files.size ? { ...(numbers.length ? { file_numbers: numbers } : {}), ...(writeNumbers.length ? { write_file_numbers: writeNumbers } : {}) } : {};
 }
 
 async function savedRoundRecord(index: SessionIndex, attempt: SessionIndex["attempts"][number], events: readonly ModelEvent[], reads: SavedRoundReads): Promise<SavedRoundRecord> {
@@ -373,6 +396,7 @@ const isSavedRoundRecord = (value: unknown): value is SavedRoundRecord => {
   const round = value as SavedRoundRecord | undefined;
   return typeof round === "object" && round !== null && text(round.started_at) && optional(round.request, text) && optional(round.acts, (acts: unknown) => acts === true)
     && optional(round.file_numbers, (ids: number[]) => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id >= 0))
+    && optional(round.write_file_numbers, (ids: number[]) => Array.isArray(ids) && ids.every(id => Number.isSafeInteger(id) && id >= 0))
     && optional(round.settled_steps, isSettledSteps)
     && optional(round.stop_intent, (intent: string) => intent === "stopped" || intent === "cancelled") && optional(round.stop_reason, text) && optional(round.stop_category, (category: AgentStopCategory) => AGENT_STOP_CATEGORIES.includes(category))
     && optional(round.timing, validRunTiming) && optional(round.failures, entries(isFailure)) && optional(round.ends, entries((end: CommandEnd) => Number.isInteger(end) || ["cancelled", "timed-out", "signal"].includes(end as string)))
@@ -407,13 +431,26 @@ const saidWhileRunning = (event: ModelEvent) => event.type !== "prompt" || event
 export function savedAgentHistoryView(json:string):AgentSavedHistoryView {
   const value = readSavedAgentHistory(json);
   return { runs: value.runs.map(({ runId, events, round }) => {
-    const { request, materials, started_at, acts, failures, ends, file_numbers, ...record } = round, ref = { session_id: value.sessionId, run_id: runId };
+    const { request, materials, started_at, acts, failures, ends, file_numbers, write_file_numbers, ...record } = round, ref = { session_id: value.sessionId, run_id: runId };
     const { state, phase, endedAt } = restorePrologueRun({ ...record, ref, started_at, task: request ?? "", frozen: { skills: [], text_materials: [] }, events: events.filter(saidWhileRunning) as PrologueEvent[] }, undefined, acts);
     nameCapabilitySteps(state);
     if (file_numbers) {
       let at = 0;
       state.turn_changes = state.turn_changes.map(turn => ({ ...turn, files: turn.files.map(file => ({ ...file, file_number: file_numbers[at++]! })) }));
       if (at !== file_numbers.length) throw agentErrors.history_invalid("Incomplete file identities", { key: "workbench.prologue.error.history-damaged" });
+    }
+    if (write_file_numbers) {
+      let at = 0;
+      state.activity = state.activity.map(item => {
+        if (item.activity_kind !== "file-change" || item.file_number === undefined) return item;
+        const id = write_file_numbers[at++];
+        if (id === undefined) throw agentErrors.history_invalid("Incomplete write file identities", { key: "workbench.prologue.error.history-damaged" });
+        return { ...item, file_number: id };
+      });
+      if (at !== write_file_numbers.length) throw agentErrors.history_invalid("Incomplete write file identities", { key: "workbench.prologue.error.history-damaged" });
+    } else if (file_numbers) {
+      // Legacy saved export has pre-redaction `file_numbers` on `turn_changes` only; clear post-redaction activity numbers so colliding paths do not falsely merge.
+      state.activity = state.activity.map(({ file_number: _postRedaction, ...item }) => item);
     }
     if (failures) applyToolFailures(state.activity, failures);
     for (const item of [...state.activity]) if (item.activity_kind === "command" && item.state === "completed" && ends && Object.hasOwn(ends, item.call_id)) replaceActivity(state.activity, item, { command_end: ends[item.call_id] });
@@ -443,12 +480,13 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
   const portable=buildExport({sessionId:exported.sessionId,runs,...(exported.entries?{entries:exported.entries}:{})});
   const settlements = await readSettlements(runtime, index, sessionId); authorize();
   const rounds=[];for(const run of portable.runs){
-   const round=await savedRoundRecord(saved,saved.attempts.find(attempt=>attempt.run_id===run.runId)!,run.events,reads);authorize();
+   const attempt = saved.attempts.find(attempt => attempt.run_id===run.runId)!;
+   const round=await savedRoundRecord(saved,attempt,run.events,reads);authorize();
    const confirmed = await settlements(run.runId, run.events); authorize();
    // A timeout can leave a call without a result. Match the call itself in the redacted export, and never guess between two.
    const settled_steps = confirmed.map(({ call_id, settled }) => ({ call_id: redactText(call_id), settled }))
      .filter(step => run.events.filter(event => event.type === "tool-call" && event.call.id === step.call_id).length === 1);
-   rounds.push({...run,round:{...round,...fileNumbers(runs[rounds.length]!.events),...(settled_steps.length ? { settled_steps } : {})}});
+   rounds.push({...run,round:{...round,...fileNumbers(runs[rounds.length]!.events, attempt.frozen.directory?.canonical_path),...(settled_steps.length ? { settled_steps } : {})}});
   }
   const result=JSON.stringify({...portable,runs:rounds});
   readSavedAgentHistory(result);authorize();return result;

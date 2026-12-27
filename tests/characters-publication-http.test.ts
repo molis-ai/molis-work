@@ -57,9 +57,17 @@ test("ROLE-01 ROLE-04 ROLE-07 ROLE-08 roles are saved, added to a project, froze
   const patch = { title: "证据核对 <script>", instructions: "先验证实际结果。\n未验证项目保留 UNVERIFIED。", host_tools: ["read-file", "search"] };
   assert.equal((await a("POST", "/originals", patch, false)).status, 403);
   // ROLE-01: creating a role makes it available at once.
-  const created = await a("POST", "/originals", { ...patch, owner_actor_id: "other" }); assert.equal(created.status, 200, JSON.stringify(created.body));
+  const skills = [{ source: { kind: "plugin", plugin_id: builtinPluginUuid("coding") }, skill_id: "evidence-review" }];
+  const created = await a("POST", "/originals", { ...patch, skills, owner_actor_id: "other" }); assert.equal(created.status, 200, JSON.stringify(created.body));
   assert.equal(created.body.character.instructions, patch.instructions);
   const id = created.body.character.character_id, path = `/originals/${id}`;
+  const read = async () => (await a("POST", "/roles/content", { role: { kind: "personal", character_id: id } })).body;
+  assert.deepEqual((await read()).skills, skills);
+  assert.equal((await a("PUT", path, { ...patch, skills: [skills[0], skills[0]] })).status, 400);
+  assert.equal((await a("PUT", path, patch)).status, 200);
+  assert.deepEqual((await read()).skills, skills, "omitting skill references preserves them");
+  assert.equal((await a("PUT", path, { ...patch, skills: [] })).status, 200);
+  assert.deepEqual((await read()).skills ?? [], [], "explicitly clearing every skill survives a fresh read");
   // RAC-71: the Host's door answers what the person's action answers: a role that is not there is 404, a body that is no object 400.
   const missing = await a("POST", "/originals/missing/state", { state: "disabled" });
   assert.deepEqual([missing.status, missing.body.code], [404, "characters.not_found"]);

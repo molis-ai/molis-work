@@ -49,6 +49,8 @@ export interface PackageInstallSheet extends PluginInstallDetails {
   requires?: Array<{ capability_id: string; reason: string; provider?: string }>;
   /** The other plugins agreeing turns on in this project with it, by name. */
   turns_on?: readonly string[];
+  /** Parallel plugin UUIDs for `turns_on`, so UI surfaces deduplicate companions by UUID rather than display name. */
+  turns_on_ids?: readonly string[];
   /** Present when the package declares `supersedes` (S14): predecessor whose data this package may read once installed. */
   predecessor?: { plugin_id: string; name: string | null; can_inherit_grants: boolean };
   /** What the person had turned off for this plugin: agreeing turns it on again, so each one is marked. */
@@ -158,9 +160,23 @@ function packageAuthor(sheet: PackageInstallSheet): string {
   return sheet.publisher.label;
 }
 
-/** The dependency rows already include each missing capability. Count and draw it in one place. */
+/** Companions not already listed as `included` in `dependencies` (deduplicated by plugin_uuid). */
+function extraTurnsOn(sheet: PackageInstallSheet): readonly string[] | undefined {
+  if (!sheet.turns_on?.length) return undefined;
+  if (needsPersonalSpace(sheet) || !sheet.dependencies?.length) return sheet.turns_on;
+  const includedIds = new Set(sheet.dependencies.filter(row => row.status === "included" && row.plugin_id).map(row => row.plugin_id!));
+  if (!includedIds.size) return sheet.turns_on;
+  const filtered = sheet.turns_on_ids?.length === sheet.turns_on.length
+    ? sheet.turns_on.filter((_, index) => !includedIds.has(sheet.turns_on_ids![index]!))
+    : sheet.turns_on.filter(name => !sheet.dependencies!.some(row => row.status === "included" && row.name === name));
+  return filtered.length ? filtered : undefined;
+}
+
+/** The dependency rows already include each missing capability and direct `enable_with` companion. Count and draw each in one place. */
 function reviewSheet(sheet: PackageInstallSheet | null) {
-  return sheet?.dependencies?.length ? { ...sheet, requires: [] } : sheet;
+  if (!sheet) return null;
+  const turns_on = extraTurnsOn(sheet);
+  return { ...sheet, ...(sheet.dependencies?.length ? { requires: [] } : {}), turns_on };
 }
 
 const needsPersonalSpace = (sheet: PackageInstallSheet) =>
@@ -179,7 +195,7 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   const wide = width >= 480, sheet = view.sheet;
   const height = contentHeight(view, wide);
   if (!sheet || (view.stage !== "review" && view.stage !== "working")) return height;
-  const facts = (sheet.dependencies?.length ?? 0) + (sheet.state_machines?.length ?? 0);
+  const facts = (needsPersonalSpace(sheet) ? 0 : sheet.dependencies?.length ?? 0) + (sheet.state_machines?.length ?? 0);
   return Math.min(PACKAGE_INSTALL_HEIGHTS.max[wide ? "wide" : "narrow"], height + (facts ? 4 + facts * (wide ? 36 : 46) : 0));
 }
 
@@ -270,7 +286,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     + `<div class="${PART}meta"><div class="${PART}chips">${chip("user", t("workbench.package-install-card.installed-from-package"))}`
     + (sheet.runtime_scope === "home" ? chip("home", t("workbench.package-install-card.into-personal-space-all-projects")) : chip("folder", t("workbench.package-install-card.into-this-project")))
     + `</div>${author}</div></div>${sheet.runtime_scope === "project" && !handoff ? button("change", t("workbench.install-review.change"), "ghost") : ""}</div>`
-    + (needsPersonalSpace(sheet) ? "" : installDetails(t, sheet, "frame"));
+    + installDetails(t, needsPersonalSpace(sheet) ? { state_machines: sheet.state_machines } : sheet, "frame");
   const authorChange = sheet.replacing_author === undefined ? "" : `<p>${escape(t("workbench.settings-plugins.author-change", { previous: sheet.replacing_author, current: sheet.publisher.label }))}</p>`;
   const left = sheet.takes_over_uninstalled;
   const replacement = upgrade ? `<div class="${PART}replacement">${authorChange}`

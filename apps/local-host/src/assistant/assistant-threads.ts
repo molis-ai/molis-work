@@ -47,7 +47,7 @@ export class AssistantThreads {
     const readers = find("context"), writers = find("reply");
     if (readers.length !== 1 || writers.length !== 1) throw assistantErrors.scope("Comment context or reply action unavailable", { key: "workbench.assistant.error.reply-unavailable" });
     const reader = reference(readers[0]!), writer = reference(writers[0]!);
-    const context = this.context(await client.invoke(caller, reader, { subject_id: input.target.subject_id, thread_id: input.target.thread_id, message_id: input.message_id,
+    const context = this.context(await client.invoke({ ...caller, for_model: true }, reader, { subject_id: input.target.subject_id, thread_id: input.target.thread_id, message_id: input.message_id,
       ...(input.draft ? { draft: input.draft } : {}) }));
     await caller.beforeEffect();
     let work = this.store.list(this.ports.actorId, { archived: "any", limit: -1 }).find(work => workPartition(work) === project.project_id
@@ -138,7 +138,7 @@ export class AssistantThreads {
     const guard = this.guards.get(work.work_id);
     await guard?.();
     const caller = await this.ports.caller(work.project_ref);
-    const value = await this.ports.client(work.project_ref).invoke(caller, work.thread_round!.reader,
+    const value = await this.ports.client(work.project_ref).invoke({ ...caller, for_model: true }, work.thread_round!.reader,
       { subject_id: work.reply_target!.subject_id, thread_id: work.reply_target!.thread_id, message_id: work.thread_round!.message_id });
     this.context(value);
     // If an explicit stop landed while the context read was in flight, let its runtime cancel request register before

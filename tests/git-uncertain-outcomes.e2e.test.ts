@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { decide, gitEditor } from "./fixtures/git-edit-drafts.js";
+import { confirmWhenAsked, decide, gitEditor } from "./fixtures/git-edit-drafts.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -34,6 +34,7 @@ test("a push that was cut off is checked on its card in Git's page, and going on
   // Within reach as the card opens, not under the message box.
   await browser.waitFor("(() => { const button = document.querySelector('[data-review-acknowledge]'), box = button.getBoundingClientRect(); return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)); })()");
   await browser.click("[data-review-acknowledge]");
+  await confirmWhenAsked(browser, "[data-review-acknowledge]");
   // Back at the list, which says so. Whether there is still something to push depends on how much git heard before it was cut off.
   await frame.waitFor("document.querySelector('[data-git-browser]').checkVisibility() && document.querySelector('[data-git-browser]').innerText.includes('可以继续使用此文件夹')", 30_000)
     .catch(async error => { throw new Error(await frame.evaluate<string>("document.body.innerText"), { cause: error }); });

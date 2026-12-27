@@ -1,5 +1,5 @@
 import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
-import { bindFileEntriesHandler, bindSearchEntriesHandler, blobFromBytes, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindFileEntriesHandler, bindSearchEntriesHandler, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ActionError, bindActionHandler, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction,
   fileContentOf, searchRevisionOf, searchText, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA,
@@ -108,7 +108,8 @@ export const shelfDocumentsReadAction = withActionText(createActionDefinition<In
 }), "documents-read");
 
 type ReadShelfFile = (itemId: string) => { item: ShelfItemRecord; bytes: Buffer };
-type DocumentRead = { extract?: MaterialExtractor; signal?: AbortSignal };
+type OpenShelfFile = import("../service.js").ShelfService["openFile"];
+type DocumentRead = { openFile: OpenShelfFile; extract?: MaterialExtractor; signal?: AbortSignal };
 
 function textCopyMedia(kind: ShelfItemRecord["kind"]) {
   if (kind === "markdown") return "text/markdown";
@@ -131,9 +132,9 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
   if (!plain && !documents) {
     return { text: tryUiText("shelf.subject.document") ?? "This is a document. Use shelf.documents.read to read its full text." };
   }
-  let copy: ReturnType<ReadShelfFile> | undefined;
+  let copy: ReturnType<ReadShelfFile | OpenShelfFile> | undefined;
   try {
-    if (item.relative_path) copy = readFile(item.item_id);
+    if (item.relative_path) copy = !plain && documents ? documents.openFile(item.item_id) : readFile(item.item_id);
   } catch (error) {
     if (!isShelfFailure(error) || error.code !== "shelf.missing_output") throw error;
   }
@@ -143,12 +144,12 @@ async function subjectText(item: ShelfItemRecord, readFile: ReadShelfFile, docum
     return { text: [missing, item.preview_text].filter(Boolean).join("\n"), truncated: true };
   }
   if (copy.item.sensitive || copy.item.reference_only) return { text: "" };
-  if (plain) return { text: copy.bytes.toString("utf8") };
+  if ("bytes" in copy) return { text: copy.bytes.toString("utf8") };
   if (!documents?.extract) return { text: tryUiText("shelf.subject.unavailable") ?? "Unable to read text: extraction service is unavailable." };
   const { extract, signal } = documents;
   signal?.throwIfAborted();
   try {
-    const extracted = await extract({ file_name: readerName(item), blob: blobFromBytes(copy.bytes) }, { signal, limits: { maxBytes: copy.bytes.byteLength } });
+    const extracted = await extract({ file_name: readerName(item), blob: copy.blob }, { signal, limits: { maxBytes: copy.blob.info.size } });
     signal?.throwIfAborted();
     const { text, coverage } = extracted;
     const truncated = coverage.truncated === true || coverage.processed_pages < coverage.total_pages || (coverage.status === "partial" && partialReason(extracted) !== undefined);
@@ -243,10 +244,10 @@ function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
     }));
 }
 
-export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile: ReadShelfFile, extract?: MaterialExtractor): ActionHandlerBinding[] {
+export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile: ReadShelfFile, openFile: OpenShelfFile, extract?: MaterialExtractor): ActionHandlerBinding[] {
   return [
     bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile)),
-    bindActionHandler(shelfDocumentsReadAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile, { extract, signal: caller.signal })),
+    bindActionHandler(shelfDocumentsReadAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller, readFile, { openFile, extract, signal: caller.signal })),
     bindSearchEntriesHandler(shelfSearchEntriesAction, async caller => shelfSearchEntries(await snapshot(), caller)),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async caller => shelfClipboardSearchEntries(await snapshot(), caller)),
     bindFileEntriesHandler(shelfFileEntriesAction, async caller => shelfFileEntries(await snapshot(), caller)),

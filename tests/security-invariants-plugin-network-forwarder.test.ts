@@ -14,6 +14,7 @@ import {
 } from "../apps/local-host/dist/extension-host/network-forwarder.js";
 import { forwarderProxyUrl, startNetworkForwarder } from "../apps/local-host/dist/extension-host/network-forwarder.js";
 import { selectSystemProxy, SYSTEM_PROXY_ENV_NAMES } from "@molis-ai/molis-work-host-base/pinned-http";
+import { completeServiceEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 
 const run = promisify(execFile);
 
@@ -647,4 +648,51 @@ test("S-plugin-network-forwarder M20 spawned forwarder process honours system pr
     answer.socket.destroy();
   }
   assert.equal(proxy.connects.length, 1, "spawned process must never forward protected targets to the upstream proxy");
+});
+
+test("S-plugin-network-forwarder P2-8 spawned forwarder receives late completeServiceEnvironment proxy updates via IPC while keeping C-04", async t => {
+  const proxy = await upstreamProxy(t);
+  const saved = new Map<string, string | undefined>();
+  for (const key of [...SYSTEM_PROXY_ENV_NAMES, "PATH", "MOLIS_WORK_LOCAL_TOOLS_PATH"]) {
+    saved.set(key, process.env[key]);
+    if (key !== "PATH") delete process.env[key];
+  }
+  t.after(() => {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+  // Start forwarder BEFORE the login shell supplies proxy settings.
+  const forwarder = await startNetworkForwarder();
+  t.after(() => forwarder.close());
+  const token = await forwarder.issue();
+
+  // Late login-shell completion updates process.env and notifies live forwarders over IPC.
+  await completeServiceEnvironment(process.env, {
+    login: async () => ({
+      HTTP_PROXY: `http://127.0.0.1:${proxy.port}`,
+      HTTPS_PROXY: `http://127.0.0.1:${proxy.port}`,
+    }),
+    systemProxy: async () => "",
+    session: async () => "",
+  });
+  // Wait briefly for the async IPC env update to apply in the child process.
+  let plain = await proxied(forwarder.port, `http://${PUBLIC_V4}/late`, token).catch(() => ({ status: 0, refusal: undefined, body: "" }));
+  const deadline = Date.now() + 2_000;
+  while (plain.status !== 200 && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+    plain = await proxied(forwarder.port, `http://${PUBLIC_V4}/late`, token).catch(() => ({ status: 0, refusal: undefined, body: "" }));
+  }
+  assert.deepEqual([plain.status, plain.body], [200, `via-proxy:http://${PUBLIC_V4}/late:${PUBLIC_V4}`]);
+  const tunneled = await tunnel(forwarder.port, `${PUBLIC_V4}:${ECHO}`, token);
+  assert.equal(tunneled.status, 200);
+  tunneled.socket.write("late-proxy");
+  assert.equal(((await once(tunneled.socket, "data")) as [Buffer])[0].toString(), "late-proxy");
+  tunneled.socket.destroy();
+  assert.equal(proxy.connects.length, 1);
+  // C-04 remains enforced after the late proxy update.
+  const blocked = await tunnel(forwarder.port, "169.254.169.254:80", token);
+  assert.deepEqual([blocked.status, blocked.refusal], [403, "private_address"]);
+  blocked.socket.destroy();
+  assert.equal(proxy.connects.length, 1);
 });

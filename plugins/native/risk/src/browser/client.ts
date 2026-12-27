@@ -62,8 +62,8 @@ function riskPage(host: RiskHost, render: (page: RiskPage, refresh?: boolean) =>
   root.appendChild(style);
   scope.own(() => { style.remove(); });
   const failureToast = createFailureToast(root, scope);
-  // What waits for a press to end is drawn once, from the state as it is then. A select brings no click: its list opens on the press.
-  const settled = afterPress(target => body.contains(target) && target.nodeName !== "SELECT", scope.signal);
+  // What waits for a press to end is drawn once, from the state as it is then.
+  const settled = afterPress(target => body.contains(target), scope.signal);
   const due = { page: false, all: false };
   const drawDue = () => {
     const part = due.page ? render : updateReviewSection, refresh = !due.all;

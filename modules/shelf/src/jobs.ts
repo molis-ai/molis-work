@@ -27,7 +27,7 @@ import { extractionNote, extractionText, markdownFromExtract, ocrMarkdown, resul
 import { diskName, previewFor, resultKind, resultMime, uniqueName } from "./item-names.js";
 import { assertEnoughUsed, noText, partialReason, unusableReason, wordedUse, type StoredMaterialUse } from "./material-use.js";
 import { itemReadable, readerName, unfit } from "./readable.js";
-import { tellRunProgress } from "./run-progress.js";
+import { routeJobId, tellRunProgress } from "./run-progress.js";
 import { normalizeShelfSettings, shortcutOutputName } from "./settings.js";
 
 /** What a run was asked to do, settled before it gets a row. */
@@ -303,7 +303,7 @@ export async function runShelfJob(
   await assertOriginsUntouched(materials, plan.items, control?.signal);
   // C-09: re-verify authority after async original checks before the run gets its row.
   await beforeShelfEffect(control);
-  const jobId = newId("job"), controller = new AbortController();
+  const jobId = routeJobId() ?? newId("job"), controller = new AbortController();
   const underWay: ActiveShelfJob = { controller, item_ids: plan.items.map(item => item.item_id), paths: [] };
   // Known as under way before its row is written, so nobody takes that row for one a crash left behind.
   registerActiveJob(access.root, jobId, underWay);

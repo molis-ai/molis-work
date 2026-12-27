@@ -344,3 +344,19 @@ test("a plugin reads its turn and the person's page through the SDK, also when t
   assert.deepEqual(await read({ turn, selection }), [turn, selection]);
   assert.deepEqual(await read({}), [null, null], "outside a turn there is nothing to read");
 });
+
+test("checking composition without a key event preserves the IME tail for Enter", async t => {
+  t.mock.method(performance, "now", () => 1_000);
+  const { createImeGuard } = await import("@molis-ai/molis-work-plugin-sdk/browser");
+  const ime = createImeGuard(500);
+  assert.equal(ime.isActive(), false);
+  ime.start();
+  assert.equal(ime.isActive(), true);
+  const t0 = performance.now();
+  ime.ended(t0);
+  // Zero-arg calls within tailMs must compare against performance.now() (same monotonic clock) and not wipe endedAt.
+  assert.equal(ime.isActive(), true);
+  assert.equal(ime.isActive(), true);
+  assert.equal(ime.isActive({ key: "Enter", timeStamp: t0 + 250 }), true);
+  assert.equal(ime.isActive({ key: "Enter", timeStamp: t0 + 600 }), false);
+});

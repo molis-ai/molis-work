@@ -16,21 +16,40 @@ function chunk(type: string, data: Buffer): Buffer {
 
 /**
  * Fills areas of a screenshot with one dark colour, so what was there is gone from the picture itself. `scale` is picture pixels per unit
- * of the areas. Throws for a picture it cannot read: one that could not be covered must not be shown.
+ * of the areas. When `expected` is provided, verifies the PNG's actual IHDR dimensions match `expected * scale` (within 1px) so a DPR or
+ * viewport race can never shift masks off sensitive fields. Throws for a picture it cannot read or verify: one that could not be covered must not be shown.
  */
-export async function coverPng(png: Uint8Array, areas: readonly CoverRect[], scale: number): Promise<Uint8Array> {
+export async function coverPng(
+  png: Uint8Array,
+  areas: readonly CoverRect[],
+  scale: number,
+  expected?: { readonly width: number; readonly height: number },
+): Promise<Uint8Array> {
+  if (!Number.isFinite(scale) || scale <= 0) throw new Error("Invalid cover scale");
   const from = Buffer.from(png.buffer, png.byteOffset, png.byteLength), parts: Buffer[] = [];
-  if (!from.subarray(0, 8).equals(SIGNATURE)) throw new Error("Not a PNG");
+  if (from.length < 8 || !from.subarray(0, 8).equals(SIGNATURE)) throw new Error("Not a PNG");
   let header: Buffer | undefined;
   for (let at = 8; at < from.length;) {
-    const length = from.readUInt32BE(at), type = from.toString("ascii", at + 4, at + 8), data = from.subarray(at + 8, at + 8 + length);
+    if (at + 12 > from.length) throw new Error("Truncated PNG chunk");
+    const length = from.readUInt32BE(at), type = from.toString("ascii", at + 4, at + 8);
+    if (at + 12 + length > from.length) throw new Error("Truncated PNG chunk payload");
+    const data = from.subarray(at + 8, at + 8 + length);
     if (type === "IHDR") header = data;
     if (type === "IDAT") parts.push(data);
     at += 12 + length;
   }
-  const size = header && PIXEL[header[9]!];
+  const size = header && header.length >= 13 ? PIXEL[header[9]!] : undefined;
   if (!header || !size || header[8] !== 8 || header[12] !== 0) throw new Error("Unsupported PNG");
   const width = header.readUInt32BE(0), height = header.readUInt32BE(4), line = width * size + 1;
+  if (width === 0 || height === 0) throw new Error("Empty PNG");
+  if (expected) {
+    const expectedWidth = expected.width * scale, expectedHeight = expected.height * scale;
+    if (!Number.isFinite(expectedWidth) || !Number.isFinite(expectedHeight)
+      || expectedWidth <= 0 || expectedHeight <= 0
+      || Math.abs(width - expectedWidth) > 1 || Math.abs(height - expectedHeight) > 1) {
+      throw new Error(`PNG dimensions ${width}x${height} do not match expected ${expectedWidth}x${expectedHeight}`);
+    }
+  }
   const pixels = await promisify(inflate)(Buffer.concat(parts));
   if (pixels.length !== line * height) throw new Error("PNG has the wrong length");
   // Each line is written as differences from its neighbours, so all of them are worked out before any is painted over.

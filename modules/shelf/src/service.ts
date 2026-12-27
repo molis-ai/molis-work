@@ -9,7 +9,7 @@ import {
 import { SHELF_BUTTONS } from "./buttons.js";
 import {
   claimCopyOriginal, createCatalogAccess, createDevicePreferences, deleteShelfCopy,
-  hideCopy, publicItem, readChildCopy, readCopyFile, shelfPreferenceSnapshot, writeShelfCopy,
+  hideCopy, openCopyFile, publicItem, readChildCopy, readCopyFile, shelfPreferenceSnapshot, writeShelfCopy,
   type CatalogAccess,
 } from "./catalog.js";
 import { isStaleJob, itemInUse, noAi, type CatalogFile, type StoredItem } from "./catalog-shape.js";
@@ -110,6 +110,7 @@ export class ShelfService {
   }
 
   readChild(itemId: string, relative: string): { name: string; mime: string; bytes: Buffer } { return readChildCopy(this.access, itemId, relative); }
+  openFile(itemId: string) { return openCopyFile(this.access, itemId); }
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer } { return readCopyFile(this.access, itemId); }
   hide(itemId: string): Promise<void> { return hideCopy(this.access, itemId); }
   claimOriginal(itemId: string): Promise<void> { return claimCopyOriginal(this.access, this.materials, itemId); }

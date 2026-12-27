@@ -2,7 +2,7 @@ import type { PluginMemoryPreview } from "./memory/memory-cards.js";
 import { randomUUID } from "node:crypto";
 import { spaceName } from "./personal-space.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { type ActionCallContext, ActionError, type BoundActionClient, defineErrorCodes, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type BoundActionClient, defineErrorCodes, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -194,6 +194,8 @@ export interface PageInstallView extends PluginInstallDetails {
   requires?: Pick<PluginRequirementPreview, "capability_id" | "reason" | "provider">[];
   /** The other plugins agreeing turns on in this project with it, by name. */
   turns_on?: readonly string[];
+  /** Parallel plugin UUIDs for `turns_on`, so UI surfaces deduplicate companions by UUID rather than display name. */
+  turns_on_ids?: readonly string[];
   /** An integration package's services off the platform's request table, by name, with the exact addresses each reaches with the
    * person's connected account and in an upgrade the ones it adds (C7): the same the settings page's sheet lists. */
   origins?: Array<{ title: string; origins: string[]; added?: string[] }>;
@@ -285,7 +287,7 @@ export async function pagePackageInstall(
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
       ...(shown.skills?.length ? { skills: shown.skills.map(({ skill_id, name, description, runs_scripts, change }) => ({ skill_id, name, description, runs_scripts, ...(change ? { change } : {}) })) } : {}),
       ...(missing.length ? { requires: missing.map(({ capability_id, reason, provider }) => ({ capability_id, reason, ...(provider ? { provider } : {}) })) } : {}),
-      ...(shown.turns_on?.length ? { turns_on: shown.turns_on } : {}),
+      ...(shown.turns_on?.length ? { turns_on: shown.turns_on, ...(shown.turns_on_ids?.length ? { turns_on_ids: shown.turns_on_ids } : {}) } : {}),
       // What its Agent prompts tell the AI is on this sheet too, as on the settings page's (title and the opening of each body).
       ...(shown.agent_prompts?.length ? { agent_prompts: shown.agent_prompts.map(({ prompt_id, title, excerpt, body, change }) => ({ prompt_id, title, excerpt, body, ...(change ? { change } : {}) })) } : {}),
     };
@@ -301,6 +303,8 @@ export async function pagePackageInstall(
     // The preview is the one this page's sheet showed the person, in this project and Home; another Home's, another page's, or one that has lapsed, installs nothing.
     if (!sheet || sheet.page_id !== pageId || sheet.project_id !== project.project_id)
       throw pageInstallErrors.preview_unknown("Install preview expired or belongs to a different page or project", { key: "workbench.plugin-page.error.preview-expired" });
+    if (sheet.home && sheet.project_id !== PERSONAL_SPACE_PROJECT_ID)
+      throw new ActionError("actions.scope_mismatch", "Personal-space plugins must be installed from Settings", { text_key: "workbench.install-review.unavailable" });
     sheets!.delete(body.preview_id);
     dropIfEmpty();
     const preview_id = body.preview_id;

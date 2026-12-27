@@ -8,7 +8,8 @@ import type { MaterialNotices, MaterialText } from "@molis-ai/molis-work-contrac
 import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 
 export const codingErrors = defineErrorCodes("coding", { invalid: "invalid" });
-export const codingText: typeof t.text = (...args) => t.text(...args);
+// A factory can be inspected outside a page. Rendering always requires the frame's text tools.
+export const codingText = t?.text;
 
 /** A finished round can lack a child receipt. Only the live timeline knows when to show work in progress. */
 export function childStepLabel(step: { state: string; error_code?: string }): string {

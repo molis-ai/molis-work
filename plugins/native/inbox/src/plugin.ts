@@ -7,7 +7,7 @@ import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-co
 import { attentionEntryKey, attentionEntryOfKey, type PluginAttentionEntryReference } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import type { PluginDefinition, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { FEED_PLUGIN_ID } from "./identity.js";
-import { allInboxPages, createInboxActionHandlers, createInboxPagesHandlers, createInboxRouteHandlers, entryOrUndefined, inboxErrors, INBOX_PAGE_SIZE, isFeedMissingError, readInboxStageSubjects, recheckFeedSource, type InboxActionEntry, type InboxPagesDocument, type InboxPagesGeneration, type InboxPagesInputSnapshot } from "./actions.js";
+import { createInboxActionHandlers, createInboxPagesHandlers, createInboxRouteHandlers, entryOrUndefined, inboxErrors, INBOX_PAGE_SIZE, isFeedMissingError, readInboxEntries, readInboxStageSubjects, recheckFeedSource, type InboxActionEntry, type InboxPagesDocument, type InboxPagesGeneration, type InboxPagesInputSnapshot } from "./actions.js";
 import { createInboxContentHandlers, createInboxPresentationHandlers, inboxDirectoryListAction, type InboxBriefs, type InboxContentPorts, type InboxItemBrief, type InboxSourceBrief } from "./content-actions.js";
 import { INBOX_VIEWS, INBOX_VIEW_KEYS, inInboxView, inboxEntryTitle, inboxOrigin, isActiveInboxStatus, isInboxFeedItem, sortWaitingEntries } from "./projection.js";
 import { inboxManifest } from "./manifest.js";
@@ -170,10 +170,10 @@ export function createInboxPlugin(): PluginDefinition {
       const page = attention.listWaiting({ cursor, page_size });
       return { items: page.items.map(recordOf), next_cursor: page.next_cursor, ...(page.unavailable?.length && { partial: true }) };
     };
-    const waitingEntries = () => sortWaitingEntries(allInboxPages(request => {
-      const page = attention.listWaiting(request);
-      return { items: page.items.map(recordOf), next_cursor: page.next_cursor };
-    }, undefined, 200));
+    const waitingEntries = () => {
+      const { entries, partial } = readInboxEntries(listEntries, 200);
+      return { entries: sortWaitingEntries(entries), partial };
+    };
     /** A notice after a commit: once the caller's access has ended the Host refuses it, and the committed write and its result stand. */
     const invalidate: Invalidate = (topics, keys) => {
       try { services.ui.invalidate({ topics, ...(keys && { subjects: keys.map(id => ({ kind: "inbox_entry", id })) }) }); }
@@ -197,7 +197,7 @@ export function createInboxPlugin(): PluginDefinition {
         },
       },
       entry: entryKey => judgedEntryOf(entryOf(entryKey)),
-      entries: () => waitingEntries().map(judgedEntryOf),
+      entries: () => waitingEntries().entries.map(judgedEntryOf),
       content: itemId => ask<InboxFeedContent>(FEED.content, { item_id: itemId }),
       recordEvent: async (caller, judgment) => {
         // The ledger has already committed this recommendation. The journal below owns a separate transaction.
@@ -210,7 +210,7 @@ export function createInboxPlugin(): PluginDefinition {
     const briefs = createBriefsReader(ask);
     const pagesForRequest = createPagesPortFactory(ask, () => directory.discover(), entryOf, invalidate);
     const content: InboxContentPorts = {
-      entries: waitingEntries, entry: entryOf, briefs,
+      entries: () => waitingEntries().entries, entry: entryOf, briefs,
       readSubject: async (subject, caller, owner) => (await resolveActionSubject(subjects, caller, subject, undefined, owner ? { plugin_id: owner } : undefined)).context,
       readFeed: id => ask<WorkflowPayload>(FEED.read, { item_id: id }),
       receiveFeed: input => ask<WorkflowItemRef>(FEED.receive, input),
@@ -249,11 +249,14 @@ export function createInboxPlugin(): PluginDefinition {
     const directoryList = bindDirectoryListHandler(inboxDirectoryListAction, async (caller, input) => {
       const selected = input.filters?.find(filter => filter.id === "status")?.value;
       const view = INBOX_VIEWS.find(value => value === selected) ?? "open";
-      const entries = waitingEntries().filter(entry => inInboxView(entry.status, view));
+      const { entries: waiting, partial } = waitingEntries();
+      const entries = waiting.filter(entry => inInboxView(entry.status, view));
       const names = await stageSubjects(entries, caller);
       const search = input.search?.trim().toLocaleLowerCase();
       const rows = entries.map((entry, index) => ({ id: entry.entry_key, title: inboxEntryTitle(entry, names[index]!.title, uiText.text) }))
         .filter(row => !search || row.title.toLocaleLowerCase().includes(search));
+      // Keep readable matches. An incomplete search cannot establish that nothing matches.
+      if (partial && !rows.length) throw new ActionError("actions.service_unavailable", "Inbox sources could not all be read", { text_key: "inbox.ui.partial-load" });
       return { sections: [{ rows }], tools: {
         search: { key: "inbox.ui.search" },
         add: { label: { key: "inbox.ui.new-from-sentence" }, target: "intake", id: "inbox" },

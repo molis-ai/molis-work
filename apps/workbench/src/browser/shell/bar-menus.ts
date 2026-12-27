@@ -5,19 +5,25 @@ import type { PluginPanelHost } from "./ports.js";
 export { createImmersiveNavigation } from "./immersive-navigation.js";
 export { trackWindowActive } from "./window-focus.js";
 
+interface MenuHooks {
+  opened?(): void;
+  closed?(): void;
+  keepOpenOnPlaceChange?(): boolean;
+}
+
 /**
  * The panels the bottom bar's circles open (decision 101), drawn closed by the server (immersive-shell.ts `renderWorkbenchBar`): one
  * at a time, each rising from its own circle, or the one it names (`data-bar-from`: 「记一句」 is opened from inside the 项目 panel).
  */
 export interface BarMenus {
-  on(id: string, hooks: { opened?(): void; closed?(): void }): void;
+  on(id: string, hooks: MenuHooks): void;
   open(id: string): void;
   close(focus?: boolean): void;
   isOpen(id: string): boolean;
 }
 
 export function createBarMenus(bar: HTMLElement): BarMenus {
-  const hooks = new Map<string, { opened?(): void; closed?(): void }>();
+  const hooks = new Map<string, MenuHooks>();
   const panel = (id: string) => bar.querySelector<HTMLElement>(`[data-bar-panel="${id}"]`);
   const circle = (id: string) =>
     bar.querySelector<HTMLElement>(`[data-bar-menu="${panel(id)?.dataset.barFrom ?? id}"]`);
@@ -108,7 +114,9 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     event.preventDefault();
     next?.focus();
   });
-  document.addEventListener("molis-work:place-changed", () => close());
+  document.addEventListener("molis-work:place-changed", () => {
+    if (!hooks.get(shown)?.keepOpenOnPlaceChange?.()) close();
+  });
   addEventListener("molis:surface-interaction", () => close(false));
   addEventListener("blur", () => close(false));
   addEventListener("resize", place);

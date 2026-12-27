@@ -282,9 +282,23 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await click('.mt-face [data-stop="ahead"] [data-mt-ahead]');
     await browser.surfaceReady(builtinPluginUuid("todo"));
     await web.post(api("switch"), { item_id: null });
-    await browser.reloadPage();
-    await waitFor(inHand(false));
-    await foldConversation(browser); await click("[data-bar-menu=projects]"); await click("[data-mainline-all]");
+    // The page can restore its layout after the person has already opened the menu.
+    const firstRead = Promise.withResolvers<string>();
+    const off = browser.on("Fetch.requestPaused", (event, session) => {
+      if (session === sessionId) firstRead.resolve(String(event.requestId));
+    });
+    await command("Fetch.enable", { patterns: [{ urlPattern: "*" + api("items/view"), requestStage: "Response" }] }, sessionId);
+    try {
+      await browser.reloadPage();
+      const requestId = await firstRead.promise;
+      await foldConversation(browser);
+      await click("[data-bar-menu=projects]");
+      await waitFor("document.querySelector('[data-mainline-all]')?.checkVisibility()");
+      await command("Fetch.continueRequest", { requestId }, sessionId);
+    } finally { off(); await command("Fetch.disable", {}, sessionId); }
+    await waitFor(`document.querySelector('[data-ml-pick="${guide.item_id}"]') && ${inHand(false)}`);
+    assert.equal(await evaluate("document.querySelector('[data-mainline-all]').checkVisibility()"), true, "restoring the workspace keeps the open menu");
+    await click("[data-mainline-all]");
     await waitFor(`${title("now")} === 'Finish the reminder'`);
   });
 

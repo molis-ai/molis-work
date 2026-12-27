@@ -341,7 +341,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     paint();
     if (elsewhere !== otherItemsWaitingCount(view, view.mainline.current)) announceWorkItemChange(view, view.mainline.current, false);
   });
-  let readGeneration = 0, switchGeneration = 0;
+  let readGeneration = 0, switchGeneration = 0, restoringLayout = false;
   let reading: Promise<MainlineViewResponse | null> | undefined;
   const refresh = (emit = true): Promise<MainlineViewResponse | null> => {
     const mine = reading = readView(emit).finally(() => { if (reading === mine) reading = undefined; });
@@ -356,11 +356,16 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       let next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
       if (generation !== readGeneration) return view;
       if (lastCurrent !== undefined && (lastCurrent === null || next.mainline.groups.some(group => group.items.some(entry => entry.item_id === lastCurrent)))) next = { ...next, mainline: { ...next.mainline, current: lastCurrent } };
-      const prev = lastCurrent === undefined ? null : lastCurrent, changed = prev !== next.mainline.current;
+      const firstRead = !hydrated, prev = lastCurrent ?? null, changed = prev !== next.mainline.current;
       take(next); hydrated = true; loadState = "ready"; loadError = null;
       lastCurrent = next.mainline.current;
       paint(); for (const run of viewListeners) run();
-      if (emit || changed) announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)));
+      if (emit || changed) {
+        // Restoring the saved panes can synchronously change the active tab after the menu opened.
+        restoringLayout = firstRead;
+        try { announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current))); }
+        finally { restoringLayout = false; }
+      }
       return next;
     } catch (error) {
       if (generation !== readGeneration) return null;
@@ -418,6 +423,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   };
   host.menus.on("projects", {
     opened() { panel.scrollTop = 0; matters?.menu(line); if (!reading) void refresh(false); },
+    keepOpenOnPlaceChange: () => restoringLayout,
     closed() {
       matters?.menu(null); line.hidden = false; index.hidden = true;
       resetQuery();

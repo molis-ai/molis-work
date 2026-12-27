@@ -386,8 +386,14 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
         if (pending.kind !== "effect-approval" || pending.state !== "settled" || !pending.effectRef
           || origin?.session !== run.session_id || origin.run !== run.run_id || !origin.toolCall) continue;
         const effect = runtime.effects.get(pending.effectRef);
-        if (effect?.state === "denied" && effect.proposal.origin?.session === run.session_id
-          && effect.proposal.origin.run === run.run_id && effect.proposal.origin.toolCall === origin.toolCall) records[origin.toolCall] = { ...records[origin.toolCall], reason: "declined" };
+        if (!effect || effect.proposal.origin?.session !== run.session_id
+          || effect.proposal.origin.run !== run.run_id || effect.proposal.origin.toolCall !== origin.toolCall) continue;
+        if (effect.state === "denied") records[origin.toolCall] = { ...records[origin.toolCall], reason: "declined" };
+        // A failed write can still have reached its owner. Only the original Host receipt proves it never left.
+        if (effect.state === "failed" && effect.proposal.kind !== "read") {
+          const receipt = await runtime.effects.inspectDispatch(pending.effectRef).catch(() => undefined);
+          if (receipt?.state === "not-dispatched") records[origin.toolCall] = { reason: "interrupted" };
+        }
       }
       return records;
     },

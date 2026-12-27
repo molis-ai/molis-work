@@ -1126,25 +1126,6 @@ test("APR-07 BL-360: upgrading the provider leaves the old approval unavailable 
   } finally { await f.close(); }
 });
 
-test("a stopped round's change that was asked for but never handed over reads as not run; one that was sent stays not known", { timeout: 60_000 }, async t => {
-  let clock = Date.now();
-  const f = await fixture(t, [() => reply(undefined, "好的。")], { now: () => new Date(clock) });
-  try {
-    const sent = await f.service.send({ text: "准备一下", request_id: "req-00000081" }, { project_ref: f.project });
-    await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed" || undefined, "completed");
-    const work = f.store.get("web-user", sent.work.work_id);
-    clock = Date.now() + 1000;
-    const began = new Date(clock).toISOString();
-    const step = (call_id: string, capability_id: string) => ({ call_id, verb: "change" as const, target: "Notes · Save a note", state: "unknown" as const, capability_id });
-    const round = { run_id: "r1", text: "x", materials: [], context: null, started_at: began, phase: "stopped", turns: [], activity: [step("c1", "fixture.notes.write"), step("c2", "fixture.other.write")] } as never;
-    const service = f.service.dispatcher as unknown as { settleUnsent(work: unknown, rounds: unknown[]): Array<{ activity: Array<{ state: string; reason?: string }> }>; noteDispatched(work: unknown, view: unknown): void };
-    clock += 100;
-    service.noteDispatched(work, { capability_id: "fixture.notes.write" });
-    const [settled] = service.settleUnsent(work, [round]);
-    assert.deepEqual(settled!.activity.map(item => [item.state, item.reason ?? null]), [["unknown", null], ["failed", "interrupted"]]);
-  } finally { await f.close(); }
-});
-
 test("an object no reader can read keeps the name its page gave it, not its identifier", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [() => reply(undefined, "这个方向刚建好。")]);
   try {
@@ -1410,7 +1391,9 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
 
 test("APR-08/11: stopping after the SDK permit but before ActionService invocation closes the original effect as unsent", { timeout: 60_000 }, async t => {
   const entered = Promise.withResolvers<void>(), continueCall = Promise.withResolvers<void>();
-  const f = await fixture(t, [() => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "unsent" } } })]);
+  const f = await fixture(t, [() => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "unsent" } } }),
+    () => reply({ name: "change-capability", input: { capability_id: write.capability_id, provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "second" } } }),
+    () => reply(undefined, "Saved.")]);
   const authority = f.ports.authority;
   f.ports.authority = async (...scope) => {
     const original = await authority(...scope);
@@ -1445,6 +1428,26 @@ test("APR-08/11: stopping after the SDK permit but before ActionService invocati
     assert.deepEqual(f.calls, []);
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
     assert.equal(f.requests.length, 1);
+
+    // A new, separately approved write to the same capability cannot turn this refusal into an unknown outcome.
+    f.ports.authority = authority;
+    const work_id = sent.work.work_id;
+    const originalStep = async () => (await f.service.read(work_id)).rounds.find(round => round.run_id === sent.run_id)!
+      .activity.filter(item => item.verb === "change").map(item => [item.state, item.reason]);
+    assert.deepEqual(await originalStep(), [["failed", "interrupted"]]);
+    const next = await f.service.send({ work_id, text: "Save the second note", request_id: "unsent-action-02" }, { own_act: true });
+    assert.notEqual(next.run_id, sent.run_id);
+    const approved = await until(async () => (await f.service.read(work_id)).reviews.find(item => item.review_id !== pending.review_id), "second approval");
+    await f.service.outcomes.decide(work_id, { review_id: approved.review_id, version: approved.version, decision: "approve" });
+    await until(async () => (await f.service.read(work_id)).rounds.some(round => round.run_id === next.run_id && round.phase === "completed"), "next round");
+    assert.deepEqual(f.notes.prepare("SELECT body FROM notes").all().map(row => row.body), ["second"]);
+    assert.deepEqual(await originalStep(), [["failed", "interrupted"]]);
+    await f.reopen();
+    assert.deepEqual(await originalStep(), [["failed", "interrupted"]]);
+    const first = (await f.service.reads.diagnostics()).rounds.find(round => round.run_id === sent.run_id);
+    const failure = first?.failures.find(item => item.tool === "change-capability");
+    assert.equal(failure?.state, "failed");
+    assert.doesNotMatch(failure.summary, /EFFECT_RECONCILE_REQUIRED/);
   } finally { continueCall.resolve(); await f.close(); }
 });
 

@@ -275,7 +275,7 @@ export class AssistantService extends AssistantRuntimeOperations {
     const work = this.store.get(this.actorId, workId);
     if (!work.session_id) throw assistantErrors.not_found("Turn not found in work", { key: "workbench.assistant.error.round-missing" });
     const part = await this.reads.assistantPart(work, before);
-    return { rounds: this.dispatcher.settleUnsent(work, part.rounds), objects: await this.reads.roundObjects(work, part.rounds), ...(part.earlier_rounds ? { earlier_rounds: part.earlier_rounds } : {}) };
+    return { rounds: part.rounds, objects: await this.reads.roundObjects(work, part.rounds), ...(part.earlier_rounds ? { earlier_rounds: part.earlier_rounds } : {}) };
   }
 
   /** The Host closes this service: what it was still doing on its own stops and writes nothing more (C-09). */

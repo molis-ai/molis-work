@@ -659,7 +659,7 @@ test("settings keep the latest preference, draft and unique billing rows across 
     await t.test(use + " ignores a superseded receipt and rolls back to the effective model on failed reads", async child => {
       const { home, page, open, wait, finish } = await loadingSession(child, chrome, "panel600", service.baseUrl);
       const provider = use === "image" ? "pictures" : "timing";
-      if (use === "image") await home.web.post("/api/settings/models/pictures", {
+      await home.web.post("/api/settings/models/pictures", {
         display_name: "Pictures", base_url: "https://pictures.example.test/v1", api_format: "openai-images",
         enabled: true, api_key: "synthetic-image-key", check_connection: false,
         models: ["one", "two", "three"].map(model_id => ({ model_id, enabled: true })),
@@ -726,6 +726,7 @@ test("settings keep the latest preference, draft and unique billing rows across 
             }
             return result;
           }
+          if (init?.body?.key === 'model.fallback_selection') state.fallbackPost = init.body.change;
           if (init?.body?.key !== '${key}') return send(path, init);
           const n = state.writes.push(init.body.change.set);
           if (state.block === n) {
@@ -1128,6 +1129,26 @@ test("settings keep the latest preference, draft and unique billing rows across 
         await page.wait("!race.fallback().disabled");
       }
 
+      // A primary receipt invalidates an already open dialog before the
+      // host can deliver the replacement options.
+      if (use === "default") {
+        await page.evaluate("race.pause(); race.pick('two')");
+        await page.wait("race.sending");
+        count++;
+        await refresh(++version);
+        await page.wait("!race.fallback().disabled && !race.fallback().closest('[data-model-fallback]').hidden");
+        await page.evaluate(`race.fallback().value = JSON.stringify(['timing','two']);
+          race.fallback().dispatchEvent(new Event('change',{bubbles:true}))`);
+        await page.wait("race.dialog().open");
+        await page.evaluate(holdHtml);
+        await page.evaluate("race.send.resolve(); race.release()");
+        await page.wait("race.taken && !race.dialog().open");
+        await page.evaluate("race.dialog().close('confirm'); race.html.resolve()");
+        await page.wait("race.value() === 'two' && !race.field().disabled && !race.fallback().disabled");
+        await check("two");
+        assert.equal(await page.evaluate("!!race.fallbackPost"), false);
+        await choose("one");
+      }
       // The replacement's initial preference read fails. Re-enter the cached
       // panel and recover the baseline without repeating the original write.
       await page.evaluate("race.pause(); race.oldField = race.field(); race.pick('two')");
@@ -1147,6 +1168,28 @@ test("settings keep the latest preference, draft and unique billing rows across 
       await page.wait("race.value() === 'two' && race.finished >= race.pages");
       await check("two");
 
+      // Cancel a newer preflight while the remounted panel is still
+      // reconciling a committed change. The cached baseline must catch up.
+      await page.evaluate("race.pause(); race.oldField = race.field(); race.pick('one')");
+      await page.wait("race.sending");
+      count++;
+      await detail();
+      await page.evaluate(holdHtml);
+      await open("models");
+      await page.wait("race.taken");
+      await page.evaluate("race.send.resolve(); race.release()");
+      await page.wait("race.released && !race.oldField.disabled");
+      await deferredCalibration();
+      await page.evaluate("race.stopRead('cancelled'); race.pick('three')");
+      await page.wait("race.cancelled.snapshot");
+      await leave();
+      await page.evaluate("race.cancelled.resolve(); race.deferred.resolve()");
+      await page.wait("race.cancelled.done && race.deferred.done && !race.cached.disabled");
+      await back();
+      await page.wait("race.value() === 'one' && race.finished >= race.pages");
+      await check("one");
+      await choose("two");
+
       for (const remount of [true, false]) {
         await page.evaluate("race.pause(); race.oldField = race.field(); race.pick('one')");
         await page.wait("race.sending");
@@ -1157,6 +1200,16 @@ test("settings keep the latest preference, draft and unique billing rows across 
           await page.wait("race.field()?.value && race.value() === 'two'");
         } else await refresh(++version);
         await choose("three");
+        if (remount) {
+          const other = use === "image" ? "default" : "image";
+          await page.evaluate(`race.startNotices = race.notices.length;
+            race.lastField = race.field();
+            const other = document.querySelector('[data-model-${other}-choice]');
+            other.value = JSON.stringify(['${use === "image" ? "timing" : "pictures"}','two']);
+            other.dispatchEvent(new Event('change',{bubbles:true}))`);
+          await page.wait("race.notices.length > race.startNotices && race.lastField !== race.field()");
+          await check("three");
+        }
         if (!remount) {
           await page.evaluate(holdHtml);
           await page.click(modelRoot + " [data-model-refresh]");
@@ -1164,12 +1217,16 @@ test("settings keep the latest preference, draft and unique billing rows across 
         }
         await page.evaluate("race.offline = true; race.send.resolve()");
         await page.wait("race.committed");
-        await page.evaluate("race.unreadable = true; race.release()");
+        if (remount) await page.evaluate("race.unreadable = true; race.release()");
         if (!remount) {
-          await page.wait("race.released && race.value() === 'one'");
+          await page.evaluate("race.stopRead('lateCalibration'); race.release()");
+          await page.wait("race.lateCalibration.snapshot && race.released && race.value() === 'one'");
+          await page.evaluate("race.unreadable = true");
           await page.evaluate("race.html.resolve()");
           await wait("status", managed + "?fresh=1");
           finish("status", payload(++version).status);
+          await page.evaluate("race.lateCalibration.resolve()");
+          await page.wait("race.lateCalibration.done");
         }
         await page.wait("race.released && race.missed && race.value() === 'one' && !race.field().disabled");
         await check("one");
@@ -1182,6 +1239,16 @@ test("settings keep the latest preference, draft and unique billing rows across 
       }
 
       for (const previous of ["removed", ""]) {
+        const restoreOther = () => home.web.post("/api/settings/model-preferences", {
+          key, layer: "personal", change: { set: previous ? value(previous) : {} }, request_id: crypto.randomUUID(),
+        });
+        await restoreOther();
+        await page.evaluate("race.refuse = true; race.pick('three')");
+        await page.wait(refusal);
+        count++;
+        await page.wait("race.finished >= race.pages && race.value() === 'one'");
+        await check("one", previous);
+        await page.evaluate("race.refuse = false");
         if (previous) await writeOther(previous);
         else await home.web.post("/api/settings/model-preferences", {
           key, layer: "personal", change: { set: {} }, request_id: crypto.randomUUID(),

@@ -1,6 +1,6 @@
 {
-  "revision": "6e05f65d1014e31147da5bcdbb808c4b2ca7ad2e",
-  "generatedAt": "2026-12-27T10:36:47Z",
+  "revision": "cb4d4314942acb829d70d6d83809606919a2ffc5",
+  "generatedAt": "2026-12-27T10:38:40Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8957,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/6e05f65d1014e31147da5bcdbb808c4b2ca7ad2e/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/cb4d4314942acb829d70d6d83809606919a2ffc5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10131,14 +10131,6 @@
       "title": "复验剩余 58 项，归档 3 项并修复隔离版实测问题"
     },
     {
-      "number": 4210,
-      "title": "Inbox · 处理操作移到标题下方，移除底部横线并沿用工作台目录"
-    },
-    {
-      "number": 4213,
-      "title": "保留 Pages 未保存草稿末尾字符、缩进和空段"
-    },
-    {
       "number": 4214,
       "title": "补运行时关闭并发回归，确认两个准备中的会话都释放调度且不会晚启动"
     },
@@ -10157,6 +10149,10 @@
     {
       "number": 4218,
       "title": "AI 能读回被截断的长结果；换包到 Prologue c32b314600"
+    },
+    {
+      "number": 4219,
+      "title": "插件动作在同步和异步准入前都保留原取消原因"
     }
   ]
 }

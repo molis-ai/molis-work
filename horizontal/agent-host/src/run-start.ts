@@ -14,8 +14,7 @@ import { declaredCompactionLine, effectiveCompactionAboveTokens } from "./adapte
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
 import type { AgentHost, AgentRoundCalls, AgentStartAuthority } from "./index.js";
 import { workOfRound } from "./dispatch/parts.js";
-import { withinCharacter } from "./rounds/character-scope.js";
-import { type AgentDeclaration, type AgentRole, completed, type Completed } from "./rounds/declaration.js";
+import { type AgentDeclaration, type AgentRole, completed, type Completed, withinCharacter } from "./rounds/going-on.js";
 import { roundLookups, roundMemory, type RoundLookups } from "./rounds/memory.js";
 import { randomUUID } from "node:crypto";
 

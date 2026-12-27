@@ -8,7 +8,6 @@ export interface JellyPage {
   readonly host: JellyHost;
   readonly view: HTMLElement;
   readonly state: JellyState;
-  readonly today: string;
   readonly ime: ImeGuard;
   readonly composing: WeakSet<EventTarget>;
   onNoteCompositionEnd(editor: NoteEditor, area: HTMLTextAreaElement, startValue: string): void;
@@ -18,7 +17,7 @@ export interface JellyPage {
   show(change: () => void): Promise<void>;
   refresh(): Promise<void>;
   loadNotes(append?: boolean): Promise<void>;
-  loadDayNote(): Promise<void>;
+  reloadNote(editor: NoteEditor): Promise<void>;
   queueSave(editor: NoteEditor): void;
   saveNote(editor: NoteEditor): Promise<void>;
   openNote(id: string): Promise<boolean>;
@@ -59,8 +58,8 @@ function applySearch(page: JellyPage, target: HTMLInputElement): boolean {
 }
 
 function handleAction(page: JellyPage, act: string, target: HTMLElement, openNew: (day?: string) => void, closeCategories: () => void): void {
-  const { state, view, today, run, show, refresh, loadNotes, loadDayNote, saveNote, openNote, deleteNote, readForm, openEntry, closePanel, deleteEntry, toggleDone } = page;
-  if (act === "today") return run(() => show(() => { state.anchor = today; state.selected = today; }));
+  const { state, view, run, show, refresh, loadNotes, reloadNote, saveNote, deleteNote, readForm, openEntry, closePanel, deleteEntry, toggleDone } = page;
+  if (act === "today") return run(() => show(() => { state.anchor = state.selected = localDate(); }));
   if (act === "new") return openNew();
   if (act === "close") return run(() => closePanel());
   if (act === "cancel") return run(() => closePanel(false));
@@ -71,9 +70,10 @@ function handleAction(page: JellyPage, act: string, target: HTMLElement, openNew
   }
   if (act === "complete-item" && state.draft?.occurrence) {
     const entry = state.draft.occurrence;
-    state.draft = null;
-    page.paint();
-    return run(() => toggleDone(entry));
+    return run(async () => {
+      await closePanel();
+      if (!state.draft) await toggleDone(entry);
+    });
   }
   if (act === "reload-item") {
     const id = state.draft?.occurrence?.id;
@@ -106,12 +106,8 @@ function handleAction(page: JellyPage, act: string, target: HTMLElement, openNew
   }
   if (act === "delete-note") return run(async () => { await deleteNote(state.note); page.paint(); });
   if (act === "reload-note") {
-    const editor = editorOf(state, target), id = editor.note?.id;
-    run(async () => {
-      if (editor === state.dayNote) { state.dayNote = blankNote(state.selected); await loadDayNote(); }
-      else if (id) { state.note = blankNote(); await openNote(id).catch(() => { state.note = blankNote(); }); }
-      page.paint();
-    });
+    const editor = editorOf(state, target);
+    run(async () => { await reloadNote(editor); page.paint(); });
   }
 }
 

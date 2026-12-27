@@ -3,6 +3,7 @@ import test from "node:test";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { JELLY_PLUGIN_ID as id, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
+import { addLocalDays, dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -34,6 +35,8 @@ test("Jelly changes calendar mode and restores a saved note after reopening the 
   await stage.waitFor("document.querySelector('[data-jelly-tab=notes]')?.checkVisibility()");
   await stage.click("[data-jelly-tab=notes]");
   await stage.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility()");
+  assert.equal(await stage.evaluate("document.querySelector('[data-jelly-notes-editor] p')?.checkVisibility({ opacityProperty: true })"), true,
+    "the instruction to select a note is visible before opening one");
   await stage.click("[data-jelly-note]");
   await stage.waitFor("document.querySelector('[data-jelly-note-mode=write]')?.checkVisibility()");
   // Read as every other text on the platform is: tables, nested lists, a list's own numbers and done tasks.
@@ -66,6 +69,7 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   await type("Pick the night photos"); await key("Enter", 13, "\r");
   const row = ".jelly-rail [data-jelly-toggle]";
   await waitFor(seen(row));
+  assert.equal(await evaluate(`document.querySelector('${row}').getAttribute('aria-label')`), text("jelly.item.complete-named", { title: "Pick the night photos" }));
   assert.deepEqual(await evaluate("[document.activeElement.matches('[data-jelly-quick]'), document.activeElement.value]"), [true, ""]);
 
   // What is sent from here on can be refused.
@@ -94,6 +98,21 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   await waitFor(`${status}.dataset.mwState === 'saved'`);
   assert.equal(await evaluate(`document.querySelector('${note}').value`), "Warm light, cold street");
 
+  // Completing from a sheet with unsaved edits uses the same discard choice as closing that sheet.
+  await click(".jelly-rail [data-jelly-open]");
+  await waitFor("document.querySelector('[data-jelly-panel]').open");
+  await click("[data-jelly-form] [name=notes]");
+  await type("Keep the original file");
+  await click("[data-jelly-act=complete-item]");
+  await waitFor("document.querySelector('[data-jelly-confirm]').open || !document.querySelector('[data-jelly-panel]').open");
+  assert.equal(await evaluate("document.querySelector('[data-jelly-confirm]').open"), true);
+  await key("Escape", 27);
+  await waitFor("!document.querySelector('[data-jelly-confirm]').open");
+  assert.equal(await evaluate("document.querySelector('[data-jelly-form] [name=notes]').value"), "Keep the original file");
+  await click("[data-jelly-save]");
+  await waitFor("!document.querySelector('[data-jelly-panel]').open");
+  assert.equal(await evaluate(checked), "false");
+
   // Leaving a form with something written in it asks first; Enter saves it, and no control lies over its buttons.
   await click("[data-jelly-act=new]");
   await waitFor("document.activeElement.matches('[data-jelly-form] [name=title]')");
@@ -105,6 +124,16 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   assert.deepEqual(await evaluate("[document.querySelector('[data-jelly-panel]').open, document.querySelector('[data-jelly-form] [name=title]').value]"), [true, "Call the landlord"]);
   const reachable = "(save => { const r = save.getBoundingClientRect(); return save.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); })(document.querySelector('[data-jelly-save]'))";
   assert.equal(await evaluate(reachable), true);
+  // Clearing a required date must not silently reuse the old value.
+  const endDate = "document.querySelector('[data-jelly-form] [name=end_date]')";
+  const setEndDate = (value: string) => evaluate(`(field => { field.value = ${JSON.stringify(value)}; field.dispatchEvent(new Event('input', { bubbles: true })); })(${endDate})`);
+  const initial = await evaluate<string>(`${endDate}.value`);
+  await setEndDate("");
+  await click("[data-jelly-save]");
+  await waitFor(`${endDate}.getAttribute('aria-invalid') === 'true' || !document.querySelector('[data-jelly-panel]').open`);
+  assert.equal(await evaluate("document.querySelector('[data-jelly-panel]').open"), true);
+  assert.equal(await evaluate(`${endDate}.value`), "");
+  await setEndDate(initial);
   await click("[data-jelly-form] [name=title]");
   await key("Enter", 13, "\r");
   await waitFor("!document.querySelector('[data-jelly-panel]').open && [...document.querySelectorAll('.jelly-rail [data-jelly-open]')].some(entry => entry.textContent.includes('Call the landlord'))");
@@ -152,6 +181,15 @@ test("125-5 what is said about one day of a repeating entry is seen while that d
   await stage.click(`[data-jelly-open="${days[0]}"]`);
   await browser.waitFor("document.querySelector('[data-bar-notices-count]')?.textContent === '1'", 20_000);
   assert.deepEqual(unseen(), [`own:${days[1]}`]);
+  await stage.click("[data-jelly-form] [name=notes]");
+  await stage.frameCommand("Input.insertText", { text: "等对方确认后付款" });
+  await stage.click("[data-jelly-save]");
+  await stage.waitFor("document.querySelector('[data-jelly-ask]').open");
+  await stage.click("[data-jelly-ask] button[value='2']");
+  await stage.waitFor("!document.querySelector('[data-jelly-ask]').open");
+  assert.deepEqual(await stage.evaluate("[document.querySelector('[data-jelly-panel]').open, document.querySelector('[data-jelly-form] [name=notes]').value]"), [true, "等对方确认后付款"]);
+  await stage.click("[data-jelly-act=cancel]");
+  await stage.waitFor("!document.querySelector('[data-jelly-panel]').open");
   // What it opens is that day, more than a month on; closed there, the tab is still that day's, and the day is not open.
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${id}&openItem=${encodeURIComponent(days[1]!)}` }, browser.sessionId));
   const context = "document.querySelector('[data-assistant-context]')?.getAttribute('data-assistant-context') ?? ''";
@@ -164,4 +202,32 @@ test("125-5 what is said about one day of a repeating entry is seen while that d
   await browser.evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-refresh'))");
   await browser.waitFor("document.querySelector('[data-bar-notices-count]')?.textContent === '1'", 20_000);
   assert.deepEqual(unseen(), ["again"]);
+});
+
+test("Jelly shows the actual list dates and distinguishes a filter miss from an empty day", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  assert.ok(browser);
+  const { command, sessionId, origin, projectId } = browser;
+  const stage = await pluginFrameBrowser(t, browser, id);
+  const page = encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`);
+  for (const [locale, theme, width] of [["zh", "light", 1440], ["en", "dark", 1024], ["ja", "light", 390]] as const) {
+    const words = pageText(locale, "jelly");
+    await browser.setViewport(width, 870);
+    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
+    await browser.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + locale + "&next=" + page }, sessionId));
+    await stage.waitFor("!!document.querySelector('[data-jelly-empty-hint]')");
+    const today = await stage.evaluate<string>("document.querySelector('[role=gridcell][aria-selected=true]').dataset.jellyDay");
+    await stage.click("[data-jelly-search]");
+    await stage.frameCommand("Input.insertText", { text: "2027" });
+    assert.equal(await stage.evaluate("document.querySelector('.jelly-rail .jelly-muted').textContent.trim()"), words("jelly.rail.no-match"));
+    await stage.click("[data-jelly-mode=list]");
+    await stage.waitFor("!!document.querySelector('[data-jelly-list]')");
+    await stage.click("[data-jelly-step='-1']");
+    await stage.waitFor("!!document.querySelector('[data-jelly-list] p')?.textContent.trim()");
+    assert.equal(await stage.evaluate("document.querySelector('[data-jelly-period]').textContent.trim()"), words("jelly.list.title", {
+      start: dateArg(addLocalDays(today, -14), "date"), end: dateArg(addLocalDays(today, -1), "date"),
+    }));
+    assert.equal(await stage.evaluate("document.querySelector('[data-jelly-list] p').textContent.trim()"), words("jelly.list.no-match"));
+    assert.equal(await stage.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  }
 });

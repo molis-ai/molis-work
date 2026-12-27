@@ -163,5 +163,5 @@ export const toneOf = (color: unknown): Tone =>
 
 /** A note editor with nothing open: for the chosen day's note, or the notes tab. */
 export const blankNote = (day: string | null = null): NoteEditor => ({
-  note: null, day, body: "", dirty: false, saving: false, conflict: false, timer: 0,
+  note: null, day, body: "", dirty: false, saving: false, conflict: false, timer: 0, failed: false, open: false, base: undefined,
 });

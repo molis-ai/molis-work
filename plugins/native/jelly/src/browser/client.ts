@@ -43,10 +43,10 @@ function readDraftForm(draft: Draft | null, view: HTMLElement): void {
   if (!draft || !form) return;
   const value = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | null)?.value ?? "";
   draft.title = value("title");
-  draft.start_date = value("start_date") || draft.start_date;
-  draft.end_date = value("end_date") || draft.end_date;
+  draft.start_date = value("start_date");
+  draft.end_date = value("end_date");
   draft.reminder_minutes = value("reminder_minutes");
-  if (!draft.allDay) { draft.start_time = value("start_time") || draft.start_time; draft.end_time = value("end_time") || draft.end_time; }
+  if (!draft.allDay) { draft.start_time = value("start_time"); draft.end_time = value("end_time"); }
   draft.notes = value("notes");
 }
 
@@ -128,7 +128,7 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
     const object = entry
       ? { kind: "jelly_item", id: entry.series_id ?? entry.id, version: String(entry.revision), title: entry.title }
       : note ? { kind: "jelly_note", id: note.id, version: String(note.revision), title: noteName(note) } : null;
-    const page = { plugin_id: "180d8725-84a4-4575-b313-1b2bc156db5b", surface_title: "Jelly" };
+    const page = { plugin_id: "180d8725-84a4-4575-b313-1b2bc156db5b", surface_title: uiText.text("jelly.directory.name") };
     // Said also when nothing is open: a tab opened for one entry does not mean that it still is.
     root.setAttribute("data-assistant-context", object ? JSON.stringify({ ...page, object, ...(entry?.series_id ? { open_id: entry.id } : {}) }) : contextBefore ?? JSON.stringify(page));
   }
@@ -151,6 +151,10 @@ function createPainter(host: JellyHost, view: HTMLElement, state: JellyState, ho
       }
     }
     saidPanelError = draft.error;
+    if (!draft.editingRepeat && box) {
+      for (const input of box.querySelectorAll<HTMLInputElement | HTMLButtonElement | HTMLTextAreaElement>("input, textarea, button:not([data-jelly-save])"))
+        input.disabled = draft.busy;
+    }
     for (const field of view.querySelectorAll<HTMLElement>("[data-jelly-form] [name]")) {
       if (field.getAttribute("name") === draft.invalid) field.setAttribute("aria-invalid", "true"); else field.removeAttribute("aria-invalid");
     }
@@ -256,6 +260,7 @@ async function loadCalendar(ctx: EntryCtx, signal: AbortSignal): Promise<void> {
     }, current);
     if (!calendar || !current()) return;
     state.categories = categories;
+    for (const id of state.filter) if (!categories.some(category => category.id === id)) state.filter.delete(id);
     state.occurrences = [...new Map(calendar.items.map(entry => [entry.id, entry])).values()];
     state.loaded = range;
     state.load = "ready";
@@ -290,7 +295,10 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
   const draft = state.draft!;
   if (draft.busy) return;
   if (!draft.title.trim()) return ctx.refuse(draft, uiText.text("jelly.error.title-required"), "title");
-  const end = draft.end_date < draft.start_date ? draft.start_date : draft.end_date;
+  if (!draft.start_date || !draft.end_date)
+    return ctx.refuse(draft, uiText.text("jelly.error.dates-required"), !draft.start_date ? "start_date" : "end_date");
+  const end = draft.end_date;
+  if (end < draft.start_date) return ctx.refuse(draft, uiText.text("jelly.error.end-before-start-date"), "end_date");
   const schedule = {
     start_date: draft.start_date, end_date: end,
     reminder_minutes: draft.reminder_minutes === "" ? null : Number(draft.reminder_minutes),
@@ -299,8 +307,12 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
   };
   if (schedule.reminder_minutes !== null && (!Number.isInteger(schedule.reminder_minutes) || schedule.reminder_minutes < 0 || schedule.reminder_minutes > 10_080))
     return ctx.refuse(draft, uiText.text("jelly.error.reminder-range"), "reminder_minutes");
-  if (!draft.allDay && (schedule.start_time === null || schedule.end_time === null || (end === draft.start_date && schedule.end_time <= schedule.start_time)))
-    return ctx.refuse(draft, uiText.text("jelly.error.time-order"), "end_time");
+  if (!draft.allDay) {
+    if (schedule.start_time === null || schedule.end_time === null)
+      return ctx.refuse(draft, uiText.text("jelly.error.times-together"), schedule.start_time === null ? "start_time" : "end_time");
+    if (end === draft.start_date && schedule.end_time <= schedule.start_time)
+      return ctx.refuse(draft, uiText.text("jelly.error.time-order"), "end_time");
+  }
   const fields = { title: draft.title.trim(), kind: draft.kind, category_id: draft.category_id, notes: draft.notes, ...schedule };
   const entry = draft.occurrence, before = draft.series;
   const newRule = Boolean(before && draft.rule) && (!sameRecurrenceDays(draft.rule!, before!.rule) || draft.rule!.until !== before!.rule.until
@@ -315,8 +327,7 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
         { label: uiText.text("jelly.scope.change-rest"), hint: uiText.text("jelly.scope.change-rest-hint", { date: shortDate(draft.start_date) }) }, { label: uiText.text("jelly.scope.change-none") }],
     });
     if (state.draft !== draft || draft.busy) return;
-    if (answer === null) return;
-    if (answer === 2) { state.draft = null; ctx.paint(); return; }
+    if (answer === null || answer === 2) return;
     scope = answer === 0 ? "onlyThis" : "thisAndFuture";
   }
   draft.busy = true;
@@ -344,7 +355,11 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
       }
     } else if (Object.keys(patch).length) await call(host, "jelly.item.update", { id: entry.id, patch });
     state.draft = null;
-    if (!state.dayNote.dirty && !state.dayNote.saving) state.selected = draft.start_date;
+    if (!state.dayNote.dirty && !state.dayNote.saving) {
+      const range = period(state);
+      state.selected = draft.start_date;
+      if (state.selected < range.start || state.selected > range.end) state.anchor = state.selected;
+    }
     ctx.paint();
     await ctx.refresh();
     if (created) landEntry(view, created);
@@ -516,13 +531,14 @@ function createRepeatPanel(host: JellyHost, view: HTMLElement, state: JellyState
   let editor: RecurrenceEditor | undefined, life: AbortController | undefined, readable: boolean | undefined;
   const reads = async (): Promise<boolean> => (await host.actionAvailability({ capability_id: recurrenceReadAction.capability_id })).available;
   return {
-    open(): void {
+    open(refuse: EntryCtx["refuse"]): void {
       const draft = state.draft;
       if (!draft) return;
-      readDraftForm(draft, view);
       // Whether a sentence can be read decides if its line is drawn, so it is known before the editor opens.
       void reads().catch(() => false).then(can => {
-        if (state.draft !== draft) return;
+        if (state.draft !== draft || draft.busy) return;
+        readDraftForm(draft, view);
+        if (!draft.start_date) return refuse(draft, uiText.text("jelly.error.dates-required"), "start_date");
         readable = can;
         draft.editingRepeat = true;
         paint();
@@ -594,7 +610,7 @@ function createEntryOps(deps: Omit<EntryCtx, "calendarSeq" | "adding" | "pending
   };
 }
 
-function bindSelectItem(host: JellyHost, state: JellyState, today: string, deps: {
+function bindSelectItem(host: JellyHost, state: JellyState, deps: {
   run: (work: () => Promise<unknown> | unknown) => void;
   show: (change: () => void) => Promise<void>;
   paint: () => void;
@@ -638,7 +654,7 @@ function bindSelectItem(host: JellyHost, state: JellyState, today: string, deps:
         return;
       }
       // One day of a repeating entry is named by it, `<series>@<day>`, as a reminder does; it may have been moved to another since.
-      const named = found?.series && id.split("@")[1];
+      const named = found?.series && id.split("@")[1], today = localDate();
       const day = found?.item ? entry.start_date : named ? found.series!.exceptions[named]?.patch?.start_date ?? named : entry.start_date > today ? entry.start_date : today;
       await deps.show(() => { state.tab = "calendar"; state.anchor = day; state.selected = day; });
       if (found?.item || named) { await deps.openEntry(named ? id : entry.id); deps.paint(); }
@@ -654,7 +670,7 @@ function bindSelectItem(host: JellyHost, state: JellyState, today: string, deps:
 export function mountJelly(host: JellyHost): void {
   const { root, scope } = host;
   root.dataset.stageCustomLayout = "";
-  mountPluginStage(root, { dataset: "jelly", label: "Jelly", body: `<div class="jelly-page" data-jelly-page></div>` });
+  mountPluginStage(root, { dataset: "jelly", label: uiText.text("jelly.directory.name"), body: `<div class="jelly-page" data-jelly-page></div>` });
   const view = root.querySelector<HTMLElement>("[data-jelly-page]")!;
   view.innerHTML = renderShell();
   const ime = createImeGuard();
@@ -722,18 +738,18 @@ export function mountJelly(host: JellyHost): void {
   }
 
   bindPageEvents({
-    host, view, state, today, ime, composing, run, show, refresh,
+    host, view, state, ime, composing, run, show, refresh,
     onNoteCompositionEnd: notes.onNoteCompositionEnd,
     paint: painter.paint, paintStatus: notes.paintStatus,
-    loadNotes: notes.loadNotes, loadDayNote: notes.loadDayNote, queueSave: notes.queueSave,
+    loadNotes: notes.loadNotes, reloadNote: notes.reloadNote, queueSave: notes.queueSave,
     saveNote: notes.saveNote, openNote: notes.openNote, deleteNote: notes.deleteNote,
     draftFor: (entry, day = state.selected) => buildDraft(entry, day),
     openEntry: entries.openEntry, readForm: () => readDraftForm(state.draft, view),
     saveEntry: () => work.press(view.querySelector<HTMLButtonElement>("[data-jelly-save]"), entries.saveEntry),
-    closePanel: painter.closePanel, openRepeat: repeat.open, closeRepeat: repeat.close, changePicked: entries.changePicked, deleteEntry: entries.deleteEntry, toggleDone: entries.toggleDone,
+    closePanel: painter.closePanel, openRepeat: () => repeat.open(painter.refuse), closeRepeat: repeat.close, changePicked: entries.changePicked, deleteEntry: entries.deleteEntry, toggleDone: entries.toggleDone,
     quickAdd: entries.quickAdd, saveCategory: entries.saveCategory, deleteCategory: entries.deleteCategory,
   });
-  bindSelectItem(host, state, today, { run, show, paint: painter.paint, openNote: notes.openNote, loadNotes: notes.loadNotes, openEntry: entries.openEntry });
+  bindSelectItem(host, state, { run, show, paint: painter.paint, openNote: notes.openNote, loadNotes: notes.loadNotes, openEntry: entries.openEntry });
 
   scope.own(host.onRefresh(refresh));
   scope.own(() => { clearTimeout(state.dayNote.timer); clearTimeout(state.note.timer); });

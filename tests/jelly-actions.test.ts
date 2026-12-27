@@ -560,7 +560,7 @@ function fakeParts(drawn: (name: string, markup: string) => void) {
     if (selector === "[data-jelly-ask]") return asking;
     const name = /^\[data-jelly-part="([\w-]+)"\]$/u.exec(selector)?.[1];
     if (!name) return null;
-    if (!boxes.has(name)) boxes.set(name, { contains: () => false, querySelector: () => null, set innerHTML(markup: string) { drawn(name, markup); } });
+    if (!boxes.has(name)) boxes.set(name, { contains: () => false, querySelector: () => null, querySelectorAll: () => [], set innerHTML(markup: string) { drawn(name, markup); } });
     return boxes.get(name);
   };
 }
@@ -792,7 +792,8 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
     invokeAction: async (ref: { capability_id: string }, input: unknown) => {
       pending++;
       try {
-        if (ref.capability_id === "jelly.calendar") return { items: [], categories: [], notes: [], sources: [], sync: [] };
+        if (ref.capability_id === "jelly.calendar.list") return { items: [], categories: [], next_cursor: null };
+        if (ref.capability_id === "jelly.note.days" || ref.capability_id === "jelly.note.list") return { items: [], next_cursor: null };
         if (ref.capability_id === "jelly.item.create") {
           if (failCreate) throw Object.assign(new Error("Storage offline"), { code: "jelly.unavailable" });
           createdTitles.push((input as { item: { title: string } }).item.title);
@@ -827,6 +828,7 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
   assert.match(drawn.get("main") ?? "", /jelly-month/, "the month stands before its entries are read");
   assert.ok(!(drawn.get("day") ?? "").includes(pageText("en", "jelly")("jelly.empty.hint")), "and does not say it is empty yet");
   await waitIdle();
+  assert.ok(drawn.get("day")?.includes(pageText("en", "jelly")("jelly.empty.hint")), "the empty day is confirmed after the calendar responds");
 
   const quickInput = new FakeInput();
   const pressEnter = (extra: Record<string, unknown> = {}) => {
@@ -1159,6 +1161,8 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
     { id: "n1", title: "会议纪要", day: today, revision: 1, updated_at: `${today}T01:00:00.000Z`, body: "会议纪要\n内容一", body_marks: [], other_title: null },
     { id: "n2", title: "周报", day: null, revision: 1, updated_at: `${today}T01:00:00.000Z`, body: "周报\n内容二", body_marks: [], other_title: null },
   ];
+  const deletedBodies: string[] = [];
+  let conflictOnSave = false, failRead = false;
   const noteQueries: Array<string | undefined> = [];
   const noteSaves: Array<{ id?: string; body: string; day: string | null }> = [];
   const createdItems: string[] = [];
@@ -1195,14 +1199,23 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
             return { items, next_cursor: null };
           }
           case "jelly.note.get": {
+            if (failRead) throw Object.assign(new Error("disk offline"), { code: "jelly.unavailable", status: 503 });
             const found = notes.find(n => n.id === input.id);
             if (!found) throw Object.assign(new Error("not found"), { code: "jelly.not_found", status: 404 });
             return { note: structuredClone(found) };
+          }
+          case "jelly.note.delete": {
+            const index = notes.findIndex(n => n.id === input.id);
+            assert.ok(index >= 0);
+            const [deleted] = notes.splice(index, 1);
+            deletedBodies.push(deleted!.body);
+            return { restore: { notes: [deleted] } };
           }
           case "jelly.note.save": {
             const body = String(input.body ?? "");
             noteSaves.push({ id: input.id as string | undefined, body, day: (input.day as string | null) ?? null });
             if (failSave) throw Object.assign(new Error("disk offline"), { code: "jelly.unavailable", status: 503 });
+            if (conflictOnSave) throw Object.assign(new Error("conflict"), { code: "jelly.conflict", status: 409 });
             const merged = mergeNextSave ?? body;
             mergeNextSave = null;
             if (input.id) {
@@ -1430,6 +1443,32 @@ test("P1-67 Jelly localized patching preserves search/note DOM, IME composition,
   noteArea.setUserValue("恢复保存");
   noteArea.dispatch("input");
   assert.equal(noteArea.hasAttribute("data-draft-kept"), true);
+
+  // Deleting inside the debounce window must put the latest body in the undo receipt.
+  view.querySelector('[data-jelly-act="delete-note"]')!.dispatch("click");
+  await waitIdle();
+  assert.deepEqual(deletedBodies, ["恢复保存"]);
+  assert.equal(view.querySelector("[data-jelly-notes-editor] [data-jelly-note-body]"), null);
+
+  // A failed attempt to load the latest version keeps the local text available to copy.
+  view.querySelector('[data-jelly-note="n2"]')!.dispatch("click");
+  await waitIdle();
+  view.querySelector('[data-jelly-note-mode="write"]')!.dispatch("click");
+  await waitIdle();
+  const openBody = () => view.querySelector("[data-jelly-notes-editor] [data-jelly-note-body]")!;
+  conflictOnSave = true;
+  openBody().setUserValue("保留未提交修改");
+  openBody().dispatch("input");
+  advanceTimers(800);
+  await waitIdle();
+  failRead = true;
+  view.querySelector('[data-jelly-act="reload-note"]')!.dispatch("click");
+  await waitIdle();
+  assert.equal(openBody().value, "保留未提交修改");
+  failRead = false;
+  view.querySelector('[data-jelly-act="reload-note"]')!.dispatch("click");
+  await waitIdle();
+  assert.equal(openBody().value, "周报\n内容二");
 });
 
 test("P2-10 Jelly concurrent toggleDone guards per-entry inFlight and defers refresh inside work.inTurn until all queued toggles settle", async () => {

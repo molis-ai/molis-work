@@ -68,8 +68,8 @@ export const JELLY_STYLES = `
 
   .jelly-head { display: flex; align-items: center; gap: 8px; flex: none; padding: 12px 24px 8px; }
   .jelly-tabs { flex: none; .mw-toggle { display: inline-flex; align-items: center; gap: 6px; } }
-  .jelly-nav { display: flex; align-items: center; gap: 4px; flex: 1; min-width: 0; margin-inline-start: 8px; > .mw-btn--secondary { margin-inline-start: 8px; } }
-  .jelly-period { margin: 0; min-width: 0; font-size: 15px; font-weight: var(--weight-title, 600); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .jelly-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 1; min-width: 0; margin-inline-start: 8px; > .mw-btn--secondary { margin-inline-start: 8px; } }
+  .jelly-period { margin: 0; flex: none; font-size: 15px; font-weight: var(--weight-title, 600); white-space: nowrap; font-variant-numeric: tabular-nums; }
   .jelly-modes { margin-inline-start: auto; }
   .jelly-help:empty { display: none; }
   .jelly-sub { display: flex; align-items: center; gap: 12px; flex: none; padding: 0 24px 12px; }
@@ -180,7 +180,7 @@ export const JELLY_STYLES = `
     span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
   }
   .jelly-editor { --jelly-edge: max(24px, calc((100% - 46rem) / 2)); min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  .jelly-pick { margin: auto; padding-bottom: 10%; }
+  .jelly-note-pick { margin: auto; padding-bottom: 10%; }
   .jelly-ebar { display: flex; align-items: center; gap: 8px; flex: none; min-height: 44px; padding-inline: var(--jelly-edge); }
   .jelly-note-day { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; .mw-input { width: 9.5rem; } }
   .jelly-writing { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding: 16px var(--jelly-edge) 48px; > .jelly-md-src { flex: 1 0 auto; min-height: 12rem; overflow: hidden; } }
@@ -247,7 +247,7 @@ export const JELLY_STYLES = `
     .jelly-head { flex-wrap: wrap; padding-inline: 16px; }
     .jelly-new { margin-inline-start: auto; }
     .jelly-help [data-slot="button-label"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    .jelly-nav { order: 1; flex: 1 0 100%; flex-wrap: wrap; margin: 0; }
+    .jelly-nav { order: 1; flex: 1 0 100%; margin: 0; }
     .jelly-sub { flex-wrap: wrap; gap: 8px; padding-inline: 16px; > .jelly-grow { display: none; } > .jelly-search { flex: 1 1 140px; } > .jelly-chips { order: 1; flex-basis: 100%; } }
     .jelly-notice { margin-inline: 16px; }
     /* One page to scroll: the calendar at its own height, then the day. */

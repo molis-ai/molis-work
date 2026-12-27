@@ -9,9 +9,10 @@ export const ISSUES_STYLES = `
 .issues-composer.is-drop{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}
 .issues textarea{display:block;width:100%;resize:none;overflow:hidden;max-height:none;font:inherit;font-size:15px;line-height:1.65;color:var(--ink);background:transparent}
 .issues-composer textarea{border:0!important;outline:0!important;box-shadow:none!important;border-radius:0;padding:0;min-height:69px}
-.issues-bar{display:flex;align-items:center;gap:6px;margin-top:6px}
+.issues-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
 .issues-tip{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:12px}
-.issues-tip.is-error{color:var(--red)}
+.issues-tip.is-error{order:-1;flex-basis:100%;overflow:visible;white-space:normal;overflow-wrap:anywhere;color:var(--red)}
+.issues-tip.is-error+button{margin-inline-start:auto}
 .issues-shots{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.issues-shots:empty{display:none}
 .issues-shots figure{position:relative;margin:0}
 .issues-shots figure>button:first-child{display:block;padding:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface-soft);cursor:zoom-in}
@@ -37,11 +38,11 @@ export const ISSUES_STYLES = `
 .issues-detail{flex:1;min-height:0;display:flex;flex-direction:column}
 .issues-detail-bar{display:flex;align-items:center;gap:4px;padding:8px 8px 0}.issues-detail-bar>span{flex:1}
 .issues-detail-bar svg{width:16px;height:16px}
-.issues-page h1{font-size:17px;line-height:1.45;font-weight:var(--weight-title);letter-spacing:-.01em;margin:6px auto 12px;overflow-wrap:anywhere}
+.issues-page h1{font-size:17px;line-height:1.45;font-weight:var(--weight-title);letter-spacing:-.01em;margin:6px auto 12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .issues-prose{font-size:15px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
 [data-issue-source]{margin-top:20px;padding-top:12px;border-top:1px solid var(--line)}
 .issues-editor{display:grid;gap:12px}.issues-editor .mw-toggle-group{justify-self:start}
-.issues-editor textarea{min-height:120px}
+.issues-editor textarea[name=description]{min-height:120px}
 .issues-editor .issues-bar{position:sticky;bottom:-60px;padding:8px 0 60px;margin-bottom:-60px;background:var(--paper)}
 .issues-flag{margin:0;padding:8px 10px;border-radius:var(--r-control);background:var(--control-fill);color:var(--ink);font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .issues-flag[data-tone=ask]{background:var(--amber-soft)}

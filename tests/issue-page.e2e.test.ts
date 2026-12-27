@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { saveFirstModel, standInKey } from "./fixtures/first-model-browser.js";
@@ -6,6 +7,13 @@ import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { ISSUES_API, ISSUES_PAGE, issueView, personalIssues } from "./fixtures/issue-browser.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { pageText } from "./fixtures/page-text.js";
+
+function pasteScreenshot(name: string, selector = "[data-issue-composer] textarea") {
+  return `(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 200; c.getContext('2d').fillRect(0, 0, 160, 100);
+    const blob = await new Promise(r => c.toBlob(r, 'image/png')); const t = new DataTransfer(); t.items.add(new File([blob], ${JSON.stringify(name)}, { type: 'image/png' }));
+    document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true })); return true; })()`;
+}
 
 test("129-2 Issues draws in both frames, saves the original text and refreshes the other view", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "empty", undefined, null);
@@ -13,7 +21,8 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   const capture = await issueView(t, browser);
   const main = await pluginFrameBrowser(t, browser, builtinPluginUuid("issues"));
   const raw = '<em>Review</em> </script><script>window.ran=true</script> https://example.com/';
-  await browser.web.post(ISSUES_API + "/create", { type: "bug", title: raw, description: raw });
+  const description = raw + "\r\n  Part two  \n";
+  await browser.web.post(ISSUES_API + "/create", { type: "bug", title: raw, description });
   await capture.go("/locale?lang=en&next=" + encodeURIComponent(ISSUES_PAGE));
   await main.waitFor("document.querySelector('[data-issue-id]')");
   assert.equal(await browser.evaluate("!!document.querySelector('[data-issue-root]')"), false);
@@ -23,7 +32,7 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   assert.doesNotMatch(await main.evaluate<string>("document.querySelector('[data-issue-root]').textContent"), /[一-鿿]/u);
   await main.click("[data-issue-id]");
   await main.waitFor("document.querySelector('[data-issue-text]').textContent");
-  assert.equal(await main.evaluate("document.querySelector('[data-issue-text]').textContent"), raw);
+  assert.equal(await main.evaluate("document.querySelector('[data-issue-text]').textContent"), description);
   await main.click("[data-issue-back]");
   await main.waitFor("document.activeElement?.hasAttribute('data-issue-id')");
   await capture.chord();
@@ -41,7 +50,92 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   const { items } = await capture.list();
   assert.equal(items.length, 1);
   assert.equal(items[0]?.title, "Saved from capture");
-  assert.equal((await capture.read(items[0]!.id)).description, raw);
+  const id = items[0]!.id;
+  assert.equal((await capture.read(id)).description, description, "editing just the title keeps the original line endings");
+
+  // Editing only the type must leave a newer write in another view alone, even when the fields normalize CRLF.
+  const title = "Two  lines\r\nwith spacing";
+  await browser.web.post(ISSUES_API + "/update", { id, title });
+  await main.click("[data-issue-id]");
+  await main.waitFor(`document.querySelector('[data-issue-title]').textContent === ${JSON.stringify(title)}`);
+  await main.click("[data-issue-edit]");
+  assert.equal(await main.evaluate("document.querySelector('[data-issue-editor] [name=title]').value"), title.replace("\r\n", "\n"));
+  const newer = { title: title + " changed elsewhere", description: description + "Last line" };
+  await browser.web.post(ISSUES_API + "/update", { id, ...newer });
+  await main.click("button[data-type=feature]");
+  await main.click("[data-issue-save]");
+  await main.waitFor("document.querySelector('[data-issue-editor]').hidden");
+  const edited = await capture.read(id);
+  assert.deepEqual([edited.type, edited.title, edited.description], ["feature", newer.title, newer.description]);
+  await main.click("[data-issue-back]");
+
+  // Let a real saved record finish reading after a held draft opens. It must not take the draft's place.
+  await main.evaluate(`(() => {
+    const form = document.querySelector('[data-issue-composer]');
+    form.elements.description.value = "A held issue";
+    form.requestSubmit();
+  })()`);
+  await main.waitFor("document.querySelector('[data-issue-id][data-state=held]')");
+  await main.evaluate(`(() => {
+    const original = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      const reply = await original(url, init);
+      if (String(url).endsWith('/read?id=${id}')) await new Promise(resolve => window.releaseRead = resolve);
+      return reply;
+    }, original);
+  })()`);
+  await main.click("[data-issue-saved]");
+  await main.waitFor("typeof window.releaseRead === 'function'");
+  await main.click("[data-issue-id][data-state=held]");
+  await main.waitFor("!document.querySelector('[data-issue-editor]').hidden");
+  await main.click("button[data-type=experience]");
+  await main.evaluate("window.releaseRead()");
+  await main.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  assert.equal(await main.evaluate("document.querySelector('[data-issue-editor]').hidden"), false);
+  assert.equal(await main.evaluate("document.querySelector('[data-issue-editor] [name=description]').value"), "A held issue");
+  await main.evaluate(pasteScreenshot("held.png", "[data-issue-editor] [name=description]"));
+  await main.waitFor("document.querySelector('[data-issue-edit-shots] figure')");
+  await browser.reloadPage();
+  await main.waitFor("document.querySelector('[data-issue-id][data-state=held]')");
+  await main.click("[data-issue-id][data-state=held]");
+  await main.waitFor("!document.querySelector('[data-issue-editor]').hidden");
+  assert.equal(await main.evaluate("document.querySelector('button[data-type=experience]').getAttribute('aria-pressed')"), "true");
+  assert.ok((await main.evaluate<string>("document.querySelector('[data-issue-flag]').textContent")).includes(pageText("en", "issues")("issues.capture.unfinished-shots")));
+});
+
+test("Issues shows the full screenshot error in the editor and preserves the text", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "empty", undefined, null);
+  assert.ok(browser);
+  await personalIssues(browser);
+  const main = await pluginFrameBrowser(t, browser, builtinPluginUuid("issues"));
+  const title = "Export stops\nafter the first page";
+  await browser.web.post(ISSUES_API + "/create", { type: "bug", title, description: "First line\n  Second line" });
+  for (const [locale, width] of [["en", 390], ["ja", 1024], ["zh", 1440]] as const) {
+    await browser.setViewport(width, 920);
+    await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/locale?lang=" + locale + "&next=" + encodeURIComponent(ISSUES_PAGE) }, browser.sessionId));
+    await main.click("[data-issue-saved]");
+    await main.click("[data-issue-edit]");
+    await main.evaluate(`(() => {
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File(["invalid"], "capture.png", { type: "image/png" }));
+      document.querySelector('[data-issue-editor] [name=description]').dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    })()`);
+    const message = "document.querySelector('[data-issue-editor] [data-issue-tip]')";
+    await main.waitFor(message + ".classList.contains('is-error')");
+    assert.equal(await main.evaluate(message + ".textContent"), pageText(locale, "issues")("issues.shots.unreadable"));
+    assert.equal(await main.evaluate("document.querySelector('[data-issue-editor] [name=title]').value"), title);
+    for (const theme of ["light", "dark"]) {
+      await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, browser.sessionId);
+      await main.waitFor("document.documentElement.dataset.resolvedTheme === " + JSON.stringify(theme));
+      assert.ok(await main.evaluate(`((tip) => tip.scrollWidth <= tip.clientWidth && tip.scrollHeight <= tip.clientHeight)(${message})`));
+      if (process.env.BL_SCREENSHOT_DIR) {
+        const shot = await browser.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, browser.sessionId);
+        await writeFile(`${process.env.BL_SCREENSHOT_DIR}/issues-${locale}-${theme}.png`, Buffer.from(shot.data, "base64"));
+      }
+    }
+    await main.click("[data-issue-cancel]");
+    await main.click("[data-issue-back]");
+  }
 });
 
 test("closing a nested capture frame keeps the next Tab in the visible workbench", { timeout: 90_000 }, async t => {
@@ -95,9 +189,7 @@ test("91B-2 Issues: a screenshot leaves in place, a capture held for a text mode
   const main = await pluginFrameBrowser(t, browser, issues);
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + ISSUES_PAGE }, browser.sessionId));
   await main.waitFor("document.querySelector('[data-issue-list]:not([aria-busy])')", 20_000);
-  const paste = (name: string) => main.evaluate(`(async () => { const c = document.createElement('canvas'); c.width = 320; c.height = 200; c.getContext('2d').fillRect(0, 0, 160, 100);
-    const blob = await new Promise(r => c.toBlob(r, 'image/png')); const t = new DataTransfer(); t.items.add(new File([blob], ${JSON.stringify(name)}, { type: 'image/png' }));
-    document.querySelector('[data-issue-composer] textarea').dispatchEvent(new ClipboardEvent('paste', { clipboardData: t, bubbles: true, cancelable: true })); return true; })()`);
+  const paste = (name: string) => main.evaluate(pasteScreenshot(name));
   await main.evaluate(`(() => { const box = document.querySelector('[data-issue-composer] textarea'); box.value = ${JSON.stringify(words)}; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await paste("before.png");
   await main.waitFor("document.querySelectorAll('[data-issue-thumbs] figure').length === 1");

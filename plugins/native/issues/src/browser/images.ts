@@ -1,5 +1,6 @@
 import { isAbort, readFileAsDataUrl, reflow, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { retainDraft } from "./detail.js";
 import type { IssueImage, IssuesPage, MediaZoom } from "./types.js";
 
 const t = globalThis.t;
@@ -33,12 +34,15 @@ async function imageInput(file: File): Promise<IssueImage> {
     let blob: Blob | null = file;
     if (file.size > MAX_ONE_BYTES || Math.max(bitmap.width, bitmap.height) > MAX_LONG_SIDE) {
       const canvas = document.createElement("canvas"), scale = Math.min(1, MAX_LONG_SIDE / Math.max(bitmap.width, bitmap.height));
-      canvas.width = Math.round(bitmap.width * scale);
-      canvas.height = Math.round(bitmap.height * scale);
-      canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error(t.text("issues.shots.unreadable"));
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.9));
     }
-    if (!blob || blob.size > MAX_ONE_BYTES) throw new Error(t.text("issues.shots.still-large"));
+    if (!blob) throw new Error(t.text("issues.shots.unreadable"));
+    if (blob.size > MAX_ONE_BYTES) throw new Error(t.text("issues.shots.still-large"));
     return { name: file.name.trim() ? file.name : "image.png", data_url: await readFileAsDataUrl(blob) };
   } finally { bitmap.close(); }
 }
@@ -162,25 +166,31 @@ export function installImages(page: IssuesPage): void {
   let restored: Promise<void> = Promise.resolve();
   const attach = async (files: File[], form: HTMLFormElement) => {
     const into = form === editor, owner = state.current;
+    const active = () => scope.alive && (!into || (state.current === owner && state.editing));
     await restored;
+    if (!active()) return;
     state.importing++;
     page.ready();
     tip(form, t.text("issues.shots.reading"));
     try {
       const added = await Promise.all(files.map((file) => imageInput(file)));
-      if (into && (state.current !== owner || !state.editing)) return;
+      if (!active()) return;
       const combine = (items: IssueImage[]) => {
         const combined = [...items, ...added];
         if (bytes(combined) > MAX_TOTAL_BYTES) throw new Error(t.text("issues.shots.max-bytes"));
         return combined;
       };
-      if (into) state.edits = combine(state.edits); else await page.pictures(combine);
+      if (into) {
+        state.edits = combine(state.edits);
+        retainDraft(page);
+      } else await page.pictures(combine);
       page.paint();
-    } catch (error) { failed(form, error); }
+    } catch (error) { if (active()) failed(form, error); }
     finally { state.importing--; page.ready(); }
   };
   const files = $<HTMLInputElement>("files");
   let target = composer;
+  let pickedFor = state.current;
   for (const form of [composer, editor]) {
     scope.listen(form, "dragover", (event) => { if ((event as DragEvent).dataTransfer?.types.includes("Files")) event.preventDefault(); });
     globalThis.molisDropZone?.(form, (on) => form.classList.toggle("is-drop", on));
@@ -198,18 +208,19 @@ export function installImages(page: IssuesPage): void {
   scope.listen(files, "change", () => {
     const list = [...(files.files ?? [])];
     files.value = "";
-    if (list.length) void attach(list, target);
+    if (list.length && (target !== editor || pickedFor === state.current)) void attach(list, target);
   });
   scope.listen(root, "click", (event) => page.run(async () => {
     const button = (event.target as Element).closest("button");
     if (!button) return;
-    if (button.hasAttribute("data-issue-pick")) { target = button.closest("form") ?? composer; files.click(); }
+    if (button.hasAttribute("data-issue-pick")) { target = button.closest("form") ?? composer; pickedFor = state.current; files.click(); }
     else if (button.hasAttribute("data-remove")) {
       const figure = button.closest("figure"), form = button.closest("form");
       if (!figure?.parentElement) return;
       const index = [...figure.parentElement.children].indexOf(figure);
       if (form === editor) {
         state.edits = state.edits.filter((_, at) => at !== index);
+        retainDraft(page);
         takeOut(figure, state.edits);
         page.paint();
         return;

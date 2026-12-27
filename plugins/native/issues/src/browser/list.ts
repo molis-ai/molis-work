@@ -33,7 +33,6 @@ export function installList(page: IssuesPage): void {
       : date.getTime() >= today ? t.text("issues.when.today", { time }) : date.getTime() >= yesterday.getTime() ? t.text("issues.when.yesterday", { time })
       : t.text("issues.when.date", { date: dateArg(iso, "month-day") });
   };
-  const excerpt = (item: Pending) => item.text.trim().split("\n", 1)[0] || t.text("issues.list.screenshots", { count: item.images.length });
   // A saved row is a record that opens on its own (`ui.search_row`, the object tabs); a capture's row opens only here.
   const row = (id: string, title: string, meta: string, wait?: Wait) =>
     '<li><button type="button" class="issues-row" data-issue-id="' + esc(id) + '"' + (wait ? ' data-state="' + wait + '"' : " data-issue-saved")
@@ -43,7 +42,9 @@ export function installList(page: IssuesPage): void {
     issue.image_count ? t.text("issues.list.shot-count", { count: issue.image_count }) : ""].filter(Boolean).join(" · "));
   const pendingRow = (item: Pending) => {
     const wait = waitOf(item);
-    return row(item.id, excerpt(item), wait === "organizing" ? t.text("issues.list.organizing") : issueNoteText(item.note, item.missingShots), wait);
+    const missing = item.missingShots && !item.text.trim() && !item.images.length;
+    const title = item.text.trim() || (missing ? t.text("issues.capture.unfinished-shots") : t.text("issues.list.shot-count", { count: item.images.length }));
+    return row(item.id, title, wait === "organizing" ? t.text("issues.list.organizing") : issueNoteText(item.note, item.missingShots && !missing), wait);
   };
 
   page.listSettled = afterPress(target => el.list.contains(target) || page.$("more").contains(target), scope.signal);

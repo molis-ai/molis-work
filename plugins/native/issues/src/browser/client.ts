@@ -66,7 +66,7 @@ function issuesPage(host: IssuesHost): IssuesPage | null {
   const el = {
     root, home: $("home"), detail: $("detail"), composer, editor, list: $("list"), gone: $("gone"),
     desc: required<HTMLTextAreaElement>(composer, 'textarea[name="description"]'),
-    titleInput: required<HTMLInputElement>(editor, 'input[name="title"]'),
+    titleInput: required<HTMLTextAreaElement>(editor, 'textarea[name="title"]'),
     detailInput: required<HTMLTextAreaElement>(editor, 'textarea[name="description"]'),
   };
   const state = initialState();
@@ -75,7 +75,14 @@ function issuesPage(host: IssuesHost): IssuesPage | null {
   const api = issuesRequest(host, scope);
   const failureToast = createFailureToast(root, scope);
   const toast = (text: string, undo?: () => Promise<void>) => host.showToast(text, undo ? { undo: () => page.run(undo) } : undefined);
-  const values = (): EditorData => ({ title: el.titleInput.value.trim(), type: editor.dataset.type ?? "", description: el.detailInput.value, images: state.edits });
+  // Textareas expose LF even for CRLF input. An edit to another field must not send a rewritten copy over a newer save.
+  const asEntered = (input: HTMLTextAreaElement, original = "") => input.value === original.replace(/\r\n?/gu, "\n") ? original : input.value;
+  const values = (): EditorData => {
+    const { current } = state;
+    const title = isPending(current) ? current.card?.title : current?.title;
+    const description = isPending(current) ? current.text : current?.description;
+    return { title: asEntered(el.titleInput, title), type: editor.dataset.type ?? "", description: asEntered(el.detailInput, description), images: state.edits };
+  };
   const changed = () => {
     const now = values();
     const base: Record<string, unknown> = { ...state.current };
@@ -141,7 +148,7 @@ async function onClick(page: IssuesPage, event: Event) {
   const is = (key: string) => button.hasAttribute("data-issue-" + key);
   const current = state.current;
   if (button.dataset.issueId) await page.open(button.dataset.issueId);
-  else if (button.dataset.type) { page.pick(button.dataset.type); page.flag(); }
+  else if (button.dataset.type) { page.pick(button.dataset.type); retainDraft(page); page.flag(); }
   else if (is("back")) await page.back();
   else if (is("edit") && current && !isPending(current)) { state.editing = true; page.fill(current); page.mode(); el.titleInput.focus(); }
   else if (is("cancel") && current) {
@@ -200,7 +207,7 @@ function listenToKeys(page: IssuesPage) {
     const target = event.target;
     if (target === el.desc) { page.fit(el.desc); page.ready(); }
     if (target === el.detailInput || target === el.titleInput) retainDraft(page);
-    if (target instanceof HTMLTextAreaElement && target.form === el.editor) page.fit(el.detailInput);
+    if (target instanceof HTMLTextAreaElement && target.form === el.editor) page.fit(target);
   });
 }
 

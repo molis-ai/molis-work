@@ -65,8 +65,8 @@ body[data-writing] .mt-rail .mt-stop:not([data-stop=now]){opacity:.45;transition
 .ml-path .mt-stop:is([data-stop=now],[data-stop=just],[data-stop=clear]):first-child{--at:15px;padding-top:4px}
 .ml-path .mt-stop[data-stop=now]>i{width:12px;height:12px;margin:-6px 0 0 -6px}
 .ml-path .mt-stop:is([data-stop=now],[data-stop=just])>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;line-height:22px;font-size:13px}
-.ml-path .mt-lead{display:contents}.ml-path .mt-lead>b{grid-area:1/1}.ml-path .mt-lead>time{grid-area:1/2}
-.ml-path .mt-title{grid-area:2/1/3/-1;font-size:21px;margin:5px 0}
+.ml-path .mt-lead{display:contents;font-size:inherit}.ml-path .mt-lead>b{grid-area:1/1}.ml-path .mt-lead>time{grid-area:1/2}
+.ml-path .mt-title{grid-area:2/1/3/-1;font-size:20px;margin:5px 0}
 .ml-path .mt-lead>span{grid-area:3/1/4/-1;line-height:1.6}
 .ml-path .mt-body,.ml-path .mt-acts{grid-area:4/1/5/-1;min-width:0}
 .ml-path .mt-source,.ml-path .mt-after{grid-column:1/-1;justify-self:start;box-sizing:border-box}
@@ -81,9 +81,9 @@ body[data-writing] .mt-rail .mt-stop:not([data-stop=now]){opacity:.45;transition
 .ml-path [data-mt-off] [data-slot=button-label]{display:none}
 .ml-path [data-mt-off]>svg{width:17px;height:17px}
 .ml-path .mt-after{display:block;margin-top:8px;font-size:12px;line-height:1.6}.ml-path .mt-after small{font-size:inherit;margin-right:6px}.ml-path .mt-after ul,.ml-path .mt-after li:only-child{display:inline}
-.ml-path .mt-clear{font-size:13px}.ml-path [data-stop=clear] .mt-title{font-size:16px;font-weight:550}
+.ml-path .mt-clear{font-size:13px}.ml-path [data-stop=clear] .mt-title{font-size:17px;font-weight:550}
 .ml-path [data-stop=end]{display:none}.ml-path .mt-stop:has(+[data-stop=end]:last-child)::after{content:none}
-.ml-path .mt-row{font-size:14px;gap:0 8px;min-height:40px;line-height:1.45}
+.ml-path .mt-row{font-size:15px;gap:0 8px;min-height:40px;line-height:1.45}
 .ml-path .mt-row>span{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;padding-block:6px}
 .ml-path .mt-stop:is([data-stop=next],[data-stop=far]){--at:20px}
 .ml-path :is([data-stop=next],[data-stop=far],[data-stop=idle]) .mt-row small{display:none}

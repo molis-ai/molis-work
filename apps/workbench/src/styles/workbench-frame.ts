@@ -306,7 +306,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .project-panel-waiting[hidden]{display:none}
 .bar-panel[data-project-panel]:has([data-project-matters]){width:364px;border-radius:18px}
 .project-panel-heading{display:flex;align-items:center;gap:6px;margin:6px 4px 3px}
-.project-panel-heading .mw-menu__item{min-width:0;gap:10px;font-size:16px;font-weight:650}
+.project-panel-heading .mw-menu__item{min-width:0;gap:10px;font-size:17px;font-weight:650}
 .project-panel-heading .mw-menu__item[aria-current]:not(:hover,:focus-visible){background:none}
 .project-panel-heading .mw-menu__item>svg{width:19px;height:19px}
 .project-panel-heading .mw-btn{flex:none;color:var(--muted)}

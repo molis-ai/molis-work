@@ -469,7 +469,7 @@ const ML_SHEET_0 = /* @__PURE__ */ (() => `
 .ml-icon-btn>svg{width:13px;height:13px}
 /* The entry becomes a single writing surface. Name and close above, type and submit below. */
 .ml-create-form.mw-input-group{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:5px 6px;margin:4px 6px;padding:4px 7px 7px;border-radius:var(--r-card)}
-.ml-create-form .mw-input{grid-column:1/3;padding-inline:4px;min-height:32px;font-size:14px;box-sizing:border-box}
+.ml-create-form .mw-input{grid-column:1/3;padding-inline:4px;min-height:32px;font-size:15px;box-sizing:border-box}
 .ml-create-form .ml-icon-btn{justify-self:end;margin-inline-end:-3px}
 .ml-create-form .mw-toggle-group{justify-self:start;min-width:0;max-width:100%;box-sizing:border-box;flex-wrap:wrap;padding:3px;gap:2px;border-radius:var(--r-control)}
 .ml-create-form .mw-toggle{min-width:40px;max-width:100%;padding:3px 5px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}

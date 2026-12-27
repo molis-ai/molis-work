@@ -1,5 +1,7 @@
 # BL-test-memory-install-records
 
+在同一目录同时打开两个内存库。给第一份安装插件，重新读取时仍在，第二份不应读到它，两份安装库都不应落盘。独立文件库关闭后还需能读回原有授权。用 bundled-plugin-grants 与 artifacts-platform-provider 验证。
+
 分组：9. 平台小项与工程流程 / 测试
 
 | 编号 | 事项 | 来源 | 类型 | 为什么还没做 | 依赖 | 优先级 | 负责人 |

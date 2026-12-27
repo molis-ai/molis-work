@@ -1,6 +1,6 @@
 {
   "revision": "98dcd7f180584a5d7f05b3506d9fc31a9d18983d",
-  "generatedAt": "2026-12-27T16:21:46Z",
+  "generatedAt": "2026-12-27T16:22:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10223,6 +10223,10 @@
     {
       "number": 4267,
       "title": "refactor(agent-host,models,docs): fold rounds/openings, unify isAbortError, sync PROLOGUE-AI paths"
+    },
+    {
+      "number": 4268,
+      "title": "按实际操作确认常驻服务重启，保留排队时的取消决定"
     }
   ]
 }

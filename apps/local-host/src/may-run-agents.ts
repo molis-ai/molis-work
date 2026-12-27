@@ -6,11 +6,10 @@ import { AGENT_RUN_PERMISSION } from "./plugin-callers.js";
 
 /**
  * Whether a plugin's AI may work in a project now, up or asleep: it is on there, and the person took back neither its leave to start rounds
- * (`agent.run.start`) nor, where its Manifest asks for that, to have Agents work (`agent:run`). `by_id`: as a piece of work the plugin has done by id
- * (`services.agents`), which it may only while its Manifest, as it is installed now, asks for `agent:run`. Undefined while nobody can tell.
+ * (`agent.run.start`) nor to have Agents work (`agent:run`), which its Manifest, as it is installed now, asks for. Undefined while nobody can tell.
  */
-export function mayWork(home: string, permissions: () => UnifiedPermissionService | undefined, { plugin_id, project_id }: { readonly plugin_id: string; readonly project_id: string }, by_id = false): boolean | undefined {
+export function mayWork(home: string, permissions: () => UnifiedPermissionService | undefined, { plugin_id, project_id }: { readonly plugin_id: string; readonly project_id: string }): boolean | undefined {
   const plugins = existingPartitionPluginHost(home);
   return plugins && plugins.isOn(plugin_id, project_id) && !actionSwitchedOff(permissions, plugin_id, project_id, agentHostCapabilities.startRun.capability_id)
-    && (plugins.asksFor(plugin_id, AGENT_RUN_PERMISSION) === false ? !by_id : !serviceSwitchedOff(permissions, plugin_id, project_id, AGENT_RUN_PERMISSION));
+    && plugins.asksFor(plugin_id, AGENT_RUN_PERMISSION) !== false && !serviceSwitchedOff(permissions, plugin_id, project_id, AGENT_RUN_PERMISSION);
 }

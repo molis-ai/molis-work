@@ -67,6 +67,8 @@ import { assistantAsksPerson } from "@molis-ai/molis-work-contracts/services/ass
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
 import { personNotifications } from "../notifications/person-notices.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
+import { declaredAndHeld } from "../permission-host.js";
+import { WORKSPACE_READ_PERMISSION } from "../plugin-callers.js";
 import type { AssistantPersonDecision } from "./assistant-executor.js";
 import { workTakers } from "../work-takers.js";
 import { workPartition } from "./assistant-service-shared.js";
@@ -201,7 +203,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   const terminals = new AssistantTerminals(ports.homeDirectory, store, WEB_ACTOR);
   const holdNamed = (project: string, id: string) => holdRoundFolder((partition, selected) => ports.localHost.assistantFolders(partition, selected), project, id);
   const chosenFolder = (project: string, id: string) => ports.localHost.assistantFolders(project, id)[0]?.access ? holdNamed(project, id) : undefined;
-  const defaultFolder: HoldFolder = project => {
+  const defaultFolder: HoldFolder = (project, givenTo) => {
+    const permissions = ports.localHost.permissions?.service;
+    if (givenTo !== undefined && !(permissions && declaredAndHeld(permissions, givenTo, project, [WORKSPACE_READ_PERMISSION]))) return undefined;
     const id = ports.localHost.assistantDefaultFolder(project);
     if (id === undefined) return undefined;
     const held = holdNamed(project, id);

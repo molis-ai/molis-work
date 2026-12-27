@@ -14,6 +14,8 @@ import { actionKey, directEligible } from "../change-undos.js";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
+import { declaredAndHeld } from "../permission-host.js";
+import { handedOver } from "../plugin-callers.js";
 import { type WebLocale, dateTimeLocale } from "../web-locale.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
@@ -63,7 +65,10 @@ function upsRefusesAssistantAction(
     capability: capability.action(view.capability_id),
     effect: view.action.effect,
   });
-  return decision.verdict === "deny";
+  if (decision.verdict === "deny") return true;
+  // What comes of this conversation goes to the plugin that opened it, so what that plugin may not read is not read for it (decision 127).
+  const given = caller.answers_plugins?.length ? handedOver(view.action.permissions) : [];
+  return given.length > 0 && !caller.answers_plugins!.every(plugin => declaredAndHeld(permissions, plugin, caller.project_id || null, given));
 }
 
 export function assistantActionRows<View extends Omit<ActionView, "availability">>(

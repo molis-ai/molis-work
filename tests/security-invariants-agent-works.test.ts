@@ -31,7 +31,7 @@ import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-mo
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { hostedPlace } from "../apps/local-host/dist/assistant/assistant-hosted.js";
-import { assistantActionContext } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
+import { assistantActionContext, assistantActionRows } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { endRounds, wroteInParts } from "../apps/local-host/dist/assistant/handed-conversation.js";
 import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { mailDesk } from "./fixtures/mail-desk.js";
@@ -50,7 +50,7 @@ const acts = [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "
 const asked: unknown[] = [];
 const answered: unknown[] = [];
 /** The one that has work done. `uuid`: another of the same code, as another plugin. */
-function desk(uuid = DESK, permissions = ["agent:run", "actions:delegate"], conversation: AgentConversationDeclaration = {}): PluginDefinition {
+function desk(uuid = DESK, permissions = ["agent:run", "actions:delegate", "workspace:read"], conversation: AgentConversationDeclaration = {}): PluginDefinition {
   const prompts = [agentPrompt("desk", "You work at the desk.")];
   return { manifest: { plugin_uuid: uuid, name: "Desk", publisher, entrypoints, ...none, permissions: permissions.map(permission => ({ permission, reason: "Have work done" })), actions: [...starts, look, whom, end, talk, whose, ...(permissions.includes("actions:delegate") ? [through] : [])], prompts: declarationsOf(prompts),
     agent: { roles: [{ role_id: "worker", name: "Worker", execution: "operate", prompts: ["desk"], host_tools: acts }, { role_id: "reader", name: "Reader", execution: "read-only", prompts: ["desk"], host_tools: ["ask-user"] }, { role_id: "plain", name: "Plain", prompts: ["desk"], host_tools: [] }], conversation } }, prompt_bodies: bodiesOf(prompts),
@@ -71,7 +71,7 @@ function desk(uuid = DESK, permissions = ["agent:run", "actions:delegate"], conv
 /** The workshop's own code has a round start in a conversation of its own, in no call of anybody's. */
 let byItself: (input: AgentStartInput) => Promise<unknown>;
 /** One that takes work, and nothing more is written; `talk` is only its page. */
-function shop(conversation: AgentConversationDeclaration = {}, permissions = ["agent:run"]): PluginDefinition {
+function shop(conversation: AgentConversationDeclaration = {}, permissions = ["agent:run", "workspace:read"]): PluginDefinition {
   const prompts = [agentPrompt("maker", "You make what is asked.")];
   return { manifest: { plugin_uuid: SHOP, name: "Workshop", publisher, entrypoints, ...none, permissions: permissions.map(permission => ({ permission, reason: "Work on what it is handed" })), actions: [talk], prompts: declarationsOf(prompts),
     agent: { roles: [{ role_id: "maker", name: "Maker", execution: "operate", prompts: ["maker"], host_tools: acts }], conversation: { ...conversation, takes_work: {} } } }, prompt_bodies: bodiesOf(prompts),
@@ -186,6 +186,23 @@ test("S-agent-works a piece of work is started, read and found again by its id, 
   assert.notEqual(await w.start("own", { request_id: "own-2" }), await w.start("own"));
   // Another project's, another plugin's and one nobody started are no more there than one that was deleted.
   assert.deepEqual(await w.read("nobody's"), { state: "gone", reply: null, open: null });
+});
+
+test("S-agent-works S-15 what a plugin has an AI do is done without the project's files while the plugin does not declare that it reads them (decision 127)", { timeout: 180_000 }, async t => {
+  const w = await world(t, {}, [desk(DESK, ["agent:run", "actions:delegate"]), shop()]);
+  await assert.rejects(w.start("own"), { code: "actions.plugin_permission" }, "a role of its own that works in a folder");
+  for (const where of ["shop", "assistant"] as const) {
+    const done = await w.over(await w.start(where)), [round] = await w.rounds(await w.session(where, done.open));
+    assert.equal(done.state, "succeeded", where);
+    // The workshop declares it for its own work.
+    assert.equal(round!.frozen.directory?.canonical_path, where === "shop" ? w.place.canonical_path : undefined, where);
+  }
+  // Nor does the Assistant read them for it by an action, or the person's conversations in other AI tools.
+  const work = { work_id: "w", scope: { kind: "project", project_id: w.project.project_id } } as never as Parameters<typeof assistantActionContext>[0], rows = await w.client.discover({ ...w.by, permissions: ["workspace:read", "sessions:history"] });
+  const offered = (opened_by?: string) => assistantActionRows(rows, { ...assistantActionContext({ ...work, ...(opened_by ? { opened_by } : {}) }) }, new Set(), w.host.permissions!.service).filter(row => row.action.permissions.some(one => ["workspace:read", "sessions:history"].includes(one))).flatMap(row => row.action.permissions);
+  assert.deepEqual([...new Set(offered())].sort(), ["sessions:history", "workspace:read"], "the person's own conversation has both");
+  assert.deepEqual(offered(DESK), []);
+  assert.deepEqual([...new Set(offered(SHOP))], ["workspace:read"]);
 });
 
 test("S-agent-works work that failed says why, in whichever of the three places it was done", { timeout: 180_000 }, async t => {
@@ -1013,7 +1030,7 @@ for (const taken of ["service:agent:run", capability.action(agentHostCapabilitie
   });
 
 test("S-agent-works S-surface-round work a plugin sends into another one has no side panel there, though the person started it and that plugin holds it; what the person goes on with there does", { timeout: 180_000 }, async t => {
-  const w = await world(t, { shop: [() => "Made.", () => "Yours."] }, [desk(), shop({}, ["agent:run", "agent:side-panel"])]), starts = t.mock.method(w.adapter, "start");
+  const w = await world(t, { shop: [() => "Made.", () => "Yours."] }, [desk(), shop({}, ["agent:run", "workspace:read", "agent:side-panel"])]), starts = t.mock.method(w.adapter, "start");
   await w.host.permissions!.service.recordGrant({ principal: w.by.principal, project_id: w.project.project_id }, { scope: { kind: "partition", partitionId: w.project.project_id }, subjectKey: `plugin:${SHOP}`, capability: capability.sidePanel, origin: "explicit_grant", effect: "allow" });
   const { open } = await w.over(await w.start("shop"));
   // Their own words, as the Host proves them for a page of that plugin's.

@@ -147,6 +147,7 @@ export function createSharedScenePlugin(options: { pluginId?: string; name?: str
     entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [
       { permission: "artifact:read", reason: "读取本插件会话绑定与发起受控学习" },
+      { permission: "agent:run", reason: "在自己的会话里让 AI 工作" },
     ],
     capabilities: {
       provides: [],

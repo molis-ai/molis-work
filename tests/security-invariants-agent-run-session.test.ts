@@ -50,7 +50,7 @@ function sessionKeeper() {
   const contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = { manifest: { prompts: declarationsOf([agentPrompt("builder", "Work in the project's workspace.", { layer: "role" })]), plugin_uuid: "1de31119-d2a9-4268-92ac-e409894cf685",
     name: "Round sessions", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [] },
+    permissions: [{ permission: "agent:run", reason: "Work in its sessions" }, { permission: "workspace:read", reason: "Work in the project's folder" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     agent: { roles: [{ role_id: "builder", name: "Builder", execution: "operate", prompts: ["builder"], host_tools: ["read-file"] }] } },
     prompt_bodies: bodiesOf([agentPrompt("builder", "Work in the project's workspace.", { layer: "role" })]),

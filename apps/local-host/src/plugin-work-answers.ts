@@ -96,7 +96,7 @@ export function pluginWorkAnswers({ homeDirectory, manifest, caller, actions, ag
       // Checked before the conversation exists, so a refusal leaves nothing behind, and nothing asked for is swapped for another.
       const role = roleOf(input.role_id ?? input.mode ?? first.role_id), place = input.workspace_id === undefined ? folder : folders.find(one => one.workspace_id === input.workspace_id);
       if (input.workspace_id !== undefined && !place) throw refusal.folder();
-      if (!place && roleWorksInFolder(role)) throw refusal.noFolder();
+      if (!place && roleWorksInFolder(role)) throw authority.noFolderFor?.() ?? refusal.noFolder();
       const { id } = await conversations.open({ title: input.title, role_id: role.role_id, ...(place ? { directory: { canonical_path: place.canonical_path, realpath_verified: true } } : {}), ...(input.done_when === undefined ? {} : { done_when: input.done_when }) }, authority);
       return { session_id: id, runtime_session_id: id };
     })),

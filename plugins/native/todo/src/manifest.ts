@@ -123,6 +123,7 @@ export const todoManifest: PluginManifest = {
   permissions: [
     { permission: "storage:private", reason: "在本机保存待办事项和修改记录", reason_text: { key: "todo.permission.storage-private.reason" } },
     { permission: "skills:read", reason: "供待办整理师按需读取内置的整理方法", reason_text: { key: "todo.permission.skills-read.reason" } },
+    { permission: "agent:run", reason: "请待办整理师帮你整理待办，用你设置的模型", reason_text: { key: "todo.permission.agent-run.reason" } },
     ...TODO_ACTION_PERMISSIONS.map(permission => permission === "artifact:write"
       ? { permission, reason: "将所选待办保存为只读固定版本以便发布", reason_text: { key: "todo.permission.artifact-write.reason" } }
       : { permission, reason: "在你的权限范围内读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } }),

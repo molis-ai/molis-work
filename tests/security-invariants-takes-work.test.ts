@@ -47,7 +47,7 @@ let deskClient: PluginActionClient | undefined;
 /** The one whose AI hands work out. It says nothing of any other plugin. */
 function desk(): PluginDefinition {
   const prompts = [agentPrompt("editor", "You edit reports."), agentPrompt("checker", "You make what is asked.")];
-  return { manifest: { plugin_uuid: DESK, name: "Desk", publisher, entrypoints, permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [talk, mine, speak] as ActionDefinition[], prompts: declarationsOf(prompts),
+  return { manifest: { plugin_uuid: DESK, name: "Desk", publisher, entrypoints, permissions: [{ permission: "agent:run", reason: "Work on what the person asks" }, { permission: "workspace:read", reason: "Work in the project's folder" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [talk, mine, speak] as ActionDefinition[], prompts: declarationsOf(prompts),
     agent: { roles: [{ role_id: "editor", name: "Editor", execution: "operate", prompts: ["editor"], host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "start-command", "await-commands"] },
       { role_id: "checker", name: "Checker", execution: "operate", prompts: ["checker"], host_tools: ["read-file"] }] } }, prompt_bodies: bodiesOf(prompts),
     async start(context) {
@@ -66,7 +66,7 @@ let shopClient: PluginActionClient | undefined;
 /** The one that takes it: a role, the permission to run it, and that it takes work. Nothing else is written, and its code delivers nothing. */
 function shop(more: AgentConversationDeclaration = {}): PluginDefinition {
   const prompts = [agentPrompt("maker", "You make what is asked.")];
-  return { manifest: { plugin_uuid: SHOP, name: "Workshop", publisher, entrypoints, permissions: [{ permission: "agent:run", reason: "Work on what it is handed" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, prompts: declarationsOf(prompts),
+  return { manifest: { plugin_uuid: SHOP, name: "Workshop", publisher, entrypoints, permissions: [{ permission: "agent:run", reason: "Work on what it is handed" }, { permission: "workspace:read", reason: "Work in the project's folder" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, prompts: declarationsOf(prompts),
     agent: { roles: [{ role_id: "maker", name: "Maker", execution: "operate", prompts: ["maker"], host_tools: [...CONVERSATION_HOST_TOOLS, "read-file", "write", "start-command", "await-commands"] },
       { role_id: "reader", name: "Reader", prompts: ["maker"], host_tools: [...CONVERSATION_HOST_TOOLS, "read-file"] }], conversation: { takes_work: {}, ...more } } }, prompt_bodies: bodiesOf(prompts), start: async context => { shopClient = context.services!.actions; return {}; } };
 }

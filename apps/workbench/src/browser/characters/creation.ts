@@ -178,10 +178,16 @@ export class RoleEditor {
 
   size(): void {
     const title = this.q<HTMLTextAreaElement>("title"), way = this.q<HTMLTextAreaElement>("instructions");
+    if (title.clientWidth) window.molisFit?.(title);
+    if (way.clientWidth) window.molisFit?.(way);
+    this.align();
+  }
+
+  // The shared field handler has already sized typed input before it reaches the drawer.
+  align(): void {
+    const way = this.q<HTMLTextAreaElement>("instructions");
     if (!way.clientWidth) return;
     const stage = this.q("drawer-body"), scroll = stage.scrollTop;
-    window.molisFit?.(title);
-    window.molisFit?.(way);
     const lines = way.scrollHeight / parseFloat(getComputedStyle(way).lineHeight);
     this.q("drawer").classList.toggle("is-long", way.value.includes("\n") || lines > 2.5);
     stage.scrollTop = scroll;

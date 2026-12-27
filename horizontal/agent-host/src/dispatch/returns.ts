@@ -177,19 +177,33 @@ export class DispatchReturns {
     return question !== undefined && handedTo(boards.handouts.told(parent.session_id!)).has(questionReceipt(question.pending)) && (!latest || agentRoundOver(latest));
   }
 
-  /** What the parts of `parent` ask that is the person's to answer, each by the round that asks. What the person asked in one for themselves, in the plugin that took it, is not among it. */
-  async forPerson(parent: DispatchConversation): Promise<Array<{ readonly part: DispatchConversation; readonly handout: AgentHandout; readonly run: AgentRunView }>> {
+  /** The parts of `parent` whose own round stands in `phase`. What the person has going on there themselves, in the plugin that took it, is not among them. */
+  async #standing(parent: DispatchConversation, phase: "awaiting-input" | "awaiting-review"): Promise<Array<{ readonly part: DispatchConversation; readonly handout: AgentHandout }>> {
     const { adapter, boards } = await boardsOf(this.scene);
     if (!parent.session_id) return [];
     await boards.handouts.load(parent.session_id);
-    const asks = await Promise.all(this.parts(boards, parent).map(async ({ part, handout }) => {
+    const found = await Promise.all(this.parts(boards, parent).map(async ({ part, handout }) => {
       const session = part.session_id ? { runtime_id: "prologue", session_id: part.session_id } : undefined;
-      if (!session || part.gone || part.taken_back || (await adapter.readSessionStatus?.(session))?.status.latest_phase !== "awaiting-input") return [];
+      if (!session || part.gone || part.taken_back || (await adapter.readSessionStatus?.(session))?.status.latest_phase !== phase) return [];
       await boards.handouts.load(session.session_id);
-      const latest = theirOwn(boards, session.session_id) || !await this.asksPerson(part) ? null : await this.latest(part);
+      return theirOwn(boards, session.session_id) ? [] : [{ part, handout }];
+    }));
+    return found.flat();
+  }
+
+  /** What the parts of `parent` ask that is the person's to answer, each by the round that asks. */
+  async forPerson(parent: DispatchConversation): Promise<Array<{ readonly part: DispatchConversation; readonly handout: AgentHandout; readonly run: AgentRunView }>> {
+    const { adapter } = await boardsOf(this.scene);
+    const asks = await Promise.all((await this.#standing(parent, "awaiting-input")).map(async ({ part, handout }) => {
+      const latest = await this.asksPerson(part) ? await this.latest(part) : null;
       return latest ? [{ part, handout, run: await adapter.read(latest.ref) }] : [];
     }));
     return asks.flat();
+  }
+
+  /** The parts of `parent` that wait for the person's yes to something they are about to do. */
+  async forApproval(parent: DispatchConversation): Promise<DispatchConversation[]> {
+    return (await this.#standing(parent, "awaiting-review")).map(({ part }) => part);
   }
 
   /**

@@ -5,6 +5,8 @@
     "workbench.assistant-review.child-stopped": "主任务已停止此子任务。",
     "workbench.assistant-review.parent-stopped": "主任务已停止。",
     "workbench.assistant-review.child-taken-back": "你已收回此子任务。",
+    "workbench.assistant-review.part-asks": "处理「{title}」时需要你确认",
+    "workbench.assistant-review.part-asks-by": "{by} 处理「{title}」时需要你确认",
     "workbench.assistant-send.draft-unread": "无法读取助理草稿，未添加新内容。请稍后重试。",
     "workbench.assistant-send.keep-draft": "已保留当前草稿。输入框和附件都为空时，可以取回上一轮内容。",
     "workbench.assistant-send.draft-unconfirmed": "草稿保存状态未确认，消息未发送。重试时会先保存草稿。",

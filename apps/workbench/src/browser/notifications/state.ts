@@ -72,6 +72,8 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
   /** The approval's own card is on the page: a task's, a plugin's or the side browser's. */
   const cardShown = (asks: readonly string[]) => [...document.querySelectorAll<HTMLElement>("[data-agent-review-item], [data-task-decision]")]
     .some(card => asks.includes(card.dataset.agentReviewItem ?? card.dataset.taskDecision!) && card.checkVisibility());
+  /** A sub-task's card is on the page, in the conversation that handed it out. */
+  const askedHere = (work: string) => [...document.querySelectorAll<HTMLElement>("[data-assistant-asked-from]")].some(card => card.dataset.assistantAskedFrom === work && card.checkVisibility());
   /** The desktop's window may stand open behind another app: nothing in it is before the person then, and the system tells them. */
   const behind = () => system !== undefined && document.documentElement.dataset.windowActive === "false";
   /** A page without a row of its own is up in its row's panel. */
@@ -79,11 +81,11 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
     const section = path.match(/\/settings\/([a-z-]+)/)?.[1] ?? "";
     return document.querySelector<HTMLElement>(`[data-settings-panel="${UNLISTED_SETTINGS_ROWS[section] ?? section}"]`)?.checkVisibility() === true;
   };
-  const inFront = ({ work_id, open: at, settings_path, asks, level }: Notice): boolean => {
+  const inFront = ({ work_id, open: at, settings_path, asks, level, waits }: Notice): boolean => {
     if (behind()) return false;
     if (asks && cardShown(asks)) return true;
     if (settings_path) return settingsShown(settings_path);
-    if (work_id) return Boolean(panel && !panel.hidden && session.curId === work_id);
+    if (work_id) return Boolean(panel && !panel.hidden && session.curId === work_id) || Boolean(waits) && askedHere(work_id);
     if (!at || (at.project_id ?? PERSONAL_SPACE_PROJECT_ID) !== here()) return false;
     if (at.surface === "discussion") return globalThis.molisWorkDiscussion?.showingPlace(at.id ?? "") === true;
     // One about an object is before the person while they have that object open. A list it stands in says nothing of its time having come.

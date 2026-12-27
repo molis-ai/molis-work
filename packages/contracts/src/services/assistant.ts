@@ -541,6 +541,8 @@ export interface AssistantWorkView {
    */
   earlier_rounds?: string;
   reviews: AssistantPendingReview[];
+  /** What its sub-tasks wait for the person's yes on. Each is decided in the sub-task that asks (`delegated_from`), never as this work's own. */
+  delegated_reviews?: AssistantPendingReview[];
   cards: AssistantCard[];
   /** The objects this work started from, used, produced and handed to, as their owners have them now: a page of them, then any other that a round shown here made or was given. */
   objects: AssistantWorkObject[];

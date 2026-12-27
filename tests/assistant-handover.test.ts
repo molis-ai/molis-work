@@ -146,10 +146,27 @@ test("what it asks the person is on its step here and answered here, also after 
     if (restarted) await b.restart();
     const question = (await until(asked, "the question again"))!, run_id = (await b.read(work_id)).rounds.at(-1)!.run_id;
     assert.equal((await b.part(id))!.state, "waiting-input");
+    assert.deepEqual((await b.read(id)).rounds.at(-1)!.awaiting_input.map(one => [one.pending_id, one.delegated_from]), [[question.pending_id, { work_id, run_id }]], "the conversation that handed it out asks it too");
     await b.service.outcomes.answer(work_id, { run_id, pending_id: question.pending_id, ...(question.pending_revision ? { pending_revision: question.pending_revision } : {}), text: "深一点的" }, { project_ref: PROJECT });
     await b.ended(id, 2);
     assert.equal(b.taker.started.length, restarted ? 2 : 1);
   });
+});
+
+test("two parts that wait for the person at once are both asked in the conversation that handed them out, and an answer reaches only the one that asked", { timeout: 90_000 }, async t => {
+  const ask = (said: string): Call => ({ name: "ask-user", input: { purpose: "person", why: said.includes("PAINT_THE_TITLE") ? "哪种红？" : "哪种蓝？" } });
+  const done = (said: string) => said.includes("PAINT_THE_TITLE") ? "标题好了。" : "按钮好了。";
+  const b = await bench(t, { assistant: [() => HAND, () => ({ ...HAND, input: { ...HAND.input, title: "标题", brief: "PAINT_THE_TITLE 红色。" } }), () => "都交出去了。"], maker: [ask, ask, done, done] });
+  const id = await b.say("按钮改成蓝色，标题改成红色");
+  await b.allow(id);
+  const asked = async () => (await b.read(id)).rounds.at(-1)?.awaiting_input ?? [];
+  const both = await until(async () => { const found = await asked(); return found.length === 2 ? found : undefined; }, "both questions");
+  const title = both.find(one => one.prompt.includes("红"))!, button = both.find(one => one !== title)!;
+  assert.notEqual(title.delegated_from!.work_id, button.delegated_from!.work_id);
+  const { work_id, run_id } = title.delegated_from!;
+  await b.service.outcomes.answer(work_id, { run_id, pending_id: title.pending_id, ...(title.pending_revision ? { pending_revision: title.pending_revision } : {}), text: "正红" }, { project_ref: PROJECT });
+  await until(async () => (await b.read(work_id)).work.state === "completed", "the title's end");
+  assert.deepEqual((await asked()).map(one => one.pending_id), [button.pending_id], "the other still waits");
 });
 
 test("a part the person stops stays stopped: the work is told and cannot send it on, and the person can, in an exchange of their own that says nothing of the assignment", { timeout: 90_000 }, async t => {

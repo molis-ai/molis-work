@@ -5,6 +5,8 @@
     "workbench.assistant-review.child-stopped": "The parent task stopped this sub-task.",
     "workbench.assistant-review.parent-stopped": "The parent task stopped.",
     "workbench.assistant-review.child-taken-back": "You took this sub-task back.",
+    "workbench.assistant-review.part-asks": "“{title}” needs your decision",
+    "workbench.assistant-review.part-asks-by": "{by} needs your decision on “{title}”",
     "workbench.assistant-send.draft-unread": "We couldn’t read your unsent draft to the assistant, so nothing was added. Try again in a moment.",
     "workbench.assistant-send.keep-draft": "Your current draft is unchanged. You can restore the previous message when the message field and attachment list are empty.",
     "workbench.assistant-send.draft-unconfirmed": "Draft save unconfirmed. Your message wasn’t sent. Retrying saves the draft first.",

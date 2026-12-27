@@ -4,7 +4,7 @@ import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platfor
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { renderInteractionNextSteps, renderInteractionOperation, type InteractionOperationView, type InteractionField } from "@molis-ai/molis-work-design-system";
 import type { AssistantCard, AssistantWorkView, AssistantActivity, AssistantWorkObject, AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
-import { assistantTextHtml, assistantReviewHtml, assistantUnsettledHtml } from "@molis-ai/molis-work-app-workbench";
+import { assistantAskedFromHtml, assistantTextHtml, assistantReviewHtml, assistantUnsettledHtml } from "@molis-ai/molis-work-app-workbench";
 import { escapeHtml, renderSkillLine, say as uiSay, say as stored, runStateText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { factualQuestion } from "@molis-ai/molis-work-service-agent-host";
 import { agentQuestionHtml, thisTimeOnly } from "../agent-question-card.js";
@@ -85,10 +85,11 @@ function renderNextRow(steps: ReturnType<typeof projectNextStep>[], label: strin
 export function assistantStepRow(view: AssistantWorkView, say: NextStepSay, note: DeliveryNote | null = deliveryNote(view), drafts: Record<string, InteractionValues> = {}): { next_html: string; next_all_html: string; has_waiting_step: boolean } {
   const copy: NextStepSay<NextWord> = (key, args) => ({ value: say(key, args), ref: { key, args } });
   const waiting = copy("workbench.assistant-view-html.waiting");
-  // What else waits on the person in this work: a round whose outcome must be checked, a sub-task it handed out.
+  // What else waits on the person in this work: a round whose outcome must be checked, a sub-task it handed out whose card is not here.
+  const here = new Set([...view.delegated_reviews ?? [], ...view.rounds.flatMap(round => round.awaiting_input)].map(({ delegated_from }) => delegated_from?.work_id));
   const elsewhere: NextStep<NextWord>[] = [
     ...(view.work.state === "needs-check" ? [{ id: "check", label: copy("workbench.assistant-view-html.check"), source: copy("workbench.assistant-view-html.turn-s-outcome-needs-checking"), primary: false, waiting: true, waitingLabel: waiting }] : []),
-    ...(view.delegated ?? []).filter(child => !child.taken_back && (child.state === "waiting-input" || child.state === "waiting-review" || child.state === "needs-check")).slice(0, 1)
+    ...(view.delegated ?? []).filter(child => !child.taken_back && !here.has(child.work_id) && (child.state === "waiting-input" || child.state === "waiting-review" || child.state === "needs-check")).slice(0, 1)
       .map(child => ({ id: `work:${child.work_id}`, label: copy("workbench.assistant-view-html.open-sub-task-waiting"), source: child.title, primary: false, waiting: true, waitingLabel: waiting })),
   ];
   // A restored answer belongs to the person. The strip may focus its card, never submit a replacement.
@@ -96,7 +97,7 @@ export function assistantStepRow(view: AssistantWorkView, say: NextStepSay, note
     .filter(question => question.answerable !== false)
     .map(question => Object.hasOwn(drafts, question.pending_id) ? { ...question, answerable: false } : question);
   const steps = interactionNextSteps(waitingQuestions, view.cards,
-    view.reviews.map(review => {
+    [...view.reviews, ...view.delegated_reviews ?? []].map(review => {
       const summary = assistantReviewDisplay(review)?.summary ?? [review.summary];
       return { review_id: review.review_id, title: drawReviewWords([summary], () => readReviewWords(summary, uiSay.text)) };
     }),
@@ -134,12 +135,19 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
         if (draft) drafts[question.pending_id] = draft;
       }
       drawAssistantRounds(candidate.rounds, candidate.objects, ports.say, drafts, candidate.work.executor.kind !== "plugin");
+      // A card of a sub-task says whose it is, first.
+      const askedFrom = <T extends { delegated_from?: { work_id: string } }>(asked: T) => {
+        const from = asked.delegated_from && candidate.delegated?.find(({ work_id }) => work_id === asked.delegated_from!.work_id);
+        if (from) Object.assign(asked, { html: assistantAskedFromHtml({ work_id: from.work_id, title: from.title, ...(from.by ? { by: from.by.title } : {}) }) + (asked as T & { html: string }).html });
+      };
+      for (const round of candidate.rounds) round.awaiting_input.forEach(askedFrom);
       const drawAsked = <T extends Parameters<typeof assistantReviewDisplay>[0]>(asked: T, draw: (asked: T, say: typeof ports.say, display: ReturnType<typeof assistantReviewDisplay>) => string) => {
         const display = assistantReviewDisplay(asked);
         const words = display ? [display.summary, ...display.fields.flatMap(field => typeof field.value === "string" ? [field.label] : [field.label, field.value])] : [];
         Object.assign(asked, { html: drawReviewWords(words, () => draw(asked, ports.say, display)) });
       };
-      for (const review of candidate.reviews) drawAsked(review, assistantReviewHtml);
+      for (const review of [...candidate.reviews, ...candidate.delegated_reviews ?? []]) drawAsked(review, assistantReviewHtml);
+      candidate.delegated_reviews?.forEach(askedFrom);
       for (const write of candidate.unsettled_writes ?? []) drawAsked(write, assistantUnsettledHtml);
       candidate.cards.forEach(drawCard);
       // The work's delivery note (receipts 3e-2a), worked out once for the row's outcome step and for the note itself: drawn here, placed after the rounds by the page; empty when there is none.

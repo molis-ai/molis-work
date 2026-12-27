@@ -170,7 +170,7 @@ export function createStrip({
     const view = session.view && session.view.work.work_id === work.work_id ? session.view : null;
     const rounds = view?.rounds ?? [];
     const last = rounds[rounds.length - 1];
-    const reviews = view?.reviews ?? [];
+    const reviews = [...view?.reviews ?? [], ...view?.delegated_reviews ?? []];
     if (reviews.length) return reviews[0].summary + (reviews.length > 1 ? " · +" + (reviews.length - 1) : "");
     const question = last?.awaiting_input.find(item => item.answerable !== false);
     if (question) return clip(question.prompt, 80);

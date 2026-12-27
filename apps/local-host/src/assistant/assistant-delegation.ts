@@ -297,6 +297,13 @@ export class AssistantDelegations {
     return Promise.all((await this.dispatches.parts(conversationOf(work))).map(async one => ({ ...one, works_for: (await this.#worksFor(one))?.run_id })));
   }
 
+  /** What the parts of `work` wait for the person on: their yes, by the session that asks, and their answer, by the round that asks. */
+  async waiting(work: StoredWork): Promise<{ approvals: Array<{ work_id: string; session_id: string }>; questions: Array<{ work_id: string; run: AgentRunView }> }> {
+    const { returns } = this.dispatches, of = conversationOf(work);
+    const [approvals, questions] = await Promise.all([returns.forApproval(of), returns.forPerson(of)]);
+    return { approvals: approvals.map(({ id, session_id }) => ({ work_id: id, session_id: session_id! })), questions: questions.map(({ part, run }) => ({ work_id: part.id, run })) };
+  }
+
   /** Whether a part of `work` asks something that is the person's to answer. */
   async partsAsk(work: StoredWork): Promise<boolean> { return (await this.dispatches.returns.forPerson(conversationOf(work))).length > 0; }
 

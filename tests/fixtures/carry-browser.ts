@@ -56,8 +56,10 @@ export async function sideBySide(t: TestContext, more: readonly string[] = []) {
     catch (cause) { throw new Error("The drag says: " + await evaluate("document.querySelector('.mw-carry')?.outerHTML ?? 'nothing, there is no drag'"), { cause }); }
   };
   const undo = async () => {
-    await waitFor("document.querySelector('.placement-toast button')");
-    await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
+    // A previous refusal still has its close button while the composer settles and its receipt is on the way.
+    const action = '.placement-toast[data-clear-of="[data-assistant-island]"] .mw-toast__action:not(.placement-toast-close)';
+    await waitFor(`document.querySelector('${action}')?.textContent === '撤销'`);
+    await browser.click(action);
     await waitFor(`${taken} === 0`);
   };
   // Where 「说给助理」 stands while something is dragged: the first of the places the message box makes way for.

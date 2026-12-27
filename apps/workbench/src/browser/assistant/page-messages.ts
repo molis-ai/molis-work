@@ -23,6 +23,8 @@ export const pageRequestKey = async (id: string) => {
 type Incoming = Omit<AssistantPluginMessage, "executor"> & { executor?: string };
 type OpenMaterial = PageMessage["materials"][number] & { ref?: MaterialRef; subject?: Subject };
 type Open = Pick<Incoming, "source" | "object" | "work_id"> & {
+  /** Refuse delivery unless a personal assistant draft can accept it now. */
+  personalDraft?: boolean;
   /** A workspace navigation still belongs to its focused pane after an asynchronous lookup. */
   atOrigin?: () => boolean;
   /** Of `work_id`: the round to show it from. */ run_id?: string; new?: boolean; open?: boolean; /** The box turns to the Assistant when a page has it. */ ask?: boolean; materials?: OpenMaterial[]; files?: File[]; /** Called with the way to take what came back out, while it is still unsent, and how much of it was new. */ placed?: (undo: () => void, added: number) => void };
@@ -136,12 +138,13 @@ export function createPageMessages(options: Options) {
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
     const files = Array.isArray(detail.files) ? detail.files : [];
     const hasMaterials = Array.isArray(detail.materials) && detail.materials.length > 0;
+    if (detail.personalDraft && (named || files.length || detail.new || !hasMaterials || !composer.usePersonalDraft())) return;
     if (named) { if (!listed(named) && !await findWork(named, detail.atOrigin)) return; composer.askAssistant(); const run = typeof detail.run_id === "string" && detail.run_id; void (named === session.curId ? reload().then(poll) : switchTo(named)).then(() => { if (run && session.curId === named) showRound(run); }); }
     else { if (detail.ask || files.length > 0 || hasMaterials) composer.askAssistant(); if (detail.new === true) void heading.startNew(); }
     const source = tidySource(detail.source);
     const held = tray.files.length, count = appendOpenMaterials(tray, detail, source, tidyMessage);
     const put = tray.files.slice(held);
-    if (count) tray.sel = null; materials.paintMats();
+    if (count && !detail.personalDraft) tray.sel = null; materials.paintMats();
     // The message box reads files like any given to it; only this window itself can hand one over. Cancelling says it has what came.
     const placed = typeof detail.placed === "function" ? detail.placed : null;
     const brought = placed && files.length ? composer.bringFiles(files) : null, attached = placed ? !!brought?.added : files.length > 0 && composer.addFiles(files);

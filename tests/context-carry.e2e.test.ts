@@ -142,22 +142,28 @@ test("words of the document being edited go into the message box as a copy, and 
   const { right, pages, waitFor, frameAt, mouse, pressWords, carry, chip, undo, box } = b;
   const text = () => right.evaluate<string[]>("[...document.querySelectorAll('.ProseMirror p')].map(p => p.textContent)");
   /** Selects the first two characters of a paragraph, waits until the page has said so, and presses on them. */
-  const take = async (paragraph: number) => {
-    const at = await right.evaluate<{ x: number; y: number }>(`(() => {
-      const editor = document.querySelector('.ProseMirror'), selection = getSelection();
-      const words = document.createTreeWalker(editor.querySelectorAll('p')[${paragraph}], NodeFilter.SHOW_TEXT).nextNode();
-      editor.focus();
-      selection.setBaseAndExtent(words, 0, words, 2);
-      const box = selection.getRangeAt(0).getBoundingClientRect();
-      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    })()`, undefined, "person");
+  const take = async (paragraph: number, expected: string) => {
+    // Undo was a real press outside the frame. Return to the editor before selecting again:
+    // this press also ends any pending playback of the previous drag in the editor.
+    const target = `.ProseMirror p:nth-of-type(${paragraph + 1})`;
+    await right.click(target);
+    await right.waitFor("document.activeElement === document.querySelector('.ProseMirror')");
+    await right.evaluate(`(() => {
+      const words = document.createTreeWalker(document.querySelector('${target}'), NodeFilter.SHOW_TEXT).nextNode();
+      getSelection().setBaseAndExtent(words, 0, words, 2);
+    })()`);
     await waitFor(handy);
+    assert.equal(await right.evaluate("getSelection().toString()"), expected);
+    const at = await right.evaluate<{ x: number; y: number }>(`(() => {
+      const box = getSelection().getRangeAt(0).getBoundingClientRect();
+      return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    })()`);
     const frame = await frameAt(pages), from = { x: frame.left + at.x, y: frame.top + at.y };
     await pressWords(from);
     return from;
   };
 
-  await carry(await take(1), box);
+  await carry(await take(1, "雨天"), box);
   await chip("加入「助理」的输入框（暂不发送）");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
@@ -165,9 +171,10 @@ test("words of the document being edited go into the message box as a copy, and 
   await undo();
 
   // The editor shows where they would land and moves them itself: no preview, no second copy.
+  const from = await take(0, "东门");
   const end = await right.evaluate<{ x: number; y: number }>("(() => { const range = document.createRange(); range.selectNodeContents(document.querySelectorAll('.ProseMirror p')[1]); const box = range.getBoundingClientRect(); return { x: box.right - 1, y: box.top + box.height / 2 }; })()");
   const frame = await frameAt(pages), to = { x: frame.left + end.x, y: frame.top + end.y };
-  await carry(await take(0), to);
+  await carry(from, to);
   await right.waitFor("document.querySelector('.pages-native-drop') && !document.querySelector('.pages-landing-aim')");
   await mouse("mouseReleased", to.x, to.y);
   await right.waitFor("document.querySelectorAll('.ProseMirror p')[1].textContent === '雨天改走西门。东门' && !document.querySelector('.pages-native-drop')");

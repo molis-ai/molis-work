@@ -1,6 +1,6 @@
 {
   "revision": "1ff0a01246f99085e901f5baac2d9b9e0e9bceb2",
-  "generatedAt": "2026-12-27T12:55:41Z",
+  "generatedAt": "2026-12-27T12:59:44Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10154,6 +10154,10 @@
     {
       "number": 4228,
       "title": "refactor(contracts,sdk,agent-host): unify pageSize/assertCallerCurrent/isAbortError, drop promptIdFromKey, split prologue-action-gateway (Wave 7 Lane 3)"
+    },
+    {
+      "number": 4229,
+      "title": "refactor(local-host): fail-closed assistant memory permissions, flatten 5 thin classes, split assistant giants, migrate isAbortError"
     }
   ]
 }

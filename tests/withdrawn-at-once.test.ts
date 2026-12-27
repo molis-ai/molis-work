@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { conversation, holds, type Step, type Who } from "./fixtures/ai-conversation.js";
+import { roundSourceTexts } from "./fixtures/round-parts.js";
 
 // Decided 2026-12-26: what the person takes back while a round works is in no request of it from the next one on, nor what was read of it by then; the round goes on.
 
 const clauses = (length: number) => Array.from({ length }, (_, n) => `Clause ${n}: THE_TERMS_${n} are thirty days.`).join("\n"), LONG = clauses(1200), LATE = "THE_TERMS_1150 ";
 const TAKEN_BACK = "What it read was taken back or has expired";
+/** A message sent with that object open on the page. */
+const beside = (kind: string, id: string, title: string) => ({ context: { source: { surface: "probe", title: "Probe" }, object: { kind, id, title }, captured_at: new Date().toISOString() } });
 const looks: Step = () => ({ name: "find-capabilities", input: { query: "tasks" } });
 
 for (const who of ["Coding", "the Assistant"] as Who[]) {
@@ -56,7 +61,6 @@ test("whichever way the AI read a document it was given, what that answered goes
 });
 
 test("a page whose object nobody can read, and one the person had kept from the AI before, are said for the whole round", { timeout: 120_000 }, async t => {
-  const beside = (kind: string, id: string, title: string) => ({ context: { source: { surface: "probe", title: "Probe" }, object: { kind, id, title }, captured_at: new Date().toISOString() } });
   const { say, shelved, requests } = await conversation(t, "the Assistant", [looks, () => "Done.", looks, () => "Done."]);
   await say("What is this?", beside("git", "folder-1", "PAGE_TITLE"));
   const doc = await shelved("terms.md", "THE_TERMS are thirty days.", "Terms");
@@ -95,4 +99,41 @@ test("kept from the AI while the request waits for another owner, a document is 
   await c.f.call(c.project, "/api/knowledge/states");
   await c.say("Go by both.", { materials: [terms.pick] });
   assert.deepEqual(c.requests.map(one => [holds(one, "THE_TERMS"), holds(one, "PRINT_IN_BLUE")]), [[true, true], [false, true]]);
+});
+
+test("the app closed while a request waits for an owner takes nothing away: the document is there when the person comes back", { timeout: 180_000 }, async t => {
+  let slow = false, back: Promise<unknown> | undefined;
+  const invoke = ActionService.prototype.invoke, closing = Promise.withResolvers<void>();
+  t.mock.method(ActionService.prototype, "invoke", async function (this: ActionService, ...args: Parameters<typeof invoke>) {
+    if (slow && args[1].capability_id.startsWith("artifacts.")) await new Promise(answers => setTimeout(answers, 3_000));
+    return invoke.apply(this, args);
+  });
+  const c = await conversation(t, "Coding", [said => { slow = true; setTimeout(() => { back = c.f.restart(); closing.resolve(); }, 1_000); return looks(said); }, () => "Back."], { plugins: ["coding"].map(builtinPluginUuid) });
+  const terms = await c.shelved("terms.md", "THE_TERMS are thirty days.", "Terms");
+  const first = c.say("Go by the terms.", { materials: [terms.pick] }).catch(() => undefined);
+  await closing.promise; await back; slow = false; await first;
+  await c.say("And now?");
+  assert.ok(c.requests.length > 1 && c.requests.every(one => holds(one, "THE_TERMS")));
+});
+
+test("one object kept from the AI leaves the list of the conversation's objects, and the others stay on it in the rounds after", { timeout: 120_000 }, async t => {
+  const c = await conversation(t, "the Assistant", [() => "One.", looks, () => "Two."]);
+  const a = await c.shelved("a.md", "ALPHA_BODY is thirty.", "Alpha"), b = await c.shelved("b.md", "BETA_BODY is thirty.", "Beta");
+  await c.say("Go by both.", { materials: [a.pick, b.pick] });
+  await a.exclude(); await c.say("And now?");
+  const listed = (request: (typeof c.requests)[number]) => roundSourceTexts(JSON.stringify(request)).filter(text => text.includes("Work objects")).map(text => [text.includes(a.subject.id), text.includes(b.subject.id)]).at(-1);
+  assert.deepEqual(c.requests.slice(1).map(listed), [[false, true], [false, true]]);
+  assert.ok(c.requests.slice(1).every(one => !holds(one, "ALPHA_BODY") && holds(one, "BETA_BODY")));
+});
+
+test("a calendar series kept from the AI takes the day of it that is open with it, its title too", { timeout: 120_000 }, async t => {
+  const c = await conversation(t, "the Assistant", [looks, async said => { await run(knowledgeManageActions.exclude.capability_id, { subject, excluded: true }); return looks(said); }, () => "Done."], { plugins: ["jelly"].map(builtinPluginUuid) });
+  const reference = molisWorkHostProjectReference({ databasePath: c.f.project.database_path, projectId: c.project }), client = c.f.host.actionClient(reference), person = await c.f.host.localPersonContext(reference);
+  const run = (capability_id: string, input: unknown) => client.invoke(person, { capability_id } as never, input as never) as Promise<any>;
+  const today = new Date().toISOString().slice(0, 10), { category } = await run("jelly.category.save", { name: "Work", color: "#112233", sort_index: 1 });
+  const { series } = await run("jelly.series.create", { series: { title: "Weekly", notes: "SERIES_BODY", start_date: today, rule: { unit: "week", every: 1, weekdays: [1, 2, 3, 4, 5, 6, 7] }, category_id: category.id } });
+  const subject = { kind: "jelly_item", id: series.id as string };
+  while (!(await run(knowledgeManageActions.cards.capability_id, { subjects: [subject] })).cards.length) await new Promise(listed => setTimeout(listed, 200));
+  await c.say("What is this?", beside(subject.kind, `${subject.id}@${today}`, "DAY_TITLE"));
+  assert.deepEqual(c.requests.map(one => [holds(one, "SERIES_BODY"), holds(one, "DAY_TITLE")]), [[true, true], [true, true], [false, false]]);
 });

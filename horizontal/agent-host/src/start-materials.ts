@@ -271,8 +271,10 @@ export function pickedTextMaterials(reads: readonly AgentPickText[], limits: Age
 const LOOKS = 5;
 
 /** An owner that is slow, busy or restarting says nothing of the source: it is asked again. */
-const SAYS_NOTHING: ReadonlySet<unknown> = new Set(["timeout", "conflict", "rate_limited", "upstream", "internal", "actions.service_unavailable", "actions.provider_stopped"]);
-export const saysNothing = (error: unknown) => !(error instanceof ActionError) || SAYS_NOTHING.has(error.kind) || SAYS_NOTHING.has(error.code) || error.code === "knowledge.unreadable" && error.details?.state === "unknown";
+const SAYS_NOTHING: ReadonlySet<unknown> = new Set(["timeout", "conflict", "rate_limited", "upstream", "internal", "cancelled", "actions.service_unavailable", "actions.provider_stopped"]);
+export const saysNothing = (error: unknown) => !(error instanceof ActionError) || SAYS_NOTHING.has(error.kind ?? platformErrorKind(error.code)) || SAYS_NOTHING.has(error.code) || error.code === "knowledge.unreadable" && error.details?.state === "unknown";
+/** The platform is closing: nobody answers for the source, and what was told of it is there when the person comes back. */
+const closing = (error: unknown) => error instanceof ActionError && error.code === "actions.host_closed";
 /** Its owner says it is archived, which the person can have done long before they opened it. */
 export const saysArchived = (error: unknown) => error instanceof ActionError && error.code === "knowledge.unreadable" && error.details?.state === "archived";
 
@@ -296,14 +298,14 @@ export async function goneSources({ sourceStands, skillCatalog, skill_source, ma
     const say = async (late: AbortSignal): Promise<unknown> => {
       for (;;) {
         try { return await stands(quote); }
-        catch (error) { if (!saysNothing(error)) throw error; }
+        catch (error) { if (closing(error) || !saysNothing(error)) throw error; }
         await new Promise(again => setTimeout(again, 200));
         late.throwIfAborted(); revocationSignal?.throwIfAborted();
       }
     };
     const look = (left = LOOKS): Promise<unknown> => within(ms, () => stands(quote)).catch(error => { if ((error as { kind?: unknown } | undefined)?.kind !== "conflict" || left === 1) throw error; return look(left - 1); });
     try { return await (during ? within(ms, say) : look()) ? undefined : quote; }
-    catch (error) { revocationSignal?.throwIfAborted(); return during === "archived" && saysArchived(error) ? undefined : quote; }
+    catch (error) { revocationSignal?.throwIfAborted(); if (closing(error)) throw error; return during === "archived" && saysArchived(error) ? undefined : quote; }
   }));
   return asked.filter(quote => quote !== undefined);
 }

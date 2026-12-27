@@ -411,7 +411,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       bindModelDispatch: modelReceipts(state, input.session_id, input.onModelDispatch, childDispatches.runs, labels, runId => { idleRun = runId; }, runDone.signal),
       beforeEffect: async () => { const fence = await prepareDispatch(); fence(); } };
     const { goneSources, keptFromAi = () => false } = input, stopped = () => runDone.signal.aborted || stopping.current !== undefined || aborted;
-    const recheckTold = goneSources && (async () => { for (const { whole } of await openings.recheck({ goneSources, keptFromAi, stopped })) if (whole) originals.delete(whole.id); });
+    const recheckTold = goneSources && (async () => { for (const { whole } of await openings.recheck({ goneSources, keptFromAi, stopped, assertCurrent: assertDispatchCurrent })) if (whole) originals.delete(whole.id); });
     /** What the caller said its held texts repeat, by the id each is read by. */
     const heldQuotes = new Map<string, readonly MaterialRef[]>();
     const originals = new Map((input.text_materials ?? []).filter(item => item.read_by_range).map(item => [item.material_id, wholeOf(item)]));

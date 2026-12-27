@@ -263,7 +263,8 @@ export class AssistantRoundMaterials {
     if (settled.length) dynamic.push(...chunked({ title: "How changes in progress when the round stopped ended", told_once: true }, "unsettled", changes(settled)));
     told.unsettled = settled.map(change => change.change_id);
     const stood = await this.howTheyStand(work, [...(context?.object ? [context.object] : []), ...materials.flatMap(({ object }) => object ? [object] : [])], offered);
-    const objects = await this.link.workObjects(work);
+    // Read as the person, whose list has what they keep from AI too.
+    const objects = (await this.link.workObjects(work)).filter(({ subject }) => !this.ports.keptFromAi?.(project, subject));
     if (objects.length) dynamic.push(...chunked({ title: "Work objects", during_round: "never", ...quoting(objects.filter(({ state }) => state === "current" || state === "changed").map(({ subject }) => subject)) }, "objects", describeObjects(objects)));
     // Work a professional Agent did for this work comes back here: its session, as its owner reports it.
     for (const object of objects.filter(item => item.relation === "session" && item.state !== "missing")) {
@@ -430,6 +431,8 @@ export class AssistantRoundMaterials {
 export interface AssistantRoundFactPorts {
   /** How many pieces of project knowledge a round whose directory is `views` would see listed in a project, by source. */
   knowledgeTally?(projectId: string, views: readonly ActionView[]): { total: number; sources: Array<{ plugin_title: string; count: number }> } | null;
+  /** Whether the person keeps an object of that project from AI, or what it is part of. */
+  keptFromAi?(projectId: string, subject: { readonly kind: string; readonly id: string }): boolean;
   /** The project's catalog for that round (specs/project-knowledge §6.4): whole when small, otherwise the pieces related to `words`. */
   knowledgeCatalog?(projectId: string, views: readonly ActionView[], words: string): Promise<PreparedKnowledgeCatalog | null>;
   /** The plugins on in the space and the ones the person could add, each with its author's one-line summary. */

@@ -238,9 +238,10 @@ test("a source its owner says changed while it was read is asked for again, and 
 test("before a request of a round, nothing is sent until each owner has said: a refusal takes its source at once, and one that never says goes too", async () => {
   const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } };
   const refused = (code: string, kind: "conflict" | "forbidden" | "not_found" | "unavailable" | "upstream" | "cancelled", details?: object) => new ActionError(code, "No", { kind, details: { ...details }, text_key: "common.error.unavailable" });
-  const silent = [refused("page.changed", "conflict"), refused("page.failed", "upstream"), refused("actions.service_unavailable", "unavailable"), refused("knowledge.unreadable", "unavailable", { state: "unknown" }), new Error("Broken")];
+  const silent = [refused("page.changed", "conflict"), refused("page.failed", "upstream"), refused("actions.service_unavailable", "unavailable"), refused("knowledge.unreadable", "unavailable", { state: "unknown" }), refused("actions.cancelled", "cancelled"),
+    new ActionError("actions.provider_changed", "No", { text_key: "common.error.unavailable" }), new Error("Broken")];
   const archived = refused("knowledge.unreadable", "unavailable", { state: "archived" });
-  const settled = [refused("knowledge.excluded", "forbidden"), refused("page.missing", "not_found"), refused("knowledge.unreadable", "unavailable", { state: "deleted" }), refused("actions.cancelled", "cancelled")];
+  const settled = [refused("knowledge.excluded", "forbidden"), refused("page.missing", "not_found"), refused("knowledge.unreadable", "unavailable", { state: "deleted" })];
   /** Whether the source goes, and how often it was asked for, when its owner says these one after another and then that it stands. */
   const ask = async (during: "any" | "archived", answers: readonly unknown[], ms = 1_000, revocationSignal?: AbortSignal) => {
     let look = 0;
@@ -253,6 +254,7 @@ test("before a request of a round, nothing is sent until each owner has said: a 
     assert.deepEqual(await ask(during, [archived]), [during === "any", 1]);
     assert.equal((await goneSources({ manifest, sourceStands: () => new Promise(() => {}) } as never, [page], 50, "prologue", during)).length, 1);
   }
+  for (const during of ["any", undefined] as const) await assert.rejects(goneSources({ manifest, sourceStands: async () => { throw refused("actions.host_closed", "unavailable"); } } as never, [page], 1_000, "prologue", during), { code: "actions.host_closed" }, "the platform closing is no answer: nothing goes for it");
   let looks = 0;
   const never = { manifest, sourceStands: async () => { looks++; throw silent[3]; } };
   assert.equal((await goneSources(never as never, [page], 300, "prologue", "any")).length, 1, "it says nothing for as long as a request waits");

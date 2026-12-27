@@ -89,7 +89,7 @@ function looks(openings: ReturnType<typeof roundOpenings>) {
   const gone = new Set<string>(), kept = new Set<string>(), asked: string[] = [], slow = new Map<string, number>();
   let stopped = false;
   return { gone, kept, asked, slow, stop() { stopped = true; },
-    now: async () => (await openings.recheck({ stopped: () => stopped, keptFromAi: ({ id }) => kept.has(id), async goneSources([quote], during) {
+    now: async (assertCurrent = () => {}) => (await openings.recheck({ assertCurrent, stopped: () => stopped, keptFromAi: ({ id }) => kept.has(id), async goneSources([quote], during) {
       asked.push(`${during}:${quote!.subject.id}`);
       await new Promise(answered => setTimeout(answered, slow.get(quote!.subject.id) ?? 0));
       return gone.has(quote!.subject.id) ? [quote!] : [];
@@ -128,6 +128,28 @@ test("taken back while a request waits for another source, it is not in that req
   assert.deepEqual([await look.now(), r.texts()], [[], ["SLOW", "ALL_OF_SLOW"]]);
 });
 
+test("of two owners that both take long, neither's answer is older when the request goes out than it takes to give one", async () => {
+  const r = rounds(), openings = roundOpenings(r.runtime, r.index), look = looks(openings), took = { ONE: 1_200, TWO: 3_000 }, answered = new Map<string, number>();
+  await staged(openings, [doc("ONE"), doc("TWO")]);
+  assert.deepEqual(await openings.recheck({ assertCurrent() {}, stopped: () => false, keptFromAi: () => false, async goneSources([quote]) {
+    const id = quote!.subject.id as keyof typeof took;
+    await new Promise(done => setTimeout(done, took[id]));
+    answered.set(id, Date.now()); return [];
+  } }), []);
+  for (const [id, ms] of Object.entries(took)) assert.ok(Date.now() - answered.get(id)! < ms + 400, `${id} was asked again meanwhile`);
+  look.slow.set("TWO", 2_000); setTimeout(() => look.gone.add("ONE"), 200);
+  assert.deepEqual(await look.now(), ["record:ONE"]);
+});
+
+test("a check the platform closes in takes nothing out, and the request does not go", async () => {
+  const r = rounds(), openings = roundOpenings(r.runtime, r.index);
+  await staged(openings, [doc("ONE"), doc("TWO")]);
+  await assert.rejects(openings.recheck({ assertCurrent() {}, stopped: () => false, keptFromAi: () => false, async goneSources([quote]) { if (quote!.subject.id === "ONE") throw new Error("closing"); return [quote!]; } }), { message: "closing" });
+  const look = looks(openings); look.gone.add("TWO");
+  await assert.rejects(look.now(() => { throw new Error("closed"); }), { message: "closed" });
+  assert.deepEqual(r.texts(), ["ONE", "ALL_OF_ONE", "TWO", "ALL_OF_TWO"]);
+});
+
 test("how a text is given up goes by how this round gave it, not by how it was given when it was first said", async () => {
   const r = rounds(), as = (during_round?: "archived") => [{ ...doc("PAGE"), once: undefined, ...(during_round ? { during_round } : {}) }];
   await r.start(as("archived") as never);
@@ -136,6 +158,11 @@ test("how a text is given up goes by how this round gave it, not by how it was g
     await staged(openings, given as never); await look.now();
     assert.deepEqual(look.asked, [asked]);
   }
+  await r.start([{ name: "given:directory", text: "DIRECTORY", stands: true, during_round: "never", quotes: [source("LISTED")] }] as never);
+  const openings = roundOpenings(r.runtime, r.index), look = looks(openings), last = r.index.attempts.at(-1)!.run_id!;
+  assert.equal((await openings.again([last], ({ stands }) => stands)).mounts.length, 1);
+  await look.now();
+  assert.deepEqual(look.asked, ["any:PAGE"], "a directory given again as that round had it is still a directory");
 });
 
 test("a text lent to one round goes as the next one starts, with the whole that was read of it by range", async () => {

@@ -26,8 +26,8 @@ export type ReadFrom = readonly Omit<MountedOpening, "stays">[];
 
 type Rounds = Pick<SessionIndex, "attempts" | "forked_from">;
 
-/** How old an answer that a source stands may be when a request goes out, and how often the others are asked again while one takes longer. */
-const FRESH_MS = 1_000, ASKED_AGAIN = 3;
+/** How old an answer that a source stands may be when a request goes out, how soon it is asked again meanwhile, and how long all of it may take. */
+const FRESH_MS = 1_000, AGAIN_MS = 500, ALL_MS = 30_000;
 
 /** What the conversation was told as its rounds opened, those of the rounds a branch took over included. A start that was refused, or came to no run, said nothing. */
 export const toldBefore = ({ attempts, forked_from }: Rounds, runs?: readonly string[]): ToldOpening[] => [...forked_from?.told ?? [],
@@ -51,6 +51,30 @@ async function goneOf(texts: readonly { one: ToldOpening; old: readonly Material
   const asked = [...new Map(texts.flatMap(({ old }) => old).map(quote => [sourceKey(quote), quote])).values()];
   const gone = new Set((asked.length && goneSources ? await goneSources(asked) : asked).map(sourceKey));
   return texts.flatMap(({ one, old }) => old.some(quote => gone.has(sourceKey(quote))) ? [one] : []);
+}
+
+/**
+ * Which of these sources no longer stand. While one is waited for, the others are asked again, so that no answer is older than `FRESH_MS`, or than
+ * its owner takes to give one, when all are in. One without such an answer after `ALL_MS` is not vouched for.
+ */
+async function noLonger(asked: ReadonlyMap<string, () => Promise<readonly MaterialRef[]>>, stopped: () => boolean): Promise<Set<string>> {
+  const gone = new Set<string>(), said = new Map<string, { at: number; took: number }>();
+  const open = () => [...asked.keys()].filter(key => { const last = said.get(key); return !gone.has(key) && (!last || Date.now() - last.at > Math.max(FRESH_MS, last.took)); });
+  if (!asked.size) return gone;
+  let over = false, late: NodeJS.Timeout | undefined;
+  await new Promise<void>((done, refuse) => {
+    late = setTimeout(() => { for (const key of open()) gone.add(key); done(); }, ALL_MS);
+    for (const [key, ask] of asked) void (async () => {
+      while (!over && !gone.has(key)) {
+        const from = Date.now();
+        if ((await ask()).length) gone.add(key);
+        said.set(key, { at: Date.now(), took: Date.now() - from });
+        if (stopped() || !open().length) return done();
+        await new Promise(again => setTimeout(again, AGAIN_MS));
+      }
+    })().catch(refuse);
+  }).finally(() => { over = true; clearTimeout(late); });
+  return gone;
 }
 
 /**
@@ -134,23 +158,20 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
     },
     /**
      * Before each request of the round under way: a source that was deleted, archived or is kept from AI meanwhile takes what was told of it out,
-     * and the round goes on without. Answers the texts taken out. An owner that takes long is waited for, so the others are asked again after
-     * it, and what the person keeps from AI is looked up once more at the very end.
+     * and the round goes on without. Answers the texts taken out. An owner that takes long is waited for, and what the person keeps from AI is
+     * looked up once more at the very end. `assertCurrent`: a request that may not go any more takes nothing out.
      */
-    async recheck({ goneSources, keptFromAi, stopped }: Required<Pick<AgentStartExecution, "goneSources" | "keptFromAi">> & { stopped(): boolean }): Promise<ToldOpening[]> {
-      const out: ToldOpening[] = [], said = new Map<string, number>();
+    async recheck({ goneSources, keptFromAi, stopped, assertCurrent }: Required<Pick<AgentStartExecution, "goneSources" | "keptFromAi">> & { stopped(): boolean; assertCurrent(): void }): Promise<ToldOpening[]> {
+      const out: ToldOpening[] = [];
       const take = async (going: readonly ToldOpening[]) => { for (const one of going) { await takeOut(runtime, one); out.push(one); } };
       const kept = () => take(inSight().filter(({ quotes }) => quotes?.some(({ subject }) => keptFromAi(subject))));
       await kept();
-      for (let pass = 0; pass < ASKED_AGAIN; pass++) {
-        const texts = holding().map(({ one, old }) => ({ one, as: during(one) === "archived" ? "archived" as const : "any" as const, old })), gone = new Set<string>(), began = Date.now();
-        const asking = new Map(texts.flatMap(({ as, old }) => old.map(quote => [as + sourceKey(quote), { as, quote }] as const)).filter(([key]) => began - (said.get(key) ?? 0) > FRESH_MS));
-        if (!asking.size) break;
-        await Promise.all([...asking].map(async ([key, { as, quote }]) => { if ((await goneSources([quote], as)).length) gone.add(key); said.set(key, Date.now()); }));
-        if (stopped()) return out;
-        await take(texts.flatMap(({ one, as, old }) => old.some(quote => gone.has(as + sourceKey(quote))) ? [one] : []));
-        await kept();
-      }
+      const texts = holding().map(({ one, old }) => { const as = during(one) ?? "any"; return { one, asked: new Map(old.map(quote => [as + sourceKey(quote), () => goneSources([quote], as === "archived" ? as : "any")])) }; });
+      const gone = await noLonger(new Map(texts.flatMap(({ asked }) => [...asked])), stopped);
+      if (stopped()) return out;
+      assertCurrent();
+      await take(texts.flatMap(({ one, asked }) => [...asked.keys()].some(key => gone.has(key)) ? [one] : []));
+      await kept();
       return out;
     },
     /** Where the pages of a text read by range come from. */
@@ -165,8 +186,8 @@ export function roundOpenings(runtime: Runtime, index: Rounds) {
      */
     async again(rounds: readonly string[], of: (told: ToldOpening) => boolean | undefined): Promise<{ mounts: MountedOpening[]; wholes: WholeText[] }> {
       const then = new Map(rounds.flatMap(run => [...wentBy(run)].filter(([name, told]) => !mounted.has(name) && held(told) && of(told))));
-      const texts = await Promise.all([...then].map(async ([name, { ref, quotes, stands, whole }]): Promise<OpeningText> => ({ name, text: await readResourceText(runtime, ref), quotes, stands, label: "agent-material",
-        ...(whole ? { whole: { id: whole.id, header: whole.header, text: new TextDecoder().decode(await readResourceBytes(runtime, runtime.resources.inspect(whole.ref)!)) } } : {}) })));
+      const texts = await Promise.all([...then].map(async ([name, told]): Promise<OpeningText> => { const { ref, quotes, stands, whole } = told; return { name, text: await readResourceText(runtime, ref), quotes, stands, during_round: during(told), label: "agent-material",
+        ...(whole ? { whole: { id: whole.id, header: whole.header, text: new TextDecoder().decode(await readResourceBytes(runtime, runtime.resources.inspect(whole.ref)!)) } } : {}) }; }));
       return { mounts: await stage(texts), wholes: texts.flatMap(({ whole }) => whole ? [whole] : []) };
     },
     /**

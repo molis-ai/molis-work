@@ -1,6 +1,6 @@
 {
-  "revision": "3c82dc221cd8a80e779c131158fe5dc6acc31b45",
-  "generatedAt": "2026-12-27T14:58:04Z",
+  "revision": "fa1d44cc3c3fcb20d6f945c442b52b1ce13a2071",
+  "generatedAt": "2026-12-27T15:03:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8958,7 +8958,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/3c82dc221cd8a80e779c131158fe5dc6acc31b45/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/fa1d44cc3c3fcb20d6f945c442b52b1ce13a2071/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10116,10 +10116,6 @@
       "title": "修复全量回归中的工作台切换、审批按压、插件操作和状态同步测试"
     },
     {
-      "number": 4218,
-      "title": "AI 能读回被截断的长结果；换包到 Prologue 741bac5c7c"
-    },
-    {
       "number": 4219,
       "title": "插件动作在同步和异步准入前都保留原取消原因"
     },
@@ -10140,20 +10136,12 @@
       "title": "同步 Coding 写后检查三个用例的七处严格预期"
     },
     {
-      "number": 4231,
-      "title": "Inbox · 让 AI 操作只处理当前消息，返回列表时同步工作台并保留刷新中的菜单焦点"
-    },
-    {
       "number": 4235,
       "title": "恢复 Coding 等待与报告测试的语言上下文，核对权限、状态和任务身份"
     },
     {
       "number": 4236,
       "title": "按实际三语回执验证插件与宿主，修复 macOS 混合材料 OCR 回归"
-    },
-    {
-      "number": 4237,
-      "title": "对齐设计与无障碍技能包的默认摘要与英文目录"
     },
     {
       "number": 4238,

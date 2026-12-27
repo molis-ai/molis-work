@@ -335,6 +335,56 @@ test("settings line up with the assistant input and leave room for the directory
   await aligned(general);
 });
 
+test("the side column follows the visible tools until resized and resumes on double-click", sandboxTimeout, async t => {
+  const b = await open(t, 1440, 900, ["lingguang"]);
+  if (!b) return;
+  const divider = ".side-panel-divider";
+  const files = '[data-side-tool="files"]';
+  const measure = async () => {
+    await b.settle();
+    const buttons = await b.evaluate<{ left: number; right: number; more: boolean }[]>(`[...document.querySelectorAll('[data-side-tools] > button')]
+      .filter(button => button.getClientRects().length).map(button => {
+        const { left, right } = button.getBoundingClientRect();
+        return { left, right, more: button.hasAttribute('data-side-more') };
+      })`);
+    const column = await b.box("[data-side-panel]");
+    assert.equal(await b.evaluate("Number(document.querySelector('.side-panel-divider').getAttribute('aria-valuenow'))"), column.width);
+    return { column, first: buttons[0]!, last: buttons.at(-1)! };
+  };
+  const aligned = async () => {
+    const { column, first, last } = await measure();
+    assert.equal(column.left, first.left);
+    assert.equal(column.right, last.right);
+    return { column, last };
+  };
+  await b.click(files);
+  const wide = await aligned();
+  await b.setViewport(800, 900);
+  const narrow = await aligned();
+  assert.equal(narrow.last.more, true, "More takes the last visible slot");
+  assert.ok(narrow.column.width < wide.column.width, "the tools in the menu take no width");
+  const search = await b.box("[data-side-files-filter]");
+  assert.ok(search.width >= 44 && search.left >= narrow.column.left && search.right <= narrow.column.right);
+
+  await b.click(divider);
+  await b.key("ArrowLeft");
+  const chosen = narrow.column.width + 24;
+  assert.equal((await measure()).column.width, chosen, "the first key step starts at the actual auto width");
+  await b.setViewport(1440, 900);
+  assert.equal((await measure()).column.width, chosen);
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-side-body=files]')?.checkVisibility()");
+  assert.equal((await measure()).column.width, chosen, "the manual width survives a reload");
+  const handle = await b.box(divider);
+  for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) {
+    await b.command("Input.dispatchMouseEvent", { type, x: handle.left + handle.width / 2, y: handle.top + handle.height / 2,
+      button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount }, b.sessionId);
+  }
+  assert.equal((await aligned()).column.width, wide.column.width);
+  await b.setViewport(800, 900);
+  assert.equal((await aligned()).column.width, narrow.column.width);
+});
+
 test("several blocks stand beside the work, the oldest folds for room, and the page they stand beside is not loaded again", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;
@@ -651,7 +701,8 @@ test("pages side by side or stacked are parted by space and one short line, and 
 });
 
 test("beside an open block a split too narrow for its pages takes the directory's room, and gives it back", sandboxTimeout, async t => {
-  const b = await open(t, 1300, 900);
+  // With the slimmer default column, 1300px can already fit two 400px pages and the directory.
+  const b = await open(t, 1140, 900);
   if (!b) return;
   const directory = () => b.evaluate<string>("document.querySelector('[data-workspace]').dataset.directory");
   await b.plugin(TODO);

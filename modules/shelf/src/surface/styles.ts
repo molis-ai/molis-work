@@ -620,6 +620,16 @@ export const SHELF_STYLES = `
     [data-shelf] .shelf-side-op--add { width: 30px; padding: 0; }
     [data-shelf] .shelf-side-op--add b { display: none; }
   }
+  @container shelf (width < 265px) {
+    [data-shelf] .shelf-stage-chrome, [data-shelf] .shelf-stage-chrome .shelf-search { gap: 5px; }
+    [data-shelf] .shelf-side-menu { top: 100%; min-width: min(150px, 100%); max-width: 100%; }
+    [data-shelf] .shelf-more-item { height: auto; min-height: 30px; overflow-wrap: anywhere; }
+    [data-shelf] .shelf-side-foot { flex-wrap: wrap; gap: 4px; padding-inline: 0; }
+  }
+  @container shelf (width < 200px) {
+    [data-shelf] .shelf-stage-chrome { height: auto; flex-wrap: wrap; justify-content: flex-end; }
+    [data-shelf] .shelf-stage-chrome .shelf-search { flex-basis: 100%; }
+  }
   [data-shelf] .shelf-drop-line {
     display: flex; align-items: center; gap: 8px; margin: 4px 8px 8px 24px; padding: 14px 12px; border: 1px dashed var(--line-strong); border-radius: 8px;
     font-size: 12px; color: var(--muted); cursor: pointer;

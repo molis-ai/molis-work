@@ -9,11 +9,12 @@ import {
   createSideViews,
   foldForRoom,
   SIDE_GAP,
-  SIDE_MIN,
   sideMax,
+  sideMin,
   sideWidth,
 } from "./pane-messages.js";
 import { bindSideMessages } from "./side-messages.js";
+import { createBarTools } from "./bar-menus.js";
 import { requestTransfer } from "./spatial-transfer.js";
 
 /** A block coming into the column rises in from the right, as in the prototype. */
@@ -27,6 +28,7 @@ interface SideCtx {
   host: SideHost;
   panel: HTMLElement;
   tools: HTMLElement;
+  toolWidth: number | null;
   div: HTMLElement;
   phone: MediaQueryList;
   views: ReturnType<typeof createSideViews>;
@@ -56,10 +58,10 @@ const sideOfferedViews = (c: SideCtx) =>
 
 function paintSideWidth(c: SideCtx, keepGiveWay = false) {
   if (!keepGiveWay) cancelGiveWay();
-  const width = sideWidth(innerWidth, sideState(c).width);
+  const width = sideWidth(innerWidth, sideState(c).width, c.toolWidth);
   document.body.style.setProperty("--side-panel-width", width + "px");
   c.div.setAttribute("aria-valuenow", String(width));
-  c.div.setAttribute("aria-valuemin", String(SIDE_MIN));
+  c.div.setAttribute("aria-valuemin", String(sideMin(c.toolWidth)));
   c.div.setAttribute("aria-valuemax", String(sideMax(innerWidth)));
   return width;
 }
@@ -433,7 +435,7 @@ function bindSideDivider(c: SideCtx) {
     document.body.classList.add("is-side-resizing");
     host.ops.setSideWidth(
       host.getState(),
-      sideWidth(innerWidth, panel.getBoundingClientRect().right - event.clientX - SIDE_GAP / 2),
+      sideWidth(innerWidth, panel.getBoundingClientRect().right - event.clientX - SIDE_GAP / 2, c.toolWidth),
     );
     paintSideWidth(c);
   });
@@ -446,16 +448,16 @@ function bindSideDivider(c: SideCtx) {
       endDrag(false);
       return;
     }
-    const width = sideWidth(innerWidth, sideState(c).width);
+    const width = sideWidth(innerWidth, sideState(c).width, c.toolWidth);
     const next = (
-      { ArrowLeft: width + 24, ArrowRight: width - 24, Home: SIDE_MIN, End: sideMax(innerWidth) } as Record<
+      { ArrowLeft: width + 24, ArrowRight: width - 24, Home: sideMin(c.toolWidth), End: sideMax(innerWidth) } as Record<
         string,
         number
       >
     )[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    host.ops.setSideWidth(host.getState(), sideWidth(innerWidth, next));
+    host.ops.setSideWidth(host.getState(), sideWidth(innerWidth, next, c.toolWidth));
     paintSideWidth(c);
     save();
   });
@@ -603,6 +605,7 @@ export const createSidePane = (host: SideHost) => {
     panel,
     tools,
     div: createSideDivider(panel),
+    toolWidth: null,
     phone: matchMedia("(max-width: 760px)"),
     views: createSideViews(tools, panel),
     folds: new Set(),
@@ -618,6 +621,12 @@ export const createSidePane = (host: SideHost) => {
       sideOfferedViews(c),
       (tab) => tab.kind === "side" && Boolean(tab.plugin) && removed(tab.plugin),
     );
+  const workBar = tools.closest("[data-work-bar]");
+  createBarTools(tools, (width) => {
+    if (!workBar || width === c.toolWidth) return;
+    c.toolWidth = width;
+    paintSideWidth(c, true);
+  });
   bindSidePaneLifecycle(c, settle);
   const restore = () => {
     settle();

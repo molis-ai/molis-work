@@ -123,10 +123,9 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
 /** Six stand in the bar, as drawn; what plugins add after them is in the menu beside them, with its name. */
 const SHOWN = 6;
 /** The tools at the right end of the bar, as many as there is room for (docs/design/whole-product). */
-export function createBarTools() {
-  const tools = document.querySelector<HTMLElement>("[data-side-tools]"),
-    more = tools?.querySelector<HTMLElement>("[data-side-more]");
-  if (!tools || !more) return;
+export function createBarTools(tools: HTMLElement, onFit: (width: number) => void) {
+  const more = tools.querySelector<HTMLElement>("[data-side-more]");
+  if (!more) return;
   const phone = matchMedia("(max-width: 760px)");
   const menu = document.createElement("div");
   menu.className = "mw-menu side-tools-menu";
@@ -150,15 +149,19 @@ export function createBarTools() {
   const fit = () => {
     const all = offered();
     for (const tool of all) tool.removeAttribute("data-tucked");
-    const { paddingLeft, paddingRight } = getComputedStyle(tools),
-      room = tools.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) + 1,
-      each = (all[0]?.offsetWidth ?? 34) + 1;
+    const { paddingLeft, paddingRight, columnGap } = getComputedStyle(tools),
+      gap = parseFloat(columnGap),
+      room = tools.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) + gap,
+      each = (all[0]?.offsetWidth ?? 34) + gap;
     const n = phone.matches ? 0 : all.length <= SHOWN && all.length * each <= room ? all.length : Math.min(SHOWN, Math.max(0, Math.floor(room / each) - 1));
     all.forEach((tool, index) => tool.toggleAttribute("data-tucked", index >= n));
     const tucked = all.slice(n);
     more.toggleAttribute("hidden", !tucked.length);
     more.setAttribute("aria-pressed", String(tucked.some((tool) => tool.getAttribute("aria-pressed") === "true")));
     more.innerHTML = icon(phone.matches ? "panel" : "more");
+    // The grid cell includes spare room. Only the buttons left in it, including More, set the column's width.
+    const visible = n + Number(tucked.length > 0);
+    if (!phone.matches && visible && each > gap) onFit(visible * each - gap);
   };
   more.addEventListener("click", () => {
     if (menu.matches(":popover-open")) {
@@ -198,6 +201,7 @@ export function createBarTools() {
     closeMenu(true);
   });
   fit();
+  matchMedia("(pointer: coarse)").addEventListener("change", fit);
   let fitting = 0;
   new ResizeObserver(() => {
     cancelAnimationFrame(fitting);

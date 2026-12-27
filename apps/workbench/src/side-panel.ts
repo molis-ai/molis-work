@@ -407,6 +407,18 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-link{padding:0;border:0;background:none;color:var(--accent);font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .side-files-link:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:2px}
 .side-files-state{max-width:42%;overflow-wrap:anywhere}
+@container side-panel (width < 265px){
+  .side-files-row[data-side-file]{display:grid;grid-template-columns:15px minmax(0,1fr) auto;gap:2px 6px;padding-inline:14px}
+  .side-files-row .side-files-state{grid-area:2/2/3/-1;max-width:none}
+}
+@container side-panel (width < 200px){
+  .side-files-head{flex-wrap:wrap;justify-content:flex-end}
+  .side-files-head .side-files-filter{flex-basis:100%}
+}
+@container side-panel (width < 180px){
+  .side-files-row[data-side-file]{grid-template-columns:15px minmax(0,1fr);padding-inline:8px}
+  .side-files-row[data-side-file] small{grid-column:2;overflow-wrap:anywhere}
+}
 .side-files-state[data-tone=problem]{color:var(--red)}
 .side-files-state[data-tone=attention]{color:var(--amber)}
 .side-files-hit span{display:grid;gap:1px}

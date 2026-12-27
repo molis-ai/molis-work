@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { foldForRoom, sideMax, sideWidth, SIDE_BLOCK_MIN, SIDE_GAP, SIDE_HEAD, SIDE_MIN } from "../apps/workbench/src/browser/shell/pane-messages.js";
+import { foldForRoom, sideMax, sideMin, sideWidth, SIDE_BLOCK_MIN, SIDE_GAP, SIDE_HEAD } from "../apps/workbench/src/browser/shell/pane-messages.js";
 
 const block = (id: string, folded = false) => ({ id, folded });
 
@@ -19,11 +19,21 @@ test("what the person folded already counts as folded and is not folded again fo
   assert.deepEqual([...foldForRoom(blocks, recent, SIDE_HEAD + SIDE_BLOCK_MIN + SIDE_GAP)], ["browser"]);
 });
 
-test("the column is as wide as it was dragged, inside what the window can give", () => {
-  assert.equal(sideWidth(1440, null), 320);
-  assert.equal(sideWidth(1024, null), SIDE_MIN, "a narrower window starts with the least");
-  assert.equal(sideWidth(1440, 420), 420);
-  assert.equal(sideWidth(1440, 2000), sideMax(1440));
+test("the workbench follows the visible tools until the person sizes it", () => {
+  assert.equal(sideWidth(1180, null, 209), 209);
+  assert.equal(sideWidth(1440, null, 244), 244);
+  assert.equal(sideWidth(800, null, 139), 139);
+  assert.equal(sideWidth(1440, 256, 244), 256);
+  assert.equal(sideWidth(1180, 256, 209), 256);
+  assert.equal(sideWidth(1440, 420, 209), 420);
+  assert.equal(sideWidth(1440, 2000, 209), sideMax(1440));
   assert.ok(sideMax(1440) < 720, "the work keeps more than half");
-  assert.equal(sideWidth(1440, 100), SIDE_MIN);
+  assert.equal(sideWidth(1440, 100, 209), sideMin(209));
+});
+
+test("without the project tool strip the original reading widths still apply", () => {
+  assert.equal(sideWidth(1440, null, null), 320);
+  assert.equal(sideWidth(1024, null, null), 288);
+  assert.equal(sideWidth(1440, 420, null), 420);
+  assert.equal(sideWidth(1440, 100, null), 288);
 });

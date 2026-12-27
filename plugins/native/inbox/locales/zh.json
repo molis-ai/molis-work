@@ -34,6 +34,7 @@
     "inbox.client.open-pages": "在「文档」中打开",
     "inbox.client.research-draft": "材料整理",
     "inbox.client.resume": "恢复处理",
+    "inbox.client.resume-draft": "继续编辑「{title}」",
     "inbox.client.return-material": "返回材料：{title}",
     "inbox.client.saved-pages-original-inbox-items-still-await-review": "文稿已保存到「文档」；收件箱中的原事项仍待你确认处理结果。",
     "inbox.client.select-least-one-material": "请至少选择一条材料",

@@ -34,6 +34,7 @@
     "inbox.client.open-pages": "Pages で開く",
     "inbox.client.research-draft": "資料まとめ",
     "inbox.client.resume": "処理を再開",
+    "inbox.client.resume-draft": "「{title}」の編集を続ける",
     "inbox.client.return-material": "資料に戻る：{title}",
     "inbox.client.saved-pages-original-inbox-items-still-await-review": "ドキュメントを Pages に保存しました。受信箱の元の項目はまだ確認待ちです。",
     "inbox.client.select-least-one-material": "資料を 1 件以上選んでください",

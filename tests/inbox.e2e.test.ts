@@ -6,7 +6,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { observePageRefresh, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
@@ -76,6 +76,7 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   const project = await inboxProject(t);
   if (!project) return;
   const { b, keys, seeded, inboxId } = project;
+  b.observePageClient(inboxId, observePageRefresh);
   const { command, sessionId, origin, projectId, store } = b;
   /** The person's handling, as the platform records it (the owner's own row is not written). */
   const handled = (title: string) => { const entry = keys.get(title)!; return new AttentionDispositions(store.db).get(projectId!, entry.owner, entry.id)?.status ?? "open"; };
@@ -116,7 +117,7 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await waitFor("!document.querySelector('[data-inbox-empty]').hidden");
   assert.equal(await counts(), "待处理0 已处理1 已忽略0 全部1");
   assert.deepEqual(await evaluate("['[data-inbox-empty-title]', '[data-inbox-empty-text]', '[data-inbox-empty-go]'].map(selector => document.querySelector(selector).textContent)"),
-    ["「待处理」里没有「发票」", "「已处理」里有 1 条。", "去「已处理」看 1 条"]);
+    ["「待处理」里没有「发票」", "「已处理」里有 1 条。", "查看「已处理」中的 1 条"]);
   assert.equal(await evaluate("document.querySelector('[data-inbox-search-clear]').hidden"), false);
   await click("[data-inbox-empty-go]");
   await waitFor("document.querySelector('[data-inbox-view=done]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-inbox-empty]').hidden");
@@ -189,6 +190,8 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await waitFor("document.activeElement?.dataset.inboxComposeMode === 'compose'");
   await press("ArrowDown", "ArrowDown", 40);
   assert.equal(await evaluate("document.activeElement?.dataset.inboxComposeMode"), "verify");
+  await evaluate("window.notifyPageRefresh()");
+  await waitFor("document.activeElement?.closest(':popover-open') && document.activeElement.dataset.inboxComposeMode === 'verify'");
   await press("Escape", "Escape", 27);
   await waitFor(`${openDetail(first)} && document.activeElement?.matches('[aria-haspopup=menu][aria-expanded=false]')`);
   assert.equal(handled(first), "open");

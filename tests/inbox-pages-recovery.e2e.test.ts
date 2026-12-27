@@ -29,7 +29,13 @@ const field = `document.querySelector('[data-inbox-compose][open] textarea[name=
 
 async function prepareInbox(t: TestContext) {
   let model: Awaited<ReturnType<typeof recordingTextModel>>;
-  let answer = "  \n"; // A blank draft fails through Pages validation and leaves a recoverable generation.
+  let answer: string | Promise<string> = "  \n"; // A blank draft fails through Pages validation and leaves a recoverable generation.
+  const holdReply = () => {
+    const pending = Promise.withResolvers<string>();
+    answer = pending.promise;
+    t.after(() => pending.resolve(""));
+    return pending.resolve;
+  };
   const b = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
     projectPlugins: ["feed", "inbox", "pages"],
     requireChrome: true,
@@ -54,7 +60,7 @@ async function prepareInbox(t: TestContext) {
   const title = "行业简报称新产品销量翻倍";
   const { item } = feed.ingestItem({ source, externalId: "example-news", title, summary: "报道没有列出销量基数和统计口径。",
     body: "报道只引述了厂商的说法，原始销售数据尚未公开。", occurredAt: new Date().toISOString(), attention: false });
-  feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual");
+  const { entry } = feed.ensureInboxEntryForFeedItem(projectId, item.item_id, "manual");
   const inbox = await pluginFrameBrowser(t, b, builtinPluginUuid("inbox"));
   const open = async (locale: Locale, width: number) => {
     await command("Emulation.setDeviceMetricsOverride", { width, height: 840, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -62,11 +68,11 @@ async function prepareInbox(t: TestContext) {
     await b.navigate(() => command("Page.navigate", { url }, sessionId));
     await inbox.waitFor("document.querySelector('[data-inbox-row]')");
     await inbox.click("[data-inbox-row]");
-    await inbox.waitFor("document.querySelector('[data-inbox-detail] [aria-haspopup=menu]')?.checkVisibility()");
+    await inbox.waitFor("document.querySelector('[data-inbox-detail]:not([hidden]) [aria-haspopup=menu]')?.checkVisibility()");
   };
   const choose = async (mode: "compose" | "verify") => {
-    await inbox.click("[data-inbox-detail] [aria-haspopup=menu]");
-    await inbox.click(`[data-inbox-compose-mode="${mode}"]`);
+    await inbox.click("[data-inbox-detail]:not([hidden]) [aria-haspopup=menu]");
+    await inbox.click(`[data-inbox-detail]:not([hidden]) [data-inbox-compose-mode="${mode}"]`);
   };
   const checkEditor = async (expected: string, name: string) => {
     await inbox.waitFor(field);
@@ -162,7 +168,7 @@ async function prepareInbox(t: TestContext) {
       }
     }
   };
-  return { b, inbox, feed, source, sent, uses, open, choose, checkEditor, submit, submitOriginal, resultText, checkFailure, saveToPages, later, restore, capture, checkCalls };
+  return { b, inbox, feed, source, entry, sent, uses, open, choose, checkEditor, submit, submitOriginal, resultText, checkFailure, saveToPages, later, restore, capture, checkCalls, holdReply, stored };
 }
 
 test("Inbox paging keeps the directory and restored tab on the entry even when its title exceeds the tab limit", async t => {
@@ -189,6 +195,15 @@ test("Inbox paging keeps the directory and restored tab on the entry even when i
   await b.reloadPage();
   await inbox.waitFor(`${heading}?.checkVisibility()`);
   assert.equal(await inbox.evaluate(`${heading}.textContent`), title);
+  // Back activates the list tab. A reload must not return to the last paged item.
+  const listTab = `document.querySelector('[data-tab-kind=plugin][data-plugin="${owner}"][aria-current]')`;
+  const list = "document.querySelector('[data-inbox-list]')?.checkVisibility()";
+  await inbox.click("[data-inbox-detail]:not([hidden]) [data-inbox-collapse]");
+  await b.waitFor(`${listTab} && !document.querySelector('[data-directory-plugin="${owner}"][data-directory-row][aria-current]')`);
+  await inbox.waitFor(list);
+  await b.reloadPage();
+  await b.waitFor(listTab);
+  await inbox.waitFor(list);
 });
 
 test("Inbox opens the directory's attention entry in the page and keeps its detail after the directory closes", async t => {
@@ -238,10 +253,17 @@ test("Inbox opens the directory's attention entry in the page and keeps its deta
     return boxes.length === 4 && boxes.every(box => box.top === boxes[0].top && box.left >= 0 && box.right <= innerWidth &&
       box.height >= 44 && box.width >= 44 && box.bottom <= innerHeight);
   })()`), "all four Chinese actions fit in one row with touch targets");
+  await inbox.click("[data-inbox-detail] [data-inbox-action=done]");
+  await b.waitFor(`document.querySelector('[data-tab-kind=plugin][data-plugin="${owner}"][aria-current]')`);
+  await inbox.waitFor("document.querySelector('[data-inbox-empty]')?.checkVisibility()");
+  await b.waitFor("document.querySelector('[data-toast-action]')?.checkVisibility()");
+  await b.click("[data-toast-action]");
+  await inbox.waitFor("document.querySelector('[data-inbox-row]:not([hidden])')?.checkVisibility()");
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-row]').dataset.inboxEntryKey"), key);
 });
 
 test("Inbox follows partial source reads through recovery without losing the open entry or draft", async t => {
-  const { b, inbox, open, choose, later } = await prepareInbox(t);
+  const { b, inbox, open, choose, later, feed, entry } = await prepareInbox(t);
   // Keep the real stage read and its entries. Only the availability of another source changes.
   b.observePageClient(builtinPluginUuid("inbox"), `${observePageRefresh}
     const read = host.view.readData;
@@ -275,6 +297,76 @@ test("Inbox follows partial source reads through recovery without losing the ope
   assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-list] [role=status]').checkVisibility()"), true);
   await refresh(false);
   assert.deepEqual(await notices(), []);
+  await inbox.click("[data-inbox-row]");
+  await inbox.click("[data-inbox-detail] [aria-haspopup=menu]");
+  await inbox.waitFor("document.activeElement?.dataset.inboxComposeMode === 'compose'");
+  feed.setInboxEntryStatus(b.projectId!, entry.entry_id, "done");
+  await refresh(false);
+  await inbox.waitFor("document.querySelector('[data-inbox-action=open]')?.checkVisibility()");
+  assert.equal(await inbox.evaluate("!!document.querySelector(':popover-open, [data-inbox-compose-mode]')"), false);
+  assert.equal(await inbox.evaluate("document.activeElement?.tagName"), "H1");
+});
+
+test("Inbox presets use only the current message, with a separate way back to edits and retries", { timeout: 180_000 }, async t => {
+  const { b, inbox, feed, source, open, choose, later, submit, restore, sent, capture, holdReply, stored } = await prepareInbox(t);
+  const { item } = feed.ingestItem({ source, externalId: "server-move", title: "供应商机房迁移通知", summary: "请确认维护时间", body: null,
+    occurredAt: new Date().toISOString(), attention: false });
+  feed.ensureInboxEntryForFeedItem(b.projectId!, item.item_id, "manual");
+  const detail = "[data-inbox-detail]:not([hidden])";
+  const current = () => inbox.evaluate<string>(`document.querySelector('${detail}').dataset.inboxDetail`);
+  const checked = () => inbox.evaluate<string[]>("[...document.querySelectorAll('[data-inbox-compose] [name=entry_key]:checked')].map(input => input.value).sort()");
+  const step = () => inbox.click(detail + " [data-inbox-step]:enabled");
+  await open("zh", 1024);
+  const first = await current();
+  await choose("compose");
+  await later();
+  await step();
+  const second = await current();
+  assert.notEqual(first, second);
+  await choose("verify");
+  await inbox.waitFor(field);
+  assert.deepEqual(await checked(), [second]);
+  assert.equal(await inbox.evaluate(field + ".value"), zh(verify));
+  const request = await submit(1);
+  assert.equal(request.mode, "verify");
+  assert.deepEqual(request.inputs.map(input => input.entry_id), [second]);
+  assert.equal(request.instructions, "");
+  await later();
+
+  await step();
+  await choose("compose");
+  await inbox.waitFor(field);
+  assert.deepEqual(await checked(), [first]);
+  assert.equal(await inbox.evaluate(field + ".value"), zh("inbox.client.write-concise-synthesis-selected-materials-separate-facts-author"));
+  await inbox.click("[data-inbox-compose] [name=entry_key]:not(:checked)");
+  const words = "把两条材料整理成表格，保留时间";
+  await inbox.evaluate(`${field}.focus(); ${field}.select()`, undefined, "person");
+  await b.command("Input.insertText", { text: words }, b.sessionId);
+  await later();
+  await step();
+  await choose("verify");
+  await inbox.waitFor(field);
+  assert.deepEqual(await checked(), [second]);
+  assert.equal(await inbox.evaluate(field + ".value"), zh(verify));
+  await capture("separate-presets");
+  await inbox.click("[data-inbox-drafts] button");
+  assert.deepEqual(await checked(), [first, second].sort());
+  assert.equal(await inbox.evaluate(field + ".value"), words);
+  await later();
+  await restore(request.request_id);
+  assert.deepEqual(await checked(), [second]);
+  // The retry finishes after the person has opened another preset. It belongs in history, not over the new editor.
+  const reply = holdReply();
+  await inbox.click("[data-inbox-compose] button[type=submit]");
+  await inbox.waitFor("document.querySelector('[data-inbox-compose] button[type=submit]').disabled");
+  await later();
+  await choose("compose");
+  await inbox.waitFor(field);
+  reply("核查清单已整理。");
+  await inbox.waitFor(`document.querySelector('[data-inbox-compose-results] [data-inbox-compose-request="${request.request_id}"]')?.textContent.includes("${zh("inbox.client.generated")}")`, 90_000);
+  assert.equal(await inbox.evaluate(field + ".value"), zh("inbox.client.write-concise-synthesis-selected-materials-separate-facts-author"));
+  assert.deepEqual(stored().map(row => [row.request_id, row.status]), [[request.request_id, "completed"]]);
+  assert.equal(sent.length, 2);
 });
 
 test("Inbox restores an unedited preset in the current language and retries the same Pages request", { timeout: 300_000 }, async t => {

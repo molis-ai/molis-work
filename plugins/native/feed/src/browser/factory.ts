@@ -1,5 +1,5 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { pressOver } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbortError, pressOver } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { markRecordText } from "@molis-ai/molis-work-plugin-sdk/open-record";
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -98,7 +98,7 @@ function createFeedPage(host: FeedHost, refreshErrors: WeakSet<object>) {
     reread: (check, read) => read.catch(error => { if (page.holds(check)) throw error; page.error(error); }),
     failed: (check, error, inPlace, lead) => {
       if (page.holds(check)) { inPlace(); return; }
-      if (!scope.alive || error instanceof DOMException && error.name === "AbortError") return;
+      if (!scope.alive || isAbortError(error)) return;
       host.showToast((lead ? lead + " " : "") + molisWorkRequest.text(error), true);
       void page.refresh().catch(page.error);
     },
@@ -106,7 +106,7 @@ function createFeedPage(host: FeedHost, refreshErrors: WeakSet<object>) {
     flushMessages: () => {},
     input: () => ({}), refresh: async () => {}, select: () => {},
     error: (error, element) => {
-      if (!scope.alive || !scope.visible || error instanceof DOMException && error.name === "AbortError") return;
+      if (!scope.alive || !scope.visible || isAbortError(error)) return;
       if (element?.isConnected) molisWorkRequest.show(element, error);
       else {
         const message = error && typeof error === "object" && refreshErrors.has(error)

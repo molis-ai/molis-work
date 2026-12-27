@@ -1,4 +1,5 @@
 import { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import {
   dispatchFileHandler,
   matchFileHandlers as matchFileHandlersRaw,
@@ -537,7 +538,7 @@ export function bindWorkItemLayouts(workspace: WorkItemLayoutWorkspace, activeIt
         if (workspace.currentWorkItemId !== itemId || generation !== itemSwitch) return;
         workspace.openingSource = false;
         workspace.panes.persist();
-        if ((error as { name?: string } | null)?.name === "AbortError") return;
+        if (isAbortError(error)) return;
         toastFailure(error, undefined, {
           retry: () => {
             if (workspace.currentWorkItemId === itemId && generation === itemSwitch)

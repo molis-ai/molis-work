@@ -361,9 +361,10 @@ test("checking composition without a key event preserves the IME tail for Enter"
   assert.equal(ime.isActive({ key: "Enter", timeStamp: t0 + 600 }), false);
 });
 
-test("D-02: isAbortError detects cross-realm abort shapes consistently across execution and browser entries", async () => {
+test("D-02: isAbortError detects cross-realm abort shapes consistently across root, execution and browser entries", async () => {
   const execution = await import("@molis-ai/molis-work-plugin-sdk/execution");
   const browser = await import("@molis-ai/molis-work-plugin-sdk/browser");
+  assert.equal(sdk.isAbortError, execution.isAbortError);
   assert.equal(browser.isAbort, browser.isAbortError);
 
   const abortLike: unknown[] = [
@@ -385,7 +386,7 @@ test("D-02: isAbortError detects cross-realm abort shapes consistently across ex
     "AbortError",
     20,
   ];
-  for (const check of [execution.isAbortError, browser.isAbortError, browser.isAbort]) {
+  for (const check of [sdk.isAbortError as (error: unknown) => boolean, execution.isAbortError, browser.isAbortError, browser.isAbort]) {
     for (const candidate of abortLike) assert.equal(check(candidate), true);
     for (const candidate of nonAbort) assert.equal(check(candidate), false);
   }

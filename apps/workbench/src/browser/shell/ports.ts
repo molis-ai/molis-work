@@ -1,4 +1,5 @@
 import type { UiRequestInit, UiShowToastOptions, UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ClientDirectoryEntry } from "../../plugin-directory.js";
 import { RELOAD_IN_PLACE_KEY } from "../../language-asset.js";
 import type { SplitDropTarget, SplitNode } from "../../tab-split-drop.js";
@@ -729,7 +730,7 @@ export async function loadArtifactCloneView(
     return selected;
   } catch (error) {
     if (requests.get(surface) !== controller || !surface.isConnected) return false;
-    if (controller.signal.aborted || (error as { name?: string } | null)?.name === "AbortError") return false;
+    if (controller.signal.aborted || isAbortError(error)) return false;
     const box = document.createElement("div");
     box.className = "mw-empty mw-empty--error";
     box.setAttribute("role", "alert");

@@ -253,7 +253,7 @@ export function pressOver(inside: (target: Node) => boolean, signal?: AbortSigna
 /** Self-contained CJK IME guard factory (zero outer references, safe to serialize via `.toString()`). */
 export function createImeGuard(tailMs = 500): ImeGuard {
   let active = false, endedAt = -1;
-  const stamp = (at?: number) => Number.isFinite(at) ? (at as number) : Date.now();
+  const stamp = (at?: number) => Number.isFinite(at) ? (at as number) : performance.now();
   const recent = (at?: number) => endedAt >= 0 && (at = stamp(at)) >= endedAt && at - endedAt < tailMs;
   const plain = (e: ImeGuardKeyEvent) => !e.metaKey && !e.ctrlKey && !e.altKey;
   const start = () => { active = true; endedAt = -1; };
@@ -265,7 +265,7 @@ export function createImeGuard(tailMs = 500): ImeGuard {
       const e = event || {}, k = e.key;
       if (active || e.isComposing || e.keyCode === 229 || k === "Process") return true;
       if (plain(e) && (k == null || ["Enter", "Escape", "ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(k)) && recent(e.timeStamp)) return true;
-      if (k == null || !["Shift", "Control", "Meta", "Alt", "CapsLock"].includes(k)) endedAt = -1;
+      if (k != null && !["Shift", "Control", "Meta", "Alt", "CapsLock"].includes(k)) endedAt = -1;
       return false;
     },
     enter(event): boolean {

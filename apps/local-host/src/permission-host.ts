@@ -22,7 +22,7 @@ import { currentProjectPluginPlatforms } from "./project-plugin-state.js";
 import { installedPluginDeclarations, type PluginDeclaration } from "./effective-plugin-manifests.js";
 import { setOffByPluginPage } from "./plugin-callers.js";
 import { createStoredServiceAllows, type StoredServiceAllows } from "./plugin-callers.js";
-import { registerActivePermissionServiceReader } from "./home-plugin-store.js";
+import { registerHomePermissionServiceReader } from "./home-plugin-store.js";
 import { recordGrantChanges } from "./observation-grants.js";
 import { invalidateExecutorOffers } from "./work-executor.js";
 import { dropHomeTable, existingHomeTable, homeBinding, homeSlot, homeTable } from "@molis-ai/molis-work-host-base";
@@ -264,7 +264,7 @@ export function onPluginAuthorityChanged(home: string, activation: PluginInstanc
 export function activePermissionService(home: string): LocalPermissionService | undefined {
   return activeHomePermissions.get(home);
 }
-registerActivePermissionServiceReader(activePermissionService);
+registerHomePermissionServiceReader(homePermissionServiceFor);
 
 /** Whether `home` either has an active Host permission service or an existing `home.db` file on disk. */
 export function hasHomePermissionStore(home: string): boolean {

@@ -40,8 +40,8 @@ async function tableStations(directory: PluginActionDirectory): Promise<TableSta
 export interface FormTables {
   status(formId: string, caller: ActionExecutionContext): Promise<FormTableStatus>;
   link(formId: string, target: Pick<FormTable, "provider_id" | "item_id"> | null, automatic: boolean, caller: ActionExecutionContext): Promise<void>;
-  /** A new table of every answer so far. The form's first one is also where the next answers can go; one already chosen stays chosen. */
-  make(formId: string, input: { provider_id: string; title: string; request_id?: string }): Promise<{ table: FormTable; kind: string; added: number }>;
+  /** A new table of every answer so far. The form's first one is also where the next answers can go; keep a previous choice unless the table is gone. */
+  make(formId: string, input: { provider_id: string; title: string; request_id?: string }, caller: ActionExecutionContext): Promise<{ table: FormTable; kind: string; added: number }>;
   /** Puts in the answers the table lacks, each once however often this runs. */
   fill(formId: string): Promise<{ added: number }>;
   /** After an answer is in: the ones waiting go to the table when the person asked for that. An answer is never lost or refused for the table's sake. */
@@ -110,7 +110,8 @@ export function createFormTables(stores: FormStores, directory: PluginActionDire
       if (same && (current.automatic || !automatic)) next = { ...current, automatic };
       else if (target) {
         const station = (await stations()).find(item => item.provider_id === target.provider_id);
-        const table = station && (await itemsOf(station, caller)).find(item => item.item_id === target.item_id);
+        if (!station) throw formErrors.table_unavailable("The table's plugin cannot be asked now", { key: "form.table.stopped" });
+        const table = (await itemsOf(station, caller)).find(item => item.item_id === target.item_id);
         if (!table) throw formErrors.table_unavailable("The chosen table is not here", { key: "form.table.missing" });
         next = { ...target, title: table.title, automatic };
       }
@@ -118,14 +119,19 @@ export function createFormTables(stores: FormStores, directory: PluginActionDire
       if (!same || !next?.automatic) await notices?.over(formId);
       if (next?.automatic) await this.follow(formId);
     },
-    async make(formId, { provider_id, title, request_id }) {
-      const { form, submissions } = read(store => ({ form: store.get(formId), submissions: store.listSubmissions(formId) }));
-      const station = (await stations()).find(item => item.provider_id === provider_id);
+    async make(formId, { provider_id, title, request_id }, caller) {
+      const { form, submissions, link } = read(store => ({ form: store.get(formId), submissions: store.listSubmissions(formId), link: store.tableLink(formId) }));
+      const available = await stations(), station = available.find(item => item.provider_id === provider_id);
       if (!station?.create) throw formErrors.table_unavailable("The chosen plugin cannot make a table now", { key: "form.table.stopped" });
+      // Only a successful listing can confirm deletion. An unreachable table stays selected.
+      const previous = link && available.find(item => item.provider_id === link.provider_id);
+      const missing = link && previous && await itemsOf(previous, caller).then(items => !items.some(item => item.item_id === link.item_id), () => false);
       const made = await directory!.invoke<WorkflowItemRef>(actionReferenceOf(station.create), { title, ...(request_id ? { request_id } : {}) });
       const table = { provider_id, item_id: made.subject.id, title: made.title }, added = await put(station, table.item_id, form, submissions, true);
       await recorded(formId, store => {
-        if (store.tableLink(formId)) return;
+        const current = store.tableLink(formId);
+        if (link && !missing) return;
+        if (current?.provider_id !== link?.provider_id || current?.item_id !== link?.item_id || current?.automatic !== link?.automatic) return;
         store.linkTable(formId, { ...table, automatic: false });
         store.answersInTable(formId, table, submissions.map(submission => submission.id));
       });

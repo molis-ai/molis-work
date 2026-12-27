@@ -1158,3 +1158,37 @@ test("splitting from the strip puts the other thing open here beside what shows,
   ops.splitBeside(page, "right");
   assert.deepEqual(page.panes.map(({ tabs }) => tabs.map(({ itemId }) => itemId)), [["one"], []]);
 });
+
+test("navigating a side pane block updates locate and moveToSide deduping to the current item", () => {
+  const ops = grouped();
+  const state = ops.create();
+  const paneId = state.focusedPaneId;
+  const docA = ops.openItem(state, PAGES_PLUGIN_ID, "DOC_A", "Doc A");
+  const moved = ops.moveToSide(state, paneId, docA.id);
+  assert.equal(moved.item, "DOC_A");
+  assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_A"), { side: moved.itemId });
+
+  assert.ok(ops.selectSideRecord(state, moved, "DOC_B", "Doc B"));
+  assert.equal(ops.locate(state, PAGES_PLUGIN_ID, "DOC_A"), null, "old item is no longer located on the navigated side block");
+  assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_B"), { side: moved.itemId }, "current navigated item is located on the side block");
+
+  const docB = ops.openItem(state, PAGES_PLUGIN_ID, "DOC_B", "Doc B");
+  const deduped = ops.moveToSide(state, paneId, docB.id);
+  assert.equal(deduped.id, moved.id, "moving DOC_B to side reuses the existing side block showing DOC_B");
+  assert.equal(state.side.blocks.length, 1);
+  const again = ops.openItem(state, PAGES_PLUGIN_ID, "DOC_A", "Doc A");
+  const separate = ops.moveToSide(state, paneId, again.id);
+  assert.notEqual(separate.itemId, moved.itemId);
+  assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_A"), { side: separate.itemId });
+  assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_B"), { side: moved.itemId });
+  assert.ok(readTabWorkspace(state), "the layout still opens with both records");
+  const closed = ops.closeSide(state, separate.id);
+  assert.ok(ops.selectSideRecord(state, moved, "DOC_A", "Doc A"));
+  assert.equal(ops.reopenSide(state, closed).id, moved.id);
+  assert.equal(state.side.blocks.length, 1, "Undo reuses the document that is open now");
+  const third = ops.openItem(state, PAGES_PLUGIN_ID, "DOC_C", "Doc C");
+  const another = ops.moveToSide(state, paneId, third.id);
+  assert.ok(ops.selectSideRecord(state, another, "DOC_A"));
+  assert.equal(ops.sideFront(state).id, moved.id);
+  assert.equal(state.side.blocks.length, 1, "navigating to an open document keeps one frame");
+});

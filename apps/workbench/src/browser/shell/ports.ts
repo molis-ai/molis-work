@@ -329,6 +329,7 @@ export interface TabOps extends SideOps {
   reopenPluginGroup(state: WorkspaceState, record: ClosedTab): void;
   locate(state: WorkspaceState, plugin: string, itemId?: string): { paneId: string; side?: string } | null;
   movable(state: WorkspaceState, paneId: string, tabId?: string): Tab | null;
+  selectSideRecord(state: WorkspaceState, block: Tab, itemId: string, title?: string): boolean;
   moveToSide(state: WorkspaceState, paneId: string, tabId?: string): Tab | null;
   moveToMain(state: WorkspaceState, tabId: string): Tab | null;
   toggleSolo(state: WorkspaceState): void;

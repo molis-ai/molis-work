@@ -212,6 +212,7 @@ test("PR-36 M-P1-07/08/10: Shelf snapshot & clipboard search enforce C-03, runti
     deleteClipboard: () => {},
     writeCopy: () => { throw new Error("unused"); },
     readFile: () => { throw new Error("unused"); },
+    openFile: () => { throw new Error("unused"); },
   });
   const enclosedCaller: ActionExecutionContext = {
     actor_id: "person", project_id: null, audience: "user",

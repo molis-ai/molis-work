@@ -294,7 +294,7 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
     const dom = entry.dom ?? mount(entry);
     overFrame(root, owner, dom.holder, dom.surface, { x, y: box.y, width, height }, true, box.clip);
   };
-  const schedule = frameLayout(scope, areas, {
+  const scheduleLayout = frameLayout(scope, areas, {
     anchors: () => { const nodes: HTMLElement[] = [frame]; for (const entry of areas) if (entry.dom) nodes.push(entry.dom.surface); return nodes; },
     measure(inMotion) {
       const now = performance.now(), geometry = geom.measureFrame();
@@ -323,6 +323,13 @@ export function pageFramedAreas(scope: FrameScope, root: HTMLElement, frame: HTM
       readiness();
     },
   });
+  // A narrow side view needs room before the first area can mount. Only the trusted host marks its own frame.
+  const side = view.frameElement?.matches("iframe[data-side-frame]") ? view.frameElement
+    : frame.closest("[data-side-panel]") ? frame : null;
+  const schedule = () => {
+    side?.toggleAttribute("data-needs-area", areas.size > 0);
+    scheduleLayout();
+  };
   scope.whenVisible(() => () => { for (const entry of areas) unmount(entry); areas.clear(); schedule(); view.clearTimeout(wake); });
   return {
     open(options: FramedAreaOptions): FramedArea {

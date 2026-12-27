@@ -31,6 +31,14 @@ test("the workbench follows the visible tools until the person sizes it", () => 
   assert.equal(sideWidth(1440, 100, 209), sideMin(209));
 });
 
+test("a protected area temporarily gets reading room without replacing the automatic or manual preference", () => {
+  assert.equal(sideWidth(1440, null, 244, true), 288);
+  assert.equal(sideWidth(1440, null, 244, false), 244);
+  assert.equal(sideWidth(1440, 256, 244, true), 288);
+  assert.equal(sideWidth(1440, 256, 244, false), 256);
+  assert.equal(sideWidth(1440, 420, 244, true), 420);
+});
+
 test("without the project tool strip the original reading widths still apply", () => {
   assert.equal(sideWidth(1440, null, null), 320);
   assert.equal(sideWidth(1024, null, null), 288);

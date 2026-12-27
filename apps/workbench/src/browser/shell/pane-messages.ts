@@ -65,15 +65,16 @@ export const SIDE_HEAD = 46,
   SIDE_BLOCK_MIN = 230,
   SIDE_GAP = 10;
 
-// Four 34px tools and three gaps on the narrowest desktop. Arrival screens have no project tool strip.
-const WORKBENCH_MIN = 139, ARRIVAL_MIN = 288;
-export const sideMin = (toolWidth: number | null) => toolWidth === null ? ARRIVAL_MIN : WORKBENCH_MIN;
+// Four tools fit the narrowest desktop. A protected area needs 280px inside its frame, before borders.
+const WORKBENCH_MIN = 139, READING_MIN = 288;
+export const sideMin = (toolWidth: number | null, needsArea = false) =>
+  toolWidth === null || needsArea ? READING_MIN : WORKBENCH_MIN;
 
 /** The widest the column may be: the work always keeps more than half of the window. */
-export const sideMax = (windowWidth: number) => Math.max(ARRIVAL_MIN, Math.floor(windowWidth * 0.45));
+export const sideMax = (windowWidth: number) => Math.max(READING_MIN, Math.floor(windowWidth * 0.45));
 /** The workbench follows its tools until resized. Arrival screens keep their own reading width. */
-export const sideWidth = (windowWidth: number, dragged: number | null, toolWidth: number | null) => {
-  const min = sideMin(toolWidth);
+export const sideWidth = (windowWidth: number, dragged: number | null, toolWidth: number | null, needsArea = false) => {
+  const min = sideMin(toolWidth, needsArea);
   const preferred = dragged ?? toolWidth ?? (windowWidth < 1120 ? min : 320);
   return Math.min(sideMax(windowWidth), Math.max(min, preferred));
 };

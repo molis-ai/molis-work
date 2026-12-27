@@ -29,6 +29,7 @@ interface SideCtx {
   panel: HTMLElement;
   tools: HTMLElement;
   toolWidth: number | null;
+  needsArea: boolean;
   div: HTMLElement;
   phone: MediaQueryList;
   views: ReturnType<typeof createSideViews>;
@@ -58,10 +59,10 @@ const sideOfferedViews = (c: SideCtx) =>
 
 function paintSideWidth(c: SideCtx, keepGiveWay = false) {
   if (!keepGiveWay) cancelGiveWay();
-  const width = sideWidth(innerWidth, sideState(c).width, c.toolWidth);
+  const width = sideWidth(innerWidth, sideState(c).width, c.toolWidth, c.needsArea);
   document.body.style.setProperty("--side-panel-width", width + "px");
   c.div.setAttribute("aria-valuenow", String(width));
-  c.div.setAttribute("aria-valuemin", String(sideMin(c.toolWidth)));
+  c.div.setAttribute("aria-valuemin", String(sideMin(c.toolWidth, c.needsArea)));
   c.div.setAttribute("aria-valuemax", String(sideMax(innerWidth)));
   return width;
 }
@@ -435,7 +436,7 @@ function bindSideDivider(c: SideCtx) {
     document.body.classList.add("is-side-resizing");
     host.ops.setSideWidth(
       host.getState(),
-      sideWidth(innerWidth, panel.getBoundingClientRect().right - event.clientX - SIDE_GAP / 2, c.toolWidth),
+      sideWidth(innerWidth, panel.getBoundingClientRect().right - event.clientX - SIDE_GAP / 2, c.toolWidth, c.needsArea),
     );
     paintSideWidth(c);
   });
@@ -448,16 +449,16 @@ function bindSideDivider(c: SideCtx) {
       endDrag(false);
       return;
     }
-    const width = sideWidth(innerWidth, sideState(c).width, c.toolWidth);
+    const width = sideWidth(innerWidth, sideState(c).width, c.toolWidth, c.needsArea);
     const next = (
-      { ArrowLeft: width + 24, ArrowRight: width - 24, Home: sideMin(c.toolWidth), End: sideMax(innerWidth) } as Record<
+      { ArrowLeft: width + 24, ArrowRight: width - 24, Home: sideMin(c.toolWidth, c.needsArea), End: sideMax(innerWidth) } as Record<
         string,
         number
       >
     )[event.key];
     if (next === undefined) return;
     event.preventDefault();
-    host.ops.setSideWidth(host.getState(), sideWidth(innerWidth, next, c.toolWidth));
+    host.ops.setSideWidth(host.getState(), sideWidth(innerWidth, next, c.toolWidth, c.needsArea));
     paintSideWidth(c);
     save();
   });
@@ -580,6 +581,13 @@ function bindSidePaneLifecycle(c: SideCtx, settle: () => void) {
   new MutationObserver((records) => {
     if (records.some(({ target }) => (target as HTMLElement).dataset.sideTool)) drawSidePanel(c);
   }).observe(tools, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  // Give open platform cards their reading width only while their block is visible. Never persist this minimum.
+  new MutationObserver(() => {
+    const needsArea = !!panel.querySelector("[data-side-block]:not([hidden],[data-folded]) iframe[data-needs-area]");
+    if (needsArea === c.needsArea) return;
+    c.needsArea = needsArea;
+    paintSideWidth(c, true);
+  }).observe(panel, { subtree: true, childList: true, attributeFilter: ["data-needs-area", "data-folded", "hidden"] });
   let height = 0;
   new ResizeObserver(() => {
     if (Math.abs(panel.clientHeight - height) < 2) return;
@@ -606,6 +614,7 @@ export const createSidePane = (host: SideHost) => {
     tools,
     div: createSideDivider(panel),
     toolWidth: null,
+    needsArea: false,
     phone: matchMedia("(max-width: 760px)"),
     views: createSideViews(tools, panel),
     folds: new Set(),

@@ -3,7 +3,7 @@ import { ACTION_ERROR_TEXT_KEYS, isSharedRefusalTextKey, presentActionResult, ty
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type OwnedTextRef, type TextArg, type TextDateStyle, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionErrorBody, actionErrorKind, type ActionErrorBody } from "./errors.js";
+import { actionErrorBody, actionErrorKind, isAbortError, type ActionErrorBody } from "./errors.js";
 import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "./ui/text-lookup.js";
 import { textArgs, tryOwnedTextRef, type TextOwner } from "./ui/text-lookup.js";
 import { recurrenceValueText } from "./ui/recurrence-text.js";
@@ -272,8 +272,8 @@ const CANCELLED_OR_REVOKED_CODES: ReadonlySet<string> = new Set(["actions.cancel
  * Such a call must not write a further business record (e.g. `status: "failed"`), and must propagate instead.
  */
 function isCancelledOrRevoked(error: unknown): boolean {
+  if (isAbortError(error)) return true;
   if (error && typeof error === "object") {
-    if ((error as { name?: unknown }).name === "AbortError") return true;
     const code = (error as { code?: unknown }).code;
     if (typeof code === "string" && CANCELLED_OR_REVOKED_CODES.has(code)) return true;
   }

@@ -35,8 +35,7 @@ export function jellyAssert(condition: unknown, key: string, raise: JellyRaiser 
 export const JELLY_PAGE_SIZE = 100;
 
 export function pageSize(request: PageRequest): number {
-  // Leave room for the lookahead row in SQLite's LIMIT.
-  return Math.min(validatePageSize(request.page_size, JELLY_PAGE_SIZE), Number.MAX_SAFE_INTEGER - 1);
+  return validatePageSize(request.page_size, JELLY_PAGE_SIZE);
 }
 
 /** The caller reads one extra row to distinguish a full final page from a page with a successor. */

@@ -7,13 +7,11 @@ import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gitActions } from "./action-definitions.js";
-import { GITHUB_SLOT, pullId } from "./changes.js";
+import { bestTaker, GITHUB_SLOT, pullId } from "./changes.js";
 import { gitErrors, gitFailureText, gitRefusal, gitSays, type GitReadText } from "./errors.js";
 import { GIT_PLUGIN_ID } from "./manifest.js";
 import { FIX_ENTRY, type gitPullFixes } from "./pull-fixes.js";
-import { bestTaker } from "./pull-fix-block.js";
-import type { NotesFound, NotesView, notesOpenInput, PullFixes } from "./schemas.js";
-import type { PullTalk } from "./pull-schemas.js";
+import type { NotesFound, NotesView, notesOpenInput, PullFixes, PullTalk } from "./schemas.js";
 import type { gitPulls } from "./pulls.js";
 import type { GitPlatform } from "./vcs.js";
 

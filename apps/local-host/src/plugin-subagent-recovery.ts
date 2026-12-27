@@ -6,7 +6,7 @@ import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentWorks } from "./agent-works.js";
 import { isPlatformAgent } from "./agent-definitions/builtin-agents.js";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
-import { endPassed, ownAsksOver, tellPart } from "./notifications/parts.js";
+import { endPassed, ownAsksOver, tellPart } from "./notifications/person-notices.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { onPluginChanged } from "./partition-plugin-scope.js";
 import { onHomePermissionRevoked } from "./permission-host.js";

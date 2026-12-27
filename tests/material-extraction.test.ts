@@ -196,7 +196,14 @@ test("native cancellation kills the child and cleans its actual temporary input 
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   try {
     const helper = path.join(home, "wait-helper"), started = path.join(home, "started.json");
-    writeFileSync(helper, `#!${process.execPath}\nprocess.on('SIGTERM',()=>{});require('node:fs').writeFileSync(${JSON.stringify(started)},JSON.stringify({file:process.argv[3],pid:process.pid}));setInterval(()=>{},1000);\n`, { mode: 0o700 });
+    // Publish the marker in one rename. An empty file could otherwise stop the watcher before it aborts the helper.
+    writeFileSync(helper, `#!${process.execPath}
+const fs = require('node:fs'), marker = ${JSON.stringify(started)};
+process.on('SIGTERM', () => {});
+fs.writeFileSync(marker + '.tmp', JSON.stringify({ file: process.argv[3], pid: process.pid }));
+fs.renameSync(marker + '.tmp', marker);
+setInterval(() => {}, 1000);
+`, { mode: 0o700 });
     const controller = new AbortController();
     const extract = createMaterialExtractor({ platform: "darwin", helperPath: helper });
     const pending = extract({ file_name: "scan.png", blob: blobFromBytes(Buffer.from("authorized input")) }, { signal: controller.signal });
@@ -211,7 +218,7 @@ test("native cancellation kills the child and cleans its actual temporary input 
       assert.ok(runDirectory); assert.equal(existsSync(runDirectory), false);
       assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
     } finally {
-      clearTimeout(watchdog); clearInterval(watcher);
+      clearTimeout(watchdog); clearInterval(watcher); controller.abort();
       if (pid) { try { process.kill(pid, "SIGKILL"); } catch {} }
       await pending.catch(() => {});
     }

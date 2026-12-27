@@ -1,12 +1,12 @@
 import type { UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { MainlineGroup } from "@molis-ai/molis-work-contracts/services/mainline";
 import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { runBusy } from "./browser-utils.js";
+import { mountSwitcherCreate } from "./mainline-create.js";
 import { installMatters, openMatters } from "./matters/loader.js";
 import type { MattersHost } from "./matters/ports.js";
 import {
   buildWorkItemSummaries, escapeHtml as e, icon, otherItemsWaitingCount,
-  renderButton, t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail, countedForPerson,
+  t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail, countedForPerson,
 } from "./mainline-ui.js";
 import { groupDisplayName, itemDisplayTitle, showUndoOrToast } from "./mainline-names.js";
 
@@ -28,7 +28,6 @@ interface SwitcherRenderState {
   readonly query: string;
   readonly collapsedGroups: ReadonlySet<string>;
   readonly completedExpanded: boolean;
-  readonly selectedKind: string;
 }
 
 export interface MainlineSwitcherHost {
@@ -84,7 +83,7 @@ function renderItemRow(
     acts.push(`<button class="ml-icon-btn" type="button" data-ml-done="${e(itemId)}" aria-label="${e(completionLabel)}" title="${e(completionLabel)}">${icon("check")}</button>`);
   }
   return `<div class="ml-item-row" data-ml-row="${e(itemId)}" data-current="${current}" data-state="${state}">`
-    + `<button class="ml-item-pick" type="button" data-ml-pick="${e(itemId)}" data-state="${state}"${current ? ' aria-current="page"' : ""}>${itemDot(res, count.waiting)}<span class="ml-item-title" title="${e(title)}">${res?.presentation?.markup || e(title)}</span>${pinGlyph}${sub}${badge}</button>`
+    + `<button class="ml-item-pick" type="button" data-ml-pick="${e(itemId)}" data-state="${state}"${current ? ' aria-current="page"' : ""}>${itemDot(res, count.waiting)}<span class="ml-item-title" title="${e(title)}">${e(title)}</span>${pinGlyph}${sub}${badge}</button>`
     + `<span class="ml-item-acts">${acts.join("")}</span></div>`;
 }
 
@@ -127,37 +126,22 @@ function renderCompletedSection(state: SwitcherRenderState, needle: string): str
 
 const mainlineSearchShown = (state: Pick<SwitcherRenderState, "view" | "query">): boolean => Boolean(state.query) || state.view.mainline.items.length > SEARCH_FROM;
 
-function renderMainlineSourceChips(state: Pick<SwitcherRenderState, "view" | "selectedKind">): string {
-  return state.view.sources.filter((source) => source.create).map((source) => {
-    const pressed = state.selectedKind === source.kind;
-    return `<button class="ml-source-chip" type="button" data-ml-create-kind="${e(source.kind)}" aria-pressed="${pressed}">${e(uiText.text("workbench.mainline.create-as", { kind: source.label }))}</button>`;
-  }).join("");
-}
-
 function renderMainlineSwitcherBody(state: SwitcherRenderState): string {
   const needle = state.query.trim().toLowerCase();
-  const doneSet = new Set(state.view.mainline.completed);
-  const recentIds = needle ? [] : state.view.mainline.recent.filter((id) => !doneSet.has(id)).slice(0, 3);
-  const recentHtml = recentIds.length
-    ? `<p class="ml-section-label">${e(uiText.text("workbench.mainline.recent"))}</p>`
-      + recentIds.map((id, idx) => renderItemRow(state.view, id, false, null, idx, recentIds.length, false)).join("")
-    : "";
   const groupsHtml = state.view.mainline.groups.map((group) => renderGroupSection(group, state, needle)).join("");
   const doneHtml = renderCompletedSection(state, needle);
   if (needle && !groupsHtml && !doneHtml) return `<p class="ml-no-match">${e(uiText.text("workbench.mainline.no-match"))}</p>`;
-  return recentHtml + groupsHtml + doneHtml;
+  return groupsHtml + doneHtml || (state.view.mainline.revision ? `<p class="ml-no-match">${e(uiText.text("workbench.mainline.empty-title"))}</p>` : "");
 }
 
-function renderMainlineSwitcherShell(state: SwitcherRenderState): string {
+function renderMainlineSwitcherShell(): string {
   const placeholder = e(uiText.text("workbench.mainline.search-placeholder"));
-  const search = `<label class="ml-search-wrap" data-ml-search${mainlineSearchShown(state) ? "" : " hidden"}>${icon("search")}<input class="mw-input ml-search-input" type="search" data-mainline-search value="${e(state.query)}" placeholder="${placeholder}" aria-label="${placeholder}" autocomplete="off"></label>`;
-  const chips = renderMainlineSourceChips(state), name = e(uiText.text("workbench.mainline.new-item"));
-  const create = `<details class="ml-create" data-ml-create-box><summary class="mw-menu__item">${icon("plus")}<span>${name}</span></summary>`
-    + `<form class="ml-create-form" data-ml-create-form><input class="mw-input ml-create-input" type="text" data-mainline-create-input placeholder="${e(uiText.text("workbench.mainline.new-item-placeholder"))}" aria-label="${name}" autocomplete="off">`
-    + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.create"), type: "submit", attrs: { "data-ml-create-submit": "" } })
-    + `</form><div class="ml-source-chips" data-ml-source-chips${chips ? "" : " hidden"}>${chips}</div></details>`;
-  return `${search}<div class="ml-scroll" data-ml-scroll>${renderMainlineSwitcherBody(state)}</div>${create}`
-    + `<button class="mw-menu__item" type="button" data-mainline-all>${icon("list")}<span>${e(uiText.text("workbench.matters.all-matters"))}</span></button>`;
+  const all = e(uiText.text("workbench.matters.all-matters"));
+  return `<div class="ml-path" data-ml-path></div>`
+    + `<div class="ml-index" data-ml-index hidden><button class="mw-menu__item" type="button" data-ml-back aria-label="${e(uiText.text("common.control.back"))}">${icon("chevron-left")}<span>${all}</span></button>`
+    + `<label class="ml-search-wrap" data-ml-search hidden>${icon("search")}<input class="mw-input ml-search-input" type="search" data-mainline-search placeholder="${placeholder}" aria-label="${placeholder}" autocomplete="off"></label>`
+    + `<div class="ml-scroll" data-ml-scroll></div></div>`
+    + `<div class="ml-foot"><div data-ml-create-box></div><button class="mw-menu__item" type="button" data-ml-index-open><span>${all}</span>${icon("chevron-right")}</button></div>`;
 }
 
 function readStoredSet(key: string): Set<string> {
@@ -201,7 +185,7 @@ function paintSwitcherLoadState(
   if (!el) {
     el = slot.ownerDocument.createElement("div");
     el.className = "ml-load-state"; el.dataset.mlLoadState = ""; el.hidden = true;
-    const scrollEl = slot.querySelector("[data-ml-scroll]");
+    const scrollEl = slot.querySelector("[data-ml-path]");
     if (scrollEl) scrollEl.before(el); else slot.prepend(el);
   }
   if (loadState === "loading" && !hydrated) {
@@ -223,8 +207,8 @@ function paintSwitcherLoadState(
 }
 
 function handleSwitcherClick(
-  event: MouseEvent, view: MainlineViewResponse, slot: HTMLElement, groupsKey: string, collapsedGroups: Set<string>,
-  toggleCompleted: () => void, toggleKind: (kind: string) => void,
+  event: MouseEvent, view: MainlineViewResponse, groupsKey: string, collapsedGroups: Set<string>,
+  toggleCompleted: () => void,
   switchTo: (id: string | null, origin?: Element | null, openHome?: boolean) => Promise<void>,
   openAll: () => void, complete: (id: string, done: boolean) => void, remove: (id: string) => void,
   runMutation: (path: string, body: Record<string, unknown>, onSuccess?: (fresh: MainlineViewResponse) => void) => Promise<void>,
@@ -245,12 +229,6 @@ function handleSwitcherClick(
     writeStoredSet(groupsKey, collapsedGroups); paint(); return;
   }
   if (target.closest("[data-ml-completed-toggle]")) { toggleCompleted(); return; }
-  const kindChip = target.closest<HTMLElement>("[data-ml-create-kind]");
-  if (kindChip?.dataset.mlCreateKind) {
-    toggleKind(kindChip.dataset.mlCreateKind);
-    slot.querySelector<HTMLInputElement>("[data-mainline-create-input]")?.focus();
-    return;
-  }
   if (target.closest("[data-mainline-all]")) { openAll(); return; }
   const doneBtn = target.closest<HTMLElement>("[data-ml-done]");
   if (doneBtn?.dataset.mlDone) { complete(doneBtn.dataset.mlDone, true); return; }
@@ -276,45 +254,12 @@ function handleSwitcherClick(
   }
 }
 
-function bindSwitcherCreateForm(
-  slot: HTMLElement, api: <T = unknown>(path: string, body?: Record<string, unknown>) => Promise<T>,
-  getKind: () => string, clearKind: () => void,
-  refresh: (emit?: boolean) => Promise<MainlineViewResponse | null>,
-  switchTo: (id: string | null) => Promise<void>, showToast: (msg: string | unknown, isError?: boolean) => void,
-): void {
-  let creating = false;
-  slot.addEventListener("submit", (event) => {
-    const form = (event.target as Element)?.closest<HTMLFormElement>("[data-ml-create-form]");
-    if (!form) return;
-    event.preventDefault();
-    if (creating) return;
-    const input = form.querySelector<HTMLInputElement>("[data-mainline-create-input]");
-    const submitBtn = form.querySelector<HTMLButtonElement>("[data-ml-create-submit]");
-    const name = input?.value.trim() ?? "";
-    if (!name) { input?.focus(); return; }
-    const kind = getKind();
-    const payload: Record<string, unknown> = kind ? { create_as: { kind, name }, request_id: crypto.randomUUID() } : { name };
-    creating = true;
-    void runBusy(submitBtn, async () => {
-      try { return await api<{ item?: { item_id: string } }>("/api/mainline/items/create", payload); }
-      finally { creating = false; }
-    }).then(async (res) => {
-      clearKind();
-      if (input) input.value = "";
-      showToast(uiText.text("workbench.mainline.created-toast", { name }));
-      await refresh(false);
-      if (res?.item?.item_id) await switchTo(res.item.item_id); else await refresh(true);
-    }).catch((error) => showToast(error, true));
-  });
-}
-
 function bindSwitcherGlobalEvents(
   host: MainlineSwitcherHost, openAll: () => void,
   getView: () => MainlineViewResponse, isHydrated: () => boolean,
-  refresh: (emit?: boolean, adopt?: boolean) => Promise<MainlineViewResponse | null>,
+  refresh: (emit?: boolean) => Promise<MainlineViewResponse | null>,
   switchTo: (id: string | null) => Promise<void>,
 ): void {
-  host.menus.on("projects", { opened: () => void refresh(false, true) });
   document.addEventListener("molis-work:work-item-switch", (event) => {
     const detail = (event as CustomEvent<{ item_id?: string | null; open_switcher?: boolean; previous?: boolean; open_all?: boolean }>).detail ?? {};
     if (detail.open_switcher) { setTimeout(() => host.menus.open("projects")); return; }
@@ -357,41 +302,26 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   const VISITED_KEY = `molis.mainline.visited:${host.projectId}`;
   // `read` is what the Host answered; `view` is what shows, without what the person put off.
   let read: MainlineViewResponse = EMPTY_VIEW, view: MainlineViewResponse = EMPTY_VIEW, hydrated = false, loadState: "idle" | "loading" | "error" | "ready" = "idle", loadError: unknown = null;
-  let lastBodyHtml = "", lastChipsHtml = "", query = "", selectedKind = "", completedExpanded = false, lastCurrent: string | null | undefined;
+  let lastBodyHtml = "", query = "", completedExpanded = false, lastCurrent: string | null | undefined;
   const collapsedGroups = readStoredSet(GROUPS_KEY), visited = readStoredSet(VISITED_KEY);
-  let needsGroupDefaults = true;
-  try { needsGroupDefaults = localStorage.getItem(GROUPS_KEY) === null; } catch { /* use defaults */ }
-
   const api = <T = unknown>(path: string, body: Record<string, unknown> = {}): Promise<T> => request<T>(host.route(path), { method: "POST", body });
   const close = () => host.menus.close();
-  const renderState = (): SwitcherRenderState => ({ view, query, collapsedGroups, completedExpanded, selectedKind });
   const syncHomeCurrent = () => {
     const home = panel.querySelector<HTMLElement>("[data-project-home]");
     if (view.mainline.current === null) home?.setAttribute("aria-current", "true"); else home?.removeAttribute("aria-current");
   };
   const paintLoad = () => paintSwitcherLoadState(slot, request, loadState, hydrated, loadError, () => void refresh(true));
 
-  const mountShell = () => {
-    const state = renderState();
-    const createVal = slot.querySelector<HTMLInputElement>("[data-mainline-create-input]")?.value ?? "";
-    slot.innerHTML = renderMainlineSwitcherShell(state);
-    lastBodyHtml = renderMainlineSwitcherBody(state);
-    lastChipsHtml = renderMainlineSourceChips(state);
-    const nextCreate = slot.querySelector<HTMLInputElement>("[data-mainline-create-input]");
-    if (nextCreate && createVal) nextCreate.value = createVal;
-    paintLoad(); syncHomeCurrent(); paintSwitcherCircle(view);
-  };
-
+  // Keep the editor mounted while the list, counts and available sources change.
+  slot.innerHTML = renderMainlineSwitcherShell();
+  const scrollEl = slot.querySelector<HTMLElement>("[data-ml-scroll]")!;
   const paint = () => {
-    const scrollEl = slot.querySelector<HTMLElement>("[data-ml-scroll]"), chipsEl = slot.querySelector<HTMLElement>("[data-ml-source-chips]");
-    if (!scrollEl || !chipsEl) { mountShell(); return; }
     paintLoad(); syncHomeCurrent();
-    const state = renderState();
+    const state = { view, query, collapsedGroups, completedExpanded };
     slot.querySelector<HTMLElement>("[data-ml-search]")!.hidden = !mainlineSearchShown(state);
     const nextBody = renderMainlineSwitcherBody(state);
     if (nextBody !== lastBodyHtml) { lastBodyHtml = nextBody; scrollEl.innerHTML = nextBody; }
-    const nextChips = renderMainlineSourceChips(state);
-    if (nextChips !== lastChipsHtml) { lastChipsHtml = nextChips; chipsEl.innerHTML = nextChips; chipsEl.hidden = !nextChips; }
+    updateSources(view.sources);
     paintSwitcherCircle(view);
   };
 
@@ -409,19 +339,17 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     if (elsewhere !== otherItemsWaitingCount(view, view.mainline.current)) announceWorkItemChange(view, view.mainline.current, false);
   });
   let readGeneration = 0, switchGeneration = 0;
-  /** This window stays with the matter in hand, so nothing moves away from under the person. `adopt`: it takes over a switch made elsewhere. */
-  const refresh = async (emit = true, adopt = false): Promise<MainlineViewResponse | null> => {
+  /** This window stays with the matter in hand, so nothing moves away from under the person. */
+  const refresh = async (emit = true): Promise<MainlineViewResponse | null> => {
     const generation = ++readGeneration;
     if (!hydrated) { loadState = "loading"; loadError = null; paintLoad(); }
     unknown();
     try {
       let next = await api<MainlineViewResponse>("/api/mainline/items/view", {});
       if (generation !== readGeneration) return view;
-      if (!adopt && lastCurrent !== undefined && (lastCurrent === null || next.mainline.groups.some(group => group.items.some(entry => entry.item_id === lastCurrent)))) next = { ...next, mainline: { ...next.mainline, current: lastCurrent } };
+      if (lastCurrent !== undefined && (lastCurrent === null || next.mainline.groups.some(group => group.items.some(entry => entry.item_id === lastCurrent)))) next = { ...next, mainline: { ...next.mainline, current: lastCurrent } };
       const prev = lastCurrent === undefined ? null : lastCurrent, changed = prev !== next.mainline.current;
-      if (needsGroupDefaults) { for (const group of next.mainline.groups) collapsedGroups.add(group.group_id); needsGroupDefaults = false; }
       take(next); hydrated = true; loadState = "ready"; loadError = null;
-      if (selectedKind && !next.sources.some((s) => s.kind === selectedKind && s.create)) selectedKind = "";
       lastCurrent = next.mainline.current;
       paint(); for (const run of viewListeners) run();
       if (emit || changed) announceWorkItemChange(view, prev, changed && Boolean(next.mainline.current && !visited.has(next.mainline.current)));
@@ -460,10 +388,38 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   };
 
   const viewListeners = new Set<() => void>();
-  if (host.matters) installMatters({ ...host.matters, projectId: host.projectId, call: api, toast: (message, isErr) => host.showToast(message, isErr),
-    undoable: (message, undo) => showUndoOrToast(message, undo, host.showToast), openObject: host.openObject, openPage: () => void openMatters(),
+  const leaveMenu = () => { if (host.menus.isOpen("projects")) close(); };
+  const actions = host.matters;
+  const matters = actions && installMatters({ ...actions, projectId: host.projectId, call: api, toast: (message, isErr) => host.showToast(message, isErr),
+    undoable: (message, undo) => showUndoOrToast(message, undo, host.showToast),
+    openObject: host.openObject, openPage: () => { openMatters(); leaveMenu(); },
+    openPlace: place => { actions.openPlace(place); leaveMenu(); },
+    ask: (words, id) => { leaveMenu(); actions.ask(words, id); },
+    putIn: id => { leaveMenu(); actions.putIn(id); },
     view: { read: () => view, state: () => loadState, refresh: () => refresh(true), changed: run => { viewListeners.add(run); return () => { viewListeners.delete(run); }; } } });
   const openAll = () => { close(); openMatters(); };
+  const line = slot.querySelector<HTMLElement>("[data-ml-path]")!, index = slot.querySelector<HTMLElement>("[data-ml-index]")!;
+  const resetQuery = () => {
+    if (!query) return;
+    query = ""; index.querySelector<HTMLInputElement>("[data-mainline-search]")!.value = ""; paint();
+  };
+  const showIndex = (on: boolean) => {
+    line.hidden = on; index.hidden = !on;
+    if (on) (index.querySelector<HTMLElement>("[data-ml-search]:not([hidden]) input") ?? index.querySelector<HTMLElement>("[data-ml-back]"))?.focus();
+    else slot.querySelector<HTMLElement>("[data-ml-index-open]")?.focus();
+  };
+  host.menus.on("projects", {
+    opened() { panel.scrollTop = 0; matters?.menu(line); void refresh(false); },
+    closed() {
+      matters?.menu(null); line.hidden = false; index.hidden = true;
+      resetQuery();
+    },
+  });
+  slot.querySelector("[data-ml-index-open]")!.addEventListener("click", () => showIndex(true));
+  slot.querySelector("[data-ml-back]")!.addEventListener("click", () => showIndex(false));
+  index.addEventListener("keydown", event => {
+    if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented) { event.preventDefault(); showIndex(false); }
+  });
   const runMutation = async (path: string, body: Record<string, unknown>, onSuccess?: (fresh: MainlineViewResponse) => void) => {
     try { await api(path, body); const fresh = await refresh(true); if (fresh && onSuccess) onSuccess(fresh); }
     catch (error) { host.showToast(error, true); }
@@ -482,18 +438,21 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
       () => { void runMutation("/api/mainline/items/restore", { item_id: itemId }); }, host.showToast));
   };
 
-  panel.addEventListener("click", (event) => handleSwitcherClick(event, view, slot, GROUPS_KEY, collapsedGroups,
+  panel.addEventListener("click", (event) => handleSwitcherClick(event, view, GROUPS_KEY, collapsedGroups,
     () => { completedExpanded = !completedExpanded; paint(); },
-    (k) => { selectedKind = selectedKind === k ? "" : k; paint(); },
-    switchTo, openAll, complete, remove, runMutation, paint));
+    switchTo, matters?.expand ?? openAll, complete, remove, runMutation, paint));
   slot.addEventListener("input", (event) => {
     const input = (event.target as Element)?.closest<HTMLInputElement>("[data-mainline-search]");
     if (!input) return;
     query = input.value; paint();
   });
-  bindSwitcherCreateForm(slot, api, () => selectedKind, () => { selectedKind = ""; }, refresh, switchTo, (m, err) => host.showToast(m, err));
+  const updateSources = mountSwitcherCreate(slot.querySelector<HTMLElement>("[data-ml-create-box]")!, {
+    create: body => api("/api/mainline/items/create", { ...body }),
+    created: async () => { resetQuery(); await refresh(true); },
+    showToast: (message, error) => host.showToast(message, error),
+  });
   bindSwitcherGlobalEvents(host, openAll, () => view, () => hydrated, refresh, switchTo);
   // Mount the stable frame synchronously (zero network requests) so opening never shifts 「项目主页」, 「项目设置」, or 「全部项目」.
-  mountShell();
+  paint();
   return { refresh, switchTo, openAll, current: () => view.mainline.current };
 }

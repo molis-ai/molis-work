@@ -52,6 +52,7 @@ export async function foldConversation(browser: Workbench) {
 export async function selectMatter(browser: Workbench, id: string, name: string) {
   await foldConversation(browser);
   await browser.click("[data-bar-menu=projects]");
+  await browser.click("[data-ml-index-open]");
   const row = `[data-project-matters] [data-ml-pick="${id}"]`;
   await browser.waitFor(`document.querySelector('[data-mainline-search]')?.checkVisibility() || !!document.querySelector('${row}')`);
   if (await browser.evaluate("document.querySelector('[data-mainline-search]')?.checkVisibility()")) {

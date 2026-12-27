@@ -266,6 +266,21 @@ test("a missing tool, a missing folder and a signed-out tool are three different
   assert.equal((await control().open({ session_key: s.key }, PERSON)).failure, "tool_missing");
 });
 
+test("SRB-18: restoring read access does not release sends queued before withdrawal", async t => {
+  const { s, control, send, at, lines, allow } = await setup(t, "claude-code");
+  const first = control().send({ session_key: s.key, message_id: randomUUID(), text: "prior" }, {
+    ...PERSON, beforeEffect: async () => {
+      await s.service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] }, PERSON);
+      await allow("all");
+    },
+  });
+  await Promise.all([first, send("queued")].map(p => assert.rejects(p, { code: "sessions.control_changed" })));
+  assert.deepEqual([(await at("idle")).messages, await lines("starts")], [[], []]);
+  const current = randomUUID();
+  await send("fresh", current);
+  assert.deepEqual([(await at("idle")).delivered, (await lines("starts")).length], [current, 1]);
+});
+
 test("S-sessions-control-person: only the person, directly, can run a session, and withdrawing the read scope ends what runs", async t => {
   const { s, control, send, until, alive, lines } = await setup(t, "claude-code");
   const others: ActionCallContext[] = [
@@ -423,7 +438,7 @@ test("S-sessions-control-person: what a tool asks waits in the person's approval
   for (const dir of [path.join(user, ".claude/projects/p"), bin, folder]) await mkdir(dir, { recursive: true });
   await writeSessionTools(bin);
   await writeFile(path.join(user, ".claude/projects/p", `${id}.jsonl`), `${JSON.stringify({ type: "user", uuid: randomUUID(), sessionId: id, cwd: folder, timestamp: "2026-12-21T06:00:00Z", message: { role: "user", content: "Fix the signup button" } })}\n`);
-  const home = path.join(root, "home"), sessions = { homeRoot: user, env: { PATH: bin, HOME: user } }, firstId = randomUUID(), secondId = randomUUID();
+  const home = path.join(root, "home"), sessions = { homeRoot: user, env: { PATH: bin, HOME: user } };
   await mkdir(home);
   const f = await serveHomeRuntime(t, { homeDirectory: home, sessions });
   const json = async <T>(route: string, body?: object, headers: Record<string, string> = {}) => {
@@ -448,6 +463,7 @@ test("S-sessions-control-person: what a tool asks waits in the person's approval
     const { state, failure, messages } = await standing();
     assert.fail(JSON.stringify({ state, failure, messages: messages.map(m => m.state) }));
   };
+  const firstId = randomUUID(), secondId = randomUUID();
   const say = (message_id: string) => json("/api/sessions/control/send", { session_key, message_id, text: "ask" });
   const standing = async (after_revision?: number, signal?: AbortSignal) => {
     const response = await f.request("/api/sessions/control", { method: "POST", body: { session_key, after_revision }, signal });

@@ -215,7 +215,8 @@ export class SessionControl {
   send(input: ExternalSessionControlSendInput, caller: SessionsCaller): Promise<ExternalSessionControlView> {
     assertPersonalCaller(caller);
     const seat = this.seat(input.session_key);
-    const stops = seat.stops, next = seat.turn.then(() => this.sendNow(input, caller, seat, stops));
+    const stops = seat.stops;
+    const next = seat.turn.then(() => this.sendNow(input, caller, seat, stops));
     seat.turn = next.catch(() => { /* the caller of that send was told */ });
     return next;
   }
@@ -249,7 +250,7 @@ export class SessionControl {
       if (stops !== seat.stops) throw changed();
       caller.signal?.throwIfAborted();
       caller.assert_authority_current?.();
-      if (this.closed) throw new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" });
+      if (this.closed) throw serviceClosed();
       if (replaces !== undefined) {
         if (this.store.controlMessages(session.session_key).find(m => m.message_id === replaces)?.state !== "missing") throw changed();
         if (found) {
@@ -339,7 +340,12 @@ export class SessionControl {
 
   /** The person withdrew the read scope this session came from: what was started on its account ends with it (C-09). */
   endSource(entryId: ExternalToolId, locationKey: string): void {
-    for (const seat of this.seats.values()) if (seat.live?.entry_id === entryId && seat.live.location_key === locationKey) this.kill(seat, seat.live);
+    for (const seat of this.seats.values()) {
+      const source = seat.live ?? this.store.getSession(seat.session_key);
+      if (source?.entry_id !== entryId || source.location_key !== locationKey) continue;
+      if (seat.live) this.kill(seat, seat.live);
+      else seat.stops++; // A grant restored before a queued send runs does not authorize that old send.
+    }
   }
 
   /** The read scope changed: a run on a session it no longer covers ends, as its record can no longer be followed here (C-09). */
@@ -460,7 +466,7 @@ export class SessionControl {
 
   private check(sessionKey: string, caller: SessionsCaller): Promise<Prechecked> {
     assertPersonalCaller(caller);
-    if (this.closed) throw new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" });
+    if (this.closed) throw serviceClosed();
     return precheckHistoryRead({ session_key: sessionKey }, caller, true, this.store, this.ports);
   }
 
@@ -493,5 +499,6 @@ function liveState(live: LiveRun): ExternalSessionControlState {
   return live.asks.size ? "asking" : "running";
 }
 
+const serviceClosed = () => new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" });
 const changed = () => errors.control_changed("The session moved on since the page was read", { key: "workbench.sessions.error.control-changed" });
 const openElsewhere = () => errors.open_elsewhere("Another process has the session open", { key: "workbench.sessions.error.control-away" });

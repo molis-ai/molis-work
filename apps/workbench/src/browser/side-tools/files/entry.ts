@@ -8,6 +8,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { KnowledgeSearchResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { FileHandlerTarget } from "../../../file-handlers.js";
+import { subscribeShellEvents } from "../../shell-event-stream.js";
 import type { RestoreSide, SideShown } from "../reviews.js";
 import {
   readSideFileSources,
@@ -354,14 +355,44 @@ function bindFileEvents(rt: FilesRuntime): void {
   });
 }
 
+// Follow the providers in this project's list. A preview the person already opened stays on its exact version.
+function watchFileSources(rt: FilesRuntime): () => void {
+  const project = document.body.dataset.projectId ?? null;
+  let pending: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
+  const stream = subscribeShellEvents({
+    frame(frame) {
+      if (frame.kind === "invalidate") {
+        if (frame.partition_id !== null && frame.partition_id !== project) return;
+        if (frame.reader_partition_id !== undefined && frame.reader_partition_id !== project) return;
+        if (!rt.loading && !rt.sources.some(source => source.plugin_id === frame.plugin_uuid)) return;
+      } else if (frame.kind !== "reset") return;
+
+      clearTimeout(pending);
+      pending = setTimeout(async () => {
+        // A save can race the first read. Joining that read alone would leave the old row in place.
+        await rt.loading;
+        if (closed) return;
+        await rt.load();
+        if (!closed && rt.filter.value.trim()) rt.search();
+      }, 400);
+    },
+  });
+  return () => { closed = true; clearTimeout(pending); stream.close(); };
+}
+
 function bindSideShown(rt: FilesRuntime): void {
+  let stopWatching: (() => void) | undefined;
   document.addEventListener("molis:side-shown", async (event) => {
     const { detail } = event as SideShown<FilesTarget>;
     if (detail?.tab !== "files") return;
     if (detail.open === false) {
+      stopWatching?.();
+      stopWatching = undefined;
       rt.stopReading(true);
       return;
     }
+    stopWatching ??= watchFileSources(rt);
     const target = detail.target, trigger = document.activeElement;
     if (target?.preview) {
       rt.openGiven(target.preview, detail.restore);

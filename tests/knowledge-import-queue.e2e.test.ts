@@ -399,6 +399,32 @@ test("knowledge editing retains newer drafts, punctuation in a keyword and the e
   assert.ok(result.readers.includes("assistant-personal-archive"));
 });
 
+test("project materials follow new imports from another entry point without replacing an open version", { timeout: 120_000 }, async t => {
+  const b = await openImport(t); if (!b) return;
+  await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+  const list = "document.querySelector('[data-side-files-list]')";
+  const body = "document.querySelector('[data-side-files-body]')";
+  await b.waitFor(`${list}.getAttribute("aria-busy") !== "true"`);
+  const save = (content: string) => b.web.post(`/projects/${b.projectId}/api/artifacts/import`, {
+    source: "file", source_id: "meeting-minutes", filename: "参展安排.md", title: "参展安排", content,
+  });
+  const row = '[data-side-file] span[title="参展安排"]';
+  const id = `document.querySelector('${row}')?.closest('[data-side-file]').dataset.id`;
+  await save("从西门入场");
+  await b.waitFor(id);
+  const first = await b.evaluate<string>(id);
+  await b.click(row);
+  await b.waitFor(`${body}.innerText.includes('从西门入场')`);
+  await save("改从东门入场");
+  await b.waitFor(`${id} && ${id} !== ${JSON.stringify(first)}`);
+  assert.match(await b.evaluate<string>(`${body}.innerText`), /从西门入场/);
+  await b.click("[data-side-files-action=back]");
+  await b.click(row);
+  await b.waitFor(`${body}.innerText.includes('改从东门入场')`);
+  assert.doesNotMatch(await b.evaluate<string>(`${body}.innerText`), /从西门入场/);
+  assert.equal(await b.evaluate(`document.querySelectorAll('${row}').length`), 1);
+});
+
 test("a one-character content search reports failure separately and can be retried", async t => {
   const b = await openImport(t); if (!b) return;
   await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");

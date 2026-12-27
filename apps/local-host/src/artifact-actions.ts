@@ -23,7 +23,9 @@ import { homePermissionServiceNow } from "./home-side.js";
 import { refreshKeptVersionIndex } from "./publishing-record.js";
 import { assertOwnPartitionFile, partitionPluginScope } from "./partition-plugin-scope.js";
 import { assertIssuedArtifactReader, setOffByPluginPage } from "./plugin-callers.js";
+import { pluginPagesFor } from "./plugin-page-authority.js";
 import { bindDeclaredDefaults, type PluginPlatform } from "./plugin-platform.js";
+import { keptVersionsChanged } from "./plugin-route-operations.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
 import type { MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host-options.js";
@@ -238,14 +240,18 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
       importSources: () => documentImportConnectionStatus(home, runtime.project_id),
       importOffered: caller => documentImportOffers(home, runtime.project_id, caller?.locale),
       importConnections: () => documentImportConnections(home, runtime.project_id),
-      importDocument: (input, caller) => runWithMolisWorkHome(home, () => importLocalArtifactDocument({ ...input }, {
-        projectId: runtime.project_id, actorId: caller.actor_id, ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: `/projects/${encodeURIComponent(runtime.project_id)}`,
-        artifacts: runtime.artifacts, signal: caller.signal,
-        // A file the Host was given for this import: only on the person's own call, and only one offered to the 成果库 itself.
-        ...input.source === "file" && caller.audience === "user" && caller.original_file?.install_id === ARTIFACTS_PLUGIN_ID ? { offeredPath: caller.original_file.path } : {},
-        beforeDispatch: () => caller.beforeEffect(),
-        beforeSave: () => caller.beforeEffect(),
-      })),
+      async importDocument(input, caller) {
+        const saved = await runWithMolisWorkHome(home, () => importLocalArtifactDocument({ ...input }, {
+          projectId: runtime.project_id, actorId: caller.actor_id, ownerActorId: LOCAL_PERSON_ACTOR_ID, routePrefix: `/projects/${encodeURIComponent(runtime.project_id)}`,
+          artifacts: runtime.artifacts, signal: caller.signal,
+          // A file the Host was given for this import: only on the person's own call, and only one offered to the 成果库 itself.
+          ...input.source === "file" && caller.audience === "user" && caller.original_file?.install_id === ARTIFACTS_PLUGIN_ID ? { offeredPath: caller.original_file.path } : {},
+          beforeDispatch: () => caller.beforeEffect(),
+          beforeSave: () => caller.beforeEffect(),
+        }));
+        if (!saved.reused) keptVersionsChanged(pluginPagesFor(home), runtime.project_id);
+        return saved;
+      },
       openProjectReference: async (input, caller) => {
         const workspace = await options.workspaceFor?.(runtime.project_id);
         // A default location not made yet holds no file to open; nothing makes it (§3 「碰磁盘的调用方」).

@@ -287,11 +287,11 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const afterBinding = (await actions.discover(caller)).find(action => action.capability_id === inboxActions.evaluateJudgment.capability_id)!;
   assert.notEqual(afterBinding.availability.available ? "available" : afterBinding.availability.code, "actions.binding_required");
   assert.equal((await bound.json() as { function_key: string }).function_key, "system_pick_inbox_next");
-  const bindingRevision = async () => (await actions.invoke(caller, inboxActions.judgmentSlots, {}) as JudgmentSlots).slots[0]?.revision;
-  const originalRevision = await bindingRevision();
+  const currentSlot = async () => (await actions.invoke(caller, inboxActions.judgmentSlots, {}) as JudgmentSlots).slots[0]!;
+  const { revision: originalRevision, rule: originalRule } = await currentSlot();
   assert.ok(originalRevision);
   await actions.invoke(caller, inboxActions.writeJudgment, { function_key: "system_pick_inbox_next" });
-  assert.equal(await bindingRevision(), originalRevision, "repeating the same binding retains the revision used by saved suggestions");
+  assert.equal((await currentSlot()).revision, originalRevision, "repeating the same binding retains the revision used by saved suggestions");
   assert.deepEqual(inboxChanges().slice(beforeBinding), [{ topics: ["self", "home"] }]);
 
   const rebound = await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/judgment`);
@@ -315,6 +315,10 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   });
   assert.equal(unbound.status, 200);
   assert.equal((await unbound.json() as { function_key: string | null }).function_key, null);
+  const paused = await currentSlot();
+  assert.equal(paused.enabled, false);
+  assert.deepEqual(paused.rule, originalRule, "pausing keeps the rule available to resume");
+  assert.notEqual(paused.revision, originalRevision);
   await assert.rejects(actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [entryKey] }), { code: "actions.binding_required" });
 
   const mcp = createActionMcpPorts({ service: actions, context: () => caller, serverInfo: { name: "inbox-test", version: "1" } });

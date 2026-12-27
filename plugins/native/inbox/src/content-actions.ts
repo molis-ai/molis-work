@@ -8,8 +8,8 @@ import { bindPresentationValuesHandler, definePresentationOverviewAction, define
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { attentionEntryKey, type PluginAttentionEntryRecord } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { format, t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { FEED_PLUGIN_ID, GOALS_PLUGIN_ID, INBOX_PLUGIN_ID } from "./identity.js";
-import { inboxOrigin, inboxStatusLabel, isActiveInboxStatus, isInboxFeedItem, isInboxSourceFault, sortWaitingEntries } from "./projection.js";
+import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID } from "./identity.js";
+import { fromWorkflow, inboxEntrySource, inboxOrigin, inboxStatusLabel, isActiveInboxStatus, isInboxFeedItem, isInboxSourceFault, sortWaitingEntries } from "./projection.js";
 import { entryOrUndefined, invalidateAfterCommit, type InboxActionPorts } from "./actions.js";
 import { inboxPresentation } from "./ui.js";
 
@@ -63,6 +63,11 @@ const REASON_KEYS = {
 
 type ContentEntry = Omit<AttentionEntryRecord, "project_id"> & Pick<PluginAttentionEntryRecord, "asks">;
 
+function reasonKey(entry: ContentEntry): string {
+  if (fromWorkflow(entry)) return "inbox.projection.handed-over-workflow";
+  return Object.hasOwn(REASON_KEYS, entry.reason) ? REASON_KEYS[entry.reason as keyof typeof REASON_KEYS] : "inbox.projection.needs-you";
+}
+
 /** What Feed shows an item an entry points at (`feed.briefs.read`): its name and where it came from, never its text. */
 export interface InboxItemBrief { item_id: string; title: string; source_label: string | null; source_kind: string | null; category: ConnectionServiceCategory; summary: string; disposition: string }
 export interface InboxSourceBrief { source_id: string; name: string; category: ConnectionServiceCategory }
@@ -103,27 +108,18 @@ function createInboxHomeEventsHandler(ports: InboxContentPorts) {
       try { related = await ports.readSubject?.(inboxOrigin(entry), caller, entry.owner_plugin_uuid); } catch { /* Retain the entry when its owner is unavailable. */ }
       // What the related object is attached to, by each owner's own title (any plugin's object, a Goal among them).
       const attached = related?.attached_to ?? [];
-      let goalLabel = attached.length ? format.list.text(attached.map(subject => subject.id)) : uiText.text("inbox.work-event.attached-home");
-      if (attached.length && ports.readSubject) {
-        const titles = await Promise.all(attached.map(async subject => {
-          try { return (await ports.readSubject!(subject, caller)).title; } catch { return subject.id; }
-        }));
-        goalLabel = format.list.text(titles);
-      }
+      const titles = await Promise.all(attached.map(async subject => {
+        try { return (await ports.readSubject?.(subject, caller))?.title || uiText.text("inbox.ui.original-object-unavailable"); }
+        catch { return uiText.text("inbox.ui.original-object-unavailable"); }
+      }));
+      const goalLabel = titles.length ? format.list.text(titles) : uiText.text("inbox.work-event.attached-home");
       const key = attentionEntryKey(entry), current = ports.entry(key);
       if (current.revision !== entry.revision || !isActiveInboxStatus(current.status)) return null;
       const sourceFault = isInboxSourceFault(entry), feed = isInboxFeedItem(entry);
-      const goal = entry.owner_plugin_uuid === GOALS_PLUGIN_ID && entry.subject_type === "goal_decision";
       const item = feed ? items.get(entry.subject_id) : undefined, source = sourceFault ? sources.get(entry.subject_id) : undefined;
       const title = source ? uiText.text("inbox.ui.source-source-needs-attention", { source: source.name })
         : related?.title || item?.title || uiText.text("inbox.work-event.untitled");
-      const sourceLabel = feed
-        ? item?.source_label || uiText.text("inbox.work-event.source")
-        : sourceFault
-          ? source?.name || uiText.text("inbox.work-event.source")
-          : goal
-            ? uiText.text("inbox.work-event.source")
-            : related?.open?.surface || "Molis Work";
+      const sourceLabel = inboxEntrySource(entry, item?.source_label ?? source?.name, uiText.text);
       const target = source ? { kind: "group" as const, surface: FEED_PLUGIN_ID, id: source.source_id, title: source.name, label: uiText.text("inbox.work-event.view-source") }
         : related?.open ? { kind: "item" as const, surface: related.open.surface, id: related.open.id, title: related.title, label: uiText.text("inbox.work-event.open-item") }
         : { kind: "item" as const, surface: INBOX_PLUGIN_ID, id: key, title, label: uiText.text("inbox.work-event.view-item") };
@@ -137,7 +133,7 @@ function createInboxHomeEventsHandler(ports: InboxContentPorts) {
         // What its owner says it asks: a decision or an acceptance has stopped for the person, and so has what failed; a message put here to look at has not.
         ...(entry.asks ? { state: entry.asks === "failed" ? "failed" as const : "answer" as const } : {}), needs_attention: true, open: target };
     }));
-    return { source: { surface: INBOX_PLUGIN_ID, title: "Inbox", icon: "inbox" }, events: events.filter((event): event is WorkEvent => event !== null) };
+    return { source: { surface: INBOX_PLUGIN_ID, title: uiText.text("inbox.directory.name"), icon: "inbox" }, events: events.filter((event): event is WorkEvent => event !== null) };
   });
 }
 
@@ -181,8 +177,8 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
     return entries.map((entry): SearchEntry => {
       const item = isInboxFeedItem(entry) ? items.get(entry.subject_id) : undefined;
       const source = isInboxSourceFault(entry) ? sources.get(entry.subject_id) : undefined;
-      const title = item?.title ?? (source ? uiText.text("inbox.ui.source-source-needs-attention", { source: source.name }) : typeof entry.detail?.title === "string" ? entry.detail.title : (tryUiText("inbox.search.item-title") ?? "Inbox item"));
-      const reasonLabel = Object.hasOwn(REASON_KEYS, entry.reason) ? (tryUiText(REASON_KEYS[entry.reason as keyof typeof REASON_KEYS]) ?? entry.reason) : entry.reason;
+      const title = item?.title ?? (source ? uiText.text("inbox.ui.source-source-needs-attention", { source: source.name }) : typeof entry.detail?.title === "string" ? entry.detail.title : uiText.text("inbox.search.item-title"));
+      const reasonLabel = uiText.text(reasonKey(entry));
       const summary = searchText([reasonLabel, item?.source_label, item?.summary, typeof entry.detail?.message === "string" ? entry.detail.message : ""].filter(Boolean).join(" · "), 600);
       const key = attentionEntryKey(entry);
       return { subject: { kind: "inbox_entry", id: key }, revision: searchRevisionOf([String(entry.revision), entry.status, title, summary]), title, summary,
@@ -262,7 +258,7 @@ export function createInboxPresentationHandlers(ports: InboxContentPorts, recomm
         const { entry, title, origin, judgment } = found;
         return { subject, revision: String(entry.revision), state: "ok", values: { title, status: entry.status, updated_at: entry.updated_at,
           ...(origin ? { origin } : {}),
-          ...(Object.hasOwn(REASON_KEYS, entry.reason) ? { summary: { key: REASON_KEYS[entry.reason as keyof typeof REASON_KEYS] } } : {}),
+          summary: { key: reasonKey(entry) },
           ...(judgment ? { judgment: { label: { key: "inbox.presentation.judgment" } } } : {}) } };
       }) };
     }),

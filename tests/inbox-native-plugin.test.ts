@@ -23,6 +23,8 @@ import { inboxStageBody, renderInboxWorkbench, type InboxUiModel } from "../plug
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginRouteMatcher } from "@molis-ai/molis-work-plugin-runtime";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
+import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
+import { createInboxContentHandlers, inboxSearchEntriesAction, inboxWorkEventsAction } from "../plugins/native/inbox/dist/content-actions.js";
 
 installHostUiText();
 const owner = pluginPackageText(inboxManifest);
@@ -114,6 +116,9 @@ test("Workbench registers the Inbox UI Contribution through the generic UI Host"
   assert.doesNotMatch(workbench, /Goal 待判断、来源故障|会出现在这里/);
   assert.doesNotMatch(workbench, /data-feed-directory|data-feed-list|data-feed-entry-id/);
   assert.doesNotMatch(workbench, /选择一条需要处理的事项/);
+  const partial = renderInboxWorkbench(model({ partial: true }));
+  assert.ok(partial.includes(readText("inbox.empty.partial")));
+  assert.ok(!partial.includes(readText("inbox.ui.nothing-needs-attention-right-now")));
 });
 
 test("Inbox lists Attention reason, related object, and next step without copying a body", () => {
@@ -220,9 +225,9 @@ test("Inbox recommends an action while preserving the person's other choices", (
 });
 
 test("Inbox separates preparation, verification and uncertain judgment without completing items", () => {
-  const render = (outcome: "ok" | "needs_review") => renderInboxWorkbench(model({
-    entries: [entry({ suggested_behavior_ids: outcome === "ok" ? ["inbox.verify"] : [], next_judgment: {
-      judgment_id: "j1", function_key: "next", function_config_hash: null, outcome, suggested_behavior_ids: outcome === "ok" ? ["inbox.verify"] : [],
+  const render = (outcome: "ok" | "needs_review", action = "inbox.verify") => renderInboxWorkbench(model({
+    entries: [entry({ suggested_behavior_ids: outcome === "ok" ? [action] : [], next_judgment: {
+      judgment_id: "j1", function_key: "next", function_config_hash: null, outcome, suggested_behavior_ids: outcome === "ok" ? [action] : [],
       subject: { kind: "inbox_entry", id: "entry-open", project_id: "p" }, use_id: "inbox.next", error_code: null, created_at: "2026-09-22T08:00:00Z",
     } })],
   }));
@@ -231,7 +236,10 @@ test("Inbox separates preparation, verification and uncertain judgment without c
   assert.match(html, /data-inbox-compose-mode="verify"/);
   assert.match(html, /data-inbox-compose-mode="compose"/);
   assert.match(html, /data-inbox-action="dismissed"/);
-  assert.match(render("needs_review"), /未能完成自动判断，请手动查看或重试/);
+  assert.ok(render("needs_review").includes(readText("inbox.ui.judgment-incomplete-review-manually-retry")));
+  const unknown = render("ok", "unknown.action");
+  assert.ok(unknown.includes(readText("inbox.ui.no-suggested-action")));
+  assert.ok(!unknown.includes(readText("inbox.ui.suggested-action-choose-whether-proceed", { action: readText("inbox.ui.view-original-message") })));
   const english = runWithLocale("en", () => runWithRegisteredText(owner, () => render("ok")));
   const verify = runWithLocale("en", () => runWithRegisteredText(owner, () => readText("inbox.ui.verify-first")));
   const choice = (mode: string) => english.split("</button>").find(button => button.includes(`data-inbox-compose-mode="${mode}"`));
@@ -271,7 +279,7 @@ test("Inbox list does not paint a board-level judgment binder", () => {
   assert.doesNotMatch(workbench, /inbox-scene-bind/);
 });
 
-test("Inbox judgment routes bind and unbind through Host ports", async () => {
+test("Inbox judgment routes select and pause the current rule through Host ports", async () => {
   let key: string | null = null;
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: "inbox-test", kind: "plugin", title: "Inbox", project_id: "project-one" },
@@ -352,10 +360,50 @@ test("Inbox projection keeps references and ranks active entries first", () => {
     open: { kind: "feed", item_id: "item-1" },
   }), readText);
   assert.equal(entries[0]?.entry_id, "open-1");
-  assert.equal(entries[0]?.reason_label, "来源规则命中");
+  assert.equal(entries[0]?.reason_label, readText("inbox.projection.matched-source-rule"));
   assert.deepEqual(entries[0]?.suggested_behavior_ids, ["inbox.done"]);
   assert.equal(entries[1]?.status, "done");
   assert.deepEqual(entries[1]?.suggested_behavior_ids, []);
+});
+
+test("Inbox labels third-party and workflow entries without presenting identifiers as titles or inventing a source rule", async () => {
+  const id = inboxManifest.plugin_uuid, documents = builtinPluginUuid("pages");
+  const entry: AttentionEntryRecord = {
+    project_id: "isolated-test-project", owner_plugin_uuid: documents, subject_type: "review", subject_id: "owner-record",
+    entry_id: "read", reason: "owner_review", status: "open", detail: {}, revision: 1, incarnation: "one",
+    created_at: "2026-10-12T00:00:00Z", updated_at: "2026-10-12T00:00:00Z", completed_at: null,
+  };
+  const workflow = { ...entry, owner_plugin_uuid: FEED_OWNER, subject_type: "feed_item", subject_id: "note", entry_id: "delivery", reason: "manual", detail: { added_by: "workflow" } };
+  const entries = [entry, workflow];
+  const unsupported = (): never => assert.fail("the list is read-only");
+  const handlers = createInboxContentHandlers({
+    entries: () => entries, entry: key => entries.find(value => attentionEntryKey(value) === key)!,
+    briefs: async () => ({ items: new Map(), sources: new Map() }),
+    async readSubject(subject) {
+      if (subject.kind === "goal") throw new ActionError("actions.forbidden", "Attachment not readable", { text_key: "common.error.forbidden" });
+      return { subject, revision: "1", title: "Draft", content: "Review this", truncated: false, next_cursor: null,
+        open: { surface: documents, id: "opening-id" }, attached_to: [{ kind: "goal", id: "private-goal-id" }] };
+    },
+    readFeed: unsupported, receiveFeed: unsupported, receiveAvailability: unsupported, admit: unsupported,
+  });
+  const provider = { provider_id: id, plugin_id: id, kind: "plugin" as const, title: inboxManifest.name };
+  const { boundActions } = createIsolatedPluginHarness({
+    defaultCaller: { actor_id: "owner", project_id: entry.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS] },
+    plugins: [{ id, actions: [inboxSearchEntriesAction, inboxWorkEventsAction].map(action => ({ ...action, provider, availability: { available: true } })),
+      invoke: (ref, input, caller) => handlers.find(action => action.capability_id === ref.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input) }],
+  });
+  for (const locale of ["zh", "en", "ja"] as const) await runWithLocale(locale, () => runWithRegisteredText(owner, async () => {
+    const { source, events } = await boundActions.invoke(inboxWorkEventsAction, { from: "2026-10-11T00:00:00Z", now: "2026-10-12T00:00:00Z", to: "2026-10-13T00:00:00Z" });
+    const [event] = events;
+    assert.equal(source.title, readText("inbox.directory.name"));
+    assert.equal(event?.open?.surface, documents);
+    assert.ok(event && !JSON.stringify([event.facts, event.summary]).includes(documents));
+    assert.ok(event.facts.some(([, value]) => value === readText("inbox.ui.original-object-unavailable")));
+    const { entries: found } = await boundActions.invoke(inboxSearchEntriesAction, { cursor: null, limit: 10 });
+    const summary = (item: AttentionEntryRecord) => found.find(hit => hit.subject.id === attentionEntryKey(item))?.summary;
+    assert.equal(summary(entry), readText("inbox.projection.needs-you"));
+    assert.equal(summary(workflow), readText("inbox.projection.handed-over-workflow"));
+  }));
 });
 
 test("Inbox declares its page routes in the Manifest, the Runtime matches them, and each has a handler", async () => {
@@ -407,11 +455,14 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
   const html = render(data);
   assert.match(html, /Readable owner item/); assert.match(html, /原消息内容已不可用/); assert.ok(html.includes(readText("inbox.ui.original-source-unavailable"))); assert.match(html, /原目标已不可用/);
   for (const entry of records) assert.ok(html.includes(`data-inbox-entry-key="${attentionEntryKey(entry)}"`));
-  const custom = { ...record("outside", "review"), owner_plugin_uuid: builtinPluginUuid("pages"), object_kind: "document" };
+  const custom = { ...record("outside", "review"), owner_plugin_uuid: builtinPluginUuid("pages"), object_kind: "document", reason: "owner_review" };
   custom.entry_key = attentionEntryKey(custom);
   const shown = render({ ...data, partial: true, entries: [custom], subjects: [{ entry_key: custom.entry_key, title: "Owner draft", source_label: null, open: { surface: "pages", id: "opening-id" } }] });
   assert.match(shown, /data-inbox-open-original="pages" data-original-id="opening-id"/);
   assert.match(shown, /data-origin-kind="document"/);
+  assert.ok(shown.includes(readText("inbox.projection.handle-item")));
+  assert.ok(!shown.includes(readText("inbox.projection.open-handle-original-message-complete-ignore-attention-reference")));
+  assert.ok(html.includes(readText("inbox.projection.unavailable-item")));
   assert.match(shown, /部分来源暂时无法读取/);
   const handled = render({ ...data, entries: [{ ...records[0]!, status: "done" }] });
   assert.doesNotMatch(handled, /data-inbox-compose-mode/);

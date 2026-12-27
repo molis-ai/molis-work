@@ -313,7 +313,7 @@ export async function readInboxStageSubjects(entries: readonly InboxActionEntry[
     if (isInboxFeedItem(entry)) {
       const item = items.get(entry.subject_id);
       const summary = item?.summary?.trim();
-      return { entry_key: entry.entry_key, title: item?.title ?? null, source_label: item?.source_label || item?.source_kind || (tryUiText("inbox.ui.other-source") ?? "Other source"),
+      return { entry_key: entry.entry_key, title: item?.title ?? null, source_label: item?.source_label || null,
         ...(summary && summary !== item?.title.trim() ? { summary } : {}) };
     }
     if (isInboxSourceFault(entry)) {
@@ -394,7 +394,7 @@ export const inboxActions = {
   }, ["inbox:read"]),
   recommendations: define<Page<InboxJudgment>>()("inbox.judgment.recommendations", "当前下一步建议", "Page through current suggestions under the active rule and permissions. Older source revisions are marked and earlier records remain in history.", "query",
     { type: "object", properties: pageFields }, pageSchema(judgmentSchema), ["inbox:read", "feed:read"]),
-  writeJudgment: invalidateAfterCommit(define<{ function_key: string | null }>()("inbox.judgment.write", "设置下一步判断", "Bind a judgment rule or pass null to remove the binding.", "local_write", {
+  writeJudgment: invalidateAfterCommit(define<{ function_key: string | null }>()("inbox.judgment.write", "设置下一步判断规则", "Select a rule for Inbox suggestions or pass null to pause the current rule and keep it selected.", "local_write", {
     type: "object", properties: { function_key: functionKey }, required: ["function_key"],
   }, { type: "object", properties: { function_key: functionKey }, required: ["function_key"] }, ["inbox:write"])),
   evaluateJudgment: invalidateAfterCommit(define<{ judgments: readonly JudgmentRecord[] }>()("inbox.judgment.evaluate", "判断下一步", "Run the bound rule for selected entries and save its suggestions without performing the suggested actions.", "local_write", {

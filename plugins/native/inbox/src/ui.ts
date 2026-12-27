@@ -176,14 +176,16 @@ export const INBOX_STYLES = `
   .inbox-compose-dialog .mw-form__body { grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; gap: 8px; }
   .inbox-compose-dialog .mw-form__body > label { display: grid; gap: 8px; }
   .inbox-compose-dialog :is(.mw-input, .mw-textarea) { width: 100%; }
-  .inbox-compose-dialog textarea.mw-textarea { min-height: 5lh; max-height: max(8lh, 26dvh); }
+  .inbox-compose-dialog textarea.mw-textarea { max-height: max(8lh, 26dvh); }
+  .inbox-compose-dialog textarea[name="title"] { min-height: var(--control-h, 32px); }
+  .inbox-compose-dialog textarea[name="instructions"] { min-height: 5lh; }
   .inbox-compose-dialog fieldset { min-width: 0; overflow-wrap: anywhere; max-height: 230px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-row, 8px); padding: 4px 12px; }
   .inbox-compose-dialog fieldset label { display: flex; gap: 12px; padding: 4px 0; line-height: 1.5; }
   .inbox-compose-dialog fieldset input { flex: none; align-self: start; margin-top: 4px; }
   .inbox-compose-dialog [role=status] { color: var(--muted); font-size: 13px; }
   .inbox-compose-dialog :is([role=status], [data-inbox-drafts], [data-inbox-compose-results]):empty { display: none; }
   .inbox-compose-result { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; padding: 8px 0; border-top: 1px solid var(--line); font-size: 13px; }
-  .inbox-compose-result > span { flex-basis: 100%; }
+  .inbox-compose-result > span { flex-basis: 100%; white-space: pre-wrap; }
   .inbox-compose-note { display: flex; align-items: baseline; gap: 8px; flex-basis: 100%; margin: 0; color: var(--ink-soft); font-size: 12px; }
   .inbox-compose-note::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--amber); transform: translateY(-1px); }
   .inbox-compose-result button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }

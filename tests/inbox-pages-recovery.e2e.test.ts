@@ -87,7 +87,7 @@ async function prepareInbox(t: TestContext) {
         const submit = dialog.querySelector("button[type=submit]").getBoundingClientRect();
         const box = dialog.querySelector("fieldset").getBoundingClientRect();
         const item = dialog.querySelector("input[name=entry_key]:checked").getBoundingClientRect();
-        const title = dialog.querySelector("input[name=title]").getBoundingClientRect();
+        const title = dialog.querySelector("[name=title]").getBoundingClientRect();
         const body = dialog.querySelector(".mw-form__body");
         return item.height > 0 && item.top >= box.top && item.bottom <= box.bottom && box.bottom <= title.top &&
           body.scrollWidth <= body.clientWidth + 1 && dialog.scrollWidth <= dialog.clientWidth + 1 && submit.width > 0 && submit.left >= 0 &&
@@ -449,6 +449,39 @@ test("Inbox restores an unedited preset in the current language and retries the 
     { locale: "en", saved: original, task: verifyTask },
     { locale: "ja", saved: original, task: verifyTask },
   ]);
+});
+
+test("Resuming an Inbox document from another client keeps its multiline title, instructions and original request", { timeout: 180_000 }, async t => {
+  const { b, inbox, open, restore, saveToPages, sent } = await prepareInbox(t);
+  const path = `/projects/${b.projectId}/api/plugins/${builtinPluginUuid("inbox")}`;
+  const { items } = await b.web.get<{ items: { entry_key: string }[] }>(path + "/entries");
+  const original = { entry_keys: [items[0]!.entry_key], request_id: "inbox-owner-text",
+    title: "行业简报\r\n販売数の変化", instructions: "保持  两个空格\r\n\r\nVerify the source." };
+  await assert.rejects(b.web.post(path + "/pages", original), (error: { code?: string }) =>
+    error.code === "plugin.model_failed" || error.code === "pages.invalid");
+  const history = await b.web.get<{ items: Pick<PagesGenerationRecord, "title" | "instructions" | "status" | "request_hash">[] }>(path + "/pages");
+  assert.equal(history.items[0]?.status, "failed");
+  assert.equal(history.items[0]?.title, original.title);
+  assert.equal(history.items[0]?.instructions, original.instructions);
+  await open("en", 1024);
+  await restore(original.request_id);
+  const formTitle = "document.querySelector('[data-inbox-compose][open] [name=title]')";
+  assert.equal(await inbox.evaluate(formTitle + ".value"), original.title.replaceAll("\r\n", "\n"));
+  assert.equal(await inbox.evaluate(field + ".value"), original.instructions.replaceAll("\r\n", "\n"));
+  const records = await saveToPages("Check the published source.");
+  assert.equal(records.length, 1);
+  const [saved] = records;
+  assert.equal(saved?.request_id, original.request_id);
+  assert.equal(saved?.status, "completed");
+  assert.equal(saved?.title, original.title);
+  assert.equal(saved?.instructions, original.instructions);
+  assert.equal(saved?.request_hash, history.items[0]?.request_hash);
+  assert.equal(sent.length, 2);
+  for (const request of sent) {
+    const body = wireText(request), materials = extractFencedMaterials(body);
+    assert.ok(materials && body.includes(original.instructions + "\n" + materials.block));
+    assert.deepEqual(materials.data, { source: "pages.generate-from-materials", title: original.title, inputs: saved.inputs });
+  }
 });
 
 test("Inbox preserves a manual edit identical to the preset when retrying and saving to Pages", { timeout: 300_000 }, async t => {

@@ -160,6 +160,21 @@ test('ASR-04 first installation page stays inert until registration, while its r
       assert.equal(await browser.evaluate('document.body.inert'),true,'the page stays inert while its account is unknown');
       await browser.evaluate("document.querySelector('[data-account-registration-retry]').click()");
       await browser.waitFor(`${registered} && !document.querySelector('[data-account-registration-retry]')`);
+
+      // A retry can hit the same busy Host. One click gets a fresh, bounded set of status reads.
+      const retry = "document.querySelector('dialog[open] [data-account-registration-retry]')";
+      await openUnanswered(9);
+      await browser.waitFor(`window.busyProbe?.asked === 4 && ${retry}`);
+      assert.deepEqual(await browser.evaluate(`(() => {
+        const button = ${retry};
+        button.click(); button.click();
+        return [button.disabled, document.body.inert];
+      })()`), [true, true]);
+      await browser.waitFor(`window.busyProbe.asked === 8 && ${retry} && !${retry}.disabled`);
+      assert.deepEqual(await browser.evaluate("[window.busyProbe.dialogs,document.body.inert]"), [1, true]);
+      await browser.evaluate(`${retry}.click()`);
+      await browser.waitFor(`${registered} && !${retry}`);
+      assert.equal(await browser.evaluate("window.busyProbe.dialogs"), 1);
     });
     await t.test('ASR-04 a browser leaving while its first status reply is pending does not block logout', async () => {
       await browser.command('Page.addScriptToEvaluateOnNewDocument', {source:`{

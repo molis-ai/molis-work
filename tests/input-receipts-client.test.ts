@@ -530,9 +530,9 @@ test("120-3: a receipt pressed as its step moves on is drawn again only once the
   assert.equal(root.children.filter(child => child.tag === "summary").length, 1);
   point("pointerdown", root.all("mw-receipt__added")[0]!);
   state = "正在做"; ui.redraw(here);
-  assert.equal(reads(), "加了一步「改失败提示」 · 已完成");
+  assert.equal(reads(), "已新增步骤「改失败提示」 · 已完成");
   point("pointercancel", body); await over();
-  assert.equal(reads(), "加了一步「改失败提示」 · 正在做");
+  assert.equal(reads(), "已新增步骤「改失败提示」 · 正在做");
   // A press anywhere else holds nothing back.
   point("pointerdown", body); state = "失败"; ui.redraw(here);
   assert.equal(reads(), "已新增步骤「改失败提示」 · 失败");

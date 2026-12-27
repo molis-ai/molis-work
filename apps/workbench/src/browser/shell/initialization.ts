@@ -1,3 +1,4 @@
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
@@ -44,6 +45,7 @@ import { createSettingsDirectory } from "./settings-directory.js";
 import { installSpatialTransfer } from "./spatial-transfer.js";
 import { restoreShellSession } from "./system-tabs.js";
 import { createTabWorkspace } from "./tab-workspace.js";
+import { bindLinkKit } from "./link-kit.js";
 import { bindSetupSave } from "./setup-save.js";
 
 export interface Shell {
@@ -327,7 +329,7 @@ function mountHomeAndDeferred(
           ),
         )
         .catch((error) => {
-          if ((error as { name?: string } | null)?.name !== "AbortError") showToast(error, true);
+          if (!isAbortError(error)) showToast(error, true);
         });
   });
   return { interaction, receipts };
@@ -783,6 +785,7 @@ export function mountShell(ui: ShellUi) {
     coverKind: () => tw?.exclusive?.() || null,
   });
   restoreShellSession(page, refs, uiStorageKey);
+  bindLinkKit({ project, route }, () => barMenus.close(true), () => editing.showToast(readText("workbench.link.unavailable"), true));
   bindSetupSave({
     route,
     title: project.display_name ?? "",

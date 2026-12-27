@@ -46,14 +46,14 @@ const PAGE_ONLY = { audiences: ["user"], plugin: false, scheduling: "concurrent"
 const subjectReader = defineSubjectContextAction("schedule.subject.read", "schedule_task", "scheduled task", READ);
 export const scheduleActions = {
   list: withResultItems(define<{ items: readonly ScheduleItem[]; next_cursor: string | null; model_ready: boolean }>()("tasks.list", "查看定时任务列表",
-    "List what is set to run in this project: the person's tasks for the Assistant, the soonest first, each with its last run. With subject, list only the tasks about that object, with their recent runs and the last reply.", "query",
+    "List scheduled tasks in this project by next run time, with the most recent run for each task. Pass a subject to limit results to related tasks and include recent runs and the last reply when permitted.", "query",
     listInput, object({ items: { type: "array", items: item }, next_cursor: nullable(text), model_ready: { type: "boolean" } })), { list: "items", id: "id", title: "title" }),
   // The page's way to what the others run: the platform's one table, asked as the person (`actions:delegate`). Anyone but the page asks the platform.
   others: define<AutomaticReadResult>()("others.read", "其他插件的自动任务", "List automatic tasks from other plugins in this project.", "query", automaticActions.read.action.input_schema!, automaticActions.read.action.output_schema!, PAGE_ONLY),
   stopOther: define<{ stopped: true }>()("others.stop", "停用其他插件的自动任务", "Turn off an automatic task. Re-enable it in its own plugin.", "local_write", automaticActions.stop.action.input_schema!, automaticActions.stop.action.output_schema!, PAGE_ONLY),
   hold: define<{ held_until: string | null }>()("others.hold", "暂停所有自动任务", "Pause this project’s automatic tasks until the specified time, or resume them early.", "local_write", automaticActions.hold.action.input_schema!, automaticActions.hold.action.output_schema!, { ...PAGE_ONLY, invalidates: upcoming.invalidates }),
   running: defineSelfRunningAction("schedule.tasks.running", "已启用的定时任务", READ),
-  get: define<{ item: ScheduleItem }>()("tasks.get", "查看定时任务", "Read one scheduled task by ID with its recent runs, missed ones included, and the last conversation's reply.", "query", object({ id }), object({ item })),
+  get: define<{ item: ScheduleItem }>()("tasks.get", "查看定时任务", "Read a scheduled task by ID and its recent runs, including missed runs. Include the last conversation’s reply when permitted.", "query", object({ id }), object({ item })),
   create: define<{ item: ScheduleItem }>()("tasks.create", "新建定时任务",
     "Use at for one scheduled run or repeat for a recurring task. Each run opens a new conversation in this project. The Assistant has read-only access during the run. Missed runs are skipped. Use assistant.followups.add to continue the current conversation.", "local_write", createTaskInput, object({ item }), upcoming),
   update: define<{ item: ScheduleItem }>()("tasks.update", "修改定时任务", "Change only the given fields of a scheduled task. A new time or rule also turns a paused or ended one on.", "local_write", updateTaskInput, object({ item }), { ...upcoming, input_subject: { id: "task_id" } }),
@@ -187,6 +187,7 @@ export const scheduleManifest: PluginManifest = {
     { permission: "schedule:read", reason: "读取当前空间的定时任务", reason_text: { key: "schedule.permission.schedule-read.reason" } },
     { permission: "schedule:write", reason: "新建、修改、停用和删除定时任务", reason_text: { key: "schedule.permission.schedule-write.reason" } },
     { permission: "agent:run", reason: "允许助理在指定时间新建对话，按指令原文执行任务，期间仅读取信息。", reason_text: { key: "schedule.permission.agent-run.reason" } },
+    { permission: "work-records:read", reason: "允许助理在执行定时任务时读取当前项目的工作记录，例如汇总一周进展。", reason_text: { key: "schedule.permission.work-records-read.reason" } },
     { permission: "model:read", reason: "检查是否已选择可用模型", reason_text: { key: "schedule.permission.model-read.reason" } },
     { permission: "model:invoke", reason: "使用模型从输入中提取任务内容和执行时间", reason_text: { key: "schedule.permission.model-invoke.reason" } },
     { permission: "actions:delegate", reason: "按你的权限查看、停用或暂停其他插件的自动任务", reason_text: { key: "schedule.permission.actions-delegate.reason" } },

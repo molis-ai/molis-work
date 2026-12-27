@@ -1,5 +1,7 @@
 /** Tests, benches and evaluations take the Host's parts one by one through this entry; no product code imports it. It stands on the whole Host, assembled as the product assembles it. */
 import "./index.js";
+export { readLinkKit, installedLinkKit } from "./link-kit/bundle.js";
+export { startLinkController } from "./link-kit/http.js";
 export { markTeamRevoked, resumeTeamEvictions } from "./team-spaces.js";
 export { accountSessionForHost, AccountRefreshPages } from "./account-host.js";
 export {
@@ -230,7 +232,7 @@ export { ASSISTANT_AGENT, ASSISTANT_REPORT_ROLE_ID } from "./assistant/assistant
 export { ASSISTANT_WORK_KIND, roundGetsSidePanel } from "./assistant/assistant-service-shared.js";
 // The Home's one Assistant as the Host composes it, its person clients included: what a check of who it calls as runs against.
 export { assistantPanelProvider, assistantServiceFor, closeAssistantService, type AssistantHttpPorts } from "./assistant/assistant-http.js";
-export { AssistantFollowUps, AssistantFollowUpRecords, type AssistantFollowUpPorts } from "./assistant/assistant-followups.js";
+export { AssistantFollowUps, createFollowUpRecords, type AssistantFollowUpPorts, type FollowUpRecords } from "./assistant/assistant-followups.js";
 export {
   agentQuestionHtml, questionErrors, CARD_RESULT_OPEN, cardOutcomeSteps, interactionNextSteps, NEXT_STEP, type NextStepCard,
 } from "./agent-question-card.js";

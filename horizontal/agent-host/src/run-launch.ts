@@ -33,7 +33,7 @@ import { attachedImages, conversationText, materialInstructions, trustedOriginal
 import { modelDispatch, promptDispatch } from "./model-dispatch.js";
 import type { AgentReviewQueue } from "./reviews.js";
 import { ROUND_CATALOGUE, roundCatalogue } from "./rounds/catalogue.js";
-import { completed, picksOf, roundLookups, roundMemory, type AgentDeclaration, type Completed } from "./rounds/going-on.js";
+import { HOST_MATERIALS, completed, picksOf, roundLookups, roundMemory, type AgentDeclaration, type Completed } from "./rounds/going-on.js";
 import {
   ASSIGNMENT,
   CHARACTER_IMPORT,
@@ -48,7 +48,6 @@ import {
   importedCharacterInstructions,
   roleSkillsMaterial,
 } from "./run-prompts.js";
-import { HOST_MATERIALS } from "./rounds/openings.js";
 import {
   assertMaySuggest,
   backgroundReturnGuard,
@@ -465,7 +464,7 @@ export async function launchAgentRun(
       goneSources: goneFor(authority, runtimeId), keptFromAi: subject => ctx.keptFromAi?.(session.owner.project_id, subject) ?? false, ...(authority.goes_on ? { goes_on: authority.goes_on } : {}), ...(saw_pick ? { saw_pick } : {}),
       ...(heard.length ? { delivered_questions: heard } : {}),
       ...(gateway && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
-        { role_id: role.role_id, execution, host_tools: hostTools, character, pieces_of_work }, request, context, memory, lookups).subagentGateway } : {}),
+        { role_id: role.role_id, execution, host_tools: hostTools, character, pieces_of_work, session_id: session.session.session_id }, request, context, memory, lookups).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),
       ...(checkGoal ? { checkGoal } : {}),
       ...(callId ? { call_id: callId } : {}), ...(images.length ? { images } : {}) });

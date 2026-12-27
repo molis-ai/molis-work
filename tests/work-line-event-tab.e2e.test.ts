@@ -99,7 +99,7 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   }
   const approval = kept[0] + ' [data-decision-answer="approve"]';
   const rejection = kept[1] + ' [data-decision-answer="reject"]';
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(approval)}).textContent.trim()`), "同意");
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(approval)}).textContent.trim()`), "批准");
   const capture = async (name: string) => {
     if (!shouldSaveReviewScreenshots()) return;
     const directory = reviewEvidenceUrl("work-line-held-reviews/");
@@ -277,7 +277,12 @@ test("MLN-06 WLN-20: returning to an item's event restores its conversation, dra
   await evaluate(`${INPUT}.setSelectionRange(1, 4, 'backward')`);
   await selectItem(second, "另一件事");
   await waitFor(`${INPUT}.value === '' && !(${coding})`);
+  // Return from an already open menu with the group expanded. Pressing the project circle again would hide it.
+  await foldConversation(browser);
+  await click("[data-bar-menu=projects]");
+  await waitFor(`document.querySelector('[data-project-matters] [data-ml-pick="${first}"]')?.checkVisibility()`);
   await selectItem(first, "合同事项");
+  assert.equal(await evaluate("document.querySelector('[data-bar-panel=projects]').hidden"), true);
   const restored = async () => {
     await waitFor(coding);
     await waitFor(`${INPUT}.value === '先核对这两行代码'`);
@@ -355,7 +360,7 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await waitFor(`${EVENT}?.getAttribute('aria-current') === 'true'`);
 
   // WLN-36: the work is a task behind the event: a row under it in 在办. The row opens the task's card in the information
-  // column's place: whom it is done for, one step to that event, and 「改」 to move it — off the event it is an event of its
+  // column's place: whom it is done for, one step to that event, and 「修改」 to move it — off the event it is an event of its
   // own, and back.
   const CARD = "document.querySelector('[data-work-task-float] [data-task-card]')";
   const ROW = "[...document.querySelectorAll('[data-work-lists] [data-task-open]')].find(row => row.textContent.includes('先问预算'))", LIST = `${ROW}.closest('[data-work-list-rows]').dataset.workListRows`;
@@ -542,7 +547,7 @@ test("WLN-18: at 390 the event's conversation is a layer above the one input and
 
 // A genuine delegation with a still-running child. A change of event must reach
 // both the original reply and the open task through their authorised streams.
-test("WLN-32: the reply that handed a task out says where it went; 「改」 opens the task's card with where it can go, and the row follows the change", { timeout: 150_000 }, async t => {
+test("WLN-32: the reply that handed a task out says where it went; 「修改」 opens the task's card with where it can go, and the row follows the change", { timeout: 150_000 }, async t => {
   let eventId: string, handed = false, childCalls = 0;
   const finish = Promise.withResolvers<void>();
   t.after(() => finish.resolve());
@@ -589,23 +594,23 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
 
   // The row stands under that reply: done for the event, by the event's name on the line.
   const ROW = `document.querySelector(${JSON.stringify(`[data-assistant-thread] [data-placed-task="${task}"]`)})`, WHERE = `${ROW}?.querySelector('.work-reply-placed-where')?.textContent`;
-  await waitFor(`${WHERE} === '为「给王总回电话」办'`, 20_000);
+  await waitFor(`${WHERE} === '关联到「给王总回电话」'`, 20_000);
   assert.equal(await evaluate(`${ROW}.previousElementSibling?.matches('.assistant-round')`), true, "it ends the reply that handed the task out");
   const entry = ".assistant-board button.mw-task-line:not([data-board-group])";
   await waitFor(`document.querySelector('${entry}')?.offsetWidth > 0`);
   assert.equal(await evaluate(`${ROW}.checkVisibility()`), false, "the board represents the child only once");
   await click(entry);
   const placed = `.assistant-main > [data-placed-task="${task}"]`, current = `document.querySelector('${placed} .work-reply-placed-where')`;
-  await waitFor(`${current}?.checkVisibility() && ${current}.textContent === '为「给王总回电话」办'`);
+  await waitFor(`${current}?.checkVisibility() && ${current}.textContent === '关联到「给王总回电话」'`);
   const button = await evaluate<{ name: string; border: string }>(`(() => { const node = document.querySelector('${placed} [data-place-change]'); return { name: node.textContent.trim(), border: getComputedStyle(node).borderTopWidth }; })()`);
-  assert.deepEqual(button, { name: "改", border: "1px" }, "「改」 is a button with an edge");
+  assert.deepEqual(button, { name: "修改", border: "1px" }, "「修改」 is a button with an edge");
   if (shouldSaveReviewScreenshots()) {
     const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
     await mkdir(shot, { recursive: true });
     await writeFile(new URL("reply-placed-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
   }
 
-  // 「改」: the task's card in the information column's place, with where it can go; the event it is on is ticked.
+  // 「修改」: the task's card in the information column's place, with where it can go; the event it is on is ticked.
   await click(`${placed} [data-place-change]`);
   await waitFor("document.querySelector('[data-work-task-float] [data-task-card] [data-place-menu]')", 20_000);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-place-menu] [aria-checked=\"true\"]')].map(node => node.textContent.trim())"), ["给王总回电话"]);
@@ -842,10 +847,10 @@ test("WLN-09 WLN-14: an event's card lists the tasks done for it; parked in the 
 });
 
 // WLN-10 (PWA-135): a task that waits on the person shows what it asks at the head of the event's card — the question, why, what
-// would change — with 同意／改一下／拒绝; an answer names that question of that task only. The task table here is the real one with
+// would change — with 批准／要求修改／拒绝; an answer names that question of that task only. The task table here is the real one with
 // the question written onto the task's row on its way to the page (the fixture model asks nothing, so no step is really held);
 // that the service runs only what the owner still asks is tests/mainline-background-tasks.test.ts.
-test("WLN-10: a waiting task's question heads the event's card with what would change; 同意 and 「改一下」 with its words answer that question only", { timeout: 150_000 }, async t => {
+test("WLN-10: a waiting task's question heads the event's card with what would change; 批准 and 「要求修改」 with its words answer that question only", { timeout: 150_000 }, async t => {
   // A task behind an event is one under way: the fixture model holds its first reply, so the round the words start is really running.
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
   if (!browser) return;
@@ -870,7 +875,7 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
       const body = await response.clone().json();
       for (const event of body.line?.events ?? []) if (event.subject.id === ${JSON.stringify(item.id)}) event.waiting = true;
       for (const task of body.tasks?.tasks ?? []) if (task.serves.some(one => one.id === ${JSON.stringify(item.id)})) Object.assign(task, { state: 'approval', waiting: true, decisions: window.__asks.map(id => ({ id, ask: id === 'q1' ? '把回电时间改到下午三点' : ${JSON.stringify(choice)},
-        why: '这一步会改动内容，照你的设置先问你', changes: id === 'q1' ? [{ label: '计划时间', value: '上午十点 → 下午三点' }, { label: '提醒', value: '提前十分钟' }] : [],
+        why: '按你的设置，执行这一步前需要你确认。', changes: id === 'q1' ? [{ label: '计划时间', value: '上午十点 → 下午三点' }, { label: '提醒', value: '提前十分钟' }] : [],
         answers: ['approve', 'revise', 'reject'].map(role => ({ role, action: { capability_id: 'assistant.background.decide', version: 1, provider_id: task.source.provider_id }, input: {}, summary: role })) })) });
       return new Response(JSON.stringify(body), { status: response.status, headers: { "content-type": "application/json" } });
     } catch { return response; }
@@ -932,7 +937,7 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
     await writeFile(new URL("event-card-decision-1440.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
   }
 
-  // 「改一下」: the field takes the answers' place; no words, nothing is sent; the words written stay through a new read; Enter sends them for that question.
+  // 「要求修改」: the field takes the answers' place; no words, nothing is sent; the words written stay through a new read; Enter sends them for that question.
   await evaluate(`${ASKS}[0].querySelector('[data-decision-answer="revise"]').click()`);
   const NOTE = `${CARD}.querySelector('[data-task-decision="q1"] [data-decision-note]')`;
   await waitFor(`document.activeElement === ${NOTE}`);
@@ -947,7 +952,7 @@ test("WLN-10: a waiting task's question heads the event's card with what would c
   await evaluate(`${NOTE}.focus(); ${NOTE}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
   await waitFor(`window.__decided.length === 1 && ${ASKS}.length === 2`, 15_000);
   assert.equal(await evaluate(tone), "decide", "the remaining questions have no changes even when their text names the styling class");
-  // 同意 on the next one: that question, and only it.
+  // 批准 on the next one: that question, and only it.
   await evaluate(`${CARD}.querySelector('[data-task-decision="q2"] [data-decision-answer="approve"]').click()`);
   await waitFor(`window.__decided.length === 2 && ${ASKS}.length === 1`, 15_000);
   const decided = await evaluate<Array<{ subject: { kind: string }; decision: string; role: string; note?: string; source: { capability_id: string } }>>("window.__decided");

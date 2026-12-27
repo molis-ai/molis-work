@@ -108,6 +108,8 @@ export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[wher
     }
     // A browser's own confirm cannot be read, and would hold the page: it is counted and answered No.
     await evaluate("for (const name of ['confirm', 'alert', 'prompt']) window[name] = () => { (window.__cnNative ??= []).push(name); return name === 'confirm' ? false : null; }");
+    // Every navigation can restore a detail after the first list paint.
+    return browser.content?.(path);
   };
   const scoped = async (where: string) => {
     await evaluate("document.querySelector('[data-ov-layer]')?.setAttribute('data-audit-scope', '')");
@@ -128,8 +130,8 @@ export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[wher
   const close = async (url: string): Promise<boolean> => {
     const editor = await evaluate<boolean>(`!!document.querySelector('${EDITOR_POPOVER}')`);
     await escape();
-    const after = await evaluate<{ open: boolean; back: boolean }>(OVERLAY_AFTER);
-    if (editor && (after.open || !after.back)) throw new Error("Escape must dismiss the editor popover and restore focus to its trigger");
+    const after = await evaluate<{ open: boolean; back: boolean; on: string }>(OVERLAY_AFTER);
+    if (editor && (after.open || !after.back)) throw new Error(`Escape must dismiss the editor popover and restore focus to its trigger (open=${after.open}, focus=${after.on})`);
     if (after.open) {
       await evaluate("[...document.querySelector('[data-ov-layer]')?.querySelectorAll('button') ?? []].find((el) => /^(取消|关闭|Cancel|Close)$/.test((el.getAttribute('aria-label') || el.textContent || '').trim()))?.click()");
       await pause(300);
@@ -138,8 +140,8 @@ export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[wher
     return !(await evaluate<{ open: boolean }>(OVERLAY_AFTER)).open && await browser.evaluate<string>("location.href") === url;
   };
   for (const [screen, path] of screens) {
-    active = browser; await open(path);
-    const content = await browser.content?.(path);
+    active = browser;
+    const content = await open(path);
     for (const view of content ? [browser, content] : [browser]) {
     active = view;
     const url = await browser.evaluate<string>("location.href");
@@ -164,7 +166,15 @@ export async function walkLayers(browser: LayerWalkBrowser, screens: Array<[wher
         if (!fresh) { await open(path); await evaluate(TRIGGERS); }
         if (!await raise(triggerSelector(trigger.key), button)) { fresh = await close(url); continue; }
         const dialog = await raise(itemSelector(item));
-        if (dialog) await scoped(`${where} › 「${item}」`);
+        // A step menu can replace its own contents with a picker. Escape still belongs to the
+        // outside opener. Only change the audit marker on that same layer, never move focus.
+        const reused = !dialog && await evaluate<boolean>(`(() => {
+          if (!document.querySelector('${EDITOR_POPOVER}[data-ov-before]')) return false;
+          document.querySelector('[data-ov-active]')?.removeAttribute('data-ov-active');
+          ${triggerSelector(trigger.key)}?.setAttribute('data-ov-active', '');
+          return true;
+        })()`);
+        if (dialog || reused) await scoped(`${where} › 「${item}」`);
         fresh = await close(url);
       }
     }

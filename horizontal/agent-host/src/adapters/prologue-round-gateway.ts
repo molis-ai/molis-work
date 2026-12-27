@@ -10,6 +10,7 @@ import { GATEWAY_TOOLS, MEMORY_TOOLS } from "../gateway-prompts.js";
 import { childAnswerTool, gatewayProblem, isGatewayChange, prologueActionGateway, refusalOf, refusedFields } from "./prologue-action-gateway.js";
 import { accountPostQuery, offeredKey } from "./prologue-action-invocation.js";
 import { noteRefusalCode } from "./internal-ids.js";
+import { sourceLinksOf } from "./prologue-source-links.js";
 import { actionReaches } from "./prologue-network.js";
 import { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { RoundOpenings } from "./prologue-openings.js";
@@ -203,6 +204,12 @@ export function roundGateway(
           }
           const verdict = changes ? actionWorkVerdict(work, feedback) : workToolVerdict(work, context, feedback, trustedRead);
           if (verdict?.kind === "deny") return verdict;
+          // Before the person is asked to approve it: a link in what is saved leads where the source is, or the model says it means another.
+          const slips = changes || isGatewayChange(context.toolName) ? sourceLinksOf(state, sessionId).slips(context.input) : [];
+          if (slips.length) {
+            await recordRefusal(context.origin, { reason: null, code: "actions.input_invalid" });
+            return { kind: "deny" as const, why: modelActionFailure({ code: "actions.input_invalid", message: feedback("linkSlip", { links: JSON.stringify(slips) }) }) };
+          }
           let reason: AgentToolActivity["failure_reason"] | null = null;
           const directory = gateway ?? (context.toolName === GATEWAY_TOOLS.change ? queryGateway : undefined);
           const problem = directory ? await gatewayProblem(directory, context.toolName, context.input, gatewayTools?.known, gatewayTools?.offered, { calls: reviews, origin: context.origin }, value => { reason = value; }) : null;

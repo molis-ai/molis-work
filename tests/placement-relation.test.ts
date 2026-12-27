@@ -181,7 +181,7 @@ test("RAC-633 a reader that leaves attached_to out is described as usual; one th
   const kept = await serviceOver(t, directory(views, [], { attached_to: [{ kind: "topic", id: "t2" }] })).describe(NOTE);
   const own = kept.associations.filter(item => item.type === "attached" && !item.removable);
   assert.equal(own.length, 1);
-  assert.match(own[0]!.label, /^话题「.*」 · .*里挂接$/);
+  assert.equal(own[0]!.label, "话题「第一个话题」 · 在笔记中关联");
   assert.equal(own[0]!.key, null);
 });
 
@@ -256,7 +256,7 @@ test("RAC-638 what a conversion made says which plugin keeps it, from the owner'
   const kept = await into();
   assert.equal(kept?.target.kind, "object");
   assert.deepEqual(kept?.target.kind === "object" ? kept.target.plugin : undefined, { plugin_id: "d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", title: "话题" });
-  assert.match(kept?.label ?? "", /^已建成 话题《第一个话题》/);
+  assert.equal(kept?.label, "已创建 话题《第一个话题》 · 项目「Q4」");
   // The keeper is gone (a disabled plugin): the end still shows, with no plugin to name.
   views.splice(views.findIndex(entry => entry.capability_id === "d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87.read.topic"), 1);
   const gone = await into();

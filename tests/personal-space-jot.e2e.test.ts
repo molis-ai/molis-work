@@ -1,5 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -87,7 +88,9 @@ test("a fresh Home opens in the personal space: one card, put off for good, and 
   await go("/");
   assert.equal(await evaluate("location.pathname"), "/projects/personal/");
   await waitFor("document.querySelector('[data-first-run]')?.checkVisibility() && document.querySelector('[data-home-sources]')");
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-first-run] .mw-btn')].map(way => way.textContent.trim())"), ["开始", "手动新建项目", "暂不创建"]);
+  const zh = pageText("zh");
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-first-run] .mw-btn')].map(way => [way.textContent.trim(), way.getAttribute('href')])`),
+    [[zh("workbench.first-run.start"), "/onboarding"], [zh("workbench.first-run.own"), "/onboarding?mode=new-project"], [zh("workbench.first-run.later"), null]]);
   assert.equal(await evaluate("document.querySelector('[data-home-group=start]')"), null, "the card asks; the page does not ask again under it");
   await assertLayoutClean(evaluate, "the first card on a phone");
   await setViewport(1440, 900);

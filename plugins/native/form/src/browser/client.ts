@@ -84,8 +84,8 @@ const selectForm = async (page: FormPage, id: string, panel = "editor", signal =
  * typed meanwhile stays. The form may no longer be the one open; its list row is then all that changes.
  */
 const generated = async (page: FormPage, record: FormRecord, prompt: string) => {
-  if (page.aiPrompt.value === prompt) page.aiPrompt.value = "";
   if (page.sel?.id === record.id) {
+    if (page.aiPrompt.value === prompt) { page.aiPrompt.value = ""; window.molisFit?.(page.aiPrompt); }
     if (page.savePromise || page.editRev > page.savedRevision) await save(page).catch((error: unknown) => showSaveFailure(page, error));
     const read = page.sel, shown = new Set(page.questionsEl.children);
     if (read?.id === record.id && record.version > read.version) bringIn(page, read, record);
@@ -182,6 +182,7 @@ const COMMANDS: readonly Command[] = [
   },
   { anywhere: true, find: on("[data-form-more]", false), run: page => loadList(page, true) },
   { find: on("[data-form-results-more]"), run: page => loadResults(page, true) },
+  { find: on("[data-form-results-retry]"), run: page => loadResults(page) },
   { find: on("[data-form-tab]"), run: (page, found) => { const panel = found.dataset.formTab!; if (panel !== page.tab) return selectForm(page, open(page).id, panel); } },
   {
     when: "here", find: on("[data-form-add-question]"),
@@ -221,7 +222,7 @@ const COMMANDS: readonly Command[] = [
     },
   },
   { when: "here", find: on("[data-question-remove]", false), run(page, _found, target) { removeQuestion(page, target.closest<HTMLElement>("[data-form-question]")!); } },
-  { when: "beside", find: on("[data-form-generate-ai]"), async run(page) { await save(page); await page.draft!.start(); } },
+  { when: "beside", find: on("[data-form-generate-ai]"), async run(page) { const id = page.sel?.id; await save(page); if (page.sel?.id === id) await page.draft!.start(); } },
   {
     find: on("[data-form-generate]"),
     async run(page) {
@@ -260,6 +261,7 @@ const COMMANDS: readonly Command[] = [
         await page.request("POST", formPath(open(page).id, "/delete"), {});
       })) return;
       if (same()) closeEditor(page);
+      page.draft?.forget(id);
       await loadList(page);
     },
   },
@@ -296,7 +298,7 @@ const onClick = async (page: FormPage, event: MouseEvent) => {
 
 function mountFormWorkbench(root: HTMLElement): void {
   mountPluginStage(root, {
-    label: "Forms",
+    label: uiText.text("form.directory.name"),
     dataset: "form",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-form="directory">
@@ -342,7 +344,7 @@ function mountFormWorkbench(root: HTMLElement): void {
       <p class="form-status-note" data-form-note role="status" aria-live="polite" hidden></p>
       <div class="form-workspace" data-form-pane="editor" data-form-kept data-draft-kept>
         <div class="form-identity">
-          <input class="mw-input form-title" data-form-title autocomplete="off" aria-label="${uiText("form.field.title")}" placeholder="${uiText("form.untitled")}">
+          <textarea class="mw-textarea form-title" rows="1" data-fit data-form-title autocomplete="off" aria-label="${uiText("form.field.title")}" placeholder="${uiText("form.untitled")}"></textarea>
           <textarea class="mw-textarea form-description" rows="1" data-fit data-form-description aria-label="${uiText("form.field.description")}" placeholder="${uiText("form.field.description-placeholder")}"></textarea>
         </div>
         <div data-form-questions></div>
@@ -383,11 +385,13 @@ function mountFormWorkbench(root: HTMLElement): void {
         <div class="form-results-head">
           <p data-form-result-summary></p>
           <div class="form-results-actions">
+            <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-results-retry hidden>${uiText("form.result.retry")}</button>
             <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-import>${uiText("form.import.action")}</button>
             <input type="file" data-form-import-files accept=".json,application/json" multiple hidden>
             <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-form-export-csv hidden>${uiText("form.export.csv-button")}</button>
           </div>
         </div>
+        <p class="form-status-note is-error" data-form-results-error role="alert" hidden></p>
         <section class="form-table" data-form-table hidden>
           <h2>${uiText("form.table.title")}</h2>
           <div class="form-table-row">
@@ -450,7 +454,7 @@ const listen = (page: FormPage) => {
   });
   page.previewForm.addEventListener("submit", (event) => { event.preventDefault(); void submitPreview(page); });
   page.importInput?.addEventListener("change", () => void importAnswers(page, page.importInput!));
-  host.scope.own(() => { clearTimeout(page.saveTimer); page.autosave?.dispose(); });
+  host.scope.own(() => { clearTimeout(page.saveTimer); page.autosave?.dispose(); page.draft?.dispose(); });
   if (host.onRefresh) host.scope.own(host.onRefresh(event => refreshForm(page, event)));
   bench.addEventListener("molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string; quiet?: boolean }>).detail;
@@ -492,7 +496,7 @@ export function formClient(host: FormClientHost): void {
   const request = formRequest(host);
   const page = formPage(host, request, bench);
   page.draft = formDraft({ host, request, ask: page.one("[data-form-draft-ask]")!, prompt: page.aiPrompt,
-    button: page.one<HTMLButtonElement>("[data-form-generate-ai]")!, form: () => page.sel, done: (record, prompt) => generated(page, record, prompt),
+    button: page.one<HTMLButtonElement>("[data-form-generate-ai]")!, form: () => page.sel, available: () => page.aiAvailable, done: (record, prompt) => generated(page, record, prompt),
     note: (text, isError) => draftNote(page, text, isError), failure: (error, steps) => showFailure(page, error, { steps, scope: "draft" }),
     reread: () => rereadForm(page) });
   page.tables = createTableLink(page);

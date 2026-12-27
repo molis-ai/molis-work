@@ -163,6 +163,7 @@ type ChoiceBinding = {
   invalidateAfter(revision: number): void;
   sync(receipt?: Choice, origin?: HTMLSelectElement, snapshot?: Promise<Choice>): Promise<boolean>;
   redraw(): void;
+  editing(): boolean;
   cancelUndo(): void;
 };
 // A sent request can finish after the settings shell replaces its root. The
@@ -216,6 +217,9 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   const revision = () => Number(root.querySelector("[data-model-uses]")?.getAttribute(`data-${use}-revision`) || 0);
   const known = () => history.latest && Number(history.latest.revision) >= revision() ? history.latest : undefined;
   let preflight = 0;
+  let active: HTMLSelectElement | undefined;
+  let calibrating: HTMLSelectElement | undefined;
+  const editing = () => !!active && active === field();
   const backup = () => use === "default" ? root.querySelector<HTMLElement>("[data-model-fallback]") : null;
   let retry = false;
   const invalidateAfter = (revision: number) => {
@@ -231,7 +235,7 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
     invalidateAfter(Number(choice.revision));
     if (!related || Number(choice.revision) <= revision() || !matches(choice)) return;
     if (preflight) guardBackup();
-    else apply(choice, false);
+    else apply(choice, true);
   };
   const matches = (choice: Choice) => known()?.revision === choice.revision && optionId(history.latest?.value ?? {}) === optionId(choice.value);
   const displayed = (id?: string) => {
@@ -246,7 +250,7 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   const guardBackup = (selected?: string) => {
     const row = backup();
     if (!row) return;
-    row.hidden = !selected || fallbackPrimary.get(row) !== selected;
+    row.hidden = editing() || !selected || fallbackPrimary.get(row) !== selected;
     if (row.hidden) row.querySelector<HTMLDialogElement>("dialog[open]")?.close();
   };
   const paint = (id?: string) => {
@@ -261,7 +265,14 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   const apply = (choice: Choice, refreshBackup: boolean) => {
     if (!matches(choice)) return;
     paint(optionId(choice.value));
-    if (refreshBackup && backup()?.hidden) void reconcileList(view, true);
+    const row = backup();
+    if (refreshBackup && row && fallbackPrimary.get(row) !== rollback()) {
+      // The sibling operation may be cancelled or refused. Record the stale
+      // list now, but never swap its control out from under an active edit.
+      view.needsChoices = true;
+      if (view.listWrites === view.listRead) ++view.listWrites;
+      flushChoices(view);
+    }
   };
   const showError = () => {
     const error = root.querySelector<HTMLElement>(`[data-model-${use}-error]`);
@@ -288,6 +299,7 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
     redraw();
     if (!target || !history.changed || !live()) return;
     retry = false;
+    if (use === "default") calibrating = target;
     void read().then(stored => {
       if (!live() || target !== field() || !stored?.value) return;
       observe(stored);
@@ -297,7 +309,12 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       // Retry on cache re-entry only. Keep the host-rendered choice until then.
       if (!live() || target !== field()) return;
       retry = true;
-      if (!preflight && backup()?.hidden && current(view)) void reconcileList(view, true);
+      if (!preflight && backup()?.hidden && current(view) && !view.needsChoices) void reconcileList(view, true);
+    }).finally(() => {
+      if (calibrating === target) {
+        calibrating = undefined;
+        if (live()) flushChoices(view);
+      }
     });
   };
   const sync = async (receipt?: Choice, origin?: HTMLSelectElement, snapshot = read()) => {
@@ -327,7 +344,7 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
     if (!live()) return false;
     const currentChoice = known();
     if (!preflight && currentChoice) apply(currentChoice, !receipt);
-    else if (!receipt && !preflight && backup()?.hidden) void reconcileList(view, true);
+    else if (!receipt && !preflight && !editing() && backup()?.hidden) void reconcileList(view, true);
     retry = !stored?.value;
     showError();
     const refreshed = receipt && view.listRead === write && view.listWrites === write && field() !== initial &&
@@ -336,6 +353,7 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
   };
   view.choices[use] = {
     sync, recheck, observe, invalidateAfter, redraw,
+    editing: () => editing() || calibrating === field(),
     resume: () => { if (retry) recheck(); else redraw(); },
     cancelUndo: () => undoing?.controller.abort(),
   };
@@ -357,6 +375,8 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       view.otherTabs?.addEventListener("message", onPeerWrite);
     }
     preflight = serial;
+    active = control;
+    guardBackup();
     control.disabled = true;
     if (!undo) {
       failure = undefined;
@@ -445,8 +465,13 @@ function bindModelUse(view: ModelView, use: "default" | "image", setting: typeof
       if (cancellation) view.otherTabs?.removeEventListener("message", onPeerWrite);
       if (undoing?.controller === cancellation) undoing = undefined;
       if (serial === issued) {
+        active = undefined;
         if (!view.busy || !root.contains(control)) control.disabled = false;
         else if (!view.locked.includes(control)) view.locked.push(control);
+        if (live()) {
+          if (control === field()) guardBackup(rollback());
+          flushChoices(view);
+        }
       }
     }
   };
@@ -811,6 +836,12 @@ async function syncWrite(view: ModelView, pending: PendingWrite) {
 // Every committed list mutation invalidates a snapshot, not a particular DOM control.
 // A read started before a later receipt cannot satisfy it. Do not interrupt navigation,
 // retry failed reads in a loop, or send a write again when a cached panel is attached.
+function flushChoices(view: ModelView) {
+  if (!view.needsChoices || Object.values(view.choices).some(binding => binding.editing())) return;
+  view.needsChoices = false;
+  void reconcileList(view);
+}
+
 async function reconcileList(view: ModelView, committed = false) {
   if (committed) view.listWrites++;
   if (view.listRead === view.listWrites || !current(view) || view.busy || view.reading || view.dirty ||
@@ -843,6 +874,7 @@ async function reconcileList(view: ModelView, committed = false) {
       }
     }
     applyModelRows(root, page);
+    view.needsChoices = false;
     view.listRead = listWrites;
   } catch (error) {
     if (valid()) view.showFailure(error);
@@ -925,6 +957,7 @@ interface ModelView {
   reading: boolean;
   credits?: CreditRead;
   pendingWrite?: PendingWrite;
+  needsChoices?: boolean;
   listLoading?: number;
   listWrites: number;
   listRead: number;

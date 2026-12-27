@@ -1,6 +1,6 @@
 {
   "revision": "2c32e520bef54d50e6ac664767e99a87fbf2545c",
-  "generatedAt": "2026-12-27T13:21:46Z",
+  "generatedAt": "2026-12-27T13:26:32Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10166,6 +10166,10 @@
     {
       "number": 4232,
       "title": "refactor(local-host): split agent-host-composition, fold notifications 12->4, dismantle configured-text-port, slim AgentWorks"
+    },
+    {
+      "number": 4233,
+      "title": "统一目录保留搜索选区与阅读位置，部分结果可单独重试"
     }
   ]
 }

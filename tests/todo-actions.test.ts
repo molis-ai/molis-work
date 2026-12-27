@@ -549,6 +549,9 @@ test("reminders: due once, late when missed, still delivered days later (B2 T1),
   await f.me.invoke(actions.create, { title: "还没到", remind_at: "2026-09-28T18:00:00+08:00" });
   const due = await f.me.invoke(actions.dueReminders, {});
   assert.deepEqual(due.items.map(entry => [entry.item.title, entry.late]), [["三天前", true], ["给妈妈打电话", true], ["交报销单", false]]);
+  clock = new Date("2026-09-28T10:30:00.001+08:00");
+  const later = await f.me.invoke(actions.dueReminders, {});
+  assert.equal(later.items.find(entry => entry.item.id === soon.id)?.late, true, "only more than 30 minutes counts as late");
   const first = await f.me.invoke(actions.dueReminders, { page_size: 1 });
   assert.deepEqual(first.items.map(entry => entry.item.id), [old.id]);
   assert.ok(first.next_cursor);

@@ -1,6 +1,7 @@
 import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 // QEA-109: keep the real search, paging, cancellation and scope paths when the input limit moves into the Host-rendered control.
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -999,9 +1000,10 @@ test("SRB-01 SRB-02 SRB-08 SRB-12: Sessions surface empty-scope -> Read Scope Sh
 
   await evaluate("document.querySelector('[data-sessions-detail] [data-detail-change-attr]').click()");
   await waitFor("Boolean(document.querySelector('[data-sessions-attribution-dialog][open]'))");
-  const attrText = await evaluate<string>("document.querySelector('[data-sessions-attribution-dialog]').textContent || ''");
-  assert.match(attrText, /关联的工具调用仍归原项目，原工具的本地文件不会改变/u);
+  const attrText = await evaluate<string>("document.querySelector('[data-sessions-attribution-dialog]').innerText");
+  assert.ok(attrText.includes(pageText("zh")("workbench.sessions.change-attribution-tool-note")), attrText);
   await evaluate("document.querySelector('[data-sessions-attr-cancel]').click()");
+  await waitFor("!document.querySelector('[data-sessions-attribution-dialog][open]') && document.querySelector('[data-sessions-detail] .mw-transcript__hit')");
 
   await evaluate("document.querySelector('[data-sessions-back]').click()");
   const chooseTool = async (tool: string) => {

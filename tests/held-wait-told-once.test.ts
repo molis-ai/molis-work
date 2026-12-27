@@ -27,17 +27,31 @@ async function bench(t: TestContext, replies: Record<string, Array<string | Call
     return typeof next === "string" ? cogniaModelResponse(next) : cogniaScriptedResponse(next);
   }, { memoryExtractAside: true });
   const { project_id } = f.project, call = async <T>(path: string, body?: object) => { const answer = await f.call<T>(project_id, path, body); assert.equal(answer.status, 200, JSON.stringify(answer.body)); return answer.body; };
-  const told = async () => (await call<{ notifications: PersonNotifications }>("/api/attention")).notifications.items.map(({ from, text, open, work_id }) => ({ from, key: "key" in text ? text.key : text, id: open?.id, work_id }));
+  const told = async () => (await call<{ notifications: PersonNotifications }>("/api/attention")).notifications.items.map(
+    ({ notification_id, from, text, open, work_id }) => ({ notification_id, from, key: "key" in text ? text.key : text, id: open?.id, work_id }));
   return { f, project_id, call,
     session: async () => (await call<{ session: { session_id: string } }>(SESSIONS, {})).session.session_id,
     say: (session: string, task: string) => call(`${SESSIONS}/${session}/runs`, { task, original_input: { input_id: randomUUID(), text: task }, intent: "execute", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" }),
     /** What they are told of it. Coding looks at its conversations every five seconds: nothing is added then. */
     async once() {
-      for (const end = Date.now() + 60_000; !(await told()).length; await new Promise(resolve => setTimeout(resolve, 50))) assert.ok(Date.now() < end, "nobody told it");
-      const first = await told();
-      for (const last = Date.now() + 6_000; Date.now() < last; await new Promise(resolve => setTimeout(resolve, 200))) assert.deepEqual(await told(), first);
+      let first = await told();
+      for (const end = Date.now() + 60_000; !first.length; first = await told()) {
+        assert.ok(Date.now() < end, "nobody told it");
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
       assert.equal(first.length, 1, JSON.stringify(first));
-      return first[0]!;
+      const original = first[0]!;
+      assert.ok(original.notification_id);
+      let expected = original;
+      for (const last = Date.now() + 6_000; Date.now() < last; await new Promise(resolve => setTimeout(resolve, 200))) {
+        const current = await told();
+        // Coding may finish naming the conversation after the wait. Only its label may advance, once.
+        if (expected.key === "workbench.assistant-notice.unnamed-held" && current[0]?.key === "workbench.assistant-notice.held") {
+          expected = { ...original, key: "workbench.assistant-notice.held" };
+        }
+        assert.deepEqual(current, [expected]);
+      }
+      return original;
     } };
 }
 

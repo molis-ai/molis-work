@@ -1,8 +1,8 @@
 ---
 name: design-handoff
-description: "Turn a settled design into a handoff developers can build from without guessing: scope, every state of each screen, the components and design tokens used, interaction and motion, real text, accessibility requirements, data and edge cases, changes across widths, and open questions; also check what an existing handoff is missing before work starts. Use it when someone writes a design handoff or developer spec, hands a design to developers, or receives a design to implement."
-when_to_use: "The design is mostly settled and someone else (or Coding) will build it; or you have a design or a handoff and want to know which decisions are still missing before work starts."
-when_not_to_use: "The design is still being explored and needs critique first (use design-critique); you only want an accessibility check (use accessibility-review); you only want text changed (use ux-copy); you are maintaining the whole set of components and design tokens (use design-system)."
+description: "Write or check a design handoff before development starts. Cover scope, all screen states, components and design tokens, interaction and motion, final copy, accessibility, data and edge cases, layout changes across widths and open questions."
+when_to_use: "When the design is mostly settled and ready for developers (or Coding) to implement, or when you want to check a design or handoff spec for missing decisions before starting."
+when_not_to_use: "When the design is still being explored and needs critique first (use “Design critique”), you only need an accessibility audit (use “Accessibility review”), only need copy changes (use “UX writing”), or are maintaining the full component and token system (use “Design system”)."
 argument_hint: "Interface or feature, with the design or prototype"
 applies_to: both
 ---

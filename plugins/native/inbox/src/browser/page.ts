@@ -3,7 +3,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxStageData } from "../actions.js";
-import { compareInboxRows, inboxStageEntries, inInboxView as inView, isActiveInboxStatus as isActive } from "../projection.js";
+import { compareInboxRows, inboxSearchText, inboxStageEntries, inInboxView as inView, isActiveInboxStatus as isActive } from "../projection.js";
 import { INBOX_VIEWS, inboxEmptyState, inboxPrimitives as primitives, inboxViewCounts, renderInboxDetail, renderInboxStageRow, type InboxView, type InboxViewCounts } from "./workbench.js";
 
 const uiText = globalThis.t;
@@ -67,8 +67,7 @@ export function focusFallback(page: InboxPage, at?: number): void {
   (row ?? page.q("[data-inbox-empty]:not([hidden]) [data-inbox-empty-go]:not([hidden])") ?? page.q('[data-inbox-view][aria-pressed="true"]'))?.focus({ preventScroll: true });
 }
 
-/** The words a row is found by: what it shows (its title, why it is here and where it is from), not its hidden fields. */
-const searchable = (row: HTMLElement) => [row.dataset.frameAssetTitle, row.dataset.frameReadingReason, row.dataset.frameReadingRelation].join("\n").toLocaleLowerCase();
+const searchable = (row: HTMLElement) => inboxSearchText(row.dataset.frameAssetTitle, row.dataset.frameReadingReason, row.dataset.frameReadingRelation);
 
 /**
  * The views over the list and the search (product-experience-polish §3.2, UXP-21): every view button carries how many of what

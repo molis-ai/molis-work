@@ -42,7 +42,7 @@ test("words let go on the Shelf or on a plugin are there at once, and taken back
   const id = await evaluate<string>("[...document.querySelectorAll('.mw-carry-row [data-carry-place]')].find(cell => cell.innerText.includes('存为文档')).dataset.carryPlace"), to = await place(id);
   await carry(box, to);
   await mouse("mouseReleased", to.x, to.y);
-  await said("已存为文档");
+  await said("已完成：存为文档");
   assert.equal(documents(), before + 1);
   await back();
   await said("已撤销");
@@ -53,7 +53,7 @@ test("words let go on the Shelf or on a plugin are there at once, and taken back
   await carry(again, ear);
   await waitFor("document.querySelector('.mw-carry')?.textContent.includes('存为文档')");
   await mouse("mouseReleased", ear.x, ear.y);
-  await said("已存为文档");
+  await said("已完成：存为文档");
   assert.equal(documents(), before + 1);
 });
 

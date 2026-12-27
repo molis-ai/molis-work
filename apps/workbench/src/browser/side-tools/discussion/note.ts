@@ -313,6 +313,12 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
   const formHost = { state, actions, ready, read, lookUp, change, cite, save, discard, leave };
 
   const paint = () => paintOpenNote(state, open, room, formHost, clear, ticks);
+  const reveal = (focus = false) => {
+    if (!here(open)) return;
+    const field = pane()?.querySelector<HTMLElement>("[data-discussion-note-text]");
+    if (focus) field?.focus({ preventScroll: true });
+    showNotePart(field);
+  };
   const start = (name: string, note: NoteDraft, first: string, message?: ImMessage) => {
     clear();
     const why = drafts.noteReasons.get(note.sent);
@@ -337,9 +343,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
     paint();
     actions.paintNotices();
     actions.yieldPrimary();
-    const field = pane()?.querySelector<HTMLElement>("[data-discussion-note-text]");
-    field?.focus({ preventScroll: true });
-    showNotePart(field);
+    reveal(true);
     if (message) holdMessageInView(actions, message);
     // Begun while live updates are down: whether it can be saved is found out now.
     if (state.lost) actions.recheck();
@@ -354,6 +358,7 @@ function createRecorder(state: DiscussionState, drafts: Drafts, actions: NoteAct
 
   return {
     paint,
+    reveal,
     leave,
     resume,
     away: () => (open && !here(open) ? open.depth + 1 : 0),

@@ -591,7 +591,7 @@ test("an action takes what the platform can read: Word shows its text and runs h
   await back();
 
   await evaluate(`${row("彩排.mp4")}.click()`);
-  await waitFor(`${hint}.textContent === '「彩排.mp4」不可用：暂不支持此格式'`);
+  await waitFor(`${hint}.textContent === '「彩排.mp4」不可用：不支持这种格式'`);
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-shelf-act]')].map(node => [node.disabled, node.title])`), Array(7).fill([true, "不支持这种格式"]));
   await waitFor(`${shown}.includes('不支持这种文件格式')`);
   assert.doesNotMatch(await evaluate<string>(shown), /not a film/u);
@@ -627,7 +627,7 @@ test("an action takes what the platform can read: Word shows its text and runs h
   for (const name of ["报价.docx", "彩排.mp4"]) await evaluate(`${row(name)}.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,metaKey:true}))`);
   await evaluate(`${row("报价.docx")}.click()`);
   await waitFor(`${hint}.textContent.includes('彩排.mp4')`);
-  assert.deepEqual(await evaluate(`[${act("combine")}.disabled, ${act("combine")}.title]`), [true, "「彩排.mp4」不可用：暂不支持此格式"]);
+  assert.deepEqual(await evaluate(`[${act("combine")}.disabled, ${act("combine")}.title]`), [true, "「彩排.mp4」不可用：不支持这种格式"]);
   await back();
 
   // Inside a folder a file is shown by the same rule.

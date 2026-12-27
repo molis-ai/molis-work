@@ -71,7 +71,7 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
     assert.ok(record.finished_at && record.projects[0].sources >= 1 && record.projects[0].goals >= 1 && record.projects[0].events >= 1, JSON.stringify(record));
     const [notice] = toldNow(store.notices);
     assert.equal(notice!.channel_id, "related");
-    assert.match(noticeText(notice!), /Feed 有新内容「竞品发布了 Q4 路线图」，和这项工作关注的「Q4 计划」有关/);
+    assert.equal(noticeText(notice!), "Feed 的新内容「竞品发布了 Q4 路线图」与「Q4 计划」有关。");
 
     // Looked at again: the same items raise nothing; a second relevant one merges into the same notice.
     clock = new Date("2026-09-29T09:10:00.000Z");
@@ -84,7 +84,8 @@ for (const projectId of ["project", PERSONAL_SPACE_PROJECT_ID]) test(`new materi
     assert.equal(merged.length, 1, "one notice per work");
     assert.equal(merged[0]!.count, 2);
     assert.match(noticeText(merged[0]!), /Q4 预算调整.*另有 1 条/);
-    assert.match(noticeText(merged[0]!, "en"), /There is 1 more item\./u);
+    assert.equal(noticeText(merged[0]!, "en"), "New from Feed: “Q4 预算调整” relates to “Q4 计划”. 1 more item available.");
+    assert.equal(noticeText(merged[0]!, "ja"), "Feed に「Q4 计划」に関連する新着「Q4 预算调整」があります（ほか 1 件）。");
 
     // What the Assistant produced itself is not news to it.
     service.outcomes.recordResult(work, { capability_id: "fixture.item.create", operation: "command", provider: { kind: "plugin", provider_id: builtinPluginUuid("feed"), title: "Feed" },

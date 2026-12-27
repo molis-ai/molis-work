@@ -173,9 +173,13 @@ interface CarryOptions {
   remove?: (from: string) => "conflict" | "cut" | undefined;
   /** Awaited inside the put, before it writes. */
   putting?: () => Promise<void>;
+  afterRemove?: (from: string) => void;
+  beforeExport?: (at: string) => void | Promise<void>;
+  afterPut?: () => void;
+  declineRemoval?: (at: string) => boolean;
 }
 
-function carryWorld({ remove, putting }: CarryOptions = {}) {
+function carryWorld({ remove, putting, afterRemove, beforeExport, afterPut, declineRemoval }: CarryOptions = {}) {
   const projects = ["personal", "q4", "interview"];
   const notes = new Map<string, { version: number; body: string }>([["personal", { version: 1, body: "检查清单" }]]);
   let cut = false, refusing = true;
@@ -190,7 +194,8 @@ function carryWorld({ remove, putting }: CarryOptions = {}) {
           if (!note) throw new ActionError("notes.not_found", "笔记不存在", { text_key: "", kind: "not_found" });
           return subjectContext({ subject: { kind: "note", id: "n1" }, revision: String(note.version), title: note.body, content: "", open: { surface: NOTES_PLUGIN_ID, id: "n1" } });
         } },
-        { ...exporter, handle: caller => {
+        { ...exporter, handle: async caller => {
+          await beforeExport?.(caller.project_id!);
           exports.set(caller.project_id!, (exports.get(caller.project_id!) ?? 0) + 1);
           if (!notes.has(caller.project_id!)) throw new ActionError("notes.not_found", "笔记不存在", { text_key: "", kind: "not_found" });
           return { subject: { kind: "note", id: "n1" }, revision: String(notes.get(caller.project_id!)!.version), record: record(caller.project_id!) };
@@ -201,16 +206,18 @@ function carryWorld({ remove, putting }: CarryOptions = {}) {
           if (notes.has(caller.project_id!)) {
             if (!sameCarriedRecord(record(caller.project_id!), carried)) throw new ActionError("notes.conflict", "目标位置已经有这份笔记，而且内容不同", { text_key: "", kind: "conflict" });
           } else notes.set(caller.project_id!, { version: carried.version, body: carried.body });
+          afterPut?.();
           return { subject: { kind: "note", id: "n1" }, project_id: caller.project_id!, revision: String(notes.get(caller.project_id!)!.version) };
         } },
         { ...remover, handle: (caller, input) => {
           const at = caller.project_id!, { revision } = input as { revision: string };
           removes.set(at, (removes.get(at) ?? 0) + 1);
+          if (declineRemoval?.(at)) return { subject: { kind: "note", id: "n1" }, removed: false };
           const refusal = cut ? "cut" : refusing ? remove?.(at) : undefined;
           if (refusal === "cut") { cut = true; throw new Error("宿主停了"); }
           if (refusal === "conflict") throw new ActionError("notes.conflict", "笔记刚被修改", { text_key: "", kind: "conflict" });
           if (String(notes.get(at)?.version) !== revision) throw new ActionError("notes.conflict", "笔记刚被修改", { text_key: "", kind: "conflict" });
-          notes.delete(at);
+          notes.delete(at); afterRemove?.(at);
           return { subject: { kind: "note", id: "n1" }, removed: true };
         } },
       ] });
@@ -401,6 +408,62 @@ test("S-35 a put onto an object already at the target accepts only the same reco
   w.notes.set("q4", { version: 2, body: "目标改过" });
   await assert.rejects(put("检查清单", 1), { code: "notes.conflict" });
   assert.equal(w.notes.get("q4")!.body, "目标改过");
+});
+
+test("S-35: rejected target conflicts cannot later remove the original during settlement", async () => {
+  const w = carryWorld();
+  const original = { version: 1, body: "source" }, existing = { version: 2, body: "separate edit" };
+  w.notes.set("personal", original).set("q4", existing);
+  await assert.rejects(w.service().move(old, "q4"), { code: "notes.conflict" });
+  await w.service().settleCarries();
+  assert.deepEqual(w.notes.get("personal"), original);
+  assert.deepEqual(w.notes.get("q4"), existing);
+  assert.equal(w.service().pendingCarries(), 0);
+});
+
+test("S-35: losing the source removal receipt cannot delete the only remaining copy", async () => {
+  const w = carryWorld({ afterRemove: from => { if (from === "personal") throw new Error("source removal receipt lost"); } });
+  const original = w.notes.get("personal");
+  await assert.rejects(w.service().move(old, "q4"), /source removal receipt lost/u);
+  assert.equal(w.notes.has("personal"), false);
+  assert.deepEqual(w.notes.get("q4"), original);
+  assert.equal(await w.service().settleCarries(), 0);
+  assert.deepEqual(w.notes.get("q4"), original);
+  assert.equal(w.service().locate(old).object.project_id, "q4");
+});
+
+test("S-35: a lost target receipt cannot authorize a later automatic deletion", async () => {
+  const w = carryWorld({ afterPut() { throw new Error("target receipt lost"); } });
+  await assert.rejects(w.service().move(old, "q4"), /target receipt lost/u);
+  assert.equal(await w.service().settleCarries(), 1);
+  assert.equal(w.notes.size, 2);
+  assert.equal(w.removes.size, 0);
+  await assert.rejects(w.service().move(old, "interview"), { code: "placement.carry_unsettled" });
+});
+
+test("S-35: a background settlement holds its object and checks what removal returned", async () => {
+  const gate = pause();
+  let pauseExport = false, blocked = false;
+  const w = carryWorld({ remove: from => from === "personal" ? "cut" : undefined,
+    beforeExport: at => pauseExport && at === "q4" ? gate.wait() : undefined, declineRemoval: () => blocked });
+  await assert.rejects(w.service().move(old, "q4"), /宿主停了/u);
+  w.restart();
+  pauseExport = true;
+  const settling = w.service().settleCarries();
+  await gate.reached;
+  pauseExport = false;
+  blocked = true;
+  try {
+    await assert.rejects(w.service().move(old, "interview"), { code: "placement.carry_in_progress" });
+    assert.equal(await w.service().settleCarries(), 1);
+    assert.equal(w.removes.get("personal"), 1);
+  } finally { gate.release(); }
+  assert.equal(await settling, 1);
+  assert.equal(w.notes.size, 2);
+  assert.deepEqual(w.service().locate(old).object, old);
+  blocked = false;
+  assert.equal(await w.service().settleCarries(), 0);
+  assert.equal(w.service().locate(old).object.project_id, "q4");
 });
 
 test("AP-07 CarrySettling.close suppresses post-close DB reads and unhandled rejections when placement.db closes during settleCarries", async () => {

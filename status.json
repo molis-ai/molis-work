@@ -1,6 +1,6 @@
 {
-  "revision": "1ff0a01246f99085e901f5baac2d9b9e0e9bceb2",
-  "generatedAt": "2026-12-27T12:59:44Z",
+  "revision": "2c32e520bef54d50e6ac664767e99a87fbf2545c",
+  "generatedAt": "2026-12-27T13:08:08Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8958,7 +8958,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/1ff0a01246f99085e901f5baac2d9b9e0e9bceb2/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2c32e520bef54d50e6ac664767e99a87fbf2545c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10140,10 +10140,6 @@
       "title": "让插件问卷与 Agent 按相同精度判断时刻边界"
     },
     {
-      "number": 4225,
-      "title": "隔离桌面选文件测试的授权表，核对安装进程持锁和释放后的行为"
-    },
-    {
       "number": 4226,
       "title": "委派写入按原审核项交付本人的核对结果"
     },
@@ -10158,6 +10154,10 @@
     {
       "number": 4229,
       "title": "refactor(local-host): fail-closed assistant memory permissions, flatten 5 thin classes, split assistant giants, migrate isAbortError"
+    },
+    {
+      "number": 4230,
+      "title": "同步 Coding 写后检查三个用例的七处严格预期"
     }
   ]
 }

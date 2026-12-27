@@ -688,7 +688,7 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
   const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "770ba3b6-4fc4-4132-8571-fad48e56c3a1", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
-    resolveCredential: () => "test-only", surfaces: { driverFor: () => surface, siteDecisions: () => [] },
+    resolveCredential: () => "test-only", surfaces: { driverFor: () => surface },
   });
   t.after(() => adapter.close());
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };

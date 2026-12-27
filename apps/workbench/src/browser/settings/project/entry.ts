@@ -1,3 +1,4 @@
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { element as el, findPage, type SettingsContainer } from "../elements.js";
 
@@ -368,9 +369,7 @@ async function submitDelete(parts: DeleteParts, state: DeleteState, showKept: (p
       parts.busyNotice.scrollIntoView({ block: "nearest" });
     } else {
       if (!state.cleanupPending) {
-        state.unsure = ["ui_host.outcome_unknown", "ui_host.invalid_response", "actions.outcome_unknown"].includes(
-          (caught as UiRequestFailure)?.code,
-        );
+        state.unsure = stepOf(caught) === "check_result";
         if (!state.unsure) state.deletionKey = null;
       }
       molisWorkRequest.show(parts.error, caught);

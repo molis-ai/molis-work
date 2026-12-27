@@ -4,7 +4,7 @@ import type { OwnedTextRef } from "../platform/ui-surface-types.js";
 import type { EffectClass } from "../platform/permissions.js";
 import type { MemorySpaces } from "./memory.js";
 import type { ReviewReference } from "../platform/placement-review-types.js";
-import type { AgentReviewDocument, AgentReviewDecisions, AgentToolOperationReviewDocument } from "./agent-host-reviews.js";
+import type { AgentReviewDocument, AgentReviewDecisions, AgentReviewRemember, AgentCommandReviewDocument, AgentToolOperationReviewDocument } from "./agent-host-reviews.js";
 import type { AgentConversationBoardFrame, AgentRunListTail, AgentTurnView, AgentRunRef } from "./agent-host.js";
 import type { AssistantRound, AssistantWorkView, AssistantExecutorChoice, AssistantSendResult, AssistantWork } from "./assistant.js";
 
@@ -236,10 +236,10 @@ export interface AssistantPendingReview {
   decisions: AgentReviewDecisions;
   /** The original live approval can offer a separate permission for future rounds. */
   permission_available?: true;
-  /** The review's owner offers a lasting permission for it: an MCP tool, or work handed to one plugin. */
-  remember_tool?: true;
   /** It asks whether a part may go to another plugin, and into which folder where more than one could be meant. */
   hand_over?: Pick<AgentToolOperationReviewDocument, "folders">;
+  /** Which other files a yes kept for `files` lets the same command take. */
+  same_files?: AgentCommandReviewDocument["same_files"];
   /** What is held: a business change, a file edit, a command, an MCP call… The fields read accordingly. */
   kind: AgentReviewDocument["kind"];
   run_id: string | null;
@@ -304,7 +304,7 @@ export interface AssistantSubtaskReview {
   version: string;
   decision: "approve" | "reject";
   note?: string;
-  remember?: "permanent";
+  remember?: AgentReviewRemember;
 }
 
 /** A decision on one SDK child's original review; no Session-wide approval. */
@@ -314,6 +314,6 @@ export interface AssistantSdkSubtaskReview {
   version: string;
   decision: "approve" | "reject";
   note?: string;
-  remember?: "permanent";
+  remember?: AgentReviewRemember;
   lifespan?: "permanent" | "once";
 }

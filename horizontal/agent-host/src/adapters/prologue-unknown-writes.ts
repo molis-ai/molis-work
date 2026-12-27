@@ -74,7 +74,7 @@ export async function settleOnBoard({ runtime, state: { settledRuns } }: { reado
       const done = await onBoard(runtime, boards, proposal);
       if (done === undefined) continue;
       // The runtime takes no word for what happened but in this form; its reason says whose word it is.
-      await runtime.effects.reconcile(ref, { kind: done ? "person-confirmed-happened" : "known-not-happened", why: `The task board of this Host: ${done ? "it has what the call brought about" : "nothing of it was begun"}` });
+      await settledRuns.answered(ref.id, () => runtime.effects.reconcile(ref, { kind: done ? "person-confirmed-happened" : "known-not-happened", why: `The task board of this Host: ${done ? "it has what the call brought about" : "nothing of it was begun"}` }));
       const { run: of, toolCall } = proposal.origin ?? {};
       if (of) settledRuns.add(of, toolCall ? { call_id: toolCall, settled: { outcome: done ? "completed" : "failed", at: new Date().toISOString(), by: "board" } } : undefined);
     } catch { /* One that cannot be settled stays unknown, and keeps no other. */ }
@@ -224,7 +224,7 @@ export function bindUnknownWrite({ runtime, state, index }: Deps, queue: AgentRe
         await index.update(await headOf(index, session), saved => { (saved.settled_writes ??= {})[ref.id] = said; });
         control.assertCurrent();
         const why = JSON.stringify({ actor_id: said.actor_id, at: said.at, ...(reason ? { reason } : {}) });
-        const now = await runtime.effects.reconcile(ref, happened ? { kind: "person-confirmed-happened", why } : { kind: "known-not-happened", why });
+        const now = await state.settledRuns.answered(ref.id, () => runtime.effects.reconcile(ref, happened ? { kind: "person-confirmed-happened", why } : { kind: "known-not-happened", why }));
         if (now.state !== "completed" && now.state !== "failed") throw agentErrors.review_unreadable("The answer was not taken by the execution record", { key: "workbench.agent-review.owner-unreadable" });
         settleSaid(queue, review_id, now, said);
         if (run) state.settledRuns.add(run, toolCall ? { call_id: toolCall, settled: outcomeOf(said) } : undefined);
@@ -251,9 +251,11 @@ export async function saidOfRuns(runtime: Pick<Runtime, "effects">, index: Pick<
 /** What the person said of such writes since the conversation's last round began, for the next one: each write as the model proposed it. */
 export function saidSinceLastRound(runtime: Pick<Runtime, "effects">, index: Pick<SessionIndex, "attempts" | "settled_writes">): object[] {
   const last = [...index.attempts].reverse().find(attempt => attempt.run_id)?.started_at ?? "";
-  return Object.entries(index.settled_writes ?? {}).filter(([, said]) => said.at > last).map(([id, { happened, at, reason }]) => {
-    const proposal = runtime.effects.get({ kind: "effect", id, revision: 1 })?.proposal, subject = proposal?.subject;
-    return { ...(subject?.what === "tool" ? { tool: subject.name, input: subject.input } : { operation: proposal?.summary ?? id }), happened, said_at: at, ...(reason ? { reason } : {}) };
+  return Object.entries(index.settled_writes ?? {}).filter(([, said]) => said.at > last).flatMap(([id, said]) => {
+    const effect = runtime.effects.get({ kind: "effect", id, revision: 1 }), subject = effect?.proposal.subject, { happened, at, reason } = said;
+    // Kept before the runtime took it: where its own outcome came first, what they said is not what became of it.
+    if (effect && effect.state !== outcomeOf(said).outcome) return [];
+    return [{ ...(subject?.what === "tool" ? { tool: subject.name, input: subject.input } : { operation: effect?.proposal.summary ?? id }), happened, said_at: at, ...(reason ? { reason } : {}) }];
   });
 }
 

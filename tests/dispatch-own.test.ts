@@ -64,6 +64,20 @@ test("a stop ends the round it was pressed on and what that waits for, and not o
   assert.equal((await w.ended(second)).phase, "stopped");
 });
 
+test("a stop ends the reply alone: the helper it has in the background goes on, and what it finds is taken up here", { timeout: 60_000 }, async t => {
+  const held = Promise.withResolvers<void>(), writing = Promise.withResolvers<void>(), control = { beforeEffect: async () => {}, assertCurrent: () => {} };
+  t.after(() => { held.resolve(); writing.resolve(); });
+  const w = await world(t, { parent: [() => step, () => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES", idempotencyKey: "figures", background: true } } }), async () => { await writing.promise; return "Too late."; }, () => "The figures are right."],
+    part: [async () => { await held.promise; return "Sources listed."; }] }, { answered: true }), by = await w.authority();
+  const of = await w.dispatches.open({ title: "Figures", role_id: "editor" }, by), ref = await w.dispatches.startOwn(of, { task: "WRITE_THE_REPORT" }, by), helper = async () => (await w.adapter.subagents!.list(ref))[0]?.state;
+  await until(async () => w.seen.parent.length === 3 && w.seen.part.length === 1);
+  assert.equal(await w.dispatches.stopOwn(of, ref.run_id, control), true);
+  assert.equal((await w.ended(ref)).phase, "stopped");
+  assert.equal(await helper(), "running");
+  held.resolve();
+  await until(async () => await helper() === "completed");
+});
+
 test("whoever may start no round has one do no more, and can still stop it", { timeout: 60_000 }, async t => {
   const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } })], part: [] }), by = await w.authority(), lacks = () => { throw new ActionError("actions.plugin_permission", "Taken back", { text_key: "common.error.forbidden" }); };
   const of = await w.dispatches.open({ title: "Figures", role_id: "talker" }, by), { run_id } = await w.dispatches.startOwn(of, { task: "Check." }, by), run = { session_id: of.id, run_id };
@@ -448,8 +462,8 @@ test("an answer that the next round took up stands on the plugin's page as the p
   const answer = { id: "answer", label: "answer", ref: JSON.stringify({ pending_id: question!.pending_id, pending_revision: question!.pending_revision, text: "March, the 3rd" }) };
   assert.deepEqual(await source.act(await view(), answer, "a1", signal), { state: "applied" });
   await until(async () => { const rounds = await w.rounds(of.id); return rounds.length === 2 && rounds[1]!.ended_at; });
-  const shown = (await view()).messages.map(({ role, content }) => [role, "text" in content ? content.text : ""]);
-  assert.deepEqual(shown.filter(([role]) => role !== "notice"), [["user", "March, the 3rd"], ["assistant", "March it is."]]);
+  const shown = (await view()).messages.map(({ role, content }) => [role, "text" in content ? content.text : "html" in content ? content.html : ""]);
+  assert.deepEqual(shown.filter(([role]) => role !== "notice"), [["user", "March, the 3rd"], ["assistant", "<p>March it is.</p>"]]);
   assert.ok(!JSON.stringify(shown).includes("previous run") && !JSON.stringify(shown).includes(question!.pending_id));
 });
 

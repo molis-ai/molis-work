@@ -55,6 +55,11 @@ export interface PluginNotificationPost {
   readonly body?: string | TextRef;
   /** The object it opens: the page of a plugin enabled in this partition, the object's id there, and its name, which its tab carries. */
   readonly open?: { readonly surface: string; readonly id: string; readonly title: string };
+  /**
+   * The person is asked for something, and what it is about goes on only once they have done it. It counts until then, also when they have
+   * seen it, and does not leave their list by itself: `settle` takes it down, so it needs `open`. News, however urgent, does not wait.
+   */
+  readonly waits?: true;
 }
 
 /** What is over: every notification of this plugin about one object, whichever kind it was, or only those said under certain keys. */

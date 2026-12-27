@@ -211,10 +211,17 @@ export interface MaterialsPinnedResult { items: Array<{ version: ArtifactReferen
 /** Where a person was last reading in this project: a folder of it and a path in it, never an absolute path. */
 export interface MaterialsPosition { workspace_id: string; path: readonly string[] }
 
-// Reading a folder needs the one workspace read action and the project's folders; the callers hold `workspace:read` for it.
-const materialsReading = { permissions: ["workspace:read"], required_actions: [
+/** A directory list for the picker. Only the name and reference cross the boundary. */
+export interface MaterialsFolderPage {
+  entries: { title: string; subject: ActionSubject }[];
+  truncated: boolean;
+}
+const folderPage = /* @__PURE__ */ closed({ entries: { type: "array", items: closed({ title: text, subject }) }, truncated: { type: "boolean" } });
+// Names come from the project catalog alone. Opening any folder additionally requires the workspace file reader.
+const directoryReading = { permissions: ["workspace:read"], required_actions: [{ capability_id: "projects.directories.get" }] };
+const materialsReading = { ...directoryReading, required_actions: [
   { capability_id: workspaceReadActions.file.capability_id },
-  { capability_id: "projects.directories.get" },
+  ...directoryReading.required_actions,
 ] };
 const capturePort = { enum: ["before", "after", "selection"] } as const;
 const cursorShape = { type: "string", minLength: 1 } as const;
@@ -227,19 +234,19 @@ const cursorShape = { type: "string", minLength: 1 } as const;
  * The platform's materials service (Files retirement, specs/batch-06-shared-tools §3 and materials-ui-contract §1, §5): open a file of the
  * project's folders, fix what was seen as a process item, and read a reference back. Project, person and calling plugin come from the call.
  */
-export interface MaterialsFolderPage {
-  entries: { title: string; subject: ActionSubject }[];
-  truncated: boolean;
-}
-
 export const materialsActions = /* @__PURE__ */ (() => ({
+  roots: {
+    capability_id: "materials.folder.roots", operation: "query",
+    action: { title: "List project folders", description: "List the current project's folder names and references for the person without reading their contents.",
+      kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], subject_kinds: ["project"], ...directoryReading,
+      input_schema: inputSchemaFor<Record<string, never>>()(closed({})), output_schema: folderPage },
+  } as ActionDefinition<Record<string, never>, MaterialsFolderPage>,
   browse: {
     capability_id: "materials.folder.browse", operation: "query",
-    action: { title: "Browse a project folder", description: "List the project folders or one level of a linked folder for the person. No file is opened.",
+    action: { title: "Browse a project folder", description: "List one level of a linked folder for the person. No file is opened.",
       kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], subject_kinds: [WORKSPACE_FOLDER_SUBJECT_KIND], ...materialsReading,
-      input_schema: inputSchemaFor<{ folder_id?: string }>()(closed({ folder_id: text }, [])),
-      output_schema: closed({ entries: { type: "array", items: closed({ title: text, subject }) }, truncated: { type: "boolean" } }) },
-  } as ActionDefinition<{ folder_id?: string }, MaterialsFolderPage>,
+      input_schema: inputSchemaFor<{ folder_id: string }>()(closed({ folder_id: text })), output_schema: folderPage },
+  } as ActionDefinition<{ folder_id: string }, MaterialsFolderPage>,
   open: {
     capability_id: "materials.open",
     operation: "command",

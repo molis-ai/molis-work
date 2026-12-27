@@ -25,7 +25,7 @@ export function toggleMatterFolder(button: HTMLElement, row: HTMLElement, id: st
     branch.replaceChildren(); branch.setAttribute("aria-busy", "true");
     status(t.text("workbench.side-panel-files.loading-materials"));
     try {
-      const page = await browser.read("/api/materials/browse", id ? { folder_id: id } : {});
+      const page = id === undefined ? await browser.read("/api/materials/roots", {}) : await browser.read("/api/materials/browse", { folder_id: id });
       if (!branch.isConnected) return;
       branch.replaceChildren();
       for (const { subject, title } of page.entries) {

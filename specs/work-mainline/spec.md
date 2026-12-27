@@ -119,9 +119,9 @@
 **2026-12-27 · 关联内容，第三版定样。** 一骏确认[第三版](../../docs/design/matter-links/index.html)的事项流交互。以下细化 MLN-05、07。放映会文案、地图和具体修改动作是样例，正式工作台沿用每件事的真实资料和所属插件提供的操作。
 
 - 在事项流里直接处理当前事项。标题与回形针打开同一个浮窗，悬停预览，移入窗内可操作，移开收起。点击固定，切看另一件仅换浮窗内容，关闭或按 Esc 回原处。查看下一件的资料不改变在办事项、先后或委托，保留「先做这件」等独立操作。尚未归属事项的步骤不猜归属。窄窗点按用底部浮层。右下角快捷工具及「更多」都不设入口。
-- 可以直接关联项目目录或已获准访问的整个文件夹。只记一条引用，打开后按层浏览。助理为这件事新建的成果自动关联。对已有资料取本事项的助理对话已引用的对象和已成功修改的对象，区分两种理由，确认后才关联，可以忽略、撤销。对话未指定事项时，只有单独关联到一件未完成事项才能据此推荐。悬停时不调用模型，也不扫描整个项目。移出关联不删除原件。
+- 可以直接关联项目目录或已获准访问的整个文件夹。只记一条引用，打开后按层浏览。项目清单只返回有权限的目录名称与引用，不读取磁盘。展开具体目录时再按当前项目的目录权限读取一层。助理为这件事新建的成果自动关联。对已有资料取本事项的助理对话已引用的对象和已成功修改的对象，区分两种理由，确认后才关联，可以忽略、撤销。对话未指定事项时，只有单独关联到一件未完成事项才能据此推荐。悬停时不调用模型，也不扫描整个项目。移出关联不删除原件。
 - 从事项流临时查看的资料只跟随本页，离开页面即收起，不能覆盖原有的侧栏、写入其他事项的窗口布局或打断编辑。浮窗按事项标识读取主线的关联内容，拒绝过期响应。无权查看不显示原名，失败可重试。已有资料、成果和文件夹只据有权限的真实引用呈现，文件夹已覆盖的条目不重复推荐。
-- 工作台事项流、事项页与右侧工具以实际浏览器验证。运行 `pnpm --filter @molis-ai/molis-work-app-workbench run build` 及 `tests/matters-page.e2e.test.ts`、`tests/matters-contents.e2e.test.ts`、`tests/matters-assistant.e2e.test.ts`、`tests/assistant-work-line.test.ts`、`tests/system-materials-actions.test.ts`、`tests/pr34-settings-failures.test.ts`，核对悬停离开、固定切换、关闭、返回、触屏、保持在办事项和失败重试。
+- 工作台事项流、事项页与右侧工具以实际浏览器验证。运行 `pnpm --filter @molis-ai/molis-work-app-workbench run build` 及 `tests/matters-page.e2e.test.ts`、`tests/matters-contents.e2e.test.ts`、`tests/matters-assistant.e2e.test.ts`、`tests/assistant-work-line.test.ts`、`tests/system-materials-actions.test.ts`、`tests/action-read-history.test.ts`、`tests/pr34-settings-failures.test.ts`，核对悬停离开、固定切换、关闭、返回、触屏、保持在办事项和失败重试。
 
 切到一件事项，这些一起换：
 

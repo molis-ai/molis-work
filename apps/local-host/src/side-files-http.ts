@@ -348,6 +348,7 @@ export async function handlePersonActionRoutes(
  * the folder read the service asks; what each may do is the action's to decide, and its refusal is passed on as it is.
  */
 const MATERIALS_POSTED: Readonly<Record<string, ActionDefinition<unknown, unknown>>> = {
+  roots: materialsActions.roots,
   browse: materialsActions.browse,
   open: materialsActions.open,
   read: materialsActions.read,

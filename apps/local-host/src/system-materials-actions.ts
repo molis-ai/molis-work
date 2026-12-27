@@ -379,13 +379,15 @@ function materialsFiles({ ports, nested, folders, read, readWindow }: MaterialsC
     return { listing, title: root?.display_name ?? named.path.at(-1)!, workspace: named.workspace_id };
   };
   return [
+    bindActionHandler(materialsActions.roots, async (_input, caller) => {
+      const { directories } = await folders(nested(caller, materialsActions.roots));
+      const entries = directories.map(folder => ({
+        title: folder.display_name, subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: workspaceFileSubjectId(folder.workspace_id, []) },
+      }));
+      return { entries, truncated: false };
+    }),
     bindActionHandler(materialsActions.browse, async (input, caller) => {
-      const call = nested(caller, materialsActions.browse);
-      if (input.folder_id === undefined) {
-        const entries = (await folders(call)).directories.map(folder => ({ title: folder.display_name, subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: workspaceFileSubjectId(folder.workspace_id, []) } }));
-        return { entries, truncated: false };
-      }
-      const { listing, workspace } = await directory(call, input.folder_id);
+      const { listing, workspace } = await directory(nested(caller, materialsActions.browse), input.folder_id);
       const entries = listing.entries.filter(entry => entry.kind === "file" || entry.kind === "directory" && !isSkippedFolder(entry.name, "workspace"))
         .map(entry => ({ title: entry.name, subject: { kind: entry.kind === "directory" ? WORKSPACE_FOLDER_SUBJECT_KIND : WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(workspace, entry.path) } }));
       return { entries, truncated: listing.truncated };

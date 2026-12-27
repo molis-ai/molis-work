@@ -275,9 +275,12 @@ test("one work item link follows the readable folder, including newly added chil
   const prefix = `/projects/${project.project_id}/api`;
   type Subject = { kind: string; id: string };
   type Listing = { entries: { title: string; subject: Subject }[] };
-  const browse = (folder_id?: string) => web.post<Listing>(prefix + "/materials/browse", folder_id ? { folder_id } : {});
-  const root = (await browse()).entries.find(row => row.subject.id === workspaceFileSubjectId(output.workspace_id, []))!;
-  assert.equal(root.title, output.display_name);
+  const browse = (folder_id: string) => web.post<Listing>(prefix + "/materials/browse", { folder_id });
+  const { entries: roots } = await web.post<Listing>(prefix + "/materials/roots", {});
+  const root = roots.find(row => row.subject.id === workspaceFileSubjectId(output.workspace_id, []))!;
+  assert.deepEqual(root, { title: output.display_name, subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: workspaceFileSubjectId(output.workspace_id, []) } });
+  await assert.rejects(call(materialsActions.roots, {}, person([], project.project_id)), { code: "actions.forbidden" });
+  await assert.rejects(web.post(prefix + "/materials/browse", {}), { code: "actions.input_invalid" });
   const plans = (await browse(root.subject.id)).entries.find(row => row.title === "方案")!;
   assert.equal(plans.subject.kind, WORKSPACE_FOLDER_SUBJECT_KIND);
   const { item: { item_id } } = await web.post<{ item: { item_id: string } }>(prefix + "/mainline/items/create", { name: "Launch" });

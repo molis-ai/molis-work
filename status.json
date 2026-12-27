@@ -1,6 +1,6 @@
 {
   "revision": "9cf9ba958bb1eae208dc9bff301520e92dce2592",
-  "generatedAt": "2026-12-27T02:13:21Z",
+  "generatedAt": "2026-12-27T02:54:07Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10137,6 +10137,10 @@
     {
       "number": 4177,
       "title": "fix: 修复 2026-12-25 日评复核确认的 P0/P1/P2 缺陷与文档/Skill 收口"
+    },
+    {
+      "number": 4178,
+      "title": "包边界：产品代码不许引用宿主的测试入口"
     }
   ]
 }

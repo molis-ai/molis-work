@@ -11,7 +11,7 @@ import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/action
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
-import type { SendAsk } from "../plugins/native/git/src/pull-send-schemas.js";
+import type { SendAsk } from "../plugins/native/git/src/schemas.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { fakeGithub, HEAD } from "./fixtures/github-pulls.js";
 import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";

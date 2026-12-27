@@ -1,7 +1,6 @@
 import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
-import type { PullsAnswer } from "../pull-schemas.js";
-import type { PullSend } from "../pull-send-schemas.js";
+import type { PullsAnswer, PullSend } from "../schemas.js";
 import { rememberForm } from "./form-drafts.js";
 import { home } from "./list.js";
 import { currentResult, inFolder, request, selectResult, tell, type GitPage } from "./page.js";

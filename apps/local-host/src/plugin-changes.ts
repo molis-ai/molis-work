@@ -1,5 +1,6 @@
-import type { ActionReference, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionReference, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionResultSubject, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { HostCapabilityInvocation, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentActionStep, AgentRunView, AgentStepUndo } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { hostLog, readWorkbenchRef } from "@molis-ai/molis-work-host-base";
 import { GATEWAY_TOOLS } from "@molis-ai/molis-work-service-agent-host";
@@ -9,6 +10,7 @@ import { titleIn } from "./assistant/assistant-present.js";
 import {
   actionKey, type ChangeUndo, CHANGE_UNDOS_HOME_TABLES, directEligible, readUndos, spentUndos, TakingBack, UNDONE_TITLE, undoneSince, undoneText, undoOf, undosTold, undosToTell, undoView, writeUndo,
 } from "./change-undos.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
 
 /**
  * What a plugin's AI changes without asking, as the Assistant does (change-undos.ts): which changes those are for one round, their record under the
@@ -109,6 +111,15 @@ export function undoReader(home: string): (run: AgentRunView) => AgentRunView {
 }
 
 const taking = new TakingBack(() => new Date());
+
+/** One action as the person who pressed calls it themself, for as long as that press may act. */
+export const asPresser = (localHost: Pick<MolisWorkLocalHost, "actionClient" | "localPersonContext">, reference: LocalHostProjectReference, press: HostCapabilityInvocation) => async (action: ExactActionReference): Promise<(input: unknown) => Promise<unknown>> => {
+  const person = await localHost.localPersonContext(reference, press.signal);
+  const caller: ActionCallContext = { ...person, allowed_actions: [action],
+    validate_authority: async (...ref) => { await person.validate_authority?.(...ref); await press.beforeEffect(); },
+    assert_authority_current: (...ref) => { person.assert_authority_current?.(...ref); press.assertAuthorityCurrent(); } };
+  return input => localHost.actionClient(reference).invoke(caller, action, input);
+};
 
 /** The person takes one back that this round shows, and no other. `person`: that one action, as they call it themself. */
 export async function takeBack(home: string, project_id: string, run: AgentRunView, undoId: string, person: (action: ExactActionReference) => Promise<(input: unknown) => Promise<unknown>>, assertCurrent: () => void): Promise<AgentStepUndo> {

@@ -86,8 +86,7 @@ import { actionPermission, servicePermission } from "./permission-host.js";
 import { ACTIONS_DELEGATE_PERMISSION, carriedPermissions, hostServiceEffect } from "./plugin-callers.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
 import type { PluginReviewsHostPorts } from "./plugin-reviews-service.js";
-import { RoundChanges, takeBack, undoneFor } from "./plugin-changes.js";
-import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
+import { asPresser, RoundChanges, takeBack, undoneFor } from "./plugin-changes.js";
 import { runReader } from "./web-mcp-action-settings.js";
 import { hostSearchPathNow, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
@@ -430,16 +429,8 @@ function registerAgentCompositionActions(
       projectId: runtime => runtime.project_id,
       readableRun: async (runtime, run) => run.activity.some(step => step.capability || step.child_run)
         ? (await runReader(options.localHost, options.homeDirectory ?? resolveConfiguredHome(), { project_id: runtime.project_id, storage_key: runtime.store.path }))(run) : run,
-      takeBack: (runtime, run, undoId, invocation) => {
-        const reference = { project_id: runtime.project_id, storage_key: runtime.store.path };
-        return takeBack(options.homeDirectory ?? resolveConfiguredHome(), runtime.project_id, run, undoId, async action => {
-          const person = await localWebActionContext(options.localHost, reference, LOCAL_OWNER_PERMISSIONS, invocation.signal);
-          const caller: ActionCallContext = { ...person, allowed_actions: [action],
-            validate_authority: async (...ref) => { await person.validate_authority?.(...ref); await invocation.beforeEffect(); },
-            assert_authority_current: (...ref) => { person.assert_authority_current?.(...ref); invocation.assertAuthorityCurrent(); } };
-          return input => options.localHost.actionClient(reference).invoke(caller, action, input);
-        }, () => { invocation.assertAuthorityCurrent(); });
-      },
+      takeBack: (runtime, run, undoId, press) => takeBack(options.homeDirectory ?? resolveConfiguredHome(), runtime.project_id, run, undoId,
+        asPresser(options.localHost, { project_id: runtime.project_id, storage_key: runtime.store.path }, press), () => { press.assertAuthorityCurrent(); }),
       mcpChanged: (runtime, runtimeId, library, owner, check) => externalMcp.sync(runtime, runtimeId, library, owner, check),
       answerAside: (runtime, aside, invocation) => answerAside({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: ownInference }, aside,
         {

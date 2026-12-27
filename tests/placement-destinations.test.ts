@@ -69,5 +69,5 @@ test("a plugin that declares once that it takes text is a place in every list, t
   await home.web.post(`${prefix}/mainline/receive`, { place: `${note!.kind}:${note!.id}`, source, title: "放映结果", text: "放映结果\n来了 12 人" });
   assert.deepEqual((await invoke<{ text: string; from: string }[]>(PACKAGE_ACTIONS.list, {})).map(({ text, from }) => [text, from]), [["露台放映\n周六先试一次。\n带延长线。", `lingguang_spark:${spark.id}`], ["放映结果\n来了 12 人", `lingguang_spark:${spark.id}`]]);
   await project.disable(PACKAGE_PLUGIN_ID);
-  await assert.rejects(convert(note!.to, "c3"), /没有可以接收内容的插件/u);
+  await assert.rejects(convert(note!.to, "c3"), { code: "placement.target_unavailable" });
 });

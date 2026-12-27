@@ -1,6 +1,6 @@
 {
   "revision": "bdc15ed9d7c4e425b4e4b83573cbc9964bd02af4",
-  "generatedAt": "2026-12-27T17:00:07Z",
+  "generatedAt": "2026-12-27T17:24:01Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 2,
@@ -10219,6 +10219,14 @@
     {
       "number": 4272,
       "title": "恢复收件箱文稿时保留原文和请求编号，明确来源与下一步"
+    },
+    {
+      "number": 4273,
+      "title": "fix(workbench): 说明数据打不开的原因，并反馈诊断编号是否复制成功"
+    },
+    {
+      "number": 4274,
+      "title": "等待者和 Coding 按待答问题及修订识别同数量换题"
     }
   ]
 }

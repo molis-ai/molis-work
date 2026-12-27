@@ -1,7 +1,7 @@
 import { renderMenu, renderMenuItem } from "./feedback.js";
 import { type AttrValue, cx, escapeHtml, renderAttrs } from "./html.js";
 import { icon, renderButton } from "./state-ring.js";
-import { t as uiText } from "./text.js";
+import { t as uiText } from "#ui-text";
 
 /**
  * A page's head: its name is the largest words on the screen, with a quiet count beside it and the page's tools on the

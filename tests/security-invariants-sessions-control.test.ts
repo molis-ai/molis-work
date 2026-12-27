@@ -12,7 +12,7 @@ import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { SessionsService } from "@molis-ai/molis-work-service-sessions";
 import { PRODUCT_VERSION } from "../apps/local-host/dist/product-version.js";
 import { createHostSessionAsksPort } from "../apps/local-host/dist/session-asks.js";
-import { personNotifications } from "../apps/local-host/dist/notifications/list.js";
+import { personNotifications } from "../apps/local-host/dist/notifications/person-notices.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";

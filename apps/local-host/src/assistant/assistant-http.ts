@@ -21,7 +21,7 @@ import { projectPluginRoles, scopedRoles } from "../plugin-local-tools-service.j
 import { assistantLineAcceptance } from "../acceptance-review.js";
 import { ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable, assistantRelatedRegistration, type RelatedWorksSource, assistantThreadRegistration, registerAssistantRuleActions } from "./assistant-line-actions.js";
 import { assistantWorkLineRegistration, readPersonPath } from "./assistant-work-line.js";
-import { putOffWaiting } from "../notifications/later.js";
+import { putOffWaiting } from "../notifications/http.js";
 import { waitingPlace } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
 import { onAttentionChangeOf } from "@molis-ai/molis-work-service-attention";
@@ -65,7 +65,7 @@ import { assistantSurroundings, assistantWorkConnections, prepareWorkConnectionA
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantAsksPerson } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PersonNotifications } from "@molis-ai/molis-work-contracts/services/notifications";
-import { personNotifications } from "../notifications/list.js";
+import { personNotifications } from "../notifications/person-notices.js";
 import { assistantPermissionCaller } from "./assistant-work-permissions.js";
 import type { AssistantPersonDecision } from "./assistant-executor.js";
 import { workTakers } from "../work-takers.js";
@@ -392,7 +392,7 @@ async function roleResolvers(ports: AssistantHttpPorts, project: LocalHostProjec
  * The person's notifications for the page, with `surface` in front. Reading the works is what notices a change of state, so a closed panel
  * still hears that a round finished; what the person already acted on in its plugin is not news any more. Whether something still waits for
  * them is asked where it waits: the approval queue, or the conversation itself. What is told of a part of a plugin's conversation stands until it is
- * taken down (`notifications/parts.ts`).
+ * taken down (`notifications/person-notices.ts`).
  */
 export async function assistantNotifications(ports: AssistantHttpPorts, surface: string | null): Promise<PersonNotifications> {
   const { service, store } = assistantServiceFor(ports);

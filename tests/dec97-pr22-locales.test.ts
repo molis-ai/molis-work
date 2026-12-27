@@ -14,7 +14,7 @@ import { agentDisplayModel, agentSourceTitle } from "../apps/local-host/dist/age
 import { promptOverrideActions } from "../apps/local-host/dist/agent-definitions/kit-report.js";
 import { describeReview } from "../apps/local-host/dist/assistant/assistant-present.js";
 import { ASSISTANT_FOLLOW_UP_ACTIONS } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
-import { QUIET_ACTIONS } from "../apps/local-host/dist/notifications/quiet.js";
+import { QUIET_ACTIONS } from "../apps/local-host/dist/notifications/http.js";
 import { assistantSettingActions } from "../apps/local-host/dist/assistant/assistant-setting-records.js";
 import { tierOf } from "@molis-ai/molis-work-service-computer";
 import { SYSTEM_LIBRARY_WORDS } from "../apps/local-host/dist/system-action-words.js";

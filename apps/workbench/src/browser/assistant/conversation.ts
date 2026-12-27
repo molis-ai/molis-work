@@ -176,7 +176,7 @@ function pendingMessages(thread: HTMLElement, session: Session, say: ReadText, s
 
 interface Options {
   paintJump: (state: "following" | "detached") => void;
-  reaskQuestion: (work: AssistantWork, round: Round, question: Question) => Promise<void>;
+  reaskQuestion: (work: AssistantWork, run_id: string, question: Question) => Promise<void>;
   showError: (error: unknown) => void;
   reviews: ReturnType<typeof createReview>;
   adoptView: (id: string, view: View, surfaceProblem?: boolean) => boolean;
@@ -521,17 +521,26 @@ export function createConversation(options: Options) {
   const mountedReviews = new WeakMap<HTMLElement, ReturnType<typeof reviews.mountWorkReview>>();
   const renderReview = (card: HTMLElement, work: AssistantWork, review: Review) => {
     let mounted = mountedReviews.get(card);
+    // One a sub-task asks is decided in that sub-task, whose own view comes back: this conversation is read again.
+    const asks = review.delegated_from?.work_id;
     if (!mounted) {
-      mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: (decision, version, more) => api("/works/" + encodeURIComponent(work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more }), refresh: next => { if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error) });
+      mounted = reviews.mountWorkReview(card, review, { current: () => card.isConnected, decide: (decision, version, more) => api("/works/" + encodeURIComponent(asks ?? work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...more }), refresh: next => { if (asks) void refresh().then(poll); else if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error) });
       mountedReviews.set(card, mounted);
     } else mounted.update(review);
   };
   /** What the person has to decide stands under the line of the round that needs it, with nothing it did not ask for in between. Without a round it stands at the end. */
   const putReviews = (parent: HTMLElement, work: AssistantWork, round: Round | null, put: Put) => {
-    const here = (session.view?.reviews ?? []).filter(review => round ? review.run_id === round.run_id : !session.view!.rounds.some(one => one.run_id === review.run_id));
+    const here = [...(session.view?.reviews ?? []).filter(review => round ? review.run_id === round.run_id : !session.view!.rounds.some(one => one.run_id === review.run_id)),
+      ...(round ? [] : session.view?.delegated_reviews ?? [])];
     for (const card of [...parent.children] as HTMLElement[]) if (card.dataset.review && !here.some(review => review.review_id === card.dataset.review)) removeReview(card);
     for (const review of here) { const card = keyed(parent, "data-review", review.review_id, () => el("div", "assistant-card assistant-card--review")); renderReview(card, work, review); put(card); }
   };
+  const putQuestions = (parent: HTMLElement, work: AssistantWork, asked: Question[], runOf: (question: Question) => string, put: Put) => {
+    for (const card of [...parent.children] as HTMLElement[]) if (card.dataset.question && !asked.some(({ pending_id }) => pending_id === card.dataset.question)) { releaseQuestions(card); card.remove(); }
+    for (const question of asked) { const card = keyed(parent, "data-question", question.pending_id, () => el("div")); renderQuestion(card, work, runOf(question), question); put(card); }
+  };
+  /** What the person has to say to what works below this conversation, at its end: it stays where it is whatever this conversation goes on with. */
+  const putBelow = (parent: HTMLElement, work: AssistantWork | null, put: Put) => putQuestions(parent, work!, work ? session.view?.delegated_questions ?? [] : [], question => question.delegated_from!.run_id, put);
   const sayOfWrite = async (card: HTMLElement, work: AssistantWork, action: string) => {
     const row = card.querySelector<HTMLElement>(".assistant-card-actions")!, press = (busy: boolean) => { row.ariaBusy = String(busy); for (const one of row.querySelectorAll("button")) one.ariaDisabled = String(busy); };
     if (row.ariaBusy === "true") return;
@@ -634,9 +643,7 @@ export function createConversation(options: Options) {
     const taken = takenPictures(node, round.pictures ?? [], ({ picture_id }) => api<{ image: PictureData }>(workApiPath(work.work_id, `/rounds/${encodeURIComponent(round.run_id)}/pictures/${encodeURIComponent(picture_id)}`), "GET", undefined, undefined, session.signal).then(({ image }) => image));
     if (taken) put(taken);
     slot("after", parts.after); slot("memory", memoryAck(run, session.view, session.project?.title));
-    const pendingQuestions = round.awaiting_input || [];
-    [...node.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.question && !pendingQuestions.some((q) => q.pending_id === card.dataset.question)) { releaseQuestions(card); card.remove(); } });
-    pendingQuestions.forEach((question) => { const card = keyed(node, "data-question", question.pending_id, () => el("div")); renderQuestion(card, work, round, question); put(card); });
+    putQuestions(node, work, round.awaiting_input, () => round.run_id, put);
     renderCards(node, work, (session.view?.cards || []).filter((card) => card.run_id === round.run_id && !pageCard(card)), put);
     return node;
   };
@@ -644,5 +651,5 @@ export function createConversation(options: Options) {
     if (!session.signal.aborted && session.works.some(work => work.work_id === session.curId)) flushQuestions();
     releaseQuestions(); receipts.release(thread); connection.reset(); sources.reset(); clearBubble(); folds.reset(); session.justSent = undefined;
   };
-  return { reset, dispose: () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
+  return { reset, dispose: () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); }, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, putReviews, putBelow, putUnsettled, openOnItsPage, materialTitle, materialGlyph, materialWhere: (round: Round, index: number) => sources.location(round, index), sidePanelHere, readBack: sources.readBack, EXPIRED_IMAGE, releaseQuestions, drawn, bindText };
 }

@@ -65,6 +65,33 @@ test("Feed lists the five newest active articles per source, in source order, an
   feed.setDisposition(project_id, ids.get(1)!, "saved");
   assert.deepEqual((await query("", [{ id: "status", value: "saved" }])).sections, [{ title: "Zulu", rows: [oldest] }]);
 
+  await t.test("retiring a source preserves only the history the person kept, in Other", async () => {
+    const kept = addSource("Archive", 9), removed = addSource("Discard", 9);
+    const saved = add(kept, 9, "Invoice copy"), second = add(kept, 8, "Invoice draft");
+    feed.setDisposition(project_id, saved, "saved");
+    feed.setDisposition(project_id, add(kept, 7, "Invoice rejected"), "archived");
+    add(removed, 9, "Invoice removed");
+    feed.sources.retire(project_id, kept.source_id, "retain_history");
+    feed.sources.retire(project_id, removed.source_id, "delete_local_history");
+    const other = { key: "feed.ui.other-sources" };
+    const copy = { id: saved, title: "Invoice copy" }, draft = { id: second, title: "Invoice draft" };
+    const all = await query("Invoice");
+    assert.deepEqual(all.sections, [{ title_text: other, rows: [copy, draft] }]);
+    const choices = all.tools?.filters?.find(field => field.id === "source")?.choices;
+    assert.deepEqual(choices?.at(-1), { value: "other", label: other });
+    assert.ok(!choices?.some(choice => choice.value === kept.source_id || choice.value === removed.source_id));
+    const filters = [{ id: "source", value: "other" }];
+    const clipped = await query("", filters, 1);
+    assert.equal(clipped.more, 1);
+    assert.deepEqual(clipped.sections, [{ title_text: other, rows: [copy] }]);
+    assert.deepEqual((await query("Invoice", [{ id: "status", value: "saved" }])).sections,
+      [{ title_text: other, rows: [copy] }]);
+    feed.markRead(project_id, saved);
+    assert.deepEqual((await query("", [...filters, { id: "status", value: "unread" }])).sections,
+      [{ title_text: other, rows: [draft] }]);
+    assert.deepEqual((await query("Invoice", [{ id: "source", value: alpha.source_id }])).sections, []);
+  });
+
   for (const crossSource of [false, true]) {
     await t.test(`a new article in ${crossSource ? "an earlier" : "the same"} source keeps the last opened row without counting it as unread`, async () => {
       const search = crossSource ? "Bulletin" : "Dispatch", day = crossSource ? 13 : 10;

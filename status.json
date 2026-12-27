@@ -1,6 +1,6 @@
 {
-  "revision": "ea11059361795692651ac0ecc96535c0b78aa645",
-  "generatedAt": "2026-12-27T09:51:13Z",
+  "revision": "d42b76102065ab14ff014777a35590acd2b6e218",
+  "generatedAt": "2026-12-27T09:51:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8956,7 +8956,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ea11059361795692651ac0ecc96535c0b78aa645/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/d42b76102065ab14ff014777a35590acd2b6e218/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10132,10 +10132,6 @@
     {
       "number": 4193,
       "title": "修复工作台事项切换、拖放和审批卡的测试时序，同步登录与移动回归"
-    },
-    {
-      "number": 4203,
-      "title": "工作台右栏上沿与选中标签对齐"
     },
     {
       "number": 4205,

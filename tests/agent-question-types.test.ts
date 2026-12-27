@@ -7,7 +7,7 @@ import { agentQuestionHtml, QUESTION_CARD_TYPES, hostReferenceKinds, questionErr
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentPendingQuestion, AgentQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
+import { questionAnswer, questionProblems } from "@molis-ai/molis-work-plugin-sdk";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { chinesePagePacks, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -22,7 +22,7 @@ const ASKED = { why: "约下周的复盘会", questions: [
   { id: "title", type: "text", prompt: "会议标题", maxLength: 2 },
   { id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" },
   { id: "due", type: "date", prompt: "截止日期", required: false },
-  { id: "at", type: "datetime", prompt: "开会时间", min: "2026-10-19T09:00+08:00" },
+  { id: "at", type: "datetime", prompt: "开会时间", min: "2026-10-19T09:00:00.000000001+08:00" },
 ] };
 
 type Tool = { name: string; input_schema: { properties: { questions: { items: { properties: Record<string, { enum?: string[] }> } } } } };
@@ -77,6 +77,14 @@ test("AC-11 AC-27-1 AC-27-3 AC-27-5 AC-27-6: the model is offered the six types,
     return problems as Parameters<typeof questionErrors>[0];
   };
   const good = { t0: "Q4 发布复盘" + "计划".repeat(1500) + "长答案末尾", n1: "45", d2: "", w3: { date: "2026-10-23", time: "15:00" } };
+  // The card sends whole minutes. This one is still a nanosecond before the minimum the model set.
+  const [date, time] = localStamp("2026-10-19T09:00+08:00").split(" ");
+  const early = { ...good, w3: { date, time } };
+  const tooEarly = await refused(early);
+  assert.deepEqual(tooEarly, [{ question: 3, id: "at", reason: "too-early" }]);
+  const parsed = questionAnswer(early);
+  assert.ok(parsed && "answers" in parsed);
+  assert.deepEqual(questionProblems(questions, parsed.answers), tooEarly, "the same answer in a plugin without a run");
   // The field name only says how a value is read: a number sent under a text field's name is still the Runtime's to judge.
   const { n1, ...renamed } = good;
   assert.deepEqual(await refused({ ...renamed, t1: n1 }), [{ question: 1, id: "minutes", reason: "not-a-number" }], "a number question sent as text is refused, not taken");

@@ -51,7 +51,6 @@ html body.immersive-workbench[data-assistant-max] {
   & .workbench-header.immersive-titlebar:has(>.tab-strip)>.desktop-titlebar-drag { flex:1 1 0 }
   & .workbench-header.immersive-titlebar .tab-strip .tab-item[data-ear] { box-shadow:none; background:none; color:var(--muted) }
   & .workbench-directory { width:var(--conversation-width); margin-bottom:var(--dock-h); padding:0 }
-  & .workbench-directory>.assistant-directory { padding-bottom:var(--out) }
   & .workbench-directory>:not(.assistant-directory) { display:none }
   & .arrival>.assistant-directory { position:fixed; z-index:5; left:0; top:var(--conversation-top); bottom:var(--dock-h); width:var(--conversation-width) }
   & .arrival[data-assistant-directory=closed]>.assistant-directory { display:none }

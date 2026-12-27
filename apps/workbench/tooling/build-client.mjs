@@ -1,8 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import blockBridgeSource from "../src/browser/project-home-block-bridge.ts";
 import { settingsEntries } from "../dist/browser/settings/assets.js";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import {
@@ -17,12 +19,17 @@ import {
 } from "@molis-ai/molis-work-design-system";
 
 const compactor = fileURLToPath(new URL("../../../scripts/client-literals.mjs", import.meta.url));
-const compactClientScript = (source) => execFileSync(process.execPath, [compactor], {
-  input: source,
-  encoding: "utf8",
-  maxBuffer: 16 * 1024 * 1024,
-  stdio: ["pipe", "pipe", "inherit"],
-});
+const compactFile = file => execFileSync(process.execPath, [compactor, "--script", file], { stdio: "inherit" });
+
+// Keep large bundles off the synchronous child-process pipes. The compactor's
+// file mode also lets us process already emitted browser entries in place.
+function compactClientScript(source) {
+  using stage = mkdtempDisposableSync(join(tmpdir(), "molis-work-client-"));
+  const file = join(stage.path, "client.js");
+  writeFileSync(file, source);
+  compactFile(file);
+  return readFileSync(file, "utf8");
+}
 
 const DEFAULT_BROWSER = {
   bundle: true,
@@ -256,6 +263,16 @@ const [, frameResult, homeResult, subtaskResult, richTextResult] = await Promise
     ...DEFAULT_BROWSER,
     entryPoints: [fileURLToPath(new URL("../src/browser/project-home.ts", import.meta.url))],
     globalName: "molisWorkHomeView",
+    // The opaque iframe cannot resolve the parent's pooled names. Minify its typed
+    // function in its own scope, then include only the resulting source string.
+    plugins: [{
+      name: "home-block-bridge",
+      setup(api) {
+        api.onLoad({ filter: /[\\/]project-home-block-bridge\.ts$/ }, () => ({
+          loader: "text", contents: compactClientScript(blockBridgeSource).trim(),
+        }));
+      },
+    }],
     target: "es2022",
     legalComments: "none",
     write: false,
@@ -311,16 +328,13 @@ for (const asset of [
   "kit-client", "work-records-client", "evaluation-client", "sessions-client", "memory-client", "settings-memory-client",
   "mainline-client", "characters-client", "knowledge-client", "publishing", "make", "carry", "note", "setup-save", "side-arrival",
 ]) {
-  const file = new URL(`../dist/${asset}.js`, import.meta.url);
-  writeFileSync(file, compactClientScript(readFileSync(file, "utf8")));
+  compactFile(fileURLToPath(new URL(`../dist/${asset}.js`, import.meta.url)));
 }
 writeFileSync(new URL("../dist/capabilities-client.js", import.meta.url), compactClientScript(capabilitiesClientSource()));
 
 const source = workbenchClientSource();
 if (!source.startsWith(UI_REQUEST_CLIENT_SCRIPT)) throw new Error("Workbench request bootstrap must be first");
-// Home serializes the typed custom-block function into an opaque iframe. esbuild already
-// minifies it. Pooling literals in the parent would leave the frame with unbound names.
-const home = homeResult.outputFiles[0].text;
+const home = compactClientScript(homeResult.outputFiles[0].text);
 const body = compactClientScript(source.slice(UI_REQUEST_CLIENT_SCRIPT.length));
 writeFileSync(
   new URL("../dist/workbench-client.js", import.meta.url),

@@ -1,4 +1,3 @@
-import { ACCOUNT_CLIENT_SCRIPT } from "./scripts/account.js";
 import { renderKitSettings, renderPromptSettings, renderMemorySettings, renderWorkRecordsSettings, renderEvaluationSettings } from "./settings-capability-tabs.js";
 import { renderRuntimeSettings } from "./settings-runtimes.js";
 import { renderModelSettingsDocument } from "./settings-models.js";
@@ -6,9 +5,8 @@ import { ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, renderShellEnvironmentBadge
 import { renderLanguageHead } from "./language-resource.js";
 import { t as uiText, icon as modelIcon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBreadcrumb } from "@molis-ai/molis-work-design-system";
-import { SETTINGS_CLIENT_SCRIPT } from "./browser-assets.js";
+import { ACCOUNT_CLIENT_SCRIPT, CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT, SETTINGS_CLIENT_SCRIPT } from "./browser-assets.js";
 import { readFileSync } from "node:fs";
-import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import type { MolisWorkSettingsView } from "./settings-view.js";
 import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import { renderAppearanceNotice, renderAppearanceSettingsDocument, renderRuntimePlanDialog, appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts } from "./settings-appearance.js";

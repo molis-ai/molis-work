@@ -2,7 +2,8 @@ import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { BUILDER_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { HOST_FRAMED_SURFACES, pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench";
+import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
+import { pluginSurfaceClients } from "@molis-ai/molis-work-app-workbench/testing";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 

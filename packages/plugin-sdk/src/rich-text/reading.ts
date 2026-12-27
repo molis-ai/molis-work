@@ -1,6 +1,6 @@
 import type { UiFrameBlock } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, safeExternalHref } from "../ui/html.js";
-import { format } from "../ui/text.js";
+import { format } from "#ui-text";
 import { renderArtifactReading } from "../ui/citations.js";
 
 export const BLOCK_TAG_PATTERN = /<\/?(?:p|div|h[1-6]|blockquote|ul|ol|li|pre|hr|table|thead|tbody|tr|th|td|details|summary)\b[^>]*>/giu;

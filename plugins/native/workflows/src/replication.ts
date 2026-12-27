@@ -1,4 +1,4 @@
-import { definePluginSyncErrors, isIsoTimestamp, mergeOwnFields, splitFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
+import { definePluginSyncErrors, isIsoTimestamp, mergeOwnFields, splitRequiredFields, sqlPlaceholders } from "@molis-ai/molis-work-plugin-sdk";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { OVERVIEW_REFRESH_ENTRY_KEY, type PluginDueClient, type PluginSyncDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -144,9 +144,7 @@ function withExtras(
   });
 }
 function requiredSplit<F extends string>(value: unknown, fields: readonly F[]): { fields: Record<F, unknown>; rest: Record<string, unknown> } {
-  const split = splitFields(value, fields, invalid);
-  for (const field of fields) if (!Object.hasOwn(split.fields, field)) invalid();
-  return split as { fields: Record<F, unknown>; rest: Record<string, unknown> };
+  return splitRequiredFields(value, fields, invalid);
 }
 function parseWire(value: unknown, kind: Kind, ids: readonly string[], spaceId: string, projectId: string) {
   const envelopeSplit = requiredSplit(value, ["format", "spaceId", "project", "record"]);

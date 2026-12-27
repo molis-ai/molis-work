@@ -5,7 +5,7 @@ import type {
   RuntimeContextBindingPage,
   RuntimeContextBindingRecord,
 } from "@molis-ai/molis-work-contracts/modules/private-work-context";
-import type { SqliteDatabase } from "@molis-ai/molis-work-storage";
+import type { ProjectsSqliteDatabase } from "../sqlite.js";
 import { bindingErrors } from "./project-binding-validation.js";
 
 // ── context-binding-references.ts ──
@@ -61,7 +61,7 @@ interface RuntimeWorkspaceDefaultRecord {
 }
 
 export class RuntimeContextBindingRepository {
-  constructor(private readonly db: SqliteDatabase, private readonly options: {
+  constructor(private readonly db: ProjectsSqliteDatabase, private readonly options: {
     ledger: ContextLedgerApi;
     assertProject(projectId: string): void;
   }) {}
@@ -112,13 +112,13 @@ export class RuntimeContextBindingRepository {
       SET bound_by = ?, updated_at = ?
       WHERE binding_id = ?
       `).run(actorId, updatedAt, bindingId);
-      if (updated.changes) setBindingProject(this.options.ledger, bindingId, projectId, actorId, updatedAt);
+      if (Number(updated.changes)) setBindingProject(this.options.ledger, bindingId, projectId, actorId, updatedAt);
     }).immediate();
   }
 
   remove(bindingId: string, actorId: string, at: string): number {
     return this.db.transaction(() => {
-      const count = this.db.prepare("DELETE FROM runtime_context_bindings WHERE binding_id = ?").run(bindingId).changes;
+      const count = Number(this.db.prepare("DELETE FROM runtime_context_bindings WHERE binding_id = ?").run(bindingId).changes);
       if (count) removeBindingProject(this.options.ledger, bindingId, actorId, at);
       return count;
     }).immediate();
@@ -208,7 +208,7 @@ export class RuntimeContextBindingRepository {
       input.actor_id,
       input.created_at,
     );
-    return result.changes > 0;
+    return Number(result.changes) > 0;
   }
 
   rejectedProjectIds(runtimeId: string, stableWorkContextId: string): Set<string> {
@@ -300,7 +300,7 @@ export class RuntimeContextBindingRepository {
     const result = projectId === undefined
       ? this.db.prepare("DELETE FROM runtime_workspace_defaults WHERE canonical_path = ?").run(canonicalPath)
       : this.db.prepare("DELETE FROM runtime_workspace_defaults WHERE canonical_path = ? AND project_id = ?").run(canonicalPath, projectId);
-    return result.changes > 0;
+    return Number(result.changes) > 0;
   }
 
   removeProjectFacts(projectId: string, actorId: string, at: string): number {
@@ -318,7 +318,7 @@ export class RuntimeContextBindingRepository {
   }
 }
 
-export function createRuntimeContextBindingTables(db: SqliteDatabase): void {
+export function createRuntimeContextBindingTables(db: ProjectsSqliteDatabase): void {
   db.exec(`
     CREATE TABLE runtime_context_bindings (
       binding_id TEXT PRIMARY KEY, runtime_id TEXT NOT NULL, stable_work_context_id TEXT NOT NULL,
@@ -350,7 +350,7 @@ export function createRuntimeContextBindingTables(db: SqliteDatabase): void {
   `);
 }
 
-export function createRuntimeContextSetupRequestTable(db: SqliteDatabase): void {
+export function createRuntimeContextSetupRequestTable(db: ProjectsSqliteDatabase): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS runtime_context_setup_requests (
       runtime_id TEXT NOT NULL,
@@ -366,7 +366,7 @@ export function createRuntimeContextSetupRequestTable(db: SqliteDatabase): void 
   `);
 }
 
-export function createRuntimeContextSuggestionRejectionTable(db: SqliteDatabase): void {
+export function createRuntimeContextSuggestionRejectionTable(db: ProjectsSqliteDatabase): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS runtime_context_suggestion_rejections (
       runtime_id TEXT NOT NULL,

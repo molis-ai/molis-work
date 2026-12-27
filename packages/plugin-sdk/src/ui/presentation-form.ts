@@ -10,7 +10,7 @@ import { icon, PLUGIN_ICON_NAMES, type PluginIconName } from "./state-ring.js";
 import { formatDate, formatNumber } from "./message-format.js";
 import { renderMenu, renderMenuItem, renderPreviewCard } from "./feedback.js";
 import { stateRingFamily, type StateRingState } from "./state-ring.js";
-import { ownerFormatLocale, say } from "./text.js";
+import { ownerFormatLocale, say } from "#ui-text";
 import { tryOwnedTextRef } from "./text-lookup.js";
 import { sentTextOwner } from "./text-lookup.js";
 import { isRecord } from "../json-value.js";

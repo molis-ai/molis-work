@@ -8,7 +8,7 @@ import test from "node:test";
 import {
   RETURN_TRIP_RULES, createReturnOwner, needOfAddress, placeOf, readReturnTrips, returnGo, returnLanding, returnLink, returnTrip, startReturnWindow,
   type ReturnOwnerEnv, type ReturnPlaceRoot, type ReturnStorage, type ReturnTrip,
-} from "@molis-ai/molis-work-app-workbench";
+} from "@molis-ai/molis-work-app-workbench/testing";
 import { UI_RETURN_CARRY_LIMITS } from "@molis-ai/molis-work-contracts/platform/ui";
 
 const KEYS = RETURN_TRIP_RULES.keys;

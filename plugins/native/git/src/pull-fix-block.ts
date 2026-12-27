@@ -1,4 +1,4 @@
-import type { PullFixes } from "./pull-fix-schemas.js";
+import type { PullFixes } from "./schemas.js";
 import type { PullDetail } from "./pull-schemas.js";
 
 type Checks = PullDetail["check_rows"];

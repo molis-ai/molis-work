@@ -11,9 +11,14 @@ import { type MolisWorkWebView, ACCOUNT_REGISTRATION_BODY, NO_FAVICON_LINK, rend
 import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT } from "./browser-assets.js";
-import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
-import { PROJECT_SETTINGS_CLIENT_SCRIPT, SETTINGS_REREAD_CLIENT_SCRIPT, WRITE_CHECKERS_CLIENT_SCRIPT, PROJECT_DIRECTORIES_CLIENT_SCRIPT } from "./scripts/settings-bundles.js";
+import {
+  CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT,
+  PROJECT_DIRECTORIES_CLIENT_SCRIPT,
+  PROJECT_SETTINGS_CLIENT_SCRIPT,
+  SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT,
+  SETTINGS_REREAD_CLIENT_SCRIPT,
+  WRITE_CHECKERS_CLIENT_SCRIPT,
+} from "./browser-assets.js";
 import { PLUGIN_RETAINED_ICONS, renderPluginTrustSettings } from "./settings-plugins.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts, renderAppearanceNotice } from "./settings-appearance.js";
 import { withSettingsHelp } from "./settings-help-topics.js";

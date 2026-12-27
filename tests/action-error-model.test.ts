@@ -31,6 +31,8 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { AgentHost, AgentReviewQueue, modelFailureReason, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import { applyRunEvent, emptyPrologueStreamState, reviewField } from "@molis-ai/molis-work-service-agent-host/testing";
+import { errorCode, hasErrorCodePrefix } from "@molis-ai/molis-work-contracts/platform/action-errors-and-client";
+import { pluginWiringErrors } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import {
   actionErrorBody,
   actionErrorFromResponse,
@@ -38,6 +40,8 @@ import {
   actionErrorResponse,
   actionHttpStatus,
   bindPluginActionRoute,
+  errorCode as sdkErrorCode,
+  hasErrorCodePrefix as sdkHasErrorCodePrefix,
 } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { grantMcpActions } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -1738,4 +1742,25 @@ test("Decision 97: vcs.scratch() and personSettings.snapshot().current() vouch H
   assert.equal(isPluginRaised(snapErr), false, "personSettings.snapshot().current() Host refusal stays vouched");
   assert.equal((snapErr as ActionError).code, "actions.forbidden");
   assert.equal((snapErr as ActionError).text_key, "common.error.forbidden");
+});
+
+test("errorCode and hasErrorCodePrefix inspect coded errors by shape across contracts and plugin-sdk", () => {
+  assert.equal(sdkErrorCode, errorCode);
+  assert.equal(sdkHasErrorCodePrefix, hasErrorCodePrefix);
+  assert.equal(errorCode(new ActionError("shelf.not_found", "missing", { text_key: "common.error.not-found" })), "shelf.not_found");
+  assert.equal(errorCode({ code: "images.busy", message: "busy" }), "images.busy");
+  assert.equal(errorCode(Object.assign(new Error("no entry"), { code: "ENOENT" })), "ENOENT");
+  for (const empty of [null, undefined, "shelf.not_found", 42, {}, { code: "" }, { code: 123 }]) {
+    assert.equal(errorCode(empty), undefined);
+    assert.equal(hasErrorCodePrefix(empty, "shelf."), false);
+  }
+  assert.equal(hasErrorCodePrefix({ code: "material.source.invalid_url" }, "material.source."), true);
+  assert.equal(hasErrorCodePrefix({ code: "material.other" }, "material.source."), false);
+  assert.deepEqual(Object.keys(pluginWiringErrors).sort(), [
+    "input_group_unknown",
+    "port_artifact_invalid",
+    "port_binding_invalid",
+    "port_type_mismatch",
+    "port_unknown",
+  ]);
 });

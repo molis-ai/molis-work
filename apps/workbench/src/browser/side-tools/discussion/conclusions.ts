@@ -1,7 +1,8 @@
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImConclusionPage, ImMessage } from "@molis-ai/molis-work-contracts/services/im";
 import { sourceLine, type Notes } from "./notes.js";
-import { accessEnded, el, errorText, imApi, projectId, searchFailure, smallButton, titleOf, wordsOf, type DiscussionState, type Room } from "./room.js";
+import type { Room } from "./room.js";
+import { accessEnded, el, errorText, imApi, projectId, searchFailure, smallButton, titleOf, wordsOf, type DiscussionState } from "./room-state.js";
 import type { Trail } from "./trail.js";
 
 const PAGE = 12,

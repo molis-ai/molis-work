@@ -214,35 +214,39 @@ CREATE INDEX IF NOT EXISTS material_recent_uses_caller_idx
 /** Who used it: the person (their actor id) or a plugin (its id), both from the call context, never from input. */
 export interface MaterialRecentCaller { kind: "user" | "plugin"; id: string }
 
-export class MaterialRecentUses {
-  constructor(private readonly db: SqliteDatabase, private readonly projectId: string) {}
-
+export interface MaterialRecentUses {
   /** Read the caller's usage history in reverse sequence order. Later uses do not shift this cursor. */
-  page(caller: MaterialRecentCaller, request: PageRequest = {}, reader = caller.id): Page<MaterialRef> {
-    const size = pageSize(request.page_size, 50);
-    const cursor = pageCursor(["integer"], reader, ["materials.recent", this.projectId, caller.kind, caller.id]);
-    const before = cursor.decode(request.cursor)?.[0] ?? null;
-    const rows = this.db.prepare(`SELECT ref_json, sequence FROM material_recent_uses
-      WHERE caller_kind = ? AND caller_id = ? AND (? IS NULL OR sequence < ?) ORDER BY sequence DESC LIMIT ?`)
-      .all(caller.kind, caller.id, before, before, BigInt(size) + 1n) as Record<string, unknown>[];
-    const visible = rows.slice(0, size);
-    return {
-      items: visible.map(row => JSON.parse(String(row.ref_json)) as MaterialRef),
-      next_cursor: rows.length > size ? cursor.encode(Number(visible[visible.length - 1]!.sequence)) : null,
-    };
-  }
-
+  page(caller: MaterialRecentCaller, request?: PageRequest, reader?: string): Page<MaterialRef>;
   /** Record the references atomically, moving each reused reference to the front. */
-  record(caller: MaterialRecentCaller, refs: readonly MaterialRef[], at: string): void {
-    this.db.transaction(() => {
-      let sequence = Number((this.db.prepare("SELECT COALESCE(MAX(sequence), 0) AS top FROM material_recent_uses WHERE caller_kind = ? AND caller_id = ?")
-        .get(caller.kind, caller.id) as Record<string, unknown>).top);
-      const write = this.db.prepare(`INSERT INTO material_recent_uses (caller_kind, caller_id, subject_kind, subject_id, ref_json, sequence, used_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(caller_kind, caller_id, subject_kind, subject_id) DO UPDATE SET ref_json = excluded.ref_json, sequence = excluded.sequence, used_at = excluded.used_at`);
-      for (const ref of refs) write.run(caller.kind, caller.id, ref.subject.kind, ref.subject.id, JSON.stringify(ref), ++sequence, at);
-    }).immediate();
-  }
+  record(caller: MaterialRecentCaller, refs: readonly MaterialRef[], at: string): void;
+}
+
+export function createMaterialRecentUses(db: SqliteDatabase, projectId: string): MaterialRecentUses {
+  return {
+    page(caller, request = {}, reader = caller.id) {
+      const size = pageSize(request.page_size, 50);
+      const cursor = pageCursor(["integer"], reader, ["materials.recent", projectId, caller.kind, caller.id]);
+      const before = cursor.decode(request.cursor)?.[0] ?? null;
+      const rows = db.prepare(`SELECT ref_json, sequence FROM material_recent_uses
+        WHERE caller_kind = ? AND caller_id = ? AND (? IS NULL OR sequence < ?) ORDER BY sequence DESC LIMIT ?`)
+        .all(caller.kind, caller.id, before, before, BigInt(size) + 1n) as Record<string, unknown>[];
+      const visible = rows.slice(0, size);
+      return {
+        items: visible.map(row => JSON.parse(String(row.ref_json)) as MaterialRef),
+        next_cursor: rows.length > size ? cursor.encode(Number(visible[visible.length - 1]!.sequence)) : null,
+      };
+    },
+    record(caller, refs, at) {
+      db.transaction(() => {
+        let sequence = Number((db.prepare("SELECT COALESCE(MAX(sequence), 0) AS top FROM material_recent_uses WHERE caller_kind = ? AND caller_id = ?")
+          .get(caller.kind, caller.id) as Record<string, unknown>).top);
+        const write = db.prepare(`INSERT INTO material_recent_uses (caller_kind, caller_id, subject_kind, subject_id, ref_json, sequence, used_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(caller_kind, caller_id, subject_kind, subject_id) DO UPDATE SET ref_json = excluded.ref_json, sequence = excluded.sequence, used_at = excluded.used_at`);
+        for (const ref of refs) write.run(caller.kind, caller.id, ref.subject.kind, ref.subject.id, JSON.stringify(ref), ++sequence, at);
+      }).immediate();
+    },
+  };
 }
 
 /** How long one read of origins waits, all its comparisons and object reads together (spec §2): past it, what is not done says `unchecked`. */

@@ -1,5 +1,8 @@
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 
+/** The place in the Manifest where the person chooses the GitHub account Git reads with. The page names it too, so it stands apart from the server's modules. */
+export const GITHUB_SLOT = "github";
+
 /** The page and the workbench directory list the same changes, in this order. */
 export const changeGroups = [
   { kind: "conflicts", title_text: { key: "git.group.conflicts" }, state: "conflict" },

@@ -1,6 +1,6 @@
 import type { MwSubtaskConversationLabels } from "../ui/boards.js";
 import type { MwComposerAiLabels } from "../ui/composer.js";
-import { t } from "../ui/text.js";
+import { t } from "#ui-text";
 
 /** What `createAgentConversationSource` says of a conversation, each by its whole key; how it stands is said by `runStateText`. */
 const TEXT: Readonly<Record<string, string>> = {

@@ -19,10 +19,8 @@ import { ownerUnavailableCard } from "../apps/local-host/dist/web-project-settin
 import { homeSqlitePath, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { writeFileSync } from "node:fs";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import {
-  clientPluginDirectory, hostSurfaceDirectory,
-  pluginDirectoryFor, railEntries, renderPluginDirectoryData, sanitizePluginDirectory, scriptJson, type PluginDirectoryEntry,
-} from "@molis-ai/molis-work-app-workbench";
+import { sanitizePluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
+import { clientPluginDirectory, hostSurfaceDirectory, pluginDirectoryFor, railEntries, renderPluginDirectoryData, scriptJson } from "@molis-ai/molis-work-app-workbench/testing";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { creatableKinds, UiHost } from "@molis-ai/molis-work-ui-host";
 import { defineWorkflowContentActions } from "@molis-ai/molis-work-plugin-sdk";

@@ -1,6 +1,6 @@
 {
-  "revision": "3b50cd4cc16a24d960e1c2363398ebc4671d3100",
-  "generatedAt": "2026-12-27T22:27:32Z",
+  "revision": "ea01857648707cccfac0e9ec50f83ad81c96f8bc",
+  "generatedAt": "2026-12-27T22:29:54Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -6683,12 +6683,13 @@
       "condition": "",
       "group": "merged",
       "prs": [
-        "3703"
+        "3703",
+        "4323"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "Claude Code 与 Codex 的恢复、续发、批准、停止，运行中交接，任务板跟进，脱敏临时正文索引（117-7 消费），归属 3 种；还没用真实模型跑完整一轮",
+      "note": "Claude Code 与 Codex 的恢复、续发、批准、停止，运行中交接，任务板跟进，脱敏临时正文索引（117-7 消费），归属 3 种；还没用真实模型跑完整一轮；#4323 外部会话补读历史时将焦点留在同一个审批按钮，验证后续按键不能回答下一张。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8964,7 +8965,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/3b50cd4cc16a24d960e1c2363398ebc4671d3100/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ea01857648707cccfac0e9ec50f83ad81c96f8bc/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10366,10 +10367,6 @@
       "title": "修复 Cognia 改标题后文件内容变化和长标题同步失败，明确提问范围与版本出处"
     },
     {
-      "number": 4323,
-      "title": "外部会话补读历史时保留正在回答的审批按钮焦点"
-    },
-    {
       "number": 4324,
       "title": "撤回未使用的单次授权，避免同步后同一审批范围重复生效"
     },
@@ -10428,6 +10425,10 @@
     {
       "number": 4338,
       "title": "修复会话续接后旧取消操作误记新回合，并校验续接记录"
+    },
+    {
+      "number": 4339,
+      "title": "验证打开对象只读首字符并保留原打开位置，修复主线夜间回归"
     }
   ]
 }

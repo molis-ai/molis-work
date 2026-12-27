@@ -4,17 +4,35 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { isSkillAppliesTo, SKILL_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { AGENT_TOOLS, SURFACE_TOOLS } from "@molis-ai/molis-work-service-agent-host";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { assertPageWords } from "./fixtures/page-text.js";
+import { SHIPPED_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 
 const PLUGINS = [todoManifest, issuesManifest, pagesManifest];
 const methods = PLUGINS.flatMap(manifest => (manifest.methods ?? []).map(method => ({ plugin_id: manifest.plugin_uuid, method })));
 
 test("builtin-methods: the three built-in plugins declare their methods, each with its own id", () => {
   assert.deepEqual(methods.map(item => item.method.skill_id).sort(), ["issues-capture", "issues-naming", "meeting-notes", "pages-writing", "todo-advance", "todo-find-work", "todo-organize"]);
+});
+
+// Ordinary English compounds can contain hyphens. Compare identifiers against the actual catalog.
+const machineNames = new Set<string>([
+  ...AGENT_TOOLS.map(tool => tool.name), ...SURFACE_TOOLS, ...SKILL_TOOLS,
+  ...SHIPPED_REGISTRATIONS.flatMap(({ manifest }) => (manifest.methods ?? []).map(method => method.skill_id)),
+]);
+function hasMachineName(text: string): boolean {
+  return /[a-z]+\.[a-z]+\.[a-z]+/u.test(text) || (text.match(/[a-z0-9]+(?:-[a-z0-9]+)+/giu) ?? []).some(word => machineNames.has(word.toLowerCase()));
+}
+
+test("builtin-methods: ordinary compounds and registered identifiers are distinct", () => {
+  assert.equal(hasMachineName("Review background-only items in the to-do list."), false);
+  for (const id of ["todo.items.get", "todo-organize", "risk-review", "coding-review-change", "read-capability", "board-wait", "read-file", "change-reversible", "delegate-work", "list-memories", "surface-act"]) {
+    assert.equal(hasMachineName("Use " + id + "."), true, id);
+  }
 });
 
 test("builtin-methods: every method says when to use it and who may pick it, within the limits", () => {
@@ -28,7 +46,7 @@ test("builtin-methods: every method says when to use it and who may pick it, wit
     }
     // A person's words: no skill id, capability id (`todo.items.get`) or tool name (`read-capability`).
     for (const text of [method.description, method.when_to_use, method.when_not_to_use]) {
-      assert.ok(!text || !/[a-z]+\.[a-z]+\.[a-z]+|[a-z]+-[a-z]+/u.test(text), `${where}: system words in "${text}"`);
+      assert.ok(!text || !hasMachineName(text), `${where}: system words in "${text}"`);
     }
   }
 });

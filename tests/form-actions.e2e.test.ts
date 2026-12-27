@@ -461,8 +461,8 @@ test("91B-3 Form: the results keep the editor's column, the page stays open to t
   assert.equal(await evaluate(left), editorLeft);
   assert.ok(await evaluate<number>("document.querySelector('.mw-share__bar').getBoundingClientRect().width") > 600);
   const rows = (selector: string) => evaluate<string[]>(`[...document.querySelectorAll('${selector}')].map(row => row.innerText.replace(/\\s+/g, ' ').trim())`);
-  assert.deepEqual(await rows(".mw-share__rows li"), ["Morning 3 people 60%", "Evening 2 people 40%"]);
-  assert.deepEqual(await rows(".form-bars__rows li"), ["Window 3 people 60%", "Seats 5 people 100%"], "several answers a person: each option is of everyone, so they pass 100% together");
+  assert.deepEqual(await rows(".mw-share__rows li"), ["Morning 3 responses 60%", "Evening 2 responses 40%"]);
+  assert.deepEqual(await rows(".form-bars__rows li"), ["Window 3 responses 60%", "Seats 5 responses 100%"], "each option uses all five submissions as its denominator, even when a response selects both");
 
   // A request that is still out holds nothing else up: what is typed meanwhile is stored.
   await click("[data-form-tab=editor]");

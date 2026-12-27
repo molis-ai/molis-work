@@ -4,11 +4,11 @@
   "locale": "ja",
   "messages": {
     "wechat.connection.auth-help": "WeCom の企業 ID（CorpID）と自社開発アプリのシークレットを別々の欄に入力します。個人の WeChat アカウントは使えません。",
-    "wechat.connection.inbound": "ユーザー ID で WeCom のメンバーを検索",
+    "wechat.connection.inbound": "WeCom アプリから参照できるメンバーを ID で検索",
     "wechat.connection.summary": "WeCom のメンバー検索とアプリメッセージの送信。",
     "wechat.connection.title": "WeCom（企業微信）",
     "wechat.connection.token-label": "WeCom CorpID・Secret",
-    "wechat.credential.corp-id": "組織 ID（CorpID）",
+    "wechat.credential.corp-id": "企業 ID（CorpID）",
     "wechat.credential.corp-secret": "アプリシークレット",
     "wechat.directory.name": "WeCom（企業微信）",
     "wechat.guide.token-note": "WeCom の自社開発アプリの CorpID とシークレットを別々の欄に入力してください。個人の WeChat アカウントは使えません。",
@@ -20,7 +20,7 @@
     "wechat.member.read": "WeCom のメンバーを検索",
     "wechat.member.read.help": "ユーザー ID で WeCom アプリから参照できるメンバーを検索します。",
     "wechat.message.send": "WeCom のアプリメッセージを送信",
-    "wechat.message.send.help": "メンバー ID を指定してテキストを送信します。送信対象外のメンバーは invaliduser と unlicenseduser で確認できます。",
+    "wechat.message.send.help": "アプリ ID とメンバー ID を指定してテキストを送信します。送信対象外のメンバーは送信結果の invaliduser と unlicenseduser で確認できます。",
     "wechat.does.things": "メンバー情報",
     "wechat.does.writes": "アプリメッセージの送信"
   }

@@ -4,8 +4,8 @@
   "locale": "en",
   "messages": {
     "teams.cli.powershell": "Install PowerShell and the Microsoft.Graph.Authentication module first. The connection uses the Microsoft Graph account signed in on this computer.",
-    "teams.connection.auth-help": "Use a Microsoft Graph token with Chat.Read for chats, Channel.ReadBasic.All to list channels, and ChannelMessage.Read.All for channel posts. Sending messages requires additional permission.",
-    "teams.connection.inbound": "Feed reads the chat list",
+    "teams.connection.auth-help": "Use a Microsoft Graph token with User.Read to verify your account, Chat.Read for chats, Channel.ReadBasic.All to list channels, and ChannelMessage.Read.All to read channel posts. Sending messages requires additional permission.",
+    "teams.connection.inbound": "Sync the chat list in order of the most recent message.",
     "teams.connection.summary": "Messages, channels and chats.",
     "teams.connection.token-label": "Microsoft Graph access token",
     "teams.guide.cli-link": "View Microsoft Graph PowerShell",

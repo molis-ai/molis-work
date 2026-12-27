@@ -3,10 +3,10 @@
   "owner": "cb0f8d0e-0e49-4b43-a893-6385488e30fb",
   "locale": "en",
   "messages": {
-    "lark.cli.note": "Run lark-cli config init --brand lark to set up your Lark app.",
+    "lark.cli.note": "Run lark-cli config init --brand lark to set up your Lark app, then sign in with the official CLI. To verify the connection, the CLI reads your calendar with the read-only access you grant.",
     "lark.connection.auth-help": "Enter your custom Lark app’s ID and secret in separate fields. Lark and Feishu credentials are stored separately. To import text, grant document read access and share the document with the app. Wiki links also require wiki read access. Reading group messages needs separate permission.",
     "lark.connection.inbound": "Import shared documents",
-    "lark.connection.summary": "Messages and documents from Lark.",
+    "lark.connection.summary": "Lark messages, documents and calendar events.",
     "lark.connection.token-label": "Lark app credentials",
     "lark.credential.app-id": "App ID",
     "lark.credential.app-secret": "App secret",
@@ -42,6 +42,6 @@
     "lark.import.error.empty": "No text was available to import. Check the document and your read access.",
     "lark.import.error.unsupported": "This type of document can’t be imported directly. Export it as Markdown, plain text or HTML, then import the file.",
     "lark.does.things": "chats and documents",
-    "lark.does.writes": "sending, replying or creating documents"
+    "lark.does.writes": "sending or replying to messages and creating blank documents"
   }
 }

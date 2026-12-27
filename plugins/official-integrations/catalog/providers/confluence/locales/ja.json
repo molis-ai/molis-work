@@ -4,7 +4,7 @@
   "locale": "ja",
   "messages": {
     "confluence.connection.auth-help": "Confluence のサイトドメイン、Atlassian メールアドレス、API トークンを別々の欄に入力します。ドメインに https:// は付けないでください。",
-    "confluence.connection.inbound": "フィードで Wiki ページを取得",
+    "confluence.connection.inbound": "Confluence ページの更新を取得します。",
     "confluence.connection.summary": "Wiki とページ。",
     "confluence.connection.token-label": "Confluence サイト・メールアドレス・API トークン",
     "confluence.credential.site-domain": "サイトドメイン",

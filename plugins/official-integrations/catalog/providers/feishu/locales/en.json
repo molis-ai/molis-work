@@ -5,7 +5,7 @@
   "messages": {
     "feishu.message.send.help": "Send text to a Feishu group chat. Set content to a JSON string with a text field.",
     "feishu.message.send": "Send a Feishu message",
-    "feishu.cli.note": "Run lark-cli config init --brand feishu to set up your Feishu app. Then start CLI sign-in here to use the read-only permissions you approve.",
+    "feishu.cli.note": "Run lark-cli config init --brand feishu to set up your Feishu app, then sign in with the official CLI. To verify the connection, the CLI reads your calendar with the read-only access you grant.",
     "feishu.connection.auth-help": "Enter your custom Feishu app’s ID and secret in separate fields. To import text, grant document read access and share the document with the app. Wiki links also require wiki read access. Reading group messages needs separate permission.",
     "feishu.connection.inbound": "Import shared documents",
     "feishu.connection.summary": "Messages, documents and calendars.",
@@ -13,7 +13,7 @@
     "feishu.connection.token-label": "Feishu app credentials",
     "feishu.credential.app-id": "App ID",
     "feishu.credential.app-secret": "App secret",
-    "feishu.connection.client-note": "Sign in to your user account with the local client; the connection is checked automatically afterwards.",
+    "feishu.connection.client-note": "Sign in with the client on this device. The connection will be checked automatically.",
     "feishu.guide.cli-link": "Install and configure the official Feishu CLI",
     "feishu.guide.mcp-link": "View the official Feishu MCP",
     "feishu.guide.oauth-link": "View Feishu user authentication",
@@ -45,6 +45,6 @@
     "feishu.import.error.empty": "No text was available to import. Check the document and your read access.",
     "feishu.import.error.unsupported": "This type of document can’t be imported directly. Export it as Markdown, plain text or HTML, then import the file.",
     "feishu.does.things": "chats and documents",
-    "feishu.does.writes": "sending, replying or creating documents"
+    "feishu.does.writes": "sending or replying to messages and creating blank documents"
   }
 }

@@ -12,7 +12,7 @@
     "google-calendar.event.update": "Google カレンダーの予定を変更",
     "google-calendar.event.update.description": "Google のメインカレンダーにある予定の指定した項目だけを変更します。",
     "google-calendar.connection.auth-help": "予定の読み取りには calendar.readonly 権限を持つ Google アクセストークンが必要です。カレンダーへのアクセスを別途許可すれば Gmail と同じ OAuth クライアントを使えます。作成・編集には calendar.events.owned も必要です。",
-    "google-calendar.connection.inbound": "フィードでメインカレンダーの過去 24 時間から今後 30 日間までの予定を取得",
+    "google-calendar.connection.inbound": "過去 24 時間から今後 30 日間までの期間にかかるメインカレンダーの予定を同期します。",
     "google-calendar.connection.summary": "予定と会議。",
     "google-calendar.connection.token-label": "Google アクセストークン（calendar.readonly）",
     "google-calendar.guide.mcp-connected-note": "Google Workspace 開発者プレビューへの参加資格が必要です。",
@@ -24,7 +24,7 @@
     "google-calendar.setup.get-a-token-in-oauth-playground": "OAuth Playground でトークンを取得",
     "google-calendar.permission.network.reason": "Google カレンダーの予定を読み取り、許可を得て予定を作成・変更します",
     "google-calendar.permission.connections.reason": "選択したアカウントでソースの更新を読み取り、リクエストした操作を実行します",
-    "google-calendar.permission.secret.reason": "安全に保存された Google Calendar の接続資格情報を使用します",
+    "google-calendar.permission.secret.reason": "安全に保存された Google カレンダーの接続認証情報を使用します",
     "google-calendar.does.things": "予定",
     "google-calendar.does.writes": "予定の作成と変更",
     "google-calendar.does.watches": "メインカレンダーの直近の予定"

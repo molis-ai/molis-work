@@ -4,13 +4,13 @@
   "locale": "en",
   "messages": {
     "asana.task.search": "Asana · Search tasks",
-    "asana.task.search.help": "Search an Asana workspace by text, newest first.",
+    "asana.task.search.help": "Search an Asana workspace by text, with the most recently created tasks first.",
     "asana.task.read": "Asana · Read a task",
     "asana.task.read.help": "Read an Asana task and its comments.",
     "asana.task.create": "Asana · Create a task",
     "asana.task.create.help": "Create a named task with optional notes in an Asana workspace.",
-    "asana.connection.auth-help": "Use an Asana personal access token. Feed reads only unfinished tasks assigned to you in the account’s first workspace.",
-    "asana.connection.inbound": "Feed reads your incomplete assigned tasks in the first workspace",
+    "asana.connection.auth-help": "Use an Asana personal access token. Sync only includes unfinished tasks assigned to you in the account’s first workspace.",
+    "asana.connection.inbound": "Sync unfinished tasks assigned to you in the first workspace.",
     "asana.connection.summary": "Tasks and comments.",
     "asana.connection.token-label": "Asana personal access token",
     "asana.guide.mcp-connected-note": "Asana MCP authorization is separate from standard REST API authorization.",
@@ -27,6 +27,6 @@
     "asana.task.comment.help": "Post a comment to one Asana task.",
     "asana.does.things": "tasks",
     "asana.does.writes": "creating, editing, or commenting on tasks",
-    "asana.does.watches": "your incomplete assigned tasks in the first workspace"
+    "asana.does.watches": "unfinished tasks assigned to you in the first workspace"
   }
 }

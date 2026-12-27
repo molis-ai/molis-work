@@ -3,10 +3,10 @@
   "owner": "cb0f8d0e-0e49-4b43-a893-6385488e30fb",
   "locale": "zh",
   "messages": {
-    "lark.cli.note": "先运行 lark-cli config init --brand lark 配置国际版 Lark 应用。",
+    "lark.cli.note": "先运行 lark-cli config init --brand lark 配置 Lark 应用，再通过官方 CLI 登录。登录后，CLI 会用你授予的只读权限读取日程，检查连接。",
     "lark.connection.auth-help": "分别填写 Lark 自建应用的应用 ID 和应用密钥。Lark 和飞书的凭据分开保存。导入正文需授予文档读取权限，并将文档共享给应用。知识库链接还需知识库读取权限。读取群聊消息需单独授权。",
     "lark.connection.inbound": "导入已共享的文档",
-    "lark.connection.summary": "国际版 Lark 的消息与文档。",
+    "lark.connection.summary": "Lark 消息、文档和日程。",
     "lark.connection.token-label": "Lark 应用凭证",
     "lark.credential.app-id": "应用 ID",
     "lark.credential.app-secret": "应用密钥",
@@ -42,6 +42,6 @@
     "lark.import.error.empty": "未读取到可导入的正文，请检查文档内容和读取权限。",
     "lark.import.error.unsupported": "暂时无法直接导入这类文档。请先导出为 Markdown、纯文本或 HTML 文件，再导入。",
     "lark.does.things": "聊天和文档",
-    "lark.does.writes": "发送消息、回复或新建文档"
+    "lark.does.writes": "发送或回复消息、新建空白文档"
   }
 }

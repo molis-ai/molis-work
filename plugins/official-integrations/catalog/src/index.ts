@@ -112,7 +112,7 @@ function catalogConnectionService(connectorId: string): PluginConnectionServiceD
   return {
     service_id: connectorId,
     ...(actions?.additional_scopes ? { additional_scopes: actions.additional_scopes, scope_upgrade: actions.scope_upgrade } : {}),
-    ...(!spec.web_search ? { mark: { svg_path: `assets/marks/${connectorId === "lark" ? "feishu" : connectorId}.svg` } } : {}),
+    ...(!spec.web_search && connectorId !== "wechat" ? { mark: { svg_path: `assets/marks/${connectorId === "lark" ? "feishu" : connectorId}.svg` } } : {}),
     title: connectorId === "wechat" ? { key: "wechat.connection.title" } : connectorId === "feishu" ? { key: "feishu.connection.title" } : spec.title,
     group_id: spec.group_id,
     summary: spec.summary,

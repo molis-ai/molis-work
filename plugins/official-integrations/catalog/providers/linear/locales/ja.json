@@ -3,7 +3,7 @@
   "owner": "cde054a0-2cc9-4921-aaf3-5bdcd928fb53",
   "locale": "ja",
   "messages": {
-    "linear.task.read.help": "ID または識別子を指定して Linear の課題とコメントを読み取ります。",
+    "linear.task.read.help": "ID または課題番号（例 ENG-123）を指定して、Linear の課題とコメントを取得します。",
     "linear.task.read": "Linear · 課題を読む",
     "linear.task.create": "Linear · 課題を作成",
     "linear.task.create.help": "指定した Linear チームに課題を作成します。",
@@ -12,7 +12,7 @@
     "linear.task.comment": "Linear · 課題にコメント",
     "linear.task.comment.help": "指定した Linear の課題にコメントします。",
     "linear.connection.auth-help": "Linear の個人 API キーで接続します。",
-    "linear.connection.inbound": "フィードで課題の更新を取得",
+    "linear.connection.inbound": "このアカウントで閲覧できる課題の更新を同期",
     "linear.connection.summary": "課題とコメント。",
     "linear.connection.token-label": "Linear API キー",
     "linear.guide.mcp-link": "Linear 公式 MCP を見る",
@@ -24,7 +24,7 @@
     "linear.task.search": "Linear · 課題を検索",
     "linear.task.search.help": "検索語に一致する Linear の課題を探します。",
     "linear.does.things": "課題",
-    "linear.does.writes": "作成・変更・コメント",
+    "linear.does.writes": "課題の作成・編集・コメントの投稿",
     "linear.does.watches": "課題の更新"
   }
 }

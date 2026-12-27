@@ -12,6 +12,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { after, type TestContext } from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { connectorDirectory } from "@molis-ai/molis-work-service-connectors";
+import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import type { ConnectorConnectionStatus } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ChromeHarness, locateTestChrome, type ChromeContext, type ChromePage } from "@molis-ai/molis-work-test-kit/browser";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
@@ -46,7 +48,7 @@ const gitlab = { connector_id: "gitlab", title: "GitLab", availability: "live", 
     oauth: { client_secret_required: true, fields: [{ key: "base_url", label: "GitLab 地址", placeholder: "https://gitlab.com" }] } }] } as const;
 const wechat = { connector_id: "wechat", generation: "wechat-card-1", title: "微信", availability: "live", auth_kind: "token", group_id: "chat", summary: "收发消息", capabilities: [],
   method_options: [{ kind: "token", support: "paste", note: "", links: [] }],
-  // The key is pasted in two fields, as the WeChat integration declares on its card (44C: the card, not the service id, says so).
+  // A two-field fixture. The service id does not dictate the name or fields. The actual WeCom card is exercised separately.
   card: { credential: { separator: ":", fields: [{ label: "企业 ID", type: "text", placeholder: "ww…" }, { label: "Secret", type: "password" }] } } } as const;
 const notion = { connector_id: "notion", title: "Notion", availability: "live", auth_kind: "oauth", group_id: "files", summary: "笔记与文档", capabilities: [],
   method_options: [{ kind: "oauth", support: "in_app", login_ready: true, note: "", links: [] }] } as const;
@@ -64,7 +66,7 @@ const status = (connectivity: Partial<ConnectorConnectionStatus["connectivity"]>
 
 interface Held { method: string | undefined; url: string; body: string; response: ServerResponse }
 
-async function openPage(t: TestContext) {
+async function openPage(t: TestContext, plugin_slots?: MolisWorkSettingsView["plugin_slots"]) {
   const executable = locateTestChrome();
   if (!executable) { t.skip("Chrome is required for the connections page"); return null; }
   const css = renderMolisWorkSettingsStylesheet();
@@ -74,9 +76,9 @@ async function openPage(t: TestContext) {
   const rows: Array<ReturnType<typeof account>> = [account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth")];
   const cards: NonNullable<MolisWorkSettingsView["connectors"]>[number][] = [gitlab, notion, wechat, mcp];
   let search: MolisWorkSettingsView["web_search"];
-  let locale: "zh" | "en" = "zh", receive: ((request: Held) => void) | undefined, context: ChromeContext | undefined, stopExceptions: (() => void) | undefined;
+  let locale: "zh" | "en" | "ja" = "zh", receive: ((request: Held) => void) | undefined, context: ChromeContext | undefined, stopExceptions: (() => void) | undefined;
   const view = (): MolisWorkSettingsView => ({
-    section: "connectors", runtimes: [], projects: [], connectors: cards, connector_connections: rows, context_project: null, ...(search ? { web_search: search } : {}),
+    section: "connectors", runtimes: [], projects: [], connectors: cards, connector_connections: rows, plugin_slots, context_project: null, ...(search ? { web_search: search } : {}),
     web_service: { provider: "macos-launchagent", state: "absent", supported: true, owned: false, running: false, label: "Web", plist_path: "", command: [], stdout_log: "", stderr_log: "", message: "" },
     diagnostics: { home_directory: "/tmp", installation_state: "ready", version: "0.2.0", release_directory: "/tmp", project_count: 0, launchers: [] },
   });
@@ -141,7 +143,7 @@ async function openPage(t: TestContext) {
     receive = request => { clearTimeout(timer); resolve(request); };
   });
   const answer = (request: Held, body: unknown, status = 200) => { request.response.writeHead(status, { "content-type": "application/json" }); request.response.end(JSON.stringify(body)); };
-  return { page, origin, open, next, answer, reads, usages, rows, cards, exceptions, pending: () => held.length, setLocale: (value: "zh" | "en") => { locale = value; }, setSearch: (value: NonNullable<MolisWorkSettingsView["web_search"]>) => { search = value; } };
+  return { page, origin, open, next, answer, reads, usages, rows, cards, exceptions, pending: () => held.length, setLocale: (value: typeof locale) => { locale = value; }, setSearch: (value: NonNullable<MolisWorkSettingsView["web_search"]>) => { search = value; } };
 }
 
 const text = (page: ChromePage, expression: string) => page.evaluate<string>(`((${expression})?.textContent ?? '').replace(/\\s+/g, ' ').trim()`);
@@ -396,6 +398,49 @@ test("a local program's line says how far it reaches; letting it out of the isol
     await page.click(`${own} .connection-line__more`);
     await page.click(`${own} [data-line-act="free"]`);
     await page.screenshot(fileURLToPath(new URL("local-program-free-en-dark-390.png", shots)));
+  }
+  assert.deepEqual(exceptions, []);
+});
+
+test("the shipped WeCom card identifies the business account in search, app credentials and plugin settings", { timeout: 120_000 }, async t => {
+  const browser = await openPage(t, [{ install_id: "fixture", plugin_id: "fixture", plugin_name: "Directory", slot_id: "people",
+    service_id: "wechat", reason: "Look up members", connection_id: null, tenant: false }]);
+  if (!browser) return;
+  const { page, open, cards, setLocale, exceptions } = browser;
+  const declarations = builtinIntegrationDeclarations(), shots = reviewEvidenceUrl("connections-page/");
+  const service = declarations.connectionService("wechat")!;
+  if (shouldSaveReviewScreenshots()) await mkdir(shots, { recursive: true });
+  for (const locale of ["zh", "en", "ja"] as const) {
+    setLocale(locale);
+    const card = runWithLocale(locale, () => connectorDirectory(declarations).find(row => row.connector_id === "wechat")!);
+    cards[cards.findIndex(item => item.connector_id === card.connector_id)] = { ...card, mark_uri: service.markUri };
+    for (const theme of ["light", "dark"]) {
+      await open("notion");
+      await page.evaluate(`localStorage.setItem('molis-work:theme', '${theme}')`);
+      await open("notion");
+      assert.equal(await page.evaluate("document.documentElement.dataset.theme"), theme);
+      await page.fill("[data-box-input]", locale === "zh" ? "微信" : "WeCom");
+      const choice = "[data-box-found] [data-box-pick='wechat']";
+      assert.equal(await text(page, `document.querySelector("${choice}")`), card.title);
+      await page.click(choice);
+      const form = "[data-connector-auth='wechat']";
+      await page.click(`${form} details > summary`);
+      assert.equal(await text(page, `document.querySelector("${form} details p")`), card.auth_help);
+      assert.deepEqual(await page.evaluate(`[...document.querySelectorAll("${form} [data-credential-part]")].map(input => [input.type, input.labels[0].textContent])`),
+        card.card!.credential!.fields.map(({ type, label }) => [type, label]));
+      for (const width of [1440, 1024, 390]) {
+        await page.viewport(width, 960);
+        assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true, `${locale}/${theme}/${width}`);
+        if (shouldSaveReviewScreenshots()) {
+          await page.evaluate(`document.querySelector("${form}").scrollIntoView({ block: 'center', behavior: 'instant' })`);
+          await page.screenshot(fileURLToPath(new URL(`wecom-${locale}-${theme}-${width}.png`, shots)));
+        }
+      }
+      await page.click("[data-source-dialog-open='slots']");
+      const slot = "document.querySelector('[data-plugin-slot]')";
+      assert.equal(await text(page, `${slot}.querySelector('small')`), card.title + " · Look up members");
+      assert.equal(await text(page, `${slot}.querySelector('[data-connector-mark]')`), "WE");
+    }
   }
   assert.deepEqual(exceptions, []);
 });

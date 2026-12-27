@@ -21,7 +21,7 @@ export const questionsFromDom = (page: FormPage) => [...page.questionsEl.querySe
   const options = usesOptions(type)
     ? [...row.querySelectorAll<HTMLInputElement>("[data-option-label]")].map((input, optionIndex) => ({
       id: input.dataset.optionId || "",
-      label: input.value.trim() || uiText.text("form.option.word") + " " + (optionIndex + 1),
+      label: input.value.trim() || uiText.text("form.option.default-label", { n: optionIndex + 1 }),
     }))
     : undefined;
   return {

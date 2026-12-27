@@ -212,7 +212,7 @@ test('the sync indicator says the running transfer as one sentence', async () =>
     async molisWorkRequest(){ return { available:true, running:true, progress:{}, transfer:{done:1_200_000,total:5_000_000} }; },
   });
   await settle();
-  assert.equal(indicator.title, 'View synchronization details · Syncing… 1.2 / 5 MB');
+  assert.equal(indicator.title, 'View sync details · Syncing… 1.2 / 5 MB');
 });
 
 test('workbench client scripts avoid fixed polling loops and membership shell reloads', () => {

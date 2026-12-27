@@ -33,10 +33,10 @@ test("collection placeholders preserve full versus refresh behavior", () => {
   assert.match(compact, /回收站是空的/);
   assert.doesNotMatch(compact, /<p>|<a /);
   const trash = renderer.renderEmptyGoalCollection(true, true);
-  assert.match(trash, /移入回收站的目标不会干扰日常列表，需要时可随时在这里恢复/);
+  assert.match(trash, /移入回收站的目标不会出现在当前目标列表中，需要时可随时在这里恢复/);
   assert.match(trash, /href="\/"/);
   const archive = withGoalLocale("en", () => renderer.renderEmptyGoalCollection(false, true));
-  assert.match(archive, /No archived Goals yet/);
+  assert.match(archive, /No archived goals yet/);
   assert.match(archive, /while keeping full history/);
   assert.doesNotMatch(archive, /Trash is empty/);
 });

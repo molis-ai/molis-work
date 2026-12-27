@@ -29,7 +29,7 @@ test("a matter handed to the Assistant: what it asks stands on the line and open
   await click("[data-bar-menu=projects]");
   await click("[data-mainline-all]");
   await waitFor("!!document.querySelector('[data-mt-name=item] input, [data-mt-jot]')");
-  const { item } = await mainline<{ item: { item_id: string } }>("items/create", { name: "订庆功宴的地方" });
+  const { item } = await mainline<{ item: { item_id: string } }>("items/create", { name: "预订庆功宴场地" });
   await waitFor(`!!document.querySelector('.mt-face [data-mt-start="${item.item_id}"]')`);
   await click(`.mt-face [data-mt-start="${item.item_id}"]`);
   await click(`.mt-face [data-mt-way=assistant]`);
@@ -40,7 +40,7 @@ test("a matter handed to the Assistant: what it asks stands on the line and open
   await foldConversation(page);
   const now = ".mt-face [data-stop=now]";
   // Whose it is, and how to answer it.
-  await waitFor(`!!document.querySelector('${now} .mw-btn--primary') && document.querySelector('${now} .mt-lead').textContent.includes('订庆功宴的地方')`);
+  await waitFor(`!!document.querySelector('${now} .mw-btn--primary') && document.querySelector('${now} .mt-lead').textContent.includes('预订庆功宴场地')`);
   assert.equal(await evaluate(`document.querySelector('${now} .work-decision-exact').open`), false, "the call as it will be sent is there to check, folded");
   assert.doesNotMatch(await evaluate(`document.querySelector('${now} .work-decision-changes').textContent`), /pages\.create/);
   await shot("assistant-1-asks");

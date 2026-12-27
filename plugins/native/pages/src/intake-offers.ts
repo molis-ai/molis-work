@@ -1,11 +1,10 @@
 import type { FragmentActionOffer, FragmentOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { passageDraft } from "@molis-ai/molis-work-plugin-sdk";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PagesImportFile } from "./action-schema.js";
 import type { PagesBody } from "./contract.js";
 import { pagesErrors } from "./document.js";
 import type { PreparedPagesImport } from "./import-content.js";
-import { safePagesImageSrc } from "./schema-attrs.js";
+import { readPagesText as localized, safePagesImageSrc } from "./schema-attrs.js";
 
 /**
  * 「存为文档」 for what the person has in hand (context-program §21.10): the whole input of `pages.create` from a passage, with no
@@ -24,12 +23,12 @@ export function preparePagesIntakeOffers(input: FragmentOffersInput): FragmentAc
     content: part.text ? [{ type: "text", text: part.text }] : [],
   }));
   if (source) content.push({ type: "paragraph", content: [
-    { type: "text", text: tryUiText("pages.intake.source", { source }) ?? `摘自『${source}』` },
+    { type: "text", text: localized("pages.intake.source", "From “{source}”", { source }) },
   ] });
-  const verb = tryUiText("pages.intake.document.verb") ?? "存为文档";
+  const verb = localized("pages.intake.document.verb", "Save as a document");
   return [{ offer_id: PAGES_DOCUMENT_INTAKE, title: verb, action: { capability_id: "pages.create" },
     input: { title, body: { type: "doc", content }, request_id: input.request_id },
-    summary: tryUiText("pages.intake.summary", { title }) ?? `${verb}「${title}」`, editable: ["title"] }];
+    summary: localized("pages.intake.summary", "Save as document “{title}”", { title }), editable: ["title"] }];
 }
 
 /** The text files the document reader goes by name for; any other text is Markdown only when it says so. */
@@ -42,7 +41,7 @@ const NAMED_TEXT = /\.(?:md|markdown|txt|html?|csv)$/iu;
 export async function preparePagesFromFile({ fragment: { object, targets, file }, request_id }: FragmentOffersInput, read: (file: PagesImportFile) => Promise<PreparedPagesImport>): Promise<FragmentActionOffer[]> {
   const name = object.title?.trim();
   if (!name || !file) return [];
-  const offer = (title: string, body: PagesBody, notice = ""): FragmentActionOffer[] => [{ offer_id: PAGES_DOCUMENT_INTAKE, title: tryUiText("pages.intake.document.verb") ?? "存为文档",
+  const offer = (title: string, body: PagesBody, notice = ""): FragmentActionOffer[] => [{ offer_id: PAGES_DOCUMENT_INTAKE, title: localized("pages.intake.document.verb", "Save as a document"),
     action: { capability_id: "pages.create" }, input: { title, body, request_id }, editable: ["title"], ...(notice ? { notice } : {}) }];
   if (file.media_type.startsWith("image/")) {
     const src = safePagesImageSrc(`data:${file.media_type};base64,${file.bytes_base64 ?? ""}`);

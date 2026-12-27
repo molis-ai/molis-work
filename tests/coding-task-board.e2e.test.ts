@@ -241,7 +241,7 @@ for (const narrow of [false, true]) test("a step whose reply the person stopped 
   await side.waitFor(field);
   await side.evaluate(`(()=>{const area=${field};area.focus();area.setRangeText(' for customers',area.value.length,area.value.length,'end');area.dispatchEvent(new InputEvent('input',{bubbles:true}));area.form.requestSubmit();})()`);
   // The change is said where it was made, and the one press is still the round's own.
-  await side.waitFor("document.querySelector('[data-coding-tasks] .mw-step-said[data-under]')?.innerText.trim() === '改好了。'", 30_000);
+  await side.waitFor("document.querySelector('[data-coding-tasks] .mw-step-said[data-under]')?.innerText.trim() === '已保存修改。'", 30_000);
   assert.deepEqual([await frame.evaluate(own), await side.evaluate("!!document.querySelector('[data-board-go-on]')")], [true, false]);
   await frame.click("[data-coding-continue]", 1, "center", 30_000);
   await t.waitFor(async () => assert.equal((await read()).body.runs.length, 2), { timeout: 30_000 });

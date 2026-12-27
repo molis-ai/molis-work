@@ -28,7 +28,7 @@ test("words let go on the Shelf or on a plugin are there at once, and taken back
   const kept = await shelf();
 
   await letGo(await take(title), "shelf");
-  await said("放上置物架了");
+  await said("已添加到置物架");
   await waitFor(clean);
   assert.equal((await shelf()).length, kept.length + 1);
   await back();
@@ -87,7 +87,7 @@ test("words dragged out of a page in the side panel go where they are let go, an
   await waitFor(`document.querySelector('${owner}').contentDocument.querySelector('.mw-ctx:not([hidden]) button[data-key]')`);
   await evaluate(`(() => { const owner = document.querySelector('${owner}'); owner.focus(); owner.contentDocument.querySelector('.mw-ctx:not([hidden]) button[data-key]').focus(); })()`);
   await b.command("Input.dispatchKeyEvent", { type: "keyDown", key: "m", code: "KeyM", windowsVirtualKeyCode: 77 }, b.sessionId);
-  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '说给助理')");
+  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '发送给助理')");
   await evaluate("document.querySelector('.mw-carry-ways').hidePopover()");
   await side.evaluate("getSelection().removeAllRanges()");
 
@@ -118,14 +118,14 @@ test("a whole document goes into a work item and out again, and the Shelf says i
   await mouse("mousePressed", from.x, from.y);
   await carry(from, box);
   const refusing = await place("shelf");
-  assert.deepEqual(await evaluate(cells), ["说给助理", "置物架 只收文字", "放进事项"]);
+  assert.deepEqual(await evaluate(cells), ["发送给助理", "置物架 仅支持文本", "添加到事项"]);
   await carry(box, refusing);
-  await waitFor("document.querySelector('.mw-carry[data-refused]')?.textContent.includes('只收文字')");
+  await waitFor("document.querySelector('.mw-carry[data-refused]')?.textContent.includes('仅支持文本')");
   const to = await place("work-item");
   await carry(refusing, to);
   await waitFor("!document.querySelector('.mw-carry[data-refused]')");
   await mouse("mouseReleased", to.x, to.y);
-  await waitFor(`[...document.querySelectorAll('.placement-toast')].some(card => card.innerText.includes('已放进这件事项')) && ${clean}`);
+  await waitFor(`[...document.querySelectorAll('.placement-toast')].some(card => card.innerText.includes('已添加到此事项')) && ${clean}`);
   assert.equal(await held(), 1);
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
   for (let turn = 0; turn < 50 && await held(); turn++) await new Promise(resolve => setTimeout(resolve, 40));
@@ -163,7 +163,7 @@ test("a goal let go in a document beside the work goes in as a link that leads b
   const goal = await evaluate<{ id: string; title: string }>(`(() => { const tab = document.querySelector('${goalTab}'); return { id: tab.dataset.itemId, title: tab.querySelector('.tab-item-trigger').textContent.trim() }; })()`);
   // Without a pointer: the goal's own tab lists the open document.
   await menu(goalTab, "put");
-  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '入场指引 · 放成链接')");
+  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '入场指引 · 作为链接插入')");
   await evaluate("document.querySelector('.mw-carry-ways').hidePopover()");
   await menu(`.tab-item[data-item-id="${id}"]`, "to-side");
   const document_ = await pluginFrameBrowser(t, b, pages, undefined, beside);
@@ -179,7 +179,7 @@ test("a goal let go in a document beside the work goes in as a link that leads b
   await mouse("mousePressed", from.x, from.y);
   await carry(from, to);
   await mouse("mouseReleased", to.x, to.y);
-  await b.chip("正在放");
+  await b.chip("正在添加…");
   assert.equal(await evaluate("document.querySelector('html.is-carrying, .mw-carry-row, .mw-carry[data-refused]')"), null);
   await evaluate("window.answerNow()");
   await document_.waitFor("document.querySelector('.pages-landing-link')");
@@ -189,7 +189,7 @@ test("a goal let go in a document beside the work goes in as a link that leads b
 
   await mouse("mousePressed", from.x, from.y);
   await carry(from, to);
-  await b.chip("放在这里");
+  await b.chip("添加到此处");
   await mouse("mouseReleased", to.x, to.y);
   await document_.waitFor("document.querySelector('.pages-landing-link')");
   assert.equal(await document_.evaluate("document.querySelector('.pages-landing-link').textContent"), goal.title);
@@ -214,7 +214,7 @@ test("a card in a plugin's page is the object it lists", { timeout: 180_000 }, a
   await mouse("mousePressed", from.x, from.y);
   await carry(from, box);
   await b.chip("入场指引");
-  await b.chip("放给助理，先不发出");
+  await b.chip("加入「助理」的输入框（暂不发送）");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.equal(await list.evaluate(`Boolean(${row}?.getClientRects().length)`), true, "letting go is not a press on the card");
@@ -256,7 +256,7 @@ test("what is let go on a requirement is shown first, then attached to look at: 
   const from = await middle(`.tab-item[data-item-id="${id}"] .tab-item-trigger`), to = await middle('[data-requirement="r1"]');
   await mouse("mousePressed", from.x, from.y);
   await carry(from, to);
-  await b.chip("附成这条要求的依据");
+  await b.chip("作为这条要求的依据附上");
   await mouse("mouseReleased", to.x, to.y);
   await waitFor("document.querySelector('[data-requirement=\"r1\"]').innerText.includes('附上：入场指引')");
   assert.deepEqual(await stands(), [[], "pending", null, false, 0], "nothing is attached before the person says so");
@@ -341,16 +341,16 @@ test("files from another app go where the bar says, each for itself, and a page 
   const kept = await shelf(), had = documents();
 
   await letGo([route], "置物架");
-  await said("放上置物架了");
+  await said("已添加到置物架");
   assert.deepEqual(await shelf(), ["路线.md", ...kept]);
   await back();
   await settled(shelf, kept);
 
   // One is made, one stays on the Shelf because the plugin has no use for it, and one could not be read at all.
   await letGo([route, zip, empty], "文档");
-  await said("放进「文档」了");
-  await said("先留在置物架里", "压缩.zip");
-  await said("没能放进「文档」：空的.md", "文件为空");
+  await said("已添加到「文档」");
+  await said("已保留在置物架中", "压缩.zip");
+  await said("未能添加到「文档」：空的.md", "文件为空");
   assert.deepEqual([documents(), await shelf()], [had + 1, ["压缩.zip", "路线.md", ...kept]]);
   await back();
   await settled(shelf, ["压缩.zip", ...kept]);
@@ -358,10 +358,10 @@ test("files from another app go where the bar says, each for itself, and a page 
 
   // A folder comes whole; one that holds a credential is kept from plugins, by its name too (C-03).
   await letGo([join(from, "资料")], "待办");
-  await said("放进「待办」了");
+  await said("已添加到「待办」");
   assert.deepEqual([todos(), await shelf()], [["资料"], ["资料", "压缩.zip", ...kept]]);
   await letGo([join(from, "密钥")], "待办");
-  await said("先留在置物架里", "密钥");
+  await said("已保留在置物架中", "密钥");
   assert.deepEqual([todos(), await shelf()], [["资料"], ["密钥", "资料", "压缩.zip", ...kept]]);
 
   // Between two of the places, or where there is nothing at all, it goes nowhere and stays the workbench's: left to the browser, the file would be opened instead of it.
@@ -378,7 +378,7 @@ test("files from another app go where the bar says, each for itself, and a page 
   await drag("dragCancel", [zip], gap);
   await waitFor("!document.querySelector('.mw-carry-row')");
 
-  await letGo([route], "说给助理");
+  await letGo([route], "发送给助理");
   await waitFor("document.querySelector('[data-assistant-composer]').innerText.includes('路线.md')");
 
   // Let go on the document, which has no use for it: the same places as a list, and the page keeps its words.
@@ -392,5 +392,5 @@ test("files from another app go where the bar says, each for itself, and a page 
   await drag("dragEnter", [join(from, "资料")], page);
   await hold([join(from, "资料")], page, "document.querySelector('.mw-carry-row:not([hidden])')");
   await drag("drop", [join(from, "资料")], page);
-  await said("这里放不了文件夹");
+  await said("此处不支持拖入文件夹");
 });

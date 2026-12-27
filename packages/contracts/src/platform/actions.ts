@@ -14,7 +14,7 @@ import type { ComposerSourceDeclaration } from "./composer.js";
 export { actionReachesNetwork } from "./action-network.js";
 export { EFFECT_CLASSES, READ_ONLY_EFFECTS, isReadOnlyEffects, narrowAllowedEffects, type EffectClass } from "./shared-helpers.js";
 export * from "./judgment-uses.js";
-export { ACTION_RESULT_SUMMARY_KEYS, type ActionResultPresentation, type ActionResultSummaryKey, type ActionResultSummaryRef, type ActionResultView, presentActionResult, validActionResultSummaryRef, validActionResultView } from "./action-types-meta.js";
+export { ACTION_RESULT_LINK_KEYS, ACTION_RESULT_SUMMARY_KEYS, type ActionResultLinkKey, type ActionResultLinkRef, type ActionResultPresentation, type ActionResultSummaryKey, type ActionResultSummaryRef, type ActionResultView, presentActionResult, validActionResultLinkRef, validActionResultSummaryRef, validActionResultView } from "./action-types-meta.js";
 export { ACTION_CHANGE_TEXT_SCHEMA, actionDotPathValue, type ActionChangeText, declaredChangeView, type DeclaredChangeView, declaredUndo, type DeclaredUndo } from "./action-types-meta.js";
 export { bindActionHandler, type DeepReadonly, type FlatUnion, type InferActionInput, inputSchemaFor } from "./action-types-meta.js";
 export { actionFieldChild, actionFieldChoiceKey, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldInput, actionFieldItemsSchema, actionFieldLabel, actionFieldLabelKey, actionFieldLabelSource, actionFieldOptions, actionFieldValue, ACTION_FIELD_CHOICE_KEYS, COMMON_ACTION_FIELD_KEYS, type ActionFieldChoiceKey, type ActionFieldTextReader, type ActionFieldWords } from "./action-presentation.js";
@@ -403,7 +403,12 @@ export interface AgentActionScenario {
   /** Stable heading of the authored instructions. The person's localized action and review titles are separate. */
   readonly title: string;
   readonly instructions: string;
-  readonly review?: { readonly kind: string; readonly title: string; readonly fields: readonly { readonly field: string; readonly label: string }[] };
+  readonly review?: {
+    readonly kind: string;
+    readonly title: string;
+    readonly title_text?: TextRef;
+    readonly fields: readonly { readonly field: string; readonly label: string; readonly label_text?: TextRef }[];
+  };
 }
 
 export const ACCOUNT_READ_AUDIENCES = ["user", "agent", "workflow", "mcp"] as const;
@@ -713,6 +718,8 @@ export interface ActionProvider {
    * Plugin Runtime), or a platform text key bound to the workbench owner for `kind: "system"` providers. Falls back to `title`.
    */
   readonly title_text?: OwnedTextRef;
+  /** Display-only names for a self-contained document, requested explicitly by the document producer from the delegated directory. */
+  readonly title_locales?: Readonly<Record<string, string>>;
   /**
    * Localized arguments whose own `OwnedTextRef` values are resolved in the active language and supplied to `title_text`
    * when shown (for example, `{ plugin }` on a per-plugin system provider such as `sdk.artifacts.<install>`).

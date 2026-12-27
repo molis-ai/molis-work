@@ -17,7 +17,7 @@ import { bindSkillRedo, openMcp } from "./click-round.js";
 import { promptCommands } from "./prompt-commands.js";
 import { renderQuestions } from "./questions.js";
 import { noteChangeTally } from "./workspace.js";
-import { renderHome, showHome, showTalk } from "./home.js";
+import { bindHomeList, renderHome, showHome, showTalk } from "./home.js";
 import type { Page } from "./page.js";
 import type { SessionConfiguration } from "./shapes.js";
 import { createCitations, closeReport } from "./report.js";
@@ -41,6 +41,7 @@ export function mountCoding(host: CodingHost): void {
     renderRuns: (...drawn) => { renderRuns(...drawn); tellColumn(page); void followPull(page); }, drawRounds, drawRecords, openRecord, showRecord, followBoard, surfaceChanged, select,
     renderQuestions, stopRound, openMcp, promptCommands,
   };
+  bindHomeList(page);
   mountFoundations(page);
   mountComposerParts(page);
   mountBoard(page);

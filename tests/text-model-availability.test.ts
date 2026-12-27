@@ -64,7 +64,7 @@ test("a platform caller's reason names the model settings page exactly as the se
       assert.equal(state.available, false);
       return localizeActionErrorResponse(actionErrorFromAvailability(state as Extract<typeof state, { available: false }>), "zh").body;
     };
-    assert.deepEqual([answer("使用写作助手").error, answer("使用写作助手").recovery], [`请先在「${label}」里连接文字模型，再使用写作助手`, "open_model_settings"]);
+    assert.deepEqual([answer("使用写作助手").error, answer("使用写作助手").recovery], [`请先在「${label}」连接文字模型。需要模型的操作：使用写作助手。`, "open_model_settings"]);
     // Without a purpose it is the shared sentence a plugin may pass on, with the same step.
     assert.deepEqual([answer().error, answer().recovery], [pageText("zh")("common.error.model-required"), "open_model_settings"]);
     // Decision 97: raising inside `zh` never bakes the Chinese page label into `text_args`; exiting in `en`/`ja` fills the viewer's locale.

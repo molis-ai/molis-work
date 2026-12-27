@@ -82,26 +82,26 @@ const supplement = (steer: Record<string, unknown>): Turn => ({ turn_id: "t1", k
 test("RCPT-311, RC-12: the fact line says only the ledger's state", () => {
   const { ui } = receipts();
   const facts = ["received", "applied", "read", "unread", "withdrawn"].map(state => ui.line(here, { ...supplement({ state }), turn_id: state })!.all("mw-receipt__fact")[0]!.text);
-  assert.deepEqual(facts, ["已送达", "AI 已收到，等它回应", "AI 已读到", "这一轮结束时 AI 没读到，留给下一轮", "已撤回"]);
+  assert.deepEqual(facts, ["已送达", "AI 已接收，等待回复", "AI 已读取", "本轮结束时 AI 未读取，已保留至下一轮", "已撤回"]);
   const root = ui.line(here, supplement({ state: "read" }))!;
-  assert.equal(root.all("mw-receipt__fact")[0]!.text, "AI 已读到");
+  assert.equal(root.all("mw-receipt__fact")[0]!.text, "AI 已读取");
   assert.equal(root.all("mw-receipt__added").length, 0, "nothing was added on reading it: the ledger's state is all there is to say");
-  assert.match(root.all("mw-receipt__note")[0]!.text, /读到不代表已遵循/u, "the caveat is text, not a tooltip");
+  assert.match(root.all("mw-receipt__note")[0]!.text, /AI 已读取并不表示已采纳执行/u, "the caveat is text, not a tooltip");
 });
 
 test("RCPT-311 questions and the waiting round: a supplement sent while a question waits says so, and an open question shows", () => {
   const { ui } = receipts();
-  assert.equal(ui.line(here, supplement({ state: "applied" }), { awaiting_input: [{}] })!.all("mw-receipt__fact")[0]!.text, "已补充到这一轮；问题仍在等你回答");
+  assert.equal(ui.line(here, supplement({ state: "applied" }), { awaiting_input: [{}] })!.all("mw-receipt__fact")[0]!.text, "已补充到本轮。仍有问题等待回答。");
   const asked = ui.line(here, { ...supplement({ state: "read", questions: [{ pending_id: "pend-2", state: "open" }] }), turn_id: "t2" })!;
-  assert.equal(asked.all("mw-receipt__ask")[0]!.text, "为这条问了你问题，等你回答");
+  assert.equal(asked.all("mw-receipt__ask")[0]!.text, "有相关问题等待回答");
   const ended = ui.line(here, { ...supplement({ state: "unread", questions: [{ pending_id: "pend-2", state: "unresolved" }] }), turn_id: "t3" })!;
-  assert.equal(ended.all("mw-receipt__ask")[0]!.text, "为这条问的问题没等到回答");
+  assert.equal(ended.all("mw-receipt__ask")[0]!.text, "本轮结束时仍有相关问题未回答");
 });
 
 test("RCPT-311, RC-12: the Host's note gets the Host's mark, never a receipt; turns without a supplement get nothing", () => {
   const { ui } = receipts();
   const note = ui.line(here, { turn_id: "n", kind: "notice", text: "宿主说明", steer: { id: "s", state: "read" } })!;
-  assert.equal(note.text, "Molis 的说明，不是你发的话");
+  assert.equal(note.text, "系统说明（非你发送的消息）");
   assert.equal(note.all("mw-receipt__fact").length, 0);
   assert.equal(ui.line(here, { turn_id: "n", kind: "notice", text: "宿主说明", steer: { id: "s", state: "read" } }), note, "drawn again it is the same mark, not one more under the note");
   assert.notEqual(ui.line(beside, { turn_id: "n", kind: "notice", text: "宿主说明", steer: { id: "s", state: "read" } }), note, "another page's copy has its own");
@@ -120,7 +120,7 @@ test("RCPT-312, RC-15: a change is made in place and said once on the page's sta
   assert.deepEqual(await said(), [], "an unchanged redraw is not news");
   assert.equal(ui.line(here, supplement({ state: "read", questions: [{ pending_id: "p", state: "open" }] })), first, "the same element, so an open detail stays open");
   assert.equal(first.getAttribute("open"), "");
-  assert.deepEqual(await said(), ["你的补充「顺便把注册接口也覆盖一下」：AI 已读到", pageText("zh")("common.input-receipts.question-about-waits-answer")]);
+  assert.deepEqual(await said(), ["你的补充「顺便把注册接口也覆盖一下」：AI 已读取", pageText("zh")("common.input-receipts.question-about-waits-answer")]);
   ui.line(here, supplement({ state: "read", questions: [{ pending_id: "p", state: "open" }] }));
   assert.deepEqual(await said(), [], "redrawing an announced change is silent");
 });
@@ -134,7 +134,7 @@ test("RCPT-312, RC-15, D28: a receipt is known by its round and input; turn ids 
   assert.notEqual(old, fresh, "two supplements, two receipts");
   assert.deepEqual(await said(), [], "a new supplement's first receipt is not a change");
   paint("received"); paint("read");
-  assert.deepEqual(await said(), ["你的补充「补一条回归测试」：AI 已读到"], "the new supplement moving on is said once, and 已送达 is never said");
+  assert.deepEqual(await said(), ["你的补充「补一条回归测试」：AI 已读取"], "the new supplement moving on is said once, and 已送达 is never said");
 });
 
 test("RCPT-312, D28: a supplement carried into the next round under the same input id has a receipt in each round, and they never take turns being said", async () => {
@@ -146,7 +146,7 @@ test("RCPT-312, D28: a supplement carried into the next round under the same inp
   paint("applied");
   assert.deepEqual(await said(), [], "repaints say nothing");
   paint("read");
-  assert.deepEqual(await said(), ["你的补充「改完补一条回归测试」：AI 已读到"], "only the carrying round's move is said");
+  assert.deepEqual(await said(), ["你的补充「改完补一条回归测试」：AI 已读取"], "only the carrying round's move is said");
 });
 
 /** The page's side of the receipt's actions, recording each call; `fail` makes the next one throw these words. */
@@ -167,7 +167,7 @@ test("RCPT-324: a supplement no model has seen can be taken back from its receip
   for (const state of ["applied", "read"]) {
     const seen = ui.line(here, { ...supplement({ state }), turn_id: state }, { run_id: "run-1" }, act)!;
     assert.equal(seen.buttons().some(node => node.text === "撤回"), false, `RCPT-324 ${state}: no withdrawal`);
-    assert.match(seen.text, /AI 已看到，不能撤回；要改口就发更正。/u);
+    assert.match(seen.text, /AI 已读取此消息，无法撤回。如需调整，请发送更正。/u);
     assert.ok(seen.button("更正…"));
   }
   const left = ui.line(here, { ...supplement({ state: "unread" }), turn_id: "u" }, { run_id: "run-1" }, act)!;
@@ -184,17 +184,17 @@ test("RCPT-324: a correction is the person's own words, filled from a few phrase
   const form = root.find(node => node.tag === "form")!, area = form.find(node => node.tag === "textarea")!;
   assert.equal(root.open, true); assert.ok(area.focused, "the words box takes focus");
   assert.equal(root.buttons().some(node => node.text === "更正…"), false, "one form at a time");
-  assert.deepEqual(form.buttons().map(node => node.text), ["不是这个意思，而是：", "这条针对的是：", "补充一句：", "发送更正", "取消"]);
+  assert.deepEqual(form.buttons().map(node => node.text), ["我想表达的是：", "这条针对的是：", "补充一句：", "发送更正", "取消"]);
   form.button("这条针对的是：").click();
   assert.equal(area.value, "这条针对的是：");
   form.button("补充一句：").click();
   assert.equal(area.value, "补充一句：", "an untouched phrase is replaced");
   form.fire("submit");
   assert.equal(calls.length, 0, "RCPT-324 a phrase alone is not sent");
-  assert.match(form.text, /写上要改成什么/u);
+  assert.match(form.text, /请输入需要更正的内容/u);
   area.value = "补充一句：注册接口只测失败路径";
-  form.button("不是这个意思，而是：").click();
-  assert.equal(area.value, "补充一句：注册接口只测失败路径\n不是这个意思，而是：", "RCPT-324 the person's own words are kept; a phrase is added after them");
+  form.button("我想表达的是：").click();
+  assert.equal(area.value, "补充一句：注册接口只测失败路径\n我想表达的是：", "RCPT-324 the person's own words are kept; a phrase is added after them");
   area.value = "补充一句：注册接口只测失败路径";
 
   next.fail = "没确认送到：再按一次，同一条不会重复。";
@@ -296,7 +296,7 @@ test("RCPT-324: a correction being written survives every repaint, and Esc or �
   assert.equal(root.find(node => node.tag === "form"), form, "RCPT-324 the same form, not a new one");
   assert.equal(root.children.at(-1), form, "it stays after the detail");
   assert.equal(area.value, "其实先别动数据库", "RCPT-324 the words are untouched");
-  assert.equal(root.all("mw-receipt__fact")[0]!.text, "AI 已读到", "what comes before it is drawn again");
+  assert.equal(root.all("mw-receipt__fact")[0]!.text, "AI 已读取", "what comes before it is drawn again");
   let stopped = 0;
   form.fire("keydown", { key: "Escape", stopPropagation: () => { stopped++; } });
   assert.equal(root.find(node => node.tag === "form"), null);
@@ -311,17 +311,17 @@ test("RCPT-325: the original says what it was changed to and the correction what
   const original = ui.line(here, supplement({ state: "read" }), { run_id: "run-1" }, act)!;
   const turn = (state: string): Turn => ({ turn_id: "t5", kind: "user", text: "只测失败路径", steer: { id: "steer-5", state, about: "steer-1" } });
   const correction = ui.line(here, turn("received"), { run_id: "run-1" }, act)!;
-  assert.equal(correction.all("mw-receipt__link")[0]!.text, "纠正：针对「顺便把注册接口也覆盖一下」");
-  assert.equal(original.all("mw-receipt__link")[0]!.text, "你改为「只测失败路径」", "RCPT-325 the original's receipt changes as soon as its correction is seen");
+  assert.equal(correction.all("mw-receipt__link")[0]!.text, "更正对象为「顺便把注册接口也覆盖一下」");
+  assert.equal(original.all("mw-receipt__link")[0]!.text, "已更改为「只测失败路径」", "RCPT-325 the original's receipt changes as soon as its correction is seen");
   assert.deepEqual(await said(), [], "a link is not a change of state");
-  original.button("看更正").click();
+  original.button("查看更正").click();
   assert.equal(correction.open, true); assert.equal(correction.revealed, 1);
-  correction.button("看原来那条").click();
+  correction.button("查看原消息").click();
   assert.equal(original.open, true); assert.equal(original.revealed, 1);
   ui.line(here, supplement({ state: "read" }), { run_id: "run-1" }, act); ui.line(here, turn("read"), { run_id: "run-1" }, act);
   assert.equal(original.all("mw-receipt__link").length, 1, "repaints add nothing");
   const lone = ui.line(here, { turn_id: "t6", kind: "user", text: "改成只看日志", steer: { id: "steer-6", state: "read", about: "steer-0" } }, { run_id: "run-2" })!;
-  assert.equal(lone.all("mw-receipt__link")[0]!.text, "纠正：针对更早的一条", "RCPT-325 an original the page did not draw is still named as earlier");
+  assert.equal(lone.all("mw-receipt__link")[0]!.text, "更正对象为较早的补充", "RCPT-325 an original the page did not draw is still named as earlier");
 });
 
 test("RCPT-324: focus on the detail's buttons survives a repaint, landing on the redrawn copy", () => {
@@ -353,10 +353,10 @@ test("RCPT-331, D37: the tray lists only what the ledger has, from the latest ro
   const { ui } = receipts(), { act } = actions();
   drawn(ui, act);
   const tray = ui.tray(here, [{ input_id: "s-left", text: "错误提示用中文" }, { input_id: "q-late", text: "提示文案再短一点" }], { run_id: "run-2" }, act)!;
-  assert.equal(tray.all("mw-receipt__fact")[0]!.text, "3 条还没处理完");
+  assert.equal(tray.all("mw-receipt__fact")[0]!.text, "3 条待处理");
   assert.deepEqual(groups(tray), [
-    ["排着，下一轮开始时带上", [["错误提示用中文", "撤回"], ["撤回"]]],
-    ["为它问的问题还没回答", [["测试放哪"]]],
+    ["已排队，将在下一轮开始时带入", [["错误提示用中文", "撤回"], ["撤回"]]],
+    ["相关问题待回答", [["测试放哪"]]],
   ], "RCPT-331 an earlier round, one read or in the context, one taken back and one not yet seen are not listed; a queued one is listed once");
   assert.match(tray.text, /提示文案再短一点/u, "one sent straight to the session has nothing to open: taking it back is its button");
   assert.equal(ui.tray(here, [], { run_id: "run-9" }, act), null, "nothing open, no tray");
@@ -387,26 +387,26 @@ test("RCPT-333: the tray is one element across repaints, and its count is said o
   assert.deepEqual(await said(), [], "an unchanged repaint says nothing");
   assert.equal(ui.tray(here, [...queue, { input_id: "q-2", text: "再补一条" }], { run_id: "run-2" }), tray, "the same element, so an open tray stays open");
   assert.equal(tray.open, true);
-  assert.deepEqual(await said(), ["3 条还没处理完"], "RCPT-333 a changed count is said once, on the page's status region");
+  assert.deepEqual(await said(), ["3 条待处理"], "RCPT-333 a changed count is said once, on the page's status region");
 });
 
 test("RCPT-334, 3b-2c: a queue that was not read is not an empty one, and a new round is not news", async () => {
   const { ui, said } = receipts();
   drawn(ui);
   const tray = ui.tray(here, undefined, { run_id: "run-2" })!;
-  assert.deepEqual(groups(tray).map(([label]) => label), ["为它问的问题还没回答"], "RCPT-334 not read: the tray says nothing of the queue");
+  assert.deepEqual(groups(tray).map(([label]) => label), ["相关问题待回答"], "RCPT-334 not read: the tray says nothing of the queue");
   const read = (state: Record<string, unknown>): Turn => ({ turn_id: "r-1", kind: "user", text: "改用新 fixture", steer: { id: "r-1", state: "read", ...state } });
   const asked = { questions: [{ pending_id: "p", state: "open" }] }, answered = { questions: [{ pending_id: "p", state: "settled" }] };
   ui.line(here, read(asked), { run_id: "run-3" });
   assert.ok(ui.tray(here, undefined, { run_id: "run-3" }));
   ui.line(here, read(answered), { run_id: "run-3" });
   assert.equal(ui.tray(here, undefined, { run_id: "run-3" }), null, "nothing left open in the round");
-  assert.deepEqual((await said()).filter(text => text.includes("处理完")), [], "RCPT-334 with the queue unread, none left in the round is not said as none left at all");
+  assert.deepEqual((await said()).filter(text => text.includes("待处理")), [], "RCPT-334 with the queue unread, none left in the round is not said as none left at all");
   ui.line(here, read(asked), { run_id: "run-4" });
   assert.ok(ui.tray(here, [], { run_id: "run-4" }));
   ui.line(here, read(answered), { run_id: "run-4" });
   assert.equal(ui.tray(here, [], { run_id: "run-4" }), null);
-  const told = (await said()).filter(text => text.includes("处理完"));
+  const told = (await said()).filter(text => text.includes("待处理"));
   assert.deepEqual(told, [pageText("zh")("common.input-receipts.nothing-still-open")], "only the empty queue is announced");
 });
 
@@ -415,8 +415,8 @@ test("RCPT-337, 3b-2c: one tray per surface that draws it, so the Assistant and 
   drawn(ui); drawn(ui, undefined, beside);
   const mine = ui.tray(here, [{ input_id: "q-1", text: "补一条" }], { run_id: "run-2" })!, theirs = ui.tray(beside, undefined, { run_id: "run-2" })!;
   assert.notEqual(mine, theirs, "RCPT-337 two surfaces, two elements");
-  assert.equal(groups(mine)[0]![0], "排着，下一轮开始时带上");
-  assert.equal(groups(theirs)[0]![0], "为它问的问题还没回答", "RCPT-337 each draws its own queue: one not read stays not read beside one that was");
+  assert.equal(groups(mine)[0]![0], "已排队，将在下一轮开始时带入");
+  assert.equal(groups(theirs)[0]![0], "相关问题待回答", "RCPT-337 each draws its own queue: one not read stays not read beside one that was");
   assert.equal(ui.tray(here, [{ input_id: "q-1", text: "补一条" }], { run_id: "run-2" }), mine, "each keeps its own element across repaints");
   assert.equal(ui.tray(beside, undefined, { run_id: "run-2" }), theirs);
   assert.deepEqual(await said(), [], "RCPT-337 the other surface's paint is no change in this one's count, so nothing is said twice");
@@ -445,18 +445,18 @@ test("120-3: a supplement whose reply added a step names it with its state now, 
   const { ui, said } = receipts(), opened: string[] = [];
   const mine = supplement({ state: "read", read_by: "call-3" });
   const root = ui.line(here, mine, listed({ "call-3": [priced] }, opened))!;
-  assert.equal(root.all("mw-receipt__added")[0]!.text, "加了一步「写上票价 60 元」 · 进行中");
-  assert.equal(root.all("mw-receipt__fact")[0]!.text, "AI 已读到", "what was read stays its own fact");
+  assert.equal(root.all("mw-receipt__added")[0]!.text, "已新增步骤「写上票价 60 元」 · 进行中");
+  assert.equal(root.all("mw-receipt__fact")[0]!.text, "AI 已读取", "what was read stays its own fact");
   const summary = root.find(node => node.tag === "summary")!;
   assert.equal(summary.buttons().length, 0, "a disclosure's summary holds no button");
   root.button("写上票价 60 元").click();
   assert.deepEqual(opened, ["s4"]);
-  assert.equal(ui.added(here, "steer-1"), "加了一步「写上票价 60 元」 · 进行中", "the delivery note is given the same words");
+  assert.equal(ui.added(here, "steer-1"), "已新增步骤「写上票价 60 元」 · 进行中", "the delivery note is given the same words");
   assert.equal(ui.added(here, "steer-9"), "", "and none for a receipt this page did not draw");
 
   assert.deepEqual(await said(), [], "the first paint says nothing");
   assert.equal(ui.line(here, mine, listed({ "call-3": [{ ...priced, title: "写上票价 80 元", state: "已完成" }] })), root, "the same element");
-  assert.equal(root.all("mw-receipt__added")[0]!.text, "加了一步「写上票价 80 元」 · 已完成", "a step renamed or moved on reads as it is now");
+  assert.equal(root.all("mw-receipt__added")[0]!.text, "已新增步骤「写上票价 80 元」 · 已完成", "a step renamed or moved on reads as it is now");
   assert.deepEqual(await said(), [], "a step moving on is not news about the supplement");
 });
 
@@ -467,8 +467,8 @@ test("120-3: a step added is said once when it appears; what was not read, or re
   assert.equal(root.all("mw-receipt__added").length, 0);
   steps["call-3"] = [priced];
   ui.redraw(here);
-  assert.equal(root.all("mw-receipt__added")[0]!.text, "加了一步「写上票价 60 元」 · 进行中", "the board moved: what is drawn is read again");
-  assert.equal((await said()).filter(text => /加了一步/u.test(text)).length, 1);
+  assert.equal(root.all("mw-receipt__added")[0]!.text, "已新增步骤「写上票价 60 元」 · 进行中", "the board moved: what is drawn is read again");
+  assert.equal((await said()).filter(text => /已新增步骤/u.test(text)).length, 1);
   ui.redraw(here);
   assert.deepEqual(await said(), [], "drawn again, it is not said again");
   for (const state of ["received", "applied", "unread", "withdrawn"]) {
@@ -482,14 +482,14 @@ test("120-3: a step added is said once when it appears; what was not read, or re
 test("120-3: several steps are counted after the first and all listed; words read together say so, since either may be why", () => {
   const { ui, body } = receipts(), round = listed({ "call-3": [priced, { id: "s5", title: "通知志愿者", state: "未开始" }] });
   const root = ui.line(here, supplement({ state: "read", read_by: "call-3" }), round)!;
-  assert.equal(root.all("mw-receipt__added")[0]!.text, "加了「写上票价 60 元」等 2 步");
+  assert.equal(root.all("mw-receipt__added")[0]!.text, "已新增「写上票价 60 元」等 2 个步骤");
   root.button("通知志愿者");
-  assert.doesNotMatch(root.text, /一起读到/u);
+  assert.doesNotMatch(root.text, /同时读取/u);
   assert.equal(ui.source(here, "run-1", "call-3")!.text, "来自补充「顺便把注册接口也覆盖一下」");
   const second = ui.line(here, other("steer-2", "call-3"), round)!;
   body.append(root, second);
   ui.redraw(here);
-  for (const one of [root, second]) assert.match(one.text, /和另外 1 条是一起读到的，步骤不一定都因为这一条。/u);
+  for (const one of [root, second]) assert.match(one.text, /AI 同时读取了另外 1 条消息，新增步骤不一定均由此消息触发。/u);
   assert.equal(ui.source(here, "run-1", "call-3")!.text, "来自补充「顺便把注册接口也覆盖一下」等 2 条", "the step's own place does not pin it on the first");
   assert.deepEqual([ui.source(here, "run-2", "call-3"), ui.source(here, "run-1", "call-9"), ui.source(beside, "run-1", "call-3")], [undefined, undefined, undefined], "another round, another reply and another surface have none");
   focus.on = null;
@@ -526,7 +526,7 @@ test("120-3: a receipt pressed as its step moves on is drawn again only once the
   for (state of ["正在做", "已完成"]) ui.redraw(here);
   assert.equal(root.children[0], summary, "what is pressed is still there for the release");
   point("pointerup", pressed); point("click", pressed); await over();
-  assert.equal(reads(), "加了一步「改失败提示」 · 已完成");
+  assert.equal(reads(), "已新增步骤「改失败提示」 · 已完成");
   assert.equal(root.children.filter(child => child.tag === "summary").length, 1);
   point("pointerdown", root.all("mw-receipt__added")[0]!);
   state = "正在做"; ui.redraw(here);
@@ -535,11 +535,11 @@ test("120-3: a receipt pressed as its step moves on is drawn again only once the
   assert.equal(reads(), "加了一步「改失败提示」 · 正在做");
   // A press anywhere else holds nothing back.
   point("pointerdown", body); state = "失败"; ui.redraw(here);
-  assert.equal(reads(), "加了一步「改失败提示」 · 失败");
+  assert.equal(reads(), "已新增步骤「改失败提示」 · 失败");
 });
 
 test("RCPT-356: a plan step's state is worded once for the receipt and the plan card, in every language", () => {
-  assert.equal(receipts().ui.step("blocked"), "受阻，等你决定");
+  assert.equal(receipts().ui.step("blocked"), "已受阻，等待决定");
   for (const locale of ["zh", "en", "ja"]) assert.doesNotMatch(["not-started", "ready", "running", "waiting", "succeeded", "failed", "cancelled", "blocked", "needs-reconciliation"].map(receipts(locale).ui.step).join(), /common\./u);
 });
 
@@ -553,7 +553,7 @@ test("RCPT-348: one receipt per surface that draws it; a correction updates ever
   assert.equal(ui.line(here, asked, { run_id: "run-1" }), mine, "each keeps its own across repaints");
   const fix = { turn_id: "t2", kind: "user", text: "不是这个意思，而是：只看登录", steer: { id: "steer-2", state: "received", about: "steer-1" } };
   ui.line(here, fix, { run_id: "run-1" }); ui.line(beside, fix, { run_id: "run-1" });
-  for (const copy of [mine, theirs]) assert.equal(copy.all("mw-receipt__link")[0]?.text, "你改为「不是这个意思，而是：只看登录」", "RCPT-348 the correction changes both copies of its original");
+  for (const copy of [mine, theirs]) assert.equal(copy.all("mw-receipt__link")[0]?.text, "已更改为「不是这个意思，而是：只看登录」", "RCPT-348 the correction changes both copies of its original");
   assert.equal(ui.link(beside, "steer-1")!.text, "关于补充「顺便把注册接口也覆盖一下」");
   ui.link(beside, "steer-1")!.click();
   assert.equal([theirs.open, mine.open].join(), "true,false", "RCPT-348 link opens the copy on its own surface");
@@ -569,5 +569,5 @@ test("receipt announcements keep the entire person’s text across a surrogate p
   const text = "今日工作交接记录第十一🧑任务";
   ui.line(here, { ...supplement({ state: "applied" }), text });
   ui.line(here, { ...supplement({ state: "read" }), text });
-  assert.deepEqual(await said(), [`你的补充「${text}」：AI 已读到`]);
+  assert.deepEqual(await said(), [`你的补充「${text}」：AI 已读取`]);
 });

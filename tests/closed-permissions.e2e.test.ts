@@ -73,7 +73,7 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   await browser.click(`[data-restore-plugin="${GIT}"]`);
   await browser.waitFor(`document.querySelector('${ROW}')?.closest('details').querySelector('[data-open-permission="vcs:run"]')?.checkVisibility()`, 60_000);
   assert.deepEqual((await git()).closed_permissions?.map(row => row.permission).sort(), ["connections:use", "vcs:run"]);
-  assert.match(await browser.evaluate<string>(`document.querySelector('${ROW}').innerText`), /有 2 项权限关着/u);
+  assert.match(await browser.evaluate<string>(`document.querySelector('${ROW}').innerText`), /2 项权限已关闭/u);
 
   // Its page cannot be used: the shell says why over it, and one press there turns both on and brings the page back in its place.
   await go("/?openPlugin=" + GIT);
@@ -87,7 +87,7 @@ test("C-09 a plugin put back names what the person took back, and one press in i
   await press(all);
   assert.equal((await git()).closed_permissions, undefined);
   await browser.waitFor("document.querySelector('[data-ui-client-retry]')?.checkVisibility()", 30_000);
-  assert.match(await browser.evaluate<string>("document.querySelector('[data-ui-client-retry]').parentElement.innerText"), /草稿保存未完成/u);
+  assert.match(await browser.evaluate<string>("document.querySelector('[data-ui-client-retry]').parentElement.innerText"), /草稿保存失败/u);
   await browser.evaluate("globalThis.molisWorkAccountTransition.saveBeforeMove = globalThis.keptSave");
 
   // 「撤销」 puts them back off, and the page says so again.

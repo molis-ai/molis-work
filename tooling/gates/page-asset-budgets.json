@@ -51,12 +51,12 @@
       ]
     },
     "pluginPacks": {
-      "maxBytes": 3980000,
+      "maxBytes": 4000000,
       "prefixes": ["/assets/molis-work-plugins/"],
       "assets": ["/assets/platform/characters.js", "/assets/platform/sessions.js", "/assets/platform/memory.js", "/assets/molis-work-rich-text.js"]
     },
     "fonts": {
-      "maxBytes": 7150000,
+      "maxBytes": 7130000,
       "suffixes": [".woff2"]
     }
   },

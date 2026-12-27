@@ -1,3 +1,5 @@
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pagePack } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import test from "node:test";
@@ -48,6 +50,11 @@ test("W5-01-CODING-03 a fixed change set is answered as each file's reviewed tex
   const empty = changeSetRecord({ payload: { scope: "run-frozen", run_id: "run-1", applied: false, coverage: "text-reviews", files: [], origin: { session_id: "session-a", runtime_session_id: "r", workspace_id: "w", workspace_name: "n" } } });
   const none = await ask(fakePlatform({ processItems: [empty] }, CODING_TYPES), CHANGESET_REFERENCE) as { markdown: string };
   assert.equal(none.markdown, "No readable text-edit reviews in this turn; check the execution record below for commands and external actions.");
+  const restore = installTextForTest({ locale: "en", packs: [pagePack("workbench", "en"), pagePack("coding", "en")] });
+  try {
+    const localized = await ask(fakePlatform({ processItems: [empty] }, CODING_TYPES), CHANGESET_REFERENCE) as { markdown: string };
+    assert.equal(localized.markdown, "No text-edit reviews are available. See this turn’s run log for commands and external actions.");
+  } finally { restore(); }
 });
 
 // DEL-08 (batch 99; handed on by 44B when Shelf stopped reading change sets through the project test rig): a file a confirmed subtask

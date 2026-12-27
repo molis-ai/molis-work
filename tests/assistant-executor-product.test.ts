@@ -40,7 +40,7 @@ test("RAC-445 RAC-446 on a real Home the Assistant offers Coding by its protocol
   const english = await f.call<{ executors: AssistantExecutorOffer[] }>(project, "/api/assistant/executors", undefined, "en");
   assert.equal(english.status, 200, JSON.stringify(english.body));
   assert.deepEqual(english.body.executors.find(offer => offer.plugin_id === CODING)?.modes.map(mode => mode.title),
-    ["Make changes", "Only look", "Plan", "Review"]);
+    ["Make changes", "Read-only", "Plan", "Review"]);
   assert.deepEqual(Object.keys(coding.capability_ids).sort(), ["run.start", "session.update"]);
 
   // RAC-446: a new work naming Coding by its plugin id opens a Coding session in the chosen way; Coding's page reads the same session and round.

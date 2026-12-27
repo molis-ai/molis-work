@@ -8,12 +8,12 @@ import { fencedMaterials, type PromptCall } from "@molis-ai/molis-work-contracts
 import type { AgentConversationAskResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { PROMPT_COMMAND_LIMITS, PROMPT_COMMAND_LOCATIONS, type PromptCommandFile } from "@molis-ai/molis-work-contracts/services/prompt-commands";
 import { readPromptCommand } from "@molis-ai/molis-work-plugin-sdk";
-import type { AsideMaterial, PrologueSavedHistoryPort } from "@molis-ai/molis-work-service-agent-host";
+import { CONVERSATION_ASIDE, type AsideMaterial, type PrologueSavedHistoryPort } from "@molis-ai/molis-work-service-agent-host";
 import { materialPrompt, preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
 import { SESSIONS_ORGANIZE } from "./agent-definitions/system-prompts.js";
 import {
   openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, textModelRequired,
-  type HostTextCommitResult, type HostTextOptions, type HostTextRequestOptions, CONVERSATION_ASIDE,
+  type HostTextCommitResult, type HostTextOptions, type HostTextRequestOptions,
 } from "@molis-ai/molis-work-service-models";
 import { homeBinding } from "@molis-ai/molis-work-host-base";
 import { draftMaterials } from "./model-draft.js";
@@ -34,10 +34,7 @@ export async function sessionReviewModel(homeDirectory: string, injected?: (home
     if (!selected) return {};
     // Named, so that it stays with the model the person was shown before they agreed to send: the backup would be another recipient.
     const complete = hostTextGeneration({ homeDirectory, selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id } });
-    const managed = selected.provider.auth_mode === "molis_account";
-    return { runtimeLabel: managed
-        ? `${selected.provider.display_name} · ${selected.model.display_name ?? selected.model.model_id}`
-        : `Prologue · ${selected.provider.display_name} · ${selected.model.model_id}`,
+    return { runtimeLabel: `${selected.provider.display_name} · ${selected.model.display_name ?? selected.model.model_id}`,
       ...(complete ? { completeText: (prompt, request) => {
         const sent = preparePrompt(homeDirectory, { material_notice_offsets: [0], owner_id: SESSIONS_ORGANIZE.owner_id, prompt_id: prompt.prompt_id, data: prompt.data, caller: SESSIONS_ORGANIZE.owner_id });
         return complete(sent.user, promptRequest(sent, request));

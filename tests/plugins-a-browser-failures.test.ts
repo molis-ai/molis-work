@@ -578,7 +578,7 @@ test("work-brief: preserves structured read failure with retry, keeps ui_host.ou
   assert.equal(reads, 3, "check_result reads the brief again");
   assert.equal(refreshes, 1, "check_result must not repeat the write");
   assert.equal(showCalls.length, 2);
-  assert.equal((showCalls[1]!.error as Error).message, "No response came back. Check your connection and try again.");
+  assert.equal((showCalls[1]!.error as Error).message, "No response received. Check your connection and try again.");
   scope.dispose();
 });
 

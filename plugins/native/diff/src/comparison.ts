@@ -87,16 +87,16 @@ let cachedOwner: ReturnType<typeof pluginTextOwner> | undefined;
 const textOwner = () => (cachedOwner ??= pluginTextOwner({ plugin_uuid: DIFF_PLUGIN_ID, ui: { locales: { text_prefix: DIFF_TEXT_PREFIX } } }));
 
 const waiting = {
-  none: ["先选一组对比内容：两个已固定的文件版本、Coding 准备的改动，或 Git 未提交改动", "diff.waiting.choose-input"],
-  "git-change-set": ["在 Git 里选一处改动，这里就会显示", "diff.waiting.git-change-set"],
-  "change-set": ["Coding 准备好一轮变更后，这里会显示", "diff.waiting.change-set"],
-  snapshots: ["先在侧栏「资料」阅读器里分别固定「对比前」和「对比后」，这里就会显示两者的差异", "diff.waiting.snapshots"],
+  none: ["请选择要对比的内容：两份已保存的文件版本、Coding 的本轮改动，或 Git 未提交的改动。", "diff.waiting.choose-input"],
+  "git-change-set": ["在 Git 中选择一处改动后，差异会显示在这里。", "diff.waiting.git-change-set"],
+  "change-set": ["Coding 生成本轮改动后，差异会显示在这里。", "diff.waiting.change-set"],
+  snapshots: ["在侧栏「项目资料」中分别指定「对比前」和「对比后」的文件版本，即可在此查看差异。", "diff.waiting.snapshots"],
 } satisfies Record<DiffInputGroup | "none", DiffWord>;
 const recovery = {
-  none: ["在 Sources 里选一组输入", "diff.recovery.choose-input"],
-  "git-change-set": ["回到 Git 重新选一处改动", "diff.recovery.git-change-set"],
-  "change-set": ["让 Coding 再跑一轮", "diff.recovery.change-set"],
-  snapshots: ["回到文件阅读区，重新固定对比前和对比后", "diff.recovery.snapshots"],
+  none: ["在「项目资料」中选择两个文件版本，或选择 Coding 或 Git 的改动", "diff.recovery.choose-input"],
+  "git-change-set": ["返回 Git 重新选择改动", "diff.recovery.git-change-set"],
+  "change-set": ["返回 Coding 查看本轮记录", "diff.recovery.change-set"],
+  snapshots: ["返回「项目资料」重新指定对比前后的两个文件版本。", "diff.recovery.snapshots"],
 } satisfies Record<DiffInputGroup | "none", DiffWord>;
 
 /** The view keeps its original facts. The page can translate these references after a round trip through JSON. */
@@ -132,7 +132,7 @@ export function emptyDiff(
 }
 
 export function chooseSnapshots(): DiffView {
-  const message: DiffWord = ["请先选择两个已固定的文件版本进行对比", "diff.waiting.choose-snapshots"];
+  const message: DiffWord = ["请选择两份已保存的文件版本进行对比。", "diff.waiting.choose-snapshots"];
   return withDisplay(emptyDiffView<DiffInputGroup>(null, message[0]), { message });
 }
 
@@ -161,14 +161,14 @@ export function compareSnapshots(inputs: readonly DiffInputSnapshot[]): DiffView
     first = parseFileSnapshot(inputs[0]!.content);
     second = parseFileSnapshot(inputs[1]!.content);
   } catch {
-    return diffWithoutRows(group, ["无法读取这两个已保存的文件版本", "diff.msg.snapshots-unreadable"], "unavailable");
+    return diffWithoutRows(group, ["无法读取这两个已保存的文件版本。", "diff.msg.snapshots-unreadable"], "unavailable");
   }
   const before = sideOf(first, inputs[0]!);
   const after = sideOf(second, inputs[1]!);
   if (before.workspace_id !== after.workspace_id) {
     // Refused rather than rendered: a line-by-line comparison across two
     // workspaces looks like a change somebody made, and nobody made it.
-    const message: DiffWord = ["这两个文件版本来自不同的项目文件夹，无法直接对比", "diff.msg.snapshots-different-workspaces"], hint = recovery[group];
+    const message: DiffWord = ["这两个文件版本来自不同的项目文件夹，无法直接对比。", "diff.msg.snapshots-different-workspaces"], hint = recovery[group];
     return withDisplay({ ...emptyDiffView(group, message[0], "ready", hint[0]), mismatch: true, before, after }, { message, recovery: hint });
   }
   return compareChange(group, { before, after }, { before: first.text, after: second.text });
@@ -180,7 +180,7 @@ export function compareChangeSet(input: DiffInputSnapshot, group: DiffInputGroup
   try {
     change = parseChangeSet(input.content);
   } catch {
-    return diffWithoutRows(group, ["读不了这次变更", "diff.msg.change-unreadable"], "unavailable");
+    return diffWithoutRows(group, ["无法读取此次改动", "diff.msg.change-unreadable"], "unavailable");
   }
   const side = sideOf(change, input);
   const view = compareChange(group, {
@@ -215,11 +215,11 @@ export function compareRunChangeSet(
   path?: string,
   changeIndex?: number,
 ): DiffView {
-  const empty: DiffWord = ["这一轮没有可读取的文本改动审查；命令及外部操作请查看执行记录", "diff.msg.no-readable-review"];
+  const empty: DiffWord = ["本轮没有可查看的文本差异；命令及外部操作请查看执行记录。", "diff.msg.no-readable-review"];
   const indexLabel = String(Number(changeIndex ?? 0) + 1);
   const missing: DiffWord = changeIndex !== undefined || path === undefined
-    ? [`这一轮没有第 ${indexLabel} 个改动文件`, "diff.msg.no-change-at", { index: indexLabel }]
-    : [`这一轮没有改动 ${path}`, "diff.msg.no-change-in", { path }];
+    ? [`本轮改动中没有第 ${indexLabel} 个文件`, "diff.msg.no-change-at", { index: indexLabel }]
+    : [`本轮没有改动 ${path}`, "diff.msg.no-change-in", { path }];
   const hint = recovery["change-set"];
   const view = compareCodingChangeSet(input.content, input, changeIndex ?? path ?? 0, {
     empty: empty[0], missing: missing[0], recovery: hint[0],

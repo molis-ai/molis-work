@@ -130,7 +130,7 @@ test("VOICE-04: a recording that ended by itself is not put in without the perso
   const c = await open(t); if (!c) return;
   await c.record();
   await c.tell({ type: "recording", route: { kind: "service", title: "S", host: "voice.example.org" }, seconds: 6000, level: 0, seconds_left: 12 });
-  await c.page.wait("/还能录 12 秒/.test(document.querySelector('.mw-voice__note')?.textContent)");
+  await c.page.wait("/剩余 12 秒/.test(document.querySelector('.mw-voice__note')?.textContent)");
   await c.tell({ type: "transcribing", route: DEVICE });
   await c.tell({ type: "text", text: "说到一半" });
   await c.page.wait("document.querySelector('[data-voice-act=insert]')");

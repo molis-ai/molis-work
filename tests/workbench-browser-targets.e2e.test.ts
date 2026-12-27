@@ -101,7 +101,7 @@ test("W2-18-BROWSER-UPLOAD-01 / W2-18-BROWSER-UPLOAD-02: a delayed FileReader fo
   const chooserB = await chooser(browser); assert.notEqual(chooserB, chooserA);
   await browser.click("[data-browser-action=file-pick]");
   await browser.evaluate("window.__auditReleaseReader()");
-  await browser.waitFor("[document.querySelector('[data-mw-announce=polite]'),document.querySelector('[data-mw-announce=assertive]')].some(node => node?.textContent.includes('文件没有交给网页'))");
+  await browser.waitFor("[document.querySelector('[data-mw-announce=polite]'),document.querySelector('[data-mw-announce=assertive]')].some(node => node?.textContent.includes('未向网页提交文件'))");
   assert.deepEqual(b.uploads, [], "B's receiver got no A bytes");
   assert.equal(await browser.evaluate("document.querySelector('[data-browser-sheet]').dataset.id"), chooserB, "B is still waiting on its own chooser");
   assert.equal(await browser.evaluate("window.__auditRequests.filter(row=>row.path.endsWith('/api/browser/upload')).length"), 0);

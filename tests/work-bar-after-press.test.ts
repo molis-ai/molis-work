@@ -257,7 +257,7 @@ test("121-2: what was answered in the circle's list says so in its place, the ne
     answered("card-2");
     list.paint();
     assert.equal(shown(), "card-1:open card-3");
-    assert.match(stack.innerHTML, /work-stack-done[^]*card-2[^]*Agreed/u);
+    assert.match(stack.innerHTML, /work-stack-done[^]*card-2[^]*Approved/u);
     list.close();
     list.open();
     assert.doesNotMatch(stack.innerHTML, /work-stack-done/u);

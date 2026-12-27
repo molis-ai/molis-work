@@ -101,7 +101,7 @@ export function connectorUsagesSwitchHandler(home: string, clientFor?: (caller: 
 }
 
 export const connectorUsagesAction: ActionDefinition<InferActionInput<typeof CONNECTOR_USAGES_INPUT_SCHEMA>, object> = { capability_id: "connectors.usages.read", operation: "query", action: {
-  title: "查看连接的业务用途", description: "List actual accessible uses of the connection by models, service settings and project objects, including existing actions and current permissions. No new bindings or business calls. Exclude other projects.",
+  title: "Read connection usages", description: "List actual accessible uses of the connection by models, service settings and project objects, including existing actions and current permissions. No new bindings or business calls. Exclude other projects.",
   kind: "query", effect: "read", scope: "home", scheduling: "concurrent", audiences: ["user", "agent", "mcp"], space: "home", permissions: ["connectors:management:read"], subject_kinds: ["connector"],
   input_schema: CONNECTOR_USAGES_INPUT_SCHEMA, output_schema: { type: "object", properties: { usages: { type: "array" }, issues: { type: "array", items: { type: "string" } } }, required: ["usages", "issues"] },
 } };

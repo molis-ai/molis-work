@@ -52,8 +52,8 @@ function readable(document: AgentReviewDocument, change?: ReviewTextChange | nul
       && (document.folders === undefined || Array.isArray(document.folders?.items) && document.folders.items.every(item => item && typeof item.workspace_id === "string" && typeof item.name === "string")
         && document.folders.items.some(item => item.workspace_id === document.folders!.chosen))
       && (document.plugin_review === undefined || Boolean(document.plugin_review && typeof document.plugin_review.kind === "string"
-        && typeof document.plugin_review.title === "string" && Array.isArray(document.plugin_review.fields)
-        && document.plugin_review.fields.every(field => field && typeof field.label === "string" && typeof field.value === "string")));
+        && isReviewWords(document.plugin_review.title_text) && document.plugin_review.title_text.length > 0 && Array.isArray(document.plugin_review.fields)
+        && document.plugin_review.fields.every(field => field && isReviewWords(field.label_text) && field.label_text.length > 0 && typeof field.value === "string")));
     case "mcp": return typeof document.server === "string" && typeof document.tool === "string" && typeof document.arguments_json === "string";
     case "step-continuation": return typeof document.next?.title === "string" && typeof document.next.cell_id === "string"
       && (document.finished === undefined || typeof document.finished.title === "string");

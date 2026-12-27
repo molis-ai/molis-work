@@ -54,7 +54,7 @@ test("没有选项时是纯自由输入，不画一个空的选项组", () => {
   const html = agentQuestionHtml(free, say);
   assert.match(html, /<textarea/);
   assert.doesNotMatch(html, /data-ix-options/, "没有选项就不该有选项组");
-  assert.match(html, /写下回答/);
+  assert.match(html, /输入回答/);
 });
 
 test("多条问题各自成卡，id 不串", () => {

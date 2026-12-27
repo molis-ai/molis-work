@@ -61,7 +61,7 @@ test("a link in a page goes by itself: to the message box with its address, into
   // The document beside it: shown first, and what is written leads to the address.
   const line = await right.evaluate<Point>("(() => { const r = document.querySelectorAll('.ProseMirror p')[1].getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 }; })()"), frame = await frameAt(pages), to = { x: frame.left + line.x, y: frame.top + line.y };
   await lift("web", to);
-  await chip("放在这里");
+  await chip("添加到此处");
   await mouse("mouseReleased", to.x, to.y);
   await right.waitFor("document.querySelector('.pages-landing-link')?.textContent === '报名说明'");
   await right.evaluate("document.querySelector('.pages-pop .mw-btn--primary').click()");
@@ -73,7 +73,7 @@ test("a link in a page goes by itself: to the message box with its address, into
   await chip("看指引");
   await place("work-item");
   await carry(box, to);
-  await chip("这里放不了");
+  await chip("无法添加到此处");
   await mouse("mouseReleased", to.x, to.y);
   await waitFor(clean);
 
@@ -82,8 +82,8 @@ test("a link in a page goes by itself: to the message box with its address, into
   await left.frameCommand("Input.dispatchKeyEvent", { type: "rawKeyDown", key: ".", code: "Period", windowsVirtualKeyCode: 190, modifiers: 2 });
   await waitFor("document.querySelector('.mw-carry-ways')");
   const ways = await evaluate<string[]>("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].map(item => item.textContent)");
-  assert.ok(ways.includes("说给助理") && ways.includes("置物架") && ways.includes("入场指引 · 放成链接"), ways.join(" | "));
-  await evaluate("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === '说给助理').click()");
+  assert.ok(ways.includes("发送给助理") && ways.includes("置物架") && ways.includes("入场指引 · 作为链接插入"), ways.join(" | "));
+  await evaluate("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === '发送给助理').click()");
   await waitFor(`${taken} === 1`);
   assert.match((await evaluate<string[]>(strip))[0]!, /报名说明/);
   await undo();
@@ -158,7 +158,7 @@ test("what is on the page in the side panel's browser goes where it is let go: a
   const link = await lift("link", "步行路线");
   assert.equal(await evaluate("document.querySelector('.mw-carry-row:not([hidden])')"), null, "over the page it is the page's own");
   await carry(link, box);
-  await chip("放给助理，先不发出");
+  await chip("加入「助理」的输入框（暂不发送）");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   assert.match((await evaluate<string[]>(strip))[0]!, /步行路线/);
@@ -169,7 +169,7 @@ test("what is on the page in the side panel's browser goes where it is let go: a
   await page.evaluate("getSelection().selectAllChildren(document.getElementById('words'))");
   const line = await right.evaluate<Point>("(() => { const r = document.querySelectorAll('.ProseMirror p')[1].getBoundingClientRect(); return { x: r.left + 2, y: r.top + r.height / 2 }; })()"), frame = await frameAt(pages), to = { x: frame.left + line.x, y: frame.top + line.y };
   await carry(await lift("words", "东门十七点半开放。"), to);
-  await chip("放在这里");
+  await chip("添加到此处");
   await mouse("mouseReleased", to.x, to.y);
   await waitFor("[...document.querySelectorAll('.mw-carry-ways button')].some(way => way.textContent === '作为引用插入')");
   await evaluate("[...document.querySelectorAll('.mw-carry-ways button')].find(way => way.textContent === '作为引用插入').click()");
@@ -183,15 +183,15 @@ test("what is on the page in the side panel's browser goes where it is let go: a
   const shelf = await place("shelf");
   await carry(box, shelf);
   await mouse("mouseReleased", shelf.x, shelf.y);
-  await waitFor(said("放上置物架了"));
+  await waitFor(said("已添加到置物架"));
   assert.ok((await evaluate<string[]>("molisWorkRequest('/api/platform/shelf/', { method: 'GET' }).then(shelf => shelf.materials.map(item => item.name))")).some(name => name.startsWith("map") && name.endsWith(".png")));
   await evaluate("[...document.querySelectorAll('.placement-toast button')].find(button => button.textContent === '撤销').click()");
-  await waitFor(`!${said("放上置物架了")}`);
+  await waitFor(`!${said("已添加到置物架")}`);
 
   // Out of a frame of another site, and that frame hears the person afterwards.
   await page.evaluate("getSelection().removeAllRanges()");
   await carry(await lift("other", "别站的链接"), box);
-  await chip("放给助理，先不发出");
+  await chip("加入「助理」的输入框（暂不发送）");
   await mouse("mouseReleased", box.x, box.y);
   await waitFor(`${taken} === 1 && ${clean}`);
   await undo();
@@ -220,8 +220,8 @@ test("what is on the page in the side panel's browser goes where it is let go: a
   await page.evaluate("getSelection().selectAllChildren(document.getElementById('words'))");
   await evaluate("document.querySelector('[data-browser-keys]').focus()");
   await b.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: ".", code: "Period", windowsVirtualKeyCode: 190, modifiers: 2 }, b.sessionId);
-  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '说给助理')");
-  await evaluate("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === '说给助理').click()");
+  await waitFor("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].some(item => item.textContent === '发送给助理')");
+  await evaluate("[...document.querySelectorAll('.mw-carry-ways [role=menuitem]')].find(item => item.textContent === '发送给助理').click()");
   await waitFor(`${taken} === 1`);
   await undo();
   const press = await at("lane"), before = await page.evaluate("clicks");

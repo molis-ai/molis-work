@@ -160,7 +160,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
     await waitFor(`!document.querySelector('[data-side-materials-tools]').hidden && (document.querySelector('[data-side-materials-window]')?.textContent ?? '').startsWith(${JSON.stringify(text)})`, 15_000);
     await click('[data-side-materials="pin"]');
     await click(`[data-side-materials-menu] [data-port="${port}"]`);
-    await waitFor(`(document.querySelector('[data-side-materials-held]:not([hidden]) span')?.textContent ?? '').includes(${JSON.stringify(port === "before" ? "对比前" : "对比后")})`, 10_000);
+    await waitFor(`(document.querySelector('[data-side-materials-held]:not([hidden]) span')?.textContent ?? '').includes(${JSON.stringify(port === "before" ? "修改前版本" : "修改后版本")})`, 10_000);
     // Escape in the side panel puts it away, as the person would before going back to the page under it.
     await evaluate("document.querySelector('[data-side-materials=pin]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
     await waitFor("document.body.dataset.sideOpen === 'false'");
@@ -393,7 +393,7 @@ test('received saved history is readable on a narrow new-device page without rev
  assert.doesNotMatch(saved,/尾部标记/);
  await frame.click('[data-saved-run] [data-reading-original] > summary',1,'center',30_000);
  assert.match(await frame.evaluate<string>("document.querySelector('[data-saved-run]').innerText"),/尾部标记/);
- for(const words of ['说明.md','修改','没通过','src/b.ts'])assert.ok(saved.includes(words),words+': '+saved);assert.doesNotMatch(saved,/assistant|completed|run-command|cut-9f|saved-source-run/);
+ for(const words of ['说明.md','修改','未通过','src/b.ts'])assert.ok(saved.includes(words),words+': '+saved);assert.doesNotMatch(saved,/assistant|completed|run-command|cut-9f|saved-source-run/);
  // What the model thought is there to open, never on show as part of the answer.
  const thought="document.querySelector('[data-coding-saved-history] details')";
  assert.deepEqual(await frame.evaluate(`[${thought}.open,${thought}.textContent.includes('先想清楚再答'),${thought}.textContent.includes('尾部标记'),${thought}.lastElementChild.checkVisibility()]`),[false,true,false,false],'what it thought is behind the line');

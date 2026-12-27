@@ -122,7 +122,7 @@ test("FSS-37 118-2 a new person's first run: the opening, two questions, one sen
   assert.equal(await evaluate("document.querySelector('#cx-skip').hidden"), true, "the opening is no step of the guide");
   await press("Enter");
   await waitFor(on("language"));
-  assert.deepEqual(await evaluate(`[document.querySelectorAll('.mw-steps li').length, ${text("#cx-skip .arrival-skip__short")}, document.querySelector('#cx-skip').getAttribute('aria-label')]`), [7, "跳过", "跳过，直接进工作台"]);
+  assert.deepEqual(await evaluate(`[document.querySelectorAll('.mw-steps li').length, ${text("#cx-skip .arrival-skip__short")}, document.querySelector('#cx-skip').getAttribute('aria-label')]`), [7, "跳过", "跳过，直接进入工作台"]);
   assert.equal(await evaluate("getComputedStyle(document.activeElement).outlineStyle"), "none", "the step's own words take the focus without a frame around them");
   await everyWidth("language");
   await navigate(() => evaluate("setTimeout(() => document.querySelector('a[data-ui-language=en]').click())"));
@@ -298,7 +298,7 @@ test("118-2 what the person brings is told apart by kind, a password-like file i
   await press("Enter");
   await waitFor(on("materials"));
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-group]')].map(node => [node.dataset.group, node.textContent.trim(), node.getAttribute('aria-pressed')])"),
-    [["kind:document", "3 份文稿", "true"], ["kind:table", "1 张表", "true"], ["kind:secret", "1 份可能包含密码的文件", "true"]]);
+    [["kind:document", "3 份文档", "true"], ["kind:table", "1 份表格", "true"], ["kind:secret", "1 份可能包含密码的文件", "true"]]);
   assert.equal(await evaluate(text("[data-action=read] [data-slot=button-label]")), "读取所选资料", "group count is not the number of selected files");
   await click("[data-group='kind:table']");
   await waitFor("document.querySelector('[data-group=\"kind:table\"]').getAttribute('aria-pressed') === 'false'");
@@ -344,7 +344,7 @@ test("118-2 a ready-made scene needs no model; a sentence does, and goes on wher
   await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '个人空间'");
   await click("[data-where]"); await waitFor("document.querySelector('[data-where]').textContent === '新项目'");
   await press("Enter"); await enter(page);
-  assert.ok((await page.projects()).some(project => project.name === "常用的三样"));
+  assert.ok((await page.projects()).some(project => project.name === "文档、待办与日程"));
 });
 
 /** A ready-made scene someone else made, installed the way a person installs one. */
@@ -460,7 +460,7 @@ test("118-3 the code of a scene goes in the default folder, or in the person's o
   await everyWidth("scene-no-folder");
 
   await click(CHOOSE); await waitFor(on("plan"));
-  assert.equal(await evaluate(`${PLAN_WORDS}.includes('代码放在默认文件夹里')`), true, "the window was closed");
+  assert.equal(await evaluate(`${PLAN_WORDS}.includes('代码将保存在默认文件夹中')`), true, "the window was closed");
   const dir = await mkdtemp(join(tmpdir(), "molis-scene-code-")), folder = join(dir, "放映站"); t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(folder); await writeFile(join(folder, "index.html"), "<h1>放映站</h1>\n");
   chooses(folder);
@@ -486,7 +486,7 @@ test("118-3 in the personal space the person's own folder takes the place of its
   chooses(dir);
   await go(NEW); await waitFor(on("ask")); await click(PICKED(uuid)); await waitFor(on("plan"));
   await click(CHOOSE); await waitFor(`${on("plan")} && !!document.querySelector('[data-take-next]')`);
-  const said = `${PLAN_WORDS}.includes('它也会成为个人空间的默认文件夹')`;
+  const said = `${PLAN_WORDS}.includes('同时设为个人空间的默认文件夹')`;
   assert.equal(await evaluate(said), false);
   await click("[data-where]"); await waitFor(`${on("plan")} && ${said}`);
   await evaluate("document.querySelector('[data-action=adopt]').click()"); await waitFor(`${on("adopting")} && !!document.querySelector('[data-action=land]')`, 20_000);
@@ -506,7 +506,7 @@ test("118-3 a plan of the Assistant's own choice takes a code folder too, stays 
   await go(NEW); await waitFor(on("ask"));
   await write("#ob-wish", "写个小工具，别放 Git"); await press("Enter");
   await waitFor(on("plan"), 20_000);
-  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码放在默认文件夹里')]`), ["先读一遍，再搭好目录", true]);
+  assert.deepEqual(await evaluate(`[${text("#ob-first-word")}, ${PLAN_WORDS}.includes('代码将保存在默认文件夹中')]`), ["先读一遍，再搭好目录", true]);
   await everyWidth("own-plan-no-folder");
   const dir = await mkdtemp(join(tmpdir(), "molis-own-plan-")), folder = join(dir, "小工具"), asked = model.bodies.length; t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(folder); chooses(folder);

@@ -30,7 +30,7 @@ function monthsText(rule: RecurrenceRule): string {
   // The first Monday of a quarter is in its first month and its last day in its third, so those need no month named.
   const named = !(month === 1 && (rule.day?.on === "date" || (rule.day?.on === "weekday" && rule.day.nth !== -1)) || month === 3 && (rule.day?.on === "last" || (rule.day?.on === "weekday" && rule.day.nth === -1)));
   const quarters = count === 1 ? t.text("common.recurrence.quarters-1") : t.text("common.recurrence.quarters-n", { count });
-  return named ? t.text("common.recurrence.month-of-quarter", { quarters, month: recurrenceNth(month) }) : quarters;
+  return named ? t.text("common.recurrence.month-of-quarter", { quarters, month: ordinal(month) }) : quarters;
 }
 
 /** A repeat rule in one line in the interface language, its end left out: "The last day of every month". */
@@ -50,6 +50,9 @@ export function recurrenceText(rule: RecurrenceRule): string {
 
 /** When it stops, or an empty string when it does not. */
 function recurrenceEndText(rule: RecurrenceRule): string {
+  if (rule.until !== undefined && rule.count !== undefined) {
+    return t.text("common.recurrence.until-or-count", { date: dateArg(rule.until, "date"), count: rule.count });
+  }
   if (rule.until !== undefined) return t.text("common.recurrence.until", { date: dateArg(rule.until, "date") });
   return rule.count === undefined ? "" : t.text("common.recurrence.count", { count: rule.count });
 }

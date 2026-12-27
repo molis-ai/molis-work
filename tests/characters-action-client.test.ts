@@ -108,11 +108,11 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   view.render(null);
   assert.equal(view.value(), null);
   assert.equal(field.hidden, true);
-  assert.equal(view.describe(null), "使用空间里开着的能力");
+  assert.equal(view.describe(null), "使用当前空间已启用的能力");
   view.render([]);
   assert.deepEqual(view.value(), []);
   assert.equal(field.hidden, false);
-  assert.equal(view.describe([]), "不使用动作能力");
+  assert.equal(view.describe([]), "不使用操作能力");
 
   view.render([chosen]);
   await view.refresh();
@@ -126,7 +126,7 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   assert.ok(unavailable);
   assert.equal(unavailable.checked, true);
   assert.equal(unavailable.dataset.available, "false");
-  assert.match(list.children.at(-1)?.children[1]?.textContent ?? "", /原能力、版本或授权不可用/);
+  assert.match(list.children.at(-1)?.children[1]?.textContent ?? "", /原能力或授权已不可用/);
   assert.equal(view.describe([chosen]), "不可用能力");
 
   view.controls(true);
@@ -140,7 +140,7 @@ test("BCRC-02 current action controls keep the exact draft choice when the catal
   await view.refresh();
   assert.deepEqual(view.value(), [chosen], "a failed directory read keeps the exact saved choice");
   assert.equal(list.querySelectorAll("input").at(-1)?.checked, true);
-  assert.deepEqual(status.children.map(child => child.textContent), ["读取动作失败，已有选择保持。", "目录暂时不可用"], "the failure says the choice is kept, then the original reason");
+  assert.deepEqual(status.children.map(child => child.textContent), ["能力加载失败，已保留原选择。", "目录暂时不可用"], "the failure says the choice is kept, then the original reason");
   assert.equal(refresh.disabled, false);
   assert.deepEqual(requests, [["GET", "/actions"], ["GET", "/actions"], ["GET", "/actions"]]);
 });

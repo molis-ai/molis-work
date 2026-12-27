@@ -464,7 +464,7 @@ test("a step reads what surely ran before it: never what is inside a path, unles
   const s = world(), reads = (title: object) => { const list = forked(); list[2] = FILE("step-last1", "", { title }); return list; };
   const { workflow } = await s.call(w.create, { title: "", steps: reads({ step: WRITE, path: "title" }) as never });
   const gaps = (await s.call(w.get, { id: workflow.workflow_id })).gaps;
-  assert.deepEqual(gaps, { "step-last1": "要用的结果在一条分路里面，不一定会跑到，换一个" });
+  assert.deepEqual(gaps, { "step-last1": "引用的结果位于某个分支内部，执行时不一定会经过该分支，请改选其他结果。" });
   const across = parseSteps(forked({ paths: [{ path_id: "path-few-1", when: ["yes"], steps: [FILE("step-few-1", "", { title: { step: WRITE, path: "title" } })] }, { path_id: "path-many1", when: ["no"], steps: [steps[2]!] }] }));
   assert.equal(brokenValue(across, flatSteps(across)[2]!)?.why, "apart", "moving it up would not bring it onto this path");
   await assert.rejects(s.call(w.start, { id: workflow.workflow_id }), { code: "workflows.not_ready" });
@@ -502,7 +502,7 @@ test("an answer its rule no longer gives is named under the step, and the run do
   const s = world(), rule = ruled(s), { workflow } = await s.call(w.create, { title: "", steps: byRule() as never }), gaps = async () => (await s.call(w.get, { id: workflow.workflow_id })).gaps;
   assert.deepEqual(await gaps(), {});
   rule.gives("很值得", "不值得");
-  assert.deepEqual(await gaps(), { [JUDGE]: "规则里已经没有「值得」这个结果了，重新选一下" });
+  assert.deepEqual(await gaps(), { [JUDGE]: "规则中已不再包含「值得」，请重新选择。" });
   await assert.rejects(s.call(w.start, { id: workflow.workflow_id }), { code: "workflows.not_ready" });
   const { workflow: plain } = await s.call(w.create, { title: "", steps: [steps[0]!, { step_id: JUDGE, type: "judge", uses: [{ step: QUERY, path: "left" }], rule: RULED.rule, pass: ["值得"] }] as never });
   assert.deepEqual(Object.keys((await s.call(w.get, { id: plain.workflow_id })).gaps), [JUDGE], "the same where it only goes on or ends");

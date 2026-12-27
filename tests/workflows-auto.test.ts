@@ -11,7 +11,7 @@ import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { workflowsActions as w, workflowsCollection, workflowsManifest, WORKFLOWS_PLUGIN_ID, type RunView, type Workflow } from "@molis-ai/molis-work-plugin-workflows";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { pluginNotificationsFor } from "../apps/local-host/dist/notifications/plugins.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -273,7 +273,7 @@ test("what counts as doing more: a step like one that is there, an answer let th
     ["another object, by its id", [given({ row_id: { value: "row-1" } })], [given({ row_id: { value: "row-2" } })], false],
     ["another result", [given({ note: { step: EACH, path: "item.name" } })], [given({ note: { step: EACH, path: "item.id" } })], false],
   ];
-  const told: Record<string, string[]> = { "the same step once more, only with other words": ["报名表 · 加一行"], "what the person was to read first, no longer shown": ["报名表 · 加一行，前面拦着它的那一步没有了"] };
+  const told: Record<string, string[]> = { "the same step once more, only with other words": ["报名表 · 加一行"], "what the person was to read first, no longer shown": [uiText.text("workflows.auto.freer", { step: "报名表 · 加一行" })] };
   for (const [what, before, after, stays] of cases) {
     const { workflow_id: id } = await made(s, flow(...before)), { workflow } = await s.get(id);
     // Whether a rule that nobody offers here can run is another matter than what its answers let through.
@@ -510,9 +510,9 @@ test("an object it watches changed: it starts once for that, never for what it c
   assert.equal((await s.runs(id)).length, 2, "the person changed it as well");
   const update = (start: object | null) => s.call(w.update, { id, start } as never), auto = async () => (await s.get(id)).auto!;
   await update({ watch: SIGNUPS, ...time });
-  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title), waits(s)], [false, ["到点开始"], 0], "one more way to start");
+  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title), waits(s)], [false, ["按计划时间启动"], 0], "one more way to start");
   await update({ watch: { ...SIGNUPS, id: "other", title: "候补表" } });
-  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title)], [false, ["「候补表」一变就开始"]]);
+  assert.deepEqual([(await auto()).on, (await auto()).added?.map(one => one.title)], [false, ["当「候补表」变化时启动"]]);
   await update({ watch: SIGNUPS });
   assert.deepEqual([(await auto()).on, waits(s)], [true, 1]);
 });

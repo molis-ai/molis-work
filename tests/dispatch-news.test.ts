@@ -146,6 +146,28 @@ test("it is told in the name of the plugin whose conversation handed it out and 
     "a conversation without a name, and with no other name on the plugin's page: the part says what it is about, and it opens by its id");
 });
 
+test("a title arriving during a held wait updates the same notice, still opening the same conversation", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-held-title-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const owner = { plugin_id: TAKER, project_id: "board" };
+  const report = (title: string) => {
+    const conversation = { id: "export", title };
+    tellPart(home, owner, conversation, conversation, { what: "held", key: "held:1" });
+    const rows = withPersonNotices(home, false, notices => notices.all.current())!;
+    assert.equal(rows.length, 1);
+    const row = rows[0]!;
+    assert.equal(row.state, "new");
+    assert.equal(row.content.open?.id, "export");
+    return row;
+  };
+  const first = report("");
+  assert.deepEqual(first.content.text, { owner: "workbench", key: "workbench.assistant-notice.unnamed-held" });
+  const named = report("Export report");
+  assert.equal(named.notification_id, first.notification_id);
+  assert.deepEqual(named.content.text, { owner: "workbench", key: "workbench.assistant-notice.held", args: textArgs({ title: "Export report" }) });
+  assert.deepEqual(report("Export report"), named);
+});
+
 test("a conversation is told of by the name its latest round gave it, not the one it was made with", { timeout: 60_000 }, async t => {
   const w = await world(t, { parent: [() => "Ready.", () => "Ready."], part: [] });
   const named = async (task: string) => { const { ref } = await w.start(task); await w.ended(ref); return w.adapter.collaboration!.boards!.handouts.session(ref.session_id)!.title; };

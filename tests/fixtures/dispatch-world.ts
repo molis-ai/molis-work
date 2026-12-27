@@ -74,10 +74,13 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
       onward, changed: () => {}, passed: ({ id }) => { passing.by(id); }, ...(more.chosenFor ? { chosenFor: more.chosenFor } : {}), tell: (_of, part, news, at) => { if (at) since.set(part.id, at); if (news) told.set(part.id, news); else told.delete(part.id); if (news) toldEver.push([part.id, news.what]); } }, stop.signal);
     host.bindDispatches(OWNER, bound, stop.signal);
     // The plugin that takes work hands some on itself, when the person works there.
-    if (more.taker) host.bindDispatches(theirs.owner, new PluginDispatches(host, { owner: theirs.owner, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive: () => {}, assertMayStart: () => {},
+    if (more.taker) host.bindDispatches(theirs.owner, there = new PluginDispatches(host, { owner: theirs.owner, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive: () => {}, assertMayStart: () => {},
       changed: () => {}, passed: () => {}, authorize: async () => ({ ...theirs.authority(), roles: catalog, resolveCharacter: snapshot, readCharacter: snapshot }), onward: async (_round, start) => start(), tell: () => {} }));
     return bound;
   };
+  // The Host closes both.
+  let there: PluginDispatches | undefined;
+  const closeScenes = () => { dispatches.close(); there?.close(); };
   let turnedOff!: () => Promise<void>;
   const startPlugin = () => { active = true; asleep = false; stop = new AbortController(); dispatches = bind(); };
   const open = async () => {
@@ -117,18 +120,18 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
   };
   const start = async (session: AgentSessionRef, task: string) => host.start("prologue", { ...OWNER, session, role_id: "editor", task, action_gateway: true, directory: { canonical_path: home, realpath_verified: true }, ...asks }, await authority());
   await open();
-  t.after(async () => { dispatches.close(); await adapter.close(); slots.close(); await rm(home, { recursive: true, force: true }); });
+  t.after(async () => { closeScenes(); await adapter.close(); slots.close(); await rm(home, { recursive: true, force: true }); });
   const session = await host.createSession("prologue", { ...OWNER, title: "Report", role_id: "editor" }, await authority());
   const parts = async () => { const { boards } = adapter.collaboration!; await boards!.handouts.load(session.session_id); return boards!.handouts.of(session.session_id); };
   return { script, seen, failures, /** How the platform takes back what it told of the round before. */ passing, /** What was answered each time a wait was over and its conversation could go on. */ answers, taker, takers, theirs, giver, /** What the person is told of each part now, and every time they were; `since`: of what nobody was here to tell as it happened. */ told, toldEver, since, home, /** For which rounds a part was to start, and that their work was stopped or taken back. */ worked, takeBack() { takenBack = true; }, get slots() { return slots; }, session, start: (task: string, at = session) => start(at, task), parts, get queue() { return queue; },
     get host() { return host; }, get adapter() { return adapter; }, get dispatches() { return dispatches; }, authority, asks(more: Partial<AgentStartRequest>) { asks = more; }, holds(more: Partial<AgentStartAuthority>) { extra = more; }, choose(yes: boolean) { chosen = yes; }, subtasks: () => withParts(adapter.subagents, adapter, dispatches),
     /** `cards`: they are put up anew too, by what is kept. */
-    async restart(cards = false) { dispatches.close(); await adapter.close(); slots.close(); slots = placesOf(); if (cards) queue = new AgentReviewQueue({ permissions: queue.permissions }); await open(); },
+    async restart(cards = false) { closeScenes(); await adapter.close(); slots.close(); slots = placesOf(); if (cards) queue = new AgentReviewQueue({ permissions: queue.permissions }); await open(); },
     /** Killed, not closed, and opened again: what is on disk is what was there at that moment. */
     async kill() {
       const runtime = join(home, "runtime"), then = join(home, "then");
       await cp(runtime, then, { recursive: true });
-      dispatches.close(); await adapter.close(); slots.close(); slots = placesOf();
+      closeScenes(); await adapter.close(); slots.close(); slots = placesOf();
       await rm(runtime, { recursive: true, force: true }); await rename(then, runtime);
       await open();
     },

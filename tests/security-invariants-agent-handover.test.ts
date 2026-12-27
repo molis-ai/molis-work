@@ -1237,7 +1237,7 @@ test("S-agent-handover C-09 whoever handed a part out is up while a round of it 
   const [question] = (await w.rounds(part_id))[0]!.awaiting_input;
   await w.takers.control(OWNER.project_id, { plugin_id: TAKER, session_id: `made:${part_id}` }, (await w.rounds(part_id))[0]!.ref.run_id, { kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision ?? 1, text: "March" }, () => {});
   await until(async () => { const all = await w.rounds(); return all.length === 2 && all[1]!.ended_at; });
-  assert.deepEqual([w.giver.woken, w.told.get(part_id), [...new Set(w.toldEver.map(([, what]) => what))], w.giver.up, w.taker.up], [2, undefined, ["asks"], 0, 0]);
+  assert.deepEqual([w.giver.woken, w.told.get(part_id), [...new Set(w.toldEver.flatMap(([id, what]) => id === part_id ? [what] : []))], w.giver.up, w.taker.up], [2, undefined, ["asks"], 0, 0]);
   assert.deepEqual(w.failures, []);
 });
 

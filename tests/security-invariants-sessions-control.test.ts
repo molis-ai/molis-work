@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { access, appendFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -195,6 +196,38 @@ test("SRB-04: a message on its way when the Host stopped is unconfirmed afterwar
   const view = await control().read({ session_key: s.key }, PERSON);
   assert.ok(view.messages.every(message => message.state === "unconfirmed"));
   assert.equal((await lines("starts")).length, starts);
+});
+
+test("SRB-03: a new message while the previous process closes reaches the next turn once", async t => {
+  const { s, control, send, at, lines } = await setup(t, "claude-code");
+  const first = randomUUID(), second = randomUUID();
+  await send("hold exit", first);
+  for (let tries = 0; tries < 200 && !(await lines("closing")).length; tries++) await new Promise(resolve => setTimeout(resolve, 25));
+  assert.deepEqual(await lines("closing"), [s.id]);
+  const closing = await control().read({ session_key: s.key }, PERSON);
+  assert.deepEqual([closing.state, closing.delivered], ["running", first]);
+  await control().send({ session_key: s.key, message_id: second, text: "next" }, {
+    ...PERSON, beforeEffect: async () => writeFileSync(path.join(s.user, "release"), ""),
+  });
+  const after = await at("idle");
+  assert.deepEqual([after.delivered, after.messages, after.failure], [second, [], null]);
+  const record = await lines(path.join(".claude/projects/p", `${s.id}.jsonl`));
+  assert.deepEqual(record.map(line => JSON.parse(line).uuid).filter(id => id === first || id === second), [first, second]);
+});
+
+test("SRB-18: a writer taking over during a send prevents a new run", async t => {
+  const { s, control, send, asked, decide, at, lines } = await setup(t, "claude-code");
+  await send("ask");
+  await asked();
+  await assert.rejects(control().send({ session_key: s.key, message_id: randomUUID(), text: "next" }, {
+    ...PERSON, beforeEffect: async () => {
+      await decide("approve");
+      await at("idle");
+      await writeFile(path.join(s.user, "open.json"), JSON.stringify([{ sessionId: s.id, status: "busy" }]));
+    },
+  }), { code: "sessions.open_elsewhere" });
+  assert.deepEqual((await control().read({ session_key: s.key }, PERSON)).messages, []);
+  assert.equal((await lines("starts")).length, 1);
 });
 
 test("SRB-18: a session open somewhere else is never given a second writer", async t => {
@@ -404,16 +437,22 @@ test("S-sessions-control-person: what a tool asks waits in the person's approval
       if (found) return { ...found.request, html: value.html };
       await new Promise(resolve => setTimeout(resolve, 25));
     }
-    assert.fail("nothing waits");
+    const { state, failure, messages } = await standing();
+    assert.fail(JSON.stringify({ state, failure, messages: messages.map(m => m.state) }));
   };
-  const say = (text: string) => json("/api/sessions/control/send", { session_key, message_id: randomUUID(), text });
-  const standing = async () => (await json<{ state: string }>("/api/sessions/control", { session_key })).value.state;
+  const say = (text: string, message_id: string) => json("/api/sessions/control/send", { session_key, message_id, text });
+  const standing = async (after_revision?: number, signal?: AbortSignal) => {
+    const response = await f.request("/api/sessions/control", { method: "POST", body: { session_key, after_revision }, signal });
+    assert.equal(response.status, 200);
+    return await response.json() as ExternalSessionControlView;
+  };
   const answers = async () => (await readFile(path.join(user, "answers"), "utf8").catch(() => "")).split("\n").filter(Boolean).map(line => JSON.parse(line).behavior);
 
-  assert.equal((await say("ask")).status, 200);
+  const firstId = randomUUID(), secondId = randomUUID();
+  assert.equal((await say("ask", firstId)).status, 200);
   const asked = await pending();
   assert.match(asked.html, /npm test/);
-  assert.equal(await standing(), "asking");
+  assert.equal((await standing()).state, "asking");
   const queue = ensureSystemAgentService(f.host, f.home).agentHost.reviews;
   const notices = () => runWithLocale("en", () => personNotifications(f.home, null, ({ content: { place = "" } }) => { const asks = queue.awaitedAt(place); return asks.length ? { asks } : undefined; })).items.map(({ partition_id, asks, open, text }) => [partition_id, asks, open?.id, text]);
   assert.deepEqual(notices(), [[project_id, [asked.review_id], session_key, { owner: "workbench", key: "workbench.notification.session-waits", args: [{ name: "title", kind: "text", text: "Fix the signup button" }] }]]);
@@ -425,14 +464,20 @@ test("S-sessions-control-person: what a tool asks waits in the person's approval
   assert.equal((await decide(asked, "approve", plugin)).status, 404);
   assert.deepEqual(await answers(), []);
   assert.equal((await decide(asked, "approve")).status, 200);
-  for (let tries = 0; tries < 200 && !(await answers()).length; tries++) await new Promise(resolve => setTimeout(resolve, 25));
+  const signal = AbortSignal.timeout(10_000);
+  let turn = await standing(undefined, signal);
+  while (turn.state === "running" || turn.state === "asking") turn = await standing(turn.revision, signal);
+  assert.deepEqual([turn.state, turn.delivered, turn.messages, turn.failure], ["idle", firstId, [], null]);
   assert.deepEqual(await answers(), ["allow"]);
   assert.notEqual((await decide(asked, "approve")).status, 200, "one answer, once");
   const record = await json("/api/settings/authorizations/reviews?project=" + project_id);
   assert.ok(JSON.stringify(record.value).includes(asked.review_id), JSON.stringify(record).slice(0, 600));
 
-  assert.equal((await say("ask")).status, 200);
+  assert.equal((await say("ask", secondId)).status, 200);
   const second = await pending();
+  assert.notEqual(second.review_id, asked.review_id);
+  const waiting = await standing();
+  assert.deepEqual([waiting.state, waiting.asks_in, waiting.delivered], ["asking", project_id, secondId]);
   assert.equal((await scope(false)).status, 200);
   for (let tries = 0; tries < 200 && queue.receipt(second.review_id)?.status === "pending"; tries++) await new Promise(resolve => setTimeout(resolve, 25));
   assert.notEqual((await decide(second, "approve")).status, 200);

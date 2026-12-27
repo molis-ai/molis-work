@@ -12,7 +12,7 @@ description: 在明确要求审查 Molis Work 源码、PR 回归、设计实现�
 收到审查任务后，先按用户意图确定运行模式，并在报告首节写明范围边界：
 
 - **模式 A（全系统源码总审）**：全仓体检或阶段关口总审时启用。按 `references/01-inventory-and-anticorruption.md` 列全 Git 跟踪文件，按包分批推进，逐文件标记「已通读 / 仅检索 / 待读」，并同步拉通「横向能力矩阵」与「代码 ↔ 需求书 ↔ 新架构」三方对账。只有全部应审文件均达「已通读」才可宣称完成全系统源码审查；中途输出必须标为阶段报告并保留精确续审位置。
-- **模式 B（指定包 / 插件 / 专项深审）**：用户指定具体包（如 `horizontal/permissions`、`plugins/native/coding`）或专项主题（如全仓 UPS 权限单链、去特权与平台化、Working PA、UI 微交互、Computer Use、文档冲突与收口审计）时启用。审 PR、多轮叠加改动或重构瘦身时，通读本次手写差异，先横向核对已有平台能力复用与同侪方案一致性，再做[差异退化与接缝检查](references/01-inventory-and-anticorruption.md#差异退化与接缝检查)与[测试断言侵蚀排查](references/07-testing-docs-and-delivery.md#测试断言侵蚀排查)，沿受影响的用户路径端到端核对删改行、跨层组合与断言保真。做指定范围的完整审计时，通读该范围内的手写实现与关联规范。说明未验证的边界。
+- **模式 B（指定包 / 插件 / 专项深审）**：用户指定具体包（如 `horizontal/permissions`、`plugins/native/coding`）或专项主题（如全仓 UPS 权限单链、包边界与归属、去特权与平台化、Working PA、UI 微交互、Computer Use、文档冲突与收口审计）时启用。审 PR、多轮叠加改动或重构瘦身时，通读本次手写差异，先横向核对已有平台能力复用与同侪方案一致性，再做[差异退化与接缝检查](references/01-inventory-and-anticorruption.md#差异退化与接缝检查)与[测试断言侵蚀排查](references/07-testing-docs-and-delivery.md#测试断言侵蚀排查)，沿受影响的用户路径端到端核对删改行、跨层组合与断言保真。做指定范围的完整审计时，通读该范围内的手写实现与关联规范。说明未验证的边界。
 
 ## 工作记录与埋点按影响审查
 

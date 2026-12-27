@@ -909,3 +909,37 @@ test("Form uses the configured model connection, keeps local questions offline a
   assert.equal((await client.invoke(caller, formActions.get, { id: form.id })).form.questions.length, 2);
   assert.equal((await client.invoke(caller, formActions.list, {})).ai_available, false);
 }));
+
+test("C3-2 discovery + immediate call opens catalog.db once, closes deterministically, and never reads secrets before resolveCredential", async t => fixture(async f => {
+  configure(f);
+  const catalogPath = join(f.home, "projects", "catalog.db");
+  const secrets = runWithMolisWorkHome(f.home, () => createFileSecretStore());
+  const closes = t.mock.method(LocalSqliteStorage.prototype, "close");
+  const reads = t.mock.method(secrets, "get");
+  const catalogCloses = () => closes.mock.calls.filter(call => (call.this as LocalSqliteStorage).path === catalogPath).length;
+
+  // 1. Discovery + immediate call shares a single catalog.db open/close and reads the secret once via resolveCredential.
+  const complete = hostCompleteText({ homeDirectory: f.home })!;
+  assert.equal(reads.mock.callCount(), 0, "discovery does not decrypt credentials");
+  assert.equal(await complete("first call"), "模型读取到了全局配置。");
+  assert.equal(catalogCloses(), 1, "discovery + immediate call opens and closes catalog.db once");
+  assert.equal(reads.mock.callCount(), 1, "credential is decrypted once on dispatch and cached for the call");
+
+  // 2. A second call on the same closure re-opens catalog.db cleanly and closes it in finally.
+  assert.equal(await complete("second call"), "模型读取到了全局配置。");
+  assert.equal(catalogCloses(), 2);
+
+  // 3. Refusing before dispatch never touches the secret store and still closes catalog.db deterministically.
+  const readsBeforeRefusal = reads.mock.callCount();
+  const closesBeforeRefusal = catalogCloses();
+  const gated = hostCompleteText({ homeDirectory: f.home })!;
+  await assert.rejects(gated("blocked", { beforeDispatch: () => { throw new Error("authority_blocked"); } }), /authority_blocked/);
+  assert.equal(reads.mock.callCount(), readsBeforeRefusal, "beforeDispatch refusal does not touch the secret store");
+  assert.equal(catalogCloses(), closesBeforeRefusal + 1, "catalog.db closes deterministically on refusal");
+
+  // 4. An unused discovery handle closes deterministically on the microtask turn without leaking SQLite handles.
+  const closesBeforeUnused = catalogCloses();
+  assert.ok(hostCompleteText({ homeDirectory: f.home }));
+  await Promise.resolve();
+  assert.equal(catalogCloses(), closesBeforeUnused + 1, "unused discovery handle closes on microtask");
+}));

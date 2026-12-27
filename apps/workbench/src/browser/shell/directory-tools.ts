@@ -17,7 +17,7 @@ export type DirectoryGroup = {
 
 type State = { query?: string; opened?: string; selected: Map<string, string>; timer?: ReturnType<typeof setTimeout> };
 const SEARCH_PAUSE_MS = 250;
-const ownerOf = (node: Element | null) => node?.closest<HTMLElement>("[data-dir-owner]")?.dataset.dirOwner;
+export const ownerOf = (node: Element | null) => node?.closest<HTMLElement>("[data-dir-owner]")?.dataset.dirOwner;
 
 /** The group owns the input, independently of which object is currently being read. */
 export function directoryTools(list: HTMLElement, host: DirectoryListHost,
@@ -49,8 +49,8 @@ export function directoryTools(list: HTMLElement, host: DirectoryListHost,
     const terms = { plugin, ...(search && { search }), ...(filters.length && { filters }) };
     return { key: JSON.stringify(terms), input: { ...terms, ...(opened && { opened }) } };
   };
-  const find = (plugin: string, selector: string) =>
-    list.querySelector<HTMLElement>(`[data-dir-owner="${CSS.escape(plugin)}"] ${selector}`);
+  const find = (plugin: string | undefined, selector: string) =>
+    list.querySelector<HTMLElement>(plugin ? `[data-dir-owner="${CSS.escape(plugin)}"] ${selector}` : selector);
   const run = (plugin: string) => {
     clearTimeout(stateOf(plugin).timer);
     return read(plugin);
@@ -170,7 +170,7 @@ export function directoryTools(list: HTMLElement, host: DirectoryListHost,
     });
   });
   return {
-    controls, queryFor,
+    controls, queryFor, find,
     busy: () => ime.active() || Boolean(list.querySelector(".mw-anchored-menu:popover-open")),
     canRead: (plugin: string) => plugin !== composing,
     releaseDeparted() {

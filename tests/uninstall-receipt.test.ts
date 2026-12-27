@@ -8,7 +8,7 @@ import type { ProjectRecord } from "@molis-ai/molis-work-contracts/modules/proje
 import { withCallId } from "@molis-ai/molis-work-kernel";
 import type { MolisWorkUninstallService } from "@molis-ai/molis-work-service-installer";
 import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
-import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 
 async function fixture(t: TestContext) {
   const directory = await fs.mkdtemp(join(tmpdir(), "molis-work-uninstall-receipt-"));

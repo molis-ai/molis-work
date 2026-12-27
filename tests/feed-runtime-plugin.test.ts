@@ -24,7 +24,8 @@ import {
 } from "@molis-ai/molis-work-app-local-host/testing";
 import { connectorPluginSlotActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
-import { captureHostLog, runWithLocale, runWithRegisteredText, type HostLogEntry } from "@molis-ai/molis-work-host-base";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base/testing";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { homeIntegrationRegistry, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";

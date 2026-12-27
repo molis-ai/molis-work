@@ -1,6 +1,6 @@
 import { renderMadeList, renderProcessLine, renderUnsettled, type MwMadeRow, type MwProcessLineOptions, type MwProcessStep, type MwUnsettledOptions } from "./reading.js";
 import type { MwButtonOptions, PluginIconName } from "./state-ring.js";
-import { t } from "./text.js";
+import { t } from "#ui-text";
 import type { AgentActivityKind, AgentMaterialDeliveryMode, AgentMaterialUse, AgentStepUndo } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { MATERIALS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/project-materials";

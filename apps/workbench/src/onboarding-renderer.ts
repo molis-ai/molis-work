@@ -27,6 +27,7 @@ export interface OnboardingRenderPrimitives {
 
 export interface MolisWorkOnboardingRenderOptions {
   mode: "first_run" | "new_project" | "update" | "scene";
+  resuming?: boolean;
   projectId?: string;
   currentVersion: string | null;
   controlToken?: string;
@@ -89,7 +90,7 @@ export function renderContextOnboarding(options: MolisWorkOnboardingRenderOption
   const stage = `<main class="arrival-stage" id="cx-app" aria-busy="true"><div class="stage-single"><div class="stage-sheet welcome onboard is-single" data-ob-view="loading"><section class="welcome-q ob-left"><h1 id="ob-title" tabindex="-1">${uiText("workbench.arrange.loading")}</h1></section></div></div></main>`;
   return shell.document({
     title: `${uiText.text("workbench.context-onboarding-renderer.start-existing-work")} · Molis Work`, screen: "onboard", controlToken: options.controlToken ?? "",
-    bodyAttrs: ` data-onboarding-mode="${options.mode}"`,
+    bodyAttrs: ` data-onboarding-mode="${options.mode}"${options.resuming ? " data-resuming" : ""}`,
     titlebar: { tools: false, skip: { label, short: uiText.text("workbench.arrange.skip") } }, stage, bar: shell.bar({ kind: "onboard" }),
     after: `<template id="cx-caption">${shell.caption()}</template><template id="cx-wordmark">${shell.wordmark()}</template>${ARRIVAL_CLIENT_TAGS}`,
     scripts: `${ANCHORED_MENU_CLIENT_SCRIPT}${CONTEXT_ONBOARDING_CLIENT}`,

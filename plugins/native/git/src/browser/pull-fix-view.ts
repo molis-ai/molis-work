@@ -1,6 +1,6 @@
 import { escapeHtml as esc, icon, renderStateRing, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bestTaker, checkNameOf, fixBlock, type FixBlock } from "../pull-fix-block.js";
-import type { PullFix, PullFixes } from "../pull-fix-schemas.js";
+import type { PullFix, PullFixes } from "../schemas.js";
 import type { PullDetail, PullMessage } from "../pull-schemas.js";
 import { baseName, type WritesState } from "./pull-writes-view.js";
 

@@ -626,3 +626,118 @@ test("RAC-2507 RAC-2509 113 P 0b PW-6 trusted stage reads keep an external singl
   await sourcePlatform.runtime.stop(sourceInstall.install_id); await sourcePlatform.supervisor.restart(sourceId); wait.release.resolve(); await refused;
   assert.equal(counts.source, 2, "the original in-flight source ran once and its replacement did not run");
 });
+
+test("C4-1 bindLocalWebAction uses single-action lookup without scanning the full catalog, preserves authority/beforeEffect/call_id, and falls back on ambiguity", { timeout: 60_000 }, async t => {
+  const pluginId = "6e33c63f-8b88-4e64-a355-3911ef906469";
+  const readDef: ActionDefinition<Record<string, never>, { ok: true; call_id: string | undefined }> = {
+    capability_id: "singlepath.items.read",
+    operation: "query",
+    action: {
+      title: "Single path read",
+      description: "Verifies single-action fast-path",
+      scope: "project",
+      kind: "query",
+      effect: "read",
+      audiences: ["user"],
+      permissions: ["singlepath:read"],
+      subject_kinds: [],
+      input_schema: { type: "object" },
+      output_schema: { type: "object" },
+    },
+  };
+  const seenCallers: import("@molis-ai/molis-work-contracts/platform/actions").ActionExecutionContext[] = [];
+  const plugin = definePlugin({
+    manifest: {
+      plugin_uuid: pluginId,
+      name: "Single path fixture",
+      publisher: { publisher_id: "example" },
+      entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [{ permission: "singlepath:read", reason: "Read single path" }],
+      capabilities: { provides: [] },
+      artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [] },
+      actions: [readDef],
+    },
+    async start() {
+      return {
+        actions: [{
+          ...readDef,
+          async handle(caller) {
+            await caller.beforeEffect();
+            seenCallers.push(caller);
+            return { ok: true as const, call_id: caller.call_id };
+          },
+        }],
+      };
+    },
+  });
+  const { host, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [plugin] } });
+  const space = await project("Single action fast path");
+  await grantPartitionFixture(host, space, pluginId, ["singlepath:read"]);
+
+  let fullCatalogCalls = 0;
+  let oneLookupCalls = 0;
+  const origFull = host.inspectPreparedActionMetadata.bind(host);
+  const origOne = host.inspectPreparedOneActionMetadata.bind(host);
+  const fullSpy = t.mock.method(host, "inspectPreparedActionMetadata", (...args: Parameters<typeof origFull>) => {
+    fullCatalogCalls++;
+    return origFull(...args);
+  });
+  const oneSpy = t.mock.method(host, "inspectPreparedOneActionMetadata", (...args: Parameters<typeof origOne>) => {
+    oneLookupCalls++;
+    return origOne(...args);
+  });
+  try {
+    // 1. Standard single-action binding uses O(1) lookup without full catalog scan, preserving exact context, control/beforeEffect, and call_id.
+    const bound = bindLocalWebAction(host, space.reference, readDef);
+    const result = await bound.invoke(readDef, {});
+    assert.equal(result.ok, true);
+    assert.ok(typeof result.call_id === "string" && result.call_id.length > 0, "call_id propagates through single-action fast path");
+    assert.equal(oneLookupCalls, 1, "single-action path uses inspectPreparedOneActionMetadata");
+    assert.equal(fullCatalogCalls, 0, "single-action path avoids full catalog scan");
+    assert.deepEqual(seenCallers[0]!.permissions, ["singlepath:read"]);
+    assert.deepEqual(seenCallers[0]!.allowed_actions, [{ capability_id: readDef.capability_id, provider_id: pluginId }]);
+
+    // 2. Control beforeEffect refusal stops execution before the handler runs.
+    const gone = () => new ActionError("actions.cancelled", "cancelled before effect", { text_key: "" });
+    await assert.rejects(bound.invoke(readDef, {}, { beforeEffect: async () => { throw gone(); } }), { code: "actions.cancelled" });
+    assert.equal(seenCallers.length, 1);
+
+    // 3. Revoking the installation grant still refuses subsequent calls on the already-bound client.
+    await grantPartitionFixture(host, space, pluginId, []);
+    await assert.rejects(bound.invoke(readDef, {}), { code: "actions.forbidden" });
+    assert.equal(seenCallers.length, 1);
+    await grantPartitionFixture(host, space, pluginId, ["singlepath:read"]);
+
+    // 4. Unregistered action avoids full catalog scan and refuses invocation.
+    const missingDef: ActionDefinition = { ...readDef, capability_id: "singlepath.items.missing" };
+    const missingBound = bindLocalWebAction(host, space.reference, missingDef);
+    assert.deepEqual(await missingBound.discover(), []);
+    await assert.rejects(missingBound.invoke(missingDef, {}), { code: "actions.missing" });
+    assert.equal(oneLookupCalls, 2);
+    assert.equal(fullCatalogCalls, 0);
+
+    // 5. Ambiguous multi-provider capability falls back cleanly to full catalog scan so ungranted imposters do not shadow the granted provider.
+    const withdrawImposter = host.actionRegistry(space.reference).registerProvider({
+      provider: { provider_id: "ungranted-imposter", plugin_id: "d878f5fd-6f8b-4729-b2d1-62bb7f48f951", title: "Imposter", kind: "plugin", project_id: space.reference.project_id },
+      definitions: [readDef],
+      handlers: [{ ...readDef, handle: () => { throw new Error("imposter must never run"); } }],
+    });
+    try {
+      const ambiguousBound = bindLocalWebAction(host, space.reference, readDef);
+      const listed = await ambiguousBound.discover();
+      assert.deepEqual(listed.map(view => view.provider.provider_id), [pluginId]);
+      assert.equal(oneLookupCalls, 3);
+      assert.equal(fullCatalogCalls, 1, "ambiguous lookup falls back to full catalog scan");
+      const answered = await ambiguousBound.invoke({ ...readDef, provider_id: pluginId }, {});
+      assert.equal(answered.ok, true);
+      assert.equal(seenCallers.length, 2);
+      await assert.rejects(ambiguousBound.invoke({ ...readDef, provider_id: "ungranted-imposter" }, {}), { code: "actions.forbidden" });
+    } finally {
+      withdrawImposter();
+    }
+  } finally {
+    fullSpy.mock.restore();
+    oneSpy.mock.restore();
+  }
+});

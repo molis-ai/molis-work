@@ -8,8 +8,8 @@ export {
   readsWholeByKind, readWholeMaterial, runMaterialWorker,
 } from "./material-extraction.js";
 export {
-  MATERIAL_RECENT_USES_SCHEMA_SQL, MaterialRecentUses, ORIGINAL_FILES_HOME_TABLES, readMaterialOrigins, readOriginalFile, readOriginalRange,
-  registerOriginalFile, releaseOriginalFile, type MaterialRecentCaller, type WorkspaceFileCheck,
+  createMaterialRecentUses, MATERIAL_RECENT_USES_SCHEMA_SQL, ORIGINAL_FILES_HOME_TABLES, readMaterialOrigins, readOriginalFile, readOriginalRange,
+  registerOriginalFile, releaseOriginalFile, type MaterialRecentCaller, type MaterialRecentUses, type WorkspaceFileCheck,
 } from "./material-origins.js";
 export { readMaterialLocalPage, readMaterialSource, type MaterialSiteReader } from "./material-source-providers.js";
 export { isMaterialFailure } from "./material-text-core.js";

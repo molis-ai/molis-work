@@ -1,4 +1,4 @@
-import { defineErrorCodes, type ActionError } from "../platform/action-errors-and-client.js";
+import { defineErrorCodes, hasErrorCodePrefix, type ActionError } from "../platform/action-errors-and-client.js";
 import type { BlobSource } from "../platform/asset-ref.js";
 import type { PluginManifest } from "../platform/plugin-core-specs.js";
 import catalog from "./material-catalog.json" with { type: "json" };
@@ -82,8 +82,7 @@ export const materialSourceErrors = /* @__PURE__ */ defineErrorCodes("material.s
 });
 /** Whether a failure is one of the source reader's (read by its code, not its class). */
 export function isMaterialSourceFailure(error: unknown): error is ActionError {
-  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-  return typeof code === "string" && code.startsWith("material.source.");
+  return hasErrorCodePrefix(error, "material.source.");
 }
 
 /** Read an explicitly authorized HTTP(S) page; the Host owns bounded transport and HTML extraction. */

@@ -11,7 +11,7 @@ import { allInboxPages, createInboxActionHandlers, createInboxPagesHandlers, cre
 import { createInboxContentHandlers, createInboxPresentationHandlers, inboxDirectoryListAction, type InboxBriefs, type InboxContentPorts, type InboxItemBrief, type InboxSourceBrief } from "./content-actions.js";
 import { inboxEntryTitle, inboxOrigin, isActiveInboxStatus, isInboxFeedItem, sortWaitingEntries } from "./projection.js";
 import { inboxManifest } from "./manifest.js";
-import { createInboxJudgments, InboxJudgmentSlots, type InboxFeedContent, type InboxJudgmentEntry } from "./judgments.js";
+import { createInboxJudgments, readInboxJudgmentSlot, saveInboxJudgmentSlot, type InboxFeedContent, type InboxJudgmentEntry } from "./judgments.js";
 import { inboxUiContribution } from "./ui.js";
 
 /**
@@ -187,14 +187,13 @@ export function createInboxPlugin(): PluginDefinition {
       if (!reference) throw inboxErrors.entry_not_found("Invalid Inbox entry key", { key: "common.error.not-found" });
       try { return attention.getWaiting(reference); } catch (error) { throw asInbox(error); }
     };
-    const slots = new InboxJudgmentSlots({ get: (statement, ...parameters) => database.get(statement, parameters as never[]) ?? undefined,
-      run: () => { throw new ActionError("actions.execution_failed", "Write attempted through the Inbox slot reader", { text_key: "common.error.internal" }); } });
+    const readSlotSql = { get: (statement: string, ...parameters: unknown[]) => database.get(statement, parameters as never[]) ?? undefined };
     const subjects: ActionClient = { discover: () => directory.discover(), discoverOne: (_caller, reference) => directory.discoverOne(reference), invoke: (_caller, reference, input) => directory.invoke(reference, input) };
     const judging = createInboxJudgments({ projectId, judgments,
       slot: {
-        get: () => slots.get(),
+        get: () => readInboxJudgmentSlot(readSlotSql),
         save: async (caller, slot) => {
-          if (await database.transaction(tx => new InboxJudgmentSlots(sqlOf(tx)).save(slot), { before: caller.beforeEffect })) invalidate(["self", "home"]);
+          if (await database.transaction(tx => saveInboxJudgmentSlot(sqlOf(tx), slot), { before: caller.beforeEffect })) invalidate(["self", "home"]);
         },
       },
       entry: entryKey => judgedEntryOf(entryOf(entryKey)),

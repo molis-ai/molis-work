@@ -24,7 +24,7 @@ export function buildFeedReaderUiModel(model: UiPageData<Omit<FeedReaderData, "f
     inbox_active: model.data.inbox_active, promote_available: model.data.promote_available, attachments: model.data.attachments, primitives };
 }
 const primitives: FeedUiPrimitives = {
-  escape: escapeHtml, icon, text: uiText.text, formatDate: at => format.date(at, "datetime-numeric"),
+  escape: escapeHtml, icon, text: (...args) => uiText.text(...args), formatDate: at => format.date(at, "datetime-numeric"),
   richText: renderRichText, plainText: richPlainText,
   safeExternalHref(value) {
     if (!value) return null;

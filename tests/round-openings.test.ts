@@ -128,7 +128,7 @@ test("taken back while a request waits for another source, it is not in that req
   assert.deepEqual([await look.now(), r.texts()], [[], ["SLOW", "ALL_OF_SLOW"]]);
 });
 
-test("of two owners that both take long, neither's answer is older when the request goes out than it takes to give one", async () => {
+test("of two owners that both take long, neither's answer is older when the request goes out than it takes to give one more", async () => {
   const r = rounds(), openings = roundOpenings(r.runtime, r.index), look = looks(openings), took = { ONE: 1_200, TWO: 3_000 }, answered = new Map<string, number>();
   await staged(openings, [doc("ONE"), doc("TWO")]);
   assert.deepEqual(await openings.recheck({ assertCurrent() {}, stopped: () => false, keptFromAi: () => false, async goneSources([quote]) {
@@ -139,6 +139,16 @@ test("of two owners that both take long, neither's answer is older when the requ
   for (const [id, ms] of Object.entries(took)) assert.ok(Date.now() - answered.get(id)! < ms + 400, `${id} was asked again meanwhile`);
   look.slow.set("TWO", 2_000); setTimeout(() => look.gone.add("ONE"), 200);
   assert.deepEqual(await look.now(), ["record:ONE"]);
+});
+
+test("many owners that all take long and all stand lose nothing, and each is asked twice at most", async () => {
+  const r = rounds(), openings = roundOpenings(r.runtime, r.index), look = looks(openings), ids = Array.from({ length: 20 }, (_, n) => `D${n}`);
+  await staged(openings, ids.map(doc));
+  ids.forEach((id, n) => look.slow.set(id, 1_000 + n * 100));
+  const began = Date.now();
+  assert.deepEqual(await look.now(), []);
+  assert.ok(Date.now() - began < 7_000);
+  for (const id of ids) assert.ok(look.asked.filter(one => one === `any:${id}`).length <= 2);
 });
 
 test("a check the platform closes in takes nothing out, and the request does not go", async () => {

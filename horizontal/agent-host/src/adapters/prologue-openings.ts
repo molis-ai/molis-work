@@ -26,8 +26,8 @@ export type ReadFrom = readonly Omit<MountedOpening, "stays">[];
 
 type Rounds = Pick<SessionIndex, "attempts" | "forked_from">;
 
-/** How old an answer that a source stands may be when a request goes out, how soon it is asked again meanwhile, and how long all of it may take. */
-const FRESH_MS = 1_000, AGAIN_MS = 500, ALL_MS = 30_000;
+/** How old an answer that a source stands may be, once all have answered, before it is asked again. */
+const FRESH_MS = 1_000;
 
 /** What the conversation was told as its rounds opened, those of the rounds a branch took over included. A start that was refused, or came to no run, said nothing. */
 export const toldBefore = ({ attempts, forked_from }: Rounds, runs?: readonly string[]): ToldOpening[] => [...forked_from?.told ?? [],
@@ -54,26 +54,15 @@ async function goneOf(texts: readonly { one: ToldOpening; old: readonly Material
 }
 
 /**
- * Which of these sources no longer stand. While one is waited for, the others are asked again, so that no answer is older than `FRESH_MS`, or than
- * its owner takes to give one, when all are in. One without such an answer after `ALL_MS` is not vouched for.
+ * Which of these sources no longer stand. Once all have answered, those that did so longer ago than `FRESH_MS` are asked once more together: they
+ * can have been taken back while another was waited for.
  */
 async function noLonger(asked: ReadonlyMap<string, () => Promise<readonly MaterialRef[]>>, stopped: () => boolean): Promise<Set<string>> {
-  const gone = new Set<string>(), said = new Map<string, { at: number; took: number }>();
-  const open = () => [...asked.keys()].filter(key => { const last = said.get(key); return !gone.has(key) && (!last || Date.now() - last.at > Math.max(FRESH_MS, last.took)); });
-  if (!asked.size) return gone;
-  let over = false, late: NodeJS.Timeout | undefined;
-  await new Promise<void>((done, refuse) => {
-    late = setTimeout(() => { for (const key of open()) gone.add(key); done(); }, ALL_MS);
-    for (const [key, ask] of asked) void (async () => {
-      while (!over && !gone.has(key)) {
-        const from = Date.now();
-        if ((await ask()).length) gone.add(key);
-        said.set(key, { at: Date.now(), took: Date.now() - from });
-        if (stopped() || !open().length) return done();
-        await new Promise(again => setTimeout(again, AGAIN_MS));
-      }
-    })().catch(refuse);
-  }).finally(() => { over = true; clearTimeout(late); });
+  const gone = new Set<string>(), said = new Map<string, number>();
+  const ask = (keys: readonly string[]) => Promise.all(keys.map(async key => { if ((await asked.get(key)!()).length) gone.add(key); said.set(key, Date.now()); }));
+  await ask([...asked.keys()]);
+  const all = Date.now();
+  if (!stopped()) await ask([...said].flatMap(([key, at]) => !gone.has(key) && all - at > FRESH_MS ? [key] : []));
   return gone;
 }
 

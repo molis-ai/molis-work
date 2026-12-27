@@ -39,7 +39,7 @@ export { blueprintFilePath, blueprintInWords, inspectBlueprint, inspectBlueprint
 export { defineSettingsActions, validateSettingsDeclaration, type SettingsActions, type SettingsActionsOptions, type SettingsWriteEffect } from "./settings.js";
 export { bindSettingsHandlers, resolveEffectiveSetting, type SettingSnapshot, type SettingsOwner, type SettingsFileOwner, type SettingsOwnerScope,
   type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "./settings.js";
-export { skillDeclarationFromFrontmatter, stripSkillFrontmatter, type SkillFrontmatterOptions } from "./skill-declarations.js";
+export { readSkillFrontmatter, skillDeclarationFromFrontmatter, stripSkillFrontmatter, type SkillFrontmatterOptions } from "./skill-declarations.js";
 export { contentPackageDraft, contentPackagePayload, skillFromFolder, type ContentPackageInput, type FolderSkill } from "./content-package.js";
 export { parsePluginSyncDeclaration, expandPluginSyncSelection } from "./plugin-sync.js";
 export { createSyncJsonContent, type SyncJsonContentOptions } from './sync-content.js';

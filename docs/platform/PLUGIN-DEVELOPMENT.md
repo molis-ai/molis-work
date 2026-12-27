@@ -936,7 +936,7 @@ The Host checks the registered source and body before dispatch, and records the 
 <a id="skill-frontmatter"></a>
 ### SKILL.md frontmatter
 
-`skillDeclarationFromFrontmatter` and `skillFromFolder` in the SDK reader are authoritative. The frontmatter sits between two `---` lines; each field takes one line, and a list is written `[a, b]`. Field names use underscores. The body, references and attachments each exist only once. Import keeps the author's own words.
+`skillDeclarationFromFrontmatter` and `skillFromFolder` in the SDK reader are authoritative. The frontmatter sits between two `---` lines; each field is `key: value`, whose text may go on over the indented lines under it (`|` keeps the lines, `>` folds them), and a list is written `[a, b]`. Field names use underscores. The body, references and attachments each exist only once. Import keeps the author's own words.
 
 | Key | Required, and meaning |
 | --- | --- |

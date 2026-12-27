@@ -184,6 +184,9 @@ const FRONTMATTER = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u;
 
 const FIELD = /^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$/u;
 
+/** The head of a value written on the lines under its key: `|` or `>`, how it is indented and what becomes of its last line breaks. */
+const BLOCK = /^([|>])([1-9][+-]?|[+-][1-9]?)?[ \t]*(?:#.*)?$/u;
+
 /** The longest `summary`, as `inspectSkillDeclarations` counts it. */
 const SUMMARY_UNITS = 300;
 
@@ -211,9 +214,9 @@ export interface SkillFrontmatterOptions {
  * The declaration a SKILL.md says it is. `name` is the Skill's id (as in a Skills folder) and its name; `summary` is the frontmatter's,
  * else the head of `description`; `description`, `when_to_use`, `when_not_to_use`, `applies_to`, `user_invocable`, `argument_hint`,
  * `native_only_reason`, `tools` and `connector_categories` are taken as written; `body` is always `skills/<id>/SKILL.md`. Other keys are left to the tools
- * that wrote them. The frontmatter is the flat subset Skills folders use: per line `key: value`, where a value is plain text, a quoted
- * string, `true`/`false` or a one-line `[a, b]` list; a nested or multi-line value is refused, not guessed. Plain text is kept as
- * written (decision 91): `007` stays `007`, and in the author's words (`description`,
+ * that wrote them. The frontmatter is the flat subset Skills folders use: `key: value`, where a value is plain text, a quoted string,
+ * `true`/`false` or a `[a, b]` list, and may go on over the indented lines under its key (`|` keeps the lines, `>` folds them); a nested
+ * value is refused, not guessed. Plain text is kept as written (decision 91): `007` stays `007`, and in the author's words (`description`,
  * `summary`, `when_to_use`, `when_not_to_use`, `argument_hint`, `native_only_reason`) a ` #` is part of the text (`see #12`), not a
  * comment dropped unseen; there a comment goes after a quoted value or on a line of its own. In the other keys (identifiers, flags,
  * numbers, lists) a ` #` starts a comment, as in YAML. A key this
@@ -287,19 +290,89 @@ function listOf(value: Value | undefined): string[] | undefined {
   return value === undefined ? undefined : (Array.isArray(value) ? value : [value]).map(String);
 }
 
+interface FrontmatterField { line: number; key: string; raw: string; value: Value | undefined }
+
+/**
+ * The one walk over a frontmatter, for importing a Skill and for importing a Character's Skills: each `key: value`, whose value may go on
+ * over the indented lines under it, as YAML writes it (`|` keeps the lines, `>` and plain or quoted text folds them). `stray` is the first
+ * line that belongs to no key.
+ */
+function frontmatterLines(block: string): { fields: FrontmatterField[]; stray?: number } {
+  const lines = block.split(/\r?\n/u), fields: FrontmatterField[] = [];
+  let stray: number | undefined;
+  for (let at = 0; at < lines.length;) {
+    const line = lines[at]!, start = at++;
+    if (!line.trim() || line.trimStart().startsWith("#")) continue;
+    const match = FIELD.exec(line);
+    if (!match) { stray ??= start + 2; continue; }
+    const key = match[1]!, raw = (match[2] ?? "").trim(), under: string[] = [];
+    if (raw) while (at < lines.length && (!lines[at]!.trim() || /^[ \t]/u.test(lines[at]!))) under.push(lines[at++]!);
+    const header = BLOCK.exec(raw);
+    if (header) {
+      const read = blockScalar(header[1]!, header[2] ?? "", under);
+      fields.push({ line: start + 2, key, raw, value: read.text });
+      if (read.left) stray ??= start + 3 + under.length - read.left;
+      continue;
+    }
+    const more = under.filter(next => !next.trimStart().startsWith("#")).map(next => next.trim());
+    while (more.at(-1) === "") more.pop();
+    const whole = more.reduce((text, next, index) => next === "" ? `${text}\n` : text + (more[index - 1] === "" ? "" : " ") + next, raw);
+    fields.push({ line: start + 2, key, raw: whole, value: valueOf(whole, WORDS.has(key)) });
+  }
+  return { fields, ...(stray === undefined ? {} : { stray }) };
+}
+
+/** A `|` or `>` value from the lines under its key. `left`: how many of them, from the end, are indented less than the value and are not its. */
+function blockScalar(style: string, indicator: string, under: readonly string[]): { text: string; left: number } {
+  const explicit = indicator.match(/[1-9]/u)?.[0], content: string[] = [];
+  let indentation = explicit ? Number(explicit) : undefined, left = 0;
+  for (const [index, line] of under.entries()) {
+    if (!line.trim()) { content.push(""); continue; }
+    const spaces = line.match(/^ */u)![0].length;
+    indentation ??= spaces;
+    if (!indentation || spaces < indentation) { left = under.length - index; break; }
+    content.push(line.slice(indentation));
+  }
+  let result = "", previous: string | undefined;
+  for (const [index, line] of content.entries()) {
+    const next = content[index + 1];
+    result += line;
+    if (style === "|" || next === undefined || next === "") result += "\n";
+    else if (line === "") {
+      if (previous === undefined || /^[ \t]/u.test(previous) || /^[ \t]/u.test(next)) result += "\n";
+    } else result += /^[ \t]/u.test(line) || /^[ \t]/u.test(next) ? "\n" : " ";
+    if (line) previous = line;
+  }
+  if (indicator.includes("+")) return { text: result, left };
+  const stripped = result.replace(/\n+$/u, "");
+  return { text: indicator.includes("-") || !stripped ? stripped : `${stripped}\n`, left };
+}
+
+/**
+ * A SKILL.md's frontmatter for a caller that lists the Skill whatever it says: its block, and each key's words. A value this reading cannot
+ * take is given as it is written.
+ */
+export function readSkillFrontmatter(markdown: string): { block: string; text(key: string): string | undefined } {
+  const block = FRONTMATTER.exec(markdown)?.[1] ?? "";
+  const fields = new Map(frontmatterLines(block).fields.map(field => [field.key, typeof field.value === "string" ? field.value : field.raw]));
+  return { block, text: key => fields.get(key) };
+}
+
 /** The frontmatter's keys and values; a line that is not one `key: value` is refused with its line number. */
 function frontmatterFields(markdown: string): Map<string, Value> {
   const block = FRONTMATTER.exec(markdown)?.[1];
   if (block === undefined) refuseDeclarations([{ reason: "SKILL.md must start with frontmatter enclosed in ---" }]);
-  const fields = new Map<string, Value>();
-  for (const [index, line] of block.split(/\r?\n/u).entries()) {
-    if (!line.trim() || line.trimStart().startsWith("#")) continue;
-    const match = FIELD.exec(line), raw = match?.[2], value = raw === undefined ? undefined : valueOf(raw, WORDS.has(match![1]!));
-    if (!match || value === undefined) refuseDeclarations([{ reason: `SKILL.md frontmatter line ${index + 2}${match && raw?.trim() ? unread(match[1]!, raw) : " must be a single-line key: value (nesting and multi-line values are not supported)"}` }]);
-    const spelled = match[1]!.replaceAll("-", "_");
-    if (spelled !== match[1] && KEYS.has(spelled)) refuseDeclarations([{ reason: `SKILL.md frontmatter line ${index + 2}: ${match[1]} must be written as ${spelled} (only the underscore spelling is accepted)` }]);
-    fields.set(match[1]!, value);
+  const { fields: read, stray } = frontmatterLines(block), fields = new Map<string, Value>();
+  const unreadable = (line: number) => refuseDeclarations([{ reason: `SKILL.md frontmatter line ${line} must be key: value, with any further lines of the value indented under it (nesting is not supported)` }]);
+  for (const { line, key, raw, value } of read) {
+    if (stray !== undefined && stray < line) unreadable(stray);
+    if (!raw) unreadable(line);
+    if (value === undefined) refuseDeclarations([{ reason: `SKILL.md frontmatter line ${line}${unread(key, raw)}` }]);
+    const spelled = key.replaceAll("-", "_");
+    if (spelled !== key && KEYS.has(spelled)) refuseDeclarations([{ reason: `SKILL.md frontmatter line ${line}: ${key} must be written as ${spelled} (only the underscore spelling is accepted)` }]);
+    fields.set(key, value);
   }
+  if (stray !== undefined) unreadable(stray);
   return fields;
 }
 

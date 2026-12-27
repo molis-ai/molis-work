@@ -7,7 +7,7 @@ import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTENT_PACKAGE_FILES, type PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { inspectDeclarationsOnly, parseContentPackage, parsePluginManifest, skillDeclarationFromFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
+import { inspectDeclarationsOnly, parseContentPackage, parsePluginManifest, readSkillFrontmatter, skillDeclarationFromFrontmatter, stripSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
 import { declarationManifest } from "./fixtures/declaration-manifest.js";
 
 type Json = Record<string, unknown>;
@@ -382,11 +382,29 @@ test("skillDeclarationFromFrontmatter refuses what the Manifest check refuses, a
   assert.deepEqual(refused(() => skillDeclarationFromFrontmatter(head(["name: bad", "description: d", "applies_to: All"]))),
     [{ skill_id: "bad", path: "skills/bad/SKILL.md", reason: "Skill bad applies_to can only be assistant, both, or a scene name a plugin declares in its Manifest (such as coding)" }]);
   assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["description: d"])))), ["SKILL.md frontmatter needs name (the Skill id)"]);
-  assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: multi", "description: |", "  two lines"])))),
-    ["SKILL.md frontmatter line 3: description starts with |, which means something else in YAML (multi-line, nested or reference syntax) and is not supported here; to keep the words as written, wrap them in quotes"]);
-  assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: nested", "tools:", "  - ask-user"])))),
-    ["SKILL.md frontmatter line 3 must be a single-line key: value (nesting and multi-line values are not supported)"]);
+  const nesting = (line: number) => [`SKILL.md frontmatter line ${line} must be key: value, with any further lines of the value indented under it (nesting is not supported)`];
+  assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: nested", "tools:", "  - ask-user"])))), nesting(3));
+  assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: loose", "description: |", "  one", "two", "applies_to: both"])))), nesting(5), "a line at the margin belongs to no value");
+  assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter(head(["name: loose", "description: |", "    one", "  two", "applies_to: both"])))), nesting(5), "nor does one indented less than the value");
   assert.deepEqual(reasons(refused(() => skillDeclarationFromFrontmatter("# 没有 frontmatter"))), ["SKILL.md must start with frontmatter enclosed in ---"]);
+});
+
+test("a value written over several lines is read as YAML reads it, the same by importing a Skill and by importing a Character", () => {
+  for (const [name, lines, expected] of [
+    ["folded", [">", "  两行", "  的说明"], "两行 的说明\n"],
+    ["folded, last break dropped", [">- # how it wraps", "  one", "  two", "", "  next"], "one two\nnext"],
+    ["kept", ["|", "  one", "    two", "  # three"], "one\n  two\n# three\n"],
+    ["plain", ["Use it when the week ends,", "  see #12,", "", "  or when asked."], "Use it when the week ends, see #12,\nor when asked."],
+    ["quoted", ["\"says: one", "  and two\" # a comment"], "says: one and two"],
+  ] as const) {
+    const markdown = ["---", "name: weekly", `description: ${lines[0]}`, ...lines.slice(1), "applies_to: both", "---", "正文"].join("\n");
+    const read = skillDeclarationFromFrontmatter(markdown);
+    assert.deepEqual([read.description, read.applies_to], [expected, "both"], name);
+    assert.equal(readSkillFrontmatter(markdown).text("description"), expected, name);
+    assert.equal(stripSkillFrontmatter(markdown), "正文", name);
+  }
+  // A listing shows a value this reading cannot take as it is written, where an import refuses it.
+  assert.equal(readSkillFrontmatter("---\nname: n\ndescription: [WIP] 计划\nmetadata:\n  by: me\n---\n").text("description"), "[WIP] 计划");
 });
 
 test("skillDeclarationFromFrontmatter says what it took the author's words for when they open like YAML", () => {

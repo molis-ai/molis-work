@@ -1,4 +1,5 @@
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {
   UiFailureSteps,
   UiFailureTarget,
@@ -80,7 +81,7 @@ export async function readRefusedResponse(
   try {
     raw = await response.text();
   } catch (error) {
-    if ((error as { name?: string } | null)?.name === "AbortError") throw error;
+    if (isAbortError(error)) throw error;
   }
   let body: unknown = null;
   if (raw !== "") {

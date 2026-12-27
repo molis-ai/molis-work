@@ -192,7 +192,7 @@ test("W5-01-CODING-33 UPP-37 the Home lists the Coding sessions under way or wai
   assert.equal(new Set(rows.map(row => row.id)).size, rows.length, "each row has its own id");
   assert.equal(rows[1]!.title, "a4 的任务");
   const said = (list: HomeBackgroundTaskRow[]) => Object.fromEntries(list.map(row => [row.subject.id, row.step?.text]));
-  assert.deepEqual(said(rows), { u1: "进行中", a4: "等你处理", a9: "已完成", a8: "等待中", a7: "等你处理", a6: "已暂停", a3: "等你处理", a1: "进行中", b4: "进行中", b1: "已中断", b2: "需要核对" });
+  assert.deepEqual(said(rows), { u1: "进行中", a4: "待你处理", a9: "已完成", a8: "等待中", a7: "待你处理", a6: "已暂停", a3: "待你处理", a1: "进行中", b4: "进行中", b1: "已中断", b2: "需要核对" });
   assert.equal(rows.filter(row => row.waiting).length, 6, "the button counts the sessions that wait on the person");
 
   // W5-01-CODING-35: a command a session left running is stopped from the project's own panel by Coding's own action, with the session

@@ -126,9 +126,8 @@ async function packageFiles(package_name, manifest, definition, code, readLocale
   for (const { prompt_id } of manifest.prompts ?? []) {
     files.set(promptBodyPath(prompt_id), Buffer.from(definition.prompt_bodies?.[prompt_id] ?? missing(`prompt ${prompt_id}`)));
   }
-  const bodies = [[manifest.methods ?? [], definition.methods ?? []], [manifest.agent?.skills ?? [], definition.agent_skills ?? []]];
-  for (const [declared, defined] of bodies) for (const skill of declared) {
-    if (skill.body) files.set(skill.body, Buffer.from(defined.find(item => item.skill_id === skill.skill_id)?.body ?? missing(skill.body)));
+  for (const skill of manifest.methods ?? []) {
+    if (skill.body) files.set(skill.body, Buffer.from(definition.methods?.find(item => item.skill_id === skill.skill_id)?.body ?? missing(skill.body)));
     for (const resource of skill.resources ?? []) {
       assertPluginPackagePath(resource.path);
       files.set(resource.path, await readFile(join(pkgDir, resource.path)));

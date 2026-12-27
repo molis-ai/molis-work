@@ -1,6 +1,7 @@
 import { isPluginConnectionRecordKey } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { type UiConnectionNeedOutcome, type UiConnectionNeedTarget, type UiConnectionSlotChoice, type UiConnectionSlotRequest, type UiPageData, type UiStageProjection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { CONNECTION_NEED_HEIGHTS, connectionNeedHtml, isConnectionLoginUrl, type ConnectionNeedStage, type ConnectionNeedView } from "../../connection-need-card.js";
 import { childFramedAreaRequest, gateFramedAreaPress, type FramedArea, type PageFramedAreas } from "./framed-area.js";
@@ -168,8 +169,8 @@ function createConnectionCard(
       entry.busy = true; entry.note = ""; entry.danger = false; entry.failure = undefined; draw(entry);
       try { await work(); }
       catch (error) {
-        const failure = error as { code?: string; name?: string };
-        if (!live(entry) || failure.name === "AbortError") return;
+        const failure = error as { code?: string };
+        if (!live(entry) || isAbortError(error)) return;
         if (failure.code === "connector.setup.unsupported") { entry.stage = "unsupported"; return; }
         entry.failure = error;
         c.fail(entry, failure.code === "connector.check.rate_limited" ? t("common.connection-need.name-limiting-requests-right-now-so-key-wasn", { name: entry.read!.service_title }) : undefined);

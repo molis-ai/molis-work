@@ -14,8 +14,7 @@ import { declaredCompactionLine, effectiveCompactionAboveTokens } from "./adapte
 import { SUGGEST_HOST_TOOL } from "./adapters/prologue-action-tools.js";
 import type { AgentHost, AgentRoundCalls, AgentStartAuthority } from "./index.js";
 import { workOfRound } from "./dispatch/parts.js";
-import { type AgentDeclaration, type AgentRole, completed, type Completed, withinCharacter } from "./rounds/going-on.js";
-import { roundLookups, roundMemory, type RoundLookups } from "./rounds/memory.js";
+import { type AgentDeclaration, type AgentRole, completed, type Completed, roundLookups, roundMemory, type RoundLookups, withinCharacter } from "./rounds/going-on.js";
 import { randomUUID } from "node:crypto";
 
 /**
@@ -513,7 +512,7 @@ export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boo
     || handle.frozen.role_id !== role.role_id
     || handle.frozen.execution !== execution
     || handle.frozen.reply_locale !== replyLocale
-    || JSON.stringify(handle.frozen.skills.map(skill => [skillSelectionKey(skill.ref), skill.origin, skill.named])) !== JSON.stringify(skills.map(skill => [skillSelectionKey(skill.ref), skill.origin, skill.named]));
+    || JSON.stringify(handle.frozen.skills.map(skill => [skillSelectionKey(skill.ref), skill.named])) !== JSON.stringify(skills.map(skill => [skillSelectionKey(skill.ref), skill.named]));
 }
 
 /** Start, retry and recovery all bind to the installation and original parent session. */

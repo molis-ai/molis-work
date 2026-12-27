@@ -1,3 +1,4 @@
+import { RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { recurrenceReadAction, type RecurrenceReading } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountRecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
@@ -47,7 +48,7 @@ function standsHtml(page: WorkflowsPage): string {
 const switchHtml = (page: WorkflowsPage) => `<div class="wf-auto">${renderSwitch({ label: t.text("workflows.start.switch"), checked: page.ui.auto?.on ?? false, attrs: { "data-wf": "auto" } })}<span class="wf-low">${standsHtml(page)}</span></div>`;
 
 /** The shared repeat editor, in place: `settleStart` puts it there once this is drawn, and drawing again leaves it alone. */
-const timingHtml = (has: boolean) => `<div class="wf-card" role="group" aria-label="${t("workflows.start.pick-time")}" data-wf-keep="when"><div data-wf-recurrence></div><p class="wf-low wf-quiet">${t("workflows.start.time-rule")}</p>
+const timingHtml = (has: boolean) => `<div class="wf-card" role="group" aria-label="${t("workflows.start.pick-time")}" data-wf-keep="when"><div data-wf-recurrence></div><p class="wf-low wf-quiet">${t("workflows.start.time-rule", { minutes: RUN_MISSED_GRACE_MS / 60_000 })}</p>
   <div class="wf-go">${button(t("workflows.start.done"), "when-done", {}, "primary")}${has ? button(t("workflows.start.off-time"), "when-off", {}, "ghost") : button(t("workflows.start.cancel"), "when-cancel", {}, "ghost")}</div></div>`;
 
 // ── Why it is off, or what became of a time ──

@@ -7,7 +7,7 @@
   "GET /onboarding (page)": {
     "status": 200,
     "type": "text/html",
-    "title": "从已有工作开始 · Molis Work"
+    "title": "配置工作台 · Molis Work"
   },
   "GET /health": {
     "status": 200,

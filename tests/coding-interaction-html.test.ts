@@ -58,8 +58,7 @@ test("PG062-11, PG062-12: Coding renders localized cards and steps from page dat
     // SKL-11: a round the person named one catalog Skill for, that read a second one by itself (and the named one again: said once).
     run("skilled", "completed", { skill_reads: [{ ref: skillRef("notes"), name: "会议纪要" }, { ref: skillRef("weekly"), name: "周报 <b>" }],
       frozen: { ...run("x", "completed").frozen, skills: [
-        { ref: { owner_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", skill_id: "own", version: 1 }, origin: "own", name: "自带", tools: [], named: false, body: "" },
-        { ref: skillRef("notes"), origin: "catalog", name: "会议纪要", tools: [], named: true, body: "" }] } } as never),
+        { ref: skillRef("notes"), name: "会议纪要", tools: [], named: true, body: "" }] } } as never),
     run("plain", "completed"),
   ];
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: home, projectId: DEMO_PROJECT_ID, actions, actorId: "web-user",
@@ -112,7 +111,7 @@ test("PG062-11, PG062-12: Coding renders localized cards and steps from page dat
       // SKL-11, SKL-01: the Skills a round used, one line above its reply — the person's first, then what the AI read by itself, each
       // said once with who chose it; the role's own Skills are not picks. A round that used none says nothing (POLISH-19), as the Assistant's.
       const skilled = page.runs.find(entry => entry.ref.run_id === "skilled")!;
-      assert.deepEqual(lineNames(skills(skilled)), locale === "zh" ? [["0", "会议纪要 · 你点名的"], ["1", "周报 &lt;b&gt; · 自动选的"]] : [["0", "会议纪要 · named by you"], ["1", "周报 &lt;b&gt; · picked by AI"]], `the line (${locale})`);
+      assert.deepEqual(lineNames(skills(skilled)), locale === "zh" ? [["0", "会议纪要 · 手动指定"], ["1", "周报 &lt;b&gt; · AI 自动选择"]] : [["0", "会议纪要 · Selected by you"], ["1", "周报 &lt;b&gt; · Selected by AI"]], `the line (${locale})`);
       assert.match(skills(skilled), /data-skill-round="skilled"/);
       const carried = JSON.parse(skills(skilled).match(/data-skill-picks="([^"]*)"/)![1]!.replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")) as Array<{ ref: unknown; picked: string }>;
       assert.deepEqual(carried.map(pick => [pick.ref, pick.picked]), [[skillRef("notes"), "named"], [skillRef("weekly"), "auto"]], "the line carries the exact references the panel opens with");

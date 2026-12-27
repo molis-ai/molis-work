@@ -163,7 +163,7 @@ async function extractLocally(run: Reading): Promise<string> {
   const parts: string[] = [], use: StoredMaterialUse[] = [];
   const read = async (item: StoredItem) => {
     const extracted = await materials.extract!({ file_name: readerName(item), blob: openShelfCopy(access.files, item.relative_path) },
-      { signal: lifetime.signal, pdfMode: "text", textFormat: "markdown", ...(item.kind === "image" && plan.optionId && plan.optionId !== "auto" ? { ocrLanguages: [plan.optionId] } : {}),
+      { signal: lifetime.signal, textFormat: "markdown", ...(item.kind === "image" && plan.optionId && plan.optionId !== "auto" ? { ocrLanguages: [plan.optionId] } : {}),
         limits: { maxBytes: MATERIAL_FILE_MAX_BYTES } });
     const lines = extracted.pages.flatMap(page => page.lines ?? (page.text ? [{ text: page.text, confidence: null }] : []));
     if (!extracted.text.trim() && !(item.kind === "image" && lines.length)) throw noText("Material has no extractable text");
@@ -243,8 +243,11 @@ function commitSuccess(run: RunContext, output: string, resultId: string): Promi
     run.assertCurrent?.();
     const catalog = access.from(writer);
     assertRunning(catalog, running.job_id);
+    // A redacted file may leave Shelf without its status panel. Keep the warning outside the copy itself.
+    const partialCopy = (plan.shortcut?.replaces ?? plan.spec.recipe) === "redact"
+      && (state.truncated || state.use?.some(line => !line.used || line.reason));
     const result = fileResult(writer, catalog, {
-      resultId, bytes: Buffer.from(output), outputName: plan.outputName, jobId: running.job_id,
+      resultId, bytes: Buffer.from(output), outputName: partialCopy ? "redacted.partial.md" : plan.outputName, jobId: running.job_id,
       sourceItemIds: running.item_ids, status: "done", state,
     });
     const finished: ShelfJobRecord = {

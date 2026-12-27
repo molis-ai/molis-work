@@ -207,7 +207,7 @@ export function renderLinks(page: TodoPage, item: TodoItem): void {
   box.replaceChildren();
   const linkDetail = (link: TodoLink) => link.kind === "todo" ? (link.relation ? uiText.text(RELATION_KEYS[link.relation] ? RELATION_KEYS[link.relation]! : "todo.relation.related") : "")
     : link.kind === "outcome" ? uiText.text(link.outcome === "done" ? "todo.link.outcome-done" : "todo.link.outcome-draft")
-    : link.kind === "goal" ? "Goal" : uiText.text(link.kind === "work" ? "todo.link.work" : "todo.source.material");
+    : link.kind === "goal" ? uiText.text("todo.link.kind-goal") : uiText.text(link.kind === "work" ? "todo.link.work" : "todo.source.material");
   const rows: LinkRow[] = [
     ...item.links.map(link => ({ link, text: link.title, target: link.kind === "todo" ? link.subject.id : "", kind: link.kind === "todo" ? link.relation ?? "related" : link.kind === "outcome" ? "draft" : link.kind === "work" ? "assistant" : "material", detail: linkDetail(link) })),
     ...state.backlinks.map(back => ({ text: back.title, target: back.item_id, kind: back.relation === "blocked_by" ? "blocks" : back.relation === "blocks" ? "blocked_by" : "related",

@@ -41,12 +41,12 @@ async function bench(t: TestContext, replies: Record<string, Array<string | Call
     } };
 }
 
-test("a wait of a conversation the person has in Coding is told by Coding, once", { timeout: 180_000 }, async t => {
+test("a wait of a conversation the person has in Coding is told by the platform in Coding's name, once", { timeout: 180_000 }, async t => {
   const b = await bench(t, { READ_THE_EXPORT: waitsInVain() }), id = await b.session();
   await b.say(id, "READ_THE_EXPORT");
   const { from, key, id: opens } = await b.once();
   assert.deepEqual([from, opens], ["Coding", id]);
-  assert.match(JSON.stringify(key), /停下来等你决定，接着做还是算了/u, "in Coding's own words");
+  assert.match(String(key), /^workbench\.assistant-notice\.(?:unnamed-)?held$/u);
 });
 
 test("a wait of work the Assistant gave Coding is told by the Assistant, who said it tells what it asks, once", { timeout: 180_000 }, async t => {

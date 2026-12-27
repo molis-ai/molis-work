@@ -8,6 +8,6 @@
     "syncnotes.action.read.title": "個人ノートを読み取る",
     "syncnotes.action.read.description": "個人スペースのノートと添付ファイルを読み取ります。",
     "syncnotes.action.change.title": "個人ノートを保存",
-    "syncnotes.action.change.description": "個人ノートを保存または削除し、同期ログに原子的に記録します。"
+    "syncnotes.action.change.description": "個人ノートを保存または削除し、同期ログに記録します。"
   }
 }

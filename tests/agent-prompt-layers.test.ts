@@ -74,8 +74,7 @@ test("Coding 自己的声明是合法的，且 base 那一段独立成层", () =
   assert.ok(codingAgentManifest.roles.every((role) => role.host_tools?.includes("list")), "every Coding role can list a directory");
   assert.doesNotMatch(base!.body, /search 只在文件内容里找文字|offset、limit/);
   // Dedicated reads and writes retain their own permission and diff paths.
-  assert.ok(["cat", "sed -n", "grep", "wc"].every(example => base!.body.includes(example)));
-  assert.match(base!.body, /Edit only through edit or write/);
+  assert.match(base!.body, /Use the provided read and search tools for inspection and reviewable edit or write tools for authorized changes\. Never bypass them with commands\./);
 });
 
 // BL-304：从 Coding 提示词里删掉的三句约束由工具自己的说明承担（Prologue #42、#43，C4）。

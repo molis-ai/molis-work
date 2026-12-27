@@ -161,7 +161,7 @@ test("SKC-13: a catalog Skill that names a tool the role lacks brings its text t
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "skills", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
   const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Skills" });
-  const skill = { ref: ref(1), origin: "catalog" as const, name: "Write a weekly review", tools: ["ask-user", "change-capability"], named: false, body: "Use the review template." };
+  const skill = { ref: ref(1), name: "Write a weekly review", tools: ["ask-user", "change-capability"], named: false, body: "Use the review template." };
   const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["ask-user"], skills: [skill] };
   const handle = await adapter.start({ ...owner, session, role_id: "helper", role, skills: [skill.ref], task: "写周报" });
   for (const deadline = Date.now() + 20_000; !offered.length;) { assert.ok(Date.now() < deadline, "the model was never called"); await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -208,13 +208,13 @@ test("a long selected Skill survives the catalog, freeze and scoped SDK read wit
   assert.deepEqual(handle.frozen.host_tools, ["read-file"]);
 });
 
-test("a Skill a conversation was told of is gone once it is off, uninstalled or cannot run; the plugin's own goes with the plugin, and one nobody can answer for goes too", async () => {
-  const own: SkillSelection = { source: { kind: "plugin", plugin_id: PLUGIN }, skill_id: "mine", install_id: "install-1" }, { catalog } = countingCatalog();
+test("a Skill a conversation was told of is gone once it is off, uninstalled or cannot run, and one nobody can answer for goes too", async () => {
+  const { catalog } = countingCatalog();
   const now: SkillCatalogEntry[] = [entry(ref(1)), { ...entry(ref(2)), state: "off" }, { ...entry(ref(3)), availability: { available: false, reason: "plugin_disabled" } }];
   const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } }, asked: string[] = [];
-  const caller = { manifest: { ...manifest, skills: [{ skill_id: "mine", name: "Mine", summary: "", tools: [] }] }, skill_source: { source: own.source, install_id: own.install_id },
+  const caller = {
     skillCatalog: { ...catalog, list: async () => now }, sourceStands: async (source: typeof page) => { asked.push(source.subject.kind); } };
-  const gone = async (skillCatalog = caller.skillCatalog) => (await goneSources({ ...caller, skillCatalog } as never, [own, ref(1), ref(2), ref(3), ref(4)].map(skillSource).concat(page as never), 1_000, "prologue")).map(({ subject }) => JSON.parse(subject.id)[1]);
+  const gone = async (skillCatalog = caller.skillCatalog) => (await goneSources({ ...caller, skillCatalog } as never, [ref(1), ref(2), ref(3), ref(4)].map(skillSource).concat(page as never), 1_000, "prologue")).map(({ subject }) => JSON.parse(subject.id)[1]);
   assert.deepEqual(await gone(), ["skill-2", "skill-3", "skill-4"]);
   assert.deepEqual(asked, ["page"], "any other source is asked of its own reader");
   assert.deepEqual(await gone({ ...catalog, list: async () => { throw new Error("The catalog is closed"); } }), ["skill-1", "skill-2", "skill-3", "skill-4"]);
@@ -222,7 +222,7 @@ test("a Skill a conversation was told of is gone once it is off, uninstalled or 
 
 test("what an action listed stands while an Agent may call that action, and goes where nobody can say", async () => {
   const list = { capability_id: "pages.list", provider_id: "pages" }, view = (available: boolean) => ({ capability_id: list.capability_id, provider: { provider_id: list.provider_id }, availability: { available } });
-  const stands = async (discover?: () => Promise<unknown[]>) => (await goneSources({ manifest, sourceStands: async () => {}, ...(discover ? { actions: async (runtime: string) => { assert.equal(runtime, "prologue"); return { discover }; } } : {}) } as never, [actionSource(list)], 1_000, "prologue")).length === 0;
+  const stands = async (discover?: () => Promise<unknown[]>) => (await goneSources({ sourceStands: async () => {}, ...(discover ? { actions: async (runtime: string) => { assert.equal(runtime, "prologue"); return { discover }; } } : {}) } as never, [actionSource(list)], 1_000, "prologue")).length === 0;
   assert.deepEqual([await stands(async () => [view(true)]), await stands(async () => [view(false)]), await stands(async () => [{ ...view(true), provider: { provider_id: "others" } }]), await stands(async () => { throw new Error("Closed"); }), await stands()], [true, false, false, false, false]);
 });
 
@@ -230,7 +230,7 @@ test("a source its owner says changed while it was read is asked for again, and 
   const page = { subject: { kind: "page", id: "1" }, pin: { mode: "current" as const, read_revision: "1" } }, refusal = (kind: "conflict" | "forbidden") => new ActionError("page.refused", "No", { kind, text_key: "common.error.unavailable" });
   for (const [answers, stands, looks] of [[["conflict", null], true, 2], [["conflict", "forbidden"], false, 2], [["conflict", "conflict", "conflict", "conflict", null], true, 5], [["conflict", "conflict", "conflict", "conflict", "conflict", null], false, 5], [["forbidden", null], false, 1]] as const) {
     let look = 0;
-    const gone = await goneSources({ manifest, sourceStands: async () => { const refused = answers[look++]; if (refused) throw refusal(refused); } } as never, [page], 1_000, "prologue");
+    const gone = await goneSources({ sourceStands: async () => { const refused = answers[look++]; if (refused) throw refusal(refused); } } as never, [page], 1_000, "prologue");
     assert.deepEqual([gone.length === 0, look], [stands, looks], answers.join());
   }
 });
@@ -265,7 +265,7 @@ test("before a request of a round, nothing is sent until each owner has said: a 
 });
 
 test("the Skills chosen for a round are told in full while they fit their share of its window, and else read by range", () => {
-  const skills = [1, 2, 3].map(n => ({ ref: ref(n), origin: "catalog" as const, name: `Skill ${n}`, tools: [], named: false, body: `${n}`.repeat(3_000) }));
+  const skills = [1, 2, 3].map(n => ({ ref: ref(n), name: `Skill ${n}`, tools: [], named: false, body: `${n}`.repeat(3_000) }));
   const ways = (room: number, each?: number) => skillMaterials(skills, room, each).map(one => one.read_by_range ?? false);
   assert.deepEqual([ways(100_000), ways(8_000), ways(100_000, 2_000)], [[false, false, false], [false, false, true], [true, true, true]]);
   for (const one of skillMaterials(skills, 100)) assert.ok(one.text.endsWith(one.title.at(-1)!.repeat(3_000)), "nothing of it is lost");

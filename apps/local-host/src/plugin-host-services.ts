@@ -363,7 +363,7 @@ function hostPluginCaller(options: PluginHostExecutorOptions, definition: Plugin
     project_id: options.actions.project_id,
     declaration: {
       manifest: isFrozenRegisteredManifest(manifest) ? manifest : structuredClone(manifest),
-      ...structuredClone({ prompt_bodies: definition.prompt_bodies, agent_skills: definition.agent_skills }),
+      ...structuredClone({ prompt_bodies: definition.prompt_bodies }),
     },
     signal,
     assertActive: () => {
@@ -552,7 +552,7 @@ function vouchControlledInvoke<T>(
 
 function vouchActionDirectory(directory: PluginActionDirectory): PluginActionDirectory {
   return Object.freeze<PluginActionDirectory>({
-    discover: of => vouchHostRefusal(() => directory.discover(of)),
+    discover: (of, display) => vouchHostRefusal(() => directory.discover(of, display)),
     discoverOne: reference => vouchHostRefusal(() => directory.discoverOne(reference)),
     check: (reference, input) => vouchHostRefusal(() => directory.check(reference, input)),
     invoke: (reference, input, control) => vouchControlledInvoke(control, undefined, guarded => directory.invoke(reference, input, guarded)),

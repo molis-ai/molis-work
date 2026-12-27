@@ -272,20 +272,20 @@ test("an English request gets the dialog's sentence and every plugin's data labe
   // Each of the owners' own tables reaches the dialog (not a copy kept by the Host). A plugin owner is named by its plugin_uuid.
   const labels = new Map(en.owners.map(owner => [owner.owner_id, owner.label]));
   assert.equal(labels.get(builtinPluginUuid("pages")), "Pages documents and folders");
-  assert.equal(labels.get(builtinPluginUuid("form")), "Forms and every answer they received");
-  assert.equal(labels.get(builtinPluginUuid("dataset")), "Dataset tables");
+  assert.equal(labels.get(builtinPluginUuid("form")), "Forms and all responses");
+  assert.equal(labels.get(builtinPluginUuid("dataset")), "Data tables and version history");
   assert.equal(labels.get(builtinPluginUuid("ppt")), "PPT presentations");
-  assert.equal(labels.get(builtinPluginUuid("workflows")), "Workflows and their past runs");
-  assert.equal(labels.get(builtinPluginUuid("todo")), "Todos here and their change history");
+  assert.equal(labels.get(builtinPluginUuid("workflows")), "Workflows and run history");
+  assert.equal(labels.get(builtinPluginUuid("todo")), "To-dos in this space and their edit history");
   assert.equal(labels.get("functions"), "Which judgment rules this project uses, and the judgments made in it");
-  assert.equal(labels.get(builtinPluginUuid("images")), "Image jobs and the pictures they made");
+  assert.equal(labels.get(builtinPluginUuid("images")), "Image generation history and generated images");
 
   const dialog = (response: string) => response.slice(response.indexOf("data-project-delete-scope"));
   const chinese = dialog(await (await fetch(`${origin}/projects/${project.project_id}/settings/general?embed=1`)).text());
   const englishDialog = dialog(await (await fetch(`${origin}/projects/${project.project_id}/settings/general?embed=1`, english)).text());
   assert.match(chinese, /各插件里属于这个项目的数据也会一起删除。/);
   assert.match(englishDialog, /Data that plugins keep for this project is deleted with it\./);
-  assert.match(englishDialog, /Pages documents and folders.*Forms and every answer they received/su);
+  assert.match(englishDialog, /Pages documents and folders.*Forms and all responses/su);
   assert.doesNotMatch(englishDialog.slice(0, englishDialog.indexOf("</p>")), /各插件里属于这个项目的数据也会一起删除。/);
 });
 

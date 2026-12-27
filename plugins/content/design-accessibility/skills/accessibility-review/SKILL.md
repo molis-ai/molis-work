@@ -39,7 +39,7 @@ The complete 50-criterion table, numeric thresholds, and verification checks are
 
 - **Screenshots or mockups only:** Contrast (note when colors are sampled as estimates), color-only cues, typography scale and hierarchy, missing visual states, and target sizes. Keyboard access, accessible names, live announcements, and focus management cannot be verified — list them under "Needs live verification" instead of guessing pass/fail.
 - **With code:** Add semantic structure, names, roles, `aria-*` usage, and focus handling. Valid code does not guarantee runtime behavior (styles can still hide focus rings) — note which conclusions come from static code inspection.
-- **Interactive page:** Full conclusions. When testing with a screen reader, state which screen reader and browser were used.
+- **Interactive page:** Report only the flows, states and input methods actually tested. Identify unverified behavior. When testing with a screen reader, state which screen reader and browser were used.
 
 ## Severity
 

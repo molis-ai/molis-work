@@ -12,10 +12,10 @@
     "x.cli.note": "On first sign-in, enter your X developer app’s Client ID and Client Secret and register http://localhost:8080/callback. Leave blank if already configured. xurl stores and refreshes authorization locally.",
     "x.cli.app-client-id": "App Client ID",
     "x.cli.app-client-secret": "App Client Secret",
-    "x.connection.auth-help": "Don’t paste an App-Only Bearer from the developer dashboard: /users/me returns 403. Use an OAuth 2.0 User Access Token (PKCE) or another user-context token with tweet.read and users.read. The public API charges by plan and your developer account needs the appropriate API access.",
+    "x.connection.auth-help": "Use an OAuth user access token with tweet.read and users.read. App-only bearer tokens won’t work. Posting and replying also require tweet.write. Check API access and pricing for your X developer account.",
     "x.connection.inbound": "Feed reads your posts",
     "x.connection.summary": "Posts and accounts.",
-    "x.connection.token-label": "X Bearer / User Token",
+    "x.connection.token-label": "X user access token",
     "x.guide.cli-link": "X xurl",
     "x.guide.mcp-link": "Official X MCP",
     "x.guide.oauth-link": "View X OAuth 2.0 PKCE",
@@ -25,7 +25,7 @@
     "x.permission.connections.reason": "Use the account you choose to read source updates and run actions you request",
     "x.permission.secret.reason": "Use your securely stored X connection credentials",
     "x.does.things": "posts",
-    "x.does.writes": "posting",
+    "x.does.writes": "posting and replying",
     "x.does.watches": "your posts"
   }
 }

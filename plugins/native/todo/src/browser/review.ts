@@ -121,7 +121,7 @@ function renderCandidate(page: TodoPage, batch: TodoBatch, candidate: TodoCandid
   }
   if (candidate.unverified) body.append(make("p", "todo-candidate-uncertain", uiText.text("todo.review.unverified-hint")));
   for (const entry of candidate.evidence) {
-    const quote = make("blockquote", "todo-candidate-evidence", `“${entry.excerpt}”`), material = batch.materials[entry.material - 1];
+    const quote = make("blockquote", "todo-candidate-evidence", uiText.text("common.punctuation.quoted", { value: entry.excerpt })), material = batch.materials[entry.material - 1];
     quote.append(make("small", "", ` — ${material ? (material.title || uiText.text("todo.batch.material-fallback", { n: material.index })) : uiText.text("todo.source.material")}`));
     body.append(quote);
   }
@@ -175,7 +175,7 @@ function renderBatchSection(page: TodoPage, batch: TodoBatch): HTMLElement {
   for (const reply of batch.raw_replies ?? []) {
     const raw = make("details", "todo-batch-raw");
     raw.dataset.todoRawReply = "";
-    const { key, titles } = todoReplyLabel(batch, reply);
+    const { key, titles } = todoReplyLabel(batch, reply, n => uiText.text("todo.batch.material-fallback", { n }));
     raw.append(make("summary", "", uiText.text(key, { materials: listArg(titles) })), make("pre", "", reply.text));
     section.append(raw);
     if (reply.truncated) section.append(make("p", "todo-muted", uiText.text("common.model.answer-truncated")));

@@ -407,7 +407,7 @@ for (const outcome of ["same", "changed", "truncated"] as const) test(`APR-11/13
     const click = await real.pending(text.review_id);
     assert.equal(click.document.kind, "tool-operation");
     assert.equal(click.document.round_allow, undefined);
-    assert.match(JSON.stringify(click.document), /控件名称过长/u);
+    assert.match(JSON.stringify(click.document), /控件名称被截断/u);
     await real.queue.respond({ review_id: click.review_id, version: click.reference.version, actor_id: "person", decision: "reject" });
     await real.completed();
     assert.equal(f.frames.some(frame => frame.op === "input.pointer"), false);

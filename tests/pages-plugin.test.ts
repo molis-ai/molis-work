@@ -512,7 +512,7 @@ test("Pages 是分区插件（第 107 批起），按分区启用，不再是个
   assert.equal(entry?.glyph, "note");
   const market = runWithLocale("zh", () => pluginMarketCards(pagePluginDirectory()).find((card) => card.surface === builtinPluginUuid("pages")));
   assert.equal(market?.id, pagesManifest.plugin_uuid);
-  assert.equal(market?.copy, "写文档，可导出 Word / Markdown / PDF。");
+  assert.equal(market?.copy, "撰写与整理文档，支持导出 Word、Markdown 或 PDF。");
 });
 
 test("Pages 只在打开后加载编辑器，主文档只声明入口", () => {
@@ -530,8 +530,8 @@ test("Pages 只在打开后加载编辑器，主文档只声明入口", () => {
 test("Pages 编辑器的图片、批注、分栏、查找和目录样式与双语词条", () => {
   assert.match(PAGES_STYLES, /pages-image-caption/);
   assert.match(PAGES_STYLES, /pages-image-resize/);
-  assert.equal(pageText("zh", "pages")("pages.editor.code"), "写代码");
-  assert.equal(pageText("en", "pages")("pages.editor.code"), "Code");
+  assert.equal(pageText("zh", "pages")("pages.editor.code"), "输入代码");
+  assert.equal(pageText("en", "pages")("pages.editor.code"), "Write code");
   assert.match(PAGES_STYLES, /:is\(p, h1, h2, h3, code, pre\.pages-code\)\.is-empty::before/);
   assert.match(PAGES_STYLES, /pages-link-preview/);
   assert.match(PAGES_STYLES, /pages-comment-preview/);
@@ -3440,7 +3440,7 @@ test("分栏并排两栏，可以再加一栏，取消后正文按顺序留下",
   assert.equal(opened.doc.child(0).type.name, "column_list");
   assert.equal(opened.doc.child(0).childCount, 2);
   assert.equal(opened.doc.child(0).child(0).type.name, "column");
-  assert.equal(placeholderText(opened.selection.$from), "这一栏");
+  assert.equal(placeholderText(opened.selection.$from), "在此栏中输入");
 
   const wider = opened.apply(addColumn(opened, 0)!);
   assert.equal(wider.doc.child(0).childCount, 3);
@@ -4735,13 +4735,13 @@ test("占位按块型和它的容器给词，写了字就不再提示", () => {
     pagesSchema.node(holder, attrs ?? null, [inner]);
 
   const cases: Array<[string, ReturnType<typeof pagesSchema.node>, string]> = [
-    ["顶层空段落", empty("paragraph"), "输入 / 插入块，或直接写"],
+    ["顶层空段落", empty("paragraph"), "输入 / 插入内容，或直接写作"],
     ["空 H1", empty("heading", { level: 1 }), "标题 1"],
-    ["空代码", empty("code_block"), "写代码"],
+    ["空代码", empty("code_block"), "输入代码"],
     ["列表项", pagesSchema.node("bullet_list", null, [wrap("list_item")]), "列表项"],
     ["待办项", pagesSchema.node("task_list", null, [wrap("task_item", empty("paragraph"), { checked: false })]), "待办事项"],
-    ["Callout", wrap("callout", empty("paragraph"), { tone: "cyan" }), "想强调的话"],
-    ["Toggle", wrap("toggle", empty("paragraph"), { open: true }), "折叠起来的内容"],
+    ["Callout", wrap("callout", empty("paragraph"), { tone: "cyan" }), "输入提示内容"],
+    ["Toggle", wrap("toggle", empty("paragraph"), { open: true }), "输入折叠内容"],
   ];
 
   for (const [name, block, expected] of cases) {

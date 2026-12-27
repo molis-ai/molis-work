@@ -27,7 +27,7 @@ test("117-10 · call it up, run something, say so, and the reply names what it r
   await browser.waitFor("document.activeElement?.closest('.assistant-terminal') !== null");
   await type(browser, "echo page-line");
   await browser.waitFor(`${screen}.split('page-line').length > 2`);
-  await browser.waitFor("[...document.querySelectorAll('[data-terminal-hint]')].map(hint => hint.innerText).join('|') === '好了，接着办|这个报错怎么回事？'");
+  await browser.waitFor("[...document.querySelectorAll('[data-terminal-hint]')].map(hint => hint.innerText).join('|') === '已完成，请继续|请帮我分析这个报错'");
 
   // Words the person has begun are theirs: nothing is offered over them, and they stay.
   await putInput(browser, "我自己写了一半"); await browser.waitFor("document.querySelector('[data-terminal-hint]') === null");
@@ -37,7 +37,7 @@ test("117-10 · call it up, run something, say so, and the reply names what it r
   await browser.waitFor(`!${visible(".assistant-terminal")}`);
   assert.equal(await browser.evaluate(`document.querySelector('${KEY}').getAttribute('aria-pressed')`), "false", "put away, still running");
   await browser.click("[data-terminal-hint]");
-  await browser.waitFor("/看了终端最近 \\d+ 行/u.test(document.querySelector('.assistant-terminal-read')?.innerText ?? '')");
+  await browser.waitFor("/已附上最近 \\d+ 行终端输出/u.test(document.querySelector('.assistant-terminal-read')?.innerText ?? '')");
   await browser.click(".assistant-terminal-read");
   await browser.waitFor("document.querySelector('.assistant-terminal-lines')?.innerText.includes('page-line')");
   await browser.waitFor("document.querySelector('[data-terminal-hint]') === null");

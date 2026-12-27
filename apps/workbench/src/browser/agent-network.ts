@@ -52,7 +52,7 @@ export function mountAgentNetwork(place: HTMLElement, scope: FrameScope, options
       <p>${word(state.conversation_open === null ? "workbench.agent-network.task-later" : "workbench.agent-network.reach")}</p><p>${word("workbench.agent-network.restriction")}</p>
       ${renderButton({ label: uiText.text("workbench.agent-network.rules"), icon: "shield", variant: "ghost", size: "sm", attrs: { "data-agent-network-rules": "" } })}`;
   };
-  place.innerHTML = `<span data-agent-network-button></span>${renderPopover({ body: `<div class="agent-network__body" data-agent-network-body></div>`, className: "mw-anchored-menu agent-network__menu", attrs: { id, role: "dialog", "aria-label": uiText.text("workbench.agent-network.label", { state: "" }) } })}`;
+  place.innerHTML = `<span data-agent-network-button></span>${renderPopover({ body: `<div class="agent-network__body" data-agent-network-body></div>`, className: "mw-anchored-menu agent-network__menu", attrs: { id, role: "dialog", "aria-label": uiText.text("workbench.agent-network.rules") } })}`;
   const slot = place.querySelector<HTMLElement>("[data-agent-network-button]")!, menu = place.querySelector<HTMLElement>(`#${id}`)!, panel = menu.querySelector<HTMLElement>("[data-agent-network-body]")!;
   const draw = () => {
     const off = offline(), name = uiText.text(off ? "workbench.agent-network.offline" : "workbench.agent-network.online"), label = uiText.text("workbench.agent-network.label", { state: name });
@@ -66,6 +66,7 @@ export function mountAgentNetwork(place: HTMLElement, scope: FrameScope, options
     const text = [...button.childNodes].filter(node => !(node instanceof SVGElement) && node.textContent?.trim()).at(-1);
     if (text) text.textContent = name;
     button.setAttribute("aria-label", label); button.title = label; button.toggleAttribute("data-offline", off);
+    menu.setAttribute("aria-label", label);
     const active = document.activeElement, key = active instanceof HTMLElement && panel.contains(active) ? [...active.attributes].find(attribute => attribute.name.startsWith("data-agent-network-")) : undefined;
     panel.innerHTML = body(); panel.setAttribute("aria-busy", String(busy));
     if (key) (panel.querySelector<HTMLElement>(`[${key.name}="${CSS.escape(key.value)}"]`) ?? panel.querySelector<HTMLElement>("button, input"))?.focus();

@@ -50,8 +50,8 @@ Quick thresholds:
 | 2.1.2 No Keyboard Trap | A | Focus can leave any component via keyboard alone, with instructions if special keys are needed | Tab into editors, modals, and iframes and confirm clean exit |
 | 2.1.4 Character Key Shortcuts (New in 2.1) | A | Single-character shortcuts (letters, numbers, punctuation) can be disabled, remapped, or active only on focus | Press single letter keys on the page to see if actions fire unexpectedly |
 | 2.2.1 Timing Adjustable | A | Time limits can be turned off, adjusted, or extended (see thresholds) | Check session timeouts, countdowns, and auto-redirects |
-| 2.2.2 Pause, Stop, Hide | A | Auto-moving, blinking, scrolling, or updating content can be paused, stopped, or hidden | Check carousels, tickers, and live-refreshing feeds |
-| 2.3.1 Three Flashes or Below Threshold | A | Nothing flashes more than 3 times in any 1 second | Inspect animations, videos, and loading effects |
+| 2.2.2 Pause, Stop, Hide | A | Apply the duration, frequency control and essential-use conditions above | Check carousels, tickers, and live-refreshing feeds |
+| 2.3.1 Three Flashes or Below Threshold | A | Apply the flash frequency or intensity thresholds above | Inspect animations, videos, and loading effects. Mark unmeasured cases as unverified |
 | 2.4.1 Bypass Blocks | A | Mechanism exists to skip blocks repeated across pages | Verify a "Skip to content" link on first Tab, or landmarks and headings |
 | 2.4.2 Page Titled | A | Pages have titles describing topic or purpose | Check `<title>` and verify it updates on SPA route changes |
 | 2.4.3 Focus Order | A | Focus sequence preserves meaning and operability | Tab through page; confirm focus enters modals and follows visual/task order |

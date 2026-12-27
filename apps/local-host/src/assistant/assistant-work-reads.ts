@@ -1,7 +1,8 @@
+import { undoView } from "../change-undos.js";
 import { isMaterialExcerpt, roundMaterialId, type ReadMaterial, methodKey, type MethodHandoff, type ReadRoleMaterial } from "./assistant-external-sessions.js";
 import { assistantWords, reportedTask, scheduledMessage, assistantErrors, whenThere, assistantFailureWords } from "./assistant-errors.js";
 import { readWorkbenchRef, readWorkbenchText, repeatingFailure } from "@molis-ai/molis-work-host-base";
-import { type AssistantServicePorts, characterSelectionView, conversationOf, ownerOf, pendingAssistantControl, keptFromAi, readWorkSubject, type RelatedInput, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition } from "./assistant-service-shared.js";
+import { pageEventText, type AssistantServicePorts, characterSelectionView, conversationOf, ownerOf, pendingAssistantControl, keptFromAi, readWorkSubject, type RelatedInput, RUNTIME, sessionProblem, sessionRef, storedCharacter, whereNow, workPartition } from "./assistant-service-shared.js";
 import { textArgs, t as uiText, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type AssistantMemoryChange, type AssistantMethodSelection, type AssistantMethod, type AssistantPendingReview, type AssistantRound, type AssistantWork, type AssistantWorkState, type AssistantWorkView, type AssistantRelatedWork, type AssistantWorkObject, type AssistantDiagnostics, type AssistantRoundDiagnostics, type AssistantActivity, type AssistantChanges, type AssistantRoundResult, type AssistantUnsettledChange, assistantChildActivity } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -277,7 +278,7 @@ export class AssistantWorkReads {
     return (await host.adapter(RUNTIME).readSession(sessionRef(work))).latest_run;
   }
 
-  /** What there is to tell the person of the latest round of a plugin-carried work and is the Assistant's to tell, as the plugin last answered with its state. */
+  /** What there is to tell the person of the latest round of a plugin-carried work and is the Assistant's to tell, as it was when its state was last read. */
   readonly news = new Map<string, WorkExecutorNews | null>();
   /** Works whose files are being put back as they were just now: they read as something to check until that is over. */
   readonly rewinding = new Set<string>();
@@ -294,7 +295,7 @@ export class AssistantWorkReads {
         if (own) { this.news.delete(work.work_id); return own; }
         const read = await (await this.link.executorOf(work, undefined, undefined, TO_CONTROL)).read(work.executor.session_id, 1);
         this.stateReads.worked(work.work_id);
-        this.news.set(work.work_id, read.for_caller);
+        this.news.set(work.work_id, read.runtime_session_id === null ? null : await host.newsForCaller({ runtime_id: RUNTIME, session_id: read.runtime_session_id }));
         const starting = this.link.startingAt(work.work_id, work.executor.session_id, read.runs) < read.runs.length;
         const state = starting ? "running" : takenState(read);
         // The person stopped it while it only waited there: its last round is over, and it is not done.
@@ -675,6 +676,7 @@ export function roundSkillPicks(round: Pick<StoredRound, "materials">, view: Pic
 function openingText(round: StoredRound): string {
   const event = round.opening;
   switch (event?.kind) {
+    case "page": return pageEventText(event.event);
     case "scheduled": return readWorkbenchRef(scheduledMessage({ label: event.label, text: round.text }));
     case "report": return event.tasks.map(task => [readWorkbenchRef(reportedTask(task)), task.detail].filter(Boolean).join("\n")).join("\n");
     case "handback": return event.results.map(from => readWorkbenchRef(assistantWords("workbench.assistant-notice.result", { from, title: event.title }))).join("\n");
@@ -802,8 +804,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const unsettled = store.unsettled(actorId, work.work_id, true).map(({ action: _action, failure, ...view }) =>
       failure ? { ...view, detail: readWorkbenchRef(failure) } : view);
     const jobs = await link.jobs.views(work);
-    const undoable = store.undos(actorId, work.work_id).map(({ work_id: _work, action: _action, reference, input: _input, told: _told, failure, ...view }) =>
-      ({ ...view, capability_id: reference.capability_id, ...(failure ? { detail: readWorkbenchRef(failure) } : {}) }));
+    const undoable = store.undos(actorId, work.work_id).map(undo => undoView(undo, readWorkbenchRef));
     const memory_candidates = await link.memory.memoryCandidates(work.work_id).catch(() => null);
     const { changes: memory_changes } = await link.memory.memoryTrail(work, rounds, assistant?.memory ?? new Map()).catch(() => ({ changes: [] as AssistantMemoryChange[] }));
     const usage = work.executor.kind === "plugin" ? null : await link.usage.forWork(work).catch(() => null);

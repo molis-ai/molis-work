@@ -360,3 +360,181 @@ test("checking composition without a key event preserves the IME tail for Enter"
   assert.equal(ime.isActive({ key: "Enter", timeStamp: t0 + 250 }), true);
   assert.equal(ime.isActive({ key: "Enter", timeStamp: t0 + 600 }), false);
 });
+
+test("D-02: isAbortError detects cross-realm abort shapes consistently across root, execution and browser entries", async () => {
+  const execution = await import("@molis-ai/molis-work-plugin-sdk/execution");
+  const browser = await import("@molis-ai/molis-work-plugin-sdk/browser");
+  assert.equal(sdk.isAbortError, execution.isAbortError);
+  assert.equal(browser.isAbort, browser.isAbortError);
+
+  const abortLike: unknown[] = [
+    new DOMException("cancelled", "AbortError"),
+    Object.assign(new Error("cancelled"), { name: "AbortError" }),
+    Object.assign(new Error("aborted"), { code: "ABORT_ERR" }),
+    { name: "AbortError" },
+    { code: "ABORT_ERR" },
+    Object.assign(Object.create(null), { name: "AbortError" }),
+  ];
+  const nonAbort: unknown[] = [
+    new Error("failure"),
+    new DOMException("timed out", "TimeoutError"),
+    { name: "TypeError" },
+    { code: "ENOENT" },
+    {},
+    null,
+    undefined,
+    "AbortError",
+    20,
+  ];
+  for (const check of [sdk.isAbortError as (error: unknown) => boolean, execution.isAbortError, browser.isAbortError, browser.isAbort]) {
+    for (const candidate of abortLike) assert.equal(check(candidate), true);
+    for (const candidate of nonAbort) assert.equal(check(candidate), false);
+  }
+});
+
+test("D-09: browser collectPages paginates sequentially, respects AbortSignal/onPage, and guards repeated cursors", async () => {
+  const { collectPages } = await import("@molis-ai/molis-work-plugin-sdk/browser");
+
+  const seenCursors: Array<string | null> = [];
+  const pages: Record<string, { items: number[]; next_cursor: string | null }> = {
+    "": { items: [1, 2], next_cursor: "c1" },
+    c1: { items: [3], next_cursor: "c2" },
+    c2: { items: [4, 5], next_cursor: null },
+  };
+  const all = await collectPages(async cursor => {
+    seenCursors.push(cursor);
+    return pages[cursor ?? ""]!;
+  });
+  assert.deepEqual(all, [1, 2, 3, 4, 5]);
+  assert.deepEqual(seenCursors, [null, "c1", "c2"]);
+
+  assert.deepEqual(await collectPages(async () => ({ items: ["a"], next_cursor: undefined })), ["a"]);
+  assert.deepEqual(await collectPages(async () => ({ items: ["b"], next_cursor: "" })), ["b"]);
+
+  // Pre-aborted signal rejects before invoking readPage.
+  const preAborted = new AbortController();
+  preAborted.abort(new DOMException("already stopped", "AbortError"));
+  let called = 0;
+  await assert.rejects(
+    collectPages(async () => { called += 1; return { items: [], next_cursor: null }; }, { signal: preAborted.signal }),
+    { name: "AbortError", message: "already stopped" },
+  );
+  assert.equal(called, 0);
+
+  // Mid-flight abort stops before reading the next page.
+  const midFlight = new AbortController();
+  let midCalls = 0;
+  await assert.rejects(
+    collectPages(async cursor => {
+      midCalls += 1;
+      if (cursor === null) {
+        midFlight.abort(new DOMException("left view", "AbortError"));
+        return { items: [1], next_cursor: "c1" };
+      }
+      return { items: [2], next_cursor: null };
+    }, { signal: midFlight.signal }),
+    { name: "AbortError", message: "left view" },
+  );
+  assert.equal(midCalls, 1);
+
+  // onPage returning false stops early (sync and async) and reports hasMore.
+  const seenMore: boolean[] = [];
+  const partial = await collectPages(async cursor => pages[cursor ?? ""]!, {
+    onPage: async (page, hasMore) => {
+      seenMore.push(hasMore);
+      if (page.items.includes(3)) return false;
+    },
+  });
+  assert.deepEqual(partial, [1, 2, 3]);
+  assert.deepEqual(seenMore, [true, true]);
+
+  // Repeated cursor throws by default, stops cleanly when onRepeatCursor returns false, or rethrows custom errors.
+  await assert.rejects(
+    collectPages(async () => ({ items: [1], next_cursor: "loop" })),
+    { message: "Repeated page cursor" },
+  );
+  let repeatCount = 0;
+  const stoppedOnRepeat = await collectPages(
+    async () => { repeatCount += 1; return { items: [repeatCount], next_cursor: "loop" }; },
+    { onRepeatCursor: () => false },
+  );
+  assert.deepEqual(stoppedOnRepeat, [1, 2]);
+  await assert.rejects(
+    collectPages(
+      async () => ({ items: [1], next_cursor: "loop" }),
+      { onRepeatCursor: cursor => { throw Object.assign(new Error(`custom:${cursor}`), { code: "custom.repeat" }); } },
+    ),
+    { code: "custom.repeat", message: "custom:loop" },
+  );
+});
+
+test("D-09: bindDialogDismiss handles cancel, backdrop clicks, inner drags, signal abort, focus restoration, and cleanup", async () => {
+  const { bindDialogDismiss } = await import("@molis-ai/molis-work-plugin-sdk/browser");
+
+  class FakeDialog extends EventTarget {
+    open = true;
+    closedCount = 0;
+    close() {
+      this.open = false;
+      this.closedCount += 1;
+      this.dispatchEvent(new Event("close"));
+    }
+  }
+  const makeEvent = (type: string, target: EventTarget, cancelable = false) => {
+    const event = new Event(type, { cancelable });
+    Object.defineProperty(event, "target", { value: target });
+    return event;
+  };
+
+  // Cancel prevents default and closes; focus restores only when connected.
+  const dialog = new FakeDialog();
+  let focused = 0;
+  const trigger = { isConnected: true, focus() { focused += 1; } } as unknown as HTMLElement;
+  const unbind = bindDialogDismiss(dialog as unknown as HTMLDialogElement, { restoreFocus: trigger });
+  const cancelEvent = makeEvent("cancel", dialog, true);
+  dialog.dispatchEvent(cancelEvent);
+  assert.equal(cancelEvent.defaultPrevented, true);
+  assert.equal(dialog.open, false);
+  assert.equal(dialog.closedCount, 1);
+  assert.equal(focused, 1);
+
+  // Drag starting inside dialog and ending on backdrop must NOT dismiss.
+  dialog.open = true;
+  const inner = new EventTarget();
+  dialog.dispatchEvent(makeEvent("pointerdown", inner));
+  dialog.dispatchEvent(makeEvent("click", dialog));
+  assert.equal(dialog.open, true);
+
+  // Click on inner child must NOT dismiss.
+  dialog.dispatchEvent(makeEvent("pointerdown", inner));
+  dialog.dispatchEvent(makeEvent("click", inner));
+  assert.equal(dialog.open, true);
+
+  // Click starting and ending on dialog backdrop DOES dismiss.
+  dialog.dispatchEvent(makeEvent("pointerdown", dialog));
+  dialog.dispatchEvent(makeEvent("click", dialog));
+  assert.equal(dialog.open, false);
+  assert.equal(focused, 2);
+
+  // After unbind, events do nothing.
+  unbind();
+  dialog.open = true;
+  dialog.dispatchEvent(makeEvent("click", dialog));
+  assert.equal(dialog.open, true);
+
+  // backdrop: false ignores backdrop clicks; signal abort dismisses open dialog via custom onDismiss.
+  const dialog2 = new FakeDialog();
+  const controller = new AbortController();
+  let customDismisses = 0;
+  bindDialogDismiss(dialog2 as unknown as HTMLDialogElement, {
+    backdrop: false,
+    signal: controller.signal,
+    onDismiss: () => { customDismisses += 1; dialog2.close(); },
+  });
+  dialog2.dispatchEvent(makeEvent("click", dialog2));
+  assert.equal(dialog2.open, true);
+  assert.equal(customDismisses, 0);
+  controller.abort();
+  assert.equal(dialog2.open, false);
+  assert.equal(customDismisses, 1);
+});

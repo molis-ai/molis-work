@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { parseExactActionReferences, type ActionSkillRound, type ActionSubject, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { parseExactActionReferences, setOffByItself, type ActionSkillRound, type ActionSubject, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { joinMaterialText, type MaterialText, type OwnedPrompt, type PromptDefinition, type PromptUse } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { SUBMIT_RESULT_TOOL, type AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentGoalCheckInput, AgentGoalCheckResult, AgentRoundMaterialsInput, AgentRoundMaterialsResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
@@ -18,6 +18,7 @@ import {
   type AgentStartRequest,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptErrors } from "@molis-ai/molis-work-contracts/services/prompts";
+import { eachListener } from "@molis-ai/molis-work-host-base";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { PROJECT_GUIDANCE, REPLY_LANGUAGE, promptHash, promptKey } from "@molis-ai/molis-work-service-prompts";
@@ -32,8 +33,7 @@ import { attachedImages, conversationText, materialInstructions, trustedOriginal
 import { modelDispatch, promptDispatch } from "./model-dispatch.js";
 import type { AgentReviewQueue } from "./reviews.js";
 import { ROUND_CATALOGUE, roundCatalogue } from "./rounds/catalogue.js";
-import { completed, picksOf, type AgentDeclaration, type Completed } from "./rounds/going-on.js";
-import { roundLookups, roundMemory } from "./rounds/memory.js";
+import { completed, picksOf, roundLookups, roundMemory, type AgentDeclaration, type Completed } from "./rounds/going-on.js";
 import {
   ASSIGNMENT,
   CHARACTER_IMPORT,
@@ -98,6 +98,8 @@ export interface RunLaunchHost {
   readonly projectGuidance: AgentProjectGuidance | undefined;
   readonly parts: PartKeeper | undefined;
   readonly keptFromAi: ((projectId: string, subject: ActionSubject) => boolean) | undefined;
+  /** Whoever hears of each round a runtime took. */
+  readonly hearing: ReadonlySet<(run: AgentRunRef) => void>;
   roundOf(runtimeId: string, session: AgentSessionRef, run: AgentRunRef): Promise<AgentRunView>;
   standingRole(runtimeId: string, session: AgentSessionRef, declared: AgentDeclaration): Promise<string>;
 }
@@ -167,7 +169,7 @@ async function prepareStartInput(
     follows: new Set(declared.filter(p => p.reply_language === "follow").map(p => p.prompt_id)),
     policies: authority.manifest.work_policies ? WORK_POLICIES.map(p => resolvePart(p, p.owner_id)) : [],
     prompts: declared.map(prompt => resolvePart(prompt)), ...(resolve ? { assignment: resolvePart(ASSIGNMENT, ASSIGNMENT.owner_id) } : {}) };
-  return { state, saw_pick, picked, dispatch, uses, task, lead, led, leadWith, resolvedTextMaterials, resolvePart, promptAuthority };
+  return { state, queued: queued !== undefined, saw_pick, picked, dispatch, uses, task, lead, led, leadWith, resolvedTextMaterials, resolvePart, promptAuthority };
 }
 
 type PreparedInput = Awaited<ReturnType<typeof prepareStartInput>>;
@@ -179,7 +181,7 @@ async function bindStartSession(
   authority: Completed<AgentStartAuthority>,
   questionsRef: { current: ChildInformation | undefined },
 ) {
-  const { state, lead, led, leadWith, resolvedTextMaterials } = prep;
+  const { state, queued, lead, led, leadWith, resolvedTextMaterials } = prep;
   const adapter = ctx.host.adapter(runtimeId);
   if (authority.delegation && !ctx.host.workDelegations(runtimeId)) throw agentErrors.capability_unavailable("Runtime has no work delegation service", { key: "common.error.invalid" });
   const worktrees = await worktreesFor(authority, state.request.directory);
@@ -215,12 +217,17 @@ async function bindStartSession(
   if (part && !lead && state.request.original_input?.written_by === "host") leadWith(ASSIGNMENT);
   const handing = state.request.action_gateway ? await ctx.host.dispatches(session.owner)?.round(session.session, part, characterTools.some(handsOut) && !authority.one_call, () => questionsRef.current) : undefined;
   if (handing) resolvedTextMaterials.push(...handing.materials);
+  const undone = authority.undone?.([session_id, ...session.continues ? [session.continues.session_id] : []]);
+  if (undone) resolvedTextMaterials.push(planTextMaterial({ told_once: true, material_id: HOST_MATERIALS.undone, title: undone.title, text: undone.text }));
   const done_when = handouts?.session(session_id)?.done_when;
   if (done_when !== undefined && !byPerson(handouts!, session_id, opens)) resolvedTextMaterials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: done_when }));
-  // What whoever started it tells the person of what goes on from it stays theirs to tell.
-  const caller_tells = authority.caller_tells ?? (state.request.continued_from && (await ctx.roundOf(runtimeId, state.request.session, state.request.continued_from)).frozen.caller_tells);
+  // What whoever started it tells the person of what goes on from it stays theirs to tell: as a wait of it is over, also where the person did not let
+  // it wait, or as it takes up an answer. One that the person has go on after it was over is theirs, and nobody follows it for whoever handed over the work before it.
+  const caller_tells = authority.caller_tells ?? ((authority.goes_on || state.request.resume_answer) && state.request.continued_from && (await ctx.roundOf(runtimeId, state.request.session, state.request.continued_from)).frozen.caller_tells);
   // So is whose work it is: what it changes was changed for that, however many rounds it takes (S-partition-wake-scope).
-  const pieces_of_work = authority.pieces_of_work?.length ? authority.pieces_of_work : handouts ? workOfRounds(handouts, session_id, authority.goes_on === "wait" ? await waitedWith(adapter, session, opens.from) : [opens.from ?? asked_in]) : [];
+  const goes_with = authority.pieces_of_work?.length ? authority.pieces_of_work : handouts ? workOfRounds(handouts, session_id, authority.goes_on === "wait" ? await waitedWith(adapter, session, opens.from) : [opens.from ?? asked_in]) : [];
+  // Whatever the plugin says such a round goes on from, or answers. One the person queued is theirs whenever its turn comes.
+  const pieces_of_work = authority.nobody_there && authority.goes_on !== "wait" && !queued ? setOffByItself(goes_with) : goes_with;
   const { validateCharacter, assertBeforeStart: checkStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, state.request);
   const assertBeforeStart = () => { checkStart(); checkReturn?.check(); handing?.check(); };
   if (state.request.execution_plan && STEP_TOOLS.some(tool => !characterTools.includes(tool))) {
@@ -231,7 +238,7 @@ async function bindStartSession(
     const record = await stoppedRoundMaterial({ adapter, reviews: ctx.reviews }, state.request, session, characterTools.includes(SUBMIT_RESULT_TOOL) && Boolean(role.result_schema));
     resolvedTextMaterials.push(planTextMaterial({ ...record, ...led(STOPPED_ROUND, { text: record.text }, record.material_id) }));
   }
-  return { adapter, role, place, session, handouts, delegation, childSlot, character, execution, characterTools, checkReturn, opens, part, handing, caller_tells, pieces_of_work, validateCharacter, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch };
+  return { adapter, role, place, session, handouts, delegation, childSlot, character, execution, characterTools, checkReturn, opens, part, handing, undone, caller_tells, pieces_of_work, validateCharacter, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch };
 }
 
 type BoundSession = Awaited<ReturnType<typeof bindStartSession>>;
@@ -250,8 +257,7 @@ async function freezeStartCapabilities(
   // receives exactly what it is allowed to run instead of resolving it itself.
   // The round's Skills, in one catalog read (§3.4); who reads them is the round's consumer, the starting plugin's scene (§2.3).
   const skillConsumer = authority.skillCatalog?.consumer ?? "agent";
-  const resolvedSkills = await freezeRoundSkills({ selected: request.skills ?? [], manifest: authority.manifest, own: authority.skills ?? [],
-    source: authority.skill_source, catalog: authority.skillCatalog, consumer: skillConsumer, hostTools: characterTools,
+  const resolvedSkills = await freezeRoundSkills({ selected: request.skills ?? [], catalog: authority.skillCatalog, consumer: skillConsumer,
     unsupported: adapter.descriptor.capabilities.skills === "unsupported" });
   const skills = resolvedSkills.map(({ connections: _connections, resources: _resources, ...skill }) => skill);
   const bindings = resolvedSkills.flatMap(({ ref, connections, resources }) => connections || resources ? [{ ref, connections, resources }] : []);
@@ -390,7 +396,7 @@ export async function launchAgentRun(
     const bound = await bindStartSession(ctx, runtimeId, prep, authority, questionsRef);
     const caps = await freezeStartCapabilities(ctx, runtimeId, prep, bound, authority);
     const { state: { request }, dispatch, resolvedTextMaterials, saw_pick } = prep;
-    const { adapter, role, place, session, handouts, delegation, childSlot, character, execution, checkReturn, opens, part, handing, caller_tells, pieces_of_work, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch } = bound;
+    const { adapter, role, place, session, handouts, delegation, childSlot, character, execution, checkReturn, opens, part, handing, undone, caller_tells, pieces_of_work, assertBeforeStart, beforeStart, beforeDispatch, assertBeforeDispatch } = bound;
     const { skills, actionRefs, memory, context, source, actions, gateway, lookups, mcp, sources, compaction, subagents, hostTools } = caps;
     const { session_id } = session.session, { conversation: rules } = authority.manifest;
     const back = new Map([...checkReturn?.parts ?? [], ...handing?.returned ?? []].map(item => [item.child_run.run_id, item]));
@@ -471,6 +477,10 @@ export async function launchAgentRun(
     // Not kept, it is told once more: nothing is lost by it.
     await handing?.started().catch(() => undefined);
     ctx.host.dispatches(session.owner)?.began(handle);
+    // It runs by now: whoever cannot take that in changes nothing about it.
+    eachListener("agent-host", "round_begun", ctx.hearing, hear => hear(handle.ref));
+    // Not kept, it is told once more.
+    eachListener("agent-host", "undone_told", undone ? [undone] : [], one => { one.told(); });
     return handle;
   } catch (error) { kept?.release(); disposeDispatch(); throw error; }
 }

@@ -1,5 +1,6 @@
 import { ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InFlightCaller } from "@molis-ai/molis-work-plugin-sdk";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 
 const CANCELLED_CODES = new Set([
   "ABORT_ERR",
@@ -18,7 +19,7 @@ export function isCancelledError(error: unknown, seen = new Set<unknown>()): boo
   if (!error || typeof error !== "object" || seen.has(error)) return false;
   seen.add(error);
   const candidate = error as { name?: unknown; code?: unknown; kind?: unknown; cause?: unknown };
-  if (candidate.name === "AbortError") return true;
+  if (isAbortError(error)) return true;
   if (candidate.kind === "cancelled") return true;
   if (typeof candidate.code === "string") {
     if (CANCELLED_CODES.has(candidate.code)) return true;
@@ -33,7 +34,7 @@ export function isCancelledOrDenied(error: unknown, seen = new Set<unknown>()): 
   if (!error || typeof error !== "object" || seen.has(error)) return false;
   seen.add(error);
   const candidate = error as { name?: unknown; code?: unknown; kind?: unknown; cause?: unknown };
-  if (candidate.name === "AbortError") return true;
+  if (isAbortError(error)) return true;
   if (candidate.kind === "cancelled" || candidate.kind === "forbidden") return true;
   if (typeof candidate.code === "string") {
     if (CANCELLED_CODES.has(candidate.code) || DENIED_CODES.has(candidate.code)) return true;

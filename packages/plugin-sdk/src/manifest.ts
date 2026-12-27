@@ -246,7 +246,6 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...inspectAgentDeclaration(
     parsed.agent,
     parsed.prompts,
-    parsed.methods,
     parsed.actions,
   ));
   problems.push(...takesWorkProblems(parsed, declaredPermissions));

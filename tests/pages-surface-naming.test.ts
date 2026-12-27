@@ -175,8 +175,9 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
     focus: (detail: unknown) => dispatch(surface, new CustomEvent("molis:surface-focus", { bubbles: true, detail })),
     context: () => JSON.parse(surface.getAttribute("data-assistant-context") ?? "null") as Record<string, unknown> | null,
     serializedContext: () => surface.getAttribute("data-assistant-context"),
-    edit(text: string, title?: string) {
-      editorBody = { type: "doc", content: [{ type: "paragraph", content: text ? [{ type: "text", text }] : [] }] };
+    edit(body: string | string[], title?: string) {
+      const paragraphs = Array.isArray(body) ? body : [body];
+      editorBody = { type: "doc", content: paragraphs.map(text => ({ type: "paragraph", content: text ? [{ type: "text", text }] : [] })) };
       if (title !== undefined) (parts.get("[data-pages-title]") as { value: string }).value = title;
       editorChanged();
     },
@@ -204,10 +205,13 @@ test("Pages publishes the full unsaved draft even when escaped context exceeds t
   page.selectItem(DOC.id);
   await flush();
   assert.equal(page.context()!.unsaved, undefined);
-  for (const text of ['短稿："引号"、反斜杠\\和😀', "普通正文".repeat(6000), '"'.repeat(44000) + "😀尾", "\0\n\t\r\b\f".repeat(4000)]) {
+  for (const text of ['短稿："引号"、反斜杠\\和😀', "普通正文".repeat(6000), '"'.repeat(44000) + "😀尾", "\0\n\t\r\b\f".repeat(4000),
+    "  缩进和尾空格  ", "\t\n\u3000", "一行\n\n"]) {
     page.edit(text);
     assert.deepEqual(page.context(), { ...unsavedMetadata, draft_text: text });
   }
+  page.edit(["首段", "", "  末段  "]);
+  assert.deepEqual(page.context(), { ...unsavedMetadata, draft_text: "首段\n\n\n\n  末段  " });
   page.edit("");
   assert.deepEqual(page.context(), unsavedMetadata);
   const title = '"'.repeat(20000) + "完整标题";

@@ -253,7 +253,7 @@ test("a step done for each thing is refused where it cannot stand, and says what
   for (const wrong of [[{ ...each, steps: [{ ...each, step_id: "step-other" }] }], [{ ...each, uses: [{ step: READ, path: "a" }, { step: READ, path: "b" }] }], [{ ...each, steps: "none" }],
     [{ step_id: "step-outer", type: "judge", uses: [], test: { operator: "empty" }, paths: [{ path_id: "path-1111", when: ["yes"], steps: [each] }] }]]) assert.throws(() => parseSteps(wrong), { code: "workflows.invalid" });
   const gaps = async (steps: object[]) => (await s.call(w.get, { id: (await s.call(w.create, { title: "", steps: steps as never })).workflow.workflow_id })).gaps;
-  assert.deepEqual(await gaps([flow()[0]!, { step_id: EACH, type: "each", uses: [{ step: READ, path: "items" }], steps: [] }]), { [EACH]: "还没写每一条要做什么" });
+  assert.deepEqual(await gaps([flow()[0]!, { step_id: EACH, type: "each", uses: [{ step: READ, path: "items" }], steps: [] }]), { [EACH]: "请添加要对每条内容执行的步骤。" });
   const outside = flow() as { input?: object }[]; outside[2]!.input = { name: item("name") };
   assert.deepEqual(Object.keys(await gaps(outside)), [AFTER], "the thing at hand is only there inside");
 });

@@ -293,7 +293,7 @@ test("a spark that was already there, even a blank one, is never discarded on le
   const page = await mounted([spark("OLD", "")]);
   try {
     await page.openRow("OLD");
-    assert.equal(page.part("[data-lingguang-editor-title]").textContent, "未命名灵光", "display renders localized placeholder for empty title");
+    assert.equal(page.part("[data-lingguang-editor-title]").textContent, "未命名想法", "display renders localized placeholder for empty title");
     assert.equal(page.part("[data-lingguang-title]").value, "", "title input stays empty rather than injecting localized placeholder");
     await page.fire(click("[data-lingguang-back]"));
     assert.equal(page.discards().length, 0);
@@ -669,18 +669,6 @@ test("a move of the open spark waits for what is typed, and a save that fails st
   } finally { page.restore(); }
 });
 
-test("RAC-135 the 转为待办 button carries the spark that is on screen and follows what is typed", async () => {
-  const page = await mounted([spark("OLD", "想法", "第一行\n第二行")]);
-  try {
-    const button = page.part("[data-lingguang-todo]");
-    assert.deepEqual(button.dataset, {}, "nothing is on screen before a spark is opened");
-    await page.openRow("OLD");
-    assert.deepEqual([button.dataset.contextId, button.dataset.contextTitle, button.dataset.contextText], ["OLD", "想法", "想法\n第一行\n第二行"]);
-    await page.write({ title: "", body: "改成新的\n后面" });
-    assert.deepEqual([button.dataset.contextId, button.dataset.contextTitle, button.dataset.contextText], ["OLD", "改成新的", "改成新的\n后面"], "a missing title is the body's first line");
-  } finally { page.restore(); }
-});
-
 /** The person picks a file: the page reads it (the Host answers with `options.reading`) and keeps it as a spark. The title the page asked the Host to make that spark with. */
 async function titleKeptFrom(page: Awaited<ReturnType<typeof mounted>>, name: string): Promise<string | undefined> {
   const input = page.part("[data-lingguang-file]");
@@ -691,18 +679,6 @@ async function titleKeptFrom(page: Awaited<ReturnType<typeof mounted>>, name: st
   await page.elapse();
   return made()?.body.title as string | undefined;
 }
-
-test("RAC-1841 the 转为待办 button carries the whole first line as its title and the whole spark as its text (decision 91)", async () => {
-  const page = await mounted([spark("OLD", "想法", "第一行")]);
-  try {
-    const button = page.part("[data-lingguang-todo]");
-    await page.openRow("OLD");
-    await page.write({ title: "", body: "a" + "🟢".repeat(500) + "\n后面" });
-    assert.equal(button.dataset.contextTitle, "a" + "🟢".repeat(500), "the whole first line");
-    await page.write({ title: "ab", body: "第一行\n" + "🟢".repeat(5000) });
-    assert.equal(button.dataset.contextText, "ab\n第一行\n" + "🟢".repeat(5000), "the whole spark, past the old 3000-unit cut");
-  } finally { page.restore(); }
-});
 
 test("RAC-1843 a file's reading is kept as a spark under the reading's whole title", async () => {
   const page = await mounted([], { reading: { text: "正文", title: "a" + "🟢".repeat(300) } });
@@ -788,10 +764,10 @@ test("P1-73 saving an empty title keeps the untitled fallback in editor header a
     await page.write({ title: "", body: "" });
     await page.saveNow();
     assert.equal(page.store.get("S1")?.title, "");
-    assert.equal(page.part("[data-lingguang-editor-title]").textContent, "未命名灵光");
+    assert.equal(page.part("[data-lingguang-editor-title]").textContent, "未命名想法");
     const preview = rowsEl.children[0]?.children[0]?.children[0]?.children[0];
-    assert.equal(preview?.textContent, "未命名灵光");
-    assert.equal(preview?.title, "未命名灵光");
+    assert.equal(preview?.textContent, "未命名想法");
+    assert.equal(preview?.title, "未命名想法");
   } finally { page.restore(); }
 });
 
@@ -813,7 +789,7 @@ test("P1-73 annotateFates retries after a transient describe failure instead of 
     await page.elapse();
     assert.equal(describeCalls, 2);
     const fate = rowsEl.children[0]!.children[0]!.children[2]!;
-    assert.equal(fate.textContent, "已转到「Pages」");
+    assert.equal(fate.textContent, "已转为「Pages」");
     assert.equal(fate.hidden, false);
   } finally { page.restore(); }
 });
@@ -940,7 +916,7 @@ test("D6 a line written elsewhere while the person types is kept with theirs, sa
     await page.saveNow();
     assert.equal(page.store.get("S1")!.body, "one mine\ntwo\nfrom the assistant\n");
     assert.equal(body.value, "one mine\ntwo\nfrom the assistant\n", "what came in is on the page, so the next save does not take it out");
-    assert.deepEqual(page.toasts.map(toast => toast.message), ["正文在别处也改过，两边的修改都留下了。"]);
+    assert.deepEqual(page.toasts.map(toast => toast.message), ["正文已在其他位置修改，双方的更改已自动合并保留。"]);
 
     await page.write({ body: body.value + "typed since\n" });
     page.toasts[0]!.undo!();

@@ -10,10 +10,10 @@ export const CARBON_SHIFT_KEY = 1 << 9;
 export const CARBON_OPTION_KEY = 1 << 11;
 export const CARBON_CONTROL_KEY = 1 << 12;
 
-export const HOTKEY_OCCUPIED = "这个组合被占用。";
-export const HOTKEY_RECORDING = "按下…";
+export const HOTKEY_OCCUPIED = "此快捷键已被占用。";
+export const HOTKEY_RECORDING = "请按下快捷键…";
 export const HOTKEY_RESET = "默认";
-export const HOTKEY_GUIDE = "点右边的键再按下新组合。全局快捷键必须带 ⌃ ⌥ ⇧ 或 ⌘。";
+export const HOTKEY_GUIDE = "点击右侧快捷键框，然后按下新组合键。全局快捷键必须包含 ⌃、⌥、⇧ 或 ⌘。";
 
 export const SHELF_HOTKEY_SLOTS = ["toggle", "capture", "files"] as const satisfies readonly ShelfHotKeySlot[];
 

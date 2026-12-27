@@ -23,7 +23,7 @@ function sender(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>
       await steady();
       await send();
       pressed?.();
-      if (await note() !== "刚移动过，请再点一次") return;
+      if (await note() !== "位置刚发生变化，请重新点击。") return;
     }
     assert.fail("the card never held still");
   };
@@ -67,7 +67,7 @@ test("S-plugin-letter-card a page that keeps changing the letter gets no press, 
     assert.ok(Math.abs(late) < 20, `the press landed on Send, made when it says: ${late} ms off`);
   };
   await justAfter();
-  assert.equal(await note(), "信刚刚变过，再看一眼再点。");
+  assert.equal(await note(), "邮件内容刚有变动，请核对后再发送。");
   assert.equal(sent.length, 0);
   await browser.waitFor(`document.querySelector('${CARD} [data-letter="text"]').value === ${JSON.stringify(await page.evaluate<string>("(clearInterval(changing), version)"))}`);
   // The page changes it once more, and the shell gets to a press made then only when the words have long stood still.
@@ -77,12 +77,12 @@ test("S-plugin-letter-card a page that keeps changing the letter gets no press, 
     await browser.waitFor(`window.changedAt && performance.timeOrigin + performance.now() > changedAt + ${STEADY_MS + 200}`);
   };
   await press(undefined, async () => { await changed(); await justAfter(); });
-  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "made just after the change");
+  assert.equal(await note(), "邮件内容刚有变动，请核对后再发送。", "made just after the change");
   assert.equal(sent.length, 0);
   // Pressed on the words before that, and held until the new ones have long been there.
   await browser.evaluate(`void (document.querySelector('${CARD} [data-letter-note]').textContent = "")`);
   await press(undefined, async () => { await mouse("mousePressed"); await changed(); await mouse("mouseReleased"); });
-  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "made before the change");
+  assert.equal(await note(), "邮件内容刚有变动，请核对后再发送。", "made before the change");
   assert.equal(sent.length, 0);
   await browser.evaluate(`(() => { const to = document.querySelector('${CARD} [data-letter="to"]'); to.value = "a@b.example, c@d.example"; to.dispatchEvent(new Event("input", { bubbles: true })); })()`);
   await steady();
@@ -119,7 +119,7 @@ test("S-plugin-letter-card every address the letter goes to is counted on Send, 
   // A second address pushed out of sight by a long run of blanks and lines still shows on the button.
   await offer(`terrace@venue.example,${" ".repeat(400)}\n\nsomeone@else.example`);
   await ready("someone@else.example");
-  assert.equal(await label(), "发给 2 个邮箱");
+  assert.equal(await label(), "发送至 2 个邮箱");
   assert.ok(await lines() > 1);
   await page.evaluate(`card.update({ to: "third@else.example", subject: "s", text: "换了" })`);
   await steady();
@@ -128,21 +128,21 @@ test("S-plugin-letter-card every address the letter goes to is counted on Send, 
   await offer("terrace@venue\u202e.example");
   await ready("\u202e");
   await press();
-  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]')?.textContent === '先看一下对方的邮箱，好像不完整。'`);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]')?.textContent === '请检查收件人邮箱地址，格式似乎不完整。'`);
   assert.equal(sent.length, 0);
 
   await offer("terrace@venue.example");
   await ready("venue.example");
-  assert.deepEqual([await label(), await lines()], ["发出", 1]);
+  assert.deepEqual([await label(), await lines()], ["发送", 1]);
   await browser.evaluate(`(() => { const real = window.fetch; window.fetch = async (input, init) => {
     const answer = await real(input, init);
     if (String(input).includes("plugin-page-letter") && String(init?.body).includes('"send"')) { window.fetch = real; throw new TypeError("Failed to fetch"); }
     return answer;
   }; })()`);
   await press();
-  await browser.waitFor(`/^没等到回音/u.test(document.querySelector('${CARD} [data-letter-note]')?.textContent ?? "")`);
+  await browser.waitFor(`/^未收到发送回执/u.test(document.querySelector('${CARD} [data-letter-note]')?.textContent ?? "")`);
   assert.equal(sent.length, 1, "it had gone out");
-  assert.equal(await label(), "再发一次");
+  assert.equal(await label(), "重新发送");
   await page.waitFor("heard.length === 2");
   assert.deepEqual(await page.evaluate("heard"), [true, false], "the page hears it was on its way, and that nobody can say it is any more");
   assert.match(await note(), /已发送/u);
@@ -183,7 +183,7 @@ test("S-plugin-letter-card slow mailbox read, undrawn update frame, and untruste
     look(); window.__releaseLetterRead(); })`);
   await command("Input.dispatchMouseEvent", { type: "mousePressed", x: early.x, y: early.y, button: "left", clickCount: 1, timestamp: early.at / 1000 }, sessionId);
   await command("Input.dispatchMouseEvent", { type: "mouseReleased", x: early.x, y: early.y, button: "left", clickCount: 1 }, sessionId);
-  await until(note, text => text === "刚移动过，请再点一次", "slow read re-arms steady time");
+  await until(note, text => text === "位置刚发生变化，请重新点击。", "slow read re-arms steady time");
   assert.equal(early.waits, true, "letter card marks data-unready in the same frame Send enables");
   assert.equal(sent.length, 0);
 
@@ -201,7 +201,7 @@ test("S-plugin-letter-card slow mailbox read, undrawn update frame, and untruste
   const mutatedAt = await browser.evaluate<number>("performance.timeOrigin + performance.now()");
   await mouse("mousePressed", mutatedAt + STEADY_MS + 200);
   await mouse("mouseReleased", mutatedAt + STEADY_MS + 200);
-  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "press refused while updated text has not painted");
+  assert.equal(await note(), "邮件内容刚有变动，请核对后再发送。", "press refused while updated text has not painted");
   assert.equal(sent.length, 0);
 
   await browser.evaluate(`document.querySelector('${CARD} [data-letter-note]').textContent = ""`);
@@ -215,7 +215,7 @@ test("S-plugin-letter-card slow mailbox read, undrawn update frame, and untruste
   })()`);
   await mouse("mousePressed", mutatedAt + STEADY_MS + 100);
   await mouse("mouseReleased", mutatedAt + STEADY_MS + 100);
-  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "steady window starts from the painted frame, not the earlier mutation");
+  assert.equal(await note(), "邮件内容刚有变动，请核对后再发送。", "steady window starts from the painted frame, not the earlier mutation");
   assert.equal(sent.length, 0);
 
   // Untrusted pointerdown cannot overwrite pressedAt after a real press began before a letter-update.
@@ -228,7 +228,7 @@ test("S-plugin-letter-card slow mailbox read, undrawn update frame, and untruste
   await browser.waitFor(`performance.timeOrigin + performance.now() > ${updatedAt + STEADY_MS + 150}`, 10_000);
   await browser.evaluate(`document.querySelector('${SEND}').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))`);
   await mouse("mouseReleased");
-  assert.equal(await note(), "信刚刚变过，再看一眼再点。", "untrusted pointerdown cannot forge pressedAt");
+  assert.equal(await note(), "邮件内容刚有变动，请核对后再发送。", "untrusted pointerdown cannot forge pressedAt");
   assert.equal(sent.length, 0);
 });
 
@@ -251,15 +251,15 @@ test("S-plugin-letter-card a page that left while its letter was on the way come
   };
   const release = hold();
   await open("a@b.example");
-  assert.equal(await note(), "发出后收不回来。");
+  assert.equal(await note(), "邮件发出后无法撤回。");
   await press();
   await until(asked, count => count === 1, "the letter on its way");
   // Gone, and back while it is still on its way; then once more, after the service took it.
   await open("a@b.example");
-  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]').textContent === "给 a@b.example 的「露台」正在发。"`);
+  await browser.waitFor(`document.querySelector('${CARD} [data-letter-note]').textContent === "发给 a@b.example 的「露台」正在发送中。"`);
   release();
-  await until(async () => { await open("a@b.example"); return note(); }, said => /已经给 a@b\.example 发过「露台」。$/u.test(said), "the letter called sent");
+  await until(async () => { await open("a@b.example"); return note(); }, said => /已向 a@b\.example 发送过「露台」。$/u.test(said), "the letter called sent");
   assert.equal(sent.length, 1);
   await open("someone@else.example");
-  assert.equal(await note(), "发出后收不回来。", "nobody else was written to");
+  assert.equal(await note(), "邮件发出后无法撤回。", "nobody else was written to");
 });

@@ -1,3 +1,4 @@
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test, { type TestContext } from "node:test";
@@ -23,7 +24,7 @@ function exporter(t: TestContext, title: string, content: readonly object[]) {
   const db = openTestSqlite(":memory:");
   t.after(() => { db.close(); });
   db.exec(PAGES_DATABASE.schema);
-  const store = new PagesStore({
+  const store = new PagesStore({ requests: requestsOver(db),
     get: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).get(...params),
     all: (sql, params = []) => db.prepare<unknown[], Record<string, unknown>>(sql).all(...params),
     run: (sql, params = []) => db.prepare(sql).run(...params),

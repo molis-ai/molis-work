@@ -3,10 +3,12 @@ import { agentRoundMessages, agentRoundOver, isTerminalAgentPhase, type AgentRun
 import { heldForPerson, openWaits, queuedByPerson, type AgentCollaborationSessionView, type AgentPartQuestion } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { MwSubtaskDetail } from "../ui/boards.js";
+import { changeName } from "../ui/reading-turn.js";
+import { t } from "../ui/text.js";
 import { type AgentSubtaskRead, type AgentSubtaskSourcePorts, createAgentSubtaskSource } from "./subtask-state.js";
 
 /** The platform's actions a page calls for it, as the plugin. Their contracts with every schema stay out of a page's own code. */
-export const CONVERSATION_CALLS = { session: "agent.session.read", round: "agent.run.read", control: "agent.run.control", send: "agent.inputs.send", waits: "agent.collaboration.read", wait: "agent.collaboration.control", part: "agent.subagents.command", sent: "agent.subagents.request" } as const;
+export const CONVERSATION_CALLS = { session: "agent.session.read", round: "agent.run.read", control: "agent.run.control", send: "agent.inputs.send", waits: "agent.collaboration.read", wait: "agent.collaboration.control", part: "agent.subagents.command", sent: "agent.subagents.request", undo: "agent.conversation.undo" } as const;
 
 export interface AgentConversationSourcePorts extends Pick<AgentSubtaskSourcePorts, "drafts" | "labels" | "text" | "action"> {
   /** The page's own client and followers, as its host gives them. */
@@ -22,6 +24,12 @@ export interface AgentConversationSourcePorts extends Pick<AgentSubtaskSourcePor
 }
 
 /** What is known of a conversation on show: its rounds that ended never change, and the one that is on is followed. */
+const TAKE_BACK = "take-back";
+/** What the AI changed there that the person can take back, or has, each with its one press: under the words of the conversation, with nothing for the plugin to write. */
+const changesOf = (rounds: readonly AgentRunView[]): MwSubtaskDetail[] => rounds.filter(agentRoundOver).flatMap(({ ref, activity }) => activity.flatMap(step => step.undos ?? []).map(undo => ({
+  id: `undo:${undo.undo_id}`, content: { text: [`${t.text(undo.state === "undone" ? "common.reading.undone" : "common.reading.changed")} ${changeName(undo)}`, ...(undo.state === "failed" ? [undo.detail || t.text("common.reading.undo-failed")] : [])].join("\n") },
+  ...(undo.state === "undone" ? {} : { actions: [{ id: TAKE_BACK, label: t.text("common.reading.undo"), ref: JSON.stringify({ run: ref, undo_id: undo.undo_id }), pendingSafe: true }] }) })));
+
 interface Shown { readonly invalidate: () => void; readonly ended: Map<string, AgentRunView>; /** What it waits for, and whether something below it asks, as of the platform's last word. */ standing?: Promise<AgentCollaborationSessionView | undefined>; session?: AgentSessionView; live?: AgentRunView; /** What the round that is on asks, read whole. */ asked?: { readonly key: string; readonly questions: Promise<AgentRunView["awaiting_input"]> }; following?: { readonly run_id: string; stop(): void } }
 
 /**
@@ -84,6 +92,14 @@ export function createAgentConversationSource({ host, start, details, ...ports }
   /** What it waits for after its last round, or is held at. A round the person queued there is theirs. */
   const waitsOf = (view: AgentCollaborationSessionView | undefined) => openWaits(view).filter(({ wait }) => !queuedByPerson(wait));
   return createAgentSubtaskSource({ ...ports,
+    async action(view, action, requestId, signal) {
+      if (action.id !== TAKE_BACK) return ports.action ? ports.action(view, action, requestId, signal) : { state: "not-applied", reason: ports.text("unavailable") };
+      const given = JSON.parse(action.ref) as { run: AgentRunRef; undo_id: string }, at = shown.get(view.target);
+      const result = await refusable(async () => { await invoke("undo", { session: session(view.target), ...given }); return applied(given.run); });
+      // The round has long ended: what is known of it is read anew.
+      at?.ended.delete(given.run.run_id); at?.invalidate();
+      return result.state === "applied" ? { state: "applied" } : { state: "not-applied", reason: result.state === "not-applied" ? result.reason : ports.text("action-failed") };
+    },
     async subscribe(id, invalidate, signal) {
       const at: Shown = { invalidate, ended: shown.get(id)?.ended ?? new Map() };
       // What it goes on with by itself between its rounds, and what waits below it, the platform tells the page.
@@ -101,10 +117,11 @@ export function createAgentConversationSource({ host, start, details, ...ports }
       // A part's question is asked, and answered, here like one of the round's own.
       const asks = (stands?.asks ?? []).map(one => { const pending_id = `${one.subagent_id}/${one.question.pending_id}`; ofParts.set(pending_id, one); return { ...one.question, pending_id }; });
       const more = latest && await details?.(id, asks.length ? { ...latest, awaiting_input: [...latest.awaiting_input, ...asks] } : latest, { approval: latest.phase === "awaiting-review" || asks_approval === true });
+      const changed = changesOf(all);
       // An answer that was kept and that nobody had taken up: the page closed in between, or the platform refused it then.
       const kept = view.queued_inputs?.find(({ key, left_by }) => latest && left_by?.run_id === latest.ref.run_id && !left_by.applied && key?.startsWith("answer."));
       return { conversation: { child: { role_id: latest?.frozen.role_id ?? "", role_name: view.title, ...(latest ? { child_run: latest.ref, activity: latest.activity } : {}) }, messages: agentRoundMessages(all),
-        phase: latest?.phase ?? "starting", ...(latest ? {} : { fresh: true as const }), ...(open.length ? { wait: { held: open.some(heldForPerson) } } : {}), ...(asks.length || asks_approval ? { below: asks.length ? "answer" as const : "approval" as const } : {}), ...(kept ? { queued_answer: { pending_id: kept.key!.slice("answer.".length), pending_revision: 1 } } : {}), ...(on || start && !view.recovery ? {} : { input_unavailable: view.recovery?.reason ?? ports.text("unavailable") }) }, ...(more?.length ? { details: more } : {}) };
+        phase: latest?.phase ?? "starting", ...(latest ? {} : { fresh: true as const }), ...(open.length ? { wait: { held: open.some(heldForPerson) } } : {}), ...(asks.length || asks_approval ? { below: asks.length ? "answer" as const : "approval" as const } : {}), ...(kept ? { queued_answer: { pending_id: kept.key!.slice("answer.".length), pending_revision: 1 } } : {}), ...(on || start && !view.recovery ? {} : { input_unavailable: view.recovery?.reason ?? ports.text("unavailable") }) }, ...(changed.length || more?.length ? { details: [...changed, ...more ?? []] } : {}) };
     },
     command: (id, command: AgentSubagentCommand, signal) => refusable(async () => {
       const at = session(id);

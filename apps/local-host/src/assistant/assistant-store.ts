@@ -2,7 +2,8 @@ import type { AgentReviewWords } from "@molis-ai/molis-work-contracts/services/a
 import { type SavedFailure, assistantErrors } from "./assistant-errors.js";
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
-import { workReference } from "./assistant-service-shared.js";
+import { workPartition, workReference } from "./assistant-service-shared.js";
+import { type ChangeUndo, dropUndo, dropUndos, readUndos, undosTold, writeUndo } from "../change-undos.js";
 import path from "node:path";
 import { createPermissionService, memoryPermissionDatabase, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import { activePermissionService, homePermissionServiceFor } from "../permission-host.js";
@@ -10,7 +11,7 @@ import { outsideCaller } from "../outside-caller.js";
 import { DispatchSlots } from "@molis-ai/molis-work-service-agent-host";
 import { AssistantSettingRecords } from "./assistant-setting-records.js";
 import { AssistantActionPolicies, AssistantPermissionTransitions, AssistantRequests, AssistantObservedStates } from "./assistant-requests.js";
-import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionResultPresentation, type ActionView, type DeclaredChangeView, type EffectClass, type ExactActionReference, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionResultPresentation, type DeclaredChangeView, type EffectClass, type ExactActionReference, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantThreadRound } from "./assistant-threads.js";
 import { randomUUID } from "node:crypto";
 import { AssistantFollowUpRecords } from "./assistant-followups.js";
@@ -20,7 +21,7 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantSearchRecords } from "./assistant-search.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
-import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantHeldDraft, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCardChoice, AssistantRoundResult, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantHeldDraft, AssistantUnsettledChange, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MemoryConversationState } from "@molis-ai/molis-work-service-memory";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -103,26 +104,8 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "pending_contr
 }
 
 /** Preserve the original action separately from both its display label and the command that undoes it. */
-export function changeIdentity(view: Omit<ActionView, "availability">) {
-  return {
-    action: { provider_id: view.provider.provider_id, capability_id: view.capability_id },
-    title: `${view.provider.title} · ${view.action.title}`,
-  };
-}
-
 /** `failure` is the words the person reads; `failure_code` what the next round is told. */
 type StoredUnsettled = AssistantUnsettledChange & { action: ExactActionReference; failure?: SavedFailure; failure_code?: string };
-
-/** A change that can be taken back: the public view plus the exact undo to run. */
-interface StoredUndo extends AssistantUndoable {
-  failure?: SavedFailure;
-  work_id: string;
-  action: ExactActionReference;
-  reference: ExactActionReference;
-  input: Record<string, unknown>;
-  /** Told to the next round once undone. */
-  told?: boolean;
-}
 
 export interface StoredRound {
   submission_id?: string;
@@ -141,7 +124,7 @@ export interface StoredRound {
   /** Who wrote `text` when it was not the person: the Host (a standing request sent automatically), the Assistant (a sub-task's brief, a follow-up to it) or a page (what the bottom bar composes itself, or a plugin's page sends for them). Absent: the person typed it. Only what they typed is their words (memory's “you said”, what learning draws on). */
   written_by?: "host" | "assistant" | "page";
   /** Host-generated openings are rendered in the viewer's language. A standing request keeps its original `text`. */
-  opening?: { kind: "scheduled"; label: string } | { kind: "folder-answer" | "parked-answer" | "reask" | "subtask-update" }
+  opening?: { kind: "page"; event: import("./assistant-inputs.js").PageEvent } | { kind: "scheduled"; label: string } | { kind: "folder-answer" | "parked-answer" | "reask" | "subtask-update" }
     | { kind: "handback"; title: string; results: string[]; pending: number }
     | { kind: "report"; tasks: Pick<import("./assistant-task-reports.js").ReportFact, "title" | "outcome" | "origin" | "detail">[] };
   text: string;
@@ -209,17 +192,6 @@ export interface StoredCard {
   runs_as?: "person";
   created_at: string;
   updated_at: string;
-}
-
-type UndoWrite = StoredUndo | (Pick<StoredUndo, "undo_id" | "work_id"> & { remove: true });
-
-function writeUndo(db: DatabaseSync, actorId: string, undo: UndoWrite): boolean {
-  if ("remove" in undo) {
-    return Boolean(db.prepare("DELETE FROM assistant_undos WHERE actor_id=? AND work_id=? AND undo_id=?").run(actorId, undo.work_id, undo.undo_id).changes);
-  }
-  db.prepare("INSERT INTO assistant_undos(undo_id,actor_id,work_id,body) VALUES (?,?,?,?) ON CONFLICT(undo_id) DO UPDATE SET body=excluded.body")
-    .run(undo.undo_id, actorId, undo.work_id, JSON.stringify(undo));
-  return true;
 }
 
 function readWorkCards(db: DatabaseSync, workId: string, latestPersonProvider: string | undefined): StoredCard[] {
@@ -340,17 +312,20 @@ class AssistantStoreEntries {
     this.emitChange(change.work_id);
   }
 
-  undos(actorId: string, workId: string): StoredUndo[] {
-    return this.db.prepare("SELECT body FROM assistant_undos WHERE actor_id=? AND work_id=? ORDER BY rowid").all(actorId, workId).map(row => JSON.parse(String(row.body)) as StoredUndo);
+  undos(actorId: string, workId: string): ChangeUndo[] { return readUndos(this.db, { actor_id: actorId, conversation_id: workId }); }
+
+  saveUndo(work: StoredWork, undo: ChangeUndo): void {
+    writeUndo(this.db, { actor_id: work.actor_id, conversation_id: work.work_id, project_id: workPartition(work) }, undo);
+    this.emitChange(work.work_id, "objects");
   }
 
-  saveUndo(actorId: string, undo: UndoWrite): void {
-    if (writeUndo(this.db, actorId, undo)) this.emitChange(undo.work_id, "objects");
+  dropUndo(work: StoredWork, undoId: string): void {
+    if (dropUndo(this.db, { actor_id: work.actor_id, conversation_id: work.work_id }, undoId)) this.emitChange(work.work_id, "objects");
   }
 
   /** What a round that has started was told: those undone changes and settled changes are not told again. */
-  markTold(actorId: string, told: { undos?: readonly string[]; unsettled?: readonly string[] }): void {
-    for (const id of told.undos ?? []) this.db.prepare("UPDATE assistant_undos SET body=json_set(body,'$.told',json('true')) WHERE actor_id=? AND undo_id=? AND json_extract(body,'$.state')='undone'").run(actorId, id);
+  markTold(actorId: string, workId: string, told: { undos?: readonly string[]; unsettled?: readonly string[] }): void {
+    undosTold(this.db, { actor_id: actorId, conversation_id: workId }, told.undos ?? []);
     for (const id of told.unsettled ?? []) this.db.prepare("UPDATE assistant_unsettled SET told=1 WHERE actor_id=? AND change_id=?").run(actorId, id);
   }
 
@@ -621,7 +596,8 @@ export class AssistantStore extends AssistantStoreEntries {
   discard(actorId: string, workId: string): void {
     if (this.rounds(workId).length) return;
     let gone = 0;
-    for (const table of ["works", "observed", "followups", "undos", "unsettled"]) {
+    dropUndos(this.db, workId);
+    for (const table of ["works", "observed", "followups", "unsettled"]) {
       const { changes } = this.db.prepare(`DELETE FROM assistant_${table} WHERE actor_id=? AND work_id=?`).run(actorId, workId);
       if (table === "works") gone = Number(changes);
     }

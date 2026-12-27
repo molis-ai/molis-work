@@ -48,7 +48,7 @@ For: Learning products, Teaching services, Educational content.
 
 - Completion or viewing time does not stand in for learning
 - Assessment matches the intended ability
-- Add the minors overlay where relevant
+- Check protections for minors where relevant, using the minors overlay if available
 
 ## Common mistakes
 

@@ -367,7 +367,7 @@ test("119-4 a requirement shows what the person attached, with the way to open a
     const shown = renderRequirementColumn(view, ui), asked = renderRequirementColumn(view, { ...ui, attaching: { id: "r1", items: ["报价单"], files: false } });
     assert.ok(shown.includes(`data-acceptance-evidence="${shot}"`) && shown.includes(`data-acceptance-detach="${evidence_id}"`) && shown.includes("&lt;现场&gt;照片") && !shown.includes("<现场>"));
     assert.equal(shown.includes("data-acceptance-attach="), false);
-    assert.ok(asked.includes("附上：报价单") && asked.includes("这条要求仍等你认可") && asked.includes("data-acceptance-attach="));
+    assert.ok(asked.includes("附上：报价单") && asked.includes("附上依据不代表认可此要求。") && asked.includes("data-acceptance-attach="));
     assert.equal(asked.includes("data-acceptance-accept"), false, "one thing is asked at a time");
     // What the person is writing is still there under it, in this requirement or as a new one, with its own way out.
     for (const [writing, field] of [[{ returning: "r1" }, "data-acceptance-note"], [{ editing: "r1" }, "data-acceptance-text"], [{ adding: true }, "data-acceptance-new"]] as const) {

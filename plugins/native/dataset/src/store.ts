@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { ActionError, collectPagesSync, finishMappedPage, fromSpreadsheetCell, isRecord, mergeUnseenItems, ObjectChanges, pageWindow, sha256Json, spreadsheetCell, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, collectPagesSync, finishMappedPage, isRecord, madeOnce, mergeUnseenItems, ObjectChanges, pageWindow, sha256Json, spreadsheetCell, stampItems, fromSpreadsheetCell } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameCarriedRecord, type WorkflowAppendColumn, type WorkflowAppendInput, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginRequestWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   DatasetColumn,
   DatasetColumnInput,
@@ -67,6 +68,7 @@ export interface DatasetSql {
   get(sql: string, parameters?: readonly DatasetSqlValue[]): Readonly<Record<string, unknown>> | null | undefined;
   all(sql: string, parameters?: readonly DatasetSqlValue[]): readonly Readonly<Record<string, unknown>>[];
   run(sql: string, parameters?: readonly DatasetSqlValue[]): { changes: number | bigint };
+  readonly requests: PluginRequestWriter;
 }
 
 /** Where the actions read and write: reads run on their own; a write waits for the call's authority and is one transaction. */
@@ -309,7 +311,7 @@ export class DatasetStore {
   putRecord(record: PlacementRecord, requestId: string, targetId?: string): DatasetRecord {
     const carried = carriedDataset(record);
     if (targetId === undefined) {
-      return this.once("copy:" + requestId, () => createWith(this, carried.title, { description: carried.description, columns: carried.columns, rows: carried.rows }));
+      return this.once("copy", requestId, null, () => createWith(this, carried.title, { description: carried.description, columns: carried.columns, rows: carried.rows }));
     }
     return this.atomically(() => {
       const columns = normalizeColumns(carried.columns), rows = normalizeRows(carried.rows, columns);
@@ -347,7 +349,7 @@ export class DatasetStore {
 
   /** A CSV delivery with a stable source updates its bound table in the current project. */
   receiveCsv(requestId: string, title: string, csv: string, sourceKey?: string): DatasetRecord {
-    return this.once("receive:" + requestId, () => {
+    return this.once("receive", requestId, { title, csv, source_key: sourceKey ?? null }, () => {
       const table = sourceKey && csv.trimStart().startsWith("{") ? parseKeyedTable(csv) : null;
       const parsed = table ?? parseCsv(csv);
       if (parsed.columns.length === 0) throw datasetErrors.invalid("The incoming CSV has no header", { key: "dataset.error.csv-header-required" });
@@ -368,7 +370,7 @@ export class DatasetStore {
   }
 
   createOnce(title: string, requestId?: string): DatasetRecord {
-    return requestId ? this.once("create:" + requestId, () => this.create({ title })) : this.create({ title });
+    return this.once("create", requestId, { title }, () => this.create({ title }));
   }
 
   /** Start a new editable table. Column positions, including duplicate names, decide where each cell goes. */
@@ -379,20 +381,11 @@ export class DatasetStore {
       const rows = content.rows.map(cells => ({ cells: Object.fromEntries(columns.map((column, j) => [column.id, cells[j]!])) }));
       return createWith(this, content.title, { description: content.description, columns, rows });
     };
-    return requestId ? this.once("continue:" + requestId, make, versionUuid) : this.atomically(make);
+    return this.once("continue", requestId, { version_uuid: versionUuid }, make);
   }
 
-  private once(requestId: string, make: () => DatasetRecord, versionUuid: string | null = null): DatasetRecord {
-    return this.atomically(() => {
-      const prior = this.db.get("SELECT dataset_id, version_uuid FROM dataset_receipts WHERE request_id = ?", [requestId]);
-      if (prior) {
-        if (prior.version_uuid !== versionUuid) throw datasetErrors.conflict("The copy request was already used for a different version", { key: "common.error.conflict" });
-        return this.get(String(prior.dataset_id));
-      }
-      const made = make();
-      this.db.run("INSERT INTO dataset_receipts (request_id, dataset_id, version_uuid, created_at) VALUES (?, ?, ?, ?)", [requestId, made.id, versionUuid, new Date().toISOString()]);
-      return made;
-    });
+  private once(operation: string, key: string | undefined, input: unknown, make: () => DatasetRecord): DatasetRecord {
+    return this.atomically(() => madeOnce(this.db.requests, { operation, key, input }, make, id => this.get(id)));
   }
 
   delete(id: string): void {

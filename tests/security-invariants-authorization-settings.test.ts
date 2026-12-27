@@ -7,7 +7,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { capability as permissionCapability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { randomUUID } from "node:crypto";
-import { BrowserSiteDecisions, commandTierActions, ComputerSettings, ensureSystemAgentService, HomeConsentLedger, openHomePluginStore, pluginInstallRecords, type CommandTierState } from "@molis-ai/molis-work-app-local-host/testing";
+import { BrowserSiteDecisions, commandTierActions, ComputerSettings, ensureSystemAgentService, homeConsentLedger, openHomePluginStore, pluginInstallRecords, type CommandTierState } from "@molis-ai/molis-work-app-local-host/testing";
 import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -36,7 +36,7 @@ function settingsRead<Output>(f: Awaited<ReturnType<typeof openTestHome>>, query
 }
 
 test("C-09: the permissions page lists what an uninstalled plugin left, and only the person takes it all back at once", { timeout: 30_000 }, async t => {
-  const f = await openTestHome(t), uuid = randomUUID(), ledger = new HomeConsentLedger(f.home);
+  const f = await openTestHome(t), uuid = randomUUID(), ledger = homeConsentLedger(f.home);
   ledger.record({ plugin_id: uuid, manifest_digest: "left-behind", granted_by: "user", grants: [{ kind: "default_group", subject: "notes" }],
     at: new Date().toISOString() });
   const service = f.host.permissions!.service, me: Parameters<typeof service.revoke>[0] = { principal: { kind: "human", entry: "workbench" }, project_id: null };

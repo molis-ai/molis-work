@@ -18,9 +18,9 @@ const projects = [
 
 test("U-LINE Permissions & Allowances renders single tabless page with Drafts A-D across zh/en/ja", () => {
   for (const [locale, expected] of [
-    ["zh", { title: "权限与放行", askMe: "先问我的事", past: "过去的审批", empty: "还没有长期放行的事", floor: "密码、钥匙串和系统设置" }],
-    ["en", { title: "Permissions & Allowances", askMe: "Ask me first", past: "Past approvals", empty: "Nothing allowed long-term yet", floor: "Passwords, the keychain, and system settings" }],
-    ["ja", { title: "権限と許可", askMe: "先に確認すること", past: "過去の承認", empty: "長期的に許可した内容はありません", floor: "パスワード、キーチェーン、システム設定" }],
+    ["zh", { title: "权限与授权", askMe: "需要我审批的事项", past: "审批记录", empty: "当前没有长期授权", floor: "密码、钥匙串和系统设置" }],
+    ["en", { title: "Permissions", askMe: "Require approval first", past: "Approval history", empty: "No ongoing permissions yet", floor: "Passwords, the keychain, and system settings" }],
+    ["ja", { title: "権限と許可", askMe: "事前に承認を求める操作", past: "承認履歴", empty: "常時許可はまだありません", floor: "パスワード、キーチェーン、システム設定" }],
   ] as const) {
     const html = runWithLocale(locale, () => renderAuthorizationSettings(projects, "proj-alpha", true));
     assert.ok(html.includes("data-authorization-settings"), locale);
@@ -44,8 +44,8 @@ test("U-LINE Permissions & Allowances renders single tabless page with Drafts A-
 
 test("U-LINE Personal Space cross-space UI renders across zh/en/ja and removes legacy Assistant overview_grants matrix", () => {
   for (const [locale, expected] of [
-    ["zh", { title: "跨空间使用", toggle: "允许跨空间使用", safe: "发送、删除这类做了就收不回的事" }],
-    ["en", { title: "Cross-space use", toggle: "Allow cross-space use", safe: "Anything that can’t be undone" }],
+    ["zh", { title: "跨空间使用", toggle: "允许跨空间使用", safe: "发送、删除等不可撤销的操作仍会先经你确认。" }],
+    ["en", { title: "Cross-space use", toggle: "Allow cross-space use", safe: "Irreversible actions such as sending or deleting" }],
     ["ja", { title: "スペース間の利用", toggle: "スペース間の利用を許可", safe: "送信や削除など取り消せない操作" }],
   ] as const) {
     const html = runWithLocale(locale, () => renderPersonalCrossSpaceSection());

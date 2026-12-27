@@ -373,7 +373,7 @@ test("APR-07/12/13: exact parameters are previewed, and an original reversible c
   await f.agents.agentHost.reviews.refresh(f.projectId);
   const receipt = f.reviews().find(row => row.source?.kind === "policy");
   assert.ok(receipt?.effect_settled && receipt.source?.kind === "policy");
-  assert.equal(receipt.source.owner, "agent.assistant-reversible");
+  assert.equal(receipt.source.owner, "agent.reversible");
   assert.equal(sourceAtDispatch, true);
   const next = await f.reopen();
   await next.agents.ready;
@@ -525,8 +525,8 @@ test("APR-11: an empty target needs a label from its own provider before it can 
   const labels = (candidate: typeof available) => candidate.candidates[0]?.operations?.[0]?.targets.map(target => target.values[0]?.label);
   const english = await f.person.invoke(agentDelegationActions.prepare, pages);
   const chinese = await runWithLocale("zh", () => f.person.invoke(agentDelegationActions.prepare, pages));
-  assert.deepEqual(labels(english), ["Root folder", "No Goal"]);
-  assert.deepEqual(labels(chinese), ["根目录", "不关联目标"]);
+  assert.deepEqual(labels(english), ["Unfiled", "No goal"]);
+  assert.deepEqual(labels(chinese), ["未分类", "不关联目标"]);
   assert.equal(english.candidate_digest, chinese.candidate_digest);
 }));
 

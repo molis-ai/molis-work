@@ -5,7 +5,7 @@ import { pluginErrors, type PluginDefinition } from "@molis-ai/molis-work-contra
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
-import { HomeConsentLedger } from "./home-plugin-store.js";
+import { homeConsentLedger } from "./home-plugin-store.js";
 import type { InProcessAdmission, PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginOwnerFilesEntry } from "./plugin-owner-files.js";
 import type { PartitionPluginEntry, PluginPlatformEntry } from "./plugin-platform.js";
@@ -106,7 +106,7 @@ export function pluginHomeFor(homeDirectory: string): PluginPlatformHome {
   const side = sides.get(directory);
   if (side?.platformHome?.directory === directory) return side.platformHome;
   const home = { directory, ...(side?.startedAt ? { startedAt: side.startedAt } : {}), completeText: () => sides.get(directory)?.options.completeText,
-    consents: new HomeConsentLedger(directory), assertStorageOwner: homeStorageAssertion(directory),
+    consents: homeConsentLedger(directory), assertStorageOwner: homeStorageAssertion(directory),
     storedServiceAllows: () => sides.get(directory)?.host.permissions?.storedAllows };
   if (side) side.platformHome = home;
   return home;

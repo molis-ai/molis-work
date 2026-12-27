@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { AttentionDispositions } from "@molis-ai/molis-work-service-attention";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -50,15 +50,21 @@ test("BL-003 opening the receipt for an Inbox task names its tab from the create
   await inbox.click("[data-inbox-row]");
   const make = "[data-inbox-detail] [data-context-intake=todo]";
   await inbox.waitFor(`document.querySelector('${make}')?.checkVisibility()`);
-  // The original is drawn by the parent, outside the plugin's scrolling document. It must leave the footer clickable.
+  // The title is the entire brief here. The owner's card is available on demand without repeating the title in the preview.
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-detail] details').open"), false);
+  assert.equal(await inbox.evaluate("document.querySelector('[data-inbox-detail] .inbox-summary')"), null);
+  // The workbench draws the card outside the frame. It must stay inside the message scroller and leave the actions above it clickable.
   const checkOriginal = async () => {
+    if (!await inbox.evaluate("document.querySelector('[data-inbox-detail] details').open")) {
+      await inbox.click("[data-inbox-detail] summary");
+    }
     await inbox.waitFor("document.querySelector('[data-inbox-origin-slot]')?.getBoundingClientRect().height > 0");
     const edge = await inbox.evaluate<{ top: number; bottom: number }>("document.querySelector('.inbox-scroll').getBoundingClientRect().toJSON()");
     await b.waitFor(`(() => {
       const frame = document.querySelector('iframe[data-plugin-frame="${inboxId}"]');
       const card = document.querySelector('[data-framed-area]:has(.surface-slot-body)');
       const holder = card?.getBoundingClientRect(), content = card?.firstElementChild?.getBoundingClientRect();
-      if (!frame || !holder?.height || !content?.height) return false;
+      if (!frame || !holder?.height || !content?.height || !card.innerText.includes(${JSON.stringify(title)})) return false;
       const start = frame.getBoundingClientRect().top + frame.clientTop;
       return Math.abs(holder.top - Math.max(start + ${edge.top}, content.top)) <= 1
         && Math.abs(holder.bottom - Math.min(start + ${edge.bottom}, content.bottom)) <= 1;
@@ -82,30 +88,17 @@ test("BL-003 opening the receipt for an Inbox task names its tab from the create
   await b.setViewport(1280, 900);
   await inbox.waitFor("innerHeight > 493");
   await checkOriginal();
+  const original = await pluginFrameBrowser(t, b, builtinPluginUuid("feed"));
+  await inbox.click("[data-inbox-detail] [data-inbox-open-feed]");
+  await original.waitFor(`document.querySelector('[data-feed-detail="${item.item_id}"] h1')?.checkVisibility()`);
+  assert.equal(await b.evaluate(label), title, "opening the original names the new tab after the message");
 });
 
 test("91B-2 Inbox: views and search share their counts, the list picks by keyboard, handling takes effect at once with undo, the reading page moves on, and a refused write leaves it as it was", { timeout: 150_000 }, async t => {
-  // An empty goal board, no sample goals: this project holds only the Feed messages below.
-  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox"], chrome });
-  if (!b) return;
+  const project = await inboxProject(t);
+  if (!project) return;
+  const { b, keys, seeded, inboxId } = project;
   const { command, sessionId, origin, projectId, store } = b;
-  const inboxId = builtinPluginUuid("inbox");
-  const feed = createLocalFeedApplication(store.db);
-  const { source } = await createLocalFeedSourceService(store.db, projectId!).register({
-    kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "example-news" },
-  });
-  const seeded: Array<[string, "open" | "done" | "dismissed"]> = [
-    ["法务提醒：数据处理协议第 7 条需要重新确认", "open"], ["研究报告：中小团队 AI 工具采用率一年翻番", "open"],
-    ["供应商通知：12 月 28 日机房迁移", "open"], ["客户来信：希望下周三前拿到第二版报价", "open"],
-    ["发票抬头变更通知", "done"], ["市场活动邀约：年终设计沙龙", "dismissed"],
-  ];
-  const keys = new Map<string, { key: string; owner: string; id: string }>();
-  seeded.forEach(([title, status], index) => {
-    const { item } = feed.ingestItem({ source, externalId: "inbox-e2e-" + index, title, summary: title, body: null, occurredAt: new Date(Date.now() - (index + 1) * 3_600_000).toISOString(), attention: false });
-    const { entry } = feed.ensureInboxEntryForFeedItem(projectId!, item.item_id, "manual");
-    if (status !== "open") feed.setInboxEntryStatus(projectId!, entry.entry_id, status);
-    keys.set(title, { key: attentionEntryKey(entry), owner: entry.owner_plugin_uuid, id: entry.entry_id });
-  });
   /** The person's handling, as the platform records it (the owner's own row is not written). */
   const handled = (title: string) => { const entry = keys.get(title)!; return new AttentionDispositions(store.db).get(projectId!, entry.owner, entry.id)?.status ?? "open"; };
   const { click, evaluate, waitFor, frameCommand } = await pluginFrameBrowser(t, b, inboxId);
@@ -191,29 +184,43 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   assert.deepEqual(await shownTitles(), order);
   assert.equal(handled(first), "open");
 
-  // The reading page: 1 / 4; its one primary is handling, at the foot under the text. (撤销 was pressed in the workbench: the
-  // keyboard comes back into the page with a press there.)
+  // UXP-06 (Inbox). After undo, Enter restores focus to the title. Actions sit below it and the message fills the pane to the bottom.
   await click("[data-inbox-view=open]");
   await evaluate("document.querySelector('[data-inbox-row]:not([hidden])').focus()");
   await press("Enter", "Enter", 13);
   await waitFor(openDetail(first));
-  assert.equal(await evaluate("document.querySelector('[data-inbox-position]').textContent"), "1 / 4");
+  assert.equal(await evaluate("document.querySelector('[data-inbox-detail]:not([hidden]) [data-inbox-position]').textContent"), "1 / 4");
   const detail = `[data-inbox-detail="${keys.get(first)!.key}"]`;
   assert.deepEqual(await evaluate(`(() => {
-    const detail = document.querySelector('${detail}'), foot = detail.querySelector('.inbox-foot'), text = detail.querySelector('.inbox-scroll');
-    const primary = [...document.querySelectorAll('.mw-btn--primary')].filter(button => button.checkVisibility());
-    return [primary.map(button => button.dataset.inboxAction), foot.getBoundingClientRect().top >= text.getBoundingClientRect().bottom - 1,
-      Math.abs(foot.getBoundingClientRect().bottom - document.querySelector('[data-inbox-stage-workspace]').getBoundingClientRect().bottom) <= 1,
-      detail.querySelector('[data-inbox-action=dismissed]').classList.contains('mw-btn--secondary')];
-  })()`), [["done"], true, true, true]);
+    const detail = document.querySelector('${detail}');
+    const heading = detail.querySelector('h1').getBoundingClientRect();
+    const message = detail.querySelector('.inbox-scroll').getBoundingClientRect();
+    const buttons = [...detail.querySelectorAll('.inbox-actions > button')].filter(button => button.checkVisibility());
+    const boxes = buttons.map(button => button.getBoundingClientRect());
+    return {
+      primary: [...document.querySelectorAll('.mw-btn--primary')].filter(button => button.checkVisibility()).map(button => button.dataset.inboxAction),
+      order: buttons.map(button => button.dataset.inboxAction || button.dataset.contextIntake || button.getAttribute('aria-haspopup')),
+      aligned: Math.abs(boxes[0].left - heading.left) < 1 && boxes.every((box, i) => box.top === boxes[0].top && (!i || box.left >= boxes[i - 1].right)),
+      aboveMessage: boxes.every(box => box.top >= heading.bottom && box.bottom <= message.top),
+      noFooter: !detail.querySelector('footer') && Math.abs(message.bottom - detail.getBoundingClientRect().bottom) < 1,
+    };
+  })()`), { primary: ["done"], order: ["done", "todo", "menu", "dismissed"], aligned: true, aboveMessage: true, noFooter: true });
   assert.equal(await evaluate("document.activeElement?.tagName"), "H1");
+  // Escape closes just the AI menu and leaves focus on its trigger. The next press can still return to the list.
+  await click(`${detail} [aria-haspopup=menu]`);
+  await waitFor("document.activeElement?.dataset.inboxComposeMode === 'compose'");
+  await press("ArrowDown", "ArrowDown", 40);
+  assert.equal(await evaluate("document.activeElement?.dataset.inboxComposeMode"), "verify");
+  await press("Escape", "Escape", 27);
+  await waitFor(`${openDetail(first)} && document.activeElement?.matches('[aria-haspopup=menu][aria-expanded=false]')`);
+  assert.equal(handled(first), "open");
   // Handling it opens the next one waiting, in the same view; 撤销 brings back the page of the one handled.
   await click(`${detail} [data-inbox-action=done]`);
-  await waitFor(`${openDetail(second)} && document.querySelector('[data-inbox-position]').textContent === '1 / 3'`);
+  await waitFor(`${openDetail(second)} && document.querySelector('[data-inbox-detail]:not([hidden]) [data-inbox-position]').textContent === '1 / 3'`);
   assert.equal(handled(first), "done");
   await toastSays(`已处理「${first}」`);
   await b.click("[data-toast-action]");
-  await waitFor(`${openDetail(first)} && document.querySelector('[data-inbox-position]').textContent === '1 / 4'`);
+  await waitFor(`${openDetail(first)} && document.querySelector('[data-inbox-detail]:not([hidden]) [data-inbox-position]').textContent === '1 / 4'`);
   assert.equal(handled(first), "open");
 
   // Inbox refuses: nothing moves, the page says why, and the entry still waits.
@@ -244,4 +251,70 @@ test("91B-2 Inbox: views and search share their counts, the list picks by keyboa
   await click("[data-inbox-view=all]");
   await waitFor("document.querySelectorAll('[data-inbox-row]:not([hidden])').length === 6");
   assert.deepEqual((await evaluate<string[]>("[...document.querySelectorAll('[data-inbox-row][data-dimmed] .inbox-closed-tag')].map(tag => tag.checkVisibility() && tag.textContent)")).sort(), ["已处理", "已忽略"].sort());
+});
+
+async function inboxProject(t: TestContext, extra: string[] = []) {
+  // An empty goal board, no sample goals: this project holds only the Feed messages below.
+  const b = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["feed", "inbox", ...extra], chrome });
+  if (!b) return;
+  const { projectId, store } = b;
+  const inboxId = builtinPluginUuid("inbox");
+  const feed = createLocalFeedApplication(store.db);
+  const { source } = await createLocalFeedSourceService(store.db, projectId!).register({
+    kind: "configured", integration_id: "research-library", values: { repository: "molis-ai/research-library", research_source: "example-news" },
+  });
+  const seeded: Array<[string, "open" | "done" | "dismissed"]> = [
+    ["法务提醒：数据处理协议第 7 条需要重新确认", "open"], ["研究报告：中小团队 AI 工具采用率一年翻番", "open"],
+    ["供应商通知：12 月 28 日机房迁移", "open"], ["客户来信：希望下周三前拿到第二版报价", "open"],
+    ["发票抬头变更通知", "done"], ["市场活动邀约：年终设计沙龙", "dismissed"],
+  ];
+  const keys = new Map<string, { key: string; owner: string; id: string }>();
+  seeded.forEach(([title, status], index) => {
+    const { item } = feed.ingestItem({ source, externalId: "inbox-e2e-" + index, title, summary: title, body: null, occurredAt: new Date(Date.now() - (index + 1) * 3_600_000).toISOString(), attention: false });
+    const { entry } = feed.ensureInboxEntryForFeedItem(projectId!, item.item_id, "manual");
+    if (status !== "open") feed.setInboxEntryStatus(projectId!, entry.entry_id, status);
+    keys.set(title, { key: attentionEntryKey(entry), owner: entry.owner_plugin_uuid, id: entry.entry_id });
+  });
+  return { b, keys, seeded, inboxId };
+}
+
+test("Directory tools find a handled Inbox entry and open the existing new-entry panel", { timeout: 90_000 }, async t => {
+  // Handled entries also read the project's document receipts in the detail.
+  const project = await inboxProject(t, ["pages"]);
+  if (!project) return;
+  const { b, keys, inboxId } = project;
+  // Both groups are visible in split view. Terms for one must never reach the other.
+  const feedId = builtinPluginUuid("feed");
+  const { groups } = await b.web.post<{ groups: { plugin: string; sections: { rows: { title: string }[] }[] }[] }>(
+    `/projects/${b.projectId}/api/directory/list`, {
+      plugins: [inboxId, feedId], queries: [
+        { plugin: feedId, search: "发票" },
+        { plugin: inboxId, search: "客户", filters: [{ id: "status", value: "open" }] },
+      ],
+    });
+  const titles = (id: string) => groups.find(group => group.plugin === id)?.sections.flatMap(s => s.rows.map(r => r.title));
+  assert.deepEqual(titles(feedId), ["发票抬头变更通知"]);
+  assert.deepEqual(titles(inboxId), ["客户来信：希望下周三前拿到第二版报价"]);
+  const view = await pluginFrameBrowser(t, b, inboxId);
+  await b.setViewport(1440, 900);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${inboxId}` }, b.sessionId));
+  await view.waitFor("document.querySelectorAll('[data-inbox-row]').length === 6");
+  const group = `[data-dir-owner="${inboxId}"]`, row = `[data-directory-plugin="${inboxId}"][data-directory-row]`;
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`document.querySelectorAll('${row}').length === 4`);
+  await b.click(group + " [data-dir-search]");
+  await b.command("Input.insertText", { text: "发票" }, b.sessionId);
+  await b.waitFor(`!document.querySelector('${row}') && document.querySelector('${group} [data-dir-query]')?.value === '发票'`);
+  await b.click(group + " [data-dir-menu]");
+  await b.click(group + ' [data-dir-value="done"]');
+  await b.waitFor(`document.querySelector('${row}')?.title === "发票抬头变更通知"`);
+  await b.click(row);
+  const key = keys.get("发票抬头变更通知")!.key;
+  await view.waitFor(`document.querySelector('[data-inbox-detail="${key}"]')?.checkVisibility()`);
+  const receipts = await b.web.get<{ items: unknown[] }>(`/projects/${b.projectId}/api/plugins/${inboxId}/pages?entry_key=${encodeURIComponent(key)}`);
+  assert.deepEqual(receipts.items, []);
+  assert.equal(await view.evaluate(`document.querySelector('[data-inbox-entry-results="${key}"]')?.textContent.trim()`), "");
+  await b.click(group + " [data-dir-add]");
+  await b.waitFor("document.querySelector('.mw-make [data-make-say]')?.checkVisibility()");
+  assert.equal(await view.evaluate("document.querySelectorAll('[data-inbox-row]').length"), 6);
 });

@@ -369,11 +369,6 @@ function method(over: Part = {}): Part {
   return { skill_id: "summarize", name: "Summarize", summary: "Summarizes what the person selected", tools: ["find-capabilities"],
     description: "When the person asks to summarize what they selected", applies_to: "assistant", ...over };
 }
-/** A plugin's own Agent's Skill: the same declaration without what only `methods` write. */
-function agentSkill(over: Part = {}): Part {
-  const { description: _description, applies_to: _appliesTo, ...skill } = method();
-  return { ...skill, ...over };
-}
 function view(over: Part = {}): Part { return { view_id: "main", slot: "stage", title: "Main", ...over }; }
 function uiOf(over: Part = {}): Part {
   return { contributions: [`${NAMESPACE}.main`], views: [view()], ...over };
@@ -477,9 +472,6 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; expected: string }
   { rule: "more rounds alone than the platform lets any plugin have", agent: agentOf({ conversation: { rounds_alone: 51 } }), expected: "agent.conversation.rounds_alone must be a whole number from 0 to 50" },
   { rule: "limits that are not a number of tokens", agent: agentOf({ conversation: { max_output_tokens: 0, max_total_tokens: 1.5 } }),
     expected: "agent.conversation.max_output_tokens must be a whole number of tokens above 0；agent.conversation.max_total_tokens must be a whole number of tokens above 0" },
-  { rule: "a skill with a bad id", agent: agentOf({ skills: [{ skill_id: "Bad", name: "Bad", summary: "x", tools: ["t"] }] }), expected: "An Agent skill's skill_id must be lower-case letters, digits, dots and dashes" },
-  { rule: "a skill twice", agent: agentOf({ skills: [agentSkill(), agentSkill()] }), expected: "Agent skill summarize is declared twice" },
-  { rule: "a skill without tools", agent: agentOf({ skills: [agentSkill({ tools: [] })] }), expected: "Agent skill summarize must name the tools it uses" },
   { rule: "a sub-Agent parent that is not a declared role", agent: withChild({}, { subagents: { parent_role_ids: ["nowhere"], roles: [] } }), expected: "Sub-agent parent role nowhere is not declared" },
   { rule: "a sub-Agent role with a bad id", agent: withChild({ role_id: "Bad" }), expected: "A sub-agent role's role_id must be lower-case letters, digits, dots and dashes, and not helper" },
   { rule: "a sub-Agent role twice", agent: agentOf({ prompts: [readerPrompt, promptOf("child")], subagents: { parent_role_ids: ["reader"], roles: [TASK_DELEGATE, TASK_DELEGATE] } }), expected: "Sub-agent role child is declared twice" },
@@ -527,7 +519,6 @@ test("Agent declarations: a block that breaks every segment reports them in the 
     prompts: [readerPrompt, promptOf("Bad"), promptOf("chat", { layer: "task" }), readerPrompt, promptOf("old", { layer: "system" })],
     roles: [{ ...reader, prompts: ["nowhere"], execution: "unknown" }, { role_id: "Bad2", name: "Bad" }, reader],
     conversation: { own_role_only: ["nowhere"], full: { prompt_id: "nowhere", window_ratio: 0 } },
-    skills: [agentSkill({ skill_id: "tooling", tools: [] })],
     subagents: { parent_role_ids: ["nowhere"], roles: [{ ...TASK_DELEGATE, parent_role_ids: ["other"] }] },
   };
   assert.equal(manifestProblems(declarationManifest(agentParts(agent))), [
@@ -542,7 +533,6 @@ test("Agent declarations: a block that breaks every segment reports them in the 
     "agent.conversation.own_role_only must be a list of this plugin's roles, each once",
     "agent.conversation.full.prompt_id must be one of this plugin's agent prompts",
     "agent.conversation.full.window_ratio must be a share of the window between 0 and 1",
-    "Agent skill tooling must name the tools it uses",
     "Sub-agent parent role nowhere is not declared",
     "Sub-agent role child has no agent prompt with its id",
     "Sub-agent role child names parent role other, which subagents.parent_role_ids does not have",

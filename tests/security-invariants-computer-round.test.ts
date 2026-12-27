@@ -267,7 +267,7 @@ test("APR-11: a synchronous activity listener revoking the round refuses before 
   t.mock.method(os, "homedir", () => f.home);
   const downloads = join(f.home, "Downloads"), source = join(f.home, "source.txt"), destination = join(downloads, "result.txt");
   await mkdir(downloads); await writeFile(source, "never copied");
-  const off = f.desk.onState(state => { if (state.control.activity?.summary.includes("取出")) original.revoke(); });
+  const off = f.desk.onState(state => { if (state.control.activity?.summary.includes("获取")) original.revoke(); });
   const document = f.holdNext("document"), rejected = assert.rejects(performSurface(f.surface, { what: "download", to: ["result.txt"] }, original.control), error => error === original.denial);
   await document.reached; document.release({ path: source }); await rejected; off();
   await assert.rejects(readFile(destination), { code: "ENOENT" });

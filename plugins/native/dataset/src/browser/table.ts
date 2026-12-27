@@ -98,7 +98,7 @@ function totalsRow(columns: readonly Column[], count: number, totals: readonly D
   const label = uiText.text(filtered ? "dataset.total.label-all" : "dataset.total.label", { count: numberArg(count, "decimal") });
   columns.forEach((column, index) => {
     const sum = sumOf(totals, column);
-    line.append(index ? figure(sum, column.type) : figure(sum ? `${label}　${sum}` : label, ""));
+    line.append(index ? figure(sum, column.type) : figure(sum ? `${label} · ${sum}` : label, ""));
   });
   line.append(figure("", ""));
   return line;

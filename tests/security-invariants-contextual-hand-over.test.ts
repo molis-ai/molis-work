@@ -33,7 +33,7 @@ test("119-3 a file dropped on 待办 or 文档 is made there at once, and undo t
   const home = await openTestHome(t, { host: { completeText: async (): Promise<never> => assert.fail("no model is asked"), functions: {} } });
   const space = spaceOf(home, await home.createProject("映会", [builtinPluginUuid("todo"), builtinPluginUuid("pages")])), { read } = space;
   const places = await space.places();
-  assert.deepEqual(places.map(({ title, hint, text_hint }) => [title, hint, text_hint]).sort(), [["待办", "建一条待办，标题用文件名", "记成待办"], ["文档", "存成一篇文档，放进这里", "存为文档"]]);
+  assert.deepEqual(places.map(({ title, hint, text_hint }) => [title, hint, text_hint]).sort(), [["待办", "以文件或文件夹名称作为标题新建待办，不读取文件内容", "添加为待办"], ["文档", "在此存为文档", "存为文档"]]);
   const todo = places.find(place => place.title === "待办")!, pages = places.find(place => place.title === "文档")!;
   const todos = async () => (await read<{ items: { id: string; title: string; notes: string; sources: { subject: unknown }[] }[] }>("todo.items.list", { view: "all" })).items;
   const documents = async () => (await read<{ items: { id: string; title: string }[] }>("pages.list", {})).items;
@@ -68,7 +68,7 @@ test("119-3 a file dropped on 待办 or 文档 is made there at once, and undo t
   const poster = await space.shelve({ filename: "海报.png", bytes_base64: Buffer.concat([Buffer.from(PNG, "base64"), Buffer.alloc(3_000_000, 7)]).toString("base64"), mime: "image/png" });
   await space.undo((await space.file(pages, poster)).undo_token!);
   const before = (await documents()).length;
-  await assert.rejects(space.file(pages, await space.shelve({ filename: "海报.tiff", bytes_base64: PNG, mime: "image/tiff" })), /海报\.tiff 放不进文档/u);
+  await assert.rejects(space.file(pages, await space.shelve({ filename: "海报.tiff", bytes_base64: PNG, mime: "image/tiff" })), /无法插入 海报\.tiff/u);
   assert.equal((await documents()).length, before);
 
   // 待办 needs only the name: a file the Shelf holds no copy of and a folder go there too, and still not into a document.
@@ -78,7 +78,7 @@ test("119-3 a file dropped on 待办 or 文档 is made there at once, and undo t
     const made = await space.file(todo, id);
     assert.deepEqual((await todos()).map(item => [item.title, item.sources[0]!.subject]), [[name, { kind: "shelf_item", id }]]);
     await space.undo(made.undo_token!);
-    await assert.rejects(space.file(pages, id), /只保存了本机原件的位置|是文件夹/u);
+    await assert.rejects(space.file(pages, id), /仅保存了本机原件的位置|是文件夹/u);
   }
   assert.equal((await documents()).length, before);
 
@@ -94,7 +94,7 @@ test("C-03 119-3 a file the Shelf keeps from plugins is not handed to one, by it
   // 待办 takes the name alone, and a sensitive file is kept from it all the same, copied or not.
   for (const file of [{ filename: "application_default_credentials.json", bytes_base64: b64("{\"private\":1}"), sensitive: true }, { filename: ".env", bytes_base64: b64("TOKEN=1") },
     { filename: "密钥备份", reference_only: true, size_bytes: 0, mime: "inode/directory", sensitive: true }]) {
-    await assert.rejects(space.file(todo!, await space.shelve(file)), new RegExp(`「${file.filename.replaceAll(".", "\\.")}」像是密钥一类的敏感文件，不会交给插件。`, "u"));
+    await assert.rejects(space.file(todo!, await space.shelve(file)), new RegExp(`「${file.filename.replaceAll(".", "\\.")}」可能包含密钥或敏感凭据，不会传递给插件。`, "u"));
   }
 });
 

@@ -76,10 +76,10 @@ const KIND_STATUS: Readonly<Record<ActionErrorKind, number>> = {
   cancelled: 499, internal: 500, upstream: 502, unavailable: 503, timeout: 504,
 };
 
-const STATUS_KIND = new Map<number, ActionErrorKind>([
+const STATUS_KIND = /* @__PURE__ */ (() => new Map<number, ActionErrorKind>([
   ...ACTION_ERROR_KIND_NAMES.map(kind => [KIND_STATUS[kind], kind] as const),
   [401, "forbidden"],
-]);
+]))();
 
 /** The code of a failure that has none of ours: it is a bug or an outage, not a mistake of the caller. */
 const FALLBACK_CODE = "actions.execution_failed";
@@ -140,6 +140,13 @@ function codedFailure(error: unknown): CodedFailure | undefined {
   if (typeof error !== "object" || error === null) return undefined;
   const { code, message } = error as Record<string, unknown>;
   return isModelCode(code) && typeof message === "string" ? error as CodedFailure : undefined;
+}
+
+/** Cross-realm abort error detection: matches DOMException, Error, or plain objects with `name === "AbortError"` or `code === "ABORT_ERR"`. */
+export function isAbortError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const candidate = error as { name?: unknown; code?: unknown };
+  return candidate.name === "AbortError" || candidate.code === "ABORT_ERR";
 }
 
 /**
@@ -212,7 +219,7 @@ function textOf(source: { text_key?: unknown; text_args?: unknown } | undefined)
   return { text_key: source.text_key, ...(args ? { text_args: args } : {}) };
 }
 
-const ANSWERED_FAILURE = Symbol.for("molis.work.answeredFailure");
+const ANSWERED_FAILURE = /* @__PURE__ */ Symbol.for("molis.work.answeredFailure");
 
 export function actionErrorResponse(error: unknown, options: ActionErrorBodyOptions = {}): { status: number; body: ActionErrorBody } {
   return Object.defineProperty({ status: actionHttpStatus(error), body: actionErrorBody(error, options) }, ANSWERED_FAILURE, { value: error });
@@ -226,7 +233,7 @@ export function answeredFailure(answer: unknown): unknown {
   return answer && typeof answer === "object" ? (answer as Record<symbol, unknown>)[ANSWERED_FAILURE] : undefined;
 }
 
-const RESPONSE_WORDS = Symbol.for("molis.work.responseWords");
+const RESPONSE_WORDS = /* @__PURE__ */ Symbol.for("molis.work.responseWords");
 
 /** The words the answering exit already chose for a failure rebuilt from its response (`actionErrorFromResponse`), for an exit that passes it on. */
 export function responseWords(error: unknown): string | undefined {

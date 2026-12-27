@@ -3,8 +3,8 @@ export * from './workbench.js';
 export { buildDraft, studioErrors, type StudioBuildCode, type StudioBuildInput, type StudioBuildMessage, type StudioBuildResult } from './build.js';
 export { PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_OWNER, StudioDrafts, type StudioDraft } from './drafts.js';
 export {
-  effectiveStudioSettings, renderStudioStandardsPrompt, studioStandardsText, STUDIO_STANDARD_GROUPS,
-  STUDIO_STANDARDS, StudioSettingsStore,
+  effectiveStudioSettings, readStudioSettings, renderStudioStandardsPrompt, resetStudioSettings, saveStudioSettings, studioStandardsText, STUDIO_STANDARD_GROUPS,
+  STUDIO_STANDARDS,
   type EffectiveStudioSettings, type EffectiveStudioStandard, type PluginStudioAdvancedSettings, type StudioAgentPreferences,
   type StudioSettingsLayer, type StudioStandard, type StudioStandardChoice, type StudioStandardGroup,
 } from './settings.js';

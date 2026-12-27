@@ -14,7 +14,7 @@ import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/serv
 import { PluginRuntime, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
-  DEMO_PROJECT_ID, HomeConsentLedger, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, handlePluginTrustHttp,
+  DEMO_PROJECT_ID, homeConsentLedger, PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, handlePluginTrustHttp,
   molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readPartitionPrivateValues, seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -117,10 +117,10 @@ export async function installedPackageHost(options: { catalog?: boolean } = {}) 
     return view && { capability_id: view.capability_id, provider_id: view.provider_id };
   };
   const data = (installId: string) => host.withProject(reference, () => readPartitionPrivateValues(partitionRoot(home, reference.project_id), installId, home));
-  return { home, reference, install, control, plugins, operation, data, ledger: new HomeConsentLedger(home), person,
+  return { home, reference, install, control, plugins, operation, data, ledger: homeConsentLedger(home), person,
     get host() { return host; }, get client() { return host.actionClient(reference); },
     async reopen() { await host.close(); host = open(); },
-    service: () => new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new HomeConsentLedger(home), packages: new PluginPackageStore(home), installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) }),
+    service: () => new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: homeConsentLedger(home), packages: new PluginPackageStore(home), installInProject: async () => undefined, installed: async () => [], control: async () => ({ state: "disabled" }) }),
     async close() {
       try { if (door) { const { server } = await door; server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); } await host.close(); }
       finally { await rm(home, { recursive: true, force: true }); }

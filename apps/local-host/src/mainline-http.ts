@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { HostPersonEntry } from "./project-host-ports.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import {
-  ActionError, isItemPartAction, receivesText,
+  ActionError, isItemPartAction,
   type defineWorkEventsAction,
   type ActionDefinition, type ActionReference, type ActionSubject, type BoundActionClient, type OpenTarget,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -19,8 +19,9 @@ import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
 import { readPages } from "@molis-ai/molis-work-plugin-sdk";
 import { isWorkEventSource } from "@molis-ai/molis-work-service-mainline";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { receiverTitle, resolveActionLibraryWords } from "./action-words.js";
+import { resolveActionLibraryWords } from "./action-words.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
+import { convertTargets } from "./placement-actions.js";
 import { LOCAL_OWNER_PERMISSIONS, bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
@@ -341,9 +342,9 @@ async function wholeEventText(host: HostPersonEntry, project: LocalHostProjectRe
 }
 
 /**
- * 「放到…」 on a card of something done (WLN-11, M4): where it can go (the platform's Shelf, then each receive station a plugin of the
- * project declares, as the person's directory shows them) and putting it there as the person. A plugin's station receives through the
- * placement service's convert, so the new object records the card's object it came from; the Shelf receives through its own action.
+ * 「放到…」 on a card of something done (WLN-11, M4): where it can go (the platform's Shelf, then each place a plugin of the project
+ * declares, the same list 「转成…」 offers) and putting it there as the person. A plugin's place receives through the placement
+ * service's convert, so the new object records the card's object it came from; the Shelf receives through its own action.
  */
 async function handleReceiveRoutes(request: IncomingMessage, response: ServerResponse, url: URL, host: HostPersonEntry, project: LocalHostProjectReference): Promise<boolean> {
   if (url.pathname !== "/api/mainline/receive" && url.pathname !== "/api/mainline/receive/targets") return false;
@@ -356,39 +357,33 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
     async handle({ method, pathname, body }) {
       if (method !== "POST") return null;
       if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot place items for the person", { text_key: "common.error.forbidden" });
-      // What a card says is text: a station that takes only tables is neither offered nor given it.
-      const receivers = async () => (await bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).discover()).filter(view => view.availability.available && receivesText(view.action.workflow_content));
+      // The one list of where content can go. Shelf is not in it: it is the platform's own, keeps a copy and is there whatever plugins the space has.
+      const places = async () => {
+        const [views, projectReaders] = await Promise.all([bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).discover(), projectActionLocaleReaders(host, project)]);
+        // Making something and putting this on it is not here: what others wrote to this event would become what that thing says of itself.
+        return convertTargets(views, resolveActionLibraryWords(views, { host, projectReaders })).filter(({ kind }) => kind !== "attach");
+      };
       if (pathname.endsWith("/targets")) {
-        const [views, projectReaders] = await Promise.all([
-          receivers().catch(() => []),
-          projectActionLocaleReaders(host, project),
-        ]);
-        const words = resolveActionLibraryWords(views, { host, projectReaders });
-        const stations = new Map<string, { station: string; title: string; icon: string }>();
-        for (const view of views) {
-          const station = view.action.workflow_content!;
-          if (station.id !== PLATFORM_RECEIVE_STATION && !stations.has(station.id)) {
-            stations.set(station.id, { station: station.id, title: receiverTitle(words, view), icon: station.icon });
-          }
-        }
+        const targets = (await places().catch(() => [])).map(({ kind, id, title, icon }) => ({ place: `${kind}:${id}`, title, icon: icon ?? "plus" }));
         const shelfManifest = shippedOwnerManifest(PLATFORM_RECEIVE_STATION);
         const shelfTitle = shelfManifest?.name_text !== undefined
           ? resolveManifestText(pluginTextOwner(shelfManifest), shelfManifest.name, shelfManifest.name_text, manifestWordResolver(platformSurfaceText(shelfManifest)))
           : readWorkbenchText("workbench.work-line.shelf");
-        return { status: 200, body: { targets: [{ station: PLATFORM_RECEIVE_STATION, title: shelfTitle,
-          ...(shelfManifest?.name_text && { title_text: { owner: shelfManifest.plugin_uuid, ...shelfManifest.name_text } }), icon: "bookmark" }, ...stations.values()] } };
+        return { status: 200, body: { targets: [{ place: PLATFORM_RECEIVE_STATION, title: shelfTitle,
+          ...(shelfManifest?.name_text && { title_text: { owner: shelfManifest.plugin_uuid, ...shelfManifest.name_text } }), icon: "bookmark" }, ...targets] } };
       }
       const input = body as Record<string, unknown>;
       const title = typeof input.title === "string" ? input.title : "";
       const text = await wholeEventText(host, project, title, input.event, controller.signal) ?? (typeof input.text === "string" ? input.text : "");
       if (!title || !text) throw new ActionError("actions.input_invalid", "Missing mainline title or body", { text_key: "workbench.mainline.error.title-body" });
-      const station = typeof input.station === "string" && input.station ? input.station : PLATFORM_RECEIVE_STATION;
-      if (station === PLATFORM_RECEIVE_STATION) return { status: 200, body: await invokePersonPageAction(host, project, { ...SHELF_ADMIT_ACTION, provider_id: PLATFORM_RECEIVE_STATION } as ActionDefinition, { title, text }, controller.signal) as object };
+      const place = typeof input.place === "string" && input.place ? input.place : PLATFORM_RECEIVE_STATION;
+      if (place === PLATFORM_RECEIVE_STATION) return { status: 200, body: await invokePersonPageAction(host, project, { ...SHELF_ADMIT_ACTION, provider_id: PLATFORM_RECEIVE_STATION } as ActionDefinition, { title, text }, controller.signal) as object };
       const source = input.source as { kind?: unknown; id?: unknown } | undefined;
       if (typeof source?.kind !== "string" || typeof source.id !== "string" || !SUBJECT_PART.test(source.kind) || !SUBJECT_PART.test(source.id)) throw new ActionError("actions.input_invalid", "Missing or invalid placement subject", { text_key: "common.error.invalid" });
-      if (!(await receivers()).some(view => view.action.workflow_content!.id === station)) throw new ActionError("placement.target_unavailable", "No receiver for this text", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
+      const to = (await places()).find(({ kind, id }) => `${kind}:${id}` === place)?.to;
+      if (!to) throw new ActionError("placement.target_unavailable", "No receiver for this text", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
       const converted = await invokePersonPageAction(host, project, placementActions.convert, { source: { kind: source.kind, id: source.id, project_id: project.project_id },
-        to: { station }, to_project_id: project.project_id, request_id: `receive:${randomUUID()}`, payload: { title, body: text } }, controller.signal);
+        to, to_project_id: project.project_id, request_id: `receive:${randomUUID()}`, payload: { title, body: text } }, controller.signal);
       return { status: 200, body: converted as object };
     } });
   } finally {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isAbortError } from "@molis-ai/molis-work-plugin-sdk";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { redactMcpError, type PrologueError } from "@prologue/sdk";
@@ -209,7 +209,7 @@ export function cancelledFromSignal(signal?: AbortSignal, fallbackMessage = "MCP
 
 function isMcpCancellationError(error: unknown): boolean {
   if (isPrologueError(error) && error.code === "CANCELLED") return true;
-  return typeof error === "object" && error !== null && (error as { name?: unknown }).name === "AbortError";
+  return isAbortError(error);
 }
 
 export type McpFailure = Pick<ActionError, "code" | "text_key" | "text_args">;

@@ -138,7 +138,7 @@ test("a personal template kept from a project is published back to it, and start
   await frame.click("[data-template-store]");
   await b.waitFor("document.querySelector('.placement-dialog [data-placement-confirm]')", 20_000);
   await b.click(".placement-dialog footer button:first-child");
-  await b.waitFor("document.body.innerText.includes('《Not yet》还没有存进个人空间')");
+  await b.waitFor("document.body.innerText.includes('《Not yet》还未保存到个人空间')");
   const { items: [left] } = await web.get<{ items: { id: string; title: string }[] }>(api(river, "/templates"));
   assert.equal(left!.title, "Not yet");
   await web.post(api(river, `/${left!.id}/delete`), {});
@@ -174,7 +174,7 @@ test("a personal template kept from a project is published back to it, and start
   await frame.click("[data-pages-create-more]");
   await frame.click("[data-pages-create-menu] [data-pages-templates]");
   await frame.waitFor("document.querySelector('.pages-template-row[data-default]')");
-  assert.match(await text(".pages-template-group"), /^发布到这个项目的模板 Guide 第 1 版 · Doors East gate, 18:30\. 默认 /u);
+  assert.match(await text(".pages-template-group"), /^已发布到本项目的模板 Guide 第 1 版 · Doors East gate, 18:30\. 默认 /u);
   assert.equal(await frame.evaluate("document.querySelectorAll('[data-template-publish], [data-template-edit]').length"), 0, "a published version is only used here");
   await shot("templates-project");
   await frame.evaluate("document.querySelector('[data-pages-template-dialog]').close()");
@@ -198,8 +198,8 @@ test("a personal template kept from a project is published back to it, and start
   await frame.evaluate("document.activeElement.value = 'Slow'");
   await frame.evaluate(SLOW);
   await frame.click("[data-template-store]");
-  await frame.waitFor("document.querySelector('[data-template-store]').textContent === '移到个人空间' && !document.querySelector('[data-template-store]').disabled");
-  assert.equal(await text("[data-template-lead]"), "模板已经生成，还放在这个项目里。再点一次，把它移到个人空间。");
+  await frame.waitFor("document.querySelector('[data-template-store]').textContent === '移至个人空间' && !document.querySelector('[data-template-store]').disabled");
+  assert.equal(await text("[data-template-lead]"), "模板已在当前项目创建，点击「移至个人空间」即可完成移动。");
   const templates = async (space: string) => (await web.get<{ items: { title: string; source: string }[] }>(api(space, "/templates"))).items.filter(item => item.source === "saved").map(item => item.title);
   assert.deepEqual(await templates(river), ["Slow"]);
   await frame.click("[data-template-store]");

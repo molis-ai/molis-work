@@ -6,6 +6,8 @@ import { askDialog, required, textCard, type ConversationPayload, type Failure, 
 
 const uiText = globalThis.t;
 
+export const HANDOVER_MESSAGE_LIMIT = 6;
+
 const roleName = (role: Message["role"]) => role === "assistant" ? uiText.text("lingguang.page.title") : uiText.text("lingguang.handover.me");
 
 function messageCard(message: Pick<Message, "role" | "body" | "truncated">): HTMLElement {
@@ -31,14 +33,14 @@ function createDraftCard(): { draft: HTMLElement; draftBody: HTMLParagraphElemen
 }
 
 /*
- * Handing this spark to the Assistant: the spark itself and only the last few brainstorm lines, named as such —
- * never the whole conversation. Submitting the form is the person's asking; “只带过去” leaves Send to them.
+ * Handing this spark to the Assistant: the spark itself and recent brainstorm messages.
+ * A short conversation can fit in full. Submitting the form is the person's asking; “只带过去” leaves Send to them.
  */
 function handOverSpark(page: LingguangPage, purpose: string, text: string): void {
   const { host, el, s } = page;
   const open = s.selected;
   if (!open) return;
-  const recent = s.shownMessages.slice(-6);
+  const recent = s.shownMessages.slice(-HANDOVER_MESSAGE_LIMIT);
   const name = open.title || uiText.text("lingguang.page.title");
   const materials = [{ title: uiText.text("lingguang.handover.material", { title: name }), text: (open.title || "") + (open.body ? "\n" + open.body : "") }];
   if (recent.length) {

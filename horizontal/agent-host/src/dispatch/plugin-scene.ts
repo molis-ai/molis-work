@@ -38,6 +38,8 @@ import {
   afterTurnNews,
   approvalsOfRun,
   conversationOf,
+  inTurn,
+  newsForCallerOf,
   ownConversation,
   partsOfSession,
   partWords,
@@ -199,8 +201,8 @@ export class PluginDispatches {
     return of;
   }
 
-  /** Where one of its own stands, how its next round starts, and what whoever handed it the work is left to tell the person of it. */
-  standing(of: DispatchConversation): Promise<{ readonly state: WorkExecutorSessionState; readonly role_id?: string; readonly directory?: string; readonly for_caller: WorkExecutorNews | null }> {
+  /** Where one of its own stands, and how its next round starts. */
+  standing(of: DispatchConversation): Promise<{ readonly state: WorkExecutorSessionState; readonly role_id?: string; readonly directory?: string }> {
     return standingOfOwn(this.#state, of);
   }
 
@@ -234,6 +236,9 @@ export class PluginDispatches {
   /** A conversation of this plugin's as it stands now: what it waits for and what its parts ask the person. */
   seen(view: AgentCollaborationSessionView): Promise<AgentCollaborationSessionView> { return seenByPlugin(this.#state, view); }
 
+  /** What there is to tell of one of its own now and is for whoever handed it over to tell. */
+  newsForCaller(id: string): Promise<WorkExecutorNews | null> { return newsForCallerOf(this.#state, id); }
+
   /** A round was taken by the runtime, whoever started it (`AgentHost.start`): one of its own is followed to its end. */
   began(handle: AgentRunHandle): void { beganOwnRound(this.#state, handle); }
 
@@ -243,7 +248,7 @@ export class PluginDispatches {
   }
 
   /** The person put one of its own away or deleted it, so nothing may be left to read of it: what it asked is asked no more. */
-  over(id: string): void { const of = { space: this.#state.ports.owner.project_id, id, session_id: id, title: "", role: null }; this.#state.ports.tell(of, of, null); }
+  over(id: string): void { const of = { space: this.#state.ports.owner.project_id, id, session_id: id, title: "", role: null }; inTurn(this.#state, id, () => { if (this.#state.closed) return; this.#state.ports.tell(of, of, null); this.#state.ports.passed(of); }); }
 
   /** A wait of one of these conversations is over, and this answers for the platform. */
   goOn(session: PluginContinuation): Promise<AgentContinuationStartAnswer | undefined> {

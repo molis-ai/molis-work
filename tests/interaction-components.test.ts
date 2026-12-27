@@ -68,7 +68,7 @@ test("118-4: a card whose questions are all answered shows one line each, with t
     { id: "own", label: "送到<哪里>", control: { kind: "choice", options: [{ value: "a", label: "东门" }], other: { label: "其他", value: "" } } }] });
   const answers = [...html.matchAll(/data-ix-answer data-blank="([^"]*)">([^<]*)</g)].map(match => match[2]);
   assert.deepEqual(answers, ["一起复盘", "30 分钟", ""], "each line says what its control holds; an unanswered one says so through data-blank");
-  assert.match(html, /data-blank="还没有答案"/);
+  assert.match(html, /data-blank="还未回答"/);
   assert.match(html, /<span class="mw-ix-ask__question">送到&lt;哪里&gt;<\/span>/);
   assert.equal(html.match(/data-ix-ask aria-expanded="false" aria-controls="s-[a-z]+-more"/g)?.length, 3);
   assert.equal(html.match(/<div class="mw-ix-ask__more" id="s-[a-z]+-more" inert>/g)?.length, 3, "a folded control takes no focus");

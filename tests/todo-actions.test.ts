@@ -427,7 +427,7 @@ test("search entries and the object reader read this partition's todos", async t
   // What the person changed is said in the page's words, not as stored field names (search shows this text).
   await f.me.invoke(actions.update, { id: mine.id, due_date: "2026-10-05", planned_date: "2026-10-02" });
   const edited = (await f.agent.invoke(todoSearchActions.subject, { subject_id: mine.id })).content;
-  assert.match(edited, /你手动改过：(截止日期、计划处理日期|计划处理日期、截止日期)/u);
+  assert.match(edited, /已手动修改：(截止日期、计划处理日期|计划处理日期、截止日期)/u);
   assert.doesNotMatch(edited, /due_date|planned_date/u);
   // Archived reads as gone from use (the readers' shared convention), though Todo still lists it under 已归档.
   await f.me.invoke(actions.status, { id: mine.id, status: "done" });
@@ -587,10 +587,10 @@ test("work events: due reminders and overdue need attention; due, planned and fo
   assert.equal(collection.source.surface, builtinPluginUuid("todo"));
   assert.deepEqual(collection.events.map(event => [event.title, event.placement, event.needs_attention, event.summary]), [
     ["提醒到了", "today", true, "提醒 · 10:15"],
-    ["逾期的", "today", true, "已逾期，截止 2026年9月26日"],
-    ["今天截止", "today", false, "今天截止，还在等 小李"],
-    ["计划今天", "today", false, "计划今天做"],
-    ["约好今天问", "today", false, "约定今天跟进 王总"],
+    ["逾期的", "today", true, "已逾期，原定截止 2026年9月26日"],
+    ["今天截止", "today", false, "今天截止，仍在等待 小李 回复"],
+    ["计划今天", "today", false, "计划今天处理"],
+    ["约好今天问", "today", false, "已到找 王总 跟进的日期"],
   ]);
   assert.deepEqual(collection.events[0]!.open, { kind: "item", surface: builtinPluginUuid("todo"), id: collection.events[0]!.subject.id, title: "提醒到了", label: "打开待办" });
 });
@@ -710,7 +710,7 @@ test("113-B2 every active todo keeps its own overview row when a new reminder is
 test("choices a card may show carry the names a person reads, and still validate by their values", async t => {
   const props = (definition: { action: { input_schema: unknown } }) => (definition.action.input_schema as { properties: Record<string, unknown> }).properties;
   assert.deepEqual(actionFieldOptions(props(actions.status).status), [
-    { value: "open", label: "Open" }, { value: "doing", label: "In progress" }, { value: "waiting", label: "Waiting" }, { value: "done", label: "Done" }, { value: "cancelled", label: "Cancelled" }]);
+    { value: "open", label: "Not started" }, { value: "doing", label: "In progress" }, { value: "waiting", label: "Waiting on others" }, { value: "done", label: "Completed" }, { value: "cancelled", label: "Canceled" }]);
   assert.equal(props(actions.update).placement, undefined);
   assert.deepEqual(actionFieldOptions(props(actions.list).view)?.map(option => option.value), ["today", "waiting", "unscheduled", "upcoming", "all", "closed", "search"]);
   const f = fixture(t);
@@ -833,7 +833,7 @@ test("copying a todo carries all its sources, including those beyond the former 
 
 test("the active calendar sets week boundaries and keeps automatically created sources locale-independent", async t => {
   const f = fixture(t);
-  for (const [locale, expectedText, date] of [["ja", "手動で追加しました", "2026-10-09"], ["zh", "你手动记下", "2026-10-02"], ["en", "You added this manually", "2026-10-09"]] as const) {
+  for (const [locale, expectedText, date] of [["ja", "手動で追加", "2026-10-09"], ["zh", "手动添加", "2026-10-02"], ["en", "Added manually", "2026-10-09"]] as const) {
     removeDefaultText();
     const restore = installTextForTest({ locale, packs: [todoPack(locale)], owners: [pluginTextOwner(todoManifest)] });
     let id: string;

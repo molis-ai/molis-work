@@ -146,7 +146,7 @@ export function publishContext(page: PagesPage) {
     context.object = { kind: "pages_document", id: sel.id, version: sel.version, title: titleInput.value || sel.title };
     if (unsaved) {
       context.unsaved = true;
-      const text = documentMarkdown(editor ? Editor.getDoc(editor) : sel.body);
+      const text = documentMarkdown(editor ? Editor.getDoc(editor) : sel.body, { draft: true });
       if (text) context.draft_text = text;
     }
   }

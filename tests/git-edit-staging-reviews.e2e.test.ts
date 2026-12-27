@@ -113,7 +113,7 @@ test("91B-3 Git stages the picked changes and then the rest at a press, says wha
   // Two of them first, picked in the list.
   // A row shows its box once the pointer is on it.
   for (const name of ["one.txt", "two.txt"]) await frame.evaluate(`document.querySelector('[data-git-group=changes] [title="${name}"] .mw-check').click()`);
-  assert.equal(await frame.evaluate("document.querySelector('[data-git-all=stage]').textContent"), "暂存这 2 个");
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-all=stage]').textContent"), "暂存已选的 2 个");
   // Asked for by the page with nobody pressing, it waits on its card.
   await askUnpressed(ctx, "[data-git-all=stage]");
   await browser.waitFor("document.querySelectorAll('[data-host-review-slot] .agent-review-changed').length === 2");

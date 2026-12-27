@@ -55,7 +55,7 @@ test("WLN-37, WLN-38 mainline.line.read puts an installed plugin's events on the
   assert.deepEqual([by("done-new").wing, by("done-new").line_state, by("done-new").tasks], ["done", "done", { running: 0, waiting: 0, refs: [{ kind: "homebg_task", id: "t-ended" }] }]);
   assert.equal(by("active").line_state, "doing");
   assert.equal(by("due-none").line_state, undefined, "an event with no state and nothing behind it shows none");
-  assert.equal(by("due-soon").waiting, true, "the owner's own word that it waits is kept");
+  assert.deepEqual([by("due-soon").waiting, by("due-soon").needs_attention], [false, true], "worth a look is the owner's own word, and is not counted as stopped");
   // Who registered it rides with the event; no progress of a task is copied into the line.
   assert.equal(by("active").source.capability_id, "homebg.events"); assert.deepEqual(by("active").origin, SOURCE);
   assert.doesNotMatch(JSON.stringify(line.events), /任务 t-run|updated_at/);
@@ -148,7 +148,7 @@ test("WLN-39 attention.waiting.read counts what waits on the person once per obj
     task("t-free", [], { waiting: true, state: "answer", updated_at: at(7), open: { kind: "item", surface: BACKGROUND_PLUGIN_ID, id: "t-free", title: "任务", label: "打开" } }),
     task("t-off-line", ["not-on-the-line"], { waiting: true, state: "answer", updated_at: at(6) }), task("t-run", ["e-own"]),
   ] }));
-  plugin.state.events = () => ({ source: SOURCE, events: [event("e-task", "occurred", 5), event("e-own", "today", 4, { needs_attention: true }), event("e-both", "active", 3, { needs_attention: true }), event("e-quiet", "active", 2)] });
+  plugin.state.events = () => ({ source: SOURCE, events: [event("e-task", "occurred", 5), event("e-own", "today", 4, { state: "approval", needs_attention: true }), event("e-both", "active", 3, { state: "approval", needs_attention: true }), event("e-quiet", "active", 2), event("e-look", "today", 1, { needs_attention: true })] });
   const rig = await backgroundRig(t, plugin, ["A"]);
   const a = rig.project("A"), client = typedActionClient(rig.host.actionClient(a)), me = person(a.project_id, [MAINLINE_READ_PERMISSION, "homebg:read"]);
   const waiting = await client.invoke(me, mainlineActions.waiting, WINDOW);
@@ -171,9 +171,9 @@ test("WLN-39 attention.waiting.read counts what waits on the person once per obj
     task("earlier", [], { waiting: true, state: "answer", updated_at: at(8) }),
   ] });
   plugin.state.events = () => ({ source: SOURCE, events: [
-    event("first", "active", 4, { needs_attention: true }),
-    event("other", "active", 7, { needs_attention: true }),
-    event("last", "active", 1, { subject: { kind: "homebg_item", id: "first" }, needs_attention: true, occurred_at: "2026-11-14T01:00:00-08:00" }),
+    event("first", "active", 4, { state: "approval", needs_attention: true }),
+    event("other", "active", 7, { state: "approval", needs_attention: true }),
+    event("last", "active", 1, { subject: { kind: "homebg_item", id: "first" }, state: "approval", needs_attention: true, occurred_at: "2026-11-14T01:00:00-08:00" }),
   ] });
   const updatedLine = await client.invoke(me, mainlineActions.line, WINDOW);
   assert.deepEqual(updatedLine.events.map(row => row.title), ["事件 last", "事件 other", "事件 first"]);
@@ -182,6 +182,12 @@ test("WLN-39 attention.waiting.read counts what waits on the person once per obj
   assert.deepEqual(updated.items.map(item => item.subject.id), [longId, "first", "earlier", "other"]);
   assert.equal(updated.items[1]!.event_id, updatedLine.events[0]!.id);
   assert.equal(updated.counts.total, 4);
+  // A task that was cut off, or whose end nobody knows, stops for the person as one that asks does, also behind an event; one that ended badly says so itself.
+  plugin.state.answer = () => ({ source: SOURCE, tasks: [task("t-cut", ["e-cut"], { state: "interrupted", updated_at: at(9) }), task("t-check", [], { state: "verify", updated_at: at(8) }), task("t-failed", [], { state: "failed", updated_at: at(7) })] });
+  plugin.state.events = () => ({ source: SOURCE, events: [event("e-cut", "today", 4), event("e-seen", "occurred", 3, { state: "failed" })] });
+  const stopped = await client.invoke(me, mainlineActions.waiting, WINDOW), shown = (await client.invoke(me, mainlineActions.line, WINDOW)).events;
+  assert.deepEqual([stopped.items.map(item => item.subject.id), stopped.counts.total], [["e-cut", "t-check"], 2]);
+  assert.deepEqual(shown.map(row => [row.id.includes("e-cut"), row.waiting, row.line_state]).sort(), [[false, false, "failed"], [true, true, "interrupted"]]);
   // Nothing waits: an empty answer, not an error.
   plugin.state.answer = () => ({ source: SOURCE, tasks: [] }); plugin.state.events = () => ({ source: SOURCE, events: [event("e-quiet", "active", 2)] });
   assert.deepEqual(await client.invoke(me, mainlineActions.waiting, WINDOW), { items: [], counts: { total: 0 }, issues: [] });

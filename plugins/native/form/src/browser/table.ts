@@ -77,8 +77,8 @@ export function createTableLink(page: FormPage) {
     if (link) change(id => send(id, link, on));
   }, { signal: page.host.scope.signal });
 
-  /** One new table per ask: the same ask sent again after a failure is the same request. */
-  const asks = new Map<string, string>();
+  /** One new table per ask: the same ask sent again after a failure is the same request, under the name it was first given. */
+  const asks = new Map<string, { readonly request_id: string; readonly title: string }>();
   return {
     load,
     async fill() {
@@ -89,10 +89,11 @@ export function createTableLink(page: FormPage) {
     async make() {
       const target = station(), form = page.sel;
       if (!target || !form) return;
-      const ask = JSON.stringify([form.id, target.provider_id]), request_id = asks.get(ask) ?? crypto.randomUUID();
-      asks.set(ask, request_id);
+      const ask = JSON.stringify([form.id, target.provider_id]);
+      const sent = asks.get(ask) ?? { request_id: crypto.randomUUID(), title: formTitle(form) + " · " + uiText.text("form.result.response-word") };
+      asks.set(ask, sent);
       const { table, kind, added } = await page.request<{ table: FormTable; kind: string; added: number }>("POST", formPath(form.id, "/table/new"),
-        { provider_id: target.provider_id, title: formTitle(form) + " · " + uiText.text("form.result.response-word"), request_id })
+        { provider_id: target.provider_id, ...sent })
         .catch((error: unknown) => {
           // The table this ask made is gone again (the person deleted it half filled): the next press asks for another.
           if (statusOf(error) === 404) asks.delete(ask);

@@ -3,14 +3,14 @@
   "owner": "5fde6e3b-08f6-4b8c-b00b-6a490a7c8515",
   "locale": "zh",
   "messages": {
-    "loom.connection.auth-help": "Loom 没有公开 REST API；请使用官方 Rovo MCP。",
+    "loom.connection.auth-help": "请通过 Rovo MCP 连接 Loom。",
     "loom.connection.inbound": "MCP 读取录像与评论",
     "loom.connection.summary": "通过 Atlassian Rovo MCP 读取关联站点的录像。",
-    "loom.connection.purpose": "通过 Atlassian Rovo 的官方工具访问已授权内容。",
+    "loom.connection.purpose": "通过 Atlassian Rovo 访问你已授权的 Loom 录像和评论。",
     "loom.guide.mcp-link": "查看 Atlassian Rovo MCP",
-    "loom.guide.mcp-note": "Loom 工作区需关联 Atlassian 站点；不提供公开 REST API。",
+    "loom.guide.mcp-note": "将 Loom 工作区关联到 Atlassian 站点后，通过 Rovo MCP 连接。",
     "loom.setup.view-loom-api-guide": "查看 Loom API 说明",
-    "loom.permission.network.reason": "读取 Loom 账号信息与最新动态",
+    "loom.permission.network.reason": "通过 Atlassian Rovo MCP 访问已授权的 Loom 录像和评论",
     "loom.permission.secret.reason": "使用已安全保存的 Loom 连接凭据"
   }
 }

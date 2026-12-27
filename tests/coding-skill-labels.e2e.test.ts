@@ -103,7 +103,7 @@ test("A Coding pick and the run details follow the exact installation's current 
     const auto = { ...ref, skill_id: "weekly" };
     const gone = { ...ref, install_id: "gone" };
     const frozen = { role_id: "reader", model_id: "test", text_materials: [], skills: [
-      { ref, origin: "catalog", name: "Old method name" }, { ref: gone, origin: "catalog", name: "Saved name" },
+      { ref, name: "Old method name" }, { ref: gone, name: "Saved name" },
     ] };
     const reads = [{ ref, name: "Duplicate name" }, { ref: auto, name: "weekly" }];
     const run = { ref: { run_id: "a" }, phase: "completed", turns: [], awaiting_input: [], activity: [],

@@ -23,7 +23,7 @@ import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 // found by the roles' types and kept by the plugin's id. These tests speak the protocol with a plugin that is not Coding.
 
 const PLUGIN = "ee15f276-2976-4326-b3cc-91b03be09a8e", KIND = "fixture_session", MODES = EXECUTOR_MODES;
-type Session = { mode: string | null; runs: AgentRunView[]; for_caller?: WorkExecutorNews; queued_inputs?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInput[] };
+type Session = { mode: string | null; runs: AgentRunView[]; /** What the platform says there is to tell of it, for whoever handed it over. */ for_caller?: WorkExecutorNews; queued_inputs?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInput[] };
 type Input = Record<string, unknown>;
 type Call = { role: WorkExecutorRole; input: Input };
 const PROJECT_REF = { project_id: "project", storage_key: "memory:project" };
@@ -48,7 +48,7 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND, onStart?: () => Promise<vo
     switch (role) {
       case "state": return { modes: MODES, default_mode: "execute", workspace_id: "workspace", workspaces: [{ workspace_id: "workspace", name: "项目目录", path: "/work" }] };
       case "session.open": { if (mode) refuse(mode); const id = `session-${sessions.size + 1}`; sessions.set(id, { mode, runs: [] }); return { session_id: id, runtime_session_id: `runtime-${id}` }; }
-      case "session.read": return { session_id: sessionId, title: "会话", state: standingOf(session!.runs), mode: session!.mode, runs: session!.runs, queued_inputs: session!.queued_inputs, runtime_session_id: null, recovery: null, for_caller: session!.for_caller ?? null };
+      case "session.read": return { session_id: sessionId, title: "会话", state: standingOf(session!.runs), mode: session!.mode, runs: session!.runs, queued_inputs: session!.queued_inputs, runtime_session_id: `runtime-${sessionId}`, recovery: null };
       case "session.update": refuse(mode!); session!.mode = mode; return { session_id: sessionId, mode };
       case "run.start": {
         await onStart?.();
@@ -71,7 +71,8 @@ function fixture(executors: Array<ReturnType<typeof fakeExecutor>> = [fakeExecut
   const exec = executors[0]!;
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   // The rounds of that plugin's sessions run in the one runtime, which says itself whether one is still open.
-  const host = { unsettledBelow: async () => [], adapter: () => ({ readSession: async ({ session_id }: { session_id: string }): Promise<object> => { const run = exec.sessions.get(session_id.replace("runtime-", ""))?.runs.at(-1); return run ? { latest_run: run } : {}; }, read: async () => null }), reviews: { list: () => [] } };
+  const host = { unsettledBelow: async () => [], adapter: () => ({ readSession: async ({ session_id }: { session_id: string }): Promise<object> => { const run = exec.sessions.get(session_id.replace("runtime-", ""))?.runs.at(-1); return run ? { latest_run: run } : {}; }, read: async () => null }), reviews: { list: () => [] },
+    newsForCaller: async ({ session_id }: { session_id: string }) => exec.sessions.get(session_id.replace("runtime-", ""))?.for_caller ?? null };
   // The project's whole directory and a call routed to the provider it names, as the person's bound client does.
   const actions: BoundActionClient = fakeBoundActionClient({ discover: async () => (await Promise.all(executors.map(row => row.actions.discover()))).flat(),
     invoke: async <In, Out>(definition: ActionDefinition<In, Out>, input: In, control?: unknown) => {
@@ -174,8 +175,8 @@ test("a plugin work keeps its mode on the executor's own session, so the bottom 
   const first = await service.send({ executor: plugin, scope: project, text: "加一个 subtract 函数", request_id: randomUUID() }, caller);
   assert.equal(first.outcome, "started");
   const sessionId = (first.work.executor as { session_id: string }).session_id;
-  // Nothing was chosen: the executor applies its own default, and run.start carries only the session, the task and what the Assistant itself tells of it.
-  assert.deepEqual(exec.calls.filter(call => call.role === "run.start").at(-1)!.input, { session_id: sessionId, task: "加一个 subtract 函数", caller_tells: ["asks", "end"] });
+  // Nothing was chosen: the executor applies its own default, and run.start carries only the session and the task.
+  assert.deepEqual(exec.calls.filter(call => call.role === "run.start").at(-1)!.input, { session_id: sessionId, task: "加一个 subtract 函数" });
   assert.equal(exec.started.at(-1)!.mode, "execute");
 
   // The person switches to discuss on the plugin's page: the next round from the bottom uses that, and says so.
@@ -417,6 +418,17 @@ test("Home and the personal-space page discover the same executor and cannot bot
   assert.deepEqual((await service.reads.related(personalPartition.project_id, { kind: KIND, id: started.session_id })).map(w => w.work_id), [first.work.work_id]);
 });
 
+test("a browser handback starts the assigned plugin with event data and no localized caption", async () => {
+  const { exec, store, service, plugin, caller } = fixture();
+  const work = store.create({ actor_id: "web-user", title: "核对页面", scope: "project", origin: null, project_ref: PROJECT_REF });
+  await service.dispatcher.handover(work.work_id, { to: plugin });
+  await service.send({ work_id: work.work_id, text: "DISPLAY_ONLY", request_id: randomUUID(), written_by: "page" },
+    { ...caller, page_event: { source: "browser-returned" } });
+  const start = exec.calls.find(call => call.role === "run.start")!.input as { task: string };
+  assert.ok(start.task.includes("browser-returned"));
+  assert.ok(!start.task.includes("DISPLAY_ONLY"));
+});
+
 test("handing a report to a plugin passes the task outcome without the original display language", async () => {
   const { exec, store, service, plugin } = fixture();
   const project_ref = PROJECT_REF;
@@ -424,6 +436,9 @@ test("handing a report to a plugin passes the task outcome without the original 
   store.addRound(work.work_id, { run_id: "report", text: "CAPTION_ONLY", written_by: "host", report_only: true,
     opening: { kind: "report", tasks: [{ title: "整理周报", outcome: "done", origin: "DISPLAY_ONLY" }] },
     materials: [], context: null, started_at: work.created_at });
+  const event = { source: "refresh-offer" as const, title: "保留卡片标题", outcome: { owner: "workbench", key: "common.error.invalid" } };
+  store.addRound(work.work_id, { run_id: "refresh", text: "REDO_CAPTION", written_by: "page",
+    opening: { kind: "page", event }, materials: [], context: null, started_at: work.created_at });
   store.addRound(work.work_id, { run_id: "handback", text: "RESULT_CAPTION", written_by: "host",
     opening: { kind: "handback", results: ["材料复核"], pending: 1, title: "整理周报" },
     materials: [], context: null, started_at: work.created_at });
@@ -432,9 +447,10 @@ test("handing a report to a plugin passes the task outcome without the original 
   const start = exec.calls.find(call => call.role === "run.start")!.input as { material: { text: string } };
   assert.deepEqual(executorData(start.material.text, "work-handover").history, [
     { author: "host", kind: "report", tasks: [{ title: "整理周报", outcome: "done" }] },
+    { author: "page", ...event },
     { author: "host", kind: "handback", results: ["材料复核"], pending: 1 },
   ]);
-  assert.doesNotMatch(start.material.text, /CAPTION_ONLY|DISPLAY_ONLY|RESULT_CAPTION/u);
+  assert.doesNotMatch(start.material.text, /CAPTION_ONLY|DISPLAY_ONLY|RESULT_CAPTION|REDO_CAPTION/u);
 });
 
 test("B36F-02 an Assistant work handed to a plugin stays one work and needs an Assistant role again only after handback", async () => {
@@ -568,7 +584,7 @@ test("decision 91 handing a work to a plugin carries every request the person ma
 test("handing a work to a plugin carries what its documents say now, read from their owner, since the plugin cannot read them itself", async () => {
   const exec = fakeExecutor();
   const store = new AssistantStore(new DatabaseSync(":memory:"));
-  const host = { unsettledBelow: async () => [], adapter: () => ({ readSession: async () => ({}), read: async () => null }), reviews: { list: () => [] } };
+  const host = { unsettledBelow: async () => [], adapter: () => ({ readSession: async () => ({}), read: async () => null }), reviews: { list: () => [] }, newsForCaller: async () => null };
   const reader = defineSubjectContextAction("pages.subject.read", "pages_document", "Pages", ["pages:read"]);
   const view: ActionView = { capability_id: reader.capability_id, operation: reader.operation, provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" },
     action: reader.action, availability: { available: true } };

@@ -1,3 +1,4 @@
+import { CHANGE_UNDOS_HOME_TABLES } from "./change-undos.js";
 import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
 import { lstatSync, readdirSync } from "node:fs";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -75,9 +76,6 @@ CREATE TABLE IF NOT EXISTS assistant_settings (
 CREATE TABLE IF NOT EXISTS assistant_followups (
   followup_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, body TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS assistant_undos (
-  undo_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, body TEXT NOT NULL
-);
 CREATE TABLE IF NOT EXISTS assistant_usage (
   run_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, work_id TEXT NOT NULL, ended_at TEXT NOT NULL, input INTEGER, output INTEGER, cached INTEGER,
   input_source TEXT NOT NULL, output_source TEXT NOT NULL, cached_source TEXT NOT NULL
@@ -103,7 +101,7 @@ export const ASSISTANT_HOME_TABLES: HomeTables = {
 };
 
 /** Full standalone baseline (including `CONTEXT_LEDGER_SCHEMA` and the notifications) for `:memory:` / direct-DB AssistantStore construction. */
-export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `${ASSISTANT_TABLES_SCHEMA}${CONTEXT_LEDGER_SCHEMA}${NOTIFICATION_HOME_TABLES.schema}` };
+export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `${ASSISTANT_TABLES_SCHEMA}${CONTEXT_LEDGER_SCHEMA}${NOTIFICATION_HOME_TABLES.schema}${CHANGE_UNDOS_HOME_TABLES.schema}` };
 
 /**
  * The install table of a platform without a Home (a test's standalone library, a generated plugin's trial): in a file of its own
@@ -199,11 +197,10 @@ export function registerHomePermissionServiceReader(reader: (home: string) => Lo
   readHomePermissions = reader;
 }
 
-export class HomeConsentLedger extends PermissionConsentLedger {
-  constructor(home: string) {
-    super(() => {
-      if (!readHomePermissions) throw new Error("Home permission service is not registered");
-      return readHomePermissions(home);
-    });
-  }
+/** Opens a `PermissionConsentLedger` backed by this Home's Unified Permission Service (S-77). */
+export function homeConsentLedger(home: string): PermissionConsentLedger {
+  return new PermissionConsentLedger(() => {
+    if (!readHomePermissions) throw new Error("Home permission service is not registered");
+    return readHomePermissions(home);
+  });
 }

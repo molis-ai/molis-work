@@ -1,6 +1,6 @@
 {
-  "revision": "ae5cb7c066b7caa40f7b3816b2cccf677b2caacd",
-  "generatedAt": "2026-12-27T05:58:47Z",
+  "revision": "7b8678663f40f9a496cac3f83eb262fbb90dae3a",
+  "generatedAt": "2026-12-27T06:10:32Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -2302,12 +2302,15 @@
       "prs": [
         "2288",
         "2295",
-        "2298"
+        "2298",
+        "4193"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4193"
+      ],
       "parts": [],
       "who": "",
-      "note": "37.md：工程实现合入 #2288，合后修复 #2295、#2298；仅本人验收待做",
+      "note": "37.md：工程实现合入 #2288，合后修复 #2295、#2298；仅本人验收待做 另有对应的开放 PR。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8956,7 +8959,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ae5cb7c066b7caa40f7b3816b2cccf677b2caacd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/7b8678663f40f9a496cac3f83eb262fbb90dae3a/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10103,7 +10106,7 @@
     },
     {
       "number": 3790,
-      "title": "fix: 修复 2026-12-21 日评复核确认的 P1/P2 缺陷与文档/Skill 收口"
+      "title": "复核 #3790 并收窄修复范围，处理后台停止、材料读取、表单同步和右栏定位"
     },
     {
       "number": 4161,
@@ -10142,10 +10145,6 @@
       "title": "结构化清理（Wave 3 Lane 2）：本地 Web 单动作快路径、Connector MCP 强制权限守卫、薄类与 Git Schema 收敛及 README 瘦身"
     },
     {
-      "number": 4185,
-      "title": "refactor(projects): fold modules/private-work-context into modules/projects (B-4)"
-    },
-    {
       "number": 4186,
       "title": "修复内置插件资源超限与首次设置重启恢复，附 58 项复验记录"
     },
@@ -10160,6 +10159,10 @@
     {
       "number": 4191,
       "title": "平台能力收敛第二批：交活、「等你」、通知、撤销、同一请求、收下内容、技能与读文件，各归一条路"
+    },
+    {
+      "number": 4192,
+      "title": "refactor(workbench): split discussion room, consolidate scripts loaders, and add ./testing entry (Card-P1-09, D1-F12, B-10)"
     }
   ]
 }

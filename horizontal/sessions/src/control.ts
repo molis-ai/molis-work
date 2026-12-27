@@ -67,6 +67,8 @@ type Prechecked = Awaited<ReturnType<typeof precheckHistoryRead>>;
  */
 export class SessionControl {
   private readonly seats = new Map<string, Seat>();
+  private readonly sending = new Set<Seat>();
+  get hasPendingSends(): boolean { return this.sending.size > 0; }
   /** Sessions being made, which are in no seat yet. */
   private readonly making = new Set<Promise<unknown>>();
   private closed = false;
@@ -217,7 +219,10 @@ export class SessionControl {
     const seat = this.seat(input.session_key);
     const stops = seat.stops;
     const next = seat.turn.then(() => this.sendNow(input, caller, seat, stops));
-    seat.turn = next.catch(() => { /* the caller of that send was told */ });
+    this.sending.add(seat);
+    const finish = (): void => { if (seat.turn === tail) this.sending.delete(seat); };
+    const tail = next.then(finish, finish);
+    seat.turn = tail;
     return next;
   }
 
@@ -341,8 +346,9 @@ export class SessionControl {
   /** The person withdrew the read scope this session came from: what was started on its account ends with it (C-09). */
   endSource(entryId: ExternalToolId, locationKey: string): void {
     for (const seat of this.seats.values()) {
-      const source = seat.live ?? this.store.getSession(seat.session_key);
-      if (source?.entry_id !== entryId || source.location_key !== locationKey) continue;
+      const source = seat.live ?? (this.sending.has(seat) && this.store.getSession(seat.session_key));
+      if (!source) continue;
+      if (source.entry_id !== entryId || source.location_key !== locationKey) continue;
       if (seat.live) this.kill(seat, seat.live);
       else seat.stops++; // A grant restored before a queued send runs does not authorize that old send.
     }
@@ -351,8 +357,11 @@ export class SessionControl {
   /** The read scope changed: a run on a session it no longer covers ends, as its record can no longer be followed here (C-09). */
   endUncovered(covers: (session: StoredExternalSessionRow) => boolean): void {
     for (const seat of this.seats.values()) {
-      const session = seat.live && this.store.getSession(seat.session_key);
-      if (seat.live && session && !covers(session)) this.kill(seat, seat.live);
+      if (!seat.live && !this.sending.has(seat)) continue;
+      const session = this.store.getSession(seat.session_key);
+      if (session && covers(session)) continue;
+      if (seat.live) this.kill(seat, seat.live);
+      else seat.stops++;
     }
   }
 

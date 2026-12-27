@@ -266,11 +266,12 @@ test("a missing tool, a missing folder and a signed-out tool are three different
   assert.equal((await control().open({ session_key: s.key }, PERSON)).failure, "tool_missing");
 });
 
-test("SRB-18: restoring read access does not release sends queued before withdrawal", async t => {
+for (const change of ["withdrawal", "narrowing"]) test(`SRB-18: restoring read access does not release sends queued before ${change}`, async t => {
   const { s, control, send, at, lines, allow } = await setup(t, "claude-code");
   const first = control().send({ session_key: s.key, message_id: randomUUID(), text: "prior" }, {
     ...PERSON, beforeEffect: async () => {
-      await s.service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] }, PERSON);
+      if (change === "narrowing") await allow("linked_projects");
+      else await s.service.scopeSet({ sources: [{ entry_id: "claude-code", allowed: false, directories: { mode: "all" } }] }, PERSON);
       await allow("all");
     },
   });

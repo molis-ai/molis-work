@@ -185,12 +185,17 @@ function handleMatterSubmit(ctrl: MattersControls, event: SubmitEvent): void {
 }
 
 function handleMatterKeys(ctrl: MattersControls, event: KeyboardEvent): void {
-  const { list } = ctrl.state, row = (event.target as Element).closest<HTMLElement>("[data-mt-item]");
-  if (event.altKey && row && list.by === "group" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+  const { state } = ctrl, row = (event.target as Element).closest<HTMLElement>("[data-mt-item]");
+  const list = event.currentTarget === state.page && state.face === "all" ? state.list : undefined;
+  if (event.altKey && row && list?.by === "group" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
     event.preventDefault(); moveByKey(ctrl.ports(), row.dataset.mtItem!, event.key === "ArrowDown");
-  } else if (event.key === "Escape" && !event.isComposing && (list.adding || list.editing || list.renaming || list.asking || list.selected || ctrl.state.askingDay)) {
+  } else if (event.key === "Escape" && !event.isComposing) {
+    if (list) {
+      if (!list.adding && !list.editing && !list.renaming && !list.asking && !list.selected) return;
+      list.adding = false; list.editing = list.renaming = ""; list.asking = undefined; delete list.selected;
+    } else if (state.askingDay) state.askingDay = undefined;
+    else return;
     event.preventDefault(); event.stopPropagation();
-    list.adding = false; list.editing = list.renaming = ""; list.asking = ctrl.state.askingDay = undefined; delete list.selected;
     (document.activeElement as HTMLElement | null)?.blur(); ctrl.draw();
   }
 }
@@ -417,8 +422,9 @@ export function createMatters(host: MattersHost) {
   const unfold = async (key: string, id: string, choose = false) => { state.open = state.open === key ? "" : key; draw(); if (!state.open) return; await load(id); const only = choose && state.open === key ? matterThings(view(), state.things, id) : undefined; if (only?.length === 1 && only[0]!.state === "ok") { state.open = ""; draw(); openThing(id, only[0]!); } };
   const begin = (id: string, way: string) => beginMatterWay(host, state, change, draw, id, way);
   const chooseDay = async (node: HTMLElement, date: string) => {
-    const id = node.dataset.mtOf!, kind = node.dataset.mtKind!; state.askingDay = state.list.asking = undefined;
-    if (await change("/api/mainline/items/convert", { item_id: id, kind, request_id: crypto.randomUUID(), ...(date ? { date } : {}) }, !state.menu && state.face === "all" ? tail(id) : '[data-stop="now"] .mt-title') && state.starting === id) { state.starting = ""; draw(); }
+    const id = node.dataset.mtOf!, kind = node.dataset.mtKind!, row = node.closest("[data-mt-item]");
+    if (row) state.list.asking = undefined; else state.askingDay = undefined;
+    if (await change("/api/mainline/items/convert", { item_id: id, kind, request_id: crypto.randomUUID(), ...(date ? { date } : {}) }, row ? tail(id) : '[data-stop="now"] .mt-title') && state.starting === id) { state.starting = ""; draw(); }
   };
   const finish = async (step: WorkPathNow, completed = true) => {
     try { await host.call("/api/mainline/objects/complete", { subject: step.subject, completed }); }

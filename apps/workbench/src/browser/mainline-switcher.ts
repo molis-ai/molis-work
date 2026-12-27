@@ -462,7 +462,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
   });
   const updateSources = mountSwitcherCreate(slot.querySelector<HTMLElement>("[data-ml-create-box]")!, {
     create: body => api("/api/mainline/items/create", { ...body }),
-    created: async () => { resetQuery(); await refresh(true); },
+    created: async () => { await refresh(true); },
     showToast: (message, error) => host.showToast(message, error),
   });
   bindSwitcherGlobalEvents(host, openAll, () => view, () => hydrated, () => reading, refresh, switchTo);

@@ -30,11 +30,11 @@ export function mountSwitcherCreate(box: HTMLElement, host: CreateHost) {
   let selected = "", lastChoices = "", saving = false;
   let attempt: { kind: string; name: string; id: string } | undefined;
 
-  const setOpen = (on: boolean) => {
+  const setOpen = (on: boolean, focus = true) => {
     open.querySelector("span")!.textContent = t.text(input.value.trim() ? "workbench.mainline.resume-draft" : "workbench.mainline.new-item");
     open.hidden = on;
     form.hidden = !on;
-    (on ? input : open).focus();
+    if (focus) (on ? input : open).focus();
     if (on) form.scrollIntoView({ block: "nearest" });
   };
   open.addEventListener("click", () => setOpen(true));
@@ -85,7 +85,7 @@ export function mountSwitcherCreate(box: HTMLElement, host: CreateHost) {
       if (input.value.trim() === name && selected === kind) {
         input.value = "";
         choose("");
-        setOpen(false);
+        setOpen(false, form.contains(document.activeElement));
       }
       host.showToast(t.text("workbench.mainline.created-toast", { name }));
       await host.created();

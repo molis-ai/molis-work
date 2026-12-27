@@ -93,6 +93,39 @@ test("MLN-08: the project menu keeps the name and the current matter through cre
   await click(`[data-ml-pick="${light.item_id}"]`);
   await waitFor(closed);
   assert.equal((await read()).mainline.current, light.item_id);
+
+  await t.test("a late save leaves the search in progress and the newly matching matter in its results", async () => {
+    await b.setViewport(1060, 790);
+    await foldConversation(b);
+    for (let i = 1; i <= 7; i++) await web.post(`/projects/${projectId}/api/mainline/items/create`, { name: `Booth ${i}` });
+    await click("[data-bar-menu=projects]");
+    await waitFor("!document.querySelector('[data-ml-search]').hidden");
+    await click("[data-ml-create-open]");
+    await waitFor(focused);
+    await command("Input.insertText", { text: "West entrance" }, sessionId);
+    const receipt = Promise.withResolvers<string>();
+    const off = b.on("Fetch.requestPaused", (event, session) => {
+      if (session === sessionId) receipt.resolve(String(event.requestId));
+    });
+    await command("Fetch.enable", { patterns: [{ urlPattern: "*/api/mainline/items/create", requestStage: "Response" }] }, sessionId);
+    try {
+      await click("[data-ml-create-submit]");
+      const requestId = await receipt.promise;
+      await click("[data-ml-create-close]");
+      await click("[data-ml-index-open]");
+      await waitFor("document.activeElement.matches('[data-mainline-search]')");
+      await command("Input.insertText", { text: "West" }, sessionId);
+      await command("Fetch.continueRequest", { requestId }, sessionId);
+    } finally { off(); await command("Fetch.disable", {}, sessionId); }
+    await waitFor("document.querySelector('[data-mainline-create-input]').value === ''");
+    assert.deepEqual(await evaluate("[document.activeElement.matches('[data-mainline-search]'), document.querySelector('[data-mainline-search]').value]"), [true, "West"]);
+    const { mainline: saved } = await read();
+    assert.equal(saved.current, light.item_id);
+    const matches = saved.items.filter(item => item.name === "West entrance");
+    assert.equal(matches.length, 1);
+    await waitFor(`document.querySelector('[data-ml-pick="${matches[0]!.item_id}"]')?.checkVisibility()`);
+    assert.equal(await evaluate("document.querySelectorAll('[data-ml-pick]').length"), 1);
+  });
 });
 
 test("the line of matters is worked one thing at a time, comes along to a plugin's page and back, and everything is arranged on its other face", { timeout: 240_000 }, async t => {
@@ -194,6 +227,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await evaluate("document.querySelector('.mt-face [data-stop=now] .mw-btn--primary').focus()");
     await key("Enter");
     await waitFor(`${title("now")} === 'Finish the reminder'`);
+    await waitFor("document.activeElement?.closest('.mt-face [data-stop=now]')?.querySelector('.mt-title')?.textContent === 'Finish the reminder'");
     assert.deepEqual(await said('.mt-face [data-stop="idle"] [data-mt-text]'), ["Update the guide", "Book the celebration dinner venue"], "nobody is on the guide any more, and it is not done either");
   });
 
@@ -332,7 +366,18 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     const waiting = en("workbench.mainline.group-waiting");
     assert.deepEqual(await groups(), ["Now", "Next", waiting]);
     await choose("[data-mt-arrange]", en("workbench.mainline.add-group"));
-    await type('[data-mt-name="group"] input', "Outreach");
+    const groupName = '[data-mt-name="group"] input';
+    await click(groupName);
+    await command("Input.insertText", { text: "Outreach" }, sessionId);
+    await click("[data-bar-menu=projects]");
+    await waitFor("document.querySelector('[data-ml-path] [data-mt-off]')?.checkVisibility()");
+    await evaluate("document.querySelector('[data-ml-path] [data-mt-off]').focus()");
+    assert.equal(await evaluate("document.activeElement.matches('[data-ml-path] [data-mt-off]')"), true);
+    await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
+    assert.deepEqual(await evaluate(`[document.querySelector('[data-project-panel]').hidden, document.querySelector('${groupName}')?.value]`),
+      [true, "Outreach"], "Escape on the menu line closes the menu and leaves the group draft on the page");
+    await click(groupName);
+    await key("Enter");
     await waitFor("[...document.querySelectorAll('.mt-group > h2 > span')].some(one => one.textContent === 'Outreach')");
     await choose("[data-mt-arrange]", en("workbench.matters.select-some"));
     for (const name of ["Update the guide", "Book the celebration dinner venue"]) await evaluate(`[...document.querySelectorAll('.mt-item')].find(one => one.textContent.includes(${JSON.stringify(name)})).querySelector('input[type=checkbox]').click()`);
@@ -367,6 +412,12 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await item({ name: "Order the chairs" });
     await waitFor(shown("Order the chairs"));
     assert.equal(await evaluate("document.querySelector('[data-bar-menu=\"projects\"]').hasAttribute('data-matter')"), false, "this window stays where the person is");
+    await click("[data-bar-menu=projects]");
+    await click("[data-ml-index-open]");
+    await waitFor(`document.querySelector('[data-ml-pick="${elsewhere.item_id}"]')?.checkVisibility()`);
+    assert.equal(await evaluate("document.querySelector('[data-bar-menu=projects]').hasAttribute('data-matter')"), false, "browsing the updated list is not a switch");
+    await click("[data-bar-menu=projects]");
+    await waitFor("document.querySelector('[data-project-panel]').hidden");
     await web.post(api("switch"), { item_id: null });
   });
 

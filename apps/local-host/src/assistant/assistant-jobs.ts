@@ -124,11 +124,12 @@ export class AssistantJobs {
     return !this.ports.store.cards(card.work_id).some(other => other.card_id !== card.card_id && other.job_step?.taskboard_id === step.taskboard_id && other.job_step.node_id === step.node_id);
   }
 
-  /** The card's link to its job, written once the card shows it running; a job that already ended settles the card now. */
-  async linkCard(card: StoredCard, step: { taskboard_id: string; node_id: string }): Promise<StoredCard> {
-    let linked: StoredCard;
-    try { linked = this.ports.store.updateCard(card, card.revision, { job_step: step }); } catch { return card; /* Changed meanwhile: that change decides. */ }
+  /** The card and step are already linked. Catch a job that ended before the handoff was saved. */
+  async settleLinkedCard(linked: StoredCard): Promise<StoredCard> {
+    const step = linked.job_step;
+    if (!step || this.#listening === null) return linked;
     const ended = (await this.#steps(step.taskboard_id).catch(() => [])).find(node => node.node_id === step.node_id && node.job.ended);
+    if (this.#listening === null) return linked;
     if (ended) this.#settleCards(linked.work_id, ended);
     return this.ports.store.card(linked.work_id, linked.card_id);
   }

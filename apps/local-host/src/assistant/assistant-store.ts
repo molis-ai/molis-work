@@ -183,6 +183,7 @@ export interface StoredCard {
   materials?: Array<{ title: string; text: string }>;
   /** The step of the background job it started (specs/prologue-adoption §6.0o): it stays running until that job ends. */
   job_step?: { taskboard_id: string; node_id: string };
+  started_work?: true;
   /** Choices its preparer gave editable fields (`AssistantPreparedCard.choices`): only these values run. */
   choices?: Record<string, AssistantCardChoice[]>;
   /**

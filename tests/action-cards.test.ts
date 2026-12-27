@@ -302,3 +302,74 @@ test("runActionCard prefers CardAuthority.discoverOne without listing the full d
   assert.equal(fallbackRan.status, "done");
   assert.equal(discoverCalls, 1);
 });
+
+test("D27: a click needs the actual revision number before anything can run", async () => {
+  const k = keeper();
+  const card = await k.draft({ title: "Draft" });
+  for (const revision of [[1], true, "1", "1e0"]) {
+    await assert.rejects(runActionCard(card, { revision: revision as never, values: {} }, k.ports), refused("conflict"));
+  }
+  assert.deepEqual(k.cards.get(card.card_id), card);
+  assert.equal(k.invoked.length, 0);
+});
+
+test("D27: an unreadable target blocks execution until its version can be checked", async () => {
+  const k = keeper();
+  const card = await k.draft({ todo_item_id: "t1", title: "Report" }, { editable: ["todo_item_id", "title"] });
+  const unavailable = { ...k.ports, readSubject: async () => null };
+  assert.deepEqual(await sweepActionCard(card, unavailable), card, "a temporary read failure is not a deletion");
+  await assert.rejects(runActionCard(card, { revision: 1, values: {} }, unavailable), refused("revoked"));
+  assert.equal(k.invoked.length, 0);
+  assert.equal(k.cards.get(card.card_id), card);
+  const result = await runActionCard(card, { revision: 1, values: { title: "Updated" } }, k.ports);
+  assert.equal(result.status, "done");
+  assert.deepEqual(k.invoked, [{ todo_item_id: "t1", title: "Updated" }]);
+});
+
+test("D27: an edit cannot retarget the original suggestion", async () => {
+  const k = keeper();
+  const card = await k.draft({ todo_item_id: "t1", title: "Report" }, { editable: ["todo_item_id", "title"] });
+  await assert.rejects(runActionCard(card, { revision: 1, values: { todo_item_id: "t2" } }, k.ports), refused("invalid"));
+  assert.equal(k.invoked.length, 0);
+  const fields = actionCardView(card).fields;
+  assert.equal(fields.find(f => f.key === "todo_item_id")?.editable, false);
+  assert.equal(fields.find(f => f.key === "title")?.editable, true);
+});
+
+test("D26: a failure following a background job cannot confirm the action or offer a plain retry", async () => {
+  const k = keeper();
+  const card = await k.draft({ title: "Report" });
+  const result = await runActionCard(card, { revision: 1, values: {} }, {
+    ...k.ports, started: async () => { throw new Error("Job status not available"); },
+  });
+  assert.equal(result.status, "unknown");
+  assert.deepEqual(result.outcome, { owner: "workbench", key: "common.action-card.unknown" });
+  assert.equal(result.presentation, undefined);
+  assert.equal(await runActionCard(result, { revision: result.revision, values: {} }, k.ports), result);
+  assert.equal(k.invoked.length, 1);
+});
+
+test("C-09: revocation while following a job leaves only the claim", async () => {
+  const k = keeper();
+  const card = await k.draft({ title: "Report" });
+  const stopped = new ActionError("actions.forbidden", "Revoked", { text_key: "" });
+  await assert.rejects(runActionCard(card, { revision: 1, values: {} }, {
+    ...k.ports, started: async () => { throw stopped; },
+  }), (e: unknown) => e === stopped);
+  const kept = k.cards.get(card.card_id)!;
+  assert.deepEqual([kept.revision, kept.status, actionCardStatus(kept)], [2, "running", "unknown"]);
+  assert.equal(k.invoked.length, 1);
+});
+
+test("C-09: a retry cancelled after the claim is no longer linked to the previous attempt", async () => {
+  const k = keeper();
+  const offered = await k.draft({ title: "Export" });
+  const first = await runActionCard(offered, { revision: 1, values: {} }, { ...k.ports, started: async () => true });
+  const failed = k.ports.store.update(first, first.revision, { status: "failed" });
+  const cancelled = new DOMException("Cancelled", "AbortError");
+  k.reply = async () => { throw cancelled; };
+  await assert.rejects(runActionCard(failed, { revision: failed.revision, values: {} }, k.ports), (error: unknown) => error === cancelled);
+  const current = k.cards.get(failed.card_id)!;
+  assert.equal(current.started_work, undefined);
+  assert.equal(actionCardStatus(current), "unknown");
+});

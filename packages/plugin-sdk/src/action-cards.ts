@@ -7,7 +7,7 @@ import { actionErrorBody, actionErrorKind, isAbortError, type ActionErrorBody } 
 import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "./ui/text-lookup.js";
 import { textArgs, tryOwnedTextRef, type TextOwner } from "./ui/text-lookup.js";
 import { recurrenceValueText } from "./ui/recurrence-text.js";
-import { tryUiText } from "./ui/text.js";
+import { tryUiText, UI_TEXT_UNAVAILABLE } from "./ui/text.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-lookup.js";
 
 /**
@@ -104,6 +104,8 @@ function isTextField(schema?: Schema): boolean {
 }
 const sameAction = (view: ActionView, ref: ExactActionReference) => view.capability_id === ref.capability_id && view.provider.provider_id === ref.provider_id;
 
+const subjectKeys = (kind: string) => [`${kind.replace(/[^a-zA-Z0-9]+/g, "_").toLowerCase()}_id`, "subject_id", "id"];
+
 /**
  * The one object a suggested change is about, when its action names a single kind and its input points at one:
  * `<kind>_id`, `subject_id` or `id` (the convention for change actions on an existing object).
@@ -111,12 +113,15 @@ const sameAction = (view: ActionView, ref: ExactActionReference) => view.capabil
 export function cardSubject(view: Pick<ActionView, "action" | "operation">, input: unknown): { kind: string; id: string } | null {
   if (view.operation !== "command" || view.action.subject_kinds.length !== 1 || !input || typeof input !== "object" || Array.isArray(input)) return null;
   const kind = view.action.subject_kinds[0]!, record = input as Record<string, unknown>;
-  for (const key of [`${kind.replace(/[^a-zA-Z0-9]+/g, "_").toLowerCase()}_id`, "subject_id", "id"]) {
+  for (const key of subjectKeys(kind)) {
     const value = record[key];
     if (typeof value === "string" && value) return { kind, id: value };
   }
   return null;
 }
+
+const isTargetField = (card: ActionCard, key: string, value: unknown) =>
+  !!card.target && value === card.target.id && subjectKeys(card.target.kind).includes(key);
 
 const isArrayField = (declared: Schema | undefined) => declared?.type === "array";
 
@@ -212,11 +217,13 @@ function outdated(card: ActionCard, input: unknown, ports: Pick<ActionCardPorts,
 }
 
 /** Why the object a card would change is no longer the one it was suggested for: deleted, or changed by hand since. */
-async function targetMoved(card: ActionCard, ports: Pick<ActionCardPorts, "readSubject">): Promise<OwnedTextRef | null> {
+async function targetMoved(card: ActionCard, ports: Pick<ActionCardPorts, "readSubject">, refuse?: ActionCardPorts["refuse"]): Promise<OwnedTextRef | null> {
   if (!card.target) return null;
   const now = await ports.readSubject(card.target);
   if (now === "missing") return said("common.action-card.target-deleted", textArg("title", card.target.title));
-  if (now && now.revision !== card.target.revision) return said("common.action-card.target-changed", textArg("title", card.target.title));
+  // A read outage is not a deletion. Leave the card in place on refresh, but never act on an unverified target.
+  if (!now && refuse) throw refuse("revoked", "Card target cannot be verified");
+  if (now && (now.subject.kind !== card.target.kind || now.subject.id !== card.target.id || now.revision !== card.target.revision)) return said("common.action-card.target-changed", textArg("title", card.target.title));
   return null;
 }
 
@@ -238,7 +245,7 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
   if (!Object.keys(values).length) return prepared;
   if (!plainObject(prepared)) throw refuse("invalid", "Card has no editable fields");
   for (const [key, raw] of Object.entries(values)) {
-    if (!permitted(key)) throw refuse("invalid", `Card field ${key} is not editable`);
+    if (!permitted(key) || isTargetField(card, key, prepared[key])) throw refuse("invalid", `Card field ${key} is not editable`);
     const [head, child] = key.split(".") as [string, string | undefined];
     const properties = (card.input_schema as Schema).properties;
     const schema = child ? actionFieldChild(properties?.[head], child) : properties?.[head];
@@ -333,9 +340,9 @@ export function actionCardStatus(card: Pick<ActionCard, "status" | "request_id" 
  */
 export async function runActionCard<Card extends ActionCard>(card: Card, input: { revision: number; values: Record<string, string> }, ports: ActionCardPorts<Card>): Promise<Card> {
   if (!["ready", "needs-input", "failed"].includes(card.status)) return card;
-  if (card.revision !== Number(input.revision)) throw ports.refuse("conflict", "Suggestion revision changed");
+  if (!Number.isSafeInteger(input.revision) || input.revision < 1 || card.revision !== input.revision) throw ports.refuse("conflict", "Suggestion revision changed");
   const prepared = preparedInput(card, input.values, ports.refuse);
-  const moved = outdated(card, prepared, ports) ?? await targetMoved(card, ports);
+  const moved = outdated(card, prepared, ports) ?? await targetMoved(card, ports, ports.refuse);
   if (moved) return ports.store.update(card, card.revision, { status: "stale", outcome: moved, failure_code: undefined });
   const stillMissing = card.missing.filter(item => { const value = plainObject(prepared) ? prepared[item.field] : undefined; return value === undefined || value === null || value === ""; });
   if (stillMissing.length) throw ports.refuse("invalid", "Required card answers are missing");
@@ -349,12 +356,19 @@ export async function runActionCard<Card extends ActionCard>(card: Card, input: 
   }
   let checked: unknown;
   try { checked = await authority.check(view, prepared); }
-  catch { throw ports.refuse("invalid", "Card input failed validation"); }
+  catch (error) {
+    if (isCancelledOrRevoked(error)) throw error;
+    throw ports.refuse("invalid", "Card input failed validation");
+  }
   const runs = checked === undefined ? prepared : checked;
+  if (card.target) {
+    const target = cardSubject(view, runs);
+    if (!target || target.kind !== card.target.kind || target.id !== card.target.id) throw ports.refuse("invalid", "Card target changed");
+  }
   // In flight from before the claim is written, so no read meets a claim with nothing running it.
   const requestId = globalThis.crypto.randomUUID();
   return trackActionCardRun(requestId, async () => {
-    let claimed = ports.store.update(card, card.revision, { status: "running", request_id: requestId, input: runs, missing: [], outcome: undefined, failure_code: undefined, presentation: undefined });
+    let claimed = ports.store.update(card, card.revision, { status: "running", request_id: requestId, started_work: undefined, input: runs, missing: [], outcome: undefined, failure_code: undefined, presentation: undefined });
     let result: unknown;
     try {
       result = await authority.invoke(claimed.reference, runs);
@@ -368,7 +382,14 @@ export async function runActionCard<Card extends ActionCard>(card: Card, input: 
       ? presentation.summary_text
       : presentation?.summary ? ownWords(presentation.summary) : summarizeResult(result);
     // Background work it started: the card shows it running, then how it ended.
-    if (await ports.started?.(view, result, claimed).catch(() => false)) return ports.store.update(claimed, claimed.revision, { status: "running", started_work: true, outcome: said("common.action-card.started") });
+    let started: boolean | undefined;
+    try { started = await ports.started?.(view, result, claimed); }
+    catch (error) {
+      // The call has already returned. Losing the receipt cannot turn it into a success or a retry.
+      if (isCancelledOrRevoked(error)) throw error;
+      return ports.store.update(claimed, claimed.revision, { status: "unknown", outcome: said("common.action-card.unknown") });
+    }
+    if (started) return ports.store.update(claimed, claimed.revision, { status: "running", started_work: true, outcome: said("common.action-card.started") });
     claimed = ports.store.update(claimed, claimed.revision, { status: "done", ...(outcome ? { outcome } : {}), ...(presentation ? { presentation } : {}) });
     return claimed;
   });
@@ -421,6 +442,8 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
   if (input || card.missing.length) {
     for (const key of [...new Set([...(input ? Object.keys(input) : []), ...card.missing.map(item => item.field)])]) {
       const value = input?.[key];
+      const target = isTargetField(card, key, value) ? card.target : undefined;
+      if (target) { fields.push({ key, label: labelOf(key, properties[key]), value: target.title, editable: false }); continue; }
       const editable = card.editable.includes(key) || missingField(key);
       // One level of nesting is shown field by field, the way the person reads it; the parent's permission carries down. A repeat rule is one thing.
       const repeats = recurrenceValueText(properties[key], value);
@@ -442,11 +465,9 @@ export function actionCardView(card: ActionCard & { readonly run_id?: string | n
           ...(isArrayField(declared) ? { multiple: true, raw: JSON.stringify(now) } : now[0] !== undefined ? { raw: now[0] } : {}) });
         continue;
       }
-      // The object it acts on reads by its title, not by its identifier.
-      const target = !editable && card.target?.title && value === card.target.id ? card.target.title : null;
-      fields.push({ key, label: labelOf(key, properties[key]), value: target ?? (value !== undefined ? valueOf(key, value, properties[key]) : ""), editable, ...choices(properties[key], value, readText, readTitle) });
+      fields.push({ key, label: labelOf(key, properties[key]), value: value !== undefined ? valueOf(key, value, properties[key]) : "", editable, ...choices(properties[key], value, readText, readTitle) });
     }
-  } else fields.push({ key: "", label: readText("common.action-field.content") || "Content", value: actionFieldValue("", card.input, undefined, readText), editable: false });
+  } else fields.push({ key: "", label: readText("common.action-field.content") || UI_TEXT_UNAVAILABLE, value: actionFieldValue("", card.input, undefined, readText), editable: false });
   return { card_id: card.card_id, revision: card.revision, run_id: card.run_id ?? null, title: card.title, summary: card.summary, provider: card.provider,
     capability_title: card.capability_title, capability_id: card.reference.capability_id, provider_id: card.reference.provider_id, effect: card.effect, fields, missing: card.missing, status: actionCardStatus(card),
     ...(card.outcome ? { outcome: card.outcome } : {}), ...(card.presentation ? { presentation: card.presentation } : {}), ...(card.from ? { from: { ...card.from } } : {}), ...(card.source_object ? { source_object: { ...card.source_object } } : {}),

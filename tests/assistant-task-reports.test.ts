@@ -1157,7 +1157,15 @@ test("P1-05 action cards on graphless works open a work graph on demand, bind jo
     const beforeRun = store.get("user", placed.work_id);
     assert.deepEqual([beforeRun.session_id, beforeRun.taskboard_id], [null, undefined], "offerFromPage work starts without session or graph");
 
+    // Every visible handoff to the background must already point to the step that will settle the card.
+    const handoffs: unknown[] = [];
+    const stop = store.onChange(workId => {
+      if (workId !== placed.work_id) return;
+      const current = store.card(workId, placed.card.card_id);
+      if ("started_work" in current && current.started_work) handoffs.push(current.job_step);
+    });
     const ran = await service.offers.runCard(placed.work_id, placed.card.card_id, { revision: placed.card.revision });
+    stop();
     assert.equal(ran.status, "running", "card stays running while following its background job");
     const afterRunWork = store.get("user", placed.work_id);
     assert.ok(afterRunWork.session_id, "follow created and persisted the work session");
@@ -1166,6 +1174,7 @@ test("P1-05 action cards on graphless works open a work graph on demand, bind jo
     const expectedNodeId = `job.${placed.work_id}.${AssistantReportRounds.followedKey("plugin:demo", "job-1")}`;
     const storedCard = store.card(placed.work_id, ran.card_id);
     assert.deepEqual(storedCard.job_step, { taskboard_id: afterRunWork.taskboard_id, node_id: expectedNodeId }, "card bound job_step to the new graph node");
+    assert.deepEqual(handoffs, [storedCard.job_step], "no durable running state without a link, even across a restart");
     const runningView = await service.read(placed.work_id);
     assert.deepEqual(runningView.jobs?.map(job => [job.job_id, job.node_id, job.state, job.card_id]), [["job-1", expectedNodeId, "running", ran.card_id]]);
 
@@ -1227,7 +1236,12 @@ test("P1-05 action cards on graphless works open a work graph on demand, bind jo
       failOpen = false;
       failFollow = false;
       const jobId = `job-${nextJob}`;
-      assert.equal(failedRan.status, "done", `when boards.${mode} fails, card does not hang as running`);
+      assert.equal(failedRan.status, "unknown", `when boards.${mode} fails, no completion has been observed`);
+      assert.deepEqual(failedRan.outcome, { owner: "workbench", key: "common.action-card.unknown" });
+      const launched = nextJob;
+      const again = await service.offers.runCard(cardPlaced.work_id, failedRan.card_id, { revision: failedRan.revision });
+      assert.equal(again.status, "unknown");
+      assert.equal(nextJob, launched, "the original task may be running and cannot be started again");
       assert.equal(store.card(cardPlaced.work_id, failedRan.card_id).job_step, undefined);
       assert.equal(store.setting("user", `followed-jobs:${cardPlaced.work_id}`), null, `boards.${mode} failure never claims followed-jobs`);
       if (mode === "open") assert.equal(store.get("user", cardPlaced.work_id).taskboard_id, undefined);

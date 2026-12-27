@@ -112,7 +112,8 @@ test("deleting a project clears its memories and its Characters' from the store 
 
 test("one also used elsewhere, forgotten a moment before the project is deleted, stops neither", { timeout: 90_000 }, async t => {
   const { service, purge } = await memoryHome(t), caller = { ...person("project-gone"), operation_id: "forget-just-now" };
-  const both = (await keep(service, person("project-gone"), { spaces: ["project-gone", "project-kept"], text: "两边都用要点列表", said: "两边都用要点列表" })).memory!;
+  await assert.rejects(keep(service, person("project-gone"), { spaces: ["project-gone", "project-kept"], text: "两边都用要点列表", said: "两边都用要点列表" }), { code: "memory.scope" });
+  const both = (await keep(service, person(null), { spaces: ["project-gone", "project-kept"], text: "两边都用要点列表", said: "两边都用要点列表" })).memory!;
   await service.forget(caller, [both.memory_id]);
   assert.deepEqual(await purge("project-gone"), { removed: 0 });
   service.takeBack(person("project-kept"), "forget-just-now");

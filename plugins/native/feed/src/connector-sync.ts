@@ -118,9 +118,6 @@ export class FeedConnectorSync {
       const retryAfterAt = typeof connectorReceipt.retry_after_at === "string"
         ? connectorReceipt.retry_after_at
         : undefined;
-      const message = typeof connectorReceipt.message === "string"
-        ? connectorReceipt.message
-        : "Provider request failed safely";
       const action = typeof connectorReceipt.recovery_action === "string"
         ? connectorReceipt.recovery_action
         : undefined;
@@ -139,7 +136,7 @@ export class FeedConnectorSync {
           last_error_code: listenerResult.error_code,
           updated_at: completedAt,
         });
-        this.ports.appendEvent(this.projectId, latest.source_id, "feed_connector.sync_failed", journalReason("feed.journal.connector-failed", { name: latest.name, message }), {
+        this.ports.appendEvent(this.projectId, latest.source_id, "feed_connector.sync_failed", journalReason(connectorFailureKey(failure), { name: latest.name }), {
           failure,
           ...(action ? { action } : {}),
           ...(retryAfterAt ? { retry_after_at: retryAfterAt } : {}),
@@ -196,7 +193,15 @@ export class FeedConnectorSync {
 
 }
 
-/** The provider's receipt stays in the journal. The refusal uses its structured failure, never the provider's prose. */
+/** The provider's prose stays in the pull receipt. The project journal names the source and the next step. */
+function connectorFailureKey(failure: string) {
+  if (failure === "needs_auth") return "feed.journal.connector-reauthorize";
+  if (failure === "configuration") return "feed.journal.connector-configuration";
+  if (failure === "rate_limited") return "feed.journal.connector-limited";
+  if (failure === "stale_history") return "feed.journal.connector-expired";
+  return "feed.journal.connector-failed";
+}
+
 function connectorFailureText(failure: string, name: string) {
   if (failure === "needs_auth") return { key: "feed.error.source-reauthorize", args: { name } };
   if (failure === "configuration") return { key: "feed.error.pull-configuration" };

@@ -170,7 +170,7 @@ test("RAC-2361 RAC-496 SLIM-05: a library with a higher user_version opens idemp
   try { assert.equal(opened.db.pragma("user_version", { simple: true }), tooNew, "user_version is preserved as it was"); } finally { opened.close(); }
 });
 
-test("RAC-497 SLIM-05: Feed's partition library opens idempotently across user_version while refusing foreign storage spaces (C-11)", t => {
+test("RAC-497 SLIM-05: Feed's partition library opens idempotently and preserves a higher user_version", t => {
   const home = scratchHome(t);
   const scope = partitionPluginScope(home, "project-1", FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
   mkdirSync(scope.root, { recursive: true });

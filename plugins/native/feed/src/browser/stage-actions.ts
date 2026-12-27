@@ -204,9 +204,14 @@ async function runItemAction(
       host.openItem(surface, result.goal_id!);
       void page.refreshSubject("feed_item", itemId).catch(page.error);
     } else {
-      await page.reread(check, page.refreshSubject("feed_item", itemId));
       const done = ACTION_DONE[name];
-      if (done && !page.holds(check)) host.showToast(uiText.text(done));
+      try { await page.reread(check, page.refreshSubject("feed_item", itemId)); }
+      catch (error) {
+        // The write succeeded. Keep its receipt even when the list could not be read back.
+        if (done && host.scope.alive) host.showToast(uiText.text(done));
+        throw error;
+      }
+      if (done && host.scope.alive && !page.holds(check)) host.showToast(uiText.text(done));
     }
   } catch (error) {
     page.failed(check, error, () => page.error(error, q("[data-feed-action-status]", action.closest("[data-feed-detail]") || host.root)));

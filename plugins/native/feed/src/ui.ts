@@ -41,7 +41,6 @@ export interface FeedUiEntry {
   readonly updated_at: string;
   readonly read: boolean;
   readonly attention_rank: number;
-  /** HTML owned by another contribution and mounted in the Feed detail slot. */
 }
 
 export interface FeedUiSource extends SourceRecord {

@@ -1,4 +1,4 @@
-import { isDeepStrictEqual } from "node:util";
+import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   ConnectorHostApi,
@@ -165,6 +165,8 @@ export class ListenerHost implements ListenerHostApi {
       // cursor, so a failure or a cancel between batches keeps what was read.
       let connectorReceipt: Awaited<ReturnType<ConnectorHostApi["invoke"]>>, cursorAfter: unknown, read = 0;
       let first: boolean | undefined;
+      const seen = new Set<string>();
+      const cursorKey = (value: unknown) => sha256(canonicalJsonText(value ?? {}, "literal")!);
       for (let intent = input.intent; ; intent = first ? { sync_mode: "first_read" } : input.intent?.sync_mode === "rebuild_cursor" ? { sync_mode: "catch_up" } : undefined) {
         await beforeEffect();
         const checkpoint = this.checkpoint(input.project_id, input.source_id);
@@ -195,7 +197,11 @@ export class ListenerHost implements ListenerHostApi {
           }
           await take(delivery);
         }
-        if (!more || isDeepStrictEqual(cursor_after, checkpoint.cursor)) break;
+        if (!more) break;
+        if (!seen.size) seen.add(cursorKey(checkpoint.cursor));
+        const next = cursorKey(cursor_after);
+        if (seen.has(next)) throw listenerErrors.connector_failed("Connector repeated a cursor while reporting more results", { key: "feed.error.pull-interrupted" });
+        seen.add(next);
         await this.write(() => this.advanceCursor(input.project_id, input.source_id, cursor_after));
       }
       await beforeEffect();
@@ -206,7 +212,7 @@ export class ListenerHost implements ListenerHostApi {
           ...run,
           phase: "terminal",
           outcome: "completed",
-          empty: read === 0,
+          empty: read === 0 && run.created_count === 0 && run.deduped_count === 0,
           connector_receipt: { ...summarizeConnectorReceipt(connectorReceipt), event_count: read },
           completed_at: completedAt,
           updated_at: completedAt,

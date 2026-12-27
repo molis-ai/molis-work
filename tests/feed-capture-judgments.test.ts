@@ -69,9 +69,16 @@ test("Feed capture asks its rules, keeps judgment history and survives a reopen"
     assert.deepEqual(opened.judgment, judgment);
     assert.ok(f.history().some(record => record.subject.id === "old-item"));
     assert.ok((await actions.invoke(feedRuleActions.judgments, {})).uses.some(use => use.rule_id === original.rule_id && use.available));
-    const ids = ["admit", "leave", "failure"].map(title => feed.ingestItem({ source, externalId: title, title, summary: "原消息正文", occurredAt: new Date().toISOString(), attention: false }).item.item_id);
+    const ids = ["admit", "leave", "failure"].map(title => feed.ingestItem({ source, externalId: title, title, summary: "原消息正文", occurredAt: new Date().toISOString(), attention: false,
+      attachments: title === "admit" ? [{ attachment_id: "quote", name: "清单.pdf", media_type: "application/pdf", byte_length: 130 }] : [],
+    }).item.item_id);
+    const preview = await actions.invoke(feedRuleActions.preview, { source_id: source.source_id });
+    const sample = preview.samples.find(row => row.item_id === ids[0]);
+    assert.ok(sample && sample.input.includes("清单.pdf"), "the preview includes attachment names");
+    assert.equal(f.inputs.length, 0, "preview does not invoke the provider");
     await actions.invoke(feedRuleActions.evaluate, { item_ids: ids });
     assert.equal(f.inputs.length, 3);
+    assert.ok(f.inputs.includes(sample.input), "the preview and the actual judgment use the same input");
     const entries = feed.listInboxEntries(runtime.project_id).filter(entry => ids.includes(entry.subject_id));
     assert.equal(entries.length, 2);
     assert.equal(entries.find(entry => entry.subject_id === ids[2])!.detail.needs_review, true);

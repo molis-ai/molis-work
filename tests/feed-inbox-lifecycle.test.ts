@@ -14,6 +14,7 @@ import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import { FEED_ACTION_PERMISSIONS, feedManifest, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication, createLocalFeedSourceService, feedDatabaseOf, pullLocalDueSource } from "./fixtures/feed-library.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { repositoryDns } from "./fixtures/research-library.js";
 
 type FeedApp = ReturnType<typeof createLocalFeedApplication>;
 type SourceRecord = Parameters<FeedApp["ingestItem"]>[0]["source"];
@@ -258,7 +259,9 @@ function researchTree(claim: string): Map<string, string> {
     [`${path}/manifest.json`, manifest], [`${path}/research.json`, research], [`${path}/report.md`, report]]);
 }
 
-test("syncing a research library again after a package was republished under the same id refreshes its Feed item", { timeout: 30_000 }, async () => {
+test("syncing a research library again after a package was republished under the same id refreshes its Feed item", { timeout: 30_000 }, async t => {
+  // The repository below is local. Resolve the fixture to a public address independently of the machine’s DNS.
+  repositoryDns(t, "93.184.216.34");
   const home = mkdtempSync(join(tmpdir(), "molis-work-research-republish-"));
   const bin = join(home, "bin"), tree = join(home, "tree"), previousEnvironment = { PATH: process.env.PATH, tree: process.env.FAKE_GIT_TREE };
   const publish = (claim: string) => {

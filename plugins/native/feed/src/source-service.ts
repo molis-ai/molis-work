@@ -183,15 +183,14 @@ export class FeedSourceService {
       if (this.feed.sources.stored(this.projectId).some(row => row.definition_id === source.definition_id && row.source_id !== sourceId && changed.matches(row.config))) {
         throw feedErrors.source_idempotency_conflict("Source already exists", { key: "feed.error.source-exists" });
       }
-      // The settings form sends the address along with a new name: only another address starts over.
+      // A caller may repeat the address along with a new name. Only another address starts over.
       moved = !changed.matches(source.config);
       config = changed.config;
       if (moved) cursor = {};
     }
     const updated = this.feed.sources.upsert({
       ...source, name, description, config: { ...config, ...(scope == null ? {} : { scope }) }, cursor,
-      ...(!changed ? {} : { status: source.enabled ? "active" : "paused", last_error_code: null }),
-      ...(moved ? { last_sync_at: null, last_outcome: null } : {}), updated_at: now,
+      ...(moved ? { status: source.enabled ? "active" : "paused", last_error_code: null, last_sync_at: null, last_outcome: null } : {}), updated_at: now,
     });
     this.ports.appendEvent(this.projectId, updated.source_id, "feed_source.configuration_updated", journalReason("feed.journal.configuration-updated"));
     return updated;

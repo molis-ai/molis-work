@@ -4,6 +4,7 @@ import test from "node:test";
 import type { FeedItemRecord } from "@molis-ai/molis-work-plugin-feed";
 import { renderRichText, richPlainText } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { renderPersistedFeedItemDetail } from "./workbench-renderer-fixture.js";
+import { pageText } from "./fixtures/page-text.js";
 
 const MIXED_BODY = `Bumps [eslint](https://github.com/eslint/eslint) from 9.39.5 to 10.8.1.
 
@@ -103,5 +104,6 @@ test("persisted Feed detail uses clean summary and safe rich body", () => {
 
 test("persisted Feed detail keeps an explicit empty-body fallback", () => {
   const html = renderPersistedFeedItemDetail(feedItem({ body: null, summary: "" }));
-  assert.match(html, /<div class="feed-rich-content"><p>这条消息没有可显示的正文。<\/p>\s*<\/div>/);
+  const empty = pageText("zh", "feed")("feed.ui.message-has-no-displayable-body");
+  assert.equal(html.match(/<div class="feed-rich-content"><p>([^<]+)<\/p>\s*<\/div>/)?.[1], empty);
 });

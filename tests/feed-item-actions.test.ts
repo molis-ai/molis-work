@@ -4,12 +4,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
-import { feedItemActions } from "@molis-ai/molis-work-plugin-feed";
+import { LocalProjectDatabase, seedDemoBoard, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
+import { feedItemActions, feedManifest } from "@molis-ai/molis-work-plugin-feed";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { pageText } from "./fixtures/page-text.js";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { HOME_ACTION_PERMISSIONS } from "../apps/local-host/dist/home-actions.js";
 import { homeOfferActions, type HomeActionOffers } from "../apps/local-host/dist/home-actions.js";
@@ -33,15 +35,20 @@ test("Feed item commands are directory actions: Home prepares and runs them, the
   const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...HOME_ACTION_PERMISSIONS, ...(await host.localPersonContext(reference)).permissions, "context-ledger:write"] };
   const client = host.actionClient(reference);
   const actions = bindActionClient(client, () => caller);
-  const prepare = async (itemId: string, context = caller) => await client.invoke(context, homeOfferActions.offers, { subject: { kind: "feed_item", id: itemId }, request_id: "req-" + itemId }) as HomeActionOffers;
+  installHostUiText();
+  const owner = pluginPackageText(feedManifest);
+  assert.ok(owner);
+  const localized = <T>(run: () => T, locale: "en" | "zh" | "ja" = "en") => runWithLocale(locale, () => runWithRegisteredText(owner, run));
+  const prepare = (itemId: string, context = caller, locale: "en" | "zh" | "ja" = "en") =>
+    localized(() => client.invoke(context, homeOfferActions.offers, { subject: { kind: "feed_item", id: itemId }, request_id: "req-" + itemId }) as Promise<HomeActionOffers>, locale);
   const run = (itemId: string, offer: HomeActionOffers["offers"][number]) => {
     const { availability: _availability, ...selected } = offer;
-    return actions.invoke(homeOfferActions.execute, { subject: { kind: "feed_item", id: itemId }, request_id: "req-" + itemId, offer: selected });
+    return localized(() => actions.invoke(homeOfferActions.execute, { subject: { kind: "feed_item", id: itemId }, request_id: "req-" + itemId, offer: selected }));
   };
   try {
     // Goals confirms the promoted input through the ledger; a caller missing that permission cannot start a partial promotion.
     const withoutLedger = { ...caller, permissions: caller.permissions.filter(permission => permission !== "context-ledger:write") };
-    assert.ok(!(await prepare(third.item_id, withoutLedger)).offers.some(offer => offer.title === "Create a goal"));
+    assert.ok(!(await prepare(third.item_id, withoutLedger)).offers.some(offer => offer.offer_id === "feed.promote"));
     // Feed links the item to its Goal through the platform's ledger, so promotion declares `context-ledger:write` itself: the directory
     // does not list it to a caller without that permission, and a direct call is refused below.
     const declared = (await client.discover(caller)).find(view => view.capability_id === feedItemActions.promote.capability_id)!;
@@ -62,28 +69,35 @@ test("Feed item commands are directory actions: Home prepares and runs them, the
 
     // The offers come from Feed's own declaration, named for what they do; on this machine the last action wins, so no offer carries a revision.
     const offered = await prepare(first.item_id);
-    assert.deepEqual(offered.offers.map(offer => offer.title), ["Add to Inbox", "Save as material", "Create a goal", "Dismiss"]);
+    for (const locale of ["en", "zh", "ja"] as const) {
+      const words = pageText(locale, "feed");
+      const result = locale === "en" ? offered : await prepare(first.item_id, caller, locale);
+      assert.deepEqual(result.offers.map(offer => [offer.offer_id, offer.title]), [
+        ["feed.inbox", words("feed.item.offer.inbox")], ["feed.save", words("feed.item.offer.save")],
+        ["feed.promote", words("feed.item.offer.promote")], ["feed.archive", words("feed.item.offer.archive")],
+      ]);
+    }
     assert.ok(offered.offers.every(offer => offer.availability.available && offer.recommendation_key), JSON.stringify(offered));
     assert.ok(offered.offers.every(offer => (offer.input as { item_id: string }).item_id === first.item_id && !("expected_revision" in (offer.input as object))));
 
-    const saved = await run(first.item_id, offered.offers.find(offer => offer.title === "Save as material")!) as { title: string; result: { item: { disposition: string } } };
-    assert.equal(saved.title, "Save as material");
+    const saved = await run(first.item_id, offered.offers.find(offer => offer.offer_id === "feed.save")!) as { title: string; result: { item: { disposition: string } } };
+    assert.equal(saved.title, pageText("en", "feed")("feed.item.offer.save"));
     assert.equal(saved.result.item.disposition, "saved");
     const after = await prepare(first.item_id);
-    assert.deepEqual(after.offers.map(offer => offer.title), ["Add to Inbox", "Create a goal", "Dismiss"]);
+    assert.deepEqual(after.offers.map(offer => [offer.offer_id, offer.title]), offered.offers.filter(offer => offer.offer_id !== "feed.save").map(offer => [offer.offer_id, offer.title]));
 
     // An offer the item no longer has is not replayed.
-    await assert.rejects(run(first.item_id, offered.offers.find(offer => offer.title === "Save as material")!), { code: "actions.offer_changed" });
+    await assert.rejects(run(first.item_id, offered.offers.find(offer => offer.offer_id === "feed.save")!), { code: "actions.offer_changed" });
 
-    await run(first.item_id, after.offers.find(offer => offer.title === "Add to Inbox")!);
+    await run(first.item_id, after.offers.find(offer => offer.offer_id === "feed.inbox")!);
     const { items: entries } = await actions.invoke(inboxActions.list, {});
     assert.ok(entries.some(entry => entry.subject_type === "feed_item" && entry.subject_id === first.item_id && entry.status === "open"));
-    assert.ok(!(await prepare(first.item_id)).offers.some(offer => offer.title === "Add to Inbox"));
+    assert.ok(!(await prepare(first.item_id)).offers.some(offer => offer.offer_id === "feed.inbox"));
 
-    const promoted = await run(second.item_id, (await prepare(second.item_id)).offers.find(offer => offer.title === "Create a goal")!) as { result: { goal_id: string; created: boolean; item: { linked_goal_id: string | null } } };
+    const promoted = await run(second.item_id, (await prepare(second.item_id)).offers.find(offer => offer.offer_id === "feed.promote")!) as { result: { goal_id: string; created: boolean; item: { linked_goal_id: string | null } } };
     assert.equal(promoted.result.created, true);
     assert.equal(promoted.result.item.linked_goal_id, promoted.result.goal_id);
-    assert.ok(!(await prepare(second.item_id)).offers.some(offer => offer.title === "Create a goal"));
+    assert.ok(!(await prepare(second.item_id)).offers.some(offer => offer.offer_id === "feed.promote"));
 
     // Without Feed write permission the same offers are listed but cannot run.
     const reader = { ...caller, permissions: caller.permissions.filter(permission => permission !== "feed:write") };
@@ -94,7 +108,8 @@ test("Feed item commands are directory actions: Home prepares and runs them, the
     const archived = await table.handle({ method: "POST", pathname: `${FEED_API}/items/${third.item_id}/archive`, query: new URLSearchParams(), body: {} });
     assert.equal(archived?.status, 200);
     assert.equal((archived?.body as { item: { disposition: string } }).item.disposition, "archived");
-    assert.deepEqual((await prepare(third.item_id)).offers.map(offer => offer.title), ["Restore to Feed"]);
+    assert.deepEqual((await prepare(third.item_id)).offers.map(offer => [offer.offer_id, offer.title]),
+      [["feed.restore", pageText("en", "feed")("feed.item.offer.restore")]]);
     // An ignored item comes back through restore; saving it directly is refused as a transition, whatever revision the page last read.
     const ignored = await table.handle({ method: "POST", pathname: `${FEED_API}/items/${third.item_id}/save`, query: new URLSearchParams(), body: { expected_revision: third.revision } }).catch(actionErrorResponse);
     assert.deepEqual([ignored?.status, (ignored?.body as { code: string }).code], [400, "feed.invalid_transition"]);

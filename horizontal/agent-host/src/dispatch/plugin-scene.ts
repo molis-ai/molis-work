@@ -1,5 +1,4 @@
 import { requireSynchronous, type WorkExecutorNews, type WorkExecutorRunControl, type WorkExecutorSessionState } from "@molis-ai/molis-work-contracts/platform/actions";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
 import { openWaits, queuedByPerson, type AgentCollaborationOpenWait, type AgentCollaborationSessionView, type AgentCollaborationWait, type AgentContinuationStartAnswer, type AgentConversationBoardPort, type AgentHandout, type AgentSubagentReturn } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentRoundOver, isTerminalAgentPhase, planTextMaterial, stoppedByPerson, type AgentActionReviewControl, type AgentCreateSessionRequest, type AgentDelegation, type AgentRunHandle, type AgentRunPhase, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionOwner, type AgentSessionRef, type AgentStartInput, type AgentStartRequest, type AgentSubagentRequestResult, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -46,6 +45,8 @@ export interface PluginDispatchPorts {
    * `part` are the same. `since`: it has been so since then, with nobody here to tell it. What is no news any more by now is not told anew.
    */
   tell(of: DispatchConversation, part: DispatchConversation, news: WorkExecutorNews | null, since?: string): void;
+  /** How the last round of one of the plugin's own ended is old news: another began, or the person put it away. */
+  passed(of: DispatchConversation): void;
   /** One of the plugin's own conversations began a round, or stands otherwise than before: its pages read them again. */
   changed(): void;
   /** What it may start now, outside any call of its own. `part`: for a round of that part, whose role may have rules of its own. */
@@ -286,7 +287,13 @@ export class PluginDispatches {
   async newsForCaller(id: string): Promise<WorkExecutorNews | null> { const told = await this.#toldOf(id); return told?.caller ? told.news : null; }
   /** A round was taken by the runtime, whoever started it (`AgentHost.start`): one of its own is followed to its end. A part is followed where it is started. */
   began({ ref: run, frozen }: AgentRunHandle): void {
-    if (frozen.one_call || !this.#isOwn(run.session_id)) return;
+    const own = this.#isOwn(run.session_id);
+    if (frozen.one_call || !own) return;
+    this.ports.passed(own);
+    this.#watch(run);
+  }
+  /** Told of as it stands, each time that is otherwise, until it is over. */
+  #watch(run: AgentRunRef): void {
     let last: AgentRunPhase | undefined;
     const off = this.#adapter.observe(run, ({ phase }) => {
       if (phase === last) return;
@@ -300,7 +307,7 @@ export class PluginDispatches {
     void this.#boards.handouts.load(id).then(() => { if (this.#isOwn(id)) this.#news(id); }).catch(error => { if (!this.#closed) this.ports.failures.failed(id, error); });
   }
   /** The person put one of its own away or deleted it, so nothing may be left to read of it: what it asked is asked no more. */
-  over(id: string): void { const of = { space: this.ports.owner.project_id, id, session_id: id, title: "", role: null }; this.ports.tell(of, of, null); }
+  over(id: string): void { const of = { space: this.ports.owner.project_id, id, session_id: id, title: "", role: null }; this.ports.tell(of, of, null); this.ports.passed(of); }
   #isOwn(id: string): DispatchConversation | undefined {
     const of = this.#conversation(id);
     return of && !of.taken && !of.handed_on ? of : undefined;
@@ -626,12 +633,15 @@ export class PluginDispatches {
   /** What a part comes to is told one after the other, as it then stands. One that waits after its round is looked at again until it waits no more. */
   readonly #telling = new Map<string, Promise<void>>();
   readonly #waiting = new Map<string, () => void>();
-  /** What one that has no name yet is told of by: the first line of what the person began it with. */
-  #begunWith(id: string): string { return cutHead(this.#boards.handouts.session(id)?.rounds.find(round => round.given?.person)?.given?.text.trim().split("\n", 1)[0] ?? "", 60); }
+  /** The name its plugin has given it since its round began, where that plugin keeps names of its own. Empty while there is none: it is told of without one. */
+  async #nameThere({ space, item_id }: DispatchConversation): Promise<string> {
+    if (item_id === undefined) return "";
+    return (await this.ports.takers?.read(space, { plugin_id: this.ports.owner.plugin_id, session_id: item_id }).catch(() => undefined))?.title.trim() ?? "";
+  }
   /** `late`: nobody was here to tell it as it happened, so only what is news still is told (`tell`). */
   #news(id: string, late = false): void {
     const told = (this.#telling.get(id) ?? Promise.resolve()).then(async () => {
-      const mine = this.#isOwn(id), own = mine && { ...mine, title: mine.title || this.#begunWith(id) }, part = own ?? this.#conversation(id), told = own && await this.#toldOf(id);
+      const mine = this.#isOwn(id), told = mine && await this.#toldOf(id), own = mine && { ...mine, title: mine.title || (told?.here ? await this.#nameThere(mine) : "") }, part = own ?? this.#conversation(id);
       // One of its own is opened by its id, which is all a plugin without code knows it by.
       const of = own ? { item_id: id, ...own } : part && this.dispatches.scene.parentOf(part);
       if (!part || !of || this.#closed) return;
@@ -681,7 +691,11 @@ export class PluginDispatches {
       if (signal?.aborted) return;
       if (phase === null || phase !== undefined && phase !== "cancelled" && isTerminalAgentPhase(phase)) continue;
       await handouts.load(id);
-      if (this.#isOwn(id)) this.#news(id, true);
+      if (!this.#isOwn(id) || signal?.aborted) continue;
+      this.#news(id, true);
+      // One that still asks is answered, or closed with what it asks, from here on.
+      const open = (await this.#adapter.readSession(this.#ref(id))).latest_run;
+      if (open && !isTerminalAgentPhase(open.phase) && !signal?.aborted) this.#watch(open.ref);
     } catch (error) { this.ports.failures.failed(id, error); }
   }
 

@@ -656,8 +656,9 @@ export class AgentHost implements AgentHostApi {
     if (handing) resolvedTextMaterials.push(...handing.materials);
     const done_when = handouts?.session(session_id)?.done_when;
     if (done_when !== undefined && !byPerson(handouts!, session_id, opens)) resolvedTextMaterials.push(planTextMaterial({ material_id: "done-when", title: "What counts as done", text: done_when }));
-    // What whoever started it tells the person of what goes on from it stays theirs to tell.
-    const caller_tells = authority.caller_tells ?? (request.continued_from && (await this.#roundOf(runtimeId, request.session, request.continued_from)).frozen.caller_tells);
+    // What whoever started it tells the person of what goes on from it stays theirs to tell: as the platform has it go on, or takes up an answer. One the
+    // person has go on themselves is theirs, and nobody follows it for whoever handed over the work before it.
+    const caller_tells = authority.caller_tells ?? ((authority.goes_on || request.resume_answer) && request.continued_from && (await this.#roundOf(runtimeId, request.session, request.continued_from)).frozen.caller_tells);
     // So is whose work it is: what it changes was changed for that, however many rounds it takes (S-partition-wake-scope).
     const pieces_of_work = authority.pieces_of_work?.length ? authority.pieces_of_work : handouts ? workOfRounds(handouts, session_id, authority.goes_on === "wait" ? await waitedWith(adapter, session, opens.from) : [opens.from ?? asked_in]) : [];
     const { validateCharacter, assertBeforeStart: checkStart, beforeStart, beforeDispatch, assertBeforeDispatch } = startGuards(authority, character, request);

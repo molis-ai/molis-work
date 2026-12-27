@@ -91,6 +91,19 @@ test("whoever may start no round has one do no more, and can still stop it", { t
   await assert.rejects(w.dispatches.controlOwn(of, { run_id, kind: "stop" }, call), { text_key: "workbench.agent-host.error.round-ended" });
 });
 
+test("what whoever handed the work over tells itself holds for what goes on from it, and not for a round the person has go on there themselves", { timeout: 60_000 }, async t => {
+  const w = await world(t, { parent: [() => "Done.", () => "Done again."], part: [] }), by = await w.authority(), of = await w.dispatches.open({ title: "Figures", role_id: "talker" }, by);
+  const first = await w.dispatches.startOwn(of, { task: "Check." }, { ...by, caller_tells: ["asks", "end"] });
+  await w.ended(first);
+  await until(async () => (await w.dispatches.newsForCaller(of.id))?.what === "done");
+  // "Go on" on the plugin's page: from the last round, in the person's name.
+  const { ref: next } = await w.host.start("prologue", { ...OWNER, session: { runtime_id: "prologue", session_id: of.id }, role_id: "talker", task: "Go on.", continued_from: first }, by);
+  await w.ended(next);
+  await until(async () => w.told.get(of.id)?.key === `round-done:${next.run_id}`);
+  assert.equal(await w.dispatches.newsForCaller(of.id), null);
+  assert.deepEqual(w.failures, []);
+});
+
 test("a question left open over a restart is taken up by the next round once it is answered, told and tied as before", { timeout: 60_000 }, async t => {
   const w = await world(t, { parent: [() => ({ name: "ask-user", input: { purpose: "person", why: "Which month counts?" } })], part: [] }), by = await w.authority();
   const of = await w.dispatches.open({ title: "Figures", role_id: "talker", done_when: DONE }, by), first = await w.dispatches.startOwn(of, { task: "Check." }, { ...by, caller_tells: ["end"] });

@@ -5,7 +5,7 @@ import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import type { AgentWorks } from "./agent-works.js";
 import { isPlatformAgent } from "./agent-definitions/builtin-agents.js";
 import type { SharedAssistantStore } from "./assistant/assistant-store.js";
-import { ownAsksOver, tellPart } from "./notifications/parts.js";
+import { endPassed, ownAsksOver, tellPart } from "./notifications/parts.js";
 import { existingPartitionPluginHost } from "./partition-plugin-hosts.js";
 import { onPluginChanged } from "./partition-plugin-scope.js";
 import { onHomePermissionRevoked } from "./permission-host.js";
@@ -27,7 +27,7 @@ export function bindPluginDispatches(caller: HostPluginCaller, project_id: strin
   host.bindDispatches(owner, new PluginDispatches(host, { owner, slots: home.dispatchSlots(LOCAL_PERSON_ACTOR_ID), failures: dispatching, assertActive: () => caller.assertActive(), assertMayStart, authorize, ...(takers ? { takers } : {}),
     // What a part asks stands in the conversation that handed it out, on this plugin's page.
     tell: (of, part, news, since) => { tellPart(homeDirectory, owner, of, part, news, since); if (of.id !== part.id) conversationsChanged(homeDirectory, owner); },
-    changed: () => conversationsChanged(homeDirectory, owner),
+    changed: () => conversationsChanged(homeDirectory, owner), passed: of => endPassed(homeDirectory, owner, of),
     onward: (round, start) => works.onward(round, start),
     limits: () => { const { materialsPerSend, followUps } = home.preferences.budgets(LOCAL_PERSON_ACTOR_ID); return { materials: materialsPerSend, followUps }; } }, caller.signal), caller.signal);
 }

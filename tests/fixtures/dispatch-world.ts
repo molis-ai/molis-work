@@ -49,7 +49,7 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
   const failures: unknown[] = [], answers: AgentContinuationStartAnswer[] = [];
   let queue = new AgentReviewQueue({ permissions: testPermissionService() });
   // The process's own: gone with it, places in line included.
-  const placesOf = () => new DispatchSlots({ apart: run => run(), limit: () => limit, onLimit: changed => { limitChanged = changed; return () => {}; }, changed: () => {}, failures: { failed: (_key, error) => failures.push(error), worked: () => {} } });
+  const placesOf = () => new DispatchSlots({ apart: run => run(), limit: () => limit, onLimit: changed => { limitChanged = changed; return () => {}; }, changed: () => {}, passed: () => {}, failures: { failed: (_key, error) => failures.push(error), worked: () => {} } });
   let slots = placesOf();
   const catalog = (): CharacterRoleCatalog => ({ in_project: false, members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant" } as never,
     originals: [{ ...EDITOR, availability: chosen ? { available: true } : { available: false, reason: "disabled" } }, { ...AWAY, availability: { available: false, reason: "disabled" } }] as never,
@@ -71,11 +71,11 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
   const onward = async <T,>(round: AgentRunRef, start: () => Promise<T>): Promise<T | undefined> => { worked.push(round); return takenBack ? undefined : start(); };
   const bind = () => {
     const bound = new PluginDispatches(host, { owner: OWNER, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive, assertMayStart, authorize: authority, ...(more.taker ? { takers } : {}),
-      onward, changed: () => {}, ...(more.chosenFor ? { chosenFor: more.chosenFor } : {}), tell: (_of, part, news, at) => { if (at) since.set(part.id, at); if (news) told.set(part.id, news); else told.delete(part.id); if (news) toldEver.push([part.id, news.what]); } }, stop.signal);
+      onward, changed: () => {}, passed: () => {}, ...(more.chosenFor ? { chosenFor: more.chosenFor } : {}), tell: (_of, part, news, at) => { if (at) since.set(part.id, at); if (news) told.set(part.id, news); else told.delete(part.id); if (news) toldEver.push([part.id, news.what]); } }, stop.signal);
     host.bindDispatches(OWNER, bound, stop.signal);
     // The plugin that takes work hands some on itself, when the person works there.
     if (more.taker) host.bindDispatches(theirs.owner, new PluginDispatches(host, { owner: theirs.owner, slots, failures: { failed: (_key, error) => failures.push(error), worked: () => {} }, limits: () => ({ materials: 3, followUps: 2 }), assertActive: () => {}, assertMayStart: () => {},
-      changed: () => {}, authorize: async () => ({ ...theirs.authority(), roles: catalog, resolveCharacter: snapshot, readCharacter: snapshot }), onward: async (_round, start) => start(), tell: () => {} }));
+      changed: () => {}, passed: () => {}, authorize: async () => ({ ...theirs.authority(), roles: catalog, resolveCharacter: snapshot, readCharacter: snapshot }), onward: async (_round, start) => start(), tell: () => {} }));
     return bound;
   };
   let turnedOff!: () => Promise<void>;

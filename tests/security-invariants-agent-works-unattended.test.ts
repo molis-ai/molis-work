@@ -115,28 +115,28 @@ test("S-agent-works a round the person queued in that conversation is theirs, an
 test("S-agent-works a question it stopped on is still waited for after a restart: told once, not as an end, and done once it is answered", { timeout: 240_000 }, async t => {
   let asks = 0;
   const parked = await parkedSession(t, undefined, () => asks++ === 0 ? codingToolResponse("ask-user", { why: "way", questions: [{ id: "way", type: "text", prompt: "Which way?" }] }) as never : "Done.");
-  const told = () => (withPersonNotices(parked.home, false, ({ all }) => [...all.current(), ...all.earlier(null, 20).items]) ?? []).filter(row => row.owner_id === CODING).map(row => row.channel_id);
+  const told = () => (withPersonNotices(parked.home, false, ({ all }) => [...all.current(), ...all.earlier(null, 20).items]) ?? []).filter(row => row.content.by === CODING && row.key.startsWith("own:")).map(row => row.channel_id);
   let page = "";
   await t.test("asked", async step => {
     const { project, read, run } = await letRun(step, parked), { session_id } = await run("HANDED_OVER look at the label");
     page = `/projects/${project.project_id}/api/plugins/${CODING}/sessions/${session_id}`;
     await until("it did not ask", async () => (await read()).state === "waiting" && told().length > 0);
-    assert.deepEqual(told(), ["asks"]);
+    assert.deepEqual(told(), ["confirm"]);
   });
   await t.test("after a restart", async step => {
     const f = await parked.open(step), { read } = worksOf(f, page.split("/")[2]!);
-    assert.deepEqual([(await read()).state, told()], ["waiting", ["asks"]]);
+    assert.deepEqual([(await read()).state, told()], ["waiting", ["confirm"]]);
     const { runs } = await f.web.get<{ runs: AgentRunView[] }>(page), asked = runs.at(-1)!, [question] = asked.awaiting_input;
     await f.web.post(page + "/control", { run_id: asked.ref.run_id, kind: "answer", pending_id: question!.pending_id, pending_revision: question!.pending_revision, answers: [{ question: 0, value: "this one" }] });
     await until("it did not go on", async () => (await read()).state === "succeeded");
     // Nothing else tells of it here, as when the person had a check fixed: its end is told too, in place of the question.
-    await until("its end is not told", () => told().join() === "round-done");
+    await until("its end is not told", () => told().join() === "done");
   });
 });
 
 test("S-agent-works stopped by the person after a restart, a round that had stopped on a question is closed with its question, and is no news to them", { timeout: 240_000 }, async t => {
   const parked = await parkedSession(t, undefined, () => codingToolResponse("ask-user", { why: "way", questions: [{ id: "way", type: "text", prompt: "Which way?" }] }) as never);
-  const told = () => (withPersonNotices(parked.home, false, ({ all }) => all.current()) ?? []).filter(row => row.owner_id === CODING).map(row => row.channel_id);
+  const told = () => (withPersonNotices(parked.home, false, ({ all }) => all.current()) ?? []).filter(row => row.content.by === CODING && row.key.startsWith("own:")).map(row => row.channel_id);
   let page = "";
   await t.test("asked", async step => {
     const { project, read, run } = await letRun(step, parked), { session_id } = await run("HANDED_OVER look at the label", null);
@@ -149,7 +149,7 @@ test("S-agent-works stopped by the person after a restart, a round that had stop
     await stop();
     assert.deepEqual([(await read()).state, (await rounds()).map(([, open]) => open)], ["failed", [0]]);
     await until("its question is still told", () => told().length === 0);
-    // Coding looks at its conversations every five seconds: how the round ended is not told then either.
+    // Nor is how the round ended told a while later.
     for (const last = Date.now() + 6_000; Date.now() < last; await new Promise(resolve => setTimeout(resolve, 100))) assert.deepEqual(told(), []);
   });
 });

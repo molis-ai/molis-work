@@ -4,7 +4,7 @@ import { setPaths, toggleGroup } from "./materials.js";
 import type { Render } from "./parts.js";
 import { carryName } from "./setups.js";
 import { folderTaker, keptDrafts, partOpening, type PlanHost } from "./plan.js";
-import { directory, invalidateSource, invalidateSourceForEdit, type Sessions } from "./selection.js";
+import { directory, invalidateSource, invalidateSourceForEdit, sourceName, type Sessions } from "./selection.js";
 import { keepFailure, native, pickedFile, type Saves, type SourceKind, type UploadFile } from "./state.js";
 import type { TalkHost } from "./talk.js";
 import type { Directories, Uploads, UploadStore } from "./uploads.js";
@@ -45,8 +45,15 @@ export function bindActions(host: ActionHost) {
     await host.store.dropUploadFiles(kind);
   }
   /** The system asks for a folder before anything here changes: whoever closes its chooser is where they were. */
-  const bringing = async (kind: SourceKind, asProject: boolean) => {
-    if (directory(source(kind)) && !await directories.authorize(kind)) return;
+  const bringing = async (kind: SourceKind, asProject: boolean, replace = false) => {
+    if (directory(source(kind))) {
+      try {
+        if (!await directories.authorize(kind, replace)) return;
+      } catch {
+        page.error = globalThis.t.text("workbench.arrange.folder.access-failed", { name: sourceName(kind) });
+        return;
+      }
+    }
     await change(() => bring(kind, asProject));
   };
   /** What a row of the plus menu brings in, once the system or the person has answered. */
@@ -60,8 +67,15 @@ export function bindActions(host: ActionHost) {
     }
     if (kind === "sessions") { one.selected = !one.selected; return; }
     page.folder = null;
+    const others = selection.picked().filter(item => item !== one);
+    one.days = others.find(directory)?.days ?? one.days ?? 30;
     directories.point(one);
     await directories.metadata(one);
+    if (!asProject && !flow.planAhead() && others.length && !one.metadata?.files.length) {
+      one.selected = false;
+      page.error = one.error || globalThis.t.text("workbench.arrange.folder.empty", { name: sourceName(kind) });
+      return;
+    }
     one.selected = true;
     if (asProject || !one.metadata?.files.length) { page.opened = asProject; await saves.save(); await flow.toMaterials(); }
   }
@@ -104,7 +118,7 @@ export function bindActions(host: ActionHost) {
       const kind = button.dataset.kind as SourceKind, ahead = flow.planAhead();
       // For a scene the next folder takes this one's place and it goes on; anything else goes back to what is brought.
       if (!ahead) { page.folder = null; page.at = "ask"; }
-      if (native && directory(source(kind))) return run(() => bringing(kind, ahead || page.opened));
+      if (native && directory(source(kind))) return run(() => bringing(kind, ahead || page.opened, true));
       if (!ahead) render();
       document.getElementById("ob-pick-directory")?.click();
     },
@@ -129,7 +143,11 @@ export function bindActions(host: ActionHost) {
   function pressed(button: HTMLButtonElement): boolean {
     const { dataset: data } = button;
     if (data.choose) { opening = "openFolder" in data; document.getElementById("ob-pick-" + data.choose)?.click(); }
-    else if (data.bring) void run(() => bringing(data.bring as SourceKind, "openFolder" in data), data.bring === "browser" ? "ob-page-text" : "ob-wish");
+    else if (data.bring) {
+      const kind = data.bring as SourceKind, asProject = "openFolder" in data;
+      void run(() => !asProject && directory(source(kind)) && source(kind).selected
+        ? change(() => removeSource(kind)) : bringing(kind, asProject), kind === "browser" ? "ob-page-text" : "ob-wish");
+    }
     else if (data.remove) void run(() => change(() => removeSource(data.remove as SourceKind)), "ob-wish");
     else if (data.pack) { const settle = carryName(button); void run(async () => { await flow.setups.kept(); await flow.choosePack(data.pack!); }).then(settle, settle); }
     else if (data.setupOpen !== undefined) flow.setups.open(data.setupOpen);

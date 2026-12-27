@@ -748,7 +748,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     assert.ok(situationIdx >= 0 && idsA.indexOf("undone") > situationIdx && idsA.indexOf("material-m1") > idsA.indexOf("undone"));
     assert.deepEqual(deliveredActions(), [actionFor("single")]);
     assert.ok(joinedParts("material-m1").endsWith("\n\n必须看到的本轮材料"));
-    assert.equal(store.undos("web-user", workA.work_id).find(u => u.undo_id === "undo-a")?.told, true, "undo is marked told when actually included");
+    assert.equal(store.undos("web-user", workA.work_id).find(u => u.undo_id === "undo-a")?.told?.length, 1, "undo is marked told when actually included");
 
     // Case B: every undo is delivered in order, including those in the last chunk.
     currentMethods = [];

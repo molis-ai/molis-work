@@ -350,9 +350,9 @@ test("the system judgment editor renders without plugin contributions", () => {
   assert.match(stage, /data-functions-save-status/);
   assert.match(stage, /data-functions-palette-search/);
   assert.match(stage, /data-functions-create-dialog/);
-  assert.match(renderFunctionsWorkbench({ functions: [], primitives }), /还没有判断/);
+  assert.match(renderFunctionsWorkbench({ functions: [], primitives }), /还没有判断规则/);
   assert.match(renderFunctionsWorkbench({ functions: [], primitives }), /mw-empty__mark[\s\S]*#icon-zap/);
-  assert.match(renderFunctionsWorkbench({ functions: [], primitives }), /点「新建判断」/);
+  assert.match(renderFunctionsWorkbench({ functions: [], primitives }), /点击「新建判断规则」/);
   assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /这道题/);
   assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /何时 ·/);
   assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /哪里配/);

@@ -509,8 +509,19 @@ export function createInboxRouteHandlers(options: InboxRouteHandlerPorts): Recor
       const input: InboxPluginRouteRequest["body"] = { ...request.body, entry_key: params.entry_key };
       return run(inboxActions.setStatus, input);
     },
-    "inbox.pages.results": ({ request: { query } }) => run(inboxActions.pagesResults, { ...pageRequest(query),
-      ...(query.has("entry_key") && { entry_keys: query.getAll("entry_key") }) }),
+    "inbox.pages.results": async ({ request: { query } }) => {
+      try {
+        return await run(inboxActions.pagesResults, { ...pageRequest(query),
+          ...(query.has("entry_key") && { entry_keys: query.getAll("entry_key") }) });
+      } catch (error) {
+        // Every entry shows optional history. The gateway checks the list role before invoking Inbox.
+        // Keep permission failures, provider outages and explicit generation errors visible.
+        if (error instanceof ActionError && error.code === "actions.dependency_missing") {
+          return { status: 200, body: { items: [], next_cursor: null } };
+        }
+        throw error;
+      }
+    },
     "inbox.pages.generate": ({ request }) => run(inboxActions.generatePages, request.body),
     "inbox.judgment.read": () => run(inboxActions.readJudgment, {}),
     "inbox.judgment.write": ({ request }) => run(inboxActions.writeJudgment, request.body),

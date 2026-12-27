@@ -182,7 +182,7 @@ export async function carryTools(ports: PlacementPorts, object: PlacedObject, fr
   const target = await open(to);
   const putter = carryToolOf(await target.client.discover(target.caller), object.kind, isObjectPutter);
   const remover = carryToolOf(here, object.kind, isObjectRemover);
-  if (!putter) throw new ActionError("placement.target_unavailable", "Target lacks an object putter", { text_key: "workbench.index.items-plugin-can-t-be-moved-yet-copy" });
+  if (!putter) throw new ActionError("placement.target_unavailable", "Target lacks an object putter", { text_key: "workbench.index.no-plugin-here-can-receive-content" });
   return { source, target, exporter, putter, remover };
 }
 

@@ -1,7 +1,7 @@
 import { stateFromStatus } from "./projection.js";
 import { personalSupplement } from "./rounds.js";
 import { shownActivity } from "./shown-round.js";
-import { codingInFlightCaller, rethrowIfCancelledOrDenied } from "./errors.js";
+import { codingInFlightCaller, isCancelledOrDenied, rethrowIfCancelledOrDenied } from "./errors.js";
 import { type CodingActivation, priorityOf } from "./route-activation.js";
 import { codingActions, type CodingBeforeWrite } from "./route-entry.js";
 import type { CodingExecution } from "./routes.js";
@@ -46,12 +46,13 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
   if (backgroundUnreadable.size || waitsUnreadable.size) unread?.();
   // One session after the other: each recorded state is its own write, and the writes keep the order the sessions are listed in.
   const describe = async (record: CodingSessionRecord) => {
-    const guard = () => {
-      const current = execution.sessions.get(projectId, record.session_id);
-      if (a.busy.has(record.session_id) || current.archived !== record.archived
-        || current.updated_at !== record.updated_at || current.runtime_session_id !== record.runtime_session_id
-        || current.state !== record.state) throw new Error("Session changed during observation");
+    const check = (expected: CodingSessionRecord) => {
+      const current = execution.sessions.get(projectId, expected.session_id);
+      if (a.busy.has(expected.session_id) || current.archived !== expected.archived
+        || current.updated_at !== expected.updated_at || current.runtime_session_id !== expected.runtime_session_id
+        || current.state !== expected.state) throw new Error("Session changed during observation");
     };
+    const guard = () => check(record);
     const write = async () => {
       await beforeWrite();
       guard();
@@ -62,9 +63,15 @@ export async function readCodingSessions(a: CodingActivation, execution: CodingE
     const wait = record.runtime_session_id ? parked.get(`${record.runtime_id}:${record.runtime_session_id}`) : undefined;
     const status = record.runtime_session_id ? statuses.get(`${record.runtime_id}:${record.runtime_session_id}`) : undefined;
     // The rounds the platform started: Coding hears of them here. One that cannot be taken in now is looked at again the next time.
-    if (persist && status && !("error" in status) && status.goes_on_runs && !a.busy.has(record.session_id)) {
-      await takeInRounds(a, execution, record, status.goes_on_runs, beforeWrite).catch(rethrowIfCancelledOrDenied);
-      record = execution.sessions.get(projectId, record.session_id);
+    if (persist && record.runtime_session_id) {
+      if (!status || a.busy.has(record.session_id)) unread?.();
+      else if ("error" in status) {
+        // A missing or forbidden session must not keep an otherwise idle project awake.
+        if (!isCancelledOrDenied(status) && !("code" in status && status.code === "agent.session_unknown")) unread?.();
+      } else if (status.goes_on_runs) {
+        try { record = await takeInRounds(a, execution, record, status.goes_on_runs, beforeWrite, check); }
+        catch (error) { rethrowIfCancelledOrDenied(error); unread?.(); }
+      }
     }
     const active = status && !("error" in status) && status.latest_phase && !isTerminalAgentPhase(status.latest_phase);
     if (wait && !active) {

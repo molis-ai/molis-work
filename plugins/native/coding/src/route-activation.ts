@@ -11,7 +11,7 @@ import type { CodingEnvironmentReadiness } from "./git-actions.js";
 import type { WorkspaceEntry } from "./materials.js";
 import { roleForIntent, startRound } from "./start-round.js";
 import { codingWaits } from "./waits.js";
-import { goalsGiven } from "./goal-context.js";
+import { goalsGiven, type goalTakenIn } from "./goal-context.js";
 import type { CodingSavedReport } from "./report.js";
 
 export type Capabilities = NonNullable<NonNullable<PluginStartContext["services"]>["actions"]>;
@@ -37,6 +37,8 @@ export interface CodingActivation {
   readonly reports: InFlightCoalescer<CodingSavedReport>;
   /** The follower of each session's latest round, by session (start-round.ts). */
   readonly following: Map<string, PluginKeptJob>;
+  /** Rounds are received in order. Keep the decision for the one still being recorded in each runtime session, until its follower is in place. */
+  readonly takingIn: Map<string, { run_id: string; goal: ReturnType<typeof goalTakenIn> }>;
   /** The directory read under way and at most one queued behind it (coding.state), coalesced per caller without TTL caching. */
   readonly state: {
     readonly coalescer: InFlightCoalescer<unknown, "current" | "next">;
@@ -59,7 +61,7 @@ export function startCodingActivation(context: PluginStartContext, execution: Co
     carries: (role, body, from, beforeWrite) => from.characters.carries(role, roleForIntent(body.intent), codingActionControl(beforeWrite)),
     startRound: (record, body, api, from, beforeWrite) => startRound(activation, record, body, api, from, beforeWrite) });
   const activation: CodingActivation = { context, execution, projectId, busy, summaries: summaryCache(), writeChecks: writeCheckCache(),
-    fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), reports: createInFlightCoalescer(), following: new Map(), goals: goalsGiven(),
+    fileIndexes: createInFlightCoalescer(), environmentChecks: createInFlightCoalescer(), reports: createInFlightCoalescer(), following: new Map(), takingIn: new Map(), goals: goalsGiven(),
     state: { coalescer: createInFlightCoalescer(), gates: { current: null, next: null }, running: null }, route: codingRouteEntry(context, execution, actions, failure), waits, subtasks: codingSubtaskFollow(context) };
   // The subagents' followers are kept while the activation starts, the one place outside a command or a job they may be kept from: a later
   // subagent route only wakes them. Idle, they ask the Agent runtime nothing.

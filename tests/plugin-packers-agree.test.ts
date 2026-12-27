@@ -2,7 +2,7 @@ import "./fixtures/host-provisions-source.js";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { packageManifest } from "./fixtures/code-package.js";
@@ -106,25 +106,21 @@ test("the code of a package does not say where it was packed", { timeout: 90_000
 });
 
 test("the SDK's rich text and visible text load nothing an author has not installed", async () => {
-  const dist = fileURLToPath(new URL("../packages/plugin-sdk/dist/", import.meta.url));
-  const { imports } = JSON.parse(await readFile(join(dist, "../package.json"), "utf8")) as {
-    imports: Record<string, Record<string, string>>;
-  };
+  const pkgRoot = fileURLToPath(new URL("../packages/plugin-sdk/", import.meta.url));
+  const dist = join(pkgRoot, "dist");
+  const pkgImports = (JSON.parse(await readFile(join(pkgRoot, "package.json"), "utf8")) as { imports?: Record<string, string | Record<string, string>> }).imports ?? {};
   const seen = new Set<string>(), outside = new Set<string>();
   const follow = async (file: string): Promise<void> => {
+    assert.ok(file.startsWith(dist + sep), `${file} is outside the installed SDK`);
     if (seen.has(file)) return;
     seen.add(file);
     for (const name of loaded(await readFile(file, "utf8"))) {
       if (name!.startsWith(".")) await follow(join(file, "..", name!));
-      else if (name!.startsWith("#")) {
-        // Both a standalone plugin and a Workbench frame must load only shipped files.
-        const targets = imports[name!];
-        assert.ok(targets?.default, `missing default import for ${name}`);
-        for (const target of Object.values(targets)) {
-          const path = join(dist, "..", target);
-          assert.ok(path.startsWith(dist), `${target} is outside the installed SDK`);
-          await follow(path);
-        }
+      else if (name!.startsWith("#") && Object.hasOwn(pkgImports, name!)) {
+        const target = pkgImports[name!]!;
+        // A package must work both in a Workbench frame and without its import condition.
+        if (typeof target !== "string") assert.ok(target.default, `missing default import for ${name}`);
+        for (const mapped of typeof target === "string" ? [target] : Object.values(target)) await follow(join(pkgRoot, mapped));
       } else if (name !== "@molis-ai/molis-work-contracts" && !name!.startsWith("@molis-ai/molis-work-contracts/")) outside.add(name!);
     }
   };

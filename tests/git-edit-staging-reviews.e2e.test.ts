@@ -237,6 +237,7 @@ test(`QEA-78 git finds what became of a lost staging response, or retries it as 
     // the file is already staged and the worktree diff is correctly closed.
     let release;
     const retried = new Promise(resolve => { release = resolve; });
+    window.releaseHeldState = release;
     window.molisWorkRequest = Object.assign(async (url, options) => {
       const preparing = String(url).endsWith('/prepare-index') || options?.body?.reference?.capability_id === 'git.prepare-index';
       const route = new URL(url, 'http://plugin.invalid');
@@ -254,12 +255,16 @@ test(`QEA-78 git finds what became of a lost staging response, or retries it as 
       return value;
     }, request);
   }`);
-  await frame.click("[data-git-index-action]");
-  await frame.waitFor("document.querySelector('[data-git-notice]').textContent.includes('qea-staging-reply-lost') && !document.querySelector('[data-git-index-action]').disabled");
-  await frame.click("[data-git-index-action]");
   const heard = (key: "git.op.stage-file" | "git.op.unstage-file") => `document.querySelector('[data-git-heard]').textContent ===
     globalThis.t.text("git.op.done", { op: globalThis.t.text("${key}", { path: "one.txt" }) })`;
-  await frame.waitFor(`document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt') && ${heard("git.op.stage-file")}`, 30_000);
+  try {
+    await frame.click("[data-git-index-action]");
+    await frame.waitFor("document.querySelector('[data-git-notice]').textContent.includes('qea-staging-reply-lost') && !document.querySelector('[data-git-index-action]').disabled", 30_000);
+    await frame.click("[data-git-index-action]");
+    await frame.waitFor(`document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt') && ${heard("git.op.stage-file")}`, 30_000);
+  } finally {
+    await frame.evaluate("window.releaseHeldState?.()");
+  }
   const ids = await frame.evaluate<string[]>("preparedOperations");
   assert.ok(ids[0]);
   assert.deepEqual(await frame.evaluate("unreadableRecords"), [ids[0]], "the first operation could not be checked");

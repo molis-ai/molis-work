@@ -125,8 +125,9 @@ export { defineWorkExecutorAction, defineWorkExecutorActions, WORK_EXECUTOR_ROLE
 export type { WorkExecutorRole, WorkExecutorActionOptions, WorkExecutorCalls, WorkExecutorState, WorkExecutorSession, WorkExecutorRunControl } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { SearchEntry, SearchEntriesInput, SearchEntriesPage, SearchOpenTarget, SearchSourceKind } from "@molis-ai/molis-work-contracts/platform/actions";
 /** Intelligent surfaces: the owner's values for the fields its presentation declaration shows, and the plugin's overview (`/presentation` has the checks). */
-export { definePresentationValuesAction, bindPresentationValuesHandler, isPresentationValuesAction, definePresentationOverviewAction, PRESENTATION_VALUES_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/presentation";
-export type { PresentationValuesInput, PresentationValues, PresentationValueItem, PresentationOverview, PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
+export { definePresentationValuesAction, bindPresentationValuesHandler, isPresentationValuesAction, definePresentationOverviewAction, definePresentationBlockAction, PRESENTATION_VALUES_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/presentation";
+export type { PresentationValuesInput, PresentationValues, PresentationValueItem, PresentationOverview, PresentationOverviewPage, PresentationBlockChoice, PresentationBlockInput, PresentationBlockMedia, PresentationBlockPicture, PresentationBlockPoint,
+  PresentationBlockSeries, PresentationBlockValue } from "@molis-ai/molis-work-contracts/platform/presentation";
 export type { WorkEventWindow, WorkEvent, WorkEventCollection, OpenTarget, ObjectLinkPlace } from "@molis-ai/molis-work-contracts/platform/actions";
 export { objectLink, objectLinkAt, objectLinkTemplate, WEB_PAGE_KIND, webPageAddress } from "@molis-ai/molis-work-contracts/platform/object-link";
 export type { BackgroundTask, BackgroundTaskCollection, BackgroundTaskCommand, BackgroundTaskExecutor, BackgroundTaskPhrase, TaskServesBindInput, TaskServesInput, TaskServesResult, TaskServesRole } from "@molis-ai/molis-work-contracts/platform/actions";

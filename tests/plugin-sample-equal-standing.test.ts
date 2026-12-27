@@ -1,3 +1,5 @@
+import type { PresentationBlockSeries } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceBlockOffer, type SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
@@ -197,7 +199,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   const words = pluginLocaleReader(definition.manifest, path => readFileSync(new URL(path, SAMPLE), "utf8"));
   const sample = { definition, localePacks: () => words };
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [sample] } } });
-  const project = await home.createProject("Sample standing");
+  const project = await home.createProject("Sample standing", [builtinPluginUuid("dataset"), builtinPluginUuid("images")]);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["storage:private", "materials:read"] };
   const views = await home.host.inspectActions(person, project.reference);
   const own = views.filter(view => view.provider.plugin_id === PLUGIN && view.availability.available);
@@ -231,6 +233,15 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   await assert.rejects(file("Archive.zip", Buffer.from("PK")), { code: "notes.file_unsupported" }, "a ZIP is for readDocuments, not extract");
   const settings = await call<{ values: { key: string; value: unknown; source: string }[] }>("settings.read", { keys: ["greeting"] });
   assert.deepEqual(settings.values.map(({ key, value, source }) => ({ key, value, source })), [{ key: "greeting", value: "Hello", source: "provider_default" }]);
+  // Decision 130: a page shows what the sample declares, asking the platform and not the sample by name.
+  const surfaces = async <O>(definition: { capability_id: string }, input: unknown) =>
+    await home.host.actionClient(project.reference).invoke({ ...person, permissions: [...person.permissions, "dataset:read", "images:read"] }, { capability_id: definition.capability_id, provider_id: SURFACES_PROVIDER_ID }, input) as O;
+  const { blocks } = await surfaces<{ blocks: SurfaceBlockOffer[] }>(surfaceCompositionActions.blocks, {});
+  assert.deepEqual(blocks.find(block => block.plugin_id === PLUGIN), { plugin_id: PLUGIN, block_id: "daily", title: { owner: PLUGIN, key: "notes.presentation.daily" }, gives: "series", look: "columns" });
+  assert.deepEqual(blocks.filter(block => block.plugin_id !== PLUGIN).map(block => block.block_id).sort(), ["figure", "recent", "tally"], "the built-in plugins' blocks come the same way");
+  const { results: [daily] } = await surfaces<{ results: SurfaceBlockResult[] }>(surfaceCompositionActions.readBlocks, { blocks: [{ plugin_id: PLUGIN, block_id: "daily" }] });
+  assert.ok(daily?.state === "ok");
+  assert.deepEqual([(daily.answer as PresentationBlockSeries).points.map(point => point.value), daily.looks], [[2], ["columns", "list"]], "two notes were made today");
   // The write behind a trusted decision is refused when the person's own call carries no decision.
   await assert.rejects(call("notes.clear", {}), { code: "actions.forbidden" });
 

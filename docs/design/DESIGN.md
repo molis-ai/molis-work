@@ -83,6 +83,8 @@ Use semantic buttons, links, labels and inputs with shared `mw-*` treatment. Use
 
 ### Data charts
 
+A plugin gives figures and the platform draws them (`renderPresentationBlock`), so the same figures look alike on every page. Offer only the looks the data carries. Say what is missing in words and leave the gap open.
+
 Name the subject, period and unit. Let a finding lead when the data supports it. Start with one scale and one ink. Highlight a comparison, exception or current period with labels or marks as well as color. Match legend entries to their readings. Name the denominator for shares. Multiple answers may overlap, so use independent bars when they do. Label the reference and observed values for an exception. Keep gaps distinct from zero. A total alone cannot establish a trend. Offer readable values on focus and touch as well as hover, with a text summary. Check what the caller must add to the [chart renderers](../../packages/plugin-sdk/src/ui/interaction.ts) for that particular interaction.
 
 ## Appearance

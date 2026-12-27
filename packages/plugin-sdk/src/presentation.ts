@@ -2,7 +2,8 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, WORKSPACE_FOLDER_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { PRESENTATION_FORM_KINDS, type FieldRole, type FormKind, type OwnedPresentationObject, type PresentationObject, type PresentationOverview,
+import { PRESENTATION_BLOCK_LOOKS, PRESENTATION_FORM_KINDS, type PresentationBlockAnswer, type PresentationBlockAnswers, type PresentationBlockDeclaration, type PresentationBlockGives,
+  type PresentationBlockInput, type PresentationBlockLook, type PresentationBlockSeries, type PresentationBlockValue, type FieldRole, type FormKind, type OwnedPresentationObject, type PresentationObject, type PresentationOverview,
   type PresentationOverviewDeclaration, type PresentationValueItem, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
@@ -11,7 +12,7 @@ import { say } from "#ui-text";
 import { tryOwnedTextRef } from "./ui/text-lookup.js";
 import { sentTextOwner } from "./ui/text-lookup.js";
 
-export { isItemPart, isPresentationOverviewReader, isPresentationValuesReader, presentationCatalog, validatePresentationDeclaration, type PresentationCatalog,
+export { isItemPart, isPresentationBlockReader, isPresentationOverviewReader, isPresentationValuesReader, presentationCatalog, validatePresentationDeclaration, type PresentationCatalog,
   type PresentationCatalogAnswer } from "./presentation-declaration.js";
 export { assertSurfaceDescription, type CheckedSurfaceDescription, type SurfaceDrop } from "./surface-description.js";
 
@@ -198,4 +199,49 @@ export function presentationText(object: OwnedPresentationObject, item: Presenta
     return [field.label ? words(field.label) + say.text({ owner: PLATFORM_TEXT_OWNER, key: "common.punctuation.label-separator" }, { locale }) + shown : shown];
   });
   return [...(item.state === "stale" && item.read_at ? [say.text(staleMark(item.read_at), { locale })] : []), ...lines].join("\n");
+}
+
+/**
+ * The looks an answer can honestly be drawn in, in the platform's order. A look the data does not carry is not offered: no progress
+ * without what the figure is out of, no line without days, no shares unless the owner gave the whole the points are parts of.
+ */
+export function presentationBlockLooks<G extends PresentationBlockGives>(gives: G, answer: PresentationBlockAnswers[G]): PresentationBlockLook[] {
+  const able = gives === "value" ? valueLooks(answer as PresentationBlockValue) : gives === "series" ? seriesLooks(answer as PresentationBlockSeries) : { wall: true, single: true };
+  return PRESENTATION_BLOCK_LOOKS[gives].filter(look => (able as Partial<Record<PresentationBlockLook, boolean>>)[look]);
+}
+
+const valueLooks = ({ value, max }: PresentationBlockValue) => ({ figure: true, progress: value !== null && max !== undefined && value >= 0 });
+
+function seriesLooks({ points, total }: PresentationBlockSeries) {
+  const known = points.flatMap(point => point.value === null ? [] : [point.value]), positive = known.length > 0 && known.every(value => value >= 0);
+  const dated = points.length > 0 && points.every(point => point.at !== undefined);
+  const sum = known.reduce((left, right) => left + right, 0);
+  // Adding decimals in binary leaves a trace of an error, which is not the parts exceeding the whole.
+  return { columns: positive, trend: dated && known.length > 1, total: total !== undefined, list: true,
+    share: positive && !dated && known.length === points.length && total !== undefined && total > 0 && sum <= total * (1 + 1e-9) };
+}
+
+const DOT_SEGMENT = /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/iu;
+
+/**
+ * What is wrong with an owner's answer to a block read, beyond its schema: an answer for a variant that was not asked for or that it does
+ * not list, a choice listed twice, days on some points only or out of order, and a picture path that leaves the plugin's own routes. The
+ * composition service shows an answer with a problem as unreadable; an author runs it in its tests.
+ */
+export function presentationBlockProblems(declaration: Pick<PresentationBlockDeclaration, "gives">, input: PresentationBlockInput, answer: PresentationBlockAnswer): string[] {
+  const problems: string[] = [], ids = answer.choices?.map(choice => choice.id) ?? [];
+  if (new Set(ids).size !== ids.length) problems.push("choices lists the same id twice");
+  if (answer.choices && (answer.choice === undefined || !ids.includes(answer.choice))) problems.push("choice must be one of choices");
+  if (input.choice !== undefined && answer.choice !== undefined && answer.choice !== input.choice) problems.push("choice is not the one that was asked for");
+  if (declaration.gives === "series") {
+    const days = (answer as PresentationBlockSeries).points.map(point => point.at);
+    if (days.some(day => day !== undefined) && days.some(day => day === undefined)) problems.push("points must all have a day or none");
+    else if (days.some((day, index) => index > 0 && day! < days[index - 1]!)) problems.push("points must run from the earliest day to the latest");
+  }
+  if (declaration.gives === "media") {
+    (answer as PresentationBlockAnswers["media"]).items.forEach((item, index) => {
+      if (item.path.startsWith("//") || DOT_SEGMENT.test(item.path)) problems.push(`items[${index}].path must be a path under this plugin's own routes`);
+    });
+  }
+  return problems;
 }

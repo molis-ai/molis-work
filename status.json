@@ -1,6 +1,6 @@
 {
-  "revision": "ea01857648707cccfac0e9ec50f83ad81c96f8bc",
-  "generatedAt": "2026-12-27T22:57:44Z",
+  "revision": "f186b0fd0b75a347135a35b138dfe966dda21348",
+  "generatedAt": "2026-12-27T23:02:07Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8965,7 +8965,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ea01857648707cccfac0e9ec50f83ad81c96f8bc/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/f186b0fd0b75a347135a35b138dfe966dda21348/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10277,10 +10277,6 @@
     {
       "number": 4292,
       "title": "按项目权限显示移除方式，确认删除前说明数据范围和文件去向"
-    },
-    {
-      "number": 4293,
-      "title": "让工作台右栏默认和底部可见工具组等宽，保留手动宽度"
     },
     {
       "number": 4294,

@@ -1,6 +1,6 @@
 {
   "revision": "54a10022af4b5f7fb3ad65e03b1d47dafeb8fefb",
-  "generatedAt": "2026-12-27T10:17:17Z",
+  "generatedAt": "2026-12-27T10:23:25Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10157,6 +10157,10 @@
     {
       "number": 4216,
       "title": "保留 Coding 首屏会话按钮，完整列表返回时保护正在进行的点击"
+    },
+    {
+      "number": 4217,
+      "title": "refactor(connectors): split mcp-transport into mcp-oauth-session and pooled transport (Card-P2-15)"
     }
   ]
 }

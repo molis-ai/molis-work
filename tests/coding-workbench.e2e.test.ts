@@ -182,7 +182,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   const compared = await evaluate<string>(`document.querySelector('[data-companion="${DIFF_PLUGIN_ID}"] [data-companion-content]').textContent`);
   assert.match(compared, /first/); assert.match(compared, /second/, "Diff reads both versions fixed from the reader");
   const diffStage = await stage(DIFF_PLUGIN_ID);
-  assert.equal(diffStage.heading, "差异对比"); assert.deepEqual(diffStage.actions, ["打开资料", "刷新", "帮助"]);
+  assert.equal(diffStage.heading, "差异对比"); assert.deepEqual(diffStage.actions, ["打开项目资料", "刷新", "帮助"]);
   // A comparison takes the wide measure: two columns of code do not fit the one for reading.
   assert.ok(diffStage.inset >= 32 && diffStage.column <= 1152 && diffStage.contentLeft >= 32, JSON.stringify(diffStage));
   await capture("diff-desktop");
@@ -191,7 +191,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await writeFile(join(workspace, "note.txt"), "second\n中文🙂\n");
   await command("Network.setBlockedURLs", { urls: [`${prefix}/api/plugins/${GIT_PLUGIN_ID}/state`] }, sessionId);
   await open(GIT_PLUGIN_ID);
-  await waitFor(`/连不上/.test(document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent) && !/fetch/i.test(document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent)`);
+  await waitFor(`document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent.includes("无法连接 Molis Work 服务，请稍后重试。") && !/fetch/i.test(document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status]').textContent)`);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
   // The page also reads again by itself when it hears of a change in the project; then the list is there and nothing is left to retry.
   await click(`[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-status] button`).catch(async (error: unknown) => {

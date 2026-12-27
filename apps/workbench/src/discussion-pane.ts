@@ -178,9 +178,9 @@ export const DISCUSSION_STYLES = String.raw`
 .mw-disc-write>.mw-btn{width:34px;height:34px;border-radius:50%}
 .mw-disc-write>.mw-disc-input{flex:1 1 auto;min-width:0;min-height:34px;max-height:120px;padding:7px 8px;border:0;background:none;box-shadow:none;outline:0;resize:none;font-size:var(--type-body-size,14px);line-height:20px}
 .mw-disc:has(.mw-disc-input:placeholder-shown):has([data-im-draft-objects][hidden]):has([data-discussion-excerpts][hidden]) [data-discussion-send]{border-color:transparent;background:var(--control-fill);box-shadow:none;color:var(--muted)}
-.mw-disc-status{margin:0;font-size:var(--type-note-size,12px);color:var(--muted);overflow-wrap:anywhere}
-.mw-disc-status:empty{display:none}
-.mw-disc-status.is-error{color:var(--red)}
+.mw-disc-status,.mw-disc-step-status{margin:0;font-size:var(--type-note-size,12px);color:var(--muted);overflow-wrap:anywhere}
+.mw-disc-status:empty,.mw-disc-step-status:empty{display:none}
+.mw-disc-status.is-error,.mw-disc-step-status.is-error{color:var(--red)}
 .mw-disc-status>.mw-btn{margin-inline-end:8px}
 .mw-disc-status[hidden]{display:none}
 p.mw-disc-status[data-im-object-error],div.mw-disc-status[data-im-object-error]{padding:6px 12px;display:flex;flex-wrap:wrap;align-items:center;gap:2px 8px}
@@ -240,12 +240,11 @@ p.mw-disc-status[data-im-object-error],div.mw-disc-status[data-im-object-error]{
 /* Lower still (a phone turned sideways, or its keyboard up), the whole step scrolls to the field being written in. */
 @media(max-height:560px){
   .mw-disc-step{overflow:auto}.mw-disc-step-form,.mw-disc-step-fields{flex:none;width:100%}.mw-disc-step-fields{width:auto;overflow:visible}
-  /* A conclusion takes what it needs of that room, and leaves a line of the messages it is about. With more said around it than fits, all of
-     it scrolls, to where the words are written. */
+  /* Leave a line of messages above the conclusion. Its own scroller takes a wrapped footer or a refusal. */
   [data-recording]{overflow:auto}
   [data-recording]>.mw-disc-scroll{min-height:32px}
   [data-recording]>.mw-disc-latest{display:none}
-  .mw-disc-note-host{max-height:none;padding-block:4px}
+  .mw-disc-note-host{max-height:calc(100% - 32px);padding-block:4px}
   .mw-disc-note{gap:4px}
 }
 /* A notice passes over the foot of the page. One with a button takes the clicks under it: over the box it stands above instead. */
@@ -256,9 +255,6 @@ body.immersive-workbench[data-side-open=true]>.app:has([data-side-block=discussi
 .mw-disc-step-field>:is(input,textarea){scroll-margin:30px 12px 12px}
 .mw-disc-step-preview{max-height:12em;overflow:auto;overflow-wrap:anywhere}
 .mw-disc-step-preview>p{margin:2px 0 0;white-space:pre-wrap;color:var(--ink)}
-.mw-disc-step-status{margin:0;font-size:var(--type-note-size,12px);color:var(--muted);overflow-wrap:anywhere}
-.mw-disc-step-status:empty{display:none}
-.mw-disc-step-status.is-error{color:var(--red)}
 .mw-disc-step-acts{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
 .mw-disc-step-acts>.mw-disc-step-status{flex:1 0 100%}
 .mw-disc-members{list-style:none;margin:2px 12px 8px;padding:8px;display:flex;flex-direction:column;gap:2px;max-height:40%;overflow:auto;flex:none;border-radius:var(--r-card,12px);background:var(--control-fill);animation:mw-disc-late var(--dur-move) var(--ease-quint)}

@@ -46,7 +46,11 @@ const watch = (surface: string) => `(() => {
   window.__steadyPress?.stop();
   const moved = new WeakMap(), boxes = new WeakMap();
   let frame = 0;
-  const box = element => { const r = element.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  // A hidden review slot keeps its rectangle. Becoming visible again starts a new reading interval.
+  const box = element => {
+    const r = element.getBoundingClientRect();
+    return [r.left, r.top, r.right, r.bottom, Number(element.checkVisibility({ visibilityProperty: true }))];
+  };
   const same = (a, b) => Boolean(a && b) && a.every((value, index) => Math.abs(value - b[index]) < .5);
   // What is there already is the starting place, not a move; an area that appears later moved when it is first seen. The guard
   // measures the same box every frame and restarts its steady time in the same frame.

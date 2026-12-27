@@ -54,7 +54,7 @@ test("child setup publishes each role once and restores its instructions after t
   await Promise.all([1, 2].map(() => restore(original.ref, role, {} as never, false, delivery)));
   const restored = runtime.characters.resolve(original.ref);
   assert.ok(runtime.resources.inspect(restored.input.instructionsRef));
-  assert.deepEqual(restored.input.tools, ["read"]);
+  assert.deepEqual(restored.input.tools, ["read", "read-resource", "grep-resource"]);
   assert.deepEqual(restored.input.memoryPolicy, { recall: false, write: false });
   await runtime.resources.revoke(restored.input.instructionsRef);
   await setup();

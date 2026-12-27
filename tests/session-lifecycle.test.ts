@@ -93,24 +93,43 @@ test("MEM-V0-A4-L public Node lifecycle persists the original Session and fences
 
 test("MEM-V0-A4-L Runtime close during the public caller preparation cannot admit a late Run", { timeout: 40_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "lifecycle-late-start-")), app = { appId: "io.molis.lifecycle-close", appVersion: "1.0.0" };
-  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
-  let preparing = true, network = 0, dispatchDisposed = 0;
+  const entered = Promise.withResolvers<void>(), both = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); t.after(() => release.resolve());
+  let preparing = true, network = 0, dispatchDisposed = 0, otherDisposed = 0;
+  const pending = new Set<string>();
   const modelEndpoint = await loopbackModel(t, async () => { network++; throw new Error("a closed preparation must never dispatch"); }, "/v1/chat/completions");
   const options = { permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: home,
     memory: currentMemoryOptions({ appId: app.appId, scopesFor: caller => [{ scope: "user", owner: caller.actor_id }],
-      callerForSession: async () => { if (preparing) { entered.resolve(); await release.promise; } return undefined; } }),
+      callerForSession: async (_owner, id) => {
+        if (preparing) {
+          pending.add(id);
+          entered.resolve();
+          if (pending.size === 2) both.resolve();
+          await release.promise;
+        }
+        return undefined;
+      } }),
     modelConfiguration: async () => ({ protocol: "openai-compatible" as const, endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" };
   let adapter = await createPrologueNodeAdapter(options);
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { actor_id: "alice", project_id: "project", plugin_id: "fixture", install_id: "install" };
   const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Late preparation" });
+  const other = await adapter.createSession({ ...owner, role_id: "reader", title: "Concurrent preparation" });
   const started = adapter.start({ ...owner, session, role_id: "reader", task: "Read current state",
     role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } }, { disposeDispatch: () => { dispatchDisposed++; } });
-  await entered.promise; await adapter.close(); assert.equal(dispatchDisposed, 1, "close releases a transferred dispatch control during caller preparation"); preparing = false; release.resolve();
-  await assert.rejects(started, { code: "agent.capability_unavailable" });
+  await entered.promise;
+  const alsoStarted = adapter.start({ ...owner, session: other, role_id: "reader", task: "Read other state",
+    role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } }, { disposeDispatch: () => { otherDisposed++; } });
+  await both.promise;
+  await adapter.close();
+  assert.equal(dispatchDisposed, 1, "close releases a transferred dispatch control during caller preparation");
+  assert.equal(otherDisposed, 1, "closing one pending attempt does not skip another");
+  preparing = false; release.resolve();
+  await Promise.all([started, alsoStarted].map(run => assert.rejects(run, { code: "agent.capability_unavailable" })));
   adapter = await createPrologueNodeAdapter(options);
   const reopened = await adapter.readSession(session);
   assert.equal(reopened.latest_run, null); assert.deepEqual(reopened.runs, []); assert.equal(network, 0); assert.equal(dispatchDisposed, 1);
+  const otherReopened = await adapter.readSession(other);
+  assert.equal(otherReopened.latest_run, null); assert.deepEqual(otherReopened.runs, []); assert.equal(otherDisposed, 1);
 });
 
 test("MEM-V0-A4-L archive and restore retain Session memory bytes, expiry and disabled state across restart", async t => {

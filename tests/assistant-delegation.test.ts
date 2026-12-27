@@ -3235,16 +3235,17 @@ for (const queued of [false, true]) {
   });
 }
 
-test("a queued dispatch wakes without the web request that raised the limit", async t => {
+test("a queued dispatch wakes without the web request that released the previous slot", async t => {
   const f = await delegationFixture(t, [], async () => failed());
   const slots = f.service.delegations.slots;
   try {
-    delegationLimit(f, 0);
+    delegationLimit(f, 1);
+    assert.ok(slots.reserve("previous"));
     const seen: unknown[] = [];
     slots.wait("waiting", { grant() { seen.push(currentWebRequest()); } });
     const request = { headers: {} } as import("node:http").IncomingMessage;
     withWebSessionRequest(request, () => {
-      delegationLimit(f, 1);
+      slots.forget("previous");
       assert.equal(currentWebRequest(), request);
     });
     assert.deepEqual(seen, [undefined]);

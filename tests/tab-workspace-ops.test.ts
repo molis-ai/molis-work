@@ -1168,9 +1168,7 @@ test("navigating a side pane block updates locate and moveToSide deduping to the
   assert.equal(moved.item, "DOC_A");
   assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_A"), { side: moved.itemId });
 
-  // Simulate in-pane navigation inside the side iframe (`handleRecordSelected` updates `side.item`).
-  moved.item = "DOC_B";
-  moved.title = "Doc B";
+  assert.ok(ops.selectSideRecord(state, moved, "DOC_B", "Doc B"));
   assert.equal(ops.locate(state, PAGES_PLUGIN_ID, "DOC_A"), null, "old item is no longer located on the navigated side block");
   assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_B"), { side: moved.itemId }, "current navigated item is located on the side block");
 
@@ -1184,4 +1182,13 @@ test("navigating a side pane block updates locate and moveToSide deduping to the
   assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_A"), { side: separate.itemId });
   assert.deepEqual(ops.locate(state, PAGES_PLUGIN_ID, "DOC_B"), { side: moved.itemId });
   assert.ok(readTabWorkspace(state), "the layout still opens with both records");
+  const closed = ops.closeSide(state, separate.id);
+  assert.ok(ops.selectSideRecord(state, moved, "DOC_A", "Doc A"));
+  assert.equal(ops.reopenSide(state, closed).id, moved.id);
+  assert.equal(state.side.blocks.length, 1, "Undo reuses the document that is open now");
+  const third = ops.openItem(state, PAGES_PLUGIN_ID, "DOC_C", "Doc C");
+  const another = ops.moveToSide(state, paneId, third.id);
+  assert.ok(ops.selectSideRecord(state, another, "DOC_A"));
+  assert.equal(ops.sideFront(state).id, moved.id);
+  assert.equal(state.side.blocks.length, 1, "navigating to an open document keeps one frame");
 });

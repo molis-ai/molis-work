@@ -222,10 +222,16 @@ export function withPluginGroups(base, settlePane, loose) {
   return ops;
 }
 
+// A mounted frame keeps its key as it navigates. Locate documents by what they show now.
+const sidePaneMatch = (side, plugin, itemId) => side.blocks.find(block =>
+  block.kind === "pane" && block.plugin === plugin && block.item === itemId,
+);
+const freeFrameKey = (side, key, id) => side.blocks.some(block => block.itemId === key) ? "pane:" + id : key;
+
 /*
  * The right side (decision 101; docs/design/whole-product): the blocks open beside the work, one under another in the order they
  * were opened, `state.side`. A block is a view the page offers (置物架, 资料, the browser, the discussion, a plugin's `slot: "side"`
- * view), keyed by the view (`itemId`), or a tab moved out of the main area (`kind: "pane"`, keyed "pane:" + the tab's key;
+ * view), keyed by the view (`itemId`), or a tab moved out of the main area (`kind: "pane"`, with a stable "pane:" frame key;
  * withLayout). Each is there once. The state keeps which are open, which the person folded to its name, which was touched last
  * (`recent`, the last one in front), whether the column shows and how wide it was dragged; a reload, a space switch and ⌘\
  * keep them (PFG-22, PFG-24). How many fit, and which fold for want of room, is the page's to work out when it draws.
@@ -280,17 +286,31 @@ export function withSidePane(base) {
   const reopenSide = (state, record) => {
     const side = state.side;
     if (!record?.tab) return null;
-    let block = blockOf(side, record.tab.itemId);
-    if (!block) { block = record.tab; side.blocks.splice(Math.min(record.index, side.blocks.length), 0, block); }
+    const tab = record.tab;
+    let block = tab.kind === "pane" ? sidePaneMatch(side, tab.plugin, tab.item) : blockOf(side, tab.itemId);
+    if (!block) {
+      block = tab.kind === "pane" ? { ...tab, itemId: freeFrameKey(side, tab.itemId, tab.id) } : tab;
+      side.blocks.splice(Math.min(record.index, side.blocks.length), 0, block);
+    }
     touch(side, block.id);
     if (record.collapsed) side.open = true;
     return block;
+  };
+  const selectSideRecord = (state, block, item, title) => {
+    if (block.item === item && (!title || title === block.title)) return false;
+    const existing = sidePaneMatch(state.side, block.plugin, item);
+    if (existing && existing !== block) {
+      closeSide(state, block.id);
+      openSide(state, existing.itemId);
+    } else block.item = item;
+    if (title) (existing ?? block).title = title;
+    return true;
   };
   const setSideOpen = (state, open) => { state.side.open = Boolean(open) && state.side.blocks.length > 0; return state.side.open; };
   const setSideWidth = (state, width) => { state.side.width = Number.isFinite(width) ? Math.round(width) : null; return state.side.width; };
   const sideFront = (state) => state.side.blocks.find((block) => block.id === state.side.recent.at(-1)) || state.side.blocks.at(-1) || null;
   return { ...base, create: () => ({ ...base.create(), side: createSide() }),
-    syncSide, openSide, touchSide, foldSide, closeSide, reopenSide, setSideOpen, setSideWidth, sideFront };
+    syncSide, openSide, touchSide, foldSide, closeSide, reopenSide, selectSideRecord, setSideOpen, setSideWidth, sideFront };
 }
 
 /*
@@ -304,9 +324,6 @@ export function withLayout(base) {
     walk(state.layout.tree);
     return order.indexOf(paneId) + 1;
   };
-  const sidePaneMatch = (side, plugin, itemId) => side.blocks.find((block) =>
-    block.kind === "pane" && block.plugin === plugin && (itemId ? block.item === itemId : !block.item),
-  ) || null;
   const locate = (state, plugin, itemId) => {
     const key = itemId ? plugin + ":item:" + itemId : plugin + ":plugin";
     const has = (pane) => itemId ? pane.tabs.some((tab) => base.tabKey(tab) === key) : pane.viewPlugin === plugin || pane.tabs.some((tab) => tab.kind === "plugin" && tab.plugin === plugin);
@@ -327,9 +344,8 @@ export function withLayout(base) {
     if (!tab) return null;
     const side = state.side;
     const existing = sidePaneMatch(side, tab.plugin, tab.kind === "item" ? tab.itemId : undefined);
-    // A mounted block keeps its frame key while navigating. Its original record can be moved back beside it.
     const key = "pane:" + base.tabKey(tab);
-    const targetKey = existing?.itemId ?? (side.blocks.some(block => block.itemId === key) ? "pane:" + tab.id : key);
+    const targetKey = existing?.itemId ?? freeFrameKey(side, key, tab.id);
     if (!existing) {
       const moved = { id: tab.id, kind: "pane", plugin: tab.plugin, itemId: targetKey, title: tab.kind === "plugin" ? base.pluginTitle(tab.plugin) : tab.title };
       if (tab.kind === "item") moved.item = tab.itemId;

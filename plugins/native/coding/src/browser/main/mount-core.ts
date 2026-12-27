@@ -64,6 +64,7 @@ function followConversation(page: Page) {
     }
   });
   lifetime.own(() => s.follow.dispose());
+  lifetime.own(() => s.removeTurnIndex?.());
 }
 
 /** Makes the page of a Coding view: its markup found, its memory empty. Null when the view is gone or already mounted. */

@@ -4,6 +4,7 @@ import { parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import {
   feedErrors,
   type FeedEvent,
+  type FeedDirectoryPage,
   type FeedItemPage,
   type FeedItemRecord,
   type FeedMaterialRecord,
@@ -43,6 +44,25 @@ export function createFeedRecords(db: FeedSql, goalLinks: FeedGoalLinks, options
     now,
     get,
     materials,
+    // No message content, linked objects or material lookups are needed to fill a directory.
+    directory: (page: FeedDirectoryPage) => {
+      const { where, values, order } = feedPageSelection(page, page.keepInUnread);
+      const count = page.countMatches ? ", COUNT(*) OVER () AS total" : "";
+      type Article = { item_id: string; title: string; read_at: string | null };
+      const items = db.all<Article & { total?: number }>(
+        `SELECT item_id, title, read_at${count} FROM feed_items${where} ORDER BY ${order} LIMIT ?`,
+        ...values, page.limit);
+      const total = items[0]?.total ?? items.length;
+      // Only a full page can displace the open article. Check its id against the same source
+      // and filters before giving it the last slot, leaving the other rows in their original order.
+      if (page.unread && page.keepInUnread && total > items.length && !items.some(item => item.item_id === page.keepInUnread)) {
+        const current = db.get<Article>(
+          `SELECT item_id, title, read_at FROM feed_items${where} AND item_id = ? AND read_at IS NOT NULL`,
+          ...values, page.keepInUnread);
+        if (current) items[items.length - 1] = current;
+      }
+      return { items, total };
+    },
     list: (projectId: string, page: FeedItemPage): FeedItemRecord[] => {
       const selected = feedPageSelection(page);
       const columns = "item_id,source_id,signal_id,signal_revision,kind,title,summary,source_kind,source_label,provider,external_id,url,origin_status,priority,tags_json,author,disposition,body_omitted,read_at,revision,source_created_at,source_updated_at,imported_at,updated_at";

@@ -9,7 +9,7 @@ import type {
 import { codingEventTypes } from "./events.js";
 import { createCodingPresentationHandlers } from "./manifest.js";
 import { codingManifest } from "./manifest.js";
-import { codingMethods, codingSkills } from "./skills.js";
+import { codingMethods } from "./skills.js";
 import { codingSettingsContribution, codingUiContribution } from "./skills.js";
 import { CodingSessionStore } from "./store.js";
 import { codingSurface } from "./routes.js";
@@ -41,7 +41,6 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
     manifest: codingManifest,
     syncProjection: codingSyncProjection,
     event_types: codingEventTypes,
-    agent_skills: codingSkills,
     methods: codingMethods,
     prompt_bodies: promptBodies,
     async start(context: PluginStartContext): Promise<PluginContribution> {

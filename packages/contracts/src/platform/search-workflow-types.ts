@@ -267,8 +267,8 @@ export const WORKFLOW_CONTENT_VERSIONS = { list: 1, read: 1, receive: 1, create:
 export const WORKFLOW_CONTENT_OUTPUT_VERSIONS = { list: 1, read: 1, receive: 1, create: 1, append: 1, summary: 1, pictures: 1 } as const;
 
 export interface WorkflowReceiveInput extends WorkflowPayload {
-  /** One delivery. A receiver makes one object for a request id and returns that same object when the id arrives again (a retry
-   * after a crash or a lost race). The entry point that makes the delivery gives it, never a drafter or a model; who delivered is
+  /** One delivery. A receiver makes one object for a request id and returns that same object when the id arrives again with the same content (a
+   * retry after a crash or a lost race); with other content it may refuse (`actions.request_reused`). The entry point that makes the delivery gives it, never a drafter or a model; who delivered is
    * read from the trusted call context (`caller.audience`), never from this input. 1 to 160 characters. */
   readonly request_id: string;
 }

@@ -9,6 +9,7 @@ import {
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { EXTERNAL_TOOLS, externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { SKILL_RESOURCE_FOLDERS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { readSkillFrontmatter } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostSearchPathNow } from "@molis-ai/molis-work-service-runtime-host";
 import { readWorkbenchText, resolveActionErrorText, externalToolPath } from "@molis-ai/molis-work-host-base";
@@ -61,37 +62,6 @@ export function discoveryRoots(home: string, env: NodeJS.ProcessEnv, input: Char
 }
 
 // ---- Character & skill tree scanner ----
-
-function skillFrontmatterScalar(frontmatter: string, key: string): string | undefined {
-  const lines = frontmatter.split(/\r?\n/), index = lines.findIndex(line => line.startsWith(`${key}:`));
-  if (index < 0) return undefined;
-  const value = lines[index]!.slice(key.length + 1).trim();
-  const block = value.match(/^([>|])([1-9][+-]?|[+-][1-9]?)?[ \t]*(?:#.*)?$/);
-  if (!block) return value.replace(/^["']|["']$/g, "");
-  const indicator = block[2] ?? "", explicitIndent = indicator.match(/[1-9]/)?.[0];
-  let indentation = explicitIndent ? Number(explicitIndent) : undefined;
-  const content: string[] = [];
-  for (const line of lines.slice(index + 1)) {
-    if (!line.trim()) { content.push(""); continue; }
-    const spaces = line.match(/^ */)![0].length;
-    indentation ??= spaces;
-    if (!indentation || spaces < indentation) break;
-    content.push(line.slice(indentation));
-  }
-  let result = "", previousText: string | undefined;
-  for (let i = 0; i < content.length; i++) {
-    const line = content[i]!, next = content[i + 1];
-    result += line;
-    if (block[1] === "|" || next === undefined || next === "") result += "\n";
-    else if (line === "") {
-      if (previousText === undefined || /^[ \t]/.test(previousText) || /^[ \t]/.test(next)) result += "\n";
-    } else result += /^[ \t]/.test(line) || /^[ \t]/.test(next) ? "\n" : " ";
-    if (line) previousText = line;
-  }
-  if (indicator.includes("+")) return result;
-  const stripped = result.replace(/\n+$/, "");
-  return indicator.includes("-") || !stripped ? stripped : `${stripped}\n`;
-}
 
 export class CharacterScan {
   readonly rules: CharacterImportRule[] = [];
@@ -221,8 +191,7 @@ export class CharacterScan {
     walk(path);
     const body = files.find(file => file.path === "SKILL.md" && file.encoding === "utf8")?.content;
     if (!body) { this.warn(readWorkbenchText("workbench.characters.import.scan.skill-md-missing", undefined, textArgs({ path }))); return; }
-    const frontmatter = body.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)?.[1] ?? "";
-    const field = (key: string) => skillFrontmatterScalar(frontmatter, key);
+    const { block: frontmatter, text: field } = readSkillFrontmatter(body);
     const nativeReason = field("native_only_reason");
     const declaresTools = frontmatter.split(/\r?\n/u).some(line => /^(?:allowed-tools|'allowed-tools'|"allowed-tools")[ \t]*:/u.test(line));
     const native = Boolean(nativeReason) || declaresTools || nativeSkill(body, files.map(file => ({ path: file.path,

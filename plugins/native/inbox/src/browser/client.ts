@@ -1,5 +1,5 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
-import { codeOf, composing, createElement as makeEl, isAbort, readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { codeOf, collectPages, composing, createElement as makeEl, isAbortError, readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InboxPagesResult, InboxStageData } from "../actions.js";
@@ -140,15 +140,15 @@ function createComposeController(ctx: ClientContext) {
       const keys = composer ? affected : [selected];
       const query = new URLSearchParams();
       for (const key of keys ?? []) query.append("entry_key", key);
-      const found: InboxPagesResult[] = [];
-      let cursor: string | null = null;
-      do {
-        if (cursor !== null) query.set("cursor", cursor);
-        const page: Page<InboxPagesResult> = await api("/pages" + (query.size ? "?" + query : ""), "GET", undefined, signal);
-        signal?.throwIfAborted(); check();
-        found.push(...page.items);
-        cursor = page.next_cursor;
-      } while (cursor !== null);
+      const found = await collectPages<InboxPagesResult>(
+        async cursor => {
+          if (cursor !== null) query.set("cursor", cursor);
+          const page = await api<Page<InboxPagesResult>>("/pages" + (query.size ? "?" + query : ""), "GET", undefined, signal);
+          signal?.throwIfAborted(); check();
+          return page;
+        },
+        { signal },
+      );
       const matches = (result: InboxPagesResult) => !keys || result.entry_keys.some(key => keys.includes(key));
       for (const [id, result] of receipts) if (matches(result)) receipts.delete(id);
       for (const result of found) receipts.set(result.request_id, result);
@@ -377,7 +377,7 @@ export function inboxClient(host: InboxHost): void {
     const result = await molisWorkRequest<T>(host.pluginRoute(path), { scope, signal: signal ? AbortSignal.any([reads.signal, signal]) : reads.signal, method, body });
     signal?.throwIfAborted(); check(); return result;
   };
-  const error = (failure: unknown, node?: HTMLElement | null) => { if (!scope.visible || !scope.alive || isAbort(failure) || codeOf(failure) === "actions.cancelled") return; if (node?.isConnected) { node.hidden = false; molisWorkRequest.show(node, failure); } else host.showToast(molisWorkRequest.text(failure), { tone: "error" }); };
+  const error = (failure: unknown, node?: HTMLElement | null) => { if (!scope.visible || !scope.alive || isAbortError(failure) || codeOf(failure) === "actions.cancelled") return; if (node?.isConnected) { node.hidden = false; molisWorkRequest.show(node, failure); } else host.showToast(molisWorkRequest.text(failure), { tone: "error" }); };
   const state: InboxPage["state"] = { view: "open", query: "", picked: new Set(), selected: "" };
   const page: InboxPage = {
     host, root, state, q, all, rows, rowOf, shownRows: () => rows().filter(row => !row.hidden),

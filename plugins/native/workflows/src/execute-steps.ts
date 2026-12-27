@@ -15,7 +15,7 @@ import {
   type ExactActionReference,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { PluginAgentClient, PluginAgentStartInput, PluginExecutionControl, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginAgentClient, PluginAgentStartInput, PluginAgentWork, PluginExecutionControl, PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -138,11 +138,10 @@ export function assertReady(steps: readonly WorkflowStep[], step: WorkflowStep, 
   if (gone !== undefined) say("workflows.ready.answer-gone", { choice: gone });
 }
 
-/** Waits, and stops waiting when the run is stopped. What `early` is given ends the wait at once. */
-export function pause(milliseconds: number, signal?: AbortSignal, early?: (done: () => void) => void): Promise<void> {
+/** Waits, and stops waiting when the run is stopped. */
+function pause(milliseconds: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(done, milliseconds);
-    early?.(done);
     function done() { clearTimeout(timer); signal?.removeEventListener("abort", stop); resolve(); }
     function stop() { clearTimeout(timer); reject(signal!.reason); }
     signal?.addEventListener("abort", stop, { once: true });
@@ -278,13 +277,13 @@ async function work(deps: StepRunnerDeps, control: PluginExecutionControl, reach
     }
     run = await deps.save(control, run, withStep(run, index, { state: "running", conversation: id, changed: true }, ["problem"]));
   }
-  for (let wait = 1_000; ; wait = Math.min(wait * 2, 15_000)) {
-    const { state, reply, open, problem } = await deps.ports.agents.read(id), opens = open && !run.steps[index]!.open ? { open } : undefined;
+  for (let after: PluginAgentWork["state"] | undefined; ;) {
+    const { state, reply, open, problem } = await deps.ports.agents.read(id, after && { after, ...(control.signal ? { signal: control.signal } : {}) }), opens = open && !run.steps[index]!.open ? { open } : undefined;
     if (state === "succeeded") return { run: await deps.save(control, run, deps.finish(run, index, { output: { text: reply ?? "" }, ...opens })), go: true };
     if (state === "failed" || state === "gone") throw workflowsErrors.unavailable("Handed work did not finish", { key: state === "gone" ? "workflows.work.gone" : "workflows.work.failed" }, problem && { because: problem });
     if (run.steps[index]!.state !== state || opens) run = await deps.save(control, run, withStep(run, index, { state, ...opens }));
     if (state === "waiting") return { run, go: false };
-    await pause(wait, control.signal);
+    after = state;
   }
 }
 

@@ -5,7 +5,7 @@ import { type StatusMessage, showFailure, el, type Lifetime, type ShowReviews } 
 import type { RunView, McpServer, SkillChoice } from "./shapes.js";
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { CODING_PLUGIN_ID } from "../../contract.js";
-import { BUILTIN_METHOD_WORDS, wayOfRole, type CodingWay } from "../../words.js";
+import { wayOfRole, type CodingWay } from "../../words.js";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { UiPageDrafts, UiPageInstructionSettings, UiPageReturns, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -361,19 +361,11 @@ export function renderMcp(page: Page) {
 }
 
 
-function methodWords(page: Page, skill: SkillChoice) {
-  const { source, skill_id } = skill.ref;
-  const copy = source.plugin_id === page.host.pluginId
-    ? BUILTIN_METHOD_WORDS[skill_id] : undefined;
-  return copy ? { name: page.readText(copy.name), description: page.readText(copy.description), fixed: true }
-    : { name: skill.name, description: skill.description, fixed: false };
-}
-
-function methodTitle(words: { name: string; fixed: boolean }, tag: "span" | "h3"): HTMLElement {
-  const title = el(tag), name = el("span", words.name);
-  name.translate = words.fixed;
-  title.append(name);
-  return title;
+function methodTitle(title: string, tag: "span" | "h3"): HTMLElement {
+  const heading = el(tag), name = el("span", title);
+  name.translate = false;
+  heading.append(name);
+  return heading;
 }
 
 /** A Skill's opening as the catalog keeps it: the menu reads no body (the round's start does). */
@@ -381,7 +373,7 @@ function showExcerpt(page: Page, skill: SkillChoice) {
   const doc = page.q("[data-coding-method-document]");
   doc.hidden = false;
   const excerpt = el("p", skill.excerpt); excerpt.translate = false;
-  doc.replaceChildren(methodTitle(methodWords(page, skill), "h3"), excerpt);
+  doc.replaceChildren(methodTitle(skill.name, "h3"), excerpt);
   doc.scrollIntoView({ block: "nearest" });
 }
 
@@ -394,8 +386,7 @@ function methodRow(page: Page, skill: SkillChoice): HTMLElement {
   check.checked = chosen;
   // Another plugin's `manual` Skill is named only in the Assistant; one already kept can still be cleared.
   check.disabled = !chosen && (!skill.available || skill.assistant_only);
-  const words = methodWords(page, skill);
-  label.append(check, methodTitle(words, "span"));
+  label.append(check, methodTitle(skill.name, "span"));
   lifetime.listen(check, "change", () => {
     s.methodChoices = s.methodChoices.filter(ref => skillSelectionKey(ref) !== key);
     if (check.checked) s.methodChoices.push(structuredClone(skill.ref));
@@ -403,14 +394,14 @@ function methodRow(page: Page, skill: SkillChoice): HTMLElement {
   const read = el("button", readText("coding.method.read"), "mw-btn mw-btn--ghost");
   read.type = "button";
   read.dataset.codingMethodOpen = key;
-  read.setAttribute("aria-label", readText("coding.method.read-label", { name: words.name }));
+  read.setAttribute("aria-label", readText("coding.method.read-label", { name: skill.name }));
   lifetime.listen(read, "click", () => showExcerpt(page, skill));
   const heading = el("div", "", "coding-method-heading");
   heading.append(label, read);
   const note = skill.assistant_only ? readText("coding.method.assistant-only", { summary: skill.description })
-    : skill.available ? words.description : readText("coding.method.unavailable", { summary: skill.description });
+    : skill.available ? skill.description : readText("coding.method.unavailable", { summary: skill.description });
   const description = el("small", note);
-  description.translate = !skill.available || skill.assistant_only || words.fixed;
+  description.translate = !skill.available || skill.assistant_only;
   row.append(heading, description);
   return row;
 }
@@ -420,7 +411,7 @@ export function renderMethods(page: Page) {
   const list = q("[data-coding-method-list]"), needle = q<HTMLInputElement>("[data-coding-method-search]").value.trim().toLocaleLowerCase();
   list.replaceChildren();
   const catalog = s.state.skills || [], rows = needle ? catalog.filter(item => {
-    const { name, description } = methodWords(page, item);
+    const { name, description } = item;
     return (name + " " + description).toLocaleLowerCase().includes(needle);
   }) : catalog;
   for (const skill of rows) list.append(methodRow(page, skill));

@@ -23,6 +23,12 @@ export interface FeedItemPage {
   sort?: "newest" | "oldest" | "title" | "source" | "id";
 }
 
+export interface FeedDirectoryPage extends FeedItemPage {
+  /** Without a query only the first few articles of each source are offered. */
+  countMatches: boolean;
+  keepInUnread?: string;
+}
+
 export interface FeedMaterialRecord {
   project_id: string;
   material_id: string;
@@ -126,6 +132,7 @@ export interface IngestFeedItemInput {
 
 export interface FeedQuery {
   list(projectId: string, page: FeedItemPage): FeedItemRecord[];
+  directory(page: FeedDirectoryPage): { items: { item_id: string; title: string; read_at: string | null }[]; total: number };
   get(projectId: string, itemId: string, materials?: { cursor?: string | null; limit: number }): FeedItemRecord;
   materials(projectId: string, itemId: string, cursor: string | null, limit: number): FeedMaterialRecord[];
   hasVersion(sourceId: string, externalId: string, hash: string): boolean;

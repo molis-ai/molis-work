@@ -300,7 +300,7 @@ export async function givenIn({ handouts }: AgentConversationBoardPort, session:
 /**
  * For a conversation another plugin took: whose part it is, and the round there it is at work for (as of its round `upTo`), if not for the
  * person. None for any other conversation, and for one whose conversation was deleted: what is left there is the person's. Its own plugin
- * goes on with it by itself, and what may still go on is asked where the work came from (S-executor-handed).
+ * goes on with it by itself, and what may still go on is asked where the work came from (S-agent-works).
  */
 export async function takenFor(boards: AgentConversationBoardPort, session: string, upTo?: string): Promise<{ readonly plugin_id: string; readonly round?: AgentRunRef } | undefined> {
   const { handouts } = boards;

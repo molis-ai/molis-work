@@ -1,3 +1,4 @@
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -45,7 +46,7 @@ async function fixture(t: TestContext) {
   };
   const store = new WorkDelegationStore(storage, Date.now, permissions), work = await store.ensureWork(subject, userControl);
   const db = new DatabaseSync(":memory:"); db.exec(PAGES_DATABASE.schema);
-  const pages = new PagesStore({ get: (sql, args = []) => db.prepare(sql).get(...args), all: (sql, args = []) => db.prepare(sql).all(...args),
+  const pages = new PagesStore({ requests: requestsOver(db), get: (sql, args = []) => db.prepare(sql).get(...args), all: (sql, args = []) => db.prepare(sql).all(...args),
     run: (sql, args = []) => db.prepare(sql).run(...args) }, "a", new Map(), run => {
     if (db.isTransaction) return run(); db.exec("BEGIN IMMEDIATE");
     try { const value = run(); db.exec("COMMIT"); return value; } catch (error) { db.exec("ROLLBACK"); throw error; }

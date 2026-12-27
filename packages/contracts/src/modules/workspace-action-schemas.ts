@@ -13,7 +13,7 @@ export const snapshot = objectSchema({ workspace: objectSchema({ workspace_id: i
 export const fileMode = { enum: ["100644", "100755"] } as const;
 export const fileResult = { oneOf: [
   objectSchema({ outcome: { const: "directory" }, entries: { type: "array", items: objectSchema({ name: text, path, kind: { enum: ["file", "directory", "other"] } }) }, truncated: boolean }),
-  objectSchema({ outcome: { const: "text" }, text, fingerprint: id, mode: fileMode }, ["outcome", "text", "fingerprint"]),
+  objectSchema({ outcome: { const: "text" }, text, fingerprint: id, mode: fileMode, truncated: { const: true }, issues: { type: "array", items: text } }, ["outcome", "text", "fingerprint"]),
   objectSchema({ outcome: { const: "too-large" }, bytes: integer, limit: integer }),
   // Content that was read but cannot be shown as text carries its fingerprint, so a reference can be written from it (`WorkspaceFileResult`).
   objectSchema({ outcome: { const: "binary" }, fingerprint: id }),

@@ -100,20 +100,18 @@ async function retainRunSources<T extends { run: Pick<Run, "subscribe"> }>(sourc
     closedSources = true;
     done?.removeEventListener("abort", closeSources);
     sources.close();
-    active.delete(closeSources);
+    active.delete(close);
   };
   const endRun = () => {
     if (runEnded) return;
     runEnded = true;
-    active.delete(endRun);
     unsubscribe?.();
     disposeDispatch?.();
     if (!done || done.aborted) closeSources();
   };
-  // Shutdown can happen before there is a Run to publish a terminal event. Track its dispatch independently:
-  // after a normal terminal event a helper may still need the source observations until done.
-  active.add(closeSources);
-  active.add(endRun);
+  // The Host closes: whatever is still held goes, also of a round that was only being prepared.
+  const close = () => { closeSources(); endRun(); };
+  active.add(close);
   if (done) {
     if (done.aborted) closeSources();
     else done.addEventListener("abort", closeSources, { once: true });
@@ -124,11 +122,7 @@ async function retainRunSources<T extends { run: Pick<Run, "subscribe"> }>(sourc
     // subscribe replays synchronously, including an already published terminal event.
     if (runEnded) unsubscribe();
     return started;
-  } catch (error) {
-    closeSources();
-    endRun();
-    throw error;
-  }
+  } catch (error) { close(); throw error; }
 }
 
 export function createPrologueMemoryAuthority(options: PrologueMemoryOptions | undefined, index: SessionIndexStore, effects: Pick<PrologueEffects, "beforeEffect" | "assertCurrent" | "observeMemoryWrites">): {

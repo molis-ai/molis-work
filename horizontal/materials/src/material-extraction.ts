@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { accessSync, constants } from "node:fs";
+import { accessSync, constants, createReadStream } from "node:fs";
 import { access, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -15,8 +15,9 @@ import {
   type MaterialExtraction, type MaterialExtractionOptions, type MaterialExtractor,
   type MaterialBytes, type MaterialFormat, type MaterialLimits, type MaterialSource, type MaterialUpload,
 } from "@molis-ai/molis-work-contracts/services/materials";
+import { blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { activeUiIntlLocale, listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { activeLocale, hostLog, hostProcess, readWorkbenchText, untilAborted } from "@molis-ai/molis-work-host-base";
+import { activeLocale, hostLog, hostProcess, readWorkbenchText, resolveActionErrorText, untilAborted } from "@molis-ai/molis-work-host-base";
 import type { DocumentWorkerWarning, RawMaterialDocumentBatch } from "./material-documents-parser.js";
 import type { PdfWorkerIssue, RawPdfExtraction } from "./material-pdf-worker.js";
 import {
@@ -335,13 +336,37 @@ function formatPdfIssue(issue: PdfWorkerIssue, locale?: string): string {
   }
 }
 
+/**
+ * Pages without a text layer are pictures of text (a scan): they are recognized, whichever way the file came in, and the reading with more
+ * words is kept. The coverage says what came of it; where nothing can be recognized the text layer stands, with its gaps named.
+ */
+async function withScannedPages(layer: MaterialExtraction, file: () => MaterialSource, options: MaterialExtractionOptions, limits: MaterialLimits, native: NativeMaterialOptions): Promise<MaterialExtraction> {
+  const say = (line: string, recognition: MaterialExtraction["coverage"]["recognition"], read = layer) =>
+    ({ ...read, coverage: { ...read.coverage, recognition, issues: [...read.coverage.issues, line] } });
+  let scanned: MaterialExtraction;
+  try { scanned = await extractNativeMaterial(file(), options, limits, native); }
+  catch (error) {
+    options.signal?.throwIfAborted();
+    if (!isMaterialFailure(error)) throw error;
+    return say(resolveActionErrorText(error, native.locale) ?? readWorkbenchText("workbench.material-native.error.extraction-failed", native.locale),
+      error.code === "material.native_unavailable" ? "unavailable" : error.code === "material.timeout" ? "timeout" : "failed");
+  }
+  const words = (read: MaterialExtraction) => read.pages.reduce((sum, page) => sum + page.text.trim().length, 0);
+  return words(scanned) > layer.text.trim().length ? say(readWorkbenchText("workbench.material-native.issue.recognized", native.locale), "used", scanned) : layer;
+}
+
+/** The Host's own recognizer, for the readers that take no choices from their caller. */
+const homeNative = (): NativeMaterialOptions => ({ helperPath: process.env.MOLIS_MATERIAL_NATIVE_HELPER, locale: activeLocale() ?? undefined });
+
 /** Bytes in memory, or a file on the Host's disk its worker reads by itself. */
 type WorkerInput = Uint8Array | { path: string; size?: number };
 
-async function runPdfWorker(input: WorkerInput, limits: MaterialLimits, startPage: number | undefined, options: MaterialExtractionOptions, locale?: string, includePages = true): Promise<MaterialExtraction> {
+async function runPdfWorker(input: WorkerInput, limits: MaterialLimits, startPage: number | undefined, options: MaterialExtractionOptions, locale?: string, includePages = true, native?: NativeMaterialOptions): Promise<MaterialExtraction> {
   const raw = await runMaterialWorker<RawPdfExtraction>("material-pdf-worker.js",
     { ...(input instanceof Uint8Array ? { bytes: input } : input), limits, ...(startPage === undefined ? {} : { startPage }), includePages }, options, "PDF");
-  return { ...raw, coverage: { ...raw.coverage, issues: raw.coverage.issues.map(issue => formatPdfIssue(issue, locale)) } };
+  const layer = { ...raw, coverage: { ...raw.coverage, issues: raw.coverage.issues.map(issue => formatPdfIssue(issue, locale)) } };
+  if (!native || !raw.coverage.issues.some(issue => issue.kind === "page-no-text")) return layer;
+  return withScannedPages(layer, () => ({ file_name: "source.pdf", blob: input instanceof Uint8Array ? blobFromBytes(input) : { info: { size: input.size! }, stream: () => createReadStream(input.path) } }), options, limits, native);
 }
 
 async function runHtmlWorker(bytes: Uint8Array, format: string | undefined, markdown: boolean, limits: MaterialLimits, options: MaterialExtractionOptions): Promise<MaterialExtraction> {
@@ -350,8 +375,9 @@ async function runHtmlWorker(bytes: Uint8Array, format: string | undefined, mark
   return { ...raw, coverage: { ...raw.coverage, issues: raw.coverage.issues.map(issue => formatMaterialTextIssue(issue)) } };
 }
 
-function extractPdf(source: MaterialBytes, options: MaterialExtractionOptions, limits: MaterialLimits, startPage: number): Promise<MaterialExtraction> {
-  return runPdfWorker(new Uint8Array(source.bytes), limits, startPage, options, activeLocale() ?? undefined);
+function extractPdf(source: MaterialBytes, options: MaterialExtractionOptions, limits: MaterialLimits, startPage: number, native: NativeMaterialOptions): Promise<MaterialExtraction> {
+  // Pages after the first window are asked for by their text layer.
+  return runPdfWorker(new Uint8Array(source.bytes), limits, startPage, options, activeLocale() ?? undefined, true, options.pdfMode === undefined && startPage === 1 ? native : undefined);
 }
 
 /** `plain`: the words alone, for a conversation to read (`material-office-worker.ts`); a page shows the Markdown. */
@@ -394,7 +420,7 @@ export function createMaterialExtractor(native: NativeMaterialOptions = {}): Mat
     else {
       const read = { file_name: source.file_name, bytes: await wholeBytes(source.blob, limits.maxBytes, options.signal) };
       result = format?.office ? await extractOffice(read, format.office, options, limits)
-        : type === "pdf" ? await extractPdf(read, options, limits, startPage)
+        : type === "pdf" ? await extractPdf(read, normalizedOptions, limits, startPage, native)
         : type === "html" ? await runHtmlWorker(new Uint8Array(read.bytes), format?.document, options.textFormat === "markdown", limits, options)
         : extractMaterialText(read.bytes, format?.document, options.textFormat === "markdown", limits);
     }
@@ -442,7 +468,7 @@ export async function readWholeMaterial(source: MaterialBytes, signal?: AbortSig
   const format = materialFormatOf(source.file_name), type = format?.extractor, options = signal ? { signal } : {};
   if (!source.bytes.length) throw materialErrors.invalid_data("Empty file", { key: "common.error.empty-upload-data" });
   if (type === "html") return runHtmlWorker(new Uint8Array(source.bytes), format?.document, true, WHOLE, options);
-  if (type === "pdf") return runPdfWorker(new Uint8Array(source.bytes), WHOLE, undefined, options);
+  if (type === "pdf") return runPdfWorker(new Uint8Array(source.bytes), WHOLE, undefined, options, activeLocale() ?? undefined, true, homeNative());
   if (format?.office) return extractOffice(source, format.office, options, WHOLE, true);
   return extractMaterialText(source.bytes, format?.document, true, WHOLE);
 }
@@ -456,7 +482,7 @@ export async function readMaterialBytes(source: MaterialBytes, textBytes: number
   if (!source.bytes.length) throw materialErrors.invalid_data("Empty file", { key: "common.error.empty-upload-data" });
   const limits: MaterialLimits = { ...WHOLE, maxCharacters: textBytes, maxTextBytes: textBytes };
   if (type === "html") return runHtmlWorker(new Uint8Array(source.bytes), format?.document, true, limits, options);
-  if (type === "pdf") return runPdfWorker(new Uint8Array(source.bytes), limits, undefined, options, activeLocale() ?? undefined, false);
+  if (type === "pdf") return runPdfWorker(new Uint8Array(source.bytes), limits, undefined, options, activeLocale() ?? undefined, false, homeNative());
   if (format?.office) return extractOffice(source, format.office, options, limits, true);
   return extractMaterialText(source.bytes, format?.document, true, limits);
 }
@@ -469,7 +495,7 @@ export async function readMaterialFile(source: { file_name: string; path: string
   const format = materialFormatOf(source.file_name), type = format?.extractor;
   const limits: MaterialLimits = { ...WHOLE, maxCharacters: textBytes, maxTextBytes: textBytes };
   if (format?.office) return extractOffice({ path: source.path }, format.office, options, limits, true);
-  if (type === "pdf") return runPdfWorker({ path: source.path, size: source.size }, limits, undefined, options, activeLocale() ?? undefined, false);
+  if (type === "pdf") return runPdfWorker({ path: source.path, size: source.size }, limits, undefined, options, activeLocale() ?? undefined, false, homeNative());
   if (type === "image") {
     if (source.size > MATERIAL_FILE_MAX_BYTES) throw fileSizeRefused();
     const bytes = await readFile(source.path, options);

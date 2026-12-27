@@ -8,6 +8,8 @@ export interface MattersLine {
   read(): { readonly events: readonly WorkLineEvent[]; readonly tasks: readonly BackgroundTaskRow[]; readonly putOffs: readonly NotificationPutOff[]; readonly ready: boolean };
   /** The tasks that ask the person something they put off: they do not count as waiting for them now. */
   quiet(): readonly BackgroundTaskRow[];
+  /** What stopped for the person with no task behind it, but for what they put off. */
+  stopped(): readonly ActionSubject[];
   /** While the matters show, the line is the whole project's and not only that of the matter in hand. */
   whole(on: boolean): void;
   changed(run: () => void): () => void;

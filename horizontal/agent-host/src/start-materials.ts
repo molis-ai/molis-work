@@ -8,7 +8,7 @@ import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND, type Workspac
 import { knowledgeActions, type KnowledgePieceName, type KnowledgeReadRequest, type KnowledgeReadResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { actionOfSource, AGENT_INLINE_PICKS_MAX, AGENT_PICK_HEAD_CHARS, AGENT_PICK_TEXT_CHARS, AGENT_READ_REVISION_CHARS, AGENT_TEXT_MATERIAL_ID_CHARS, agentPickedMaterialKey, agentPickReadsMaterials, planTextMaterial, type AgentMaterialChecklistItem, type AgentMaterialsCheckRequest, type AgentMaterialsCheckResult, type AgentPickChangedPolicy, type AgentPickedMaterial, type AgentMaterialCite, type AgentStartRequest, type AgentTextMaterial, type AgentUnreadableMaterial, type AgentRoundSkill, type AgentRunSkillRead, agentRoundOver, STOPPED_ROUND_MATERIAL_PREFIX, type AgentCommandOutput, type AgentReviewReceipt, type AgentRunView, type AgentRuntimeAdapter, type AgentSessionView, type AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "./errors.js";
-import { type AgentManifest, type AgentSkillDefinition, SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult, type SkillCatalogEntry, type SkillConnectionBinding, type SkillResourceContent, type SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -57,8 +57,8 @@ export type AgentPickRead = {
   title: string;
   partial: boolean;
 } & (
-  /** `truncated`: a folder whose listing the workspace read stopped short of its end; the read is `partial` then, and goes as clipped. */
-  | { via: "materials.read"; selection?: { start: number; end: number }; window?: MaterialsReadWindow; truncated?: true }
+  /** `truncated`: a folder whose listing the workspace read stopped short of its end, or a document that says more than was read out of it; the read is `partial` then, and goes as clipped. */
+  | { via: "materials.read"; selection?: { start: number; end: number }; window?: MaterialsReadWindow; truncated?: true; issues?: readonly string[] }
   | { via: "knowledge.read"; subject: KnowledgePieceName; total_chars: number; remaining: number; owner_truncated: boolean; end: number }
   | { via: "owner"; subject: ActionSubject; reader: AgentSubjectReader }
 );
@@ -187,7 +187,7 @@ export async function readPickedMaterials(picks: readonly AgentPickedMaterial[],
         if (got.ref.pin.mode === "current" && got.state === "changed" && changed === "refuse") { fail({ failure_kind: "changed" }); continue; }
         read = { via: "materials.read", pick, ref: readRef(found, got.read_revision), revision: got.read_revision, title: got.title || pick.title,
           partial: Boolean(got.window?.next_cursor || got.window?.start || got.truncated), ...(got.selection ? { selection: got.selection } : {}),
-          ...(got.window ? { window: got.window } : {}), ...(got.truncated ? { truncated: true as const } : {}), ...(withText ? { text: got.text ?? "" } : {}) };
+          ...(got.window ? { window: got.window } : {}), ...(got.truncated ? { truncated: true as const } : {}), ...(got.issues ? { issues: got.issues } : {}), ...(withText ? { text: got.text ?? "" } : {}) };
       } else if (readers.knowledge) {
         const max_chars = withText ? options.pick_chars : AGENT_PICK_HEAD_CHARS;
         const got = await readers.knowledge({ subject: pick.ref.subject, ...(max_chars === undefined ? {} : { max_chars }) });
@@ -281,18 +281,18 @@ export const saysArchived = (error: unknown) => error instanceof ActionError && 
 /**
  * The sources a caller can no longer read (`AgentStartAuthority.sourceStands`). A stopped start answers nothing for them. An owner that does not
  * answer in time cannot vouch for its own: what repeats it goes, and the round starts. One whose source changed while it was read is asked again, `LOOKS` times in all.
- * A Skill is asked for as a round's own are (`freezeRoundSkills`): the plugin's go with the plugin, any other by the catalog the round chooses from.
+ * A Skill is asked for by the catalog the round chooses from.
  * An action by what an Agent of `runtimeId` may call for the caller now.
  * `during` a round (`AgentStartExecution.goneSources`): nothing is sent while an owner has not said, `ms` at most.
  */
-export async function goneSources({ sourceStands, skillCatalog, skill_source, manifest, revocationSignal, actions }: Pick<AgentStartAuthority, "sourceStands" | "skillCatalog" | "skill_source" | "manifest" | "revocationSignal" | "actions">,
+export async function goneSources({ sourceStands, skillCatalog, revocationSignal, actions }: Pick<AgentStartAuthority, "sourceStands" | "skillCatalog" | "revocationSignal" | "actions">,
   quotes: readonly MaterialRef[], ms: number, runtimeId: string, during?: "any" | "archived"): Promise<MaterialRef[]> {
   const stands = async (quote: MaterialRef): Promise<unknown> => {
     const action = actionOfSource(quote);
     if (action) return (await (await actions?.(runtimeId))?.discover())?.some(({ capability_id, provider, availability }) => capability_id === action.capability_id && provider.provider_id === action.provider_id && availability.available);
     if (!skillCatalog || !isSkillSource(quote)) return sourceStands ? (await sourceStands(quote), true) : false;
     const [plugin_id, skill_id, install_id] = JSON.parse(quote.subject.id) as [string, string, string], ref: SkillSelection = { source: { kind: "plugin", plugin_id }, skill_id, install_id };
-    return isOwnSkill(ref, skill_source, manifest) || skillStands(quote, await skillCatalog.list(skillCatalog.consumer, [ref]));
+    return skillStands(quote, await skillCatalog.list(skillCatalog.consumer, [ref]));
   };
   const asked = await Promise.all(quotes.map(async quote => {
     const say = async (late: AbortSignal): Promise<unknown> => {
@@ -334,7 +334,7 @@ export function pickedTextMaterial(read: AgentPickText, options: AgentPickMateri
     // listing the workspace read stopped short goes as clipped too, but nothing reads further into it.
     const readOn = dropped > 0 || Boolean(read.window?.next_cursor || read.window?.start);
     const body = fencedByDigest({ source: materialsActions.read.capability_id, ref: read.ref, revision: read.revision, title: read.title,
-      ...(read.selection ? { selection: read.selection } : {}), ...(read.window ? { window: read.window } : {}), ...(read.truncated ? { truncated: true } : {}), clipped,
+      ...(read.selection ? { selection: read.selection } : {}), ...(read.window ? { window: read.window } : {}), ...(read.truncated ? { truncated: true } : {}), ...(read.issues ? { issues: read.issues } : {}), clipped,
       ...(readOn ? { next: { ref: read.ref, mode: "text", ...(dropped === 0 && read.window?.next_cursor ? { cursor: read.window.next_cursor } : {}) } } : {}), ...cite, lines });
     return envelope(read, body, { ...meta, total_chars: text.length }, options);
   }
@@ -430,15 +430,6 @@ export interface AgentRoundSkillCatalog {
  */
 export type AgentRoleSkillList = (consumer: NonNullable<ActionSkillRound["consumer"]>, refs: readonly SkillRef[]) => Promise<readonly SkillCatalogEntry[]>;
 
-/** The parts of a `SkillSelection` that name an installation: the starting plugin's own one, as the Host read it from the installation record. */
-export type AgentSkillSource = Pick<SkillSelection, "source" | "install_id">;
-
-const sameSource = (ref: SkillSelection, own: AgentSkillSource | undefined) => own !== undefined && ref.install_id === own.install_id
-  && ref.source.kind === own.source.kind && ref.source.plugin_id === own.source.plugin_id;
-
-const isOwnSkill = (ref: SkillSelection, source: AgentSkillSource | undefined, manifest: AgentManifest) =>
-  sameSource(ref, source) && manifest.skills?.some(skill => skill.skill_id === ref.skill_id) === true;
-
 /** Only the body is a method. Account labels and reference paths travel as separate data for this start. */
 type ResolvedSkill = AgentRoundSkill & {
   connections?: SkillConnectionBinding[];
@@ -447,22 +438,16 @@ type ResolvedSkill = AgentRoundSkill & {
 
 interface RoundSkillsInput {
   selected: readonly SkillSelection[];
-  manifest: AgentManifest;
-  /** The starting plugin's own Skill bodies, as its installation registered them. */
-  own: readonly AgentSkillDefinition[];
-  source: AgentSkillSource | undefined;
   catalog: AgentRoundSkillCatalog | undefined;
   consumer: NonNullable<ActionSkillRound["consumer"]>;
-  hostTools: readonly string[];
   /** The Runtime reports Skills as unsupported: no Skill can be frozen. */
   unsupported: boolean;
 }
 
 /**
- * Freezes a round's Skills (§3.1, §3.2): the plugin's own `agent.skills` from its registered bodies, the rest from the shared catalog in
- * one read, as each Skill is now. Every reference resolves or the round does not start; nothing is skipped (SKP-07). An own
- * Skill's `tools` must stay within the role's `host_tools`; a catalog Skill's `tools` only describe it, so they are never compared here
- * and never widen the role (the adapter registers only what the role has).
+ * Freezes a round's Skills (§3.1, §3.2) from the shared catalog in one read, as each Skill is now, in the order they were chosen: the order the round
+ * reads them. Every reference resolves or the round does not start; nothing is skipped (SKP-07). A Skill's `tools` only describe it, so they are
+ * never compared here and never widen the role (the adapter registers only what the role has).
  */
 export async function freezeRoundSkills(input: RoundSkillsInput): Promise<ResolvedSkill[]> {
   const { selected } = input;
@@ -471,27 +456,7 @@ export async function freezeRoundSkills(input: RoundSkillsInput): Promise<Resolv
   if (!selected.length) return [];
   if (input.unsupported) throw agentErrors.capability_unavailable("Runtime does not support skills", { key: "workbench.agent-host.error.skills-unsupported" });
   const named = new Set((input.catalog?.named ?? []).map(skillSelectionKey));
-  const own = selected.filter(ref => isOwnSkill(ref, input.source, input.manifest));
-  const shared = selected.filter(ref => !own.includes(ref));
-  const frozenOwn = own.map(ref => ownSkill(ref, input, named.has(skillSelectionKey(ref))));
-  const frozenShared = shared.length ? await catalogSkills(shared, input, named) : [];
-  // The order the plugin chose them in is the order the round reads them.
-  const byKey = new Map([...frozenOwn, ...frozenShared].map(skill => [skillSelectionKey(skill.ref), skill]));
-  return keys.map(key => byKey.get(key)!);
-}
-
-function ownSkill(ref: SkillSelection, input: RoundSkillsInput, named: boolean): AgentRoundSkill {
-  const declared = input.manifest.skills!.find(skill => skill.skill_id === ref.skill_id)!;
-  const definition = input.own.find(skill => skill.skill_id === ref.skill_id);
-  const body = definition?.body;
-  if (!body?.trim() || !definition) throw agentErrors.capability_unavailable("Selected skill is unavailable", { key: "workbench.agent-host.error.skill-missing" });
-  if (JSON.stringify(definition.tools) !== JSON.stringify(declared.tools)) {
-    throw agentErrors.capability_unavailable("Skill tools differ from the declaration", { key: "common.error.invalid" });
-  }
-  if (declared.tools.some(tool => !input.hostTools.includes(tool))) {
-    throw agentErrors.role_execution_exceeded("Selected skill requires tools outside this execution mode", { key: "workbench.agent-host.error.skill-tools", args: { name: declared.name } });
-  }
-  return { ref: structuredClone(ref), origin: "own", name: declared.name, tools: [...declared.tools], named, body };
+  return catalogSkills(selected, input, named);
 }
 
 /** A Skill among the sources a text of the conversation repeats (`AgentTextMaterial.quotes`): its id there is its exact reference. */
@@ -529,7 +494,7 @@ const skillRefusals = {
 
 async function catalogSkills(refs: readonly SkillSelection[], input: RoundSkillsInput, named: ReadonlySet<string>): Promise<ResolvedSkill[]> {
   const catalog = input.catalog;
-  if (!catalog) throw agentErrors.capability_unavailable("Only local plugin skills are available without a catalog", { key: "workbench.agent-host.error.own-skills-only" });
+  if (!catalog) throw agentErrors.capability_unavailable("No skill catalog for this round", { key: "workbench.agent-host.error.no-skill-catalog" });
   const [entries, bodies] = await readCatalog(() => Promise.all([catalog.list(input.consumer, refs), catalog.readBodies(input.consumer, refs)]));
   const entryOf = new Map(entries.map(entry => [skillSelectionKey(entry.ref), entry]));
   const bodyOf = new Map(bodies.map(result => [skillSelectionKey(result.ref), result]));
@@ -550,7 +515,7 @@ async function catalogSkills(refs: readonly SkillSelection[], input: RoundSkills
   }, { refused: refused.map(({ skill_id, reason }) => ({ skill_id, reason })) });
   return refs.flatMap(ref => {
     const key = skillSelectionKey(ref), entry = entryOf.get(key), result = bodyOf.get(key);
-    return entry && result?.ok ? [{ ref: structuredClone(ref), origin: "catalog" as const, name: result.name, tools: [...entry.tools], named: named.has(key), body: result.body,
+    return entry && result?.ok ? [{ ref: structuredClone(ref), name: result.name, tools: [...entry.tools], named: named.has(key), body: result.body,
       ...(result.connections ? { connections: result.connections } : {}),
       ...(entry.resources.length ? { resources: entry.resources.map(item => item.path) } : {}) }] : [];
   });

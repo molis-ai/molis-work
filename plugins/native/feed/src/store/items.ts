@@ -168,6 +168,7 @@ export class FeedModule implements FeedApi {
     const dispositions = createFeedDispositions(records, attention);
     this.query = {
       list: records.list,
+      directory: records.directory,
       materials: records.materials,
       hasVersion: records.hasVersion,
       facets: records.facets,

@@ -45,8 +45,6 @@ export interface CodePackage {
   readonly localePacks: PluginLocaleReader | null;
   /** Each declared method with the body the package ships. */
   readonly agentBodies: PluginAgentBody[];
-  /** Each declared `agent.skills` entry with the body the package ships. */
-  readonly agentSkillBodies?: PluginAgentBody[];
   /** The body of each of the Manifest's `prompts`, by prompt id, as the package ships it under `prompts/`. */
   readonly promptBodies: Readonly<Record<string, string>>;
   /** The plugin's code (`index.mjs`), as the package ships it. */
@@ -139,16 +137,12 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
   if (iconProblems.length) refuseProblems(iconProblems);
 
   const skills = readPackagedSkills(manifest.methods ?? [], files);
-  const declaredAgentSkills = (manifest.agent?.skills ?? []).filter(skill => Boolean(skill.body || skill.resources?.length));
-  const agentSkills = readPackagedSkills(declaredAgentSkills, files);
-  if (skills.problems.length || agentSkills.problems.length) refuseProblems([...skills.problems, ...agentSkills.problems]);
+  if (skills.problems.length) refuseProblems(skills.problems);
   if (prompts.problems.length) refuseProblems(prompts.problems);
-  const agentSkillBodies = packagedMethodBodies(declaredAgentSkills.filter(skill => Boolean(skill.body)), agentSkills.bodies);
   return {
     manifest,
     localePacks: signedLocalePacks(manifest, files),
     agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies),
-    ...(agentSkillBodies.length ? { agentSkillBodies } : {}),
     promptBodies: prompts.bodies,
     code,
     ...(client ? { client } : {}),

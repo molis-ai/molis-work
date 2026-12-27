@@ -364,12 +364,12 @@ export interface PluginManifest {
    * calls. One declaration per `prompts/<prompt_id>.md` in the package, the same for every plugin (specs/prompt-governance §3.10).
    */
   prompts?: readonly import("./model-prompts.js").PromptDeclaration[];
-  /** roles, skills and subagents for an Agent-backed Plugin; its prompts are in `prompts`. */
+  /** roles and subagents for an Agent-backed Plugin; its prompts are in `prompts`. */
   agent?: AgentManifest;
   /**
-   * Methods this Plugin offers to other Agents for business work (the Assistant, a Character): how to do something
+   * This Plugin's Skills, for its own Agent and every other (the Assistant, a Character): how to do something
    * in its domain with the capability gateway. Bodies ship in the package; the Host registers them with the Plugin and
-   * gives them to a round only by id and version. `agent.skills` is the Plugin's own Agent's; this is for others.
+   * gives them to a round only by id and version.
    */
   methods?: import("./plugin-agent.js").PluginMethodDeclaration[];
   /** The plugin's own tables, by scope (PG-020, specs/archive/plugin-project-database). */

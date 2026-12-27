@@ -1,3 +1,4 @@
+import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -69,6 +70,17 @@ test("WLN-37, WLN-38, WLN-39 the workbench's line shows Coding's sessions: one u
   assert.deepEqual(waiting.items.filter(item => item.subject.kind === "coding_session").map(item => [item.subject.id, item.source]), [["s-held", "task"], ["s-ask", "task"]]);
   assert.deepEqual(table.tasks.filter(task => task.waiting).map(task => task.subject.id).sort(), ["s-ask", "s-held"]);
   assert.deepEqual(table.tasks.map(task => task.subject.id).sort(), ["s-ask", "s-held", "s-run"]);
+
+  // So does the number beside the project's name, before it is opened: what stopped for the person counts, a day that went by does not.
+  const waits = async () => (await home.web.get<{ summary: { waiting: number }; html: string }>(`/api/projects/${encodeURIComponent(project.project_id)}/brief`));
+  await addProjectPlugin(home.web, project.project_id, builtinPluginUuid("todo"));
+  await home.host.actionClient(project.reference).invoke({ actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["todo:read", "todo:write"] },
+    { capability_id: "todo.items.create" }, { title: "上周该交的表", due_date: "2020-01-02", request_id: "late" });
+  const brief = await waits();
+  assert.equal(brief.summary.waiting, 2);
+  assert.match(brief.html, /s-ask 的会话/u);
+  const late = (await home.web.post<WorkLineReadResult>(`${base}/line`, window)).events.find(event => event.title === "上周该交的表")!;
+  assert.deepEqual([late.needs_attention, late.waiting], [true, false], "still shown as worth a look");
 });
 
 

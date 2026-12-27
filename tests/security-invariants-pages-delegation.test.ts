@@ -1,3 +1,4 @@
+import { requestsOver } from "./fixtures/plugin-requests.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -20,7 +21,7 @@ const caller: ActionCallContext = { actor_id: "owner", audience: "user", princip
 function fixture() {
   const db = new DatabaseSync(":memory:"); db.exec(PAGES_DATABASE.schema);
   const reads: string[] = [];
-  const sql: PagesSql = { get: (text, args = []) => { reads.push(text); return db.prepare(text).get(...args); },
+  const sql: PagesSql = { requests: requestsOver(db), get: (text, args = []) => { reads.push(text); return db.prepare(text).get(...args); },
     all: (text, args = []) => { reads.push(text); return db.prepare(text).all(...args); }, run: (text, args = []) => db.prepare(text).run(...args) };
   const store = new PagesStore(sql, "a", new Map(), run => {
     if (db.isTransaction) return run();

@@ -464,7 +464,7 @@ const gitActionDefinitions = {
     { requires_trusted_decision: true, trusted_decision_request: { capability_id: pullsSendOffer.capability_id }, trusted_send: { action: "action", input: "input" }, scheduling: "concurrent" }),
   // Both wait on GitHub, for as long as it takes; the folder's own commands go on meanwhile.
   pullsCheckSend: concurrent(readingGithub(define<{ send: PullSend }>()("git.pulls.check-send", "核对发出去没有", "Look on GitHub for something whose sending was cut off, and say whether it arrived.", "operation", ["storage:private"], sendCheckInput, sendOutput))),
-  // Having it fixed: handed to a plugin that changes the project's files, on the person's press, and told only how it goes (S-executor-handed).
+  // Having it fixed: handed to a plugin that changes the project's files, on the person's press, and told only how it goes (S-git-pull-fix).
   pullsFix: concurrent(forPerson(readingPulls(define<{ fix: PullFix }>()("git.pulls.fix", "去修复", "Hand one failed check, open thread or comment on the person's own pull request to a plugin that works in the project's folder.", "operation", ["storage:private"], pullFixInput, pullFixOutput)))),
   pullsFixes: concurrent(forPerson(readingPulls(define<PullFixes>()("git.pulls.fixes", "读取正在修的", "Read how the fixes started from a pull request go, and whether another can start from this folder.", "query", ["storage:private"], pullFixesInput, pullFixesOutput)))),
   pullsFixStop: forPerson(define<{ stopped: true }>()("git.pulls.fix-stop", "停下修复", "Stop a fix the person started here. What it changed stays.", "operation", ["storage:private"], pullFixStopInput, pullFixStopOutput)),

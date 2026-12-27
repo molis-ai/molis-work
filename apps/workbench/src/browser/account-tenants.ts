@@ -1,3 +1,4 @@
+import { collectPages } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AccountView, AuditEvent, Invitation, LoginMethodsView, Membership, OwnershipTransfer, PlatformTenantView, TenantCreationPolicyView, TenantView, UserView } from "@molis-ai/molis-work-contracts/services/account";
 import { mark } from "./account-login-view.js";
@@ -188,13 +189,19 @@ function createTenantPanel(ui: AccountUi, load: () => Promise<void>) {
   let generation = 0, active = true;
   const begin = (title: string) => { const own = ++generation; form.onsubmit = e => e.preventDefault(); form.replaceChildren(node("h3", uiText.text(title))); setMessage(message); return () => active && own === generation && dialog.open; };
   async function list<T>(path: string) {
-    const values: T[] = [], seen = new Set<string>(); let cursor: string | null = null;
-    do {
-      const page: { items: T[]; nextCursor: string | null } = await request(path + (path.includes("?") ? "&" : "?") + "limit=100" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""));
-      values.push(...page.items); cursor = page.nextCursor;
-      if (cursor && seen.has(cursor)) throw Object.assign(new Error("Repeated account cursor"), { text_key: "workbench.account.record-unavailable-refresh-try-again" });
-      if (cursor) seen.add(cursor);
-    } while (cursor); return values;
+    return collectPages<T>(
+      async cursor => {
+        const page = await request<{ items: T[]; nextCursor: string | null }>(
+          path + (path.includes("?") ? "&" : "?") + "limit=100" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : ""),
+        );
+        return { items: page.items, next_cursor: page.nextCursor };
+      },
+      {
+        onRepeatCursor: () => {
+          throw Object.assign(new Error("Repeated account cursor"), { text_key: "workbench.account.record-unavailable-refresh-try-again" });
+        },
+      },
+    );
   }
   const select = (label: string, name: string, options: [string, string][]) => {
     const wrap = node("label", "", "mw-field"), sel = node("select", "", "mw-select"); sel.name = name; sel.required = true;

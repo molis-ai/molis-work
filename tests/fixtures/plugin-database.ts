@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
-import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginSqlValue, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { requestsOver } from "./plugin-requests.js";
+import type { PluginDatabase, PluginDatabaseTransaction, PluginRequestWriter, PluginSqlRow, PluginSqlValue, PluginWriteOptions } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /**
  * A `PluginDatabase` (the contract in `platform/plugin-database`) over an in-memory SQLite, for unit tests of a plugin's store.
@@ -10,6 +11,7 @@ import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginSql
  * (`openPluginProjectLibrary`, tests/fixtures/coding-sessions.ts).
  */
 export interface MemoryPluginDatabase extends PluginDatabase {
+  readonly requests: PluginRequestWriter;
   /** The raw handle, for a test's own set-up and for reading what is really in the tables. */
   readonly raw: DatabaseSync;
   /** How many `transaction` calls reached their body (past `before`). */
@@ -26,6 +28,7 @@ export function memoryPluginDatabase(schema: string, projects: readonly string[]
   let bodies = 0;
   const get = (sql: string, parameters: readonly PluginSqlValue[] = []): PluginSqlRow | null => raw.prepare(sql).get(...parameters) ?? null;
   const all = (sql: string, parameters: readonly PluginSqlValue[] = []): PluginSqlRow[] => raw.prepare(sql).all(...parameters);
+  const requests = requestsOver(raw);
   let savepoints = 0;
   /** The contract's savepoint over the in-memory connection: the point is named here, the body is synchronous, `keep: false` or a throw undoes it. */
   const savepoint = <T>(body: () => { readonly keep: boolean; readonly value: T }): T => {
@@ -43,7 +46,7 @@ export function memoryPluginDatabase(schema: string, projects: readonly string[]
     }
   };
   return {
-    raw, get, all,
+    raw, get, all, requests,
     committed: () => bodies,
     close: () => raw.close(),
     async transaction<T>(write: (transaction: PluginDatabaseTransaction) => T, options?: PluginWriteOptions): Promise<T> {
@@ -51,7 +54,7 @@ export function memoryPluginDatabase(schema: string, projects: readonly string[]
       bodies += 1;
       raw.exec("BEGIN IMMEDIATE");
       try {
-        const result = write({ get, all, run: (sql, parameters = []) => raw.prepare(sql).run(...parameters), savepoint });
+        const result = write({ get, all, requests, run: (sql, parameters = []) => raw.prepare(sql).run(...parameters), savepoint });
         if (result instanceof Promise) throw new Error("a plugin database write body must be synchronous");
         raw.exec("COMMIT");
         return result;

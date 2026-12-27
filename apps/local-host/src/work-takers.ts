@@ -2,8 +2,11 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { bindActionClient, requireSynchronous, type ActionCallContext, type WorkExecutorRole } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { currentPluginInvocation, outsidePluginAction, workBehind } from "@molis-ai/molis-work-plugin-runtime";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import type { DispatchTakers } from "@molis-ai/molis-work-service-agent-host";
 import { homeAgentDefinitions } from "./agent-definitions/instructions.js";
+import { roundHanded } from "./assistant/assistant-action-policy.js";
+import { assistantFailureWords } from "./assistant/assistant-errors.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { startPartitionPeer } from "./partition-plugin-hosts.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
@@ -36,14 +39,21 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
   };
   const during = (check: () => void) => ({ beforeEffect: async () => check(), assert_authority_current: check });
   return {
-    async list(space) {
-      const executors = await knownExecutors((await person(space)).client(), { homeDirectory, projectId: space });
-      // Each way in the plugin's own words for it, and what its role is for as the plugin's Manifest declares it.
-      const purposes = new Map(homeAgentDefinitions(homeDirectory).roles().map(({ owner_id, role_id, purpose }) => [`${owner_id}/${role_id}`, { purpose }]));
-      return executors.map(({ provider: { plugin_id, title }, state }) => {
+    async list(space, why) {
+      const executors = await knownExecutors((await person(space)).client(), { homeDirectory, projectId: space }, why);
+      // Each way in the plugin's own words for it; what its role is for, and whether it changes files, as the plugin's Manifest declares it.
+      const declared = homeAgentDefinitions(homeDirectory).roles().filter(role => !role.subagent);
+      const wayOf = (plugin_id: string, role_id: string, title?: string) => {
+        const role = declared.find(one => one.owner_id === plugin_id && one.role_id === role_id);
+        return { role_id, title: title ?? role?.name ?? role_id, ...(role ? { purpose: role.purpose } : {}), ...(role?.changes_files ? { changes_files: true as const } : {}) };
+      };
+      return executors.map(({ provider: { plugin_id, title }, state, problem }) => {
         const folders = state?.workspaces?.map(({ workspace_id, name }) => ({ workspace_id, name })) ?? [];
         // One that works in folders and has none now takes no work.
-        return { plugin_id, title, roles: state && (folders.length || !state.workspaces) ? state.modes.map(({ role_id, title }) => ({ role_id, title, ...purposes.get(`${plugin_id}/${role_id}`) })) : [], folders, folder: state?.workspace_id ?? null };
+        const roles = state && (folders.length || !state.workspaces) ? state.modes.map(mode => wayOf(plugin_id, mode.role_id, mode.title)) : [];
+        const idle = why && !roles.length ? { roles: state?.modes.map(mode => wayOf(plugin_id, mode.role_id, mode.title)) ?? declared.filter(role => role.owner_id === plugin_id).map(role => wayOf(plugin_id, role.role_id)),
+          problem: state ? readWorkbenchText("workbench.plugin-agent.error.workspace-required") : assistantFailureWords(problem) } : undefined;
+        return { plugin_id, title, roles, folders, folder: state?.workspace_id ?? null, ...(idle ? { idle } : {}) };
       });
     },
     standing: (space, plugin_id) => there(space, plugin_id, async ({ provider: { roles, title, session_kind } }, { caller }) => {
@@ -59,9 +69,10 @@ export function workTakers({ localHost, homeDirectory, project }: WorkTakerPorts
       // Whose words the round opens with is the Host's to say, for this one call of this installation's.
       const as = original_input && provider.plugin_install_id ? { ...caller, original_input: { input_id: original_input.input_id, text: original_input.text, written_by: original_input.written_by, occurred_at: original_input.occurred_at,
         install_id: provider.plugin_install_id, action: { capability_id, provider_id: provider.provider_id } } } : caller;
+      const handed = provider.plugin_install_id ? roundHanded(as, { capability_id, install_id: provider.plugin_install_id }, caller_tells ?? []) : as;
       const [only] = materials ?? [], brought = materials && materials.length > 1 ? materials : only;
-      return { run_id: await new WorkExecutor(client(as), taker, during(check)).start(session_id, { text: task }, [], resume_answer,
-        brought && { material_id: "handed-over", title: only!.title, ...fencedMaterialText(brought) }, caller_tells) };
+      return { run_id: await new WorkExecutor(client(handed), taker, during(check)).start(session_id, { text: task }, [], resume_answer,
+        brought && { material_id: "handed-over", title: only!.title, ...fencedMaterialText(brought) }) };
     }),
     read: (space, { plugin_id, session_id }) => there(space, plugin_id, executor => executor.read(session_id, 1), TO_CONTROL),
     control: (space, { plugin_id, session_id }, run_id, control, check) => there(space, plugin_id, async ({ provider }, { client }) => { await new WorkExecutor(client(), provider, during(check)).control(session_id, run_id, control); }, TO_CONTROL),

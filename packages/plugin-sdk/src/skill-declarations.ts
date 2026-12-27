@@ -7,7 +7,7 @@ import { cutHead } from "./whole-units.js";
 /** Who a Skill is for, as an author reads it (BL-b44-coding-scene-enum): the platform names no plugin. */
 const APPLIES_TO_WORDS = "assistant, both, or a scene name a plugin declares in its Manifest (such as coding)";
 
-// The checks a Skill declaration gets (specs/skill-packs/contract-design.md §4.2), in Manifest `methods` and in `agent.skills`.
+// The checks a Skill declaration gets (specs/skill-packs/contract-design.md §4.2), in Manifest `methods`.
 // `parsePluginManifest` is the caller; every problem names the Skill and, when there is one, the package file, so an author and
 // the install preview see the whole list at once.
 
@@ -17,16 +17,11 @@ const MEDIA_TYPE = /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/iu;
 
 const RESOURCE_ROLES = Object.keys(SKILL_RESOURCE_FOLDERS) as Array<keyof typeof SKILL_RESOURCE_FOLDERS>;
 
-/** Only a method offered to other Agents says who may pick it and how a person names it; the Plugin's own Agent picks its own. */
-const METHODS_ONLY = ["applies_to", "user_invocable", "argument_hint", "native_only_reason"] as const;
-
 /** Every key a method in Manifest `methods` may write; any other is refused by name, so a packaged method carries nothing unread (S-105). */
 const METHOD_KEYS: ReadonlySet<string> = new Set<keyof PluginMethodDeclaration>([
   "skill_id", "name", "summary", "tools", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable",
   "argument_hint", "native_only_reason", "body", "resources", "connector_categories",
 ]);
-
-type Where = "methods" | "agent";
 
 function validSkillId(value: unknown): value is string {
   return validToken(value) && value.length <= SKILL_LIMITS.skillIdChars;
@@ -72,27 +67,18 @@ export function inspectSkillDeclarations(methods: unknown): PluginDeclarationPro
     for (const key of Object.keys(method)) if (!METHOD_KEYS.has(key)) problems.push({ skill_id, reason: `Skill ${skill_id} cannot declare ${quoted(key)}` });
     if (method.description === undefined) problems.push({ skill_id, reason: `Skill ${skill_id} needs description: when to use it` });
     if (method.applies_to === undefined) problems.push({ skill_id, reason: `Skill ${skill_id} needs applies_to: ${APPLIES_TO_WORDS}` });
-    problems.push(...skillFieldProblems(method, "methods"));
+    problems.push(...skillFieldProblems(method));
   }
   return problems;
 }
 
-/**
- * The fields a Skill declaration added for Skill packs, wherever it is declared; the caller has checked `skill_id`. `applies_to`,
- * `user_invocable` and `argument_hint` are refused in `agent.skills`.
- */
-export function skillFieldProblems(skill: AgentSkillDeclaration, where: Where): PluginDeclarationProblem[] {
-  const skill_id = skill.skill_id, label = where === "methods" ? `Skill ${skill_id}` : `Agent skill ${skill_id}`;
-  const problems: PluginDeclarationProblem[] = [];
-  const say = (reason: string, path?: string) => problems.push({ skill_id, ...(path === undefined ? {} : { path }), reason: `${label} ${reason}` });
-  if (where === "agent") {
-    for (const key of Object.keys(skill)) if (!METHOD_KEYS.has(key)) say(`cannot declare ${quoted(key)}`);
-    for (const key of METHODS_ONLY) if (skill[key] !== undefined) say(`cannot declare ${key}: only skills for other Agents (methods) take it`);
-  } else {
-    if (skill.applies_to !== undefined && !isSkillAppliesTo(skill.applies_to)) say(`applies_to can only be ${APPLIES_TO_WORDS}`);
-    if (skill.user_invocable !== undefined && typeof skill.user_invocable !== "boolean") say("user_invocable can only be a boolean");
-    if (skill.argument_hint !== undefined && (typeof skill.argument_hint !== "string" || !skill.argument_hint.trim())) say("argument_hint cannot be empty");
-  }
+/** The fields a Skill declaration added for Skill packs; the caller has checked `skill_id`. */
+function skillFieldProblems(skill: AgentSkillDeclaration): PluginDeclarationProblem[] {
+  const skill_id = skill.skill_id, problems: PluginDeclarationProblem[] = [];
+  const say = (reason: string, path?: string) => problems.push({ skill_id, ...(path === undefined ? {} : { path }), reason: `Skill ${skill_id} ${reason}` });
+  if (skill.applies_to !== undefined && !isSkillAppliesTo(skill.applies_to)) say(`applies_to can only be ${APPLIES_TO_WORDS}`);
+  if (skill.user_invocable !== undefined && typeof skill.user_invocable !== "boolean") say("user_invocable can only be a boolean");
+  if (skill.argument_hint !== undefined && (typeof skill.argument_hint !== "string" || !skill.argument_hint.trim())) say("argument_hint cannot be empty");
   if (skill.native_only_reason !== undefined && !boundedText(skill.native_only_reason, 512)) say("native_only_reason is limited to 1-512 characters");
   if (skill.description !== undefined && (typeof skill.description !== "string" || !skill.description.trim())) say("description cannot be empty");
   for (const key of ["when_to_use", "when_not_to_use"] as const) {
@@ -198,6 +184,9 @@ const FRONTMATTER = /^﻿?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/u;
 
 const FIELD = /^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$/u;
 
+/** The head of a value written on the lines under its key: `|` or `>`, how it is indented and what becomes of its last line breaks. */
+const BLOCK = /^([|>])([1-9][+-]?|[+-][1-9]?)?[ \t]*(?:#.*)?$/u;
+
 /** The longest `summary`, as `inspectSkillDeclarations` counts it. */
 const SUMMARY_UNITS = 300;
 
@@ -225,9 +214,9 @@ export interface SkillFrontmatterOptions {
  * The declaration a SKILL.md says it is. `name` is the Skill's id (as in a Skills folder) and its name; `summary` is the frontmatter's,
  * else the head of `description`; `description`, `when_to_use`, `when_not_to_use`, `applies_to`, `user_invocable`, `argument_hint`,
  * `native_only_reason`, `tools` and `connector_categories` are taken as written; `body` is always `skills/<id>/SKILL.md`. Other keys are left to the tools
- * that wrote them. The frontmatter is the flat subset Skills folders use: per line `key: value`, where a value is plain text, a quoted
- * string, `true`/`false` or a one-line `[a, b]` list; a nested or multi-line value is refused, not guessed. Plain text is kept as
- * written (decision 91): `007` stays `007`, and in the author's words (`description`,
+ * that wrote them. The frontmatter is the flat subset Skills folders use: `key: value`, where a value is plain text, a quoted string,
+ * `true`/`false` or a `[a, b]` list, and may go on over the indented lines under its key (`|` keeps the lines, `>` folds them); a nested
+ * value is refused, not guessed. Plain text is kept as written (decision 91): `007` stays `007`, and in the author's words (`description`,
  * `summary`, `when_to_use`, `when_not_to_use`, `argument_hint`, `native_only_reason`) a ` #` is part of the text (`see #12`), not a
  * comment dropped unseen; there a comment goes after a quoted value or on a line of its own. In the other keys (identifiers, flags,
  * numbers, lists) a ` #` starts a comment, as in YAML. A key this
@@ -301,19 +290,95 @@ function listOf(value: Value | undefined): string[] | undefined {
   return value === undefined ? undefined : (Array.isArray(value) ? value : [value]).map(String);
 }
 
+interface FrontmatterField { line: number; key: string; raw: string; value: Value | undefined }
+
+/**
+ * The one walk over a frontmatter, for importing a Skill and for importing a Character's Skills: each `key: value`, whose value may go on
+ * over the indented lines under it, as YAML writes it (`|` keeps the lines, `>` and plain or quoted text folds them). `stray` is the first
+ * line that belongs to no key.
+ */
+function frontmatterLines(block: string): { fields: FrontmatterField[]; stray?: number } {
+  const lines = block.split(/\r?\n/u), fields: FrontmatterField[] = [];
+  let stray: number | undefined;
+  for (let at = 0; at < lines.length;) {
+    const line = lines[at]!, start = at++;
+    if (!line.trim() || line.trimStart().startsWith("#")) continue;
+    const match = FIELD.exec(line);
+    if (!match) { stray ??= start + 2; continue; }
+    const key = match[1]!, raw = (match[2] ?? "").trim(), under: string[] = [];
+    if (raw) while (at < lines.length && (!lines[at]!.trim() || /^[ \t]/u.test(lines[at]!))) under.push(lines[at++]!);
+    const header = BLOCK.exec(raw);
+    if (header) {
+      const read = blockScalar(header[1]!, header[2] ?? "", under);
+      fields.push({ line: start + 2, key, raw, value: read.text });
+      if (read.left) stray ??= start + 3 + under.length - read.left;
+      continue;
+    }
+    const quote = raw.startsWith("\"") || raw.startsWith("'") ? raw[0] : undefined;
+    // Outside quotes a line of its own can be a comment, and one that reads as a key of its own says the value was not meant to go on: it is nested, or meant for the margin.
+    const nested = quote ? -1 : under.findIndex(next => !next.trimStart().startsWith("#") && /:(?:\s|$)/u.test(next));
+    if (nested >= 0) stray ??= start + 3 + nested;
+    const more = under.filter((next, index) => quote !== undefined || !next.trimStart().startsWith("#") && (nested < 0 || index < nested)).map(next => next.trim());
+    while (more.at(-1) === "") more.pop();
+    // Between double quotes a line break is written as one, for the value to be read whole.
+    const fold = quote === "\"" ? "\\n" : "\n";
+    const whole = more.reduce((text, next, index) => next === "" ? text + fold : text + (more[index - 1] === "" ? "" : " ") + next, raw);
+    fields.push({ line: start + 2, key, raw: whole, value: valueOf(whole, WORDS.has(key)) });
+  }
+  return { fields, ...(stray === undefined ? {} : { stray }) };
+}
+
+/** A `|` or `>` value from the lines under its key. `left`: how many of them, from the end, are indented less than the value and are not its. */
+function blockScalar(style: string, indicator: string, under: readonly string[]): { text: string; left: number } {
+  const explicit = indicator.match(/[1-9]/u)?.[0], content: string[] = [];
+  let indentation = explicit ? Number(explicit) : undefined, left = 0;
+  for (const [index, line] of under.entries()) {
+    if (!line.trim()) { content.push(""); continue; }
+    const spaces = line.match(/^ */u)![0].length;
+    indentation ??= spaces;
+    if (!indentation || spaces < indentation) { left = under.length - index; break; }
+    content.push(line.slice(indentation));
+  }
+  let result = "", previous: string | undefined;
+  for (const [index, line] of content.entries()) {
+    const next = content[index + 1];
+    result += line;
+    if (style === "|" || next === undefined || next === "") result += "\n";
+    else if (line === "") {
+      if (previous === undefined || /^[ \t]/u.test(previous) || /^[ \t]/u.test(next)) result += "\n";
+    } else result += /^[ \t]/u.test(line) || /^[ \t]/u.test(next) ? "\n" : " ";
+    if (line) previous = line;
+  }
+  if (indicator.includes("+")) return { text: result, left };
+  const stripped = result.replace(/\n+$/u, "");
+  return { text: indicator.includes("-") || !stripped ? stripped : `${stripped}\n`, left };
+}
+
+/**
+ * A SKILL.md's frontmatter for a caller that lists the Skill whatever it says: its block, and each key's words. A value this reading cannot
+ * take is given as it is written.
+ */
+export function readSkillFrontmatter(markdown: string): { block: string; text(key: string): string | undefined } {
+  const block = FRONTMATTER.exec(markdown)?.[1] ?? "";
+  const fields = new Map(frontmatterLines(block).fields.map(field => [field.key, typeof field.value === "string" ? field.value : field.raw]));
+  return { block, text: key => fields.get(key) };
+}
+
 /** The frontmatter's keys and values; a line that is not one `key: value` is refused with its line number. */
 function frontmatterFields(markdown: string): Map<string, Value> {
   const block = FRONTMATTER.exec(markdown)?.[1];
   if (block === undefined) refuseDeclarations([{ reason: "SKILL.md must start with frontmatter enclosed in ---" }]);
-  const fields = new Map<string, Value>();
-  for (const [index, line] of block.split(/\r?\n/u).entries()) {
-    if (!line.trim() || line.trimStart().startsWith("#")) continue;
-    const match = FIELD.exec(line), raw = match?.[2], value = raw === undefined ? undefined : valueOf(raw, WORDS.has(match![1]!));
-    if (!match || value === undefined) refuseDeclarations([{ reason: `SKILL.md frontmatter line ${index + 2}${match && raw?.trim() ? unread(match[1]!, raw) : " must be a single-line key: value (nesting and multi-line values are not supported)"}` }]);
-    const spelled = match[1]!.replaceAll("-", "_");
-    if (spelled !== match[1] && KEYS.has(spelled)) refuseDeclarations([{ reason: `SKILL.md frontmatter line ${index + 2}: ${match[1]} must be written as ${spelled} (only the underscore spelling is accepted)` }]);
-    fields.set(match[1]!, value);
+  const { fields: read, stray } = frontmatterLines(block), fields = new Map<string, Value>();
+  const unreadable = (line: number) => refuseDeclarations([{ reason: `SKILL.md frontmatter line ${line} must be key: value, with any further lines of the value indented under it (nesting is not supported)` }]);
+  for (const { line, key, raw, value } of read) {
+    if (stray !== undefined && stray < line) unreadable(stray);
+    if (!raw) unreadable(line);
+    if (value === undefined) refuseDeclarations([{ reason: `SKILL.md frontmatter line ${line}${unread(key, raw)}` }]);
+    const spelled = key.replaceAll("-", "_");
+    if (spelled !== key && KEYS.has(spelled)) refuseDeclarations([{ reason: `SKILL.md frontmatter line ${line}: ${key} must be written as ${spelled} (only the underscore spelling is accepted)` }]);
+    fields.set(key, value);
   }
+  if (stray !== undefined) unreadable(stray);
   return fields;
 }
 

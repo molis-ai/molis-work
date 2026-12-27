@@ -1,5 +1,6 @@
 import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/platform/plugin-directory";
 import { materialFormats } from "@molis-ai/molis-work-contracts/services/materials";
+import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
@@ -28,8 +29,9 @@ export function decodeFile(file: ImportFile): { bytes: Buffer; body: string; mim
   requireImportFile(bytes.length <= type.limit, SKIP_REASON.tooLarge, "Decoded file exceeds the size limit", { key: "cognia.skip.too-large" });
   let body = "";
   if (type.text) {
-    try { body = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
-    catch { throw importSkipped(SKIP_REASON.unreadable, "File text is not valid UTF-8", { key: "cognia.skip.unreadable" }); }
+    const text = fileText(bytes);
+    if (text === null) throw importSkipped(SKIP_REASON.unreadable, "File is not text in a known encoding", { key: "cognia.skip.unreadable" });
+    body = text;
   }
   return { bytes, body, ...type };
 }

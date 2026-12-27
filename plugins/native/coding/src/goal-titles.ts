@@ -1,6 +1,7 @@
 import { GOALS_ACTIONS } from "./goals-actions.js";
 import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { codingActionControl, type CodingBeforeWrite } from "./route-entry.js";
 import { currentGoalDirectory } from "./goal-context.js";
 
@@ -10,7 +11,7 @@ const keyOf = (goalId: string) => `goal-title:${goalId}`;
 
 /** A refused or failed read of Goals leaves the title as it was; only the end of the call itself is passed on. */
 const ended = (error: unknown, beforeWrite: CodingBeforeWrite) =>
-  beforeWrite.signal?.aborted === true || (error as { name?: unknown } | undefined)?.name === "AbortError"
+  beforeWrite.signal?.aborted === true || isAbortError(error)
   || platformErrorKind((error as { code?: unknown } | undefined)?.code as string) === "cancelled";
 
 /**

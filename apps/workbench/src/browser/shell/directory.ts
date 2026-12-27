@@ -59,9 +59,12 @@ function buildDirectoryHtml(
   const shown = groups.map((place): TextDirectoryGroup => {
     const answer = known.get(place.surface),
       rows: TextDirectoryRow[] = [];
+    const query = tools.queryFor(place.surface);
     const sections = answer?.sections?.map(section => ({ ...section, rows: section.rows.filter(row =>
-      !row.retained || tools.queryFor(place.surface).input.opened === row.id) }));
-    const total = sections?.reduce((sum, section) => sum + section.rows.filter(row => !row.retained).length, answer?.more ?? 0);
+      !row.retained || query.input.opened === row.id) }));
+    // Previous rows can stay under the pointer, but their count does not describe a newly selected filter.
+    const current = answer?.requestKey === query.key;
+    const total = current ? sections?.reduce((sum, section) => sum + section.rows.filter(row => !row.retained).length, answer.more ?? 0) : undefined;
     const controls = tools.controls(place.surface, total);
     // A read that failed says so above what was last known, with a way to try again.
     if (answer?.unreadable)
@@ -75,13 +78,13 @@ function buildDirectoryHtml(
           ),
         );
       }
-      if (answer.more)
+      if (current && answer.more)
         rows.push({
           label: t.text("workbench.directory.more-n", { n: answer.more }),
           whole: true,
           attrs: { "data-directory-place": place.surface, "data-directory-more": "" },
         });
-      if (!rows.length) rows.push({
+      if (current && !rows.length) rows.push({
         label: controls?.query?.trim() || controls?.selected.size
           ? t.text("workbench.directory.no-match") : t.text("workbench.directory.empty"), as: "note",
       });

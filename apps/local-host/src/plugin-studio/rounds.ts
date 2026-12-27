@@ -263,10 +263,8 @@ export class PluginStudioRounds implements StudioAgentPort {
       authorize: async part => this.#authority(bound, part ? this.#asMember(bound, part) : {}),
       chosenFor: part => { const role = memberOf(part); return role && preferencesOf(draft, role.role_id); },
       onward: (_round, start) => start(),
-      // The Studio hands out from its own conversation alone; it has nothing done through `services.agents`.
-      atWork: () => [],
       // Of the draft's own conversation the person is told what waits for their word; how a turn of it ended its page shows.
-      answered: { changed: () => {} }, tell: (of, part, news) => tellPart(homeDirectory, owner, of, part, of.id !== part.id || news?.what === "held" ? news : null) }, bound.over.signal);
+      changed: () => {}, passed: () => {}, tell: (of, part, news) => tellPart(homeDirectory, owner, of, part, of.id !== part.id || news?.what === "held" ? news : null) }, bound.over.signal);
     agentHost.bindDispatches(owner, dispatches, bound.over.signal);
     const withdraw = continuations.serve(owner, async request => mayGoOnAlone(request, PLUGIN_STUDIO_AGENT)
       ?? await dispatches.goOn(request) ?? goOn(agentHost, request, owner, this.#authority(bound, {})));

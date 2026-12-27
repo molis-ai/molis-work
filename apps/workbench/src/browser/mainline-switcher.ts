@@ -6,7 +6,7 @@ import { installMatters, openMatters } from "./matters/loader.js";
 import type { MattersHost } from "./matters/ports.js";
 import {
   buildWorkItemSummaries, escapeHtml as e, icon, otherItemsWaitingCount,
-  renderButton, t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail, withoutPutOff,
+  renderButton, t as uiText, type MainlineResolvedItem, type MainlineViewResponse, type WorkItemChangedDetail, countedForPerson,
 } from "./mainline-ui.js";
 import { groupDisplayName, itemDisplayTitle, showUndoOrToast } from "./mainline-names.js";
 
@@ -395,7 +395,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     paintSwitcherCircle(view);
   };
 
-  const take = (next: MainlineViewResponse) => { read = next; view = withoutPutOff(next, host.matters?.line.quiet() ?? []); };
+  const take = (next: MainlineViewResponse) => { read = next; view = countedForPerson(next, host.matters?.line.quiet() ?? [], host.matters?.line.stopped() ?? []); };
   // Which matter something belongs to comes with the read of the matters, so something new on the line (a conversation just opened in one) asks for it once.
   const asked = new Set<string>(), unknown = () => { const { events, tasks } = host.matters?.line.read() ?? { events: [], tasks: [] };
     const fresh = [...events, ...tasks].map(({ subject }) => `${subject.kind}:${subject.id}`).filter(key => !asked.has(key)); for (const key of fresh) asked.add(key); return fresh.length > 0; };

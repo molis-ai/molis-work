@@ -12,7 +12,7 @@ import { declaredReleaseFileEntries, copyReleaseEntries } from "@molis-ai/molis-
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus, blobFromBytes } from "@molis-ai/molis-work-plugin-sdk";
 import { extractMaterial, readMaterialHtml } from "@molis-ai/molis-work-service-materials";
-import { createMaterialExtractor } from "@molis-ai/molis-work-service-materials/testing";
+import { createMaterialExtractor, decodePageText } from "@molis-ai/molis-work-service-materials/testing";
 import { prepareContextDocument } from "../apps/local-host/src/context-onboarding-documents.js";
 import { resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { pdf } from "./fixtures/material-pdf.js";
@@ -428,4 +428,33 @@ test("PLAT-35: native OCR structured issue_codes, PDF page markers, and error co
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("a PDF whose pages hold no text is recognized without being asked to, keeps its own text where it says more, and says when nothing could be recognized", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "material-scan-")), helper = path.join(home, "helper"), calls = path.join(home, "calls");
+  const answers = (words: string) => writeFileSync(helper, `#!${process.execPath}\nrequire("node:fs").appendFileSync(${JSON.stringify(calls)}, "x");process.stdout.write(${JSON.stringify(JSON.stringify({ text: words, extractor: "macos-pdfkit-vision",
+    pages: [{ number: 1, text: words, method: "vision-ocr", confidence: 0.8 }], coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } }))});\n`, { mode: 0o700 });
+  const asked = () => existsSync(calls) ? readFileSync(calls, "utf8").length : 0;
+  const read = (texts: string[], options = {}, helperPath = helper) => createMaterialExtractor({ platform: "darwin", helperPath, locale: "zh" })({ file_name: "scan.pdf", blob: blobFromBytes(pdf(texts)) }, options);
+  try {
+    answers("Signed contract");
+    const scan = await read([""]);
+    assert.match(scan.text, /Signed contract/u);
+    assert.equal(scan.coverage.recognition, "used");
+    assert.match(scan.coverage.issues.at(-1)!, /识别/u);
+    assert.equal(asked(), 1);
+    // A document with text on every page never starts the recognizer; nor does one asked for its own text alone.
+    assert.deepEqual([(await read(["Every page has words"])).coverage.recognition, (await read([""], { pdfMode: "text" })).text, asked()], [undefined, "", 1]);
+    answers("");
+    const blank = await read(["A long page of its own words", ""]);
+    assert.deepEqual([blank.text.includes("its own words"), blank.coverage.recognition, blank.coverage.status], [true, undefined, "partial"]);
+    const without = await read([""], {}, path.join(home, "missing"));
+    assert.deepEqual([without.text, without.coverage.recognition, without.coverage.status], ["", "unavailable", "insufficient"]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("a web page is read in the encoding it names", () => {
+  const gbk = Buffer.from("d4a4cbe3", "hex"), page = Buffer.concat([Buffer.from('<meta charset="gbk"><p>'), gbk, Buffer.from("</p>")]);
+  assert.deepEqual([decodePageText(gbk, "text/plain; charset=GBK"), decodePageText(page, "text/html").includes("预算"), decodePageText(Buffer.from("预算"), "text/html")], ["预算", true, "预算"]);
+  assert.equal(decodePageText(Buffer.from("caf\xe9", "latin1"), "text/plain; charset=iso-8859-1"), "café");
 });

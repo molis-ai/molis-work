@@ -258,3 +258,15 @@ test("CUI-26 CUI-27 the same turns at both ends read by the same rules; a later 
   assert.deepEqual(readTurn(readingTurns(say, "assistant").declined).made, [], "the reminder refused in this turn leaves the document of the turn before it where it was");
   assert.equal(readTurn(readingTurns(say, "coding").made).results.filter(row => row.mark === "failed").length, 1, "the check that did not run is said once, by its row");
 }));
+
+test("a change that can be taken back is a row of its own once the turn stops to be read, and a sub-task that failed after making one is still said to have failed", () => withBoardText("zh", () => {
+  const undo = { undo_id: "u1", title: "待办 · 新建待办", what: "买纸", state: "available" as const }, words = { name: "改动", doing: "正在改", done: "改了" };
+  const step = (more: Partial<ReadingStep>): ReadingStep => ({ id: "s", icon: "zap", outcome: "done", matters: true, words, undos: [undo], ...more }), turn = (phase: ReadingTurn["phase"], one: ReadingStep) => readTurn({ id: "r1", phase, steps: [one] });
+  const done = turn("ended", step({}));
+  assert.deepEqual([done.made.map(({ verb, name, actions }) => [verb, name, actions?.length]), done.results], [[["已改好", "待办 · 新建待办「买纸」", 1]], []]);
+  assert.ok(!done.process!.text.includes("改了"), "the row says it, so the line does not");
+  assert.deepEqual([turn("live", step({})).made.length, turn("waiting", step({})).made.length], [0, 1]);
+  assert.deepEqual(turn("ended", step({ undos: [{ ...undo, state: "undone" }] })).made.map(({ verb, actions }) => [verb, actions]), [["已撤销", undefined]]);
+  const failed = turn("ended", step({ outcome: "failed", outlives: true, reason: "没做完" }));
+  assert.deepEqual([failed.made.length, failed.results.map(({ mark, meta }) => [mark, meta]), Boolean(failed.originalReply)], [1, [["failed", "没做完"]], true]);
+}));

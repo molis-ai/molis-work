@@ -113,3 +113,18 @@ test("runImmediateTransaction handles raw DatabaseSync, nested savepoints, rejec
   }, { savepointPrefix: "_bare_tx" });
   assert.deepEqual(executed, ["SAVEPOINT _bare_tx_0", "RELEASE _bare_tx_0"]);
 });
+
+test("a refused async transaction does not leave an unhandled rejection after rollback", async t => {
+  for (const db of [new DatabaseSync(":memory:"), openSqliteConnection(":memory:")]) {
+    t.after(() => { db.close(); });
+    db.exec("CREATE TABLE items (id TEXT PRIMARY KEY)");
+    assert.throws(() => runImmediateTransaction(db, async () => {
+      db.exec("INSERT INTO items VALUES ('refused')");
+      await Promise.resolve();
+      throw new Error("late failure");
+    }), TypeError);
+    await new Promise<void>(resolve => setImmediate(resolve));
+    runImmediateTransaction(db, () => db.exec("INSERT INTO items VALUES ('kept')"));
+    assert.deepEqual(db.prepare("SELECT id FROM items").all().map(row => ({ ...row as object })), [{ id: "kept" }]);
+  }
+});

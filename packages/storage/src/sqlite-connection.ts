@@ -464,6 +464,13 @@ class ProjectStatement<Args extends unknown[], Row> implements SqliteStatement<A
   }
 }
 
+function assertSynchronousTransactionResult(result: unknown): void {
+  if (typeof (result as { then?: unknown } | null)?.then !== "function") return;
+  // The transaction fails synchronously. Observe a later rejection so it cannot terminate the Host after rollback.
+  void Promise.resolve(result).catch(() => undefined);
+  throw new TypeError("Transaction function cannot return a promise");
+}
+
 /**
  * `node:sqlite` behind the project connection's interface. Where it is quieter than callers may assume (it drops a second statement,
  * binds NULL to a missing value, runs a write through `get`), this refuses, so the difference cannot become silent damage to data
@@ -562,7 +569,7 @@ class ProjectConnection implements SqliteDatabase {
       try {
         const result = run(...args);
         // A `transaction(async …)` would commit at its first `await` and write the rest outside the transaction.
-        if (result && typeof (result as { then?: unknown }).then === "function") throw new TypeError("Transaction function cannot return a promise");
+        assertSynchronousTransactionResult(result);
         this.database.exec(nested ? `RELEASE ${name}` : "COMMIT");
         if (!nested && !this.inTransaction) this.flushAfterCommit();
         return result;
@@ -657,9 +664,7 @@ export function runImmediateTransaction<T>(
   immediateSavepointDepth.set(db, depth + 1);
   try {
     const result = work();
-    if (result && typeof (result as { then?: unknown }).then === "function") {
-      throw new TypeError("Transaction function cannot return a promise");
-    }
+    assertSynchronousTransactionResult(result);
     db.exec(useSavepoint ? `RELEASE ${name}` : "COMMIT");
     return result;
   } catch (error) {

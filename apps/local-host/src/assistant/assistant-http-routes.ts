@@ -39,7 +39,7 @@ import { identity } from "./assistant-relations.js";
 import { assistantContributions } from "./assistant-round-actions.js";
 import { ownerOf, workPartition, workReference } from "./assistant-service-shared.js";
 import { assistantSettingActions, assistantSettingOwner } from "./assistant-setting-records.js";
-import { AssistantQuestionDrafts, type AssistantStore } from "./assistant-store.js";
+import { createQuestionDrafts, type AssistantStore } from "./assistant-store.js";
 import { followAssistantWork, readableWorkPartitions, withAssistantPageRead, withAssistantWork } from "./assistant-stream.js";
 import { drawAssistantReply, drawAssistantRounds } from "./assistant-view-html.js";
 import { assistantConnectionCard } from "./assistant-work-connections.js";
@@ -48,7 +48,7 @@ export const WEB_ACTOR = LOCAL_PERSON_ACTOR_ID;
 export const memoryActions = pinProvider(memoryContract, MEMORY_PROVIDER_ID);
 const key = (object: ActionSubject) => JSON.stringify([object.kind, object.id]);
 const changed = () => new ActionError("actions.provider_changed", "Conversation reference changed", { text_key: "workbench.assistant.error.conversation-changed" });
-export const questionDrafts = (store: AssistantStore) => new AssistantQuestionDrafts({ store, actorId: WEB_ACTOR });
+export const questionDrafts = (store: AssistantStore) => createQuestionDrafts(store, WEB_ACTOR);
 
 type ScopedPorts = AssistantHttpPorts & { projectRef?: LocalHostProjectReference };
 type WorkControl = { signal: AbortSignal; assertCurrent(): void };

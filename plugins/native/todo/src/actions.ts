@@ -276,6 +276,7 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
   if (!value) return [];
   const title = (value.split("\n")[0] ?? value).trim() || value;
   const { object: target } = input.fragment, written = target.kind === "project";
+  const whole = input.fragment.granularity === "object" || input.fragment.granularity === "objects";
   const chars = [...title];
   const snippet = chars.length <= 80 ? title : readText("todo.preview.truncated-chars", { text: chars.slice(0, 80).join(""), count: chars.length - 80 }, `${chars.slice(0, 80).join("")}… (${chars.length - 80} more characters)`);
   // A whole Inbox item already supplies its title. Keep the full source on the to-do.
@@ -285,7 +286,7 @@ function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOf
   return [{ offer_id: "todo", title: readText("todo.intake.todo.verb", {}, "Add as a to-do"), action: { capability_id: "todo.items.create" }, input: {
     title, ...(value !== title ? { notes: value } : {}), request_id: input.request_id,
     ...(written ? {} : { sources: [{ ...todoSourceRef("todo.source.material"), title: target.title || readText("todo.offer.selected-content", {}, "Selected text"), excerpt: value,
-      reason: readText("todo.offer.from-selection-reason", {}, "Added as a to-do from selected text"), subject: { kind: target.kind, id: target.id }, open: null }] }) },
+      reason: whole ? "" : readText("todo.offer.from-selection-reason", {}, "Added as a to-do from selected text"), subject: { kind: target.kind, id: target.id }, open: null }] }) },
   ...(written ? {} : { summary }), editable: ["title", "notes", "due_date"] }];
 }
 

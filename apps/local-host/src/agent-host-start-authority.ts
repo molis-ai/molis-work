@@ -1,0 +1,397 @@
+import { createHash } from "node:crypto";
+import {
+  ActionError,
+  actionErrorFromAvailability,
+  bindActionClient,
+  exactActionView,
+  LOCAL_PERSON_ACTOR_ID,
+  wasSetOffByItself,
+  type ActionCallContext,
+  type ActionClient,
+  type ActionReference,
+  type ActionView,
+  type BoundActionClient,
+  type ExactActionReference,
+} from "@molis-ai/molis-work-contracts/platform/actions";
+import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { AGENT_SIDE_PANEL_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { agentPickReadsMaterials } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { SKILLS_PROVIDER_ID, SKILLS_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/skills";
+import { hostLog } from "@molis-ai/molis-work-host-base";
+import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
+import { currentPluginInvocation, enclosingPluginsOf, workBehind } from "@molis-ai/molis-work-plugin-runtime";
+import type { AgentMaterialReaders, AgentStartAuthority, TurnContextStarter } from "@molis-ai/molis-work-service-agent-host";
+import { readConversationAttachment } from "@molis-ai/molis-work-service-materials";
+import { currentNamedSkills, roundRoleSkills, roundSkillCatalog, type RoundSkillReaders } from "./agent-continuation-starts.js";
+import type { AgentHostCompositionOptions } from "./agent-host-composition.js";
+import {
+  currentCallLocale,
+  currentOriginalInput,
+  nobodyThere,
+  resolveTurnContextStarter,
+  revokedUnlessHostClosing,
+  runPlaces,
+  startedBy,
+} from "./agent-host-composition-helpers.js";
+import { executorDelivery } from "./assistant/assistant-action-policy.js";
+import { readCurrentRole, resolveRoleCharacter, spaceRoles } from "./characters-host.js";
+import { shippedOwnerManifest } from "./host-surfaces.js";
+import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from "./mcp-action-client.js";
+import { assertMemories, memoryForAgentRun } from "./memory/memory-host.js";
+import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
+import { servicePermission } from "./permission-host.js";
+import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, hostServiceEffect } from "./plugin-callers.js";
+import { RoundChanges, undoneFor } from "./plugin-changes.js";
+import { connectedAccountServices, spacePlugins } from "./plugin-directory.js";
+import { pluginInstallRecords } from "./plugin-install-records.js";
+import { pluginPrompts } from "./plugin-instructions.js";
+import { projectPluginRoles } from "./plugin-local-tools-service.js";
+import { modelRoundLocale, replyLanguage, resolveConfiguredHome } from "./product-home.js";
+import type { MolisWorkProjectRuntime } from "./project-host-options.js";
+import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess } from "./project-host-ports.js";
+import type { MolisWorkLocalHost } from "./project-host.js";
+
+export interface PluginRoundReport {
+  reference: ExactActionReference;
+  beforeEffect(): Promise<void>;
+  assertCurrent(): void;
+  accept(output: unknown): void;
+}
+
+/**
+ * What sort of round is prepared. `conversation`: one of the plugin's own conversations (`agent.run.start`, `goOn`), the only sort that may be given the
+ * side panel. The rest is of a piece of the plugin's work (`services.agents`): `reads` for a role that only reads, whose gateway then gives it what the
+ * project's enabled parts offer to read, or nothing (`false`); `report`, bound apart from that to a single command of the installation for that round (2026-12-10);
+ * `turn_context`, optional page/selection/object/work-subject context for non-Assistant rounds; and whose piece of work it is.
+ */
+export interface PluginRoundKind {
+  conversation?: true;
+  reads?: boolean;
+  report?: PluginRoundReport;
+  pieces_of_work?: ActionCallContext["pieces_of_work"];
+  turn_context?: TurnContextStarter;
+}
+
+type RoundHost = Pick<HostActionClients & HostActionDirectory, "inspectActions" | "actionClient" | "homeActionClient"> & Partial<Pick<HostAuthorizationAccess, "permissions">>;
+
+/** Filter the live catalog at discovery, invocation and every authority recheck. */
+function scopedRoundHost(host: RoundHost, accepts: (view: ActionView) => boolean): RoundHost {
+  return {
+    inspectActions: async (caller, reference) => reference
+      ? (await host.inspectActions(caller, reference)).filter(accepts)
+      : [],
+    actionClient: (reference, preparePlugins) => host.actionClient(reference, preparePlugins),
+    homeActionClient: () => host.homeActionClient(),
+    get permissions() { return host.permissions; },
+  };
+}
+
+/** A project command on the provider's own data. External work can also be declared on a local_write via its services. */
+export function isLocalReport(view: Pick<ActionView, "operation" | "action">): boolean {
+  const action = view.action;
+  return view.operation === "command" && action.effect === "local_write" && action.scope === "project" && !action.space && !action.external
+    && action.audiences.includes("agent") && !action.required_actions?.length && !action.required_roles?.length
+    && !action.agent_scenario?.review && !action.requires_trusted_decision && action.execution?.cost !== "metered"
+    && action.permissions.every(permission => {
+      const service = hostServiceEffect(permission);
+      return permission === "storage:private" || service === "read"
+        || (service === undefined && permission !== "actions:invoke" && permission !== ACTIONS_DELEGATE_PERMISSION);
+    });
+}
+
+/** The report has its own one-action catalog. The round's ordinary gateway and child rounds cannot use it. */
+async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project: LocalHostProjectReference, actor: ActionCallContext, report: PluginRoundReport) {
+  const ref = report.reference;
+  const source = scopedRoundHost(host, view => view.capability_id === ref.capability_id && view.provider.provider_id === ref.provider_id
+    && view.provider.kind === "plugin" && view.provider.plugin_id === owner.plugin_id && view.provider.plugin_install_id === owner.install_id
+    && view.provider.project_id === project.project_id && isLocalReport(view));
+  const authorize = (signal?: AbortSignal) => authorizeMcpAction(source, { ...actor, signal }, ref, project, report.beforeEffect, report.assertCurrent);
+  const { service, context } = await authorize();
+  const view = await service.discoverOne(context, ref);
+  if (!view) throw new ActionError("actions.forbidden", "Report action is not an authorized project write", { text_key: "common.error.forbidden" });
+  if (!view.availability.available) throw actionErrorFromAvailability(view.availability);
+  return { view, async submit(input: unknown, signal: AbortSignal) {
+    await report.beforeEffect();
+    const live = await authorize(signal);
+    const output = await live.service.invoke({ ...live.context, plugin_round_report: ref }, ref, input);
+    live.context.assert_authority_current?.(ref);
+    report.accept(output);
+    return output;
+  } };
+}
+
+/**
+ * What one Plugin is allowed to start, resolved from its own declarations.
+ *
+ * A Plugin that declares no Agent gets an authority with no roles, so every
+ * start attempt fails the first gate. A project with no workspace bound gets no
+ * authorized directory, so it fails the third — both are true answers, and
+ * neither invents a fallback.
+ */
+export async function startAuthority(
+  runtime: MolisWorkProjectRuntime,
+  pluginId: string,
+  options: AgentHostCompositionOptions,
+  caller?: HostPluginCaller,
+  { conversation, reads, report, pieces_of_work, turn_context }: PluginRoundKind = {},
+): Promise<AgentStartAuthority> {
+  const { localHost, homeDirectory } = options;
+  const locale = currentCallLocale(caller) ?? modelRoundLocale(homeDirectory);
+  // A round's own calls are the plugin's that started it (113 W1-e), never the assistant's; the Characters listing, which no plugin
+  // started, reads as the Host itself.
+  const roundPrincipal: CallPrincipal = caller ? { kind: "plugin", plugin_uuid: caller.plugin_id } : { kind: "system" };
+  // A plugin's Agent declarations come only from its running activation (PG-051 RAC-195). A call without one (the Characters host
+  // listing actions) gets none: it lists what it may call, and a run of a plugin role finds no role and is refused.
+  const declared = caller ? { manifest: caller.declaration.manifest.agent, prompts: pluginPrompts(caller.declaration) } : undefined;
+  const manifest = caller?.declaration.manifest ?? shippedOwnerManifest(pluginId);
+  // The Host's role resolver, for every plugin whose Agent runs here: for the role the person chose, which one the declaration keeps
+  // (`own_role_only`) refuses where the round starts, and for a role its own round hands a part of the work to.
+  const pluginRoles = caller && manifest?.agent ? projectPluginRoles(homeDirectory ?? resolveConfiguredHome(), runtime.project_id,
+    pluginInstallRecords(runtime.store.db), () => localHost.shelf?.records() ?? []) : null;
+  const original = currentOriginalInput(caller);
+  const places = await runPlaces(options, runtime.project_id);
+  const reference = { project_id: runtime.project_id, storage_key: runtime.store.path };
+  const projectRecord = caller ? pluginInstallRecords(runtime.store.db).get(caller.install_id) : undefined;
+  const record = caller ? projectRecord ?? localHost.shelf?.installation(caller.install_id) ?? null : null;
+  // Whose attachments a round's pictures are: this installation's, in this project, or in the Home for a Home-level one (as its materials client keeps them).
+  const attachmentOwner = caller ? { plugin_id: pluginId, install_id: caller.install_id, project_id: projectRecord ? runtime.project_id : null } : null;
+  const named = currentNamedSkills(caller);
+  const handed = executorDelivery(caller);
+  // The round's number: the call that starts it (agent.run.start), else a new one. The Runtime calls its tools later, in its own loop,
+  // outside that call, so the number goes into every tool call's context instead of being read from the scope.
+  const callId = currentCallId() ?? newCallId();
+  // The installation's own running call this start or check is made in, as every call the plugin makes keeps it (`plugin-actions-client.ts`
+  // `dependencyCaller`): the plugins it came through stay in the question (C-11) and the installations whose artifacts it may read stay
+  // as they were, so what the Host reads for it is never wider than the plugin's own call.
+  const invocation = currentPluginInvocation(), outer = invocation && invocation.install_id === caller?.install_id ? invocation : undefined;
+  const behind = workBehind(pieces_of_work ? { pieces_of_work } : outer?.caller), narrowed = reads !== undefined || report !== undefined;
+  const starterContext = resolveTurnContextStarter(outer && "definition" in outer ? outer.caller.context_reader : undefined, turn_context);
+  const starter = startedBy(invocation, !!handed?.scheduled);
+  const instruction = handed?.scheduled ?? handed?.pageInstruction;
+  const holds = servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null);
+  // The installation's own call with its own grants: how a round reads as the plugin that starts it, never as the round or the person.
+  const asPlugin: ActionCallContext | undefined = caller && record ? { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal,
+    // What the installation holds now, as the permission service answers it in its space (perm-11b).
+    permissions: carriedPermissions(record.grants, permission => holds(record, permission)),
+    host_plugin: caller, plugin_install_id: caller.install_id, call_id: callId, locale, ...enclosingPluginsOf(outer?.caller, pluginId), ...artifactReadCallers(outer?.caller, caller) } : undefined;
+  // A read of the person's picks ends when the plugin stops or when the call that asked for it does.
+  const readSignals = [caller?.signal, outer?.signal].filter((signal): signal is AbortSignal => signal !== undefined);
+  const readSignal = readSignals.length > 1 ? AbortSignal.any(readSignals) : readSignals[0];
+  return {
+    call_id: callId,
+    ...(instruction ? { round_instructions: [instruction] } : {}),
+    ...(handed?.task ? { executor_task: handed.task } : {}),
+    ...(handed?.opened ? { conversationOpened: handed.opened } : {}),
+    ...(handed?.tells ? { caller_tells: handed.tells } : {}),
+    undone: session_ids => undoneFor(homeDirectory ?? resolveConfiguredHome(), session_ids),
+    assertMemories: (round, ids) => assertMemories(localHost, { project_id: runtime.project_id, consumer: "agent", plugin_id: pluginId, ...round }, ids),
+    reply_language: replyLanguage(locale),
+    assertBeforeDispatch: () => {
+      caller?.assertActive();
+      if (localHost.lifecycle && localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
+    },
+    ...(caller?.signal ? { revocationSignal: revokedUnlessHostClosing(caller.signal, localHost) } : {}),
+    ...(original ? { original_input: original } : {}),
+    ...(starterContext ? { turn_context: starterContext } : {}),
+    // Read again before each look and act, so the person taking it back holds for a round under way.
+    ...(conversation && record && starter && holds(record, AGENT_SIDE_PANEL_PERMISSION)
+      ? { sidePanel: () => holds(record, AGENT_SIDE_PANEL_PERMISSION) } : {}),
+    ...(starter ? { startedBy: starter } : {}), ...(nobodyThere(invocation, !!handed?.scheduled) ? { nobody_there: true as const } : {}), ...behind,
+    ...(caller && record ? { sessionInstallation: {
+      generation: record.installation_generation,
+      ...(localHost.assistantStore ? {
+        async childSlot(session, subject, grant) {
+          const reservation = createHash("sha256").update(JSON.stringify([subject, session, grant.version])).digest("hex");
+          return localHost.assistantStore!().dispatchSlots(LOCAL_PERSON_ACTOR_ID).slot(session, reservation, () => {
+            caller.assertActive();
+            grant.assertCurrent();
+          }, null);
+        },
+      } : {}),
+    } } : {}),
+    // The pictures a round of this installation brings are its own attachments, read by the platform (audit §6).
+    ...(attachmentOwner ? { attachmentImage: async ref => (await readConversationAttachment(homeDirectory ?? resolveConfiguredHome(), attachmentOwner, ref, { as: "image" })).image! } : {}),
+    manifest: declared?.manifest ?? { roles: [] },
+    // A round works in a read-write folder or one of the Host's worktrees of the default directory, never in a read-only folder (SSC-15).
+    authorizedDirectories: places.writable.map(folder => folder.canonical_path),
+    ...(places.directories ? { directories: places.directories } : {}),
+    worktrees: places.worktrees,
+    // Called by agent-host once a start in a folder was checked, never by listing: a default location is made only to be used.
+    ...(options.prepareDirectory ? { prepareFolder: async (canonicalPath: string) => {
+      const folder = places.writable.find(item => item.canonical_path === canonicalPath);
+      if (folder) await options.prepareDirectory!(runtime.project_id, folder.workspace_id, "write");
+    } } : {}),
+    prompts: declared?.prompts ?? [],
+    // A round reads the shared catalog as the plugin that starts it, with its own grants (§3.1); only the Skills the Host's own delegation
+    // named are read as the person who named them. The named list is the one the Host bound to this call, never anything in its input.
+    ...(caller && record && asPlugin ? roundSkills({ client: localHost.actionClient(reference), plugin: asPlugin,
+      ...(named?.named.from === "host" ? { delegated: { refs: named.named.refs, person: { actor_id: named.person.actor_id,
+        project_id: runtime.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [SKILLS_READ_PERMISSION], call_id: callId, locale } } } : {}),
+      named: named?.named.refs ?? [], consumer: skillConsumerOf(pluginId, runtime.project_id, homeDirectory) }) : {}),
+    // The person's picks for a round are read as the plugin itself would read them: the same two actions, with its own call and grants.
+    ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(readSignal ? { signal: readSignal } : {}) })), readSignal),
+      sourceStands: pluginSourceStands(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(caller.signal ? { signal: caller.signal } : {}) }))) } : {}),
+    mcp_owner: { project_id: runtime.project_id, plugin_id: pluginId },
+    space: () => {
+      try { return spacePlugins(runtime.project_id, homeDirectory ?? resolveConfiguredHome()); }
+      catch (error) { hostLog.warn("agent-host", "space_plugins_unreadable", error, { project_id: runtime.project_id }); throw error; }
+    },
+    connectedServices: () => {
+      try { return connectedAccountServices(homeDirectory ?? resolveConfiguredHome()); }
+      catch (error) { hostLog.warn("agent-host", "connected_services_unreadable", error, { project_id: runtime.project_id }); throw error; }
+    },
+    actions: roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, narrowed, reads, report }),
+    ...(pluginRoles && caller ? { roles: () => spaceRoles(homeDirectory, caller.actor_id, runtime.project_id, pluginRoles), resolveCharacter: (choice, actorId) => resolveRoleCharacter(homeDirectory, actorId, runtime.project_id, choice, pluginRoles),
+      readCharacter: (version, actorId) => readCurrentRole(homeDirectory, actorId, runtime.project_id, version, pluginRoles) } : {}),
+    // The platform memory under the Agent work switch: the person's and this project's, where they apply.
+    memory: (task, context) => memoryForAgentRun(localHost, { project_id: runtime.project_id, session_id: context.session_id, task, plugin_id: pluginId,
+      ...(manifest?.memory_scene ? { memory_scene: manifest.memory_scene } : {}), ...(context.character ? { character: context.character } : {}),
+      // The use is named by the plugin doing the work: the person's request is never cut into a label (decision 91).
+      used_for: manifest?.name ?? pluginId }),
+  };
+}
+
+interface RoundActionPortInput {
+  readonly localHost: MolisWorkLocalHost;
+  readonly homeDirectory: string | undefined;
+  readonly runtime: MolisWorkProjectRuntime;
+  readonly pluginId: string;
+  readonly caller: HostPluginCaller | undefined;
+  readonly reference: LocalHostProjectReference;
+  readonly roundPrincipal: CallPrincipal;
+  readonly callId: string;
+  readonly locale: string | undefined;
+  readonly behind: ReturnType<typeof workBehind>;
+  readonly narrowed: boolean;
+  readonly reads: boolean | undefined;
+  readonly report: PluginRoundReport | undefined;
+}
+
+/** Builds the round's action gateway port: scoped discovery, undo tracking, review preparation and live re-authorization. */
+function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, narrowed, reads, report }: RoundActionPortInput): NonNullable<AgentStartAuthority["actions"]> {
+  return async (runtimeId, { validate, session, skillRound, memory, context, pieces_of_work } = {}) => {
+    // A round says whose work it is itself; a look outside of any goes by the call it is made in.
+    const forWork = pieces_of_work ? pieces_of_work.length ? { pieces_of_work } : {} : behind;
+    const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, spaces: [...memory.spaces] } : undefined;
+    // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
+    // must also allow every action. A read-only round admits project reads and registered Home MCP tools only. The session is checked by the Host,
+    // never one read from the request or the tool input: it scopes what the tools write and who is recorded as author (`agent:<runtime>:<session>`).
+    const source = narrowed ? scopedRoundHost(localHost, view => reads === true && view.operation === "query"
+      && view.action.effect === "read" && (view.action.scope === "project" || localHost.connectorMcp?.hasTool(view) === true)) : localHost;
+    // `skill_round` is the Host's word about this round (§2.3): the grant resolution gets it, so the round's own reads of `system.skills` need
+    // no separate 对外接入 grant, and the handler context gets it only on those calls. A tool call into any other
+    // plugin's action never carries it, and nothing in the tool input can set it (S-skill-delegation §2.6). The round's memory scene and
+    // class restrictions, and the selection a memory read is held to, travel the same way.
+    // The text budget of the Skills the round picks for itself, from its model's window once the Runtime froze it (D-15; `budgetSkills`).
+    let autoChars: number | undefined;
+    // What it finds, checks and puts before the person includes what must be asked each time (C-08); only the call the person approved runs it.
+    const asks = narrowed ? {} : { asks_person: true as const };
+    const baseCaller = (signal?: AbortSignal, memorySelection?: { assert_current(): void }): ActionCallContext => ({
+      actor_id: `agent:${runtimeId}`, call_id: callId,
+      project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...forWork,
+      ...(skillRound ? { skill_round: { ...structuredClone(skillRound), ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } } : {}),
+      ...(memorySelection ? { memory_context_selection: memorySelection } : {}), ...(runtimeMemory ? { runtime_memory: structuredClone(runtimeMemory) } : {}),
+      ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}), ...(signal ? { signal } : {}),
+      ...(context ? { context_reader: context } : {}),
+    });
+    // What the person can take back runs without asking them, as with the Assistant; not in a round held to less than that, nor where nobody was there to have it done.
+    const store = localHost.assistantStore, changes = session && store && !narrowed && !wasSetOffByItself(forWork.pieces_of_work)
+      ? new RoundChanges(homeDirectory ?? resolveConfiguredHome(), runtime.project_id, session.session_id, () => store().confirmAlways(LOCAL_PERSON_ACTOR_ID)) : undefined;
+    const checkBefore = async () => { caller?.assertActive(); await validate?.(); caller?.assertActive(); };
+    const checkSync = (signal?: AbortSignal, memorySelection?: { assert_current(): void }) => () => {
+      caller?.assertActive(); signal?.throwIfAborted(); memorySelection?.assert_current();
+      if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
+    };
+    const current = async (signal?: AbortSignal, action?: ExactActionReference, memorySelection?: { assert_current(): void }, asking = true) => {
+      const authorized = await authorizeMcpActions(source, { ...baseCaller(signal, memorySelection), ...(asking && asks) }, reference, checkBefore, checkSync(signal, memorySelection));
+      return { ...authorized, context: action?.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
+    };
+    const currentOne = async (action: ActionReference, signal?: AbortSignal, memorySelection?: { assert_current(): void }) => {
+      const authorized = await authorizeMcpAction(source, { ...baseCaller(signal, memorySelection), ...asks }, action, reference, checkBefore, checkSync(signal, memorySelection));
+      return { ...authorized, context: action.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
+    };
+    const lookUp = async (action: ActionReference) => { const authorized = await currentOne(action); return authorized.service.discoverOne(authorized.context, action); };
+    /** A change runs without asking only while its undo is offered as well: that is looked up with it. */
+    const withUndo = async (view: ActionView | undefined) => {
+      if (!changes || !view) return view;
+      const { capability_id, provider: { provider_id } } = view, undo = RoundChanges.undoOf(view);
+      changes.one({ capability_id, provider_id }, view);
+      if (undo) changes.one(undo, await lookUp(undo).catch(() => undefined));
+      return view;
+    };
+    return {
+      ...(report && caller && session ? { bindRoundReport: () => bindRoundReport(localHost, caller, reference,
+        { ...withoutSkillRound(baseCaller()), assert_authority_current: checkSync() },
+        { ...report, beforeEffect: async () => { await checkBefore(); await report.beforeEffect(); } }) } : {}),
+      budgetSkills: chars => { autoChars = chars; },
+      discover: async () => { const authorized = await current(), views = await authorized.service.discover(authorized.context); return changes?.all(views) ?? views; },
+      discoverOne: async action => withUndo(await lookUp(action)),
+      ...(changes ? { direct: (view: ActionView) => changes.direct(view) } : {}),
+      prepareReview: async (view, input, automaticPolicy) => {
+        const held = await prepareMcpActionReview(localHost, { actor_id: `agent:${runtimeId}`, call_id: callId,
+          project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...forWork, ...asks, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, view, input, reference,
+          checkBefore, () => {
+            caller?.assertActive(); if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
+          });
+        if (automaticPolicy !== "reversible") return held;
+        await withUndo(view);
+        return { ...held, beforeEffect: async () => { await held.beforeEffect(); await withUndo(view); } };
+      },
+      invoke: async (action, input, signal, memorySelection, review, holdRead, step) => {
+        memorySelection?.assert_current();
+        const authorized = await current(signal, action, memorySelection, review !== undefined);
+        const { context } = authorized, view = changes?.known(action);
+        const output = await authorized.service.invoke({ ...context, reviewed_account: review?.reviewedAccount,
+          ...(holdRead && context.skill_round ? { skill_round: { ...context.skill_round, hold_read: holdRead } } : {}),
+          assert_authority_current: (ref, required) => {
+            review?.assertCurrent(); context.assert_authority_current?.(ref, required);
+          } }, action, input);
+        if (view) changes!.made(view, input, output, step);
+        return output;
+      },
+      check: async (action, input) => checkActionInput(await currentOne(action), action, input),
+    };
+  };
+}
+
+/** An input checked as dispatch will check it, against the action as this grant discovers it now; runs nothing. */
+async function checkActionInput(authorized: { context: ActionCallContext; service: Pick<ActionClient, "discover"> & Partial<Pick<ActionClient, "discoverOne">> }, reference: ExactActionReference, input: unknown): Promise<void> {
+  const view = await exactActionView(authorized.service, authorized.context, reference);
+  if (!view) throw new ActionError("actions.missing", "The original Agent action is no longer accessible", { text_key: "workbench.agent-review.operation-missing" });
+  assertActionInput(view.action.input_schema, input);
+}
+
+/** The round's `skill_round` stays on the Host's own `system.skills` calls: no other action's handler sees it (§2.6, S-skill-delegation). */
+function withoutSkillRound(context: ActionCallContext): ActionCallContext {
+  if (context.skill_round === undefined) return context;
+  const rest = { ...context };
+  delete rest.skill_round;
+  return rest;
+}
+
+/**
+ * The reads of a round's picks (`AgentStartAuthority.materialReaders`), with the starting plugin's own call: the actions and inputs the
+ * plugin would use itself, so a pick it could not read itself is not read for it. A picked definition is found through the same
+ * read-only symbols action the plugin's own picker lists them with (`workspace:read`; S-code-intelligence).
+ */
+function pluginMaterialReaders(actions: BoundActionClient, signal: AbortSignal | undefined): AgentMaterialReaders {
+  return { materials: input => actions.invoke(materialsActions.read, input), knowledge: input => actions.invoke(knowledgeActions.read, input),
+    symbols: input => actions.invoke(workspaceReadActions.symbols, input), ...(signal ? { signal } : {}) };
+}
+
+/**
+ * Whether the plugin can still read a source an earlier round of its conversation was told of (`AgentStartAuthority.sourceStands`). Any
+ * other piece than a file goes through the knowledge service, which refuses an archived or excluded one too, and keeps no record of a look.
+ */
+function pluginSourceStands(actions: BoundActionClient): NonNullable<AgentStartAuthority["sourceStands"]> {
+  return ref => agentPickReadsMaterials(ref) ? actions.invoke(materialsActions.read, { ref, mode: "head" }) : actions.invoke(knowledgeActions.outline, { subject: ref.subject });
+}
+
+/** One round's reads of the shared catalog: what it may freeze, and the Skills its role works with. */
+function roundSkills(readers: RoundSkillReaders) {
+  return { skillCatalog: roundSkillCatalog(readers), roleSkills: roundRoleSkills(readers) };
+}

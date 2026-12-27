@@ -16,6 +16,7 @@
 
 ## 在做的
 
+- [统一目录里的组内操作](directory-group-tools/spec.md) 覆盖可选的搜索、筛选和新增，首批为 Feed 和 Inbox。
 - [三语用户文案与模型指令治理](language-quality/spec.md)
 - [角色设置里的侧影与编辑](character-creation/spec.md) 覆盖名单预览、新建、编辑原件与项目角色、保存和撤销。
 

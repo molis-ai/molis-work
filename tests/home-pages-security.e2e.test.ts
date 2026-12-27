@@ -9,6 +9,7 @@ import { buildSync } from "esbuild";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { molisWorkHostProjectReference, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { createHomeCustomPages, createHomeLayouts, HOME_CUSTOM_PAGES_SCHEMA_SQL } from "@molis-ai/molis-work-service-surfaces";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -176,6 +177,27 @@ test("C-05 C-10 HOME-CUT2: declarative home custom web block runs in strict hash
   assert.equal(report.readDataOk, true, "authorized MessageChannel readData works");
   assert.equal(secretHit, false, "C-10: zero direct network hits reached Host /secret");
   assert.ok(frameHeight >= 5200, `Decision 70: natural content height exceeds 4800px cap (got ${frameHeight}px)`);
+});
+
+test("HOME-CUT2: the packaged homepage receives the custom block's measured height from the isolated frame", { timeout: 90_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null);
+  if (!b) return;
+  const { db } = b.store, caller = person(b.projectId);
+  const active = { beforeEffect: async () => undefined, current: () => undefined };
+  const now = () => new Date().toISOString();
+  db.exec(HOME_CUSTOM_PAGES_SCHEMA_SQL);
+  const asset = await createHomeCustomPages(db, caller).save({
+    asset_id: "receiving", title: "Receiving", html: '<main id="check"></main>', css: "body{margin:0}",
+    js: 'if (window.molisCustomBlock.assetId === "receiving") document.getElementById("check").style.height = "377px";',
+  }, active, now);
+  await createHomeLayouts(db, caller).save({ blocks: [
+    { kind: "custom_page", block_id: "delivery", asset_id: asset.asset_id, title: asset.title },
+  ] }, active, now);
+
+  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId + "/" }, b.sessionId));
+  const frame = "document.querySelector('iframe[data-home-custom-frame=receiving]')";
+  await b.waitFor(`${frame}?.style.height === '377px'`);
+  assert.equal(await b.evaluate(`${frame}.contentDocument === null`), true, "the frame retains its opaque origin");
 });
 
 // S-surface-composition (folded from tests/surface-home-signed-workbench.e2e.test.ts):

@@ -6,9 +6,8 @@ import test from "node:test";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { directEligible } from "../apps/local-host/dist/change-undos.js";
-import { notificationActions, notificationsProvider } from "../apps/local-host/dist/notifications/http.js";
+import { notificationActions, notificationsProvider, QUIET_ACTIONS } from "../apps/local-host/dist/notifications/http.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
-import { QUIET_ACTIONS } from "../apps/local-host/dist/notifications/quiet.js";
 import { homeProbe } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 

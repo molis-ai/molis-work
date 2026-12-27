@@ -6,7 +6,7 @@ import type { AssistantWorkState } from "@molis-ai/molis-work-contracts/services
 import { assistantScheduledActions, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { AssistantStore, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { AssistantNotices } from "../apps/local-host/dist/assistant/assistant-notices.js";
-import { AssistantScheduledWorks, assistantScheduledRegistration } from "../apps/local-host/dist/assistant/assistant-scheduled.js";
+import { assistantScheduledRegistration, createScheduledWorks } from "../apps/local-host/dist/assistant/assistant-scheduled.js";
 import { toldNow } from "./fixtures/told-now.js";
 
 const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-464e-b0b8-d86e558306a8", PROJECT = "project-a";
@@ -15,7 +15,7 @@ const KEEPER = "4bf2ba62-9fbf-4992-afb8-a439d8224336", OTHER = "c0e291ad-8f48-46
 function bench() {
   const store = new AssistantStore(new DatabaseSync(":memory:")), started: string[] = [];
   const world = { state: "running" as AssistantWorkState, parts: null as "running" | "waiting" | null, rounds: new Map<string, { phase: string; turns: unknown[] }>() };
-  const works = new AssistantScheduledWorks({ actorId: "person", store, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => world.parts,
+  const works = createScheduledWorks({ actorId: "person", store, projectTitle: async () => "甲项目", state: async () => world.state, goesOnFromParts: async () => world.parts,
     round: async (_work, runId) => { const round = world.rounds.get(runId); if (!round) throw new Error("unreadable"); return round as never; },
     start: async (work, text, _materials, _context, intent, caller) => {
       await caller.beforeStart();

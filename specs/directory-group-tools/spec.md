@@ -1,5 +1,7 @@
 # 统一目录里的组内操作
 
+状态：复查整改中（2026-12-27）。初版已由 #4183、#4187、#4188 合入。
+
 一骏已确认工作台整窗样例，首批为 Feed 和 Inbox。两者已通过目录查询提供标题，但 Feed 原来只列每来源五篇，Inbox 只列待办，目录里无法查找或换范围。Feed 在宽屏读正文时还会自画一列。
 
 ## 开工前检查
@@ -16,6 +18,19 @@
 - Feed 按来源分组，提供搜索、全部／未读／已保存、来源、时间与排序，新增打开添加来源。Inbox 提供搜索与待处理／已处理／已忽略／全部，新增使用原「说一句就建」。原完整页面仍承载来源管理、批量处理和详情动作。
 - 按样例高亮目录里命中的名称。筛选未读时，打开即标为已读的那一篇仍保留阅读位置，未读计数减一。只有在本组原结果内打开、条件未变的对象才向其插件传回 ID。由插件在本次授权查询中决定是否仍返回该行，离开或换条件即失效。
 - 不强制接入，不改变插件自建导航、列表和分栏的自由。不迁移其他插件，不动真实 Home。其他插件只盘点实际入口与用途。
+
+## 合入后复查与整改
+
+基于 `61970b5e8a` 复查 #4183、#4187、#4188。按三个独立改动交付。平台一起维护共享目录合同和渲染，Feed 可独立验证，Inbox 接入等平台合同。无需另拆类型包。按 T0 定向复验、T1 合入前检查，留意同期三语词典和 Inbox 浏览器用例的改动。
+
+## 整改验收标准
+
+- **DGT-01** 平台允许只读结果声明部分可用。能读的行仍可打开，提示重试，不能把已读出的行数当成总数，也不能给出确定空态。重试成功后恢复计数。保持原来的纯列表返回方式。用首页简报等纯列表调用方核对现行标题、顺序和待处理标记。
+- **DGT-02** 搜索刷新保留选区及方向，不抢回已移走的焦点。重选同值或重新聚焦搜索不释放正在阅读的结果。多项筛选摘要按当前语言显示。
+- **DGT-03** Feed 移除来源时选择保留历史后，目录与整页都能从「其他」找回可读消息，支持搜索、已保存、未读、时间和截断。删除本地历史与归档的内容不再列出。
+- **DGT-04** Inbox 目录与整页按相同可见字段查找标题、原因和来源，部分读取失败可恢复。跨状态搜索的浏览器测试同时验证现行操作文字、目标和结果。
+
+本文保留验收和插件盘点，接入合同见插件开发手册。用下方命令复测，另核对页面资源限额和 SDK 样例合同。
 
 ## 其他插件的目录盘点
 
@@ -38,7 +53,7 @@
 pnpm build
 node scripts/run-tests.mjs tests/feed-directory-list.test.ts tests/inbox-directory-list.test.ts tests/workbench-directory.test.ts tests/chrome-inner-scroll.test.ts
 node scripts/run-tests.mjs tests/plugin-css-tokens.test.mjs tests/plugin-declarative-mounting.test.ts tests/ui-request-client.test.ts
-node scripts/run-tests.mjs --test-name-pattern="Directory tools|Opening an unread result|Feed reads the directory|91B-2 Feed: the list|91B-2 Inbox:|the directory is closed until asked|a floating directory leaves just" tests/feed-source-menu-refresh.e2e.test.ts tests/inbox.e2e.test.ts tests/workbench-frame.e2e.test.ts
+node scripts/run-tests.mjs --test-name-pattern="Directory tools|Feed finds saved history|Opening an unread result|Feed reads the directory|91B-2 Feed: the list|91B-2 Inbox:|the directory is closed until asked|a floating directory leaves just" tests/feed-source-menu-refresh.e2e.test.ts tests/inbox.e2e.test.ts tests/workbench-frame.e2e.test.ts
 pnpm health:check && pnpm boundary:check && pnpm lint:ci && pnpm typecheck:tests
 ```
 

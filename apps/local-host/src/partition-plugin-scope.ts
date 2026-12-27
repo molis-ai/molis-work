@@ -140,7 +140,7 @@ export function assertOwnPartitionFile(home: string, partitionId: string, candid
 /**
  * A reminder a per-partition plugin's due entry raised (batch 108): its overview table's reminder time, or an entry it registered, fell due,
  * the platform woke only that plugin in that partition, and this is what the person is told, once
- * (`notifications/reminders.ts`).
+ * (`notifications/person-notices.ts`).
  */
 export interface PartitionReminder extends Pick<PluginDueReminder, "interrupted"> {
   readonly partition_id: string;

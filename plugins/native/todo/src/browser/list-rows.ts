@@ -1,6 +1,5 @@
 import { dateArg, recurrenceText, renderAvatar } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { TodoWaitingPerson } from "../contract.js";
-import { REMINDER_LATE_MINUTES } from "../shared.js";
+import { REMINDER_LATE_MINUTES, type TodoWaitingPerson } from "../contract.js";
 import { STATUS_RINGS, sourceTitleOf } from "./detail-panels.js";
 import { iconSvg, make, readTodoPages, type ListPayload, type ReminderEntry, type TodoFlag, type TodoPage, type TodoRow } from "./page.js";
 

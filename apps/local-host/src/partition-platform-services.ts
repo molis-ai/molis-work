@@ -18,7 +18,7 @@ import { attentionIn } from "./attention-owners.js";
 import { dropHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
 import { onHostWake } from "./host-endpoint.js";
-import { overviewRemindersRead, ownReminderMoved } from "./notifications/reminders.js";
+import { overviewRemindersRead, ownReminderMoved } from "./notifications/person-notices.js";
 import { liveObservation } from "./observation-live.js";
 import type { PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { assertOwnPartitionFile, partitionPluginScope, type PartitionPluginScope } from "./partition-plugin-scope.js";

@@ -1,9 +1,6 @@
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { TodoBatch, TodoBatchNoteEntry, TodoCandidate, TodoRawReply } from "./contract.js";
 
-/** The store and the reminder heading use the same threshold. */
-export const REMINDER_LATE_MINUTES = 30;
-
 /** The kind of object an organizing batch is: Todo's own, read by its organizing and onboarding actions, not part of its public contract. */
 export const TODO_BATCH_SUBJECT_KIND = "todo_batch";
 

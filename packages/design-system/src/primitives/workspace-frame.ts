@@ -3,7 +3,7 @@
 // list of words, closed until asked for. The right holds several blocks one under another; the sheet gives way and nothing is
 // covered. These draw the static parts; the product's shell takes them over in 91B-1 and owns what they do.
 import type { DirectoryTools } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { type AttrValue, cx, escapeHtml, icon, renderAttrs, renderMenu, renderMenuItem, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { type AttrValue, cx, escapeHtml, format, icon, renderAttrs, renderMenu, renderMenuItem, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 type Attrs = Record<string, AttrValue>;
 
@@ -74,7 +74,8 @@ function groupControls(controls: TextDirectoryControls): { keys: string; fields:
   const search = query !== undefined && tools.search
     ? `<div class="mw-text-dir__query"${attrs}><input type="search" autocomplete="off" data-dir-query data-mw-plain-input${renderAttrs({
         "aria-label": tools.search, placeholder: tools.search, value: query })}>${button("x", closeLabel, { "data-dir-close": "" })}</div>` : "";
-  const summary = names.length ? `<div class="mw-text-dir__summary"${attrs}><button type="button" data-dir-edit title="${escapeHtml(names.join(" · "))}"><span>${escapeHtml(names.join(" · "))}</span></button><small>${escapeHtml(count ?? "")}</small>${button("x", clearLabel, { "data-dir-clear": "" })}</div>` : "";
+  const label = names.length ? format.list(names) : "";
+  const summary = names.length ? `<div class="mw-text-dir__summary"${attrs}><button type="button" data-dir-edit title="${label}"><span>${label}</span></button><small>${escapeHtml(count ?? "")}</small>${button("x", clearLabel, { "data-dir-clear": "" })}</div>` : "";
   return { keys: `<span class="mw-text-dir__tools"${attrs}>${keys}</span>`, fields: search + summary };
 }
 

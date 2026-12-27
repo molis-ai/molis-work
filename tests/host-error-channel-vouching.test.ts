@@ -235,7 +235,7 @@ test("NativePluginExecutor.start() and deliverDue() enforce pluginRefusalDoor pa
   await assert.rejects(platform.deliverDue(duePluginId, delivery), (error: unknown) => error === hostDueError && !isPluginRaised(error));
 });
 
-for (const revoke of ["before delivery", "before writing", "before receipt", "while waiting"] as const) {
+for (const revoke of ["before delivery", "before writing", "before receipt", "while waiting", "after completion"] as const) {
   test("a due delivery loses its original permission " + revoke, async t => {
     const db = openPluginTestDatabase(":memory:"), installs = openInstallTestDatabase(":memory:");
     const plugin = testPluginUuid("due-permission"), needs = "actions:delegate";
@@ -260,6 +260,12 @@ for (const revoke of ["before delivery", "before writing", "before receipt", "wh
       async start() {
         return { async onDue(_item, delivery) {
           received++;
+          if (revoke === "after completion") {
+            delivery.beforeEffect();
+            writes++;
+            allowed = false;
+            return {};
+          }
           waiting.resolve();
           await resume.promise;
           cancelled = delivery.signal.aborted;
@@ -274,6 +280,12 @@ for (const revoke of ["before delivery", "before writing", "before receipt", "wh
     assert.deepEqual((await platform.start([{ definition }])).running, [plugin]);
     const delivery = { entry_key: "watch:k1", due_at: "2026-12-17T00:00:00.000Z", source: "plugin" as const, late: false };
     const running = platform.deliverDue(plugin, delivery, { needs });
+    if (revoke === "after completion") {
+      assert.deepEqual(await running, {});
+      assert.equal(writes, 1);
+      assert.equal(platform.activeWorkCount(), 0);
+      return;
+    }
     if (revoke !== "before delivery") await waiting.promise;
     if (revoke === "while waiting") {
       // Revoked and already restored. The replacement grant belongs to the next call.

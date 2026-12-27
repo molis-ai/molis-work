@@ -1,6 +1,6 @@
 {
   "revision": "1ff0a01246f99085e901f5baac2d9b9e0e9bceb2",
-  "generatedAt": "2026-12-27T12:40:50Z",
+  "generatedAt": "2026-12-27T12:55:41Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10146,6 +10146,14 @@
     {
       "number": 4226,
       "title": "委派写入按原审核项交付本人的核对结果"
+    },
+    {
+      "number": 4227,
+      "title": "refactor: split workbench browser/plugins, workflows actions, fold git pull schemas, adopt collectPages in ppt"
+    },
+    {
+      "number": 4228,
+      "title": "refactor(contracts,sdk,agent-host): unify pageSize/assertCallerCurrent/isAbortError, drop promptIdFromKey, split prologue-action-gateway (Wave 7 Lane 3)"
     }
   ]
 }

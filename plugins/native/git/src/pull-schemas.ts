@@ -1,6 +1,6 @@
 import type { InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { arraySchema, nullableSchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
-import { pullNote } from "./pull-note-schemas.js";
+import { pullNote } from "./schemas.js";
 
 /** What Git's page reads about pull requests. The GitHub plugin talks to GitHub; Git adds which repository and branch, and whose turn it is. */
 const text = { type: "string" } as const, flag = { type: "boolean" } as const, count = { type: "integer", minimum: 0 } as const;

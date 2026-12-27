@@ -1,6 +1,6 @@
 import { createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, icon, renderSettingRow } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { KeyKnown, SigningView } from "../signing-schemas.js";
+import type { KeyKnown, SigningView } from "../schemas.js";
 import { begin, inFolder, request, type GitPage } from "./page.js";
 import { installNotes, leaveNotes, placeNotes } from "./notes.js";
 import { ask, refreshPrepared } from "./source.js";

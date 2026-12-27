@@ -34,11 +34,10 @@ test("initializing a bound library refuses a foreign space binding without a wri
 // POSIX locks belong to the process. A second connection in this process alone cannot tell us whether the lock is gone.
 test("opening another Home connection preserves the writer's reservation until rollback", t => {
   const home = mkdtempSync(join(tmpdir(), "molis-sqlite-reservation-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
   const baseline = { version: 1, schema: "CREATE TABLE notes (id TEXT PRIMARY KEY)" };
   const file = homeSqlitePath(home, "notes");
   const writer = openHomeSqliteDatabase(home, "notes", undefined, { journalMode: "delete" });
-  t.after(() => writer.close());
+  t.after(() => { writer.close(); rmSync(home, { recursive: true, force: true }); });
   const otherProcess = () => {
     const probe = spawnSync(process.execPath, ["-e", `
       const { DatabaseSync } = require("node:sqlite");

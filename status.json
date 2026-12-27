@@ -1,6 +1,6 @@
 {
-  "revision": "67c1bcf2d657882d41b0d57b73deec91c15a82df",
-  "generatedAt": "2026-12-27T10:08:31Z",
+  "revision": "54a10022af4b5f7fb3ad65e03b1d47dafeb8fefb",
+  "generatedAt": "2026-12-27T10:17:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -7399,12 +7399,13 @@
       "prs": [
         "3734",
         "3753",
-        "3801"
+        "3801",
+        "4212"
       ],
       "openPrs": [],
       "parts": [],
       "who": "",
-      "note": "判断选模型与 ActionScene 退役（124-3a）；工作流升级 124-3b 已由 #3734 交付。真实 TypeSafe 账号的走查留给本人验收；#3801 补回收件箱逐条判断之间的让位，#3753 的跟进",
+      "note": "判断选模型与 ActionScene 退役（124-3a）；工作流升级 124-3b 已由 #3734 交付。真实 TypeSafe 账号的走查留给本人验收；#3801 补回收件箱逐条判断之间的让位，#3753 的跟进；#4212 判断调用遇本机钥匙串锁定时保留准确原因，继续允许本地读取，增加拒绝和恢复验证。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8956,7 +8957,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/67c1bcf2d657882d41b0d57b73deec91c15a82df/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/54a10022af4b5f7fb3ad65e03b1d47dafeb8fefb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10118,10 +10119,6 @@
       "title": "134-6 · 从项目资料打开文档时露出正文"
     },
     {
-      "number": 4182,
-      "title": "134-6 · 服务重连后补存助理草稿，保留原来的版本检查"
-    },
-    {
       "number": 4187,
       "title": "Feed · 在工作台目录内搜索和筛选消息，保留双栏阅读"
     },
@@ -10144,10 +10141,6 @@
     {
       "number": 4210,
       "title": "Inbox · 处理操作移到标题下方，移除底部横线并沿用工作台目录"
-    },
-    {
-      "number": 4212,
-      "title": "判断调用保留本机钥匙串锁定原因，修复 QEA-88 并覆盖恢复路径"
     },
     {
       "number": 4213,

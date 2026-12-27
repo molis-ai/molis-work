@@ -321,7 +321,7 @@ export function computeBindingSnapshotDigest(snapshot: SessionProjectSnapshot): 
 
 export function isSameOrSubpath(childRealPath: string, parentRealPath: string): boolean {
   const rel = path.relative(parentRealPath, childRealPath);
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
 function isSameOrSubpathRelative(childWorktreeRel: string, parentWorktreeRel: string): boolean {

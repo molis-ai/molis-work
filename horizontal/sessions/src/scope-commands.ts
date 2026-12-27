@@ -109,6 +109,8 @@ function foldProjectSessionCounts(
     const bucket = countsByProject.get(targetProjectId)!;
     const scope = scopeMap.get(sourceKey(g.entry_id, g.location_key));
     if (!isSourceCurrentlyAllowed(scope, tool, ports)) {
+      // A tool's proposed project is still unfiled. Once out of scope it isn't an actionable suggestion either.
+      if (kind === "reported") continue;
       bucket.blockedByTool.set(g.entry_id, (bucket.blockedByTool.get(g.entry_id) ?? 0) + g.count);
       continue;
     }
@@ -387,12 +389,11 @@ export async function runConnectorUsages(
   for (const scope of store.decisions.readScopes()) {
     if (scope.connection_id !== input.connection_id) continue;
     const name = findTopLevelTool(scope.entry_id)?.display_name ?? scope.entry_id;
+    const detail = scope.allowed ? tryUiText("workbench.sessions.usage.allowed") : tryUiText("workbench.sessions.usage.blocked");
     usages.push({
       usage_id: `sessions-scope:${scope.entry_id}:${scope.location_key}`,
-      title: tryUiText("workbench.sessions.usage.title", { tool: name }) ?? `External session read scope: ${name}`,
-      detail: scope.allowed
-        ? tryUiText("workbench.sessions.usage.allowed") ?? "Currently allowed to read"
-        : tryUiText("workbench.sessions.usage.blocked") ?? "Recorded (not currently allowed to read)",
+      title: tryUiText("workbench.sessions.usage.title", { tool: name }) ?? name,
+      ...(detail ? { detail } : {}),
       enabled: scope.allowed,
       actions: [{ action: { capability_id: sessionsActions.scopeRead.capability_id, provider_id: SESSIONS_PROVIDER_ID }, input: {} }],
     });

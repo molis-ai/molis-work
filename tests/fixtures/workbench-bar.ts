@@ -51,17 +51,26 @@ export async function foldConversation(browser: Workbench) {
 
 export async function selectMatter(browser: Workbench, id: string, name: string) {
   await foldConversation(browser);
-  await browser.click("[data-bar-menu=projects]");
+  const panel = "document.querySelector('[data-bar-panel=projects]')";
+  if (await browser.evaluate(`${panel}.hidden`)) await browser.click("[data-bar-menu=projects]");
   const row = `[data-project-matters] [data-ml-pick="${id}"]`;
-  await browser.waitFor(`document.querySelector('[data-mainline-search]')?.checkVisibility() || !!document.querySelector('${row}')`);
-  if (await browser.evaluate("document.querySelector('[data-mainline-search]')?.checkVisibility()")) {
+  const group = `[data-ml-group-section]:has([data-ml-pick="${id}"]) [data-ml-group-toggle][aria-expanded=false]`;
+  const search = "document.querySelector('[data-mainline-search]')?.checkVisibility()";
+  const collapsed = `document.querySelector('${group}')?.checkVisibility()`;
+  const visible = `document.querySelector('${row}')?.checkVisibility()`;
+  // The panel keeps its rows when closed. Only a visible, collapsed heading calls for an extra press.
+  await browser.waitFor(`${search} || ${visible} || ${collapsed}`);
+  if (await browser.evaluate(search)) {
     await browser.evaluate(`{ const input = document.querySelector('[data-mainline-search]');
       input.value = ${JSON.stringify(name)}; input.dispatchEvent(new Event('input', { bubbles: true })); }`);
-  } else if (!await browser.evaluate(`document.querySelector('${row}').checkVisibility()`)) {
-    const group = `[data-ml-group-section]:has([data-ml-pick="${id}"]) [data-ml-group-toggle][aria-expanded=false]`;
+  } else if (await browser.evaluate(`!${visible} && ${collapsed}`)) {
     await browser.click(group);
   }
-  await browser.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  await browser.waitFor(visible);
   await browser.click(row);
-  await browser.waitFor(`document.querySelector('[data-bar-menu=projects]').ariaLabel.includes(${JSON.stringify(name)})`);
+  // A refresh can paint the title early. The switch closes the panel inside the view transition's
+  // update callback, while the old picture can still cover the next press on the project circle.
+  await browser.waitFor(`${panel}.hidden && document.querySelector('${row}')?.ariaCurrent === 'page'
+    && document.querySelector('[data-bar-menu=projects]').ariaLabel.includes(${JSON.stringify(name)})
+    && !document.documentElement.matches(':active-view-transition')`);
 }

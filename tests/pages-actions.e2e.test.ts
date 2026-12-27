@@ -16,6 +16,21 @@ const chrome = sharedGoalChrome();
 /** Nothing waits to be stored: the save line says so for a moment, then falls silent. */
 const stored = "[undefined, 'saved'].includes(document.querySelector('[data-pages-editor-status]').dataset.mwState)";
 
+function savedDocument(homeDirectory: string, projectId: string, id: string) {
+  const store = openPagesStore(homeDirectory, projectId);
+  try { return store.get(id); } finally { store.close(); }
+}
+
+// RAC-2813/RAC-2815: the child can finish saving before its MessagePort update reaches the parent's unload guard.
+function savedInWorkbench(page: { id: string; version: number }) {
+  return `(() => {
+    const root = document.querySelector('[data-work-surface="${builtinPluginUuid("pages")}"]');
+    const context = JSON.parse(root?.getAttribute('data-assistant-context') || 'null');
+    return Boolean(context && context.object?.id === ${JSON.stringify(page.id)}
+      && context.object.version === ${page.version} && context.unsaved !== true && !('draft_text' in context));
+  })()`;
+}
+
 /** Hold the real write while the person keeps editing, then complete or interrupt the original request. */
 async function duringPagePost(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, urlPattern: string,
   submit: () => Promise<void>, edit: () => Promise<void>, offline = false) {
@@ -847,6 +862,9 @@ test("Pages linking a goal after a failed autosave keeps the edited title and bo
   const expected = ["周报修订版", "还没保存的进展", target];
   assert.deepEqual(await read(), expected);
   assert.equal(await frame.evaluate("document.querySelector('[data-pages-note]').checkVisibility()"), false);
+  const saved = savedDocument(homeDirectory, projectId!, doc.id);
+  assert.equal(saved.goal_id, target);
+  await browser.waitFor(savedInWorkbench(saved));
   await browser.navigate(() => command("Page.navigate", { url }, sessionId));
   await frame.waitFor(`${goal}?.options.length > 1 && document.querySelector('.ProseMirror')`);
   assert.deepEqual(await read(), expected);
@@ -925,10 +943,16 @@ test("Pages checklist clicks keep the box and text in step before the pointer le
     strike: getComputedStyle(document.querySelector('.ProseMirror .pages-task-content')).textDecorationLine.includes('line-through')
   })`);
   await open();
+  let version = doc.version;
   for (const checked of [true, false]) {
     await frame.click(box);
     assert.deepEqual(await state(), { checked, strike: checked });
     await frame.waitFor(stored);
+    const saved = savedDocument(homeDirectory, projectId!, doc.id);
+    assert.ok(saved.version > version);
+    assert.partialDeepStrictEqual(saved.body.content?.[0], { type: "task_list", content: [{ type: "task_item", attrs: { checked } }] });
+    version = saved.version;
+    await browser.waitFor(savedInWorkbench(saved));
     await open();
     assert.deepEqual(await state(), { checked, strike: checked });
   }
@@ -978,13 +1002,7 @@ for (const width of [1440, 390]) {
         return { id: page.id, version: page.version };
       } finally { saved.close(); }
     })();
-    // RAC-2813/RAC-2815: child save completion precedes its MessagePort context reaching the parent's unload guard.
-    await browser.waitFor(`(() => {
-      const root = document.querySelector('[data-work-surface="${builtinPluginUuid("pages")}"]');
-      const context = JSON.parse(root?.getAttribute('data-assistant-context') || 'null');
-      return Boolean(context && context.object?.id === ${JSON.stringify(savedPage.id)}
-        && context.object.version === ${savedPage.version} && context.unsaved !== true && !('draft_text' in context));
-    })()`);
+    await browser.waitFor(savedInWorkbench(savedPage));
     await reloadPage();
     await browser.waitFor(`document.querySelector('[data-work-surface-open="${builtinPluginUuid("pages")}"]')`);
     if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("pages")) {

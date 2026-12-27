@@ -10,6 +10,7 @@ import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platfo
 import { actionErrorKind, bindDirectoryListHandler, bindSearchEntriesHandler, defineSelfRunningAction, subjectContextPage, workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
 import { safeExternalHref, t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { feedDirectory } from "./directory.js";
 import type { FeedApplication } from "./application.js";
 import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_PLUGIN_ID, HAND_IN_SOURCES, isHandInSource } from "./constants.js";
 import { categoryForSource, feedDisplayTitle, feedItemBody, feedItemWhole, withAddress, type FeedHydrate, type ServiceCategoryMap } from "./helpers.js";
@@ -150,11 +151,7 @@ export function createFeedContentHandlers(
         }, retainActionAuthority(caller, feedContentActions.receive)).then(({ item }) => ({ subject: { kind: "feed_item", id: item.item_id }, title: item.title }));
       },
     }),
-    bindDirectoryListHandler(feedDirectoryListAction, () => feed.sources.stored(board).map(source => ({
-      title: source.name,
-      rows: feed.reads.page(board, { source_id: source.source_id, status: "active", sort: "newest", offset: 0, limit: 5 })
-        .map(item => ({ id: item.item_id, title: feedDisplayTitle(item) })),
-    }))),
+    bindDirectoryListHandler(feedDirectoryListAction, (_caller, input) => feedDirectory(feed, board, input)),
     bindActionHandler(feedRunningAction, () => ({ items: feed.sources.stored(board).flatMap((source): SelfRunning[] => {
       if (source.schedule.mode !== "interval" || !source.schedule.enabled || sourceDeletedAt(source)) return [];
       const title = source.name.trim() || source.source_id, next_at = nextPullAt(source, Date.now()), stuck = sourceStuck(source);

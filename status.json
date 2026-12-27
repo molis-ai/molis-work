@@ -1,6 +1,6 @@
 {
   "revision": "2c32e520bef54d50e6ac664767e99a87fbf2545c",
-  "generatedAt": "2026-12-27T13:15:45Z",
+  "generatedAt": "2026-12-27T13:21:46Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10162,6 +10162,10 @@
     {
       "number": 4231,
       "title": "Inbox · 让 AI 操作只处理当前消息，返回列表时同步工作台并保留刷新中的菜单焦点"
+    },
+    {
+      "number": 4232,
+      "title": "refactor(local-host): split agent-host-composition, fold notifications 12->4, dismantle configured-text-port, slim AgentWorks"
     }
   ]
 }

@@ -893,6 +893,26 @@ test("S-agent-works 124-8 what its rounds do is done for the piece of work it is
   assert.deepEqual([answered.filter(one => one === undefined).length, answered.filter(one => one !== undefined)], [2, [[DESK], [DESK], [DESK], [DESK]]]);
 });
 
+test("S-agent-works S-observation-records 14 a part that a plugin's own conversation hands out, to another plugin or on from there to a role of that one, is kept from what the plugin that is given the answer may not read", { timeout: 180_000 }, async t => {
+  const ask: Reply = () => ({ name: "read-capability", input: { capability_id: whose.capability_id, provider_id: DESK, input: {} } }), own: Reply[] = [];
+  own.push(() => ({ name: "board-open", input: { id: "figures", title: "Have the figures checked", onFailure: "block-for-human" } }), hand(`plugin:${SHOP}/maker`), () => "Handed over.", ends(own, "The figures are right."));
+  const w = await world(t, { own, shop: [ask, () => "March is right."] });
+  assert.equal((await w.over(await w.start("own"))).state, "succeeded");
+  assert.deepEqual(answered, [[DESK]], "the shop's round answers the desk, whose conversation handed the part out");
+  // The shop does a piece of the desk's work and hands a part of it to a role of its own.
+  answered.length = 0;
+  let handed = 0;
+  // The part's own conversation knows nothing of the step it was handed out for: only it asks.
+  w.script.shop = Array.from({ length: 24 }, (): Reply => (said, body) => {
+    if (!said.includes("Check the part's figures.") && !said.includes("Have the figures checked")) return { name: "board-open", input: { id: "figures", title: "Have the figures checked", onFailure: "block-for-human" } };
+    if (said.includes("Have the figures checked")) return handed++ === 0 ? hand()(said, body) : "Handed over.";
+    return answered.length ? "All right." : ask(said, body);
+  });
+  await w.start("shop", { request_id: "deeper" });
+  await until("the part to have asked", () => answered.length > 0);
+  assert.deepEqual([handed > 0, answered], [true, [[DESK]]], "two steps down it still answers the desk");
+});
+
 /** What the person goes on with in a conversation of the desk's own, once a piece of its work there is over: neither is anybody's work but theirs. */
 async function theirs(w: Awaited<ReturnType<typeof world>>): Promise<string> {
   const { open } = await w.over(await w.start("own"));

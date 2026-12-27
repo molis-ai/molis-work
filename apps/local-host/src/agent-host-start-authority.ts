@@ -37,7 +37,6 @@ import {
   runPlaces,
   startedBy,
 } from "./agent-host-composition-helpers.js";
-import { agentWorkRows } from "./agent-works-store.js";
 import { executorDelivery } from "./assistant/assistant-action-policy.js";
 import { readCurrentRole, resolveRoleCharacter, spaceRoles } from "./characters-host.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
@@ -247,7 +246,7 @@ export async function startAuthority(
       try { return connectedAccountServices(homeDirectory ?? resolveConfiguredHome()); }
       catch (error) { hostLog.warn("agent-host", "connected_services_unreadable", error, { project_id: runtime.project_id }); throw error; }
     },
-    actions: roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, given, narrowed, reads, report }),
+    actions: roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, given, answered: options.answered, narrowed, reads, report }),
     ...(pluginRoles && caller ? { roles: () => spaceRoles(homeDirectory, caller.actor_id, runtime.project_id, pluginRoles), resolveCharacter: (choice, actorId) => resolveRoleCharacter(homeDirectory, actorId, runtime.project_id, choice, pluginRoles),
       readCharacter: (version, actorId) => readCurrentRole(homeDirectory, actorId, runtime.project_id, version, pluginRoles) } : {}),
     // The platform memory under the Agent work switch: the person's and this project's, where they apply.
@@ -270,17 +269,18 @@ interface RoundActionPortInput {
   readonly locale: string | undefined;
   readonly behind: ReturnType<typeof workBehind>;
   readonly given: readonly string[];
+  readonly answered: AgentHostCompositionOptions["answered"];
   readonly narrowed: boolean;
   readonly reads: boolean | undefined;
   readonly report: PluginRoundReport | undefined;
 }
 
 /** Builds the round's action gateway port: scoped discovery, undo tracking, review preparation and live re-authorization. */
-function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, given, narrowed, reads, report }: RoundActionPortInput): NonNullable<AgentStartAuthority["actions"]> {
+function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, given, answered, narrowed, reads, report }: RoundActionPortInput): NonNullable<AgentStartAuthority["actions"]> {
   return async (runtimeId, { validate, session, skillRound, memory, context, pieces_of_work } = {}) => {
     // A round says whose work it is itself; a look outside of any goes by the call it is made in.
-    // A conversation another plugin had this one take (`services.agents`) answers that plugin in every round, whoever began the round.
-    const answers = new Set([...given, ...(session ? agentWorkRows(homeDirectory ?? resolveConfiguredHome(), "session_id = ?", session.session_id).map(({ plugin_id }) => plugin_id) : [])]);
+    // Whoever is given what comes of this conversation, in every round there, whoever began the round.
+    const answers = new Set([...given, ...(session ? await answered?.(runtimeId, session.session_id) ?? [] : [])]);
     answers.delete(pluginId);
     const forWork = { ...(pieces_of_work ? pieces_of_work.length ? { pieces_of_work } : {} : behind), ...(answers.size ? { answers_plugins: [...answers] } : {}) };
     const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, spaces: [...memory.spaces] } : undefined;

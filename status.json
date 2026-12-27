@@ -1,6 +1,6 @@
 {
   "revision": "6b405d28dda7ca6467b8734cf2171cbaba0eb770",
-  "generatedAt": "2026-12-27T19:56:55Z",
+  "generatedAt": "2026-12-27T20:02:00Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -10332,6 +10332,14 @@
     {
       "number": 4306,
       "title": "以实际开轮回执交付收卡和收回子任务的结果"
+    },
+    {
+      "number": 4307,
+      "title": "回退 Work 的 Link Kit 接入（#4287）"
+    },
+    {
+      "number": 4308,
+      "title": "订阅保留来源设置和消息原文，明确拉取中断、历史失效与重试结果"
     }
   ]
 }

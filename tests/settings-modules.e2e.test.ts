@@ -717,7 +717,7 @@ test("settings keep the latest preference, draft and unique billing rows across 
           if (path === '/api/settings/model-preferences' && !init?.body) {
             const barrier = state.nextRead;
             state.nextRead = null;
-            if (state.unreadable) throw Error('preference offline');
+            if (state.unreadable) { state.failedRead = true; throw Error('preference offline'); }
             const result = await send(path,init);
             if (barrier) {
               barrier.snapshot = result.values.find(row => row.key === '${key}').value;
@@ -1063,6 +1063,22 @@ test("settings keep the latest preference, draft and unique billing rows across 
         await page.evaluate("race.send.resolve(); race.checking");
         await check("two");
       }
+      // A second window's commit can arrive before undo's first GET returns.
+      await choose("one");
+      await choose("two");
+      await page.evaluate("race.pause(); race.stopRead('prior'); race.checking = race.undo(); void 0");
+      await page.wait("race.prior.snapshot?.model_id === 'two'");
+      await writeOther("three");
+      await writeOther("two");
+      await page.evaluate(`new Promise(resolve => {
+        const sent = new BroadcastChannel('molis-work:model-ready');
+        const seen = new BroadcastChannel('molis-work:model-ready');
+        seen.onmessage = () => { sent.close(); seen.close(); resolve(true); };
+        sent.postMessage('${key}');
+      })`);
+      await page.evaluate("race.prior.resolve(); race.checking");
+      await check("two");
+
       const holdHtml = "race.taken = race.drop = false; race.html = Promise.withResolvers(); race.holdPage = true";
       const detail = async () => {
         await open("models?provider=timing");
@@ -1082,6 +1098,62 @@ test("settings keep the latest preference, draft and unique billing rows across 
       await page.evaluate("race.html.resolve()");
       await page.wait("race.field()?.value && race.value() === 'one'");
       await check("one");
+
+      if (use === "default") {
+        await page.evaluate(`race.fallback = () => document.querySelector('[data-model-fallback-choice]');
+          race.dialog = () => document.querySelector('[data-model-fallback-confirm]'); void 0`);
+        await page.wait(`race.fallback() && !race.fallback().disabled && !race.fallback().closest('[data-model-fallback]').hidden
+          && [...race.fallback().options].some(o => o.value === JSON.stringify(['timing','two']))`);
+        assert.equal(await page.evaluate("!![...race.fallback().options].find(o => o.value === race.field().value)"), false);
+        await page.evaluate(`race.fallback().value = JSON.stringify(['timing','two']);
+          race.fallback().dispatchEvent(new Event('change',{bubbles:true}))`);
+        await page.wait("race.dialog().open");
+        assert.equal(await page.evaluate("race.dialog().querySelector('dd').textContent === race.field().selectedOptions[0].textContent"), true);
+        await page.evaluate("race.dialog().close()");
+        await page.wait("!race.fallback().disabled");
+      }
+
+      // The replacement's initial preference read fails. Re-enter the cached
+      // panel and recover the baseline without repeating the original write.
+      await page.evaluate("race.pause(); race.oldField = race.field(); race.pick('two')");
+      await page.wait("race.sending");
+      count++;
+      await detail();
+      await page.evaluate(holdHtml);
+      await open("models");
+      await page.wait("race.taken");
+      await page.evaluate("race.send.resolve(); race.release()");
+      await page.wait("race.released && !race.oldField.disabled");
+      await page.evaluate("race.failedRead = false; race.unreadable = true; race.html.resolve()");
+      await page.wait("race.failedRead && race.field()?.value");
+      await leave();
+      await page.evaluate("race.unreadable = false");
+      await back();
+      await page.wait("race.value() === 'two' && race.finished >= race.pages");
+      await check("two");
+
+      for (const remount of [true, false]) {
+        await page.evaluate("race.pause(); race.oldField = race.field(); race.pick('one')");
+        await page.wait("race.sending");
+        count++;
+        if (remount) {
+          await detail();
+          await open("models");
+          await page.wait("race.field()?.value && race.value() === 'two'");
+        } else await refresh(++version);
+        await choose("three");
+        await page.evaluate("race.offline = true; race.send.resolve()");
+        await page.wait("race.committed");
+        await page.evaluate("race.unreadable = true; race.release()");
+        await page.wait("race.released && race.missed && race.value() === 'one' && !race.field().disabled");
+        await check("one");
+        await page.evaluate("race.unreadable = false; race.refuse = race.failRecovery = true; race.pick('two')");
+        await page.wait(refusal);
+        count++;
+        await check("one");
+        await page.evaluate("race.offline = race.unreadable = race.refuse = race.failRecovery = false");
+        await choose("two");
+      }
 
       for (const previous of ["removed", ""]) {
         if (previous) await writeOther(previous);
@@ -1106,6 +1178,20 @@ test("settings keep the latest preference, draft and unique billing rows across 
         await check("one", previous);
         await page.evaluate("race.offline = race.refuse = false");
       }
+
+      // Undo completes after the shell acquired its markup but before mount.
+      await choose("two");
+      await page.evaluate("race.pause(); race.oldField = race.field(); race.hold = 0; race.checking = race.undo(); void 0");
+      await page.wait("race.sending");
+      count++;
+      await detail();
+      await page.evaluate(holdHtml);
+      await open("models");
+      await page.wait("race.taken");
+      await page.evaluate("race.send.resolve(); race.checking");
+      await page.evaluate("race.html.resolve()");
+      await page.wait("race.field()?.value && race.value() === 'one' && race.finished >= race.pages");
+      await check("one", "");
 
       await writeOther("one");
       await refresh(++version);

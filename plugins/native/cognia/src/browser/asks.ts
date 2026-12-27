@@ -91,6 +91,11 @@ function start(page: CogniaPage, title: string, input: AskInput): Ask {
   row.addEventListener("click", event => {
     const pressed = (event.target as Element | null)?.closest("button");
     if (!pressed?.matches("[data-cognia-ask-stop], [data-cognia-ask-drop], [data-cognia-ask-reword]")) return;
+    if (pressed.matches("[data-cognia-ask-reword]") && input.mode === "query" && searchBox(page).value && searchBox(page).value !== input.question) {
+      page.host.showToast(uiText.text("cognia.ask.keep-input"));
+      searchBox(page).focus({ preventScroll: true });
+      return;
+    }
     drop(page, ask);
     // A question stopped is usually asked again in other words, so it is back in the box unless something else is being typed there.
     const again = pressed.matches("[data-cognia-ask-reword]") || pressed.matches("[data-cognia-ask-stop]") && !searchBox(page).value;
@@ -127,17 +132,16 @@ export function closeSynthesis(page: CogniaPage, back = false): boolean {
   const form = q(page, "[data-cognia-synthesis]");
   if (form.hidden) return false;
   form.hidden = true;
+  page.chosen = [];
   if (back) form.parentElement?.querySelector<HTMLElement>("[data-cognia-action=synthesize], [data-cognia-more] > summary")?.focus({ preventScroll: true });
   return true;
 }
 
-let chosen: readonly { readonly id: string; readonly revision: number; readonly title: string }[] = [];
-
 /** Asks which way to put the chosen materials together, right at the button: the direction may stay empty. */
 export function openSynthesis(page: CogniaPage, anchor: HTMLElement, current: boolean): void {
   const material = current ? page.cur?.material : undefined;
-  chosen = material ? [material] : [...page.picks].flatMap(id => page.state.materials.find(item => item.id === id) ?? []);
-  if (!chosen.length) return;
+  page.chosen = material ? [material] : [...page.picks].flatMap(id => page.state.materials.find(item => item.id === id) ?? []);
+  if (!page.chosen.length) return;
   const form = q<HTMLFormElement>(page, "[data-cognia-synthesis]"), { state } = page;
   form.innerHTML = state.ai_available
     ? `<label class="mw-field__label" for="cognia-direction">${uiText("cognia.ai.direction")}</label><textarea class="mw-textarea" id="cognia-direction" name="question" rows="2" data-fit placeholder="${uiText("cognia.ai.optional")}"></textarea>`
@@ -149,6 +153,8 @@ export function openSynthesis(page: CogniaPage, anchor: HTMLElement, current: bo
 }
 
 function synthesize(page: CogniaPage, form: HTMLFormElement): void {
+  const { chosen } = page;
+  if (!chosen.length) return;
   const question = String(new FormData(form).get("question") ?? "").trim();
   const reading = page.root.dataset.expanded === "true";
   closeSynthesis(page, reading);

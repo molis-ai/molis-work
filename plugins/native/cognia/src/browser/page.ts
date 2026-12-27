@@ -52,7 +52,6 @@ export interface Words { readonly title: string; readonly body: string; readonly
  * The sheet being written on: a material of the library (`id`), or a new one until its first save. `base` is what the library holds,
  * `left` what the sheet held when it was put away. One save is out at a time (`saving`).
  */
-/** The sheet being written on. `base` is the words it stands on, which a save says it started from. */
 export interface Editing { id: string | null; /** The library's version when the sheet was opened. */ revision?: number; kept: FormDraft; base: Words; left?: Words; saving: boolean; /** Says again what the sheet holds: the words changed, or whether they are kept did. */ follow(): void }
 
 /** One request to Cognia's library routes; `path` is relative to `/library`. A body makes it a POST. `key` is the write's one-time key. */
@@ -69,6 +68,8 @@ export interface CogniaPage {
   readonly outline: ReturnType<typeof mountReadingIndex>;
   state: Workspace;
   picks: Set<string>;
+  /** Fixed versions shown when this page opened its draft form. */
+  chosen: readonly Pick<Material, "id" | "revision" | "title">[];
   /** The person asked for every conclusion to look at again, not only the first few. */
   allRechecks: boolean;
   /** The conclusions to look at again are to be read with the next load: they may have changed since. */
@@ -182,7 +183,7 @@ export function cogniaPage(host: CogniaClientHost, root: HTMLElement): CogniaPag
     outline,
     host, root, listSettled: afterPress(target => parts.some(one => one.contains(target)), host.scope.signal), api: cogniaApi(host), work: createPageWork(root), drafts: new DraftStore(host.drafts, { changed: () => page.editing?.follow() }), dialog: part<HTMLDialogElement>(root, "[data-cognia-dialog]"),
     state: { materials: [], domains: [], sources: [], drafts: [], rechecks: [], ai_available: false, ai_unavailable_reason: null },
-    picks: new Set(), allRechecks: false, rechecksDue: true, paintPicks: () => {}, cur: null, drawn: "", draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, listFailed: false, seq: 0, nextCursor: null, filterKey: "",
+    picks: new Set(), chosen: [], allRechecks: false, rechecksDue: true, paintPicks: () => {}, cur: null, drawn: "", draft: null, editing: null, trail: [], asks: [], modelReady: false, loaded: false, listFailed: false, seq: 0, nextCursor: null, filterKey: "",
     timer: undefined, listScroll: 0, listFocus: null,
   };
   return page;

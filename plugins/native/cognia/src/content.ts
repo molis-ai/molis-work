@@ -2,8 +2,10 @@ import type { PluginDirectoryService } from "@molis-ai/molis-work-contracts/plat
 import { materialFormats } from "@molis-ai/molis-work-contracts/services/materials";
 import { fileText } from "@molis-ai/molis-work-plugin-sdk/file-text";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cutHead, cutTail } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
+import { searchHit } from "./search-hit.js";
 import { COGNIA_LIMITS, SKIP_REASON, cogniaErrors, fileType, ignoredPath, importSkipped, requireCognia, requireImportFile, type ImportFile, type Link, type Material, type Metadata } from "./types.js";
 
 export { fileType, ignoredPath };
@@ -62,17 +64,18 @@ const SENTENCE_END = /[。！？!?；;](?=.)|\.(?= )/gu;
 export function excerptOf(material: Pick<Material, "title" | "body" | "frontmatter">, query: string): string {
   const term = query.trim().split(/\s+/u)[0]?.toLocaleLowerCase();
   if (!term) return "";
-  const lines = material.body.slice(material.frontmatter.length).split(/\r?\n/u), texts = lines.map(readable);
+  const lines = material.body.slice(material.frontmatter.length).split(/\r\n?|\n/u), texts = lines.map(readable);
   const has = (index: number) => texts[index]!.toLocaleLowerCase().includes(term);
   const found = lines.findIndex((line, index) => !/^\s*#/u.test(line) && has(index)), first = found < 0 ? lines.findIndex((_, index) => has(index) && texts[index] !== material.title) : found;
   if (first < 0) return "";
-  const line = texts[first]!, at = line.toLocaleLowerCase().indexOf(term);
+  const line = texts[first]!, { start: at, end: until } = searchHit(line, term)!;
   let start = 0;
   for (const end of line.matchAll(SENTENCE_END)) if (end.index < at) start = end.index + 1;
   const far = at - start > 60, from = far ? at - 30 : start;
-  let text = line.slice(from).trim();
+  let text = cutTail(line, line.length - from).trimStart();
+  const hitEnd = until - (line.length - text.length);
   for (let next = first + 1; next < lines.length && text.length < 120; next++) if (texts[next]) text += " " + texts[next]!;
-  return (far ? "…" : "") + text.slice(0, at - from + term.length + 120).trim();
+  return (far ? "…" : "") + cutHead(text, hitEnd + 120).trimEnd();
 }
 
 export function materialRole(path: string, text: boolean, kind: string): Material["role"] {

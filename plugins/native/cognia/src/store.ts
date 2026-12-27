@@ -373,6 +373,13 @@ export class CogniaStore {
       this.put(next, versionData(this.db, current));
       return next;
     }
+    // A title or domain edit keeps the exact imported bytes (including the encoding and BOM).
+    // Re-encoding the same text would change the download and mark its citations as outdated.
+    if (body === current.body) {
+      const material: Material = { ...next, ...(imported ? { edited: true as const } : {}) };
+      this.put(material, versionData(this.db, current));
+      return material;
+    }
     assertTextSize(body);
     const material: Material = { ...next, ...metadata(body, kept), title: kept, body, hash: contentHash(body), bytes: Buffer.byteLength(body), ...(imported ? { edited: true as const } : {}) };
     this.put(material, Buffer.from(body).toString("base64")); return material;

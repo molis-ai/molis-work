@@ -34,6 +34,33 @@ async function libraryPage(t: TestContext, completion: Parameters<typeof openGoa
   return { browser, library, create, enter };
 }
 
+test("Cognia keeps the untouched field's line breaks when editing a title or body", { timeout: 90_000 }, async t => {
+  const { browser, library, enter } = await libraryPage(t);
+  const title = "[data-cognia-editor] textarea[name=title]", save = "[data-cognia-save]";
+  const original = { title: "冬季\r\n来源", body: "\r\n  首行\t末尾\r\n下一行\r\n" };
+  const create = async () => (await browser.web.post<{ material: Material }>(library + "/materials", original)).material;
+  const first = await create(), second = await create();
+  const frame = await enter();
+  for (const [material, selector, text] of [[first, title, "新标题"], [second, body, "新正文"]] as const) {
+    await frame.waitFor(visible(row(material)));
+    await frame.click(row(material));
+    await frame.waitFor(shown(material));
+    await frame.click(edit);
+    await frame.waitFor(visible(body));
+    assert.deepEqual(await frame.evaluate(`[document.querySelector('${title}').value, document.querySelector('${body}').value, document.querySelector('${save}').disabled]`),
+      [original.title.replaceAll("\r\n", "\n"), original.body.replaceAll("\r\n", "\n"), true]);
+    await frame.evaluate(`document.querySelector('${selector}').select()`);
+    await frame.frameCommand("Input.insertText", { text });
+    await frame.click(save);
+    await frame.waitFor(shown({ ...material, revision: 2 }));
+    const { material: saved } = await browser.web.get<{ material: Material }>(library + "/materials/" + material.id);
+    assert.equal(saved.title, selector === title ? text : original.title);
+    assert.equal(saved.body, selector === body ? text : original.body);
+    if (selector === title) assert.equal(saved.hash, material.hash);
+    await frame.click(back);
+  }
+});
+
 test("Cognia opens a directory material beyond the loaded page or outside the filter and returns to the same list", { timeout: 120_000 }, async t => {
   const { browser, create, enter } = await libraryPage(t);
   // The library shows its 50 newest materials first. The workbench directory can already see the next one.

@@ -47,8 +47,7 @@ async function uploadFiles(folder: DroppedFolder, tooMany: string, signal?: Abor
     if (!file) { result.push({ path, reason: SKIP_REASON.hidden }); continue; }
     const reason = skipReason(path, file.size, total);
     if (reason) { result.push({ path, reason }); continue; }
-    total += file.size;
-    try { result.push({ path, data: await encode(file) }); } catch { result.push({ path, reason: SKIP_REASON.unreadable }); }
+    try { result.push({ path, data: await encode(file) }); total += file.size; } catch { result.push({ path, reason: SKIP_REASON.unreadable }); }
   }
   return result;
 }
@@ -133,7 +132,9 @@ async function importDropped(page: CogniaPage, files: readonly File[]): Promise<
   if (page.dialog.open) readChoice(page); else openImport(page);
   await look(page, uiText.text("cognia.import.named", { name: folder.name }), async signal => {
     const same = page.state.sources.find(source => source.locator === "upload" && source.name === folder.name) ?? null;
-    const dropped = now.dropped = { name: folder.name, files: await uploadFiles(folder, uiText.text("cognia.import.too-many"), signal), same, update: true };
+    const uploaded = await uploadFiles(folder, uiText.text("cognia.import.too-many"), signal);
+    signal.throwIfAborted();
+    const dropped = now.dropped = { name: folder.name, files: uploaded, same, update: true };
     return sendDropped(page, dropped, signal);
   });
 }

@@ -11,11 +11,10 @@ import { partitionOfDatabasePath, partitionRoot } from "@molis-ai/molis-work-mod
 import { ensureStorageSpace, openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { BUILTIN_PLUGIN_IDS, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
-  BUILTIN_PLUGIN_IDS,
   DEMO_PROJECT_ID,
   LocalProjectDatabase,
-  MolisWorkLocalHost,
   acquireHomeOwner,
   decideProjectReview,
   molisWorkHostProjectReference,
@@ -24,7 +23,7 @@ import {
   readProjectReview,
   recordProjectEnabledConsentAtHome,
   seedDemoBoard,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { keepLibraryVersion, type LibraryBodyStore } from "./library-versions.js";

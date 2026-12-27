@@ -3,7 +3,7 @@ import { managedAccountLease, markManagedRetryClient, runManagedWithRetry, hostT
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostPluginReach, HostProjects } from "./project-host-ports.js";
 import { executorDelivery } from "./assistant/assistant-action-policy.js";
 import { pluginPrompts } from "./plugin-instructions.js";
-import { attentionChanged } from "./attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { tellReviews } from "./notifications/reviews.js";
 import { PROLOGUE_APP_ID, PRODUCT_VERSION } from "./product-version.js";
 import { codeIntelligenceConfig } from "./directory-picker.js";

@@ -10,7 +10,7 @@ import { createProjectGuidance } from "@molis-ai/molis-work-module-projects";
 import { bindSettingsHandlers, canonicalJsonText, defineSettingsActions, type SettingsOwner, type SettingsOwnerScope, type SettingSnapshot } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal, readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { hostErrors, hostLog } from "@molis-ai/molis-work-host-base";
-import { ProjectRuntimeSettings } from "./project-database-schema.js";
+import { ProjectRuntimeSettings } from "@molis-ai/molis-work-module-projects";
 
 /** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */
 export const PROJECT_GUIDANCE_DEFINITIONS: readonly ActionDefinition[] = Object.values(a);

@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { artifactPluginInputs, bindArtifactPluginInput, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, recordProjectEnabledConsentAtHome, releaseProjectPlugins, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { artifactPluginInputs, bindArtifactPluginInput, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, recordProjectEnabledConsentAtHome, releaseProjectPlugins, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";

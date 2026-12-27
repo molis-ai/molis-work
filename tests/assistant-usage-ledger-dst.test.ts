@@ -2,7 +2,7 @@ import { personalPartition } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { AssistantStore, startOfToday } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore, startOfToday } from "@molis-ai/molis-work-app-local-host/testing";
 
 // BL-assistant-usage-dst-midnight: today's usage starts at local midnight, whose UTC offset can differ from the offset at the
 // query instant on a DST-change day.

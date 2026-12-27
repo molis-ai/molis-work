@@ -4,7 +4,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } fr
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { MEMORY_PERMISSIONS, memoryActions, type MemoryBoard, type MemoryCardReader, type MemoryCategory, type MemoryWriteResult } from "@molis-ai/molis-work-contracts/services/memory";
-import { recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
+import { recordInstallConsent } from "@molis-ai/molis-work-app-local-host/testing";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 import { recordEnabledPluginConsent } from "../apps/local-host/dist/permission-host.js";
 import { openCharacters } from "./fixtures/characters-store.js";

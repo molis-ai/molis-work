@@ -1,6 +1,7 @@
 import { settingsEditor, settingsFrameInitial } from "./fixtures/plugin-settings-frame.js";
 import { directorySettingsNavItems } from "../apps/workbench/dist/plugin-settings-catalog.js";
-import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { renderSettingsOverview } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
@@ -25,7 +26,8 @@ import {
   defaultShelfHotKeys,
   parseSettingsWriteBody,
 } from "@molis-ai/molis-work-module-shelf";
-import { MolisWorkLocalHost, pluginInstallActions, pluginPagesFor, pluginPackageText } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions, pluginPagesFor, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { captureHostLog, type HostLogEntry, runWithLocale, runWithRegisteredText, WebSessions } from "@molis-ai/molis-work-host-base";
 import { handlePluginSettingsPage } from "../apps/local-host/dist/web-catalog-settings.js";
 import { defineSettingsActions } from "@molis-ai/molis-work-plugin-sdk";

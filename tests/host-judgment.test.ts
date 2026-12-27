@@ -6,7 +6,7 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { hostTextGeneration } from "@molis-ai/molis-work-service-models";
-import { hostJudgment } from "@molis-ai/molis-work-app-local-host";
+import { hostJudgment } from "@molis-ai/molis-work-app-local-host/testing";
 import { setLiveObservation } from "../apps/local-host/dist/observation-live.js";
 import { JUDGMENT_ANSWER, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";

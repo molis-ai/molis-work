@@ -24,7 +24,7 @@ test('T6 polls all declared shipped collections without reopening a library or r
     t.after(() => { sqlite.StatementSync.prototype[operation] = execute; });
   }
 
-  const { PREINSTALLED_LIST } = await import('@molis-ai/molis-work-app-local-host');
+  const { PREINSTALLED_LIST } = await import('@molis-ai/molis-work-app-local-host/testing');
   const { syncOwnerPair } = await import('./fixtures/runtime-personal-sync.ts');
   const plugins = PREINSTALLED_LIST.filter(entry => entry.manifest.sync?.collections.length);
   const { source, space } = await syncOwnerPair(t, plugins.map(entry => entry.manifest.plugin_uuid));

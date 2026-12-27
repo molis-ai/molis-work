@@ -7,7 +7,7 @@ import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-a
 import {
   contextualCandidates, judgedCandidates, judgmentQuestions, judgmentState, planContextualLayout, privateObjectKinds, readContextualJudgment,
 } from "../apps/local-host/dist/contextual/ranking.js";
-import { createContextualJudgmentService, readJudgeRequest } from "@molis-ai/molis-work-app-local-host";
+import { createContextualJudgmentService, readJudgeRequest } from "@molis-ai/molis-work-app-local-host/testing";
 
 /** W1-5 (context-program §18): destinations are candidates derived from declarations, and only ever take a recommended slot. */
 const provider = (id: string, title: string, plugin_id = id) => ({ provider_id: id, title, plugin_id }) as ActionView["provider"];

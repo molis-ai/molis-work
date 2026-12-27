@@ -33,9 +33,8 @@ import { ActionService, newCallId } from "@molis-ai/molis-work-kernel";
 import {
   bindPluginActionRoute, defineSettingsActions, readPluginContext, validateSettingsDeclaration,
 } from "@molis-ai/molis-work-plugin-sdk";
-import {
-  MolisWorkLocalHost, homeAgentDefinitions, type CatalogSkill,
-} from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, type CatalogSkill } from "@molis-ai/molis-work-app-local-host/testing";
 import { assistantSettingActions, assistantSettingsProvider } from "../apps/local-host/dist/assistant/assistant-setting-records.js";
 import { resolveTurnContextStarter } from "../apps/local-host/dist/agent-host-composition.js";
 import {

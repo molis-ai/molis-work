@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
-import { sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
+import { sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MODEL_FAILURE_TEXT_KEYS, modelFailureRecovery, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/services/models";
 import type { PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";

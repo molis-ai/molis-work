@@ -10,7 +10,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { PluginHostExecutor, pluginInstallRecords, readPartitionPrivateValues, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, pluginInstallRecords, readPartitionPrivateValues, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import { join } from "node:path";
 import { PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, type VersionedPartitionPluginMembership, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { registration as inbox } from "@molis-ai/molis-work-plugin-inbox/registration";

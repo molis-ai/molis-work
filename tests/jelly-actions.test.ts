@@ -14,7 +14,8 @@ import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/r
 import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
 import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { openJellyStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";

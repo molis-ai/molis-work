@@ -12,7 +12,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { memoryStorePlace, type AgentMemoryCaller, type AgentMemorySourceSnapshot, type AgentMemorySourceRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryLedgerPort } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner, type StorageOwner } from "@molis-ai/molis-work-storage";
-import { memoryExtractor, memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
+import { memoryExtractor, memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { parseFencedMaterials } from "./fenced-materials.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { testPermissionService } from "./test-permissions.js";

@@ -7,12 +7,11 @@ import type { PluginFixedVersion, PluginFixedVersionsClient, PluginFixVersionInp
 import type { PluginSyncBusinessDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import { assertOwnerVersionListable, canonicalArtifactJson, normalizeArtifactPayload } from "@molis-ai/molis-work-module-artifacts";
 import { blobReference } from "@molis-ai/molis-work-module-sync-replication";
-import { publishingReferences } from "@molis-ai/molis-work-service-placement";
+import { portableContent, publishingReferences, relatedLineages, validCorrespondence } from "@molis-ai/molis-work-service-placement";
 import { ensureStorageSpace, fixedVersionRows, type FixedVersionsDatabase, openAssetBlobStore, type PluginSqlExecution, readDatabaseSpace } from "@molis-ai/molis-work-storage";
 import { createSqliteReplica, hasUnsentReplicaChange, queueReplicaChange, type ReplicaDatabase, retainLocalReplicaSnapshot, syncError } from "@molis-ai/molis-work-sync-journal";
 import { openAssetBlob } from "./version-bodies.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
-import { portableContent, relatedLineages, validCorrespondence } from "./publishing-record.js";
 import { keptVersionHeld, withPartitionLibrary } from "./publishing-record.js";
 import type { PartitionPluginScope } from "./partition-plugin-scope.js";
 import { assertPersonalSpaceAuthority } from "./personal-space.js";

@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/prompts";
 import type { PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
-import { homeAgentDefinitions, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { kitHost } from "./fixtures/kit-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";

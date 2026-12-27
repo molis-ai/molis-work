@@ -1,4 +1,4 @@
-import type { createPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import type { createPluginPlatform } from "@molis-ai/molis-work-app-local-host/testing";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 
 export type TestPluginPlatformHome = NonNullable<Parameters<typeof createPluginPlatform>[0]["home"]>;

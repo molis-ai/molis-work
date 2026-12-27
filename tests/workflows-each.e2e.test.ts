@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionHandler } from "@molis-ai/molis-work-contracts/platform/actions";
-import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { createActionDefinition, objectSchema as object, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import { FORM_PLUGIN_ID } from "@molis-ai/molis-work-plugin-form";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";

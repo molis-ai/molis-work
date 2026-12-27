@@ -9,7 +9,7 @@ import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-ho
 import { bindableSpaces, MemoryService, defaultPrefs, switchesOf, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, type MemoryCaller,
   openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
-import { prologueMemoryBackend, memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
+import { prologueMemoryBackend, memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { openAccess } from "./fixtures/memory-service-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";

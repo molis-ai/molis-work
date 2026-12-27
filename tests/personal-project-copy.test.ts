@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
-import {executeLocalProjectsCopy,handleProjectRecycleHttp,listCopyableLocalProjects,previewLocalProjectsCopy,ProjectDeletionService,type LocalProjectsCopyContext} from '@molis-ai/molis-work-app-local-host';
+import {executeLocalProjectsCopy,handleProjectRecycleHttp,listCopyableLocalProjects,previewLocalProjectsCopy,ProjectDeletionService,type LocalProjectsCopyContext} from '@molis-ai/molis-work-app-local-host/testing';
 
 test('PCSYNC-OPT-15 foundation: copies project structure offline, rejects account changes, and replays without touching source files', async t => {
   const root = mkdtempSync(join(tmpdir(), 'molis-opt15-copy-'));

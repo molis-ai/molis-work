@@ -3,6 +3,7 @@
   "owner": "1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8",
   "locale": "en",
   "messages": {
+    "work-brief.page.outline": "Brief outline",
     "work-brief.artifacts.pin.title": "Pin current brief",
     "work-brief.artifacts.pin.description": "Keep this version while the original stays editable.",
     "work-brief.artifacts.compare.title": "Compare brief versions",

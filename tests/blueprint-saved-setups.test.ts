@@ -4,7 +4,7 @@ import test, { type TestContext } from "node:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { partitionPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";

@@ -2,7 +2,7 @@ import {ActionService} from '@molis-ai/molis-work-kernel';
 import type {ActionDefinition} from '@molis-ai/molis-work-contracts/platform/actions';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {PersonalAuth} from '@molis-ai/molis-work-app-local-host';
+import {PersonalAuth} from '@molis-ai/molis-work-app-local-host/testing';
 import {createTrialAuthPeer,trialAccountConfig} from '../examples/personal-trial-tools/mock-auth.mjs';
 const config=trialAccountConfig('http://127.0.0.1:8787','http://127.0.0.1:4173');
 const control={assertCurrent(){}};

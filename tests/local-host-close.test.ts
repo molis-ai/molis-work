@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
 // HOST-CLOSE-01: closing the Host while a project is still opening. The open fails (it sees the Host closed, as

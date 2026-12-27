@@ -8,8 +8,8 @@ import { fromProjectConnection, FeedModule } from "@molis-ai/molis-work-plugin-f
 import { feedLedgerPort } from "./fixtures/feed-ledger.js";
 import { feedDatabaseOf, ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { installProducers } from "./fixtures/installed-producers.js";
-import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { keepLibraryVersion } from "./fixtures/library-versions.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";

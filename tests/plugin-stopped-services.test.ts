@@ -1,5 +1,5 @@
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
-import { HomeConsentLedger, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { HomeConsentLedger, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginHostServices, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, PluginHostExecutor, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-host-base";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { inertAfterStop, PluginRuntime, StoppedServiceCalls, type StoppedServiceCall } from "@molis-ai/molis-work-plugin-runtime";

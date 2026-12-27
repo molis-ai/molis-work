@@ -9,7 +9,7 @@ import type { ActionCallContext, ActionExecutionContext } from "@molis-ai/molis-
 import type { PluginModelClient, PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { PrologueInferenceError, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 import { homeProbe, partitionInstallation, person, serveHomeRuntime } from "./home-runtime.js";
 import { partitionStop } from "./partition-stop.js";

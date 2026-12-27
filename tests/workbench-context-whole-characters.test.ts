@@ -20,7 +20,8 @@ import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/a
 import type { createComposer } from "../apps/workbench/src/browser/assistant/composer.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
-import { AssistantService, AssistantStore, LocalHost, assistantRoundActions, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 const PANE_MESSAGES_SCRIPT = browserExport("shell/pane-messages", "paneMessages");

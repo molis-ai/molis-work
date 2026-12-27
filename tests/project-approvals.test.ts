@@ -31,7 +31,7 @@ import {
   actionPermission, AssistantStore, charactersProvider, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins,
   type HostEnabledPlugins, hostJudgmentRuleEditPermission, hostPermissionAnswers, molisWorkHostProjectReference, pluginReachesPersonalSpace,
   recordInstallConsent, recordProjectEnabledConsentAtHome, seedDemoBoard, servicePermission, SkillAuthoringService, webSearchActions,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { openCharacters } from "./fixtures/characters-store.js";
 import { charactersActions } from "@molis-ai/molis-work-module-characters";
 import { connectionsActionProvider } from "../apps/local-host/dist/connector-actions.js";

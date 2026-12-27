@@ -7,7 +7,8 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger, PermissionConsentLedger, consentStands, type PluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
-import { MolisWorkLocalHost, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "@molis-ai/molis-work-app-local-host/testing";
 
 // S-77 (ac-trust T5): an agreement is taken back by the person and only the person. Revoking writes `revoked_at` once and nothing else
 // is rewritten; the host's own build does not agree again afterwards; what stood on the agreement (the 常开 list) stops at once.

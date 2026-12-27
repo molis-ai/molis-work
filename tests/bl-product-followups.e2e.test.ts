@@ -5,7 +5,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
-import { molisWorkHostProjectReference, LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, LOCAL_OWNER_PERMISSIONS } from "@molis-ai/molis-work-app-local-host/testing";
 import { riskActions } from "@molis-ai/molis-work-plugin-risk";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { confirmWhenAsked } from "./fixtures/git-edit-drafts.js";
@@ -106,7 +106,7 @@ test("BL Goals: generic search, selection, persisted references and visible owne
 
 // Only the OS chooser is replaced: the page, one-shot grant, preview, signed package install and catalog are real.
 test("BL Skills: directory choice, preview and confirmed snapshot in the real settings page", { timeout: 180_000 }, async t => {
-  const { SkillImportDirectories } = await import("@molis-ai/molis-work-app-local-host");
+  const { SkillImportDirectories } = await import("@molis-ai/molis-work-app-local-host/testing");
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome }); assert.ok(b);
   const root = join(b.homeDirectory, "chosen-skills"); await mkdir(join(root, "release-check"), { recursive: true });
   const skill = join(root, "release-check", "SKILL.md");

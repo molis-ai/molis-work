@@ -17,8 +17,9 @@ const gmailSource = (db: LocalProjectDatabase["db"], project_id = DEMO_PROJECT_I
 import { readRssHttpState } from "@molis-ai/molis-work-integration-catalog";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { DEMO_PROJECT_ID, installHostUiText, IntegrationRegistry, pluginPackageText, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, IntegrationRegistry, pluginPackageText, recordProjectEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";

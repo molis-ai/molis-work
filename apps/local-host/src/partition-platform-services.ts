@@ -6,7 +6,7 @@ import type { OverviewReadRequest, OverviewReadResult, PluginDueClient, PluginDu
 import type { DueRepeat } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
-import { AttentionDispositions } from "./attention-dispositions.js";
+import { AttentionDispositions, attentionOverviewNotificationRows } from "@molis-ai/molis-work-service-attention";
 import { partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { assertPluginActionCurrent, assertPluginReadCurrent, currentPluginInvocation, inPluginInstance, platformClient } from "@molis-ai/molis-work-plugin-runtime";
 import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
@@ -14,7 +14,7 @@ import { DUE_REGISTRY_STORE, type DueEntryOwner, type DueEntryRecord, type DueEx
 import { openOverviewIndex, type OverviewGrant, type OverviewLibrary, overviewReach, OverviewService } from "@molis-ai/molis-work-service-search";
 import { createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, type DerivedIndex, homeSqlitePath, type LibraryTransactionHooks, openEvidenceLedger, openHomeSqliteFile, openSqliteConnection, runWithMolisWorkHome, SQLITE_BUSY_TIMEOUT_MS, TEXT_SEARCH_STORE } from "@molis-ai/molis-work-storage";
 import type { DueWatch } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { attentionOverviewNotificationRows } from "./attention-reader.js";
+import { attentionIn } from "./attention-owners.js";
 import { dropHomeTable, homeBinding, homeListeners, homeSlot, homeTable, homeTablesKey, hostLog } from "@molis-ai/molis-work-host-base";
 import { outlivesCall } from "./extension-host/marshal.js";
 import { onHostWake } from "./host-endpoint.js";
@@ -99,7 +99,7 @@ function readAttentionLibrary(home: string, library: OverviewLibrary, request: {
   // A connection that knows its file: the reader finds the partition's Home, and the Home's installations, from it.
   let db: ReturnType<typeof openSqliteConnection>;
   try { db = openSqliteConnection(library.path, { readonly: true }); } catch { return null; }
-  try { return attentionOverviewNotificationRows(db, home, library.partition_id, request); } catch { return null; } finally { db.close(); }
+  try { return attentionOverviewNotificationRows(attentionIn(db, home, library.partition_id), request); } catch { return null; } finally { db.close(); }
 }
 
 /** Runs `work` on a partition's main database when it is there and a plain file; a cleanup never creates it nor follows a link. Best effort. */

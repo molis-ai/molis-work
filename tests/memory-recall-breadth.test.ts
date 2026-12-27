@@ -6,7 +6,7 @@ import test from "node:test";
 import { openAccess } from "./fixtures/memory-service-home.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostTextGeneration } from "@molis-ai/molis-work-service-models";
-import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
+import { memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host/testing";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { bindableSpaces, defaultPrefs, MemoryService, openMemoryLedger, switchesOf } from "@molis-ai/molis-work-service-memory";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";

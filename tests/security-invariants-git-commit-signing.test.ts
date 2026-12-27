@@ -6,7 +6,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { promisify } from "node:util";
-import { createVcsInstall, createVcsReadClient, createVcsWriteClient, spawnVcsProcess, type VcsProcessRequest } from "@molis-ai/molis-work-app-local-host";
+import { createVcsInstall, createVcsReadClient, createVcsWriteClient, spawnVcsProcess, type VcsProcessRequest } from "@molis-ai/molis-work-app-local-host/testing";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginReviewCommitAs } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginVcsPreset } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";

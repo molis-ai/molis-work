@@ -2,7 +2,7 @@ import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-con
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { canonicalJsonText, createSyncConflictState, isRecord, splitFields } from "@molis-ai/molis-work-plugin-sdk";
 import { createSqliteReplica, namespacedReplicaDatabase, queueReplicaChange, readReplicaExtras, replicaMarkSql, replicaSchemaSql, seedReplicaStateSql, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-sync-journal";
-import { PUBLISHING_SCHEMA_SQL, publishingRows, PUSH_REFERENCE_COLUMNS, PUSH_TARGET_COLUMNS, PUSH_VERSION_COLUMNS, referenceIdOf, type PublishingRow } from "@molis-ai/molis-work-service-placement";
+import { PUBLISHING_SCHEMA_SQL, publishingRows, PUSH_REFERENCE_COLUMNS, PUSH_TARGET_COLUMNS, PUSH_VERSION_COLUMNS, referenceIdOf, type PublishingRow } from "./publishing.js";
 
 /*
  * Publishing between one person's devices (batch 111-1, publish-and-reference §3): the personal space's record of what went where, one key

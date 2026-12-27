@@ -6,7 +6,7 @@ import test from "node:test";
 import { writeFile } from "node:fs/promises";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
-import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginPagesFor } from "../apps/local-host/dist/plugin-page-authority.js";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";

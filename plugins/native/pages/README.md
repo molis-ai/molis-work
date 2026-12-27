@@ -1,5 +1,7 @@
 # Pages document entry
 
+In an open document, two or more headings give the reader a live outline. Hover over or click the marks on the right, or open the current chapter above the text in a pane up to 640px wide. The arrow keys, Home and End move through the outline, Enter goes to a heading and Escape closes the list. Looking at the outline keeps the text selection. The reader follows the viewport while a table of contents inserted into the document still follows the caret. Both use the editor's heading order, including repeated titles and headings inside toggles. The floating outline is outside the editable body and is never exported.
+
 Local documents (list, ProseMirror editor inside an isolated frame, autosave, blocks, comments, cards, Goal links, Promote) stored per partition in `libraries/<plugin_uuid>.db` (`PAGES_DATABASE`, no `project_id` column, Clean v1 with no auto-migration). Package: `@molis-ai/molis-work-plugin-pages` (per-partition instance via `createPagesPlugin` in `src/plugin.ts`, using `services.database`, `services.artifacts`, `services.model`, `services.fixedVersions`, and `services.actions`). HTML/print export renders TOC and calendar from the document snapshot without loading drawing code in the Host.
 
 - **Contract / Migration**: `@molis-ai/molis-work-contracts/platform/plugin` · `goal-reorg-f2`

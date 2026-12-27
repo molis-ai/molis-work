@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { configureLocalAccount } from "@molis-ai/molis-work-app-local-host";
+import { configureLocalAccount } from "@molis-ai/molis-work-app-local-host/testing";
 import { workSettings } from "../scripts/account-environments.mjs";
 import { personalSyncFixture } from "./fixtures/personal-sync-coordinator.js";
 import { runtimePersonalSync } from "./fixtures/runtime-personal-sync.js";

@@ -9,7 +9,7 @@ import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { rollbackPreservingError, sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openTestSqlite as open } from "@molis-ai/molis-work-test-kit/sqlite";
-import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 const OFFICIAL_LOCKED_NODE = process.release.sourceUrl?.startsWith("https://nodejs.org/") && process.version === `v${readFileSync(".nvmrc", "utf8").trim()}`;

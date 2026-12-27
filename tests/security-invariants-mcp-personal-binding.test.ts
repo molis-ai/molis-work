@@ -8,7 +8,9 @@ import { PERSONAL_CLIENT_PROMPT_KEY, capability, type PermissionGrantRecord } fr
 import type { AuthorizationEntry, AuthorizationList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isRuntimeContextMcpTool, RUNTIME_MCP_TOOLS, type McpToolCallContext } from "@molis-ai/molis-work-app-mcp";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { changeMcpClientCredential, createHostPermissions, hostEnabledPlugins, LocalMcpServer, MolisWorkLocalHost, onAttentionChange, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
+import { LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createHostPermissions, hostEnabledPlugins, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host/testing";
+import { onAttentionChange } from "@molis-ai/molis-work-service-attention";
 import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { assertMcpActionAuthority, clientSubjectKey, personalConfirmationNeeded, resolveMcpActionContext, settingsPerson } from "../apps/local-host/dist/mcp-action-client.js";

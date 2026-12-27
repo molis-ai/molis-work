@@ -9,7 +9,8 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { homeIntegrationRegistry, effectivePluginManifests, installedPluginDeclarations, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, isPreinstalledDefinition, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry, effectivePluginManifests, installedPluginDeclarations, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, isPreinstalledDefinition, LocalProjectDatabase, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";

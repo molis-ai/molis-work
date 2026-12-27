@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { collectRetained, homeAgentDefinitions, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
+import { collectRetained, homeAgentDefinitions, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host/testing";
 import { mayUseInstallationSlot, pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";

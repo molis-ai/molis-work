@@ -8,7 +8,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import type { TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, WEB_CONTROL_TOKEN_RELATIVE_PATH, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
+import { recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host/testing";
 
 /** Starts `program` as a live project terminal through whatever door the Host offers (a plugin's `services.terminal`; the `/pty` channel only
  * attaches) and answers its panel. */

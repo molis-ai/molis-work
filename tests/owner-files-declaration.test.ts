@@ -14,7 +14,7 @@ import { openShelfService } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES, shelfSurface } from "@molis-ai/molis-work-module-shelf/surface";
 import { openTestShelfFiles } from "./shelf-direct-actions.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ownerFilesProbe } from "./fixtures/plugin-owner-files.js";

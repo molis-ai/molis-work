@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority, type PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, type ActionDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";

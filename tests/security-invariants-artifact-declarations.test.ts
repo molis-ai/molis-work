@@ -14,7 +14,7 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { readRestoredAssets, restoreWorkAssets } from "@molis-ai/molis-work-app-local-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhereExcluding, projectArtifactDeclaration, readHolders, watchPluginManifests, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedUseRules, withFunctionsService, type RestoredArtifactVersion } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhereExcluding, projectArtifactDeclaration, readHolders, watchPluginManifests, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedUseRules, withFunctionsService, type RestoredArtifactVersion } from "@molis-ai/molis-work-app-local-host/testing";
 import { DECLARED_RULE_OPTIONS, declaredRule, declaredUse } from "./fixtures/declared-rules.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -28,7 +28,7 @@ import { ArtifactsModule, artifactsActions, createArtifactActionHandlers, create
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { createHash } from "node:crypto";
 import { createContextLedger as m_artifact_link_writers_createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-work-module-context-ledger";
-import { artifactLinkKinds as m_artifact_link_writers_artifactLinkKinds } from "@molis-ai/molis-work-app-local-host";
+import { artifactLinkKinds as m_artifact_link_writers_artifactLinkKinds } from "@molis-ai/molis-work-app-local-host/testing";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
 import { keepLibraryVersion, libraryHome } from "./fixtures/library-versions.js";
@@ -489,8 +489,8 @@ test("RAC-416 S-81 a restored version stays its producer's when another plugin d
 });
 
 test("RAC-416 S-81 only the restore from a work-assets bundle calls the restore entry", () => {
-  // The entry that takes a version from an uninstalled producer: defined with the stores, exported by the Host, called by the restore.
-  const allowed = new Set(["apps/local-host/src/project-version-stores.ts", "apps/local-host/src/index.ts", "apps/local-host/src/work-assets.ts"]);
+  // The entry that takes a version from an uninstalled producer: defined with the stores, handed to tests alone, called by the restore.
+  const allowed = new Set(["apps/local-host/src/project-version-stores.ts", "apps/local-host/src/testing.ts", "apps/local-host/src/work-assets.ts"]);
   const root = join(import.meta.dirname, "..");
   const users = ["apps", "packages", "modules", "plugins", "server", "horizontal"].flatMap(top => productSources(join(root, top)))
     .map(file => relative(root, file)).filter(path => !allowed.has(path) && /restoreArtifactVersions/u.test(readFileSync(join(root, path), "utf8")));

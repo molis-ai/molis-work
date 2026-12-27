@@ -14,9 +14,8 @@ import {
 } from "@molis-ai/molis-work-module-artifacts";
 import { PersonalSync } from "@molis-ai/molis-work-module-sync-replication";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
-import {
-  createPersonalArtifactRegistration, LocalProjectDatabase, openProjectVersionStores, readRestoredAssets, restoreWorkAssets,
-} from "@molis-ai/molis-work-app-local-host";
+import { readRestoredAssets, restoreWorkAssets } from "@molis-ai/molis-work-app-local-host";
+import { createPersonalArtifactRegistration, LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { personalSyncFixture } from "./fixtures/personal-sync-coordinator.js";
 

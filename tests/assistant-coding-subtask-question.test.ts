@@ -1,4 +1,4 @@
-import { ensureSystemAgentService, homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService, homePrompts } from "@molis-ai/molis-work-app-local-host/testing";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";

@@ -14,7 +14,7 @@ import { PLUGIN_PACKAGE_FILES, type PluginContribution, type PluginManifest, typ
 import {
   assertCodeRoots, codePackageDefinition, createHostPermissions, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
   codeClientKey, codeClientRequest, installedCodeClient, openPartitionPluginDatabase, partitionPluginScope, PLUGIN_STOP_HOOK_MS, PARTITION_PLUGIN_IDLE_MS, readCodePackage,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { installedLocalAccess } from "../apps/local-host/dist/installed-code-definition.js";
 import { codeBundle, packageAuthor, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
 import { connectorControl } from "./fixtures/connector-control.js";

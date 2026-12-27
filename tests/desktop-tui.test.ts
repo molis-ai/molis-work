@@ -17,9 +17,10 @@ import { WebSocket, type RawData } from "ws";
 
 
 import { createServer } from "node:http";
-import { attachMolisWorkPtySocket, DEMO_PROJECT_ID, recordProjectEnabledConsentAtHome, terminalRuntimeRecipe } from "@molis-ai/molis-work-app-local-host";
+import { terminalRuntimeRecipe } from "@molis-ai/molis-work-app-local-host";
+import { attachMolisWorkPtySocket, DEMO_PROJECT_ID, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host/testing";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { resolveWebControlToken, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
 import { NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-app-desktop";
 import {
@@ -1121,7 +1122,7 @@ test("external sessions and terminals look programs up on the login shell's PATH
     chmodSync(join(loginBin, "qwen"), 0o755);
     const child = [
       `const { localSearchPath, buildPtyEnvironment } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-service-runtime-host"))});`,
-      `const { createHostSessionsPorts } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-app-local-host"))});`,
+      `const { createHostSessionsPorts } = await import(${JSON.stringify(import.meta.resolve("@molis-ai/molis-work-app-local-host/testing"))});`,
       `const ports = createHostSessionsPorts(${JSON.stringify(join(root, "molis-home"))}, () => undefined, () => {}, { homeRoot: ${JSON.stringify(root)} });`,
       `const session = await ports.commands.run("qwen-code", ["sessions", "list", "--json"], AbortSignal.any([]));`,
       `const searchPath = await localSearchPath();`,

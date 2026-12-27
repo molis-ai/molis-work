@@ -2,7 +2,7 @@
 // inside its Character's actions, and may suggest any of them. The real Host, HTTP routes, permissions and SDK; only the model is scripted.
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import type { ActionCallContext, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capabilityStepName, type AgentReviewRequest, type AgentRunRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";

@@ -6,9 +6,10 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { applySqliteBaseline, describeSqliteSchema, homeSqlitePath, readDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { openCharacters } from "./fixtures/characters-store.js";
-import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host";
+import { PREINSTALLED_LIST } from "@molis-ai/molis-work-app-local-host/testing";
 import { cogniaManifest } from "@molis-ai/molis-work-plugin-cognia";
-import { HOME_DATABASE_TABLES, HomeConsentLedger, MolisWorkLocalHost, MolisWorkProjectCatalog, homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
+import { HOME_DATABASE_TABLES, HomeConsentLedger, homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host/testing";
 
 const shape = (sql: string) => { const db = new DatabaseSync(":memory:"); try { db.exec(sql); return describeSqliteSchema(db); } finally { db.close(); } };
 const libraries = homeStores().stores.flatMap(store => store.library ? [[store.path, store.library.baseline] as const] : []);

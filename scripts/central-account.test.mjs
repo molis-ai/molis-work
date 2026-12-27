@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { resolve, isAbsolute, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createAccountService, parseAccountEnvironment, validateAccountContract } from '@molis-ai/molis-work-service-account';
-import { accountSessionForHost, createMolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host';
+import { accountSessionForHost, createMolisWorkLocalHost } from '@molis-ai/molis-work-app-local-host/testing';
 import { createDesktopWebCore } from '@molis-ai/molis-work-app-desktop';
 import { reserveLoopbackPort } from './account-test-port.mjs';
 import provenance from '../horizontal/account/src/upstream/provenance.json' with { type: 'json' };

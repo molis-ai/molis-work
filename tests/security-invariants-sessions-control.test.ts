@@ -6,7 +6,7 @@ import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalSessionControlState, ExternalSessionControlView } from "@molis-ai/molis-work-contracts/services/sessions";
-import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
+import { createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host/testing";
 import { SessionsService } from "@molis-ai/molis-work-service-sessions";
 import { PRODUCT_VERSION } from "../apps/local-host/dist/product-version.js";
 import { writeSessionTools } from "./fixtures/session-tools.js";

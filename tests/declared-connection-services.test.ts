@@ -9,7 +9,7 @@ import {
   activeMcpOperation, connectorProtocolSecrets, createConnectorMcpHost, type McpConfiguration, resolveMcpServer, withConnectorsStore,
 } from "@molis-ai/molis-work-service-connectors/testing";
 import { installedAuthPins, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
-import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host";
+import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import { PLUGIN_PACKAGE_FILES, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginAuthMethodDeclaration, PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";

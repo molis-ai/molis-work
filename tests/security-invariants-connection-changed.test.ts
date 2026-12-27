@@ -12,10 +12,11 @@ import {
   type PluginDefinition, type PluginEventRecord, type PluginEventSubscribeDeclaration, type PluginManifest, type PluginPermissionDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import {
-  announceConnectionChanged, createPluginPlatform, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, MolisWorkLocalHost, openProjectVersionStores,
+  announceConnectionChanged, createPluginPlatform, DEMO_PROJECT_ID, ensureProjectPlugins, LocalProjectDatabase, openProjectVersionStores,
   releaseProjectPlugins, seedDemoBoard, servicePermission,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { pluginBindingScope } from "@molis-ai/molis-work-service-connectors/testing";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";

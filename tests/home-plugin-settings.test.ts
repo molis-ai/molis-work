@@ -12,7 +12,8 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginInstalledView, ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallActions, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, type MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withActionNamespace } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID, fixture, sandboxTimeout, operate, operationsOf, person, ref } from "./fixtures/home-sandbox.js";

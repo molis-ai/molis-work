@@ -2,7 +2,7 @@ import { agentPrompt, declarationsOf, bodiesOf } from "./fixtures/agent-prompts.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
-import { partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import { partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginAgentClient, PluginAgentStartInput, PluginAgentWork, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";

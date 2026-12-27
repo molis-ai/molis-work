@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, savedAgentHistoryView, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LocalHost, homePrompts, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, homePrompts, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host/testing";
 import { authorizeMcpActions, prepareMcpActionReview } from "../apps/local-host/dist/mcp-action-client.js";
 import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 import { ActionError, type ActionDefinition, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";

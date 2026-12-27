@@ -3,7 +3,7 @@ import { mkdtemp, rm, readFile, writeFile, readdir, chmod } from "node:fs/promis
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { SkillCatalog, homeAgentDefinitions, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
+import { SkillCatalog, homeAgentDefinitions, type CatalogSkill } from "@molis-ai/molis-work-app-local-host/testing";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry, type SkillBodyReadResult } from "@molis-ai/molis-work-contracts/services/skills";
 import { type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";

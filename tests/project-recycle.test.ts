@@ -11,7 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import { prepareSyncTestHome } from './fixtures/runtime-personal-sync.js';
-import { createMolisWorkLocalHost, installHostUiText, ProjectDeletionService } from '@molis-ai/molis-work-app-local-host';
+import { installHostUiText } from '@molis-ai/molis-work-app-local-host';
+import { createMolisWorkLocalHost, ProjectDeletionService } from '@molis-ai/molis-work-app-local-host/testing';
 import { runWithLocale } from '@molis-ai/molis-work-host-base';
 
 test('PCSYNC-17/20 owner recycling keeps facts, answers a request for the current state with that state, and replays receipts without changing a later state', () => {

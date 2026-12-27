@@ -7,7 +7,7 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { reaskBusy, whenThere, handoffBlocked, roundLimit, savedFailure } from "./assistant-errors.js";
 import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
-import { attentionChanged } from "../attention-reader.js";
+import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { CONNECTOR_SETUP_CHECKER } from "@molis-ai/molis-work-service-connectors";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import type { HandBackEvent } from "./assistant-inputs.js";

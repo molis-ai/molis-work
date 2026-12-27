@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import * as module from "@molis-ai/molis-work-module-artifacts";
-import { catalogProblems, homeStores } from "@molis-ai/molis-work-app-local-host";
+import { catalogProblems, homeStores } from "@molis-ai/molis-work-app-local-host/testing";
 import { artifactBrowserUiContribution, artifactReferenceUiContribution, clientPluginDirectory, createWorkbenchUiHost, railEntries } from "@molis-ai/molis-work-app-workbench";
 import { withPageText } from "./fixtures/page-text.js";
 

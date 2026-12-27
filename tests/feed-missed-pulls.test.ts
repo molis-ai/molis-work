@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
 import { nextPullAt } from "../plugins/native/feed/dist/source-plan.js";
 import { RUN_MISSED_GRACE_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createLocalFeedSourceService, listTestFeedSourceCatalog, pullLocalDueSource } from "./fixtures/feed-library.js";

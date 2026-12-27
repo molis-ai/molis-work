@@ -14,7 +14,7 @@ const home = await mkdtemp(join(tmpdir(), 'molis-visual-baseline-'));
 process.env.MOLIS_WORK_HOME = home;
 process.env.MOLIS_WORK_SECRET_BACKEND = 'file';
 const { openMolisWorkProjectCatalog, createDesktopWebCore } = await import('@molis-ai/molis-work-app-desktop');
-const { seedDemoBoard, LocalProjectDatabase } = await import('@molis-ai/molis-work-app-local-host');
+const { seedDemoBoard, LocalProjectDatabase } = await import('@molis-ai/molis-work-app-local-host/testing');
 const { BUILTIN_PLUGIN_IDS } = await import('@molis-ai/molis-work-app-local-host');
 const round = value => Math.round(value * 100) / 100;
 const loop = monitorEventLoopDelay({ resolution: 10 });

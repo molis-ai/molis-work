@@ -4,7 +4,7 @@ import type { TestContext } from "node:test";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import { boardReport, finishSteps } from "./board-report.js";
 import { codingProductHost, type CodingProviderRequest } from "./coding-product-host.js";

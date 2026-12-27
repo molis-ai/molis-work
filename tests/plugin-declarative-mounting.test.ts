@@ -1,4 +1,5 @@
-import { installHostUiText, pagePluginDirectory } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
@@ -273,7 +274,8 @@ test("route parameters reach the handler as declared", async () => {
 
 test("the bundled catalog reproduces the shell's navigation exactly", async () => {
   const { railEntries, islandEntries, settingsEntries } = await import("@molis-ai/molis-work-app-workbench");
-  const { BUILTIN_PLUGIN_IDS, BUILTIN_PLUGIN_REGISTRY, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host");
+  const { BUILTIN_PLUGIN_IDS } = await import("@molis-ai/molis-work-app-local-host");
+  const { BUILTIN_PLUGIN_REGISTRY, PREINSTALLED_LIST } = await import("@molis-ai/molis-work-app-local-host/testing");
 
   const everything = ["jelly", "goals", "todo", "inbox", "feed", "lingguang", "pages", "form", "dataset", "ppt"].map(builtinPluginUuid);
   assert.deepEqual(

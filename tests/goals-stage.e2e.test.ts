@@ -4,7 +4,7 @@ import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger"
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { molisWorkHostProjectReference, openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, openProjectVersionStores, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { GOALS_PLUGIN_ID, goalsActions, hostEventDecisionAuthority } from "@molis-ai/molis-work-plugin-goals";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { boardSnapshot, goalApplicationFor, seedBoard } from "./fixtures/goal-application.js";

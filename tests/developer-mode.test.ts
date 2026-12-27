@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { developerMode } from "@molis-ai/molis-work-app-local-host";
+import { developerMode } from "@molis-ai/molis-work-app-local-host/testing";
 
 // Developer mode only opens the component board (`/__ui/catalog`, D0292); the user decided (2026-10-09) that the Host's start
 // variable is the only way to turn it on. The plugin list is the same in either mode.

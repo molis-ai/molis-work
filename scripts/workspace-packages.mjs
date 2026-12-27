@@ -198,6 +198,7 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-service-account",
       "@molis-ai/molis-work-service-agent-host",
       "@molis-ai/molis-work-service-appearance",
+      "@molis-ai/molis-work-service-attention",
       "@molis-ai/molis-work-service-blueprints",
       "@molis-ai/molis-work-service-runtime-host",
       "@molis-ai/molis-work-service-scheduler",
@@ -616,6 +617,21 @@ export const WORKSPACE_PACKAGES = [
       "@molis-ai/molis-work-storage"
     ]
   }),
+  // What waits on the person, read from each owner; which plugins are owners now, the services plugins call and the pages stay with the Host.
+  entry("horizontal/attention", "@molis-ai/molis-work-contracts/modules/attention-resumption", {
+    maturity: "production",
+    capabilities: [
+      "attention.reader.v1",
+      "attention.handling.v1",
+      "attention.sync.v1"
+    ],
+    extraWorkspaceDependencies: [
+      "@molis-ai/molis-work-host-base",
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-storage",
+      "@molis-ai/molis-work-sync-journal"
+    ]
+  }),
   // 125-3a: what the person is told, whoever says it; who says what and when, and the pages, stay with the Host and the workbench.
   entry("horizontal/notifications", "@molis-ai/molis-work-contracts/services/notifications", {
     maturity: "slice",
@@ -743,7 +759,8 @@ export const WORKSPACE_PACKAGES = [
       "placement.operations.v1"
     ],
     extraWorkspaceDependencies: [
-      "@molis-ai/molis-work-plugin-sdk"
+      "@molis-ai/molis-work-plugin-sdk",
+      "@molis-ai/molis-work-sync-journal"
     ]
   }),
   entry("horizontal/surfaces", "@molis-ai/molis-work-contracts/services/surface-composition", {

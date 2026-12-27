@@ -15,11 +15,12 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, reviewText } fr
 import type { AgentReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 import type { HostSurfaceAction, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ComputerSettings, computerRoundStop, handleComputerHttp, homePrompts, installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { ComputerSettings, computerRoundStop, handleComputerHttp, homePrompts, LocalHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { ComputerDesk, ComputerRecords } from "@molis-ai/molis-work-service-computer";
-import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
-import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { AssistantService } from "@molis-ai/molis-work-app-local-host/testing";
+import { assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { createBrowserSurfaceDriver, type BrowserPage } from "@molis-ai/molis-work-service-browser";
 
 // The Assistant words every round's materials in the language it runs in (`format.date`): the process needs the

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { bindActionClient, bindWorkflowContentHandlers, defineWorkflowContentActions } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLACEMENT_PROVIDER_ID, placementActions } from "@molis-ai/molis-work-contracts/services/placement";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { feedContentActions } from "@molis-ai/molis-work-plugin-feed";
 import { jellyContentActions } from "@molis-ai/molis-work-plugin-jelly";
 import { pagesContentActions } from "@molis-ai/molis-work-plugin-pages";

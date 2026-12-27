@@ -6,7 +6,7 @@ import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionCardView, draftActionCard, runActionCard, type ActionCard, type ActionCardPorts } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { assistantCardHtml } from "@molis-ai/molis-work-app-local-host";
+import { assistantCardHtml } from "@molis-ai/molis-work-app-local-host/testing";
 import { workBriefActions, type BriefRefreshed } from "@molis-ai/molis-work-plugin-work-brief";
 import { pagePack, pageText, pluginIdOf, withPageText } from "./fixtures/page-text.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";

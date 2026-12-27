@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { collectRetained, seedUseRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { collectRetained, seedUseRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host/testing";
 import { isReadyToEvaluate, ruleFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 import { DECLARED_RULE_OPTIONS as OPTIONS, declaredRule, declaredUse } from "./fixtures/declared-rules.js";

@@ -1,7 +1,7 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import type { TestContext } from "node:test";
-import { sendUnhandledWebError, type WebLocale } from "@molis-ai/molis-work-app-local-host";
+import { sendUnhandledWebError, type WebLocale } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import type { ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 

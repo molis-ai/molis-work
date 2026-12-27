@@ -8,7 +8,7 @@ import {
   mergeFixedVersionExtras, splitFixedVersionBundle,
   type FixedVersionExtras, type LibraryBodyStore, type PortableProcessItem,
 } from "@molis-ai/molis-work-module-artifacts";
-import { assertPortableDispositions, attentionContentReplicationDefinition } from "./attention-dispositions.js";
+import { assertPortableDispositions, attentionChanged, attentionContentReplicationDefinition, ATTENTION_SYNC_JOURNAL } from "@molis-ai/molis-work-service-attention";
 import { FUNCTIONS_HOME_TABLES, judgmentConfigReplica } from "@molis-ai/molis-work-module-judgment-rules";
 import { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica } from "@molis-ai/molis-work-module-projects";
 import { createProjectContentReplicaFactory, syncNamespace, validateProjectContentReplication, type SyncRegistration, type SyncSelection } from "@molis-ai/molis-work-module-sync-replication";
@@ -25,7 +25,6 @@ import {
   type ReplicaDatabase, type SqliteReplica,
 } from "@molis-ai/molis-work-sync-journal";
 import { homePrompts } from "./agent-definitions/instructions.js";
-import { attentionChanged } from "./attention-reader.js";
 import { cachedSyncCatalog, projectSyncCatalog, projectSyncMap, teamProjectSyncMap } from "./catalog-lookup.js";
 import { charactersOwner } from "./character-runs.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
@@ -37,9 +36,9 @@ import { PERSON_SETTINGS_HOME_TABLES, personSettingsConfigReplica, type PersonSe
 import { PERSONAL_SPACE_PROJECT_ID, personalDocumentOptions } from "./personal-space.js";
 import type { SyncCatalogReader } from "./personal-sync.js";
 import { PLATFORM_SYNC_COLLECTIONS, projectApprovalSyncSelection, type PlatformSyncCollection } from "./platform-sync-catalog.js";
-import { ATTENTION_SYNC_JOURNAL, LocalProjectDatabase } from "./project-database-schema.js";
+import { LocalProjectDatabase } from "./project-database-schema.js";
 import { openProjectVersionStores } from "./project-version-stores.js";
-import { PUBLISHING_JOURNAL, publishingReplica } from "./publishing-replica.js";
+import { PUBLISHING_JOURNAL, publishingReplica } from "@molis-ai/molis-work-service-placement";
 import { syncOwnerConnection } from "./sync-owner-connections.js";
 import { pagedPartitionedReplica } from "./sync-owner-connections.js";
 import { databaseStamp, versionedSyncRegistration } from "./sync-owner-connections.js";

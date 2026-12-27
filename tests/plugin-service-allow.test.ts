@@ -6,7 +6,7 @@ import test from "node:test";
 import { capability, permissionScopeKey, type PermissionRevokedEvent, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
-import { createHostPermissions } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions } from "@molis-ai/molis-work-app-local-host/testing";
 import { onHomePermissionRevoked } from "../apps/local-host/dist/permission-host.js";
 import { createStoredServiceAllows } from "../apps/local-host/dist/plugin-callers.js";
 

@@ -1,5 +1,6 @@
 import { PAGE_REGISTRATIONS } from "./shipped-registrations.js";
-import { pagePluginDirectory, defaultProjectPluginUuids, mergePluginDirectories, releaseProfile } from "@molis-ai/molis-work-app-local-host";
+import { releaseProfile } from "@molis-ai/molis-work-app-local-host";
+import { pagePluginDirectory, defaultProjectPluginUuids, mergePluginDirectories } from "@molis-ai/molis-work-app-local-host/testing";
 import type { PluginDirectory } from "@molis-ai/molis-work-ui-host";
 import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
 

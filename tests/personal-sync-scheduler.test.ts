@@ -5,7 +5,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import {
   molisWorkHostProjectReference, partitionPluginScope,
   pluginSyncDatabaseDeclaration, runningPartitionPlatformServices,
-} from "@molis-ai/molis-work-app-local-host";
+} from "@molis-ai/molis-work-app-local-host/testing";
 import { FEED_DATABASE, FEED_PLUGIN_ID, feedManifest, FeedOutRuleStore } from "@molis-ai/molis-work-plugin-feed";
 import { SourcesModule, fromProjectConnection } from "@molis-ai/molis-work-plugin-feed/store";
 import { SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";

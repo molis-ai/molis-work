@@ -10,7 +10,7 @@ import { ARTIFACT_DOCUMENT_INPUT_TYPE, ARTIFACT_DOCUMENT_OUTPUT_TYPE, ActionErro
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 import { initializeReplica, namespacedReplicaDatabase, queueReplicaChange, replicaMarkSql, replicaSchemaSql } from "@molis-ai/molis-work-sync-journal";
 import { borrowedReplicaDatabase } from "@molis-ai/molis-work-module-sync-replication";

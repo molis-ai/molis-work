@@ -3,7 +3,7 @@ import test from 'node:test';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { PluginRuntime, PluginSupervisor, installIdentity } from '@molis-ai/molis-work-plugin-runtime';
 import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-module-sync-replication';
-import { pluginPagesFor, runtimeSyncRegistration } from '@molis-ai/molis-work-app-local-host';
+import { pluginPagesFor, runtimeSyncRegistration } from '@molis-ai/molis-work-app-local-host/testing';
 import { PersonalSync } from '@molis-ai/molis-work-module-sync-replication';
 import { openOverviewIndex } from '@molis-ai/molis-work-service-search';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';

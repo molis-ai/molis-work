@@ -6,7 +6,7 @@ import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contrac
 import { sceneIdOf, type Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { blueprintActions, type BlueprintLibraryResult } from "@molis-ai/molis-work-contracts/services/blueprints";
 import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PluginPackageStore, homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { PluginPackageStore, homeAgentDefinitions, pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host/testing";
 
 const SAMPLE_CONTENT_TYPE = "molis.sample-content.v1";
 import { parseContentPackage, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";

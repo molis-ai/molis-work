@@ -1,5 +1,5 @@
 import { defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindProjectArtifacts } from "@molis-ai/molis-work-app-local-host";
+import { bindProjectArtifacts } from "@molis-ai/molis-work-app-local-host/testing";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /** One producer a test installs in its project: what it writes to the 成果库, and what to the 过程项 store. */

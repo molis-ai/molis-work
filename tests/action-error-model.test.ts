@@ -24,7 +24,8 @@ import {
   type ActionErrorKind,
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindLocalWebActions, changeMcpClientCredential, createPluginPlatform, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, isRoutedControl, LocalActionGatewayClient, LocalMcpServer, MolisWorkLocalHost, PluginHostExecutor, projectRouteControl, rememberUiLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, LocalActionGatewayClient, LocalMcpServer, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { bindLocalWebActions, changeMcpClientCredential, createPluginPlatform, handleAgentReviewHttp, handleFunctionsHttp, isRoutedControl, PluginHostExecutor, projectRouteControl, rememberUiLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host/testing";
 import { runWithLocale, gatewayActionErrorResponse, readErrorWord } from "@molis-ai/molis-work-host-base";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";

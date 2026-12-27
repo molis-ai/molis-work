@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ExtensionHost } from "@molis-ai/molis-work-app-local-host";
+import { ExtensionHost } from "@molis-ai/molis-work-app-local-host/testing";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { codeBundle, packageAuthor, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";

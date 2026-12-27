@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { readRuntimeConfigBackup, type RuntimeIntegrationServiceOptions } from "@molis-ai/molis-work-service-installer";
-import { hostInstaller, changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialRef } from "@molis-ai/molis-work-app-local-host";
+import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialRef } from "@molis-ai/molis-work-app-local-host/testing";
 import { createLazyFileSecretStore, readExistingSecret } from "@molis-ai/molis-work-storage";
 
 async function fixture(t: TestContext, before = 'model = "original"\n') {

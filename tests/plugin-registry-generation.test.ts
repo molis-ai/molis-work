@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
-import { HOST_SURFACE_REGISTRATIONS, PREINSTALLED_LIST, catalogProblems } from "@molis-ai/molis-work-app-local-host";
+import { HOST_SURFACE_REGISTRATIONS, PREINSTALLED_LIST, catalogProblems } from "@molis-ai/molis-work-app-local-host/testing";
 import { SHIPPED_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { formatHeader, INVENTORY_DOC } from "../scripts/gates/package-inventory.mjs";
 import { REGISTRATION_CONTRACT, contractKeys, pluginPackageProblems } from "../scripts/gates/home-runtime-entries.mjs";

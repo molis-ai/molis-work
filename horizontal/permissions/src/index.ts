@@ -1,8 +1,8 @@
 export { approvalRequiresPerson, PROJECT_APPROVALS_JOURNAL, PROJECT_APPROVALS_SCHEMA_SQL, projectApprovalReplica, projectApprovalRules } from "./project-approvals.js";
 export {
-  approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOutcomeHistory, decisionOwnerMatches,
+  approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOutcomeHistory, decisionOwnerMatches, PLUGIN_CONSUMED_DECISIONS_SCHEMA_SQL,
   projectReviewDecisions, projectReviewPresentation, readApprovalOutcome, readProjectReviewDecision,
-  reviewRequirementCoverage, type ApprovalOutcome,
+  recordConsumedDecision, reviewRequirementCoverage, type ApprovalOutcome,
 } from "./project-decisions.js";
 export {
   canReachPersonalSpaceAsset, isPersonalSpaceAssetExempt, personalSpacePluginAllowed, spaceSubjectKey,

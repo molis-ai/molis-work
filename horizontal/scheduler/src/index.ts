@@ -684,7 +684,8 @@ export class DueTimer {
     } catch (error) {
       if (this.closed && woken) return;
       const wait = off ? Math.min(off.wait * 2, RETRY_MOST_MS) : RETRY_FIRST_MS;
-      this.putOff.set(key, { entry, until: now.getTime() + wait, wait });
+      // Neither waiting for this owner's turn nor time spent attempting delivery pays down the retry delay.
+      this.putOff.set(key, { entry, until: Math.max(now.getTime(), this.now()) + wait, wait });
       this.options.failed?.(entry, error);
     }
   }

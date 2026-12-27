@@ -439,3 +439,27 @@ test("R-46 letting go of a hold early brings every time back to where it was", (
     assert.deepEqual([due.heldUntil("personal"), due.readyAt(owner, "hourly"), due.readyAt(owner, "work")], [null, "2026-12-24T11:00:00.000Z", "2026-12-24T12:00:00.000Z"]);
   } finally { due.close(); rmSync(home, { recursive: true, force: true }); }
 });
+
+test("a slow failed wake waits a full minute after failure, then twice that after the next failure", async t => {
+  const home = mkdtempSync(join(tmpdir(), "due-retry-from-failure-"));
+  let clock = Date.parse("2026-12-14T01:00:00.000Z"), calls = 0;
+  const now = () => new Date(clock), due = openDueRegistry(home, { now });
+  const timer = new DueTimer(due, { now, wake: async () => {
+    if (++calls <= 2) {
+      clock += 90_000;
+      throw new Error("delivery timed out");
+    }
+  } });
+  t.after(async () => { await timer.close(); due.close(); rmSync(home, { recursive: true, force: true }); });
+  due.register({ install_id: "planner", plugin_id: "planner", partition_id: "p" }, { entry_key: "daily", due_at: now().toISOString() });
+  await timer.fire();
+  for (const [attempt, delay] of [[1, 60_000], [2, 120_000]] as const) {
+    clock += delay - 1;
+    await timer.fire();
+    assert.equal(calls, attempt);
+    clock += 1;
+    await timer.fire();
+    assert.equal(calls, attempt + 1);
+  }
+  assert.equal(due.next(), null);
+});

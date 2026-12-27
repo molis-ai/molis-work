@@ -111,6 +111,15 @@ test("workbench-directory-http returns localized 405 without hardcoded Chinese a
 });
 
 function directoryReader() {
+  class DirectoryTarget {
+    constructor(readonly dataset: Record<string, string>, readonly value: string) {}
+    hasAttribute(name: string) { return name === "data-dir-query" && "dirQuery" in this.dataset; }
+    closest(selector: string): unknown {
+      if (selector === "button") return this;
+      if (selector === "[data-dir-owner]" && !this.dataset.directoryRow) return { dataset: { dirOwner: "notes" } };
+      return null;
+    }
+  }
   const list = Object.assign(new EventTarget(), {
     innerHTML: "", dataset: {}, querySelector: () => null, querySelectorAll: () => [],
     closest: () => null, toggleAttribute() {}, contains: (node: { dataset: Record<string, string> }) => Boolean(node.dataset.directoryRow),
@@ -125,7 +134,8 @@ function directoryReader() {
   const controls = { search: "Find", filters: [{ id: "status", label: "Status",
     choices: [{ value: "all", label: "All" }, { value: "unread", label: "Unread" }] }] };
   const dir = browserModule("shell/directory", {
-    window, document, Node: Object, HTMLElement: class {}, AbortController, setTimeout, clearTimeout, CSS: { escape: String },
+    window, document, Node: DirectoryTarget, Element: DirectoryTarget, HTMLElement: DirectoryTarget,
+    AbortController, setTimeout, clearTimeout, CSS: { escape: String },
     addEventListener: window.addEventListener.bind(window), BroadcastChannel: class { postMessage() {} },
     navigator: { locks: { request: () => new Promise(() => {}) } },
     t: { text: pageTextForPacks("en", [shippedPagePack("workbench", "en")]) },
@@ -146,8 +156,7 @@ function directoryReader() {
     openRow: (_plugin: string, row: { id: string }) => visit(row.id), chosen() {},
   }, () => null);
   const send = (type: string, dataset: Record<string, string>, value = "", keys = {}) => {
-    const target = { dataset, value, hasAttribute: (name: string) => name === "data-dir-query" && "dirQuery" in dataset,
-      closest: (s: string): unknown => s === "button" ? target : s === "[data-dir-owner]" && !dataset.directoryRow ? { dataset: { dirOwner: "notes" } } : null };
+    const target = new DirectoryTarget(dataset, value);
     const event = Object.assign(new Event(type, { cancelable: true }), keys);
     Object.defineProperty(event, "target", { value: target });
     if (type === "click" || type.startsWith("pointer")) window.dispatchEvent(event);
@@ -194,6 +203,22 @@ test("a row held under the pointer while filtered results arrive cannot become a
   send("click", previous);
   t.mock.timers.runAll();
   assert.ok(!list.innerHTML.includes("Read earlier"));
+  refresh();
+  assert.equal(requests.shift()!.query.opened, undefined);
+});
+
+test("cancelling a directory press releases the pending redraw without opening a result", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { list, requests, send, refresh } = directoryReader();
+  await requests.shift()!.reply("Previous");
+  const row = { directoryPlugin: "notes", directoryRow: "Previous" };
+  send("pointerdown", row);
+  refresh();
+  await requests.shift()!.reply("Updated");
+  assert.ok(list.innerHTML.includes("Previous") && !list.innerHTML.includes("Updated"));
+  send("pointercancel", row);
+  t.mock.timers.runAll();
+  assert.ok(list.innerHTML.includes("Updated") && !list.innerHTML.includes("Previous"));
   refresh();
   assert.equal(requests.shift()!.query.opened, undefined);
 });

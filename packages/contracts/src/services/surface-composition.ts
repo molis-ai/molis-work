@@ -376,22 +376,41 @@ export const surfaceCompositionActions = {
 // ---- the person's home layout (batch 113 home cut 1; user 12-06: one layout per person, a change takes effect at once, undo goes back one
 // step, and 「恢复默认」 brings the arrangement the plugins declare back) ----------------------------------------------------------------
 
-/** The page's own blocks: the sentences that open it, 「自你上次来」, the plugins' outlines and 「下一步」. */
+/** The page's own blocks: the sentences that open it, 「自你上次来」, the conversations with work left in them and the plugins' outlines. */
 export { HOME_PLATFORM_BLOCKS, type HomePlatformBlock };
 /** How a plugin block draws its objects. */
 export const HOME_BLOCK_FORMS = ["row", "card"] as const;
+/** How much of the page's six columns a block takes. A narrow page puts every block on its own row. */
+export const HOME_BLOCK_WIDTHS = [2, 3, 4, 6] as const;
+export type HomeBlockWidth = (typeof HOME_BLOCK_WIDTHS)[number];
 
+/** What every block has, whatever is in it. `id` is the block's own, so the same content can stand on the page twice. */
+export interface HomeBlockFrame {
+  id: string;
+  /** Left out: the whole row. */
+  width?: HomeBlockWidth;
+  /** The name the person gave it, in place of its own. */
+  name?: string;
+  untitled?: true;
+  /** A quiet ground behind it. */
+  tinted?: true;
+  hidden?: true;
+}
 /**
- * One block of the home, in the order the person put them. A plugin block shows that plugin's own objects; a text block is the person's
- * (or the assistant's) plain text, drawn as text and never as markup (C-05). `count` is how many rows the block opens with; the rest are one
- * press away, and the block says how many there are. Nothing here caps how many there may be.
+ * What stands in a block, in the order the person put them. A `plugin` block shows that plugin's own objects as rows or cards and a `figure` block
+ * one of its declared blocks (`presentation.blocks`); a `text` block is plain text, drawn as text and never as markup (C-05); a `piece` is the
+ * person's own content, kept beside the layout. `count` is how many rows a block opens with: the rest are one press away. A `kept` block is one
+ * this version does not know: it is carried as it came and not drawn, so an older device never loses what a newer one put. Nothing here caps
+ * how many there may be.
  */
-export type HomeCustomPageBlock = { kind: "custom_page"; block_id: string; asset_id: string; title: string; hidden?: true };
-export type HomeBlock =
-  | { kind: "platform"; block: HomePlatformBlock; hidden?: true; count?: number }
-  | { kind: "plugin"; plugin_id: string; form?: (typeof HOME_BLOCK_FORMS)[number]; hidden?: true; count?: number }
-  | { kind: "text"; block_id: string; title: string; body: string; hidden?: true }
-  | HomeCustomPageBlock;
+export type HomeBlockContent =
+  | { kind: "platform"; block: HomePlatformBlock; count?: number }
+  | { kind: "plugin"; plugin_id: string; form?: (typeof HOME_BLOCK_FORMS)[number]; count?: number }
+  | { kind: "figure"; plugin_id: string; block_id: string; subject?: ActionSubject; choice?: string; look?: PresentationBlockLook }
+  | { kind: "text"; body: string }
+  | { kind: "piece"; piece_id: string }
+  | { kind: "kept"; value: Record<string, unknown> };
+export type HomeBlock = HomeBlockFrame & HomeBlockContent;
 /** Per-row override folded into the person's home layout (batch 113 home cut 1b). */
 export interface HomeRowOverride {
   subject: ActionSubject;
@@ -404,36 +423,63 @@ export interface HomeLayout { blocks: HomeBlock[]; row_overrides?: HomeRowOverri
 export interface HomeLayoutState { layout: HomeLayout | null; can_undo: boolean }
 
 const blockCount = { type: "integer", minimum: 1 } as const;
-export const HOME_CUSTOM_PAGE_BLOCK_SCHEMA = { type: "object", required: ["kind", "block_id", "asset_id", "title"], properties: { kind: { const: "custom_page" }, block_id: text,
-  asset_id: text, title: { type: "string" }, hidden: { const: true } } } as const;
+const homeBlock = <const Required extends readonly string[], const Properties extends Record<string, unknown>>(required: Required, properties: Properties) => ({ type: "object", required: ["id", "kind", ...required], properties: {
+  id: text, width: { enum: HOME_BLOCK_WIDTHS }, name: { type: "string" }, untitled: { const: true }, tinted: { const: true }, hidden: { const: true }, ...properties } } as const);
 const HOME_BLOCK_SCHEMA = { oneOf: [
-  { type: "object", required: ["kind", "block"], properties: { kind: { const: "platform" }, block: { enum: HOME_PLATFORM_BLOCKS },
-    hidden: { const: true }, count: blockCount } },
-  { type: "object", required: ["kind", "plugin_id"], properties: { kind: { const: "plugin" }, plugin_id: text,
-    form: { enum: HOME_BLOCK_FORMS }, hidden: { const: true }, count: blockCount } },
-  { type: "object", required: ["kind", "block_id", "title", "body"], properties: { kind: { const: "text" }, block_id: text,
-    title: { type: "string" }, body: { type: "string" }, hidden: { const: true } } },
-  HOME_CUSTOM_PAGE_BLOCK_SCHEMA,
+  homeBlock(["block"], { kind: { const: "platform" }, block: { enum: HOME_PLATFORM_BLOCKS }, count: blockCount }),
+  homeBlock(["plugin_id"], { kind: { const: "plugin" }, plugin_id: text, form: { enum: HOME_BLOCK_FORMS }, count: blockCount }),
+  homeBlock(["plugin_id", "block_id"], { kind: { const: "figure" }, plugin_id: text, block_id: text, subject: ACTION_SUBJECT_SCHEMA, choice: text, look: BLOCK_LOOK }),
+  homeBlock(["body"], { kind: { const: "text" }, body: { type: "string" } }),
+  homeBlock(["piece_id"], { kind: { const: "piece" }, piece_id: text }),
+  homeBlock(["value"], { kind: { const: "kept" }, value: { type: "object" } }),
 ] } as const;
 const HOME_ROW_OVERRIDE_SCHEMA = { type: "object", required: ["subject"], properties: {
   subject: ACTION_SUBJECT_SCHEMA, hidden: { const: true }, form: { enum: PRESENTATION_FORM_KINDS }, pinned_position: { type: "integer", minimum: 0 },
 } } as const;
 export const HOME_LAYOUT_SCHEMA = { type: "object", required: ["blocks"],
   properties: { blocks: { type: "array", items: HOME_BLOCK_SCHEMA }, row_overrides: { type: "array", items: HOME_ROW_OVERRIDE_SCHEMA } } } as const;
+
+/**
+ * The person's own content on the home: a picture, a drawing, a page the assistant made and a card kept from a conversation. A piece never
+ * changes once written: an edit writes a new one and the block points at it, so stepping the layout back brings the content back with it.
+ */
+export type HomePieceContent =
+  | { kind: "picture"; asset: string; media_type: string; pixel_width: number; pixel_height: number; alt: string }
+  | { kind: "ink"; view_width: number; view_height: number; strokes: HomeInkStroke[] }
+  | { kind: "page"; html: string; css: string; js: string; asked: string }
+  | { kind: "card"; items: HomeCardItem[]; said: string };
+/** `points` run x, y, x, y in the drawing's own measure. */
+export interface HomeInkStroke { tone: "ink" | "muted" | "accent"; size: number; points: number[] }
+/** One thing on a kept card: an object, a figure, or something to do. Only references are kept; what they show and allow is read again each time. */
+export type HomeCardItem =
+  | { kind: "object"; owner_plugin_id: string; subject: ActionSubject }
+  | { kind: "figure"; plugin_id: string; block_id: string; subject?: ActionSubject; choice?: string; look?: PresentationBlockLook }
+  | { kind: "action"; ref: string; provider_id: string; label: string; input: Record<string, unknown> };
+export interface HomePiece { piece_id: string; content: HomePieceContent; created_at: string }
+
+const measure = { type: "number", exclusiveMinimum: 0 } as const;
+const FIGURE_REF = { plugin_id: text, block_id: text, subject: ACTION_SUBJECT_SCHEMA, choice: text, look: BLOCK_LOOK } as const;
+export const HOME_PIECE_CONTENT_SCHEMA = { oneOf: [
+  { type: "object", required: ["kind", "asset", "media_type", "pixel_width", "pixel_height", "alt"], properties: { kind: { const: "picture" }, asset: text, media_type: text,
+    pixel_width: measure, pixel_height: measure, alt: { type: "string" } } },
+  { type: "object", required: ["kind", "view_width", "view_height", "strokes"], properties: { kind: { const: "ink" }, view_width: measure, view_height: measure,
+    strokes: { type: "array", items: { type: "object", required: ["tone", "size", "points"], properties: { tone: { enum: ["ink", "muted", "accent"] }, size: measure,
+      points: { type: "array", minItems: 2, items: { type: "number" } } } } } } },
+  { type: "object", required: ["kind", "html", "css", "js", "asked"], properties: { kind: { const: "page" }, html: { type: "string" }, css: { type: "string" }, js: { type: "string" }, asked: { type: "string" } } },
+  { type: "object", required: ["kind", "items", "said"], properties: { kind: { const: "card" }, said: { type: "string" }, items: { type: "array", minItems: 1, items: { oneOf: [
+    { type: "object", required: ["kind", "owner_plugin_id", "subject"], properties: { kind: { const: "object" }, owner_plugin_id: text, subject: ACTION_SUBJECT_SCHEMA } },
+    { type: "object", required: ["kind", "plugin_id", "block_id"], properties: { kind: { const: "figure" }, ...FIGURE_REF } },
+    { type: "object", required: ["kind", "ref", "provider_id", "label", "input"], properties: { kind: { const: "action" }, ref: text, provider_id: text, label: text, input: { type: "object" } } },
+  ] } } } },
+] } as const;
+
 const HOME_LAYOUT_STATE_SCHEMA = { type: "object", required: ["layout", "can_undo"],
-  properties: { layout: { oneOf: [{ type: "null" }, HOME_LAYOUT_SCHEMA] }, can_undo: { type: "boolean" } } } as const;
+  properties: { layout: { oneOf: [{ type: "null" }, HOME_LAYOUT_SCHEMA] }, can_undo: { type: "boolean" } } };
 const homeLayoutAction = (title: string, description: string) => ({ title, description, kind: "operation" as const, scope: "project" as const,
   effect: "local_write" as const, audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [], output_schema: HOME_LAYOUT_STATE_SCHEMA });
 
-/** A custom web block asset rendered inside a home `custom_page` block (batch 113 home cut 2; no version/CAS/approval/count cap). */
-export interface HomeCustomPageAsset {
-  asset_id: string;
-  title: string;
-  html: string;
-  css: string;
-  js: string;
-  updated_at: string;
-}
+/** `pieces` are the new contents this arrangement points at, written with it or not at all. */
+export interface HomeLayoutSave { layout: HomeLayout; pieces?: Pick<HomePiece, "piece_id" | "content">[] }
 
 /**
  * The person's own home layout, kept per person in the project and carried only to the person's own devices. The person and the assistant
@@ -452,8 +498,9 @@ export const homeLayoutActions = {
     capability_id: "surfaces.home-layout.save",
     operation: "command",
     action: { ...homeLayoutAction("Customize home", "Save this person's home layout for the project and apply it immediately. Keep the prior layout for undo. Other people are unaffected."),
-      input_schema: inputSchemaFor<{ layout: HomeLayout }>()({ type: "object", required: ["layout"], properties: { layout: HOME_LAYOUT_SCHEMA } }) },
-  } as ActionDefinition<{ layout: HomeLayout }, HomeLayoutState>,
+      input_schema: inputSchemaFor<HomeLayoutSave>()({ type: "object", required: ["layout"], properties: { layout: HOME_LAYOUT_SCHEMA,
+        pieces: { type: "array", items: { type: "object", required: ["piece_id", "content"], properties: { piece_id: text, content: HOME_PIECE_CONTENT_SCHEMA } } } } }) },
+  } as ActionDefinition<HomeLayoutSave, HomeLayoutState>,
   undo: {
     capability_id: "surfaces.home-layout.undo",
     operation: "command",

@@ -1,0 +1,231 @@
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import { PRESENTATION_BLOCK_LOOKS, PRESENTATION_FORM_KINDS, type FormKind, type PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { HOME_BLOCK_FORMS, HOME_BLOCK_WIDTHS, HOME_PLATFORM_BLOCKS, surfaceCompositionActions, type HomeBlock, type HomeBlockContent, type HomeLayout, type HomeLayoutSave, type HomeLayoutState,
+  type HomePiece, type HomePlatformBlock, type HomeRowOverride, type SurfaceCorrectionInput } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { nonEmpty, ownerScope, projectJournal, runWriteTransaction, syncInvalid, type SurfaceCorrectionsDatabase, type WriteControl } from "./person-store.js";
+import { invalidInput, isValidTimestamp } from "./ports.js";
+import type { SurfaceCorrection } from "./stores.js";
+
+/**
+ * The person's home (batch 113 home cut 1, decision 130): one row per person in the project database. `layout_json` is the arrangement in
+ * effect (`null` is the default one); `previous_json` the one it replaced, so undo swaps the two and a second undo comes back. A NULL
+ * `previous_json` is nothing to go back to. A save is the person's own act on one machine and compares no revision (D-16); two devices
+ * meet through the sync's conflict exit (C-12). `home_pieces` holds the contents the blocks point at. A piece is never rewritten: an edit is a
+ * new piece, so either arrangement finds the content it had, and a piece neither of them points at is removed with the save.
+ */
+export const HOME_LAYOUTS_SCHEMA_SQL = `
+  CREATE TABLE home_layouts (
+    actor_id TEXT PRIMARY KEY,
+    layout_json TEXT NOT NULL,
+    previous_json TEXT,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE home_pieces (
+    actor_id TEXT NOT NULL,
+    piece_id TEXT NOT NULL,
+    content_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (actor_id, piece_id)
+  );
+`;
+
+const counted = (value: unknown) => value === undefined || Number.isSafeInteger(value) && Number(value) >= 1;
+const pinned = (value: unknown) => value === undefined || Number.isSafeInteger(value) && Number(value) >= 0;
+const one = <const T>(allowed: readonly T[], value: unknown): value is T => (allowed as readonly unknown[]).includes(value);
+const flag = (value: unknown) => value === undefined || value === true;
+const LOOKS: readonly PresentationBlockLook[] = Object.values(PRESENTATION_BLOCK_LOOKS).flat();
+const KINDS: readonly HomeBlockContent["kind"][] = ["platform", "plugin", "figure", "text", "piece", "kept"];
+
+/** What a block of a kind this version knows holds; `null` when a field of it is wrong, `undefined` when the block is not one this version knows. */
+function contentOf(value: Record<string, unknown>): HomeBlockContent | null | undefined {
+  const { kind, count } = value, rows = count === undefined ? {} : { count: Number(count) };
+  if (!one(KINDS, kind)) return undefined;
+  if (kind === "platform") return !nonEmpty(value.block) || !counted(count) ? null : one(HOME_PLATFORM_BLOCKS, value.block) ? { kind, block: value.block as HomePlatformBlock, ...rows } : undefined;
+  if (kind === "plugin") return nonEmpty(value.plugin_id) && counted(count) && (value.form === undefined || one(HOME_BLOCK_FORMS, value.form))
+    ? { kind, plugin_id: value.plugin_id, ...(value.form ? { form: value.form } : {}), ...rows } : null;
+  if (kind === "figure") {
+    const { subject, choice, look } = value;
+    if (!nonEmpty(value.plugin_id) || !nonEmpty(value.block_id) || subject !== undefined && !(isRecord(subject) && nonEmpty(subject.kind) && nonEmpty(subject.id)) || choice !== undefined && !nonEmpty(choice)) return null;
+    // A look a newer version drew is the block's own first look here.
+    return { kind, plugin_id: value.plugin_id, block_id: value.block_id, ...(subject ? { subject: { kind: String(subject.kind), id: String(subject.id) } } : {}), ...(choice ? { choice } : {}), ...(one(LOOKS, look) ? { look } : {}) };
+  }
+  if (kind === "text") return typeof value.body === "string" ? { kind, body: value.body } : null;
+  if (kind === "piece") return nonEmpty(value.piece_id) ? { kind, piece_id: value.piece_id } : null;
+  return isRecord(value.value) ? { kind, value: value.value } : null;
+}
+
+/** A block as this version reads it: only the fields it names, and one it does not know kept whole, to be handed on as it came. */
+function blockOf(value: unknown): HomeBlock {
+  if (!isRecord(value) || !nonEmpty(value.id) || !flag(value.hidden) || !flag(value.untitled) || !flag(value.tinted)
+    || value.name !== undefined && typeof value.name !== "string" || value.width !== undefined && !one(HOME_BLOCK_WIDTHS, value.width)) throw invalidInput("Invalid home block");
+  const content = contentOf(value);
+  if (content === null) throw invalidInput("Invalid home block");
+  const { id, width, name } = value;
+  return { id, ...(width ? { width } : {}), ...(name?.trim() ? { name: name.trim() } : {}), ...(value.untitled ? { untitled: true as const } : {}), ...(value.tinted ? { tinted: true as const } : {}),
+    ...(value.hidden ? { hidden: true as const } : {}), ...(content ?? { kind: "kept" as const, value }) };
+}
+
+/** The other half of `blockOf`: a kept block is stored and sent as it came, where the person has moved it and shown or hidden as they left it. */
+const storedLayout = (layout: HomeLayout | null) => layout && { ...layout, blocks: layout.blocks.map(block => {
+  if (block.kind !== "kept") return block;
+  const { hidden: _hidden, ...value } = block.value;
+  return { ...value, id: block.id, ...(block.hidden ? { hidden: true } : {}) };
+}) };
+
+function rowOverrideOf(value: unknown): HomeRowOverride {
+  if (!isRecord(value) || !isRecord(value.subject) || !nonEmpty(value.subject.kind) || !nonEmpty(value.subject.id)) throw invalidInput("Invalid home row override");
+  if (value.hidden !== undefined && value.hidden !== true) throw invalidInput("Invalid home row override");
+  if (value.form !== undefined && !(PRESENTATION_FORM_KINDS as readonly unknown[]).includes(value.form)) throw invalidInput("Invalid home row override");
+  if (!pinned(value.pinned_position)) throw invalidInput("Invalid home row override");
+  const override: HomeRowOverride = {
+    subject: { kind: value.subject.kind as string, id: value.subject.id as string },
+    ...(value.hidden === true ? { hidden: true as const } : {}),
+    ...(value.form !== undefined ? { form: value.form as FormKind } : {}),
+    ...(value.pinned_position !== undefined ? { pinned_position: Number(value.pinned_position) } : {}),
+  };
+  if (override.hidden === undefined && override.form === undefined && override.pinned_position === undefined) throw invalidInput("Invalid home row override");
+  return override;
+}
+
+/** A layout as this version keeps it. The same content may stand twice; a block id or a row subject named twice is not a layout. */
+export function homeLayoutOf(value: unknown): HomeLayout {
+  if (!isRecord(value) || !Array.isArray(value.blocks)) throw invalidInput("Invalid home layout");
+  const blocks = value.blocks.map(blockOf);
+  if (new Set(blocks.map(block => block.id)).size !== blocks.length) throw new ActionError("actions.input_invalid", "Duplicate home block", { text_key: "workbench.surfaces.error.duplicate-block" });
+  if (value.row_overrides === undefined) return { blocks };
+  if (!Array.isArray(value.row_overrides)) throw invalidInput("Invalid home row override");
+  const overrides = value.row_overrides.map(rowOverrideOf);
+  if (new Set(overrides.map(item => JSON.stringify([item.subject.kind, item.subject.id]))).size !== overrides.length) throw invalidInput("Duplicate subject in home row overrides");
+  return overrides.length ? { blocks, row_overrides: overrides } : { blocks };
+}
+
+const ROW_FORM_CORRECTION = ((surfaceCompositionActions.correct.action.input_schema.properties as { correction: { enum: readonly SurfaceCorrection["correction"][] } }).correction.enum[0]);
+
+/** Projects a home layout's `row_overrides` into `SurfaceCorrection` records for `SurfaceCompositionService` (Home Cut 1b). */
+export function homeLayoutRowOverridesAsCorrections(layout: HomeLayout | null | undefined): SurfaceCorrection[] {
+  const overrides = layout?.row_overrides;
+  if (!overrides?.length) return [];
+  const corrections: SurfaceCorrection[] = [];
+  for (const entry of overrides) {
+    if (entry.hidden) corrections.push({ subject: entry.subject, correction: "remove", form: null, position: null });
+    if (entry.form) corrections.push({ subject: entry.subject, correction: ROW_FORM_CORRECTION, form: entry.form, position: null });
+    if (entry.pinned_position !== undefined) corrections.push({ subject: entry.subject, correction: "pin", form: null, position: entry.pinned_position });
+  }
+  return corrections;
+}
+
+const parseLayout = (text: string | null): HomeLayout | null => {
+  const value: unknown = text === null ? null : JSON.parse(text);
+  return value === null ? null : homeLayoutOf(value);
+};
+const encodeLayout = (layout: HomeLayout | null) => JSON.stringify(storedLayout(layout));
+/** The pieces an arrangement points at, a hidden block's included: it can be brought back. */
+export const homePieceIds = (layout: HomeLayout | null): string[] => layout?.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []) ?? [];
+
+interface LayoutRow { layout_json: string; previous_json: string | null; updated_at: string }
+interface PieceRow { piece_id: string; content_json: string; created_at: string }
+const pieceOf = (row: PieceRow): HomePiece => ({ piece_id: row.piece_id, content: JSON.parse(row.content_json) as HomePiece["content"], created_at: row.created_at });
+
+/** The host binds the caller and the project from the same action context; the store never opens a connection. */
+export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_id: actorId }: Pick<ActionCallContext, "actor_id">) {
+  const row = () => database.prepare<[string], LayoutRow>("SELECT layout_json, previous_json, updated_at FROM home_layouts WHERE actor_id = ?").get(actorId);
+  const state = (found: LayoutRow | undefined): HomeLayoutState => ({ layout: parseLayout(found?.layout_json ?? null), can_undo: found?.previous_json != null });
+  const kept = () => new Set(database.prepare<[string], { piece_id: string }>("SELECT piece_id FROM home_pieces WHERE actor_id = ?").all(actorId).map(piece => piece.piece_id));
+  const write = (control: WriteControl, now: () => string, next: (found: LayoutRow | undefined) => { layout: string; previous: string | null } | undefined, pieces: HomeLayoutSave["pieces"] = []) =>
+    runWriteTransaction(database, control, assertCurrent => {
+      const found = row(), change = next(found);
+      if (!change) return state(found);
+      const at = now(), before = kept(), asked = new Set(homePieceIds(parseLayout(change.layout))), given = new Set(pieces.map(piece => piece.piece_id));
+      if (given.size !== pieces.length || pieces.some(piece => before.has(piece.piece_id) || !asked.has(piece.piece_id))) throw invalidInput("A new home piece needs its own id and a block that shows it");
+      if ([...asked].some(id => !before.has(id) && !given.has(id))) throw invalidInput("A home block points at a piece that does not exist");
+      assertCurrent();
+      for (const piece of pieces) database.prepare("INSERT INTO home_pieces (actor_id, piece_id, content_json, created_at) VALUES (?, ?, ?, ?)").run(actorId, piece.piece_id, JSON.stringify(piece.content), at);
+      database.prepare(`INSERT INTO home_layouts (actor_id, layout_json, previous_json, updated_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT (actor_id) DO UPDATE SET layout_json = excluded.layout_json, previous_json = excluded.previous_json, updated_at = excluded.updated_at`)
+        .run(actorId, change.layout, change.previous, at);
+      const reachable = new Set([...asked, ...homePieceIds(parseLayout(change.previous))]);
+      for (const id of before) if (!reachable.has(id)) database.prepare("DELETE FROM home_pieces WHERE actor_id = ? AND piece_id = ?").run(actorId, id);
+      return state(row());
+    });
+  return {
+    read: (): HomeLayoutState => state(row()),
+    piece(pieceId: string): HomePiece | null {
+      const found = database.prepare<[string, string], PieceRow>("SELECT piece_id, content_json, created_at FROM home_pieces WHERE actor_id = ? AND piece_id = ?").get(actorId, pieceId);
+      return found ? pieceOf(found) : null;
+    },
+    pieces: (): HomePiece[] => database.prepare<[string], PieceRow>("SELECT piece_id, content_json, created_at FROM home_pieces WHERE actor_id = ? ORDER BY created_at, piece_id").all(actorId).map(pieceOf),
+    correct: (input: SurfaceCorrectionInput, control: WriteControl, now: () => string) =>
+      write(control, now, found => {
+        const layout = state(found).layout ?? { blocks: [] };
+        const rows = [...(layout.row_overrides ?? [])];
+        const { subject } = input;
+        if (!subject && input.correction !== "reset") throw new ActionError("actions.input_invalid", "Home correction requires a subject", { text_key: "workbench.surfaces.error.one-at-a-time" });
+        const at = rows.findIndex(row => subject && row.subject.kind === subject.kind && row.subject.id === subject.id);
+        if (!subject) rows.length = 0;
+        else if (input.correction === "reset") {
+          if (at >= 0) rows.splice(at, 1);
+        } else {
+          const next: HomeRowOverride = { ...rows[at], subject };
+          if (input.correction === "remove") next.hidden = true;
+          if (input.correction === "form") next.form = input.form;
+          if (input.correction === "pin") next.pinned_position = input.position;
+          if (at < 0) rows.push(next);
+          else rows[at] = next;
+        }
+        return { layout: encodeLayout(homeLayoutOf({ blocks: layout.blocks, row_overrides: rows })), previous: found?.layout_json ?? encodeLayout(null) };
+      }),
+    /** Saved as it is and in effect at once; the arrangement it replaces is the one undo brings back. */
+    save: ({ layout, pieces }: HomeLayoutSave, control: WriteControl, now: () => string) =>
+      write(control, now, found => ({ layout: encodeLayout(homeLayoutOf(layout)), previous: found?.layout_json ?? encodeLayout(null) }), pieces),
+    /** Back one step; pressed again it comes forward to where it was. With nothing to go back to it changes nothing. */
+    undo: (control: WriteControl, now: () => string) =>
+      write(control, now, found => found?.previous_json == null ? undefined : { layout: found.previous_json, previous: found.layout_json }),
+    /** The default arrangement again; the one it replaces can still be brought back once. */
+    reset: (control: WriteControl, now: () => string) =>
+      write(control, now, found => ({ layout: encodeLayout(null), previous: found?.layout_json ?? encodeLayout(null) })),
+  };
+}
+
+export type HomeLayouts = ReturnType<typeof createHomeLayouts>;
+
+/**
+ * The person's home layout goes only between the person's own devices (batch 113 home cut 1): one key per project, and a device reads and
+ * writes only its own person's row. What arrives replaces that row whole; two devices that both changed it meet at the replica's conflict
+ * exit (C-12).
+ */
+export const HOME_LAYOUT_JOURNAL = "home_layouts";
+export const homeLayoutJournal = (project: { id: string; exists: string }) => projectJournal(HOME_LAYOUT_JOURNAL, project);
+
+/** What goes between devices: the arrangement in effect, and the one undo brings back when there is one (`previous` absent: none). */
+interface HomeLayoutWire { layout: HomeLayout | null; previous?: { layout: HomeLayout | null }; updated_at: string }
+
+function homeLayoutRow(input: unknown): HomeLayoutWire {
+  if (!isRecord(input) || !isValidTimestamp(input.updated_at)) throw syncInvalid();
+  const layoutOf = (value: unknown) => value === null ? null : homeLayoutOf(value);
+  if (input.previous !== undefined && !isRecord(input.previous)) throw syncInvalid();
+  return { layout: layoutOf(input.layout), ...(input.previous ? { previous: { layout: layoutOf(input.previous.layout) } } : {}), updated_at: input.updated_at };
+}
+
+/** What another device is sent: a block this version does not know goes on as it came. */
+const wireOf = (row: HomeLayoutWire) => ({ ...row, layout: storedLayout(row.layout), ...(row.previous ? { previous: { layout: storedLayout(row.previous.layout) } } : {}) });
+
+export function homeLayoutOwner(db: ReplicaDatabase, projectId: string, actor: string) {
+  return {
+    ...ownerScope(projectId, HOME_LAYOUT_JOURNAL, 1024 * 1024),
+    read() {
+      const row = db.prepare("SELECT layout_json, previous_json, updated_at FROM home_layouts WHERE actor_id=?").get(actor) as unknown as LayoutRow | undefined;
+      return row ? wireOf(homeLayoutRow({ layout: JSON.parse(row.layout_json), ...(row.previous_json === null ? {} : { previous: { layout: JSON.parse(row.previous_json) } }),
+        updated_at: row.updated_at })) : null;
+    },
+    readReceived: (_key: string, data: unknown) => wireOf(homeLayoutRow(data)),
+    apply(_key: string, data: unknown) {
+      if (data === null) { db.prepare("DELETE FROM home_layouts WHERE actor_id=?").run(actor); return; }
+      const row = homeLayoutRow(data);
+      db.prepare(`INSERT INTO home_layouts (actor_id, layout_json, previous_json, updated_at) VALUES (?,?,?,?)
+        ON CONFLICT (actor_id) DO UPDATE SET layout_json=excluded.layout_json, previous_json=excluded.previous_json, updated_at=excluded.updated_at`)
+        .run(actor, encodeLayout(row.layout), row.previous ? encodeLayout(row.previous.layout) : null, row.updated_at);
+    },
+  };
+}

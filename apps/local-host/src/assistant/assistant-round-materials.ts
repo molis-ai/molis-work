@@ -1,4 +1,4 @@
-import { isSkillSource, pickedTextMaterial, promptBody, saysArchived, saysNothing, roundCapabilities, roundMethods, rolesFor, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, skillSource, skillStands, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
+import { catalogueRoles, isSkillSource, pickedTextMaterial, promptBody, saysArchived, saysNothing, roundCapabilities, roundMethods, rolesFor, roundRoles, spaceText, unreadDirectory, type PromptMaterial, SKILL_BINDINGS, skillSource, skillStands, type SpacePlugins } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantBudgets } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { type AssistantServicePorts, conversationOf, keptFromAi, readWorkSubject, type RoundMaterials, whereNow, workPartition } from "./assistant-service-shared.js";
 import { earlierAttachments } from "./assistant-earlier-attachments.js";
@@ -8,8 +8,9 @@ import { agentPickReadsMaterials, agentTextMaterialContent, planTextMaterial, un
 import { findSubjectReaders, PERSONAL_SPACE_PROJECT_ID, type ActionSubjectContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { HandedBackNow } from "@molis-ai/molis-work-service-agent-host";
+import { characterRefKey } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AssistantDelegations } from "./assistant-delegation.js";
-import type { AssistantFolder, AssistantMethod, AssistantContextSnapshot, AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantFolder, AssistantMethod, AssistantContextSnapshot, AssistantMaterial, AssistantNamed } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_METHOD_ACTIONS } from "./assistant-line-actions.js";
 import { workItemOf } from "./assistant-work-line.js";
 import { MAINLINE_PROVIDER_ID, mainlineItemActions, type MainlineContentsResult } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -171,7 +172,7 @@ export class AssistantRoundMaterials {
   /** The round's situation and the person's materials, as marked data. Changing facts travel here, not in the role. */
   async roundMaterials(work: StoredWork, materials: AssistantMaterial[], context: AssistantContextSnapshot | null, offered: readonly ActionView[], unavailable: readonly ActionView[], previousWaitWithdrawn: boolean,
     /** False for 「这次不用技能」: the automatic Skills are not listed, as the catalog would refuse them. */
-    autoSkills = true, bindings?: string, folder?: AssistantFolder | { unavailable: string }): Promise<RoundMaterials> {
+    autoSkills = true, bindings?: string, folder?: AssistantFolder | { unavailable: string }, named?: readonly AssistantNamed[]): Promise<RoundMaterials> {
     const budgets = this.store.preferences.budgets(this.actorId);
     const zone = this.ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
     const now = this.now();
@@ -286,6 +287,12 @@ export class AssistantRoundMaterials {
       if (methodsDirectory) semiStatic.push(methodsDirectory);
       const listed = await roles, delegates = roundRoles(listed ?? undefined);
       if (delegates) semiStatic.push(delegates);
+      if (named?.length) {
+        const rows = listed?.catalog && catalogueRoles(listed.catalog, listed.places), parts = await this.link.delegations.dispatches.parts(conversationOf(work));
+        dynamic.push(planTextMaterial({ told_once: true, material_id: "named", title: "Whom the person named", text: JSON.stringify({ source: "named", roles: named.map(({ role, title }) => ({ id: role, title,
+          ...(rows ? { available: rows.some(row => row.available && characterRefKey(row.role.ref) === role) } : {}),
+          parts: parts.flatMap(({ part, handout, state }) => handout.role === role && !part.taken_back && !part.gone ? [{ work_id: part.id, title: part.title, state }] : []) })) }) }));
+      }
       semiStatic.push(...(methods ? [] : [unreadDirectory("methods")]), ...(listed === undefined ? [unreadDirectory("roles")] : []));
       // The object the person is on, as its owner has it: where it stands and what it belongs to. The page's claim is
       // only a pointer; this is read again from the owner, so a work started in the plugin continues with its background.

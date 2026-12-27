@@ -393,6 +393,8 @@ export interface AssistantRound {
   /** What this round created or changed. A result of the work that no round names has no known round: it is shown as the work's, never put under a round by its time, title or place. */
   made?: AssistantRoundResult[];
   awaiting_input: readonly AgentPendingQuestion[];
+  /** Whom the person named with what opened it. */
+  hand_to?: readonly AssistantNamed[];
   usage?: AgentRunUsage;
   /**
    * The model this round really ran on, as the runtime froze it at its start (`model_id`), the one its calls went to after
@@ -609,6 +611,12 @@ export function folderQuestion(questions?: readonly import("./agent-interaction.
   return one?.id === PROJECT_FOLDER_QUESTION && one.type === "text" && !one.required ? one : undefined;
 }
 
+/**
+ * Somebody the person named with @ for one message: a role, or a way of a plugin that takes work, by its id in the roles directory and by the name
+ * they saw. It says whom they mean, so nothing is guessed from the words. It lets nothing happen by itself (S-agent-handover).
+ */
+export interface AssistantNamed { role: string; title: string }
+
 export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   workspace_id?: string;
   /** The child conversation never silently redirects to a newer execution or starts from a plain supplement. */
@@ -631,6 +639,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
   /** A new work defaults to the page's partition. An existing work keeps its own. */
   scope?: PartitionId;
   text: string;
+  /** Whom the person named for this message, each once. */
+  hand_to?: AssistantNamed[];
   context?: AssistantContextSnapshot;
   materials?: AssistantMaterial[];
   /**

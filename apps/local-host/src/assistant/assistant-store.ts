@@ -128,6 +128,8 @@ export interface StoredRound {
     | { kind: "handback"; title: string; results: string[]; pending: number }
     | { kind: "report"; tasks: Pick<import("./assistant-task-reports.js").ReportFact, "title" | "outcome" | "origin" | "detail">[] };
   text: string;
+  /** Whom the person named with it. */
+  hand_to?: readonly import("@molis-ai/molis-work-contracts/services/assistant").AssistantNamed[];
   materials: AssistantMaterial[];
   context: AssistantContextSnapshot | null;
   started_at: string;

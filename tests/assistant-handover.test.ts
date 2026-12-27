@@ -172,6 +172,27 @@ test("what the person wrote and attached goes along with a part as it is, on the
   assert.deepEqual(seen, [[1, 0, 1], [1, 1, 1]], "each once, in the round it is for");
 });
 
+test("whom the person named is told by id, with what each already has here and whether it can take work now; naming alone hands nothing out", { timeout: 90_000 }, async t => {
+  const named: unknown[] = [], read = (said: string) => {
+    // Quoted several times over in the request; nothing in it holds a backslash of its own.
+    const found = [...said.replaceAll("\\", "").matchAll(/"source":"named","roles":(\[.*?\])\}"/gu)].at(-1);
+    named.push(found && JSON.parse(found[1]!));
+  };
+  const b = await bench(t, { assistant: [said => { read(said); return HAND; }, () => "交出去了。", () => "蓝色好了。", said => { read(said); return "它现在接不了，你看要不要我来做。"; }], maker: [() => "蓝色好了。"] });
+  const send = async (text: string, hand_to: unknown, work_id?: string) => (await b.service.send({ text, hand_to: hand_to as never, request_id: randomUUID(), ...(work_id ? { work_id } : {}) }, { project_ref: PROJECT })).work.work_id;
+  const whom = [{ role: MAKER, title: "Maker" }];
+  for (const wrong of [[{ role: MAKER }], [...whom, ...whom], "Maker"]) await assert.rejects(send("按钮改成蓝色", wrong), { code: "assistant.invalid" });
+  const id = await send("@Maker 按钮改成蓝色", whom);
+  await b.allow(id);
+  await b.ended(id, 2);
+  b.taker.on = false;
+  await send("@Maker 再深一点", whom, id);
+  const view = await b.ended(id, 3), part = (await b.part(id))!;
+  assert.deepEqual(named, [[{ id: MAKER, title: "Maker", available: true, parts: [] }], [{ id: MAKER, title: "Maker", available: false, parts: [{ work_id: part.work_id, title: part.title, state: "completed" }] }]]);
+  assert.deepEqual(view.rounds.map(round => round.hand_to), [whom, undefined, whom]);
+  assert.equal(b.taker.started.length, 1);
+});
+
 test("two parts that wait for the person at once are both asked in the conversation that handed them out, and an answer reaches only the one that asked", { timeout: 90_000 }, async t => {
   const ask = (said: string): Call => ({ name: "ask-user", input: { purpose: "person", why: said.includes("PAINT_THE_TITLE") ? "哪种红？" : "哪种蓝？" } });
   const held = Promise.withResolvers<void>(), done = (said: string) => said.includes("PAINT_THE_TITLE") ? "标题好了。" : "按钮好了。";

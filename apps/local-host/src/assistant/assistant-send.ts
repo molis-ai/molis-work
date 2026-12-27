@@ -16,7 +16,7 @@ import type { AssistantContinuations } from "./assistant-continuations.js";
 import { assistantErrors, assistantFailure } from "./assistant-errors.js";
 import { adoptSession } from "./assistant-executor.js";
 import { checkLanding } from "./assistant-external-sessions.js";
-import { assertRoundToAddress, checkDelivery } from "./assistant-inputs.js";
+import { assertRoundToAddress, checkDelivery, checkNamed } from "./assistant-inputs.js";
 import { assertSameWorkItem, eventServes, verifyWorkItem, workItemIdOf } from "./assistant-line-actions.js";
 import { linkSentMaterials, linkWorkOrigin } from "./assistant-relations.js";
 import { assertRoleMaterials, reaskMaterial, type AssistantRoundMaterials } from "./assistant-round-materials.js";
@@ -92,7 +92,7 @@ function validateSendInput(deps: SendDeps, input: AssistantSendInput, caller: As
       || input.character !== undefined || input.delivery !== undefined) throw assistantErrors.invalid("Invalid subtask input target", { key: "common.error.invalid" });
     deps.store.get(deps.actorId, input.work_id);
   }
-  return { author, text, original_input, materials, context, choice };
+  return { author, text, original_input, materials, context, choice, hand_to: checkNamed(input) };
 }
 
 async function handleSendFailure(
@@ -249,7 +249,7 @@ export async function executeAssistantSend(deps: SendDeps, input: AssistantSendI
     }
     const beforeStart = async () => { await caller.beforeStart?.(); if (input.subtask && !accepted) await service.workSubtasks.assert(input.subtask.binding, input.subtask.operation); };
     const assertBeforeStart = () => { assertInput!(); if (input.subtask) assertSubtaskWork(store, actorId, input.subtask.binding); };
-    const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, event: caller.page_event, folder, ...(own && !folder ? { default_folder: true as const } : {}), ...(caller.holdFolder && (input.reask || input.goes_on_run) ? { goes_on_run: input.reask?.run_id ?? input.goes_on_run } : {}), submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
+    const result = await service.dispatcher.dispatch(work, text, methods.chosen, context, input.work_id ? undefined : input.mode, author, stillCurrent, beforeStart, assertBeforeStart, { id: input.request_id, event: caller.page_event, folder, ...(validated.hand_to ? { hand_to: validated.hand_to } : {}), ...(own && !folder ? { default_folder: true as const } : {}), ...(caller.holdFolder && (input.reask || input.goes_on_run) ? { goes_on_run: input.reask?.run_id ?? input.goes_on_run } : {}), submission_id: input.submission_id, ...(writtenBy === "host" && caller.schedule_label ? { schedule_label: caller.schedule_label } : {}), ...(input.reask !== undefined ? { reask: true as const } : {}), subtask: input.subtask, handed: () => { handed = true; },
       delivered: (run_id, outcome) => {
         delivered = { run_id, outcome };
         // A round already running keeps what it started with; what its next message brings of the terminal is kept with it here.

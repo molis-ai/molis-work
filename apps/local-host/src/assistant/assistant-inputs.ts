@@ -6,7 +6,7 @@ import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai
 import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef, type AgentOriginalInputRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { personalInputText, AGENT_INPUT_KEY_PATTERN, AGENT_STEER_MODES, type AgentInputSend, type AgentInputsPort, type AgentSteerMode, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantContextSnapshot, AssistantMaterial, AssistantNamed, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
 import { assistantErrors } from "./assistant-errors.js";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
@@ -31,6 +31,14 @@ export function checkDelivery(input: AssistantSendInput) {
     input.subtask || input.about !== undefined)) {
     throw assistantErrors.invalid("Invalid run target for a supplement", { key: "workbench.assistant-send.run-changed" });
   }
+}
+
+/** Whom the person named: each once, by exact id. Naming is for work the Assistant itself hands on, so nothing else takes it. */
+export function checkNamed({ hand_to, executor, subtask }: Pick<AssistantSendInput, "hand_to" | "executor" | "subtask">): AssistantSendInput["hand_to"] {
+  if (hand_to === undefined) return undefined;
+  if (!Array.isArray(hand_to) || executor?.kind === "plugin" || subtask || hand_to.some(one => !one || typeof one.role !== "string" || !one.role || typeof one.title !== "string" || !one.title)
+    || new Set(hand_to.map(({ role }) => role)).size !== hand_to.length) throw assistantErrors.invalid("Invalid named roles", { key: "common.error.invalid" });
+  return hand_to.length ? hand_to.map(({ role, title }) => ({ role, title })) : undefined;
 }
 
 /** What became of a Send that reached a round already under way, or one that had just ended (its words wait for the next). */
@@ -69,6 +77,8 @@ export interface SendIntent { submission_id?: string; schedule_label?: string; r
   no_folder?: StoredRound["no_folder"];
   /** The round this one goes on with, when its words are not the person's: it works in the folder that one had. */
   goes_on_run?: string;
+  /** Whom the person named for it. */
+  hand_to?: readonly AssistantNamed[];
   /** The rounds that waited for what the Host goes on with here. */
   goes_on_from?: readonly string[];
   folderAnswerRun?: string;
@@ -229,13 +239,13 @@ export async function deliverAssistantInput(round: AgentRunView, text: string, m
   const key = intent.id && new RegExp(AGENT_INPUT_KEY_PATTERN).test(`send.${intent.id}`) ? { key: `send.${intent.id}` } : {};
   const original = !intent.byHost && intent.original_input?.written_by === "person" ? { text: intent.original_input.text, source: "person" as const } : undefined;
   const event = inputEvent(intent, text);
-  const attached = Boolean(materials.length || context?.selection || intent.bindings);
+  const attached = Boolean(materials.length || context?.selection || intent.bindings || intent.hand_to?.length);
   const derived = intent.byHost || !original || attached || !!event;
   // Words a page wrote for the person are shown as written; the instructions and materials that go with them, or an event's, never are.
   const relayed = derived && !original && (!event || pageEventOf(intent)) && text.trim() ? text : undefined;
   const named = materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill" ? [item.method.ref] : []);
   const instructions = [...(event ? [event.prompt] : []), ...(intent.bindings ? [SKILL_BINDINGS] : [])];
-  const payload = composeAssistantInput(event ? "" : text, materials, context, { bindings: intent.bindings, event: event?.event, key: key.key });
+  const payload = composeAssistantInput(event ? "" : text, materials, context, { bindings: intent.bindings, event: event?.event, key: key.key, named: intent.hand_to });
   const [first, ...rest] = instructions;
   const message = first ? joinMaterialText(composePrompt(first.body, ...rest.map(item => item.body)), "\n\n", payload) : payload;
   const receipt = await port.send(hostSupplement({ ...message, ...(derived && original ? { original } : {}), ...key,
@@ -255,10 +265,10 @@ export async function deliverAssistantInput(round: AgentRunView, text: string, m
  * runtime keeps a supplement as it is, it does not cut it to a material's size.
  */
 export function composeAssistantInput(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null,
-  { bindings, event, key, roles }: { bindings?: string; event?: NonNullable<ReturnType<typeof inputEvent>>["event"] | Pick<Extract<DelegationEvent, { source: "delegation" }>, "source" | "person_said">; key?: string;
+  { bindings, event, key, roles, named }: { bindings?: string; named?: SendIntent["hand_to"]; event?: NonNullable<ReturnType<typeof inputEvent>>["event"] | Pick<Extract<DelegationEvent, { source: "delegation" }>, "source" | "person_said">; key?: string;
     roles?: readonly PromptMaterial[] } = {}): MaterialText & { delivery?: TaskPromptDelivery } {
-  if (!context?.selection && !materials.length && !bindings && !event) return { text };
-  const data = { source: "supplement", event, bindings, selection: context?.selection, materials: materials.map(sentMaterial) };
+  if (!context?.selection && !materials.length && !bindings && !event && !named?.length) return { text };
+  const data = { source: "supplement", event, ...(named?.length ? { named } : {}), bindings, selection: context?.selection, materials: materials.map(sentMaterial) };
   const evidence = supplementMaterial(data, key);
   const task = text ? joinMaterialText(text, "\n\n", evidence) : evidence;
   if (!roles?.length) return task;

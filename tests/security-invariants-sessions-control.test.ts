@@ -172,15 +172,16 @@ test("SRB-04: a lost receipt is checked against the original record, and only a 
   assert.deepEqual([(await at("idle")).delivered, (await control().read({ session_key: s.key }, PERSON)).messages], [again, []]);
 });
 
-test("SRB-04: words that reached the record after all are not sent a second time", async t => {
+for (const during of [false, true]) test(`SRB-04: words that reached the record ${during ? "during a resend" : "after all"} are not sent a second time`, async t => {
   const { s, control, send, at, lines } = await setup(t, "claude-code");
   const late = randomUUID();
   await send("crash", late);
   await at("idle");
   assert.equal((await control().checkMessage({ session_key: s.key, message_id: late }, PERSON)).messages[0]!.state, "missing");
-  await appendFile(path.join(s.user, ".claude/projects/p", `${s.id}.jsonl`), `${JSON.stringify({ type: "user", uuid: late, sessionId: s.id, cwd: s.folder, timestamp: "2026-12-21T06:20:00Z", message: { role: "user", content: "crash" } })}\n`);
+  const receipt = () => appendFile(path.join(s.user, ".claude/projects/p", `${s.id}.jsonl`), `${JSON.stringify({ type: "user", uuid: late, sessionId: s.id, cwd: s.folder, timestamp: "2026-12-21T06:20:00Z", message: { role: "user", content: "crash" } })}\n`);
+  if (!during) await receipt();
   const starts = (await lines("starts")).length;
-  const view = await send("crash", randomUUID(), { replaces: late });
+  const view = await control().send({ session_key: s.key, message_id: randomUUID(), text: "crash", replaces: late }, during ? { ...PERSON, beforeEffect: receipt } : PERSON);
   assert.deepEqual([view.state, view.delivered, view.messages], ["idle", late, []]);
   assert.equal((await lines("starts")).length, starts);
 });
@@ -215,19 +216,17 @@ test("SRB-03: a new message while the previous process closes reaches the next t
   assert.deepEqual(record.map(line => JSON.parse(line).uuid).filter(id => id === first || id === second), [first, second]);
 });
 
-test("SRB-18: a writer taking over during a send prevents a new run", async t => {
+for (const active of [false, true]) test(`SRB-18: another writer prevents a new run from an ${active ? "ending" : "idle"} session`, async t => {
   const { s, control, send, asked, decide, at, lines } = await setup(t, "claude-code");
-  await send("ask");
-  await asked();
+  if (active) { await send("ask"); await asked(); }
   await assert.rejects(control().send({ session_key: s.key, message_id: randomUUID(), text: "next" }, {
     ...PERSON, beforeEffect: async () => {
-      await decide("approve");
-      await at("idle");
+      if (active) { await decide("approve"); await at("idle"); }
       await writeFile(path.join(s.user, "open.json"), JSON.stringify([{ sessionId: s.id, status: "busy" }]));
     },
   }), { code: "sessions.open_elsewhere" });
   assert.deepEqual((await control().read({ session_key: s.key }, PERSON)).messages, []);
-  assert.equal((await lines("starts")).length, 1);
+  assert.equal((await lines("starts")).length, active ? 1 : 0);
 });
 
 test("SRB-18: a session open somewhere else is never given a second writer", async t => {

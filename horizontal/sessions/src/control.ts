@@ -223,42 +223,43 @@ export class SessionControl {
     const port = this.controllable(checked), known = this.store.controlMessages(input.session_key);
     // The same request twice (a lost response, a double press) is one message.
     if (seat.delivered === input.message_id || known.some(message => message.message_id === input.message_id)) return this.view(checked, seat, caller);
-    if (input.replaces !== undefined) {
-      if (known.find(message => message.message_id === input.replaces)?.state !== "missing") throw changed();
-      // The record is read again right before the words go out a second time: a tool that outlived this Host may have written them since.
-      if (await this.arrived(checked, input.replaces, caller)) {
-        this.settle(seat, input.replaces, true);
-        return this.view(checked, seat, caller);
-      }
-    }
-    const active = seat.live;
-    if (active) {
-      await caller.beforeEffect?.();
+    const { replaces } = input;
+    if (replaces !== undefined && known.find(m => m.message_id === replaces)?.state !== "missing") throw changed();
+    let active = seat.live;
+    await caller.beforeEffect?.();
+    // At most two passes. A normal end during any await takes the same path as a fresh send.
+    for (;;) {
       checked = await this.check(input.session_key, caller);
-      // The tool can close stdin before its process leaves, including during the checks above.
-      const state = active.run.inputState();
-      if (state === "done") {
-        await active.run.over;
-        if (this.closed || active.run.inputState() !== "done" || seat.live) throw changed();
-        checked = await this.check(input.session_key, caller);
-      } else if (active !== seat.live || state !== "open") throw changed();
+      const { session } = checked;
+      if (!active) {
+        const failure = await port.ready(session.entry_id, session.directory_path, signalOf(caller));
+        if (failure) {
+          seat.failure = failure;
+          this.changed(seat);
+          throw errors.control_unavailable("External tool or folder is not available", { key: FAILURE_WORDS[failure] }, { failure });
+        }
+      }
+      // Read again after waiting for a previous writer: it may have recorded the original after all.
+      const found = replaces !== undefined && await this.arrived(checked, replaces, caller);
+      if (!active && !found && await this.elsewhere(checked, caller)) throw openElsewhere();
+      if (!active || replaces !== undefined) checked = await this.check(input.session_key, caller);
+      caller.signal?.throwIfAborted();
+      caller.assert_authority_current?.();
+      if (this.closed) throw new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" });
+      if (replaces !== undefined) {
+        if (this.store.controlMessages(session.session_key).find(m => m.message_id === replaces)?.state !== "missing") throw changed();
+        if (found) {
+          this.settle(seat, replaces, true);
+          return this.view(checked, seat, caller);
+        }
+      }
+      if (!active || (active === seat.live && active.run.inputState() === "open")) break;
+      if (active.run.inputState() !== "done") throw changed();
+      await active.run.over;
+      if (this.closed || active.run.inputState() !== "done" || seat.live) throw changed();
+      active = null;
     }
     const { session } = checked;
-    if (!seat.live) {
-      const failure = await port.ready(session.entry_id, session.directory_path, signalOf(caller));
-      if (failure) {
-        seat.failure = failure;
-        this.changed(seat);
-        throw errors.control_unavailable("External tool or folder is not available", { key: FAILURE_WORDS[failure] }, { failure });
-      }
-      if (await this.elsewhere(checked, caller)) throw openElsewhere();
-      if (!active) await caller.beforeEffect?.();
-      await this.check(input.session_key, caller);
-    }
-    caller.signal?.throwIfAborted();
-    caller.assert_authority_current?.();
-    if (this.closed) throw new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" });
-    if (input.replaces !== undefined && this.store.controlMessages(session.session_key).find(m => m.message_id === input.replaces)?.state !== "missing") throw changed();
     // Kept before it is sent: whatever happens next, the person can see what became of it.
     this.store.inTransaction(() => {
       if (input.replaces !== undefined) this.store.removeControlMessage(input.replaces);

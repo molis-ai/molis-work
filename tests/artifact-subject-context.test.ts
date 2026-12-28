@@ -5,6 +5,7 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { artifactSubjectId, parseArtifactSubjectId, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 import { ArtifactsModule, createArtifactsSchema, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { eventCursorOf, pinnedArtifact, withBody } from "./fixtures/artifacts.js";
 import { keepLibraryVersion, libraryHome, type LibraryVersionInput } from "./fixtures/library-versions.js";
@@ -214,14 +215,15 @@ test("artifact links use the same project for both ends of a reference", async t
       source: { module: "plugins", plugin_id: GOALS_PLUGIN_ID, object_type: "goal", id: key, version: null, scope, project_id: sourceProject },
       target: { module: "artifacts", id: reference.version_uuid, version: null, scope, project_id: targetProject } });
   }
-  const links = await f.actions.invoke(caller, artifactsActions.links, { reference });
+  const client = typedActionClient(f.actions);
+  const links = await client.invoke(caller, artifactsActions.links, { reference });
   await t.test("do not name or count links to a different project", () => {
     assert.deepEqual(links.plugins.flatMap(plugin => plugin.objects.map(row => row.id)), ["here"]);
     assert.equal(links.other, 0);
   });
   for (const id of ["here", "other-object", "other-artifact"]) {
     await t.test("embeds for " + id, async () => {
-      const { embeds } = await f.actions.invoke(caller, artifactsActions.subjectEmbeds, { subject_id: id });
+      const { embeds } = await client.invoke(caller, artifactsActions.subjectEmbeds, { subject_id: id });
       assert.deepEqual(embeds.map(row => row.view.selected?.version_uuid), id === "here" ? [reference.version_uuid] : []);
     });
   }

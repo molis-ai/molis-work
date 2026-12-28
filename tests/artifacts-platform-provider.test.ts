@@ -7,6 +7,7 @@ import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-k
 import { ActionError, type ActionCallContext, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 import {
   ARTIFACT_ACTIONS, ARTIFACT_ACTION_PERMISSIONS, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, artifactsActions, ArtifactsModule, createArtifactsSchema,
 } from "@molis-ai/molis-work-module-artifacts";
@@ -142,7 +143,8 @@ test("a broken plugin ledger does not turn an incomplete list of references into
   const { version_uuid } = artifacts.query.listArtifacts(projectId)[0]!;
   const actions = new ActionService();
   actions.registerProvider(hostRegistration(artifacts, db, home));
-  const read = () => actions.invoke(person, artifactsActions.links, { reference: { version_uuid } });
+  const client = typedActionClient(actions);
+  const read = () => client.invoke(person, artifactsActions.links, { reference: { version_uuid } });
   assert.deepEqual(await read(), { plugins: [], other: 0 }, "no plugin library yet");
   await mkdir(dirname(file), { recursive: true });
   await writeFile(file, "damaged test database");

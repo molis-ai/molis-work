@@ -1,6 +1,5 @@
 import { declaredUnsaved, editedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import type { UiConfirmOptions } from "@molis-ai/molis-work-contracts/platform/ui";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AccountTransition, TransitionPurpose } from "./account-transition.js";
 import { outerWindow } from "./outer-window.js";
 
@@ -68,10 +67,11 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
     const accept = page.createElement("button");
     cancel.type = "button";
     cancel.className = "mw-btn mw-btn--ghost";
-    cancel.textContent = options.cancelLabel || uiText.text("common.control.cancel");
+    // A page or frame installs its own language after the dialog module can load.
+    cancel.textContent = options.cancelLabel || globalThis.t.text("common.control.cancel");
     accept.type = "submit";
     accept.className = options.tone === "danger" ? "mw-btn mw-btn--danger" : "mw-btn mw-btn--primary";
-    accept.textContent = options.confirmLabel || uiText.text("common.control.confirm");
+    accept.textContent = options.confirmLabel || globalThis.t.text("common.control.confirm");
     let finished = false;
     let release: (() => void) | void;
     const dismiss = () => finish(null);

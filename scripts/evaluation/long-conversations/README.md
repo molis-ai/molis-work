@@ -23,7 +23,7 @@ A matter is two files to read whole and one short answer to give. Each hides thr
 HOME=$(mktemp -d) MOLIS_EVAL_API_KEY=<key> node --import tsx scripts/evaluation/long-conversations/run.mts --conversation coding --out /tmp/coding-1.json
 ```
 
-`--stand-in` runs it with a scripted model, which costs nothing and shows whether the plumbing works. One conversation takes 2 to 6 minutes. The product's own Home is a scratch one in any case; the scratch `HOME`, with which the baseline was run, keeps the commands the model runs away from the person's files too. The key stays in the running process: the scratch Home gets a loopback address and a token that means nothing.
+`--stand-in` runs it with a scripted model, which costs nothing and shows whether the plumbing works. One conversation takes 2 to 6 minutes. The product's own Home is a scratch one in any case; the scratch `HOME`, with which the baseline was run, is so that `~` does not lead the model's commands to the person's files. The key stays in the running process: the scratch Home gets a loopback address and a token that means nothing.
 
 ## The window
 

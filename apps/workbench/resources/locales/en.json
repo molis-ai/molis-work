@@ -14618,7 +14618,7 @@
     "workbench.plugin-slots.error.account-unusable": "Check this account’s connection or choose another account.",
     "workbench.plugin-slots.error.switch-refused": "Couldn’t switch accounts. Refresh to see which account is in use.",
     "workbench.plugin-slots.error.reconnect-current": "You can only sign back in to the account already in use here.",
-    "workbench.plugin-slots.error.already-bound": "An account is already selected. Choose “Use another” to switch.",
+    "workbench.plugin-slots.error.already-bound": "An account is already selected here. Your selection didn’t take effect. Refresh the page to check the current account.",
     "workbench.plugin-slots.error.nothing-bound": "Choose an account first.",
     "workbench.mainline.error.source-unavailable": "This content can’t be converted to a work item right now, or its source doesn’t support this action.",
     "workbench.mainline.error.nested-item-forbidden": "You can’t add one work item to another or convert a work item again.",

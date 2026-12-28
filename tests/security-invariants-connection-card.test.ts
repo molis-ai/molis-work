@@ -314,7 +314,13 @@ test("S-plugin-connection-card ASC-68 C3-10 connecting, choosing, logging in aga
   const once = records(c.f.home);
   assert.equal((await c.card(recordsPage, { operation: "bind", target, connection_id: first.connection_id })).status, 200);
   assert.equal(records(c.f.home), once, "the same choice again writes nothing");
-  await refusedWith(await c.card(recordsPage, { operation: "bind", target, connection_id: second.connection_id }), 409, "host.connection_need.account_bound");
+  const conflict = await c.card(recordsPage, { operation: "bind", target, connection_id: second.connection_id });
+  await refusedWith(conflict.clone(), 409, "host.connection_need.account_bound");
+  const detail = await conflict.json() as { text_key: string; error: string };
+  const say = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  assert.equal(detail.text_key, "workbench.plugin-slots.error.already-bound");
+  assert.equal(detail.error, say("workbench.plugin-slots.error.already-bound"));
+  assert.equal(records(c.f.home), once, "the refused second choice didn't replace or change the account");
   // Logging in again: only the account this place uses, one authorization record each time.
   const authorizations = count("SELECT COUNT(*) AS n FROM connector_authorization_results");
   await refusedWith(await c.card(recordsPage, { operation: "prepare", target, connection_id: second.connection_id }), 409, "host.connection_need.account_bound");
@@ -400,5 +406,11 @@ test("the card describes the method known at this step, including replacement of
     assert.ok(!token.includes(login));
     const key = connectionNeedHtml(say, "Feed", { ...ask, stage: "key", target });
     assert.ok(key.includes(escapeHtml(say("common.control.save"))), locale);
+    const unsupported = connectionNeedHtml(say, "Feed", { ...ask, stage: "unsupported", target });
+    assert.ok(unsupported.includes(escapeHtml(say("workbench.connection-need-card.name-can-t-be-connected-here-one-step", { name: service_title }))), locale);
+    assert.ok(unsupported.includes(escapeHtml(say("workbench.connection-need-card.open-service-connections"))), locale);
+    const choose = connectionNeedHtml(say, "Feed", { ...ask, stage: "choose", target });
+    assert.ok(!choose.includes('data-framed-control="other"'));
+    assert.ok(!say("workbench.plugin-slots.error.already-bound").includes(say("workbench.connection-need-card.use-another")), locale);
   }
 });

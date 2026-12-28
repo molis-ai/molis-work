@@ -13313,7 +13313,7 @@
     "workbench.plugin-slots.error.account-unusable": "このアカウントは使用できません。接続を確認するか、別のアカウントを選んでください。",
     "workbench.plugin-slots.error.switch-refused": "アカウントを切り替えられませんでした。再読み込みして、使用中のアカウントを確認してください。",
     "workbench.plugin-slots.error.reconnect-current": "ここで再ログインできるのは、現在使っているアカウントだけです。",
-    "workbench.plugin-slots.error.already-bound": "アカウントは選択済みです。変更するには「別のアカウントを使う」を選んでください。",
+    "workbench.plugin-slots.error.already-bound": "ここではすでにアカウントが選択されているため、今回の選択は反映されませんでした。ページを再読み込みし、現在のアカウントを確認してください。",
     "workbench.plugin-slots.error.nothing-bound": "先に使用するアカウントを選んでください。",
     "workbench.mainline.error.source-unavailable": "現在、この内容はワーク項目に変換できないか、提供元がこの操作に対応していません。",
     "workbench.mainline.error.nested-item-forbidden": "ワーク項目を別のワーク項目に追加したり、再びワーク項目へ変換したりはできません。",

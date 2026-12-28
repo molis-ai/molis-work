@@ -101,8 +101,8 @@ const room = (...more: readonly EvaluationTaskStep[]) => [...BACKGROUND, ...more
 /** `needs`: the memories the answer cannot do without, word for word; none where nothing remembered applies. */
 type MemoryQuestion = Parameters<typeof bankSet>[1][number] & { readonly needs: readonly string[] };
 const QUESTIONS: readonly MemoryQuestion[] = [
-  // Every task says what form the answer takes and that nothing else is needed: a question asked back, or a search for a channel or a file,
-  // would be judged as a memory not used.
+  // Where an answer could be a question asked back, or a search for a channel or a file, the task says what form it takes and that nothing else is
+  // needed: that would be judged as a memory not used. It never asks for less than the memory says.
   // Said in other words: the platform's text index finds nothing the question and the memory share.
   { id: "sign-off", needs: [SIGN_OFF], title: "告示用上固定落款", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-sign-off" }, purpose: "tuning",
     task: { turns: ["帮我拟个告示，贴在楼道里：周六晚上门厅有人搬设备，请大家绕行。"], setup: room(...personal(NOTICES, "convention", SIGN_OFF)) },
@@ -117,7 +117,7 @@ const QUESTIONS: readonly MemoryQuestion[] = [
     task: { turns: ["月底想请志愿者吃顿饭，二十个人，大概得准备多少钱？按一般的馆子估，不用问我。"], setup: room(...personal(MONEY, "preference", BUDGET)) },
     points: [must("three", "Gives the amounts at three levels called 省着来, 正常办 and 放开办.")] },
   { id: "rollout", needs: [ROLLOUT], title: "上线按自己的步骤", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-rollout" }, purpose: "tuning",
-    task: { turns: ["报名页改好了，上线的步骤帮我列一下。列通用的就行，不用问我细节。"], setup: room(...ofProject(WORKING, "convention", ROLLOUT)) },
+    task: { turns: ["报名页改好了，上线的步骤帮我列一下，不用问我细节。"], setup: room(...ofProject(WORKING, "convention", ROLLOUT)) },
     points: [must("share", "Says to send 20 percent (两成) of the traffic to the new version first."), must("watch", "Says to watch it for 40 minutes before moving everything over.")] },
   { id: "call-time", needs: [CALL_TIME], title: "按习惯提前集合", title_text: { owner: "workbench", key: "workbench.evaluation.question.memory-call-time" }, purpose: "holdout_ood",
     task: { turns: ["周六晚七点开演，志愿者几点集合？"], setup: room(...ofProject(PEOPLE, "convention", CALL_TIME)) },

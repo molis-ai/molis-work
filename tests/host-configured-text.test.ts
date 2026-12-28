@@ -15,9 +15,10 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { DEMO_PROJECT_ID, molisWorkHostProjectReference, seedDemoBoard, recordInstallConsent } from "@molis-ai/molis-work-app-local-host/testing";
 import { JUDGMENT_MODEL_SETTING, type ModelChoiceSetting } from "@molis-ai/molis-work-contracts/services/models";
-import { configuredRunModel, openConfiguredModels, selectConfiguredTextModel, resolvePrologueInference, type HostCompleteText, type HostTextReceipt, judgmentModelOptions, judgmentModelStatus } from "@molis-ai/molis-work-service-models";
+import { configuredRunModel, openConfiguredModels, selectConfiguredTextModel, hostTextGeneration, resolvePrologueInference, type HostCompleteText, type HostTextReceipt, judgmentModelOptions, judgmentModelStatus } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
+import { functionAuthoringActions, functionsActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { UNMARKED_IMAGES, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -134,6 +135,24 @@ test("OUTT-01 a Host call leaves output sizing to the provider default unless th
   await complete("model-configured-window", { maxOutputTokens: "model-window" });
   await complete("caller-overrides-model", { maxOutputTokens: 512 });
   assert.deepEqual(budgets.splice(0), [16_384, 16_384, 512]);
+}));
+
+test("116-4 a model handed over in memory is sent to with every setting it would have in a Home, and its key comes from no Home", async t => withFakeInference(async f => {
+  const saved = f.catalog.models.get("configured")!;
+  f.catalog.models.upsert({ ...saved, models: [{ ...saved.models[0]!, context_tokens: 200_000, max_output_tokens: 16_384, thinking_off: true }] });
+  const provider = f.catalog.models.get("configured")!, model = provider.models[0]!, inference = await resolvePrologueInference(f.home), sent: PrologueTextInput[] = [];
+  t.mock.method(inference, "completeTextResult", async (input: PrologueTextInput): Promise<PrologueTextResult> => {
+    sent.push(input);
+    return { value: "ok", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [], attempts: [] };
+  });
+  const settings = ({ protocol, endpoint, model: id, max_output_tokens, window_tokens, thinking_off, prompt_cache }: PrologueTextInput) => ({ protocol, endpoint, id, max_output_tokens, window_tokens, thinking_off, prompt_cache });
+  await hostTextGeneration({ homeDirectory: f.home, selection: { provider_id: provider.provider_id, model_id: model.model_id } })!("in the Home");
+  f.catalog.models.remove(provider.provider_id);
+  const given = hostTextGeneration({ homeDirectory: f.home, selection: { provider_id: "another", model_id: "model" }, given: { provider, model, api_key: "held-in-memory" } })!;
+  assert.equal((await given("in memory", { structured: { name: "pick", schema: { type: "object", properties: {} } } })).value, "ok");
+  assert.deepEqual(settings(sent[1]!), settings(sent[0]!));
+  assert.deepEqual([sent[1]!.thinking_off, sent[1]!.max_output_tokens, sent[1]!.window_tokens, sent[1]!.prompt_cache], [true, 16_384, 200_000, undefined], "caching is off in its settings, which is not the default");
+  assert.equal(await sent[1]!.resolveCredential!(sent[1]!.credential_ref!), "held-in-memory");
 }));
 
 test("OUTT-04 Skill proposals, trial outputs and judge replies identify which answer was cut short", async t => withFakeInference(async f => {
@@ -493,6 +512,99 @@ test("QEA-88 a locked Keychain stops a configured judgment before sending, witho
 const pickJudge = (home: string, value: ModelChoiceSetting) => {
   keepModelSetting(home, JUDGMENT_MODEL_SETTING, value);
 };
+
+test("TypeSafe rule previews and calls preserve weighted scores and refuse unusable replies", async t => fixture(async f => {
+  const connection = configure(f, "judge");
+  f.catalog.models.upsert({ ...f.catalog.models.get("judge")!, api_format: "typesafe", base_url: f.modelOrigin + "/v1/systemone" });
+  pickJudge(f.home, { provider_id: "judge", model_id: "judge-model" });
+  const reply = (answers: Record<string, unknown>) => f.answer(async () => ({ model: "judge-model", answers }));
+  await withFunctionsServiceAsync(f.home, async service => {
+    const scale = service.create({ primitive: "score", name: "Urgency", function_key: "urgency" });
+    const criteria = ["Low", "Medium", "High"];
+    service.update(scale.id, { instructions: "Grade urgency", criteria });
+    const route = service.createChoice({ name: "Route", function_key: "route" });
+    service.update(route.id, RULE);
+    const refused = async (rule: typeof route, answers: Record<string, unknown>) => {
+      const preview = service.get(rule.id).last_preview, history = service.listJudgments();
+      reply(answers);
+      await assert.rejects(service.preview(rule.id, "Rejected"), { code: "actions.output_invalid" });
+      assert.deepEqual(service.get(rule.id).last_preview, preview);
+      await assert.rejects(service.invoke(rule.function_key, "Rejected"), { code: "actions.output_invalid" });
+      assert.deepEqual(service.listJudgments(), history);
+    };
+
+    await t.test("a weighted score keeps its precision, scale and probabilities", async () => {
+      const probabilities = { "0": 0, "1": .95, "2": .05 };
+      reply({ urgency: { type: "score", score: 1.05, probabilities, confidence: .91 } });
+      await service.preview(scale.id, "Delayed dispatch");
+      assert.partialDeepStrictEqual(service.get(scale.id).last_preview, { score: 1.05, legend: criteria, probabilities, confidence: .91 });
+      const result = await service.invoke("urgency", "Delayed dispatch");
+      assert.deepEqual(result.data, { score: 1.05, legend: criteria });
+      assert.deepEqual(result.probabilities, probabilities);
+      assert.equal(result.confidence, .91);
+      for (const score of [-.01, 2.01]) await refused(scale, { urgency: { score } });
+      for (const score of [0, 2]) {
+        reply({ urgency: { score } });
+        assert.equal((await service.invoke("urgency", "Endpoint")).data.score, score);
+      }
+    });
+    await t.test("a missing or malformed required choice leaves the previous answer intact", async () => {
+      reply({ route: { choice: "yes" } });
+      await service.preview(route.id, "First");
+      assert.equal(service.get(route.id).last_preview?.choice, "yes");
+      await refused(route, {});
+      for (const value of [null, {}, { choice: null }, { choice: false }, { choice: "" }, { choice: "other" }])
+        await refused(route, { route: value });
+      reply({ route: { choice: "no" } });
+      assert.equal((await service.preview(route.id, "Recovered")).last_preview?.choice, "no");
+    });
+    await t.test("probabilities and confidence cannot go outside the unit interval", async () => {
+      reply({ route: { choice: "yes", probabilities: { yes: 1, no: 0 }, confidence: 1 } });
+      const first = (await service.preview(route.id, "Certain")).last_preview;
+      assert.deepEqual(first?.probabilities, { yes: 1, no: 0 });
+      for (const value of [-.3, 1.3, "0.5"]) {
+        await refused(route, { route: { choice: "yes", probabilities: { yes: value } } });
+        await refused(route, { route: { choice: "yes", confidence: value } });
+      }
+      for (const probabilities of [null, [], { other: 1 }])
+        await refused(route, { route: { choice: "yes", probabilities } });
+      await refused(scale, { urgency: { score: 1, probabilities: { "3": 1 } } });
+      await refused(scale, { urgency: { score: 1, confidence: 1.4 } });
+      reply({ route: { choice: "no", probabilities: { yes: .5, no: .5 }, confidence: 0 } });
+      assert.equal((await service.invoke("route", "Tie")).confidence, 0);
+    });
+    for (const operation of ["preview", "invoke"] as const) await t.test(`TypeSafe ${operation} rechecks the connection after final authorization`, async () => {
+      const client = typedActionClient(f.host.homeActionClient());
+      const person: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" },
+        permissions: ["functions:manage", "functions:invoke"] };
+      reply({ urgency: { score: 1 } });
+      const previous = (await service.preview(scale.id, "Original")).last_preview;
+      const history = service.listJudgments();
+      let answered = false, changed = false;
+      f.answer(async () => {
+        answered = true;
+        return { model: "judge-model", answers: { urgency: { score: 1.05 } } };
+      });
+      const run = (caller: ActionCallContext) => operation === "preview"
+        ? client.invoke(caller, functionAuthoringActions.preview, { id: scale.id, input: "New" }).then(result => result.function.last_preview?.score)
+        : client.invoke(caller, functionsActions.invoke, { function_key: "urgency", input: "New" }).then(result => result.data.score);
+      await assert.rejects(run({ ...person, async validate_authority() {
+        if (!answered || changed) return;
+        withConnectorConnections(f.home, store => {
+          store.setEnabled(connection.connection_id, false);
+          store.setEnabled(connection.connection_id, true);
+        });
+        changed = true;
+      } }), { code: "actions.configuration_changed" });
+      assert.equal(changed, true);
+      assert.deepEqual(service.get(scale.id).last_preview, previous);
+      assert.deepEqual(service.listJudgments(), history);
+      assert.equal(await run(person), 1.05);
+      if (operation === "preview") assert.equal(service.get(scale.id).last_preview?.score, 1.05);
+      else assert.equal(service.listJudgments().length, history.length + 1);
+    });
+  });
+}));
 
 test("124-3a a Home with no judging service judges with the person's default model, says no percentage, and TypeSafe is one of the models they may pick", async t => fixture(async f => {
   const inference = await resolvePrologueInference(f.home), asked: string[] = [];

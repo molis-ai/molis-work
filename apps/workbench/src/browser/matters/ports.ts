@@ -1,7 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { NotificationPutOff } from "@molis-ai/molis-work-contracts/services/notifications";
 import type { BackgroundTaskRow, WorkLineEvent, WorkPathStep } from "@molis-ai/molis-work-contracts/services/mainline";
-import type { MainlineViewResponse } from "../mainline-ui.js";
+import type { MainlineContentEntryView, MainlineViewResponse } from "../mainline-ui.js";
 
 /** What waits on the person and what is under way, as this window last read it: the bar at the bottom, its cards and this page show the one state. */
 export interface MattersLine {
@@ -37,7 +37,7 @@ export interface MattersHost {
   openPage(): boolean;
   /** Hands the matter to the Assistant, in a new conversation that belongs to it. */
   ask(words: string, itemId: string): Promise<boolean>;
-  putIn(itemId: string): void;
+  putIn(itemId: string, entries?: readonly MainlineContentEntryView[]): void;
   /** The column at the left, which the line may stand in. Lending it changes nothing the person keeps: given back, it is as they had it. */
   readonly column: { readonly list: HTMLElement | null; isOpen(): boolean; lend(on: boolean): void; changed(run: () => void): void };
 }

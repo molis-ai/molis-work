@@ -45,7 +45,7 @@ test("at the choice limit and beyond, the person reaches every item and only ans
     assert.deepEqual((await read()).requirements.map(item => item.person), ["pending", "pending"]);
   });
 
-  for (const count of [29, 30, 31, 100, 101]) await t.test(`${count} pending requirements`, async () => {
+  for (const count of [29, 30, 31, 100, 101]) await t.test(`${count} pending requirements`, async example => {
     const { subject, read } = await setup(count);
     const view = await read();
     const review = (draft?: unknown) => home.web.post<ReviewRequest>(base + "/api/project-approvals/request", {
@@ -65,12 +65,15 @@ test("at the choice limit and beyond, the person reaches every item and only ans
       }
     } else {
       assert.equal(view.review_reference, undefined);
-      await assert.rejects(review(), "there must be no whole-delivery choice past the limit");
+      await assert.rejects(review(), { code: "actions.input_invalid" }, "there must be no whole-delivery choice past the limit");
       const accepts = view.requirements.map(({ id, version }) => ({ id, version }));
-      await assert.rejects(review({ version: "v1", accepts, returns: [] }));
-      await assert.rejects(home.web.post(api + "/decide", { subject, version: "v1", accepts, returns: [] }));
+      await assert.rejects(review({ version: "v1", accepts, returns: [] }), { code: "actions.input_invalid" });
+      await assert.rejects(home.web.post(api + "/decide", { subject, version: "v1", accepts, returns: [] }), { code: "actions.input_invalid" });
     }
-    const page = await browser.page();
+    // Close each live event page before the next case. The Host closes before the parent browser hook.
+    const context = await browser.context();
+    example.after(() => context.close());
+    const page = await context.page();
     await page.viewport(1440, 900);
     await page.command("Page.navigate", { url: home.origin + base + "/" });
     const key = "todo-planned:" + subject.subject.id;

@@ -898,6 +898,12 @@ test("RAC-2412 S-47 the Home model dialog keeps only the parameters its page rea
   assert.equal(connectors.searchParams.get("setup"), "s-1");
   assert.equal(connectors.searchParams.get("connector"), "notion");
   assert.equal(connectors.searchParams.get("x"), null);
+  const subscription = new URL(await homeModelAddress("/settings/subscription?project=p1&x=1#frag"));
+  assert.equal(subscription.pathname, "/settings/subscription");
+  assert.equal(subscription.searchParams.get("project"), "p1");
+  assert.equal(subscription.searchParams.get("x"), null);
+  assert.equal(subscription.searchParams.get("embed"), "1");
+  assert.equal(subscription.hash, "");
 });
 
 test("RAC-2412 S-47 the access declaration lists exactly what the access page reader reads", async () => {

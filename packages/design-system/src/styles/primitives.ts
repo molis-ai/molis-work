@@ -1,5 +1,5 @@
 /** Shared mw-* control language. Loaded with the visual foundation. */
-import { CONTAINED_FOCUS, FIELD_FOCUS, PRIMITIVE_PLUGIN_DIR } from "./controls.js";
+import { CONTAINED_FOCUS, FIELD_FOCUS, FIELD_FOCUS_FORCED_COLORS, PRIMITIVE_PLUGIN_DIR } from "./controls.js";
 import {
   PRIMITIVE_PLUGIN_CALENDAR,
   PRIMITIVE_PLUGIN_CONTROLS,
@@ -139,6 +139,7 @@ const PRIMITIVE_SHELL_EXTRAS = `
     font-variant-numeric: tabular-nums;
   }
   .mw-otp__cell:focus-visible { ${FIELD_FOCUS}; background-color: var(--popover, var(--paper)); }
+  @media (forced-colors: active) { .mw-otp__cell:focus-visible { ${FIELD_FOCUS_FORCED_COLORS}; } }
   .mw-slider-field {
     display: grid; gap: 4px; width: min(280px, 100%);
   }

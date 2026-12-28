@@ -4,7 +4,7 @@ On the caller's own grants, it reads on demand a project's work line (the events
 
 It also manages each person's mainline in each project ([mainline](../../specs/work-mainline/spec.md), [contract design](../../specs/work-mainline/contract-design.md)): items, groups and arrangement, the current item, and the "add to" links. This is the only thing it stores. It lives in the Home block `home` (`MAINLINE_HOME_TABLES` in `<Home>/home/home.db`, see [HOME-DATA.md](../../docs/system/HOME-DATA.md)) and holds only the names of light items, object references and arrangement; an object's title, status and next step are read from the source each time with the caller's identity.
 
-Package name: `@molis-ai/molis-work-service-mainline`. A workspace-internal package, assembled by the Host into `mainline.line.read`, `attention.waiting.read`, `mainline.place`, `background.tasks.read` and `background.tasks.command` of `system.mainline`. When there is a Home it adds the sixteen mainline actions (`mainlineItemActions`: read the mainline, item as subject, create, turn into an object, rename, move, complete, remove, group, switch, the things inside an item, and the five steps of the `holds` link).
+Package name: `@molis-ai/molis-work-service-mainline`. A workspace-internal package, assembled by the Host into `mainline.line.read`, `attention.waiting.read`, `mainline.place`, `background.tasks.read` and `background.tasks.command` of `system.mainline`. When there is a Home it adds the mainline actions (`mainlineItemActions`: read the mainline, item as subject, create, turn into an object, rename, move, complete, remove, group, switch, the things inside an item, and the five steps of the `holds` link).
 
 ## A typical call
 
@@ -22,11 +22,14 @@ The person “makes a Goal” on the mainline: `mainline.items.create` hands ove
 
 Use `mainline.items.contents` to read the objects inside an item. The caller may pass `page_size`, and passes the returned `next_cursor` as the next `cursor`, until the last page returns `null`. Every time it checks the item against the person and the project; the first page also contains the links the source supplies and any read problems.
 
+Someone asks how two matters bear on each other: `relations.find` hands over to `findRelations` ([src/relation-actions.ts](src/relation-actions.ts)). The Host gives it what was done to which object (`objectTouches` of the work records), whose conversation a session is, and which conversation waits for which. `relationsAmong` ([src/relations.ts](src/relations.ts)) only computes from that; names are then read as the caller, and what it cannot read, or the person keeps from AI, is left out with its relation. Nothing found is stored. `relations.decide` finds again and keeps only the person's answer ([src/links.ts](src/links.ts)); `relations.undo` takes it back. See [contract design §11](../../specs/work-mainline/contract-design.md).
+
 ## Where to read the code
 
 | File | Purpose |
 | --- | --- |
 | [src/index.ts](src/index.ts) | `readWorkLine`, `gatherWorkEvents` (asks the registrants one by one; the home-page item read also uses it), `readWaiting` (the unified read of what needs you), `placeTask` (placement and changing the destination; with `item` it puts the task into the item), `readBackgroundTasks`, `runBackgroundTaskCommand`, and the checks of one row and one answer (`backgroundTaskRow`, `backgroundTaskRows`, `backgroundTaskOrigin`) |
+| [src/relations.ts](src/relations.ts), [src/relation-actions.ts](src/relation-actions.ts), [src/links.ts](src/links.ts) | How matters bear on each other: the rule, the three actions, and what the person settled |
 | [src/items.ts](src/items.ts) | The mainline store (`MAINLINE_HOME_TABLES`, internal `MainlineStore`, `createMainlineService`, `purgeMainlineProject`) and actions: `readMainline`, `createItem`, `convertItem`, arrangement and groups, the `holds` link, `placeInItem`, `itemLineScope`, `itemSources`, and `readable` |
 
 The contracts are in `@molis-ai/molis-work-contracts/platform/actions` (the task row shape, `defineBackgroundTasksAction`) and `@molis-ai/molis-work-contracts/services/mainline` (the two system actions, the rows read, the refusal error codes). The Host wiring is in [apps/local-host/src/mainline-actions.ts](../../apps/local-host/src/mainline-actions.ts), and the workbench's entry is in [apps/local-host/src/mainline-http.ts](../../apps/local-host/src/mainline-http.ts). Cross-project background tasks are read from each partition's overview table (`background_task` rows, [apps/local-host/src/home-overview.ts](../../apps/local-host/src/home-overview.ts), batch 108) and no longer ask each open project one by one.

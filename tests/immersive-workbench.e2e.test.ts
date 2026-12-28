@@ -223,7 +223,10 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   assert.equal(afterAdd.find(item => item.project_id === otherId)!.plugins.includes(builtinPluginUuid("git")), false, "only the selected project gains Git");
   await waitFor("document.body.dataset.desktopSurface === 'market' && !document.querySelector('[data-market-project]').disabled");
   await evaluate("(()=>{let q=document.querySelector('[data-market-search]');q.value='Git';q.dispatchEvent(new Event('input',{bubbles:true}));})()");
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-market-plugin]:not([hidden])')].map(x=>x.dataset.marketPlugin)"), [builtinPluginUuid("git")]);
+  // A search looks in what each card says, so another plugin that names Git in its summary is found too.
+  const found = await evaluate<{ id: string; text: string }[]>("[...document.querySelectorAll('[data-market-plugin]:not([hidden])')].map(x=>({id:x.dataset.marketPlugin,text:x.textContent}))");
+  assert.ok(found.some(({ id }) => id === builtinPluginUuid("git")) && !found.some(({ id }) => id === builtinPluginUuid("feed")), JSON.stringify(found.map(({ id }) => id)));
+  for (const { id, text } of found) assert.match(text, /git/iu, id);
   await click('[data-plugin-strip] [data-plugin-id="artifacts"]');
   await waitFor("document.querySelector('[data-artifact-directory] .artifact-version-list')");
   await evaluate("window.__workbenchInstance=document.querySelector('[data-workspace]')");

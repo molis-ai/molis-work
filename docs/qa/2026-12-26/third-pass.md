@@ -102,7 +102,7 @@
 | 58 | 46 | [BL-b124-2-acceptance](../../../specs/backlog/BL-b124-2-acceptance.md) · 真实服务账号连接与撤权 | 待实测 | #4092 已补 GitHub 和 DeepSeek 的连接、本地停用、移除与重连。本轮未连接个人账号。余下 Google 三项、Tavily、Brave 及服务端撤权恢复按新清单保留。 |
 | 59 | 55 | [BL-b37-generated-home-mainline-acceptance](../../../specs/backlog/BL-b37-generated-home-mainline-acceptance.md) · 生成首页与事项工作台 | 待实测 | 本轮画面为普通项目与受控数据，原单要求生成首页和事项工作台共用一组真实内容，保持未测。 |
 | 60 | 59 | [BL-b44c-acceptance](../../../specs/backlog/BL-b44c-acceptance.md) · 桌面热键、剪贴板和拖入 | 部分通过 | 测试系统目录框与桌面资料入口。全局热键、跨应用剪贴板、权限变化和系统拖放尚未整体验证。 |
-| 61 | 67 | [BL-b99-acceptance](../../../specs/backlog/BL-b99-acceptance.md) · Coding 并行修改与删除 | 部分通过 | 重测新建工作树、检查未提交修改、确认移除并刷新。仍缺真实多写手同轮增、改、删后的批准、清单回看和恢复。 |
+| 61 | 67 | [BL-b99-acceptance](../../backlog-removed.md) · Coding 并行修改与删除 | 部分通过 | 重测新建工作树、检查未提交修改、确认移除并刷新。仍缺真实多写手同轮增、改、删后的批准、清单回看和恢复。 |
 | 62 | 77 | [BL-memory-own-app-walkthrough](../../../specs/backlog/BL-memory-own-app-walkthrough.md) · 本人在日常应用中的体验 | 待实测 | 要求本人在日常应用比较两个项目的准确度、便利性和用量。未触碰个人数据，也未代签。 |
 | 63 | 78 | [BL-resident-runtime-acceptance](../../../specs/backlog/BL-resident-runtime-acceptance.md) · 休眠后处理错过的任务 | 待实测 | 项目空闲休眠与整机睡眠是两种情形。未合盖或更改常驻设置，仍缺睡过真实定时点后菜单栏补做、跳过及退出提示。 |
 

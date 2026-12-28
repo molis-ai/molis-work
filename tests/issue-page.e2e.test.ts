@@ -24,6 +24,23 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   await main.click("[data-issue-id]");
   await main.waitFor("document.querySelector('[data-issue-text]').textContent");
   assert.equal(await main.evaluate("document.querySelector('[data-issue-text]').textContent"), raw);
+  await browser.click("[data-directory-toggle]");
+  const group = `.mw-text-dir__group[data-directory-place="${builtinPluginUuid("issues")}"]`;
+  await browser.waitFor(`document.querySelector('[data-dir-owner="${builtinPluginUuid("issues")}"] [data-dir-search]')?.checkVisibility()`);
+  await browser.click(group);
+  await main.waitFor("document.querySelector('[data-issue-id]')?.checkVisibility() && !document.querySelector('[data-issue-back]').checkVisibility()");
+  await main.click("[data-issue-id]");
+  await main.waitFor("document.querySelector('[data-issue-edit]')?.checkVisibility()");
+  await main.click("[data-issue-edit]");
+  await main.click("[data-issue-editor] [name=title]");
+  await main.frameCommand("Input.insertText", { text: "Draft" });
+  await browser.click(group);
+  await main.waitFor("document.querySelector('[data-issue-dialog]')?.open");
+  await main.click('[data-issue-dialog] [value="cancel"]');
+  await main.waitFor("!document.querySelector('[data-issue-dialog]').open && document.querySelector('[data-issue-editor] [name=title]').value.includes('Draft')");
+  await browser.click("[data-directory-toggle]");
+  await main.click("[data-issue-cancel]");
+  await main.waitFor("document.querySelector('[data-issue-edit]')?.checkVisibility()");
   await main.click("[data-issue-back]");
   await main.waitFor("document.activeElement?.hasAttribute('data-issue-id')");
   await capture.chord();
@@ -72,6 +89,47 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   assert.equal(items[0]?.title, "Saved from capture");
   assert.equal(items[0]?.type, "feature");
   assert.equal((await capture.read(items[0]!.id)).description, raw);
+});
+
+test("Issues keeps the edited record and returns to its filtered directory after selecting it again", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "empty", undefined, null);
+  assert.ok(browser);
+  await browser.setViewport(1440, 900);
+  await personalIssues(browser);
+  const id = builtinPluginUuid("issues");
+  const main = await pluginFrameBrowser(t, browser, id);
+  const create = (title: string) => browser.web.post<{ id: string }>(ISSUES_API + "/create", { type: "bug", title, description: title });
+  await create("Supplier quote");
+  const issue = await create("Delivery date");
+  await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + ISSUES_PAGE }, browser.sessionId));
+  const original = `[data-issue-id="${issue.id}"]`;
+  await main.waitFor(`document.querySelector('${original}')?.checkVisibility()`);
+  await main.click(original);
+  await main.waitFor("document.querySelector('[data-issue-edit]')?.checkVisibility()");
+  await main.click("[data-issue-edit]");
+  const field = "[data-issue-editor] [name=title]";
+  await main.click(field);
+  await main.frameCommand("Input.insertText", { text: "Draft" });
+  await main.waitFor(`document.querySelector('${field}').value.includes('Draft')`);
+
+  await browser.click("[data-directory-toggle]");
+  const owner = `[data-dir-owner="${id}"]`;
+  const rows = `document.querySelectorAll('[data-directory-plugin="${id}"][data-directory-row]')`;
+  await browser.waitFor(`${rows}.length === 2`);
+  await browser.click(owner + " [data-dir-search]");
+  await browser.command("Input.insertText", { text: "Delivery" }, browser.sessionId);
+  await browser.waitFor(`${rows}.length === 1 && ${rows}[0].dataset.directoryRow === "${issue.id}"`);
+  await browser.click(`.mw-text-dir__group[data-directory-place="${id}"]`);
+  const found = "document.querySelector('[data-page-directory-query]')?.value === 'Delivery' && document.querySelectorAll('[data-page-directory-row]').length === 1";
+  await main.waitFor(found);
+  await main.click("[data-page-directory-row]");
+  await main.waitFor(`document.querySelector('${field}')?.checkVisibility()`);
+  assert.ok(await main.evaluate(`document.querySelector('${field}').value.includes('Draft')`));
+  await main.click("[data-issue-back]");
+  await main.waitFor("document.querySelector('[data-issue-dialog]')?.open");
+  await main.click('[data-issue-dialog] [value="confirm"]');
+  await main.waitFor(found);
+  assert.equal(await main.evaluate("document.activeElement?.hasAttribute('data-page-directory-row')"), true);
 });
 
 test("closing a nested capture frame keeps the next Tab in the visible workbench", { timeout: 90_000 }, async t => {

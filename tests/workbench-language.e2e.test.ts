@@ -1,5 +1,6 @@
 import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { pagePack } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import type { IncomingMessage } from "node:http";
 import test, { type TestContext } from "node:test";
@@ -413,9 +414,12 @@ test("FSS-20 FSS-38 FSS-74 an installed code package loads again in the chosen l
   await child.click("[data-record-id] [data-select]");
   await child.waitFor("document.querySelector('[data-detail-open] .detail-meta span')?.textContent === 'Visibility · Personal'");
   assert.equal(await child.evaluate("document.querySelector('[data-detail-open] h2').textContent"), "保存摘记");
+  const todoSummary = pagePack("todo", "en").messages["todo.directory.summary"];
+  assert.ok(todoSummary);
+  assert.notEqual(todoSummary, pagePack("todo", "zh").messages["todo.directory.summary"]);
   assert.deepEqual(await b.evaluate(`[document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3').textContent, document.querySelector('[data-market-plugin="${builtinPluginUuid("todo")}"] h3').nextElementSibling.textContent,
     JSON.parse(document.querySelector('#workbench-plugin-titles').textContent)[${JSON.stringify(surface)}]]`),
-  ["Todo", "Track your to-dos, plan what’s due today, and follow up on items waiting on others.", "Reading notes"]);
+  ["Todo", todoSummary, "Reading notes"]);
   const deletionLabel = () => b.evaluate<string>(`molisWorkRequest(${JSON.stringify("/api/settings/projects/" + b.projectId + "/delete-scope")}, {control:true})
     .then(scope => scope.owners.find(owner => owner.owner_id === ${JSON.stringify(plugin)})?.label)`);
   assert.ok((await deletionLabel()).includes("Reading notes"), "the project's deletion list uses the installed release's words");

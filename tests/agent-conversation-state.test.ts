@@ -298,6 +298,28 @@ test("a goal of the whole board counts what was open when it was written and wha
   assert.equal((await adapter.conversation!.read(c.session)).goal?.description, "提醒发出去", "ending the conversation does not take their words away");
 });
 
+test("a goal of the whole board: ending the conversation with steps still to do does not leave it reached by the ones already done", { timeout: 60_000 }, async t => {
+  const c = await conversation(t, [
+    list([{ id: "draft", title: "写提醒" }, { id: "print", title: "打印" }, { id: "post", title: "贴出去" }]), () => take("draft"), finish("draft"),
+    () => take("print"), report("print", "blocked", "打印机要你开"), report("post", "blocked", "等打印"), () => "等你开打印机。",
+    () => openTask("rest", "打印并贴出去"), finish("rest"), () => "都贴好了。",
+  ]);
+  const { adapter } = c.at;
+  await adapter.conversation!.setGoal(c.session, { description: "提醒贴在门口", with_open_steps: true });
+  await ended(adapter, await c.start("开始吧"));
+  assert.deepEqual(await standing(adapter, c.session), { state: "open", done: 1, total: 3, open: ["print", "post"], stopped: 0 });
+  await adapter.sessionLifecycle!.end(c.session);
+  await adapter.sessionLifecycle!.unarchive(c.session);
+  assert.deepEqual(await standing(adapter, c.session), { state: "open", done: 0, total: 0, open: [], stopped: 0 }, "what was left was cancelled with the conversation, not done");
+  await ended(adapter, await c.start("接着做"));
+  assert.match(c.seen[7]!, /state\\+":\\+"open/);
+  assert.deepEqual([c.script.length, await standing(adapter, c.session)], [0, { state: "met", done: 1, total: 1, open: [], stopped: 0 }]);
+  // Nothing was left this time: what is reached stays reached.
+  await adapter.sessionLifecycle!.end(c.session);
+  await adapter.sessionLifecycle!.unarchive(c.session);
+  assert.deepEqual(await standing(adapter, c.session), { state: "met", done: 1, total: 1, open: [], stopped: 0 });
+});
+
 test("a goal of the whole board: the person's own end of the last step reaches it at once, and a question after they stopped the work is only answered", { timeout: 60_000 }, async t => {
   const reached = Promise.withResolvers<void>();
   const c = await conversation(t, [

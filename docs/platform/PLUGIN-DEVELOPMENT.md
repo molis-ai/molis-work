@@ -134,6 +134,27 @@ A plugin's front page starts with `renderPageHead` from `@molis-ai/molis-work-pl
 
 When you use the list container or the multi-select bar, add `style_features: ["list-stage"]` to the Manifest's `ui` so the page frame loads the styles of these two components. This page needs no directory declaration. The component shows content by pane width and `view`; opening and going back hook into the page's existing navigation. For continuous sorting you may use `mode: "split"`; a narrow window still needs the current `view`. Only the separate `renderStageDetailBar`, if you choose it, produces its back button. When multi-select is supported, reuse the selection count the page already computes; the batch bar and the list do not keep separate copies.
 
+### A full directory in the page
+
+Use `renderDirectoryPage` from `@molis-ai/molis-work-plugin-sdk/ui` inside the standard plugin stage. Supply the page head, optional view choices with counts and the page body. Put your full list, empty and error states, paging and batch actions in that body. The stage shows this list while `data-expanded="false"`. Open the selected record in the sibling `.plugin-stage-workspace` and switch the stage to `data-expanded="true"`. Return to the list with its search, selection and scroll position. [Feed](../../plugins/native/feed/src/browser/workbench.ts) and [Inbox](../../plugins/native/inbox/src/browser/workbench.ts) use this pattern.
+
+The [workbench directory](#optional-controls-on-a-directory-group) beside the page is a separate, short list. To carry the current search and filters into the complete page, declare `tools.page` and handle the incoming query. The page remains usable on its own. Plugins can also keep their own navigation.
+
+For a page whose normal view is a board, comparison or editor, you can reuse the frame's list. Give the existing read action to both ends. The handler builds sections from the rows the caller may see. The frame requests the same action and swaps in the standard directory when asked.
+
+```ts
+// In the plugin's action bindings
+bindTitleDirectoryHandler(directoryList, caller => sectionsFor(caller), {
+  states: ["waiting", "running"],
+})
+
+// In the page client, with the same capability ID as directoryList
+host.bindDirectoryPage?.({ capability_id: "notes.directory.list", title })
+renderPageHead({ title, directory: true })
+```
+
+Use `renderDirectoryButton()` for a custom head. The button works with the left column closed. If your page already shows its complete unfiltered list, pass `nativeList: true` to the binding. Selecting the group with no terms then opens that list. With search or filters, the shared page shows all matches in batches. Items open in their owner's usual view and collections target the main `workbench` surface. Bind once per page. A page with its own full search can instead handle `detail.directory` directly, as above.
+
 ### Selecting multiple items in a list
 
 Give the list `role="listbox" aria-multiselectable="true"` and each row `role="option"` and a stable record key. Bind once when the page mounts. After replacing, sorting or filtering rows, call `refreshSelection()`. It removes hidden, disabled and missing records from the same selection set, updates the rows and calls `onChange` to refresh the batch actions.
@@ -180,6 +201,8 @@ bindDirectoryListHandler(directoryList, () => [
 
 ### Optional controls on a directory group
 
+For a complete collection, use `bindTitleDirectoryHandler` or return `titleDirectory(sections, input, options)` from an existing owner binding. Both match titles and any declared states before slicing. They preserve the owner's order and return a search control, the `directory` page ID by default, and any supplied `add` action. The results skip `input.offset` matching rows and count only rows beyond the returned window in `more`. Omit the offset for a preview. A store with its own paging or full-text search should match within the store and supply its own group controls.
+
 A plugin may keep its own navigation and choose any subset of search, filters and add. Return sections alone for plain groups. To opt in, return `{ sections, tools }` from the same handler, including when there are no matches. The workbench draws the controls beside the group name, keeps each group's input separate and sends only that group's terms to its read action.
 
 ```ts
@@ -197,12 +220,13 @@ bindDirectoryListHandler(directoryList, (_caller, { search, filters }) => {
 })
 ```
 
+- Set `tools.page` to your list view ID to receive `detail.directory` (a `DirectoryPageQuery`) on the page's `molis-work:select-item` event. Choosing the group name or remaining count opens that view with just this group's search and filter values. Apply the defaults for missing terms and read the full page with its normal permissions and pagination. Ordinary row and add actions keep their own destinations.
 - Give each filter a stable ID and each choice a stable value. The first choice is the default and is omitted from the query. The first filter is shown directly in the menu. Later filters open one level deeper. Use plugin text keys or literal user-provided names.
 - Apply your normal read permissions. Match and order before limiting. When limiting at the store, return `more` for matches the store omitted. The SDK counts any additional rows it clips.
 - Return `{ sections, partial: true }` when you can only read some of the sources. This works with or without `tools`. The workbench keeps the rows available, offers retry and withholds the total and empty message until a complete read. For a failed read, throw the action error as usual.
 - Opening a result can itself remove a match (for example, marking a message read). When the workbench passes `input.opened` for that result, you may keep it in the same authorized query and mark the row `retained: true` to exclude it from the count. Search, other filters and access checks still apply.
 - Add opens your own view (with an optional `panel`) or your own declared intake (`target: "intake"` and its ID). The directory read never creates anything.
-- When a directory column is beside the page, the frame sets `html[data-directory-beside]`. A reader may hide its local list during reading, as [Feed](../../plugins/native/feed/src/styles.ts) does. A floating directory does not set this attribute. Keep the page usable on its own.
+- When a directory column is beside the page, the frame sets `html[data-directory-beside]`. Each plugin chooses its layout. A page can show its full list in the body and replace that list with a single open record. A floating directory does not set this attribute. Keep the page usable on its own.
 
 If all objects the directory returns are on the page, you can declare a row selector and the object id's `id_dataset` with `ui.record_row`, as in the [note sample](../../examples/plugin-sample/client.mjs). When the same page also declares `ui.search_row`, opening a record tab looks for the record row by id first, then for the search row by the same id. If an object may be on the next page or outside the filter, listen for `molis-work:select-item` on the root node; when the target arrives, call `event.preventDefault()` and read the object by `detail.itemId`. Keep the existing filter and position when going back to the list. A row declared either way is also what the person drags as that object, by a button or beside its words; a row your page drags itself (`draggable="true"`) stays yours. With the row itself focused, M lists the same places; a key your page handles (`preventDefault`) stays yours. In a list with `aria-multiselectable="true"`, a row with `aria-selected="true"` brings the other selected rows along. A button of your page can do the same without a drag: raise `SURFACE_PUT_EVENT` (`services/contextual`) on it, bubbling, while the person's press is being handled, with the objects by id and title; leave `to` out to have the person choose where. In the desktop app a row dragged to the edge of the window raises `SURFACE_CARRY_OUT_EVENT` on it: a page with files of its own calls `preventDefault()` and `host.nativeFiles.drag(...)` at once, and the drag goes on into other apps.
 

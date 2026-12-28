@@ -17,6 +17,7 @@ import { attachmentFilesByOwner } from "@molis-ai/molis-work-service-materials";
 import { handleWorkbenchDirectoryHttp } from "../apps/local-host/dist/web-project-platform-routes.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codeBundle, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -74,7 +75,24 @@ test("a directory is the person's own read with the platform's types and schemas
   }
 });
 
-test("the workbench asks only the plugins in front, draws folders as sections and gives nothing for a plugin without a directory", { timeout: 120_000 }, async t => {
+test("each official native page answers a directory search even when the project has no items", { timeout: 180_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const pages = PAGE_REGISTRATIONS.filter(entry => entry.directory.includes(join("plugins", "native") + "/"));
+  const plugins = pages.map(entry => entry.manifest.plugin_uuid);
+  assert.ok(plugins.length);
+  const project = await home.project("Native directories", plugins);
+  const reply = await home.request(`/projects/${project.project_id}/api/directory/list`, { method: "POST",
+    body: { plugins, limit: 2, queries: plugins.map(plugin => ({ plugin, search: "directory-no-such-object" })) } });
+  assert.ok(reply.ok, await reply.clone().text());
+  const { groups } = await reply.json() as { groups: { plugin: string; tools?: { page?: string; search?: string }; sections: unknown[] }[] };
+  for (const { manifest, package_name } of pages) {
+    const group = groups.find(item => item.plugin === manifest.plugin_uuid);
+    assert.ok(group?.tools?.page && group.tools.search?.trim(), package_name + " offers search and a full list");
+    assert.deepEqual(group.sections, [], package_name + " honors the query");
+  }
+});
+
+test("the workbench asks only the plugins in front, draws folders as sections and omits an inactive plugin", { timeout: 120_000 }, async t => {
   const home = await serveHomeRuntime(t), pages = builtinPluginUuid("pages"), diff = builtinPluginUuid("diff");
   const project = await home.project("Directory", [pages]);
   const at = `/projects/${project.project_id}`, post = async <T>(path: string, body: unknown): Promise<T> => {
@@ -92,6 +110,11 @@ test("the workbench asks only the plugins in front, draws folders as sections an
   assert.deepEqual(groups.map(group => [group.plugin, group.more, group.sections.map(section => [section.title, section.rows.map(row => row.title)])]),
     [[pages, 0, [[undefined, ["Loose"]], ["Venue", ["Gate"]]]]]);
   assert.equal(((await read([pages], 1)).groups[0] as { more: number }).more, 1);
+  const results = await post<{ groups: { tools: { search: string }; sections: { title: string; rows: { title: string }[] }[] }[] }>(
+    "/api/directory/list", { plugins: [pages], limit: 1, queries: [{ plugin: pages, search: "gAtE" }] });
+  const hit = results.groups[0]!;
+  assert.deepEqual(hit.sections.map(section => [section.title, section.rows.map(row => row.title)]), [["Venue", ["Gate"]]]);
+  assert.ok(hit.tools.search.trim());
   assert.deepEqual((await read([])).groups, [], "nothing in front, nothing asked");
 });
 

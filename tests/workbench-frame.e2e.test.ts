@@ -46,6 +46,106 @@ async function open(t: TestContext, width = 1440, height = 900, extra: string[] 
   return { ...b, box, key, plugin, row, focus, settle: () => b.evaluate(settled) };
 }
 
+test("directory views carry the current search or filter to the plugin's own list", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  for (const title of ["", "无标题"]) {
+    const page: { document: { title: string } } = await b.web.post(`/projects/${b.projectId}/api/plugins/${PAGES}/pages`, { title });
+    assert.equal(page.document.title, title);
+  }
+  await b.plugin(PAGES);
+  await b.click("[data-directory-toggle]");
+  const group = (id: string) => `[data-dir-owner="${id}"]`;
+  const head = (id: string) => `.mw-text-dir__group[data-directory-place="${id}"]`;
+  const search = group(PAGES) + " [data-dir-search]";
+  await b.waitFor(`document.querySelector('${search}')?.checkVisibility()`);
+  await b.click(search);
+  await b.command("Input.insertText", { text: "Entry" }, b.sessionId);
+  await b.waitFor(`document.querySelector('[data-directory-row][title="Entry guide"]') && !document.querySelector('[data-directory-row][title="Thanks"]')`);
+  await b.click(head(PAGES));
+  const pages = await pluginFrameBrowser(t, b, PAGES);
+  await pages.waitFor("document.querySelector('[data-pages-search]')?.value === 'Entry' && document.querySelector('[data-pages-rows]')?.textContent.includes('Entry guide')");
+  assert.ok(!await pages.evaluate("document.querySelector('[data-pages-rows]').textContent.includes('Thanks')"));
+  // A blank stored title and a literal title have the same visible name in both lists.
+  const query = group(PAGES) + " [data-dir-query]";
+  if (!await b.evaluate(`document.querySelector('${query}')?.checkVisibility()`)) await b.click(search);
+  await b.click(query);
+  await b.evaluate(`document.querySelector('${query}').select()`);
+  await b.command("Input.insertText", { text: "无标题" }, b.sessionId);
+  await b.waitFor(`document.querySelectorAll('[data-directory-row][title="无标题"]').length === 2`);
+  await b.click(head(PAGES));
+  await pages.waitFor(`document.querySelector('[data-pages-search]')?.value === '无标题' &&
+    [...document.querySelectorAll('[data-pages-rows] [data-page-id] strong')].filter(el => el.textContent === '无标题' && el.checkVisibility()).length === 2`);
+  await b.plugin(TODO);
+  const todo = await pluginFrameBrowser(t, b, TODO);
+  await todo.waitFor("document.querySelector('[data-todo-row] .todo-title')?.checkVisibility()");
+  const todoId = await todo.evaluate<string>("document.querySelector('[data-todo-row]').dataset.todoRow");
+  await todo.click("[data-todo-row] .todo-title");
+  await todo.waitFor("document.querySelector('[data-todo-back]')?.checkVisibility()");
+  const menu = group(TODO) + " [data-dir-menu]";
+  await b.waitFor(`document.querySelector('${menu}')?.checkVisibility()`);
+  await b.click(menu);
+  await b.click(group(TODO) + ' [data-dir-value="unscheduled"]');
+  // Keep the first write in flight until a second edit arrives during the return to the list.
+  await todo.evaluate(`{
+    const request = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (init?.method === "POST" && String(url).endsWith("/items/${todoId}")) {
+        window.molisWorkRequest = request;
+        await new Promise(resolve => window.releaseSave = resolve);
+      }
+      return request(url, init);
+    }, request);
+  }`);
+  await todo.click("[data-todo-field=notes]");
+  await todo.frameCommand("Input.insertText", { text: "draft" });
+  await b.click(head(TODO));
+  await todo.waitFor("typeof window.releaseSave === 'function'");
+  await todo.click("[data-todo-field=notes]");
+  await todo.evaluate("document.querySelector('[data-todo-field=notes]').select()");
+  await todo.frameCommand("Input.insertText", { text: "last edit" });
+  await todo.waitFor("document.querySelector('[data-todo-field=notes]').value === 'last edit'");
+  await todo.evaluate("window.releaseSave()");
+  await todo.waitFor("!document.querySelector('[data-todo-back]')?.checkVisibility() && document.querySelector('[data-todo-row] .todo-title')?.checkVisibility()");
+  const saved = await b.web.get<{ item: { notes: string } }>(`/projects/${b.projectId}/api/plugins/${TODO}/items/${todoId}`);
+  assert.equal(saved.item.notes, "last edit");
+  await todo.waitFor(`document.querySelector('[data-todo-view="unscheduled"]')?.getAttribute("aria-pressed") === "true" && document.querySelector('[data-todo-rows]')?.textContent.includes('Renew the projector')`);
+});
+
+test("the shared directory keeps a state filter editable when it finds no images", sandboxTimeout, async t => {
+  const b = await open(t, 1440, 900, ["images"]);
+  if (!b) return;
+  const images = builtinPluginUuid("images");
+  await b.plugin(images);
+  await b.click("[data-directory-toggle]");
+  const menu = `[data-dir-owner="${images}"]`;
+  await b.waitFor(`document.querySelector('${menu} [data-dir-menu]')?.checkVisibility()`);
+  await b.click(menu + " [data-dir-menu]");
+  await b.click(menu + ' [data-dir-value="running"]');
+  await b.click(`.mw-text-dir__group[data-directory-place="${images}"]`);
+  const view = await pluginFrameBrowser(t, b, images);
+  const button = (choice: string) => `[data-page-directory-filters] [data-choice="${choice}"]`;
+  const pressed = (choice: string) => `document.querySelector('${button(choice)}')?.getAttribute('aria-pressed') === 'true'`;
+  await view.waitFor(pressed("running"));
+  const status = "document.querySelector('[data-slot=directory-page] [role=status]').textContent";
+  const empty = await view.evaluate<string>(status);
+  assert.ok(empty.trim());
+  await view.click(button("all"));
+  await view.waitFor(pressed("all"));
+  assert.notEqual(await view.evaluate(status), empty, "empty collection and no match are distinct");
+  await view.click("[data-page-directory-back]");
+  await view.waitFor("document.querySelector('[data-mw-open-directory]')?.checkVisibility()");
+  await b.click(menu + " [data-dir-menu]");
+  await b.click(menu + ' [data-dir-value="all"]');
+  await view.click("[data-images-new]");
+  await view.waitFor("document.activeElement.matches('[data-images-prompt]')");
+  await view.frameCommand("Input.insertText", { text: "Unsent idea" });
+  await b.click(`.mw-text-dir__group[data-directory-place="${images}"]`);
+  await view.waitFor("document.querySelector('[data-images-new]')?.checkVisibility() && !document.querySelector('[data-images-prompt]')?.checkVisibility()");
+  await view.click("[data-images-new]");
+  await view.waitFor("document.activeElement.matches('[data-images-prompt]') && document.activeElement.value === 'Unsent idea'");
+});
+
 test("the directory is closed until asked for, lists what is in front, and is remembered for its space", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;

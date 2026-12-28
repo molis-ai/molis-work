@@ -428,8 +428,10 @@ async function changePicked(ctx: EntryCtx, change: "complete" | "delete" | "move
     if (answer === 2) picked = picked.filter(entry => !entry.series_id);
     scope = answer === 1 ? "thisAndFuture" : "onlyThis";
   }
-  const { changed, restore } = await call<{ changed: number; restore: JellyRestoreReceipt }>(ctx.host, "jelly.entries.change",
-    { entries: picked.map(entry => entry.id), change, scope, ...(day ? { start_date: day } : {}) });
+  const entries = picked.map(entry => entry.id);
+  const { changed, restore } = change === "delete"
+    ? await call<{ changed: number; restore: JellyRestoreReceipt }>(ctx.host, "jelly.entries.delete", { entries, scope })
+    : await call<{ changed: number; restore: JellyRestoreReceipt }>(ctx.host, "jelly.entries.change", { entries, change, ...(day ? { start_date: day } : {}) });
   state.picked.clear();
   await ctx.refresh();
   ctx.toast(change === "complete" ? uiText.text("jelly.batch.completed", { count: changed }) : change === "delete" ? uiText.text("jelly.batch.deleted", { count: changed })

@@ -30,6 +30,7 @@ const ACTION_TEXT = {
   "jelly.series.create": ["jelly.cap.series-create.title", "jelly.cap.series-create.description"],
   "jelly.series.update": ["jelly.cap.series-update.title", "jelly.cap.series-update.description"],
   "jelly.series.delete": ["jelly.cap.series-delete.title", "jelly.cap.series-delete.description"],
+  "jelly.entries.delete": ["jelly.cap.entries-delete.title", "jelly.cap.entries-delete.description"],
   "jelly.entries.change": ["jelly.cap.entries-change.title", "jelly.cap.entries-change.description"],
   "jelly.category.save": ["jelly.cap.category-save.title", "jelly.cap.category-save.description"],
   "jelly.category.delete": ["jelly.cap.category-delete.title", "jelly.cap.category-delete.description"],

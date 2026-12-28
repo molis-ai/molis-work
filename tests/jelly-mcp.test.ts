@@ -46,10 +46,16 @@ test("standard MCP clients share Jelly rows, keep their permissions and can undo
     assert.equal((await reader.callTool({ name: tool("note.save"), arguments: { title: "Denied" } })).isError, true);
     const { item } = await call(a, "item.create", { item: { title: "外部日程", start_date: "2026-10-20" } });
     assert.deepEqual((await call(reader, "calendar.list", { start: "2026-10-01", end: "2026-10-31" })).items.map((row: { id: string }) => row.id), [item.id]);
+    const batch = { entries: [item.id] };
+    assert.equal((await reader.callTool({ name: tool("entries.delete"), arguments: batch })).isError, true);
+    const { restore: entries } = await call(a, "entries.delete", batch);
+    assert.deepEqual((await call(reader, "calendar.list", { start: "2026-10-20", end: "2026-10-20" })).items, []);
     const { restore } = await call(a, "note.delete", { id: note.id });
     await a.close();
     // Undo still works from a client started after the delete: the restore rows travel with the answer, not the session.
     const restarted = await connect(homes[0]!);
+    await call(restarted, "restore", { rows: entries });
+    assert.equal((await call(reader, "item.get", { id: item.id })).item.title, item.title);
     await call(restarted, "restore", { rows: restore });
     assert.equal((await call(reader, "note.get", { id: note.id })).note.body, "核对真正的结果");
     const store = openJellyStore(homes[0]!.home, projects.get(homes[0]!)!.project_id); try { assert.equal(store.read(s => s.get("note", note.id))?.title, "外部笔记"); } finally { store.close(); }

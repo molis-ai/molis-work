@@ -203,6 +203,124 @@ test('sync progress, sizes and counts are whole sentences with the language\'s o
   }
 });
 
+test('retrying device sync must not submit the draft policy or send a pending document', async t => {
+  const { personalSyncFixture, pagesSyncSelection } = await import('./fixtures/personal-sync-coordinator.js');
+  const fixture = personalSyncFixture(t);
+  const client = fixture.clients[0]!;
+  fixture.withStore(0, store => store.create({ title: '仅保留在本机' }));
+  await client.setDevice(true);
+  assert.deepEqual(client.policy().selections, []);
+  const root = new Element();
+  const paths: string[] = [];
+  const attempts: unknown[] = [];
+  const retried = Promise.withResolvers<void>();
+  const saved = Promise.withResolvers<void>();
+  const form = root.querySelector('[data-sync-form]');
+  const fields = root.querySelector('[data-sync-fields]');
+  const automatic = root.querySelector('[data-sync-automatic]');
+  const retry = root.querySelector('[data-sync-retry]');
+  const box = () => fields.children.at(-1)!.children[0]!.children[0]!;
+  const dispatch = (el: Element, name: string, target: Element) => Reflect.apply(el.listeners.get(name)!, el, [{ target, preventDefault() {} }]);
+  Object.assign(root, { querySelectorAll: () => [] });
+  Object.assign(form, { requestSubmit: () => dispatch(form, 'submit', form) });
+  Object.assign(fields, { querySelectorAll: (selector: string) => selector !== 'input:checked' || box().checked ? [box()] : [] });
+  const issue = async (path: string, options: { method: string; body?: { automatic?: boolean } }) => {
+    if (options.method !== 'GET') {
+      paths.push(path);
+      attempts.push(structuredClone(options.body));
+      if (paths.length === 1) throw new Error('device write interrupted');
+      try {
+        if (path === '/api/sync/policy') await client.save(options.body);
+        else if (path === '/api/sync/device') await client.setDevice(options.body?.automatic);
+        else assert.fail('unexpected action ' + path);
+      } finally { (paths.length === 2 ? retried : saved).resolve(); }
+    }
+    return { available: true, ...client.status() };
+  };
+  const realm = {
+    document: { hidden: false, createElement: () => new Element(), querySelector: () => null, addEventListener() {} },
+    t: { text: pageText('zh') }, numberArg, URLSearchParams, molisWorkRequest: Object.assign(issue, { show() {} }),
+  };
+  browserModule('settings/sync/entry', realm).mount(root);
+  await settle();
+  assert.equal(automatic.checked, true);
+  assert.equal(box().checked, false);
+  box().checked = true;
+  Object.assign(box(), { matches: () => false });
+  dispatch(form, 'change', box());
+  automatic.checked = false;
+  dispatch(automatic, 'change', automatic);
+  await settle();
+  assert.equal(automatic.checked, true);
+  assert.equal(retry.hidden, false);
+  retry.listeners.get('click')!();
+  await retried.promise;
+  await settle();
+  assert.deepEqual({
+    paths, selections: client.policy().selections, uploads: fixture.events.length,
+    onDevice: client.status().device.automatic, draft: box().checked,
+  }, {
+    paths: ['/api/sync/device', '/api/sync/device'], selections: [], uploads: 0, onDevice: false, draft: true,
+  });
+  assert.deepEqual(attempts, [{ automatic: false }, { automatic: false }]);
+  dispatch(form, 'submit', form);
+  await saved.promise;
+  await settle();
+  assert.equal(paths.at(-1), '/api/sync/policy');
+  assert.deepEqual(client.policy().selections, [pagesSyncSelection]);
+  assert.equal(fixture.events.length, 0);
+});
+
+test('sync retries respect an unchecked collection until its new scope is saved or discarded', async t => {
+  const { personalSyncFixture, pagesSyncSelection } = await import('./fixtures/personal-sync-coordinator.js');
+  for (const waiting of [true, false]) {
+    const fixture = personalSyncFixture(t);
+    const client = fixture.clients[0]!;
+    await client.save({...client.policy(), selections:[pagesSyncSelection]});
+    fixture.withStore(0, store => store.create({ title: '待上传的私人文档' }));
+    const root = new Element(), form = root.querySelector('[data-sync-form]'), fields = root.querySelector('[data-sync-fields]');
+    const paths: string[] = [];
+    let run: Promise<void> | undefined;
+    Object.assign(root, { querySelectorAll: () => [] });
+    const issue = async (path: string, options: { method: string }) => {
+      if (options.method !== 'GET') {
+        paths.push(path);
+        if (path === '/api/sync/run') { run = client.run(); await run; }
+      }
+      const status = client.status();
+      const problem = {key:'other', reason:'blocked', waiting, direction:'upload'};
+      return { available:true, ...status, collections:status.collections.map(row => ({
+        ...row, waitingCount:+waiting, conflicts:waiting ? [problem] : [], failures:waiting ? [] : [problem],
+      })) };
+    };
+    browserModule('settings/sync/entry', {
+      document:{hidden:false,createElement:()=>new Element(), querySelector:()=>null, addEventListener(){}},
+      t:{text:pageText('zh')},numberArg,URLSearchParams,molisWorkRequest:Object.assign(issue,{show(){}}),
+    }).mount(root);
+    await settle();
+    const box = fields.children.at(-1)!.children[0]!.children[0]!;
+    assert.equal(box.checked, true);
+    Object.assign(fields, { querySelectorAll: () => [box] });
+    Object.assign(box, {checked:false, matches:()=>false});
+    Reflect.apply(form.listeners.get('change')!, form, [{target:box}]);
+    const button = root.querySelector('[data-sync-conflicts]').children.at(-1)!.children.at(-1)!;
+    button.listeners.get('click')!();
+    await settle();
+    await run;
+    assert.deepEqual({paths, uploads:fixture.events.length}, {paths:[], uploads:0});
+    assert.equal(box.checked,false);
+    assert.equal(root.querySelector('[data-sync-error]').textContent,pageText('zh')('workbench.settings-sync.save-before-syncing'));
+    root.querySelector('[data-sync-reload]').listeners.get('click')!();
+    await settle();
+    assert.equal(box.checked,true);
+    button.listeners.get('click')!();
+    await settle();
+    await run;
+    assert.deepEqual(paths,[waiting ? '/api/sync/run' : '/api/sync/retry-item']);
+    if (waiting) assert.equal(fixture.events.length,1);
+  }
+});
+
 test('the sync indicator says the running transfer as one sentence', async () => {
   const indicator = new Element() as Element & { title?: string };
   runInNewContext(SYNC_INDICATOR_SCRIPT, {
@@ -213,6 +331,31 @@ test('the sync indicator says the running transfer as one sentence', async () =>
   });
   await settle();
   assert.equal(indicator.title, 'View sync details · Syncing… 1.2 / 5 MB');
+});
+
+test('a late sync receipt cannot replace an offline indicator until another check succeeds', async () => {
+  const indicator = new Element();
+  const reply = Promise.withResolvers<unknown>();
+  const online = { onLine: true };
+  const events = new EventTarget();
+  let reads = 0;
+  browserModule('settings/sync/indicator', {
+    document: { hidden: false, querySelector: () => indicator, querySelectorAll: () => [indicator], addEventListener() {} },
+    window: events, navigator: online, AbortController, t: { text: pageText('ja') }, numberArg,
+    molisWorkRequest() { reads++; return reply.promise; },
+  });
+  online.onLine = false;
+  events.dispatchEvent(new Event('offline'));
+  reply.resolve({available:true, progress:{complete:true}});
+  await settle();
+  const label = indicator.querySelector('[data-sync-indicator-label]');
+  assert.equal(label.textContent, pageText('ja')('workbench.sync-indicator.offline'));
+  assert.equal(reads, 1);
+  online.onLine = true;
+  events.dispatchEvent(new Event('online'));
+  await settle();
+  assert.equal(reads, 2);
+  assert.equal(label.textContent, pageText('ja')('workbench.sync-indicator.synced-last-check'));
 });
 
 test('workbench client scripts avoid fixed polling loops and membership shell reloads', () => {

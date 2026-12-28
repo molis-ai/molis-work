@@ -21,6 +21,7 @@ import { ensureStorageSpace, openHomeBlockDatabase, personalStorageSpace } from 
 import { personalConfigJournal, personalConfigReplica, portableConfigProblem } from "@molis-ai/molis-work-sync-journal";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { syncRoundResponse } from "./fixtures/sync-round.js";
+import { syncRefusal } from "./fixtures/sync-refusal.js";
 
 // A device keeps what its person wrote even where it may not send it (C-02 export check). When another device changed the same record,
 // the person must still see both copies and pick either one, and the copy that may not leave must stay on this device.
@@ -414,13 +415,13 @@ test("choosing the other device's copy puts no copy of the unsendable one in the
   const registration: SyncRegistration = { selection, title: "Prompts", content: createSyncJsonContent({ spaceId: space.spaceId, authorize: () => {} }),
     refresh: async () => {}, prepare: async () => {}, withReplica: run => run(replica) };
   const requests: { path: string; body: string }[] = [];
-  let head = 0;
+  let head = 0, selected = true;
   const client = new PersonalSync({ home, spaceId: space.spaceId, endpoint: "https://sync.example.test",
     authority: { signal: new AbortController().signal, assertCurrent() {}, accessToken: async () => "synthetic-only" }, registrations: [registration],
     fetch: async (input, init) => {
       const url = new URL(String(input)), body = typeof init?.body === "string" ? init.body : "";
       requests.push({ path: url.pathname, body });
-      const policy = { spaceId: space.spaceId, revision: 1, selections: [selection] };
+      const policy = { spaceId: space.spaceId, revision: selected ? 1 : 2, selections: selected ? [selection] : [] };
       if (url.pathname === "/v1/round") return syncRoundResponse(policy, head);
       if (url.pathname === "/v1/policy") return Response.json(policy);
       if (url.pathname === "/v1/history/pin") return Response.json({ accepted: true, revision: head });
@@ -435,6 +436,7 @@ test("choosing the other device's copy puts no copy of the unsendable one in the
     head = revision;
     replica.receive({ revision, base: revision - 1, key: PROMPT_KEY, operationId: `laptop-${revision}`, value: theirs(`${THEIRS} ${revision}`) });
     const view = client.inspectConflict(namespace, PROMPT_KEY)!;
+    assert.equal(view.local_unsendable === true, mine === MINE);
     requests.length = 0;
     await client.resolve(namespace, PROMPT_KEY, "remote", view.revision, view.state);
     assert.equal(register.edit(PROMPT_KEY)?.body, `${THEIRS} ${revision}`);
@@ -446,4 +448,17 @@ test("choosing the other device's copy puts no copy of the unsendable one in the
   assert.deepEqual(await resolveAgainst(MINE, 2), []);
   assert.ok(requests.every(request => !request.body.includes(LOCAL_PATH)));
   assert.ok(client.recoveries(namespace).length >= 2);
+
+  const local = "Leave this change on this device.";
+  write(local);
+  replica.receive({ revision: 3, base: 2, key: PROMPT_KEY, operationId: "laptop-3", value: theirs("New copy") });
+  const inspected = client.inspectConflict(namespace, PROMPT_KEY)!;
+  assert.equal(inspected.local_unsendable, undefined);
+  selected = false;
+  await client.save({ spaceId: space.spaceId, revision: 1, selections: [] });
+  requests.length = 0;
+  await assert.rejects(client.resolve(namespace, PROMPT_KEY, "remote", inspected.revision, inspected.state), syncRefusal("sync.collection_disabled"));
+  assert.deepEqual(requests, []);
+  assert.equal(register.edit(PROMPT_KEY)?.body, local);
+  assert.equal(replica.inspectConflict!(PROMPT_KEY)?.state, inspected.state);
 });

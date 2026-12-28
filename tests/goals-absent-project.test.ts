@@ -203,10 +203,10 @@ test("PEQ-01 PEQ-02 PEQ-07 PEQ-12 a new project does not enable Goals, opens on 
   assert.doesNotMatch(removedHtml, new RegExp(String.raw`data-plugin-shell-style="${builtinPluginUuid("goals")}"|data-work-surface="${builtinPluginUuid("goals")}"|id="molis-work-data"`), "PEQ-08: Goals surface and bootstrap leave when Goals is removed");
   assert.equal((await fetch(`${prefix}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/directory`)).status, 403, "PEQ-01: Goals routes refused after removal");
 
-  // PEQ-01: Project arrival brief, platform guidance, co-installed plugins (Pages/Coding/Feed/Inbox), and MCP context_resolve all work after removing Goals.
-  const briefRes = await fetch(`${origin}/api/projects/${project.project_id}/brief`);
-  assert.equal(briefRes.status, 200, "PEQ-01: project arrival brief works after removing Goals");
-  assert.match(await briefRes.text(), new RegExp(guidanceText), "PEQ-01: project brief carries platform guidance without Goals");
+  // PEQ-01: The project list's line, platform guidance, co-installed plugins (Pages/Coding/Feed/Inbox), and MCP context_resolve all work after removing Goals.
+  const linesRes = await fetch(`${origin}/api/projects/lines`);
+  assert.equal(linesRes.status, 200, "PEQ-01: the project list reads the project after removing Goals");
+  assert.match(await linesRes.text(), new RegExp(guidanceText), "PEQ-01: with nothing on its line, the list says what its platform guidance says it is");
   const guidanceRead = await fetch(`${prefix}/api/project-guidance`);
   assert.equal(guidanceRead.status, 200);
   const guidanceJson = await guidanceRead.json() as { entries: Array<{ content: string; active: boolean }> };

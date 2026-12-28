@@ -113,7 +113,7 @@ export function nextMorning(): string {
 /** The page's head. It stays while the table under it is drawn again; with nothing yet, the empty page has the one button. */
 export function renderHead(state: ScheduleState): string {
   const total = count(state), some = Boolean(total || state.unread || state.heldUntil), hold = !some ? "" : renderButton({ label: state.heldUntil ? uiText.text("schedule.hold.release") : uiText.text("schedule.hold.until", { time: date(nextMorning(), "time") }), variant: "ghost", attrs: { "data-schedule-act": state.heldUntil ? "release" : "hold" } });
-  return renderPageHead({ title: uiText.text("schedule.directory.name"), ...(total ? { count: state.next ? `${total}+` : String(total) } : {}), ...(some ? { actions: hold + addButton() } : {}), more: { id: "schedule-page-more", help: true } });
+  return renderPageHead({ directory: true, title: uiText.text("schedule.directory.name"), ...(total ? { count: state.next ? `${total}+` : String(total) } : {}), ...(some ? { actions: hold + addButton() } : {}), more: { id: "schedule-page-more", help: true } });
 }
 
 /** Above the table while no model is chosen: how many of the Assistant's cannot run, which comes first, and the one way on. */

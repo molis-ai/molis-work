@@ -187,11 +187,15 @@ function bindDialogDismissal(dialog: HTMLElement, host: WorkBarHost, onDialogTog
   // On a phone the right side stands above the panel and comes down as it goes: what was pressed there gets its click first.
   const settled = afterPress(() => true);
   // What was pressed may be what opens it: then it stays.
-  let asked = false;
+  let asked = false, openedAt = 0;
   // A page beside the conversation is meant to be worked on. Exclusive views still dismiss both layouts below.
   const dismissFloat = () => { if (!dialog.hasAttribute("data-paired")) putAway(); };
   const leave = () => { if (!asked) dismissFloat(); };
-  document.addEventListener("molis:assistant-open", event => { asked ||= (event as CustomEvent<{ open?: boolean } | null>).detail?.open !== false; });
+  document.addEventListener("molis:assistant-open", event => {
+    if ((event as CustomEvent<{ open?: boolean } | null>).detail?.open === false) return;
+    asked = true;
+    openedAt = performance.timeOrigin + event.timeStamp;
+  });
   document.addEventListener("pointerdown", event => {
     asked = false;
     // Opening the directory can suspend pairing before the click settles. That press was still beside the answer.
@@ -202,7 +206,12 @@ function bindDialogDismissal(dialog: HTMLElement, host: WorkBarHost, onDialogTog
     if (dialog.hidden || !target?.closest("[data-tab-workspace], .immersive-titlebar, [data-side-panel]") || target.closest("[data-work-line], [data-work-task-float], [popover], dialog, .mw-menu, .mw-ctx, .mw-ctx-menu")) return;
     settled(leave);
   });
-  window.addEventListener("molis:surface-interaction", dismissFloat);
+  window.addEventListener("molis:surface-interaction", event => {
+    // A frame's earlier press can reach us after the person has already reopened the conversation.
+    const at = (event as CustomEvent<unknown>).detail;
+    if (typeof at === "number" && at < openedAt) return;
+    dismissFloat();
+  });
   const sheet = document.querySelector<HTMLElement>("[data-tab-workspace]");
   if (sheet) new MutationObserver(() => { if (sheet.dataset.exclusive) putAway(); }).observe(sheet, { attributes: true, attributeFilter: ["data-exclusive"] });
   new MutationObserver(onDialogToggle).observe(dialog, { attributes: true, attributeFilter: ["hidden"] });

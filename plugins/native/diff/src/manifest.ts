@@ -11,7 +11,7 @@ import {
   FILE_SNAPSHOT_TYPE,
   type TextDiff,
 } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { createActionDefinition, definePrimaryPageContribution, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, defineDirectoryListAction, definePrimaryPageContribution, objectSchema as object } from "@molis-ai/molis-work-plugin-sdk";
 import { DIFF_PLUGIN_ID, DIFF_TEXT_PREFIX, type DiffSource, type DiffView } from "./comparison.js";
 
 export { DIFF_PLUGIN_ID };
@@ -61,6 +61,7 @@ export type DiffStateInput = InferActionInput<typeof stateInput>;
 interface DiffState { view: DiffView; sources?: readonly DiffSource[] }
 
 export const diffActions = {
+  directoryList: defineDirectoryListAction("diff.directory.list", ["artifact:read"]),
   state: define<DiffState>()("state", { ...base, audiences: [...base.audiences, "plugin"],
     title: "读取差异对比", title_text: { key: "diff.cap.state.title" },
     description: "Read specified saved file versions or the currently selected comparison, preserving version numbers, source, and availability. Read-only — never reads live files from disk.", description_text: { key: "diff.cap.state.description" },

@@ -90,6 +90,8 @@
     "schedule.permission.agent-run.reason": "指定時刻にアシスタントが新しい会話を開き、入力原文どおりに 1 回実行します（読み取り専用）",
     "schedule.permission.workspace-read.reason": "予定した作業で、アシスタントがこのプロジェクトのフォルダ内のファイルを読めるようにします",
     "schedule.permission.sessions-history.reason": "予定した作業で、アシスタントがこのプロジェクトに属するほかの AI ツールの会話を参照できるようにします",
+    "schedule.permission.connections-use.reason": "予定した作業で、アシスタントが接続済みのアカウントの内容（メールの整理など）を読めるようにします",
+    "schedule.permission.feed-read.reason": "予定した作業で、アシスタントが Feed の内容を読めるようにします",
     "schedule.permission.work-records-read.reason": "予定した作業で、アシスタントがこのプロジェクトの作業記録を参照できるようにします（今週のまとめなど）",
     "schedule.permission.model-read.reason": "利用可能なモデルが選択されているか確認します",
     "schedule.permission.actions-invoke.reason": "予定時刻になったらアシスタントに実行を依頼するため",

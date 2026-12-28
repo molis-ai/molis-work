@@ -1,4 +1,3 @@
-import { promises as fs } from "node:fs";
 import { lstat, readdir } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path, { dirname, join } from "node:path";
@@ -147,9 +146,9 @@ export function createLocalUninstallService(options: Omit<MolisWorkUninstallServ
   const projects: UninstallProjectAccess = {
     async inspect() {
       const databasePath = path.join(homeDirectory, "projects", "catalog.db");
-      try { await fs.stat(databasePath); } catch { return { projects: [], conflict: null }; }
       let storage: LocalSqliteStorage | null = null;
       try {
+        if (!await isThere(homeDirectory, databasePath, "file")) return { projects: [], conflict: null };
         storage = new LocalSqliteStorage(databasePath, { readonly: true });
         // The catalog's metadata table is storage's; only a catalog that names this product as its owner has its project list read.
         if (!isOwnedCatalogOwner(new LocalCatalogMetadata(storage.db).owner())) return { projects: [], conflict: readWorkbenchText("workbench.local.error.foreign-catalog", undefined, textArgs({ path: databasePath })) };

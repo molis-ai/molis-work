@@ -77,10 +77,12 @@ async function gitDirectory(t: TestContext) {
     services: { actions, vcs, storage: { get: (key: string) => kept.get(key) ?? null, set: (key: string, value: string) => { kept.set(key, value); }, delete: (key: string) => kept.delete(key) }, ui: { register: unexpected, unregister: unexpected, invalidate: () => { told.count++; } } },
   });
   return { root, git, options, directories, harness, told, invoke: harness.boundActions.invoke,
-    list: (limit: number) => harness.boundActions.invoke(gitActions.directoryList, { limit }),
+    list: (limit: number, search = "") => harness.boundActions.invoke(gitActions.directoryList, { limit, search }),
     state: (page_size: number, cursor?: string | null) => harness.boundActions.invoke(gitActions.state, { page_size, ...(cursor !== undefined ? { cursor } : {}) }),
   };
 }
+
+const tools = { page: "directory", search: { key: "common.directory-list.search" } };
 
 test("Git exposes the owner's project read and distinguishes a missing folder, a plain folder and an empty repository from read failures", async t => {
   assertManifest(gitManifest);
@@ -89,7 +91,7 @@ test("Git exposes the owner's project read and distinguishes a missing folder, a
   assert.equal(source.action.scope, "project");
   assert.deepEqual(source.action.permissions, gitActions.state.action.permissions);
   const { root, git, list, directories, harness } = await gitDirectory(t);
-  const empty = { sections: [], more: 0 };
+  const empty = { tools, sections: [], more: 0 };
   const linked = directories.splice(0);
   assert.deepEqual(await list(10), empty);
   directories.push(...linked);
@@ -133,7 +135,11 @@ test("Git orders conflicts, staged files and changes as on the page and counts a
       return pack.messages[title_text.key];
     }), labels);
   }
-  assert.deepEqual(await list(2), { sections: [all.sections[0], { ...all.sections[1], rows: [all.sections[1]!.rows[0]] }], more: 3 });
+  assert.deepEqual(await list(2), { tools,
+    sections: [all.sections[0], { ...all.sections[1], rows: [all.sections[1]!.rows[0]] }], more: 3 });
+  const matches = await list(1, "BOTH.");
+  assert.deepEqual(matches.sections.flatMap(section => section.rows.map(row => row.title)), ["both.txt"]);
+  assert.equal(matches.more, 1, "the unstaged change of the same file is still a separate match");
   const page = await state(10);
   assert.equal(page.workspace.workspace_id, "repo");
   assert.deepEqual(page.items.map(item => item.path.join("/")), all.sections.flatMap(section => section.rows.map(row => row.title)));

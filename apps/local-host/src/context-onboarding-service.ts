@@ -28,6 +28,7 @@ import {
 import { editSessionReview, hasSessionSelection, selectSessionKeys, SESSION_PROPOSAL_SCHEMA, sessionReview, sessionReviewModel, type TextModelPort } from "./context-onboarding-session-review.js";
 import { assertOnboardingWritable, completeMolisWorkOnboarding, type OnboardingMaterialKind, type OnboardingTaker } from "./onboarding.js";
 import { descriptionFromSummary, setProjectDescription } from "./project-arrival.js";
+import { projectDeletedRegistrar } from "./project-deleted-hooks.js";
 import { readCatalogAccess } from "./team-spaces.js";
 import { webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { PeriodicTasks } from "./periodic-tasks.js";
@@ -134,26 +135,31 @@ function loadContextJourney(home: string, id: string, expectedProject?: string |
 const IDLE_STAGING_MS = 30 * 24 * 60 * 60_000;
 /**
  * What onboarding keeps on disk for rounds that will not use it (user 2026-10-22): the staging of a round left unfinished for 30
- * days (its files can be gigabytes), of a finished round whose cleanup did not go through, and of one whose record is gone. A
- * round's record stays; opened again, it asks for its files to be chosen anew. Rounds running in this process are left alone.
+ * days (its files can be gigabytes), of a finished round whose cleanup did not go through, and of one whose record is gone, at once:
+ * a round is recorded before anything is staged for it, so nothing can use those files again (its project was deleted). A round's
+ * record stays; opened again, it asks for its files to be chosen anew. Rounds running in this process are left alone.
  */
 export async function removeIdleJourneyStaging(home: string, now = Date.now()): Promise<number> {
   let removed = 0;
-  for (const { id, modified_ms } of await stagedJourneyIds(home)) {
+  for (const id of await stagedJourneyIds(home)) {
     if (runningJob(home, id)) continue;
     const journey = withContextJourneys(home, store => { try { return store.find(id); } catch { return undefined; } });
     if (journey === undefined) continue; // not a round's id: not this store's directory to remove
-    const idle = now - (journey ? Date.parse(journey.updated_at) : modified_ms) >= IDLE_STAGING_MS;
-    if (journey?.phase !== "complete" && !idle) continue;
+    if (journey && journey.phase !== "complete" && now - Date.parse(journey.updated_at) < IDLE_STAGING_MS) continue;
     await removeJourneyStaging(home, id); removed++;
     if (journey && journey.phase !== "complete") { journey.staging_removed = true; withContextJourneys(home, store => store.save(journey)); }
   }
   return removed;
 }
-/** The cleanup above, when the Host starts and every six hours. */
+/**
+ * The cleanup above, when the Host starts, every six hours and when a project is deleted: the project's rounds are forgotten first (the
+ * Home's own owners run before this one), so the copies of the person's files they staged go with it. Without a running Host the
+ * deletion only forgets the rounds, and the next start removes the files.
+ */
 export function registerOnboardingStagingCleanup(home: string, periodic: PeriodicTasks): void {
   const run = () => removeIdleJourneyStaging(home);
-  periodic.every({ id: "onboarding-staging-cleanup", title: { key: "workbench.periodic-tasks.onboarding-staging-cleanup" }, owner: "onboarding", intervalMs: 6 * 60 * 60_000, run,
+  const disposeOwner = projectDeletedRegistrar(home).register({ id: "onboarding-staging", label: null, clear: async () => { await run(); } });
+  periodic.every({ id: "onboarding-staging-cleanup", title: { key: "workbench.periodic-tasks.onboarding-staging-cleanup" }, owner: "onboarding", intervalMs: 6 * 60 * 60_000, run, onStop: disposeOwner,
     onError: error => hostLog.warn("onboarding", "staging_cleanup_failed", error) });
   void run().catch(error => hostLog.warn("onboarding", "staging_cleanup_failed", error));
 }

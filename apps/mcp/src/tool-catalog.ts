@@ -18,7 +18,7 @@ const CONTEXT_TOOLS: McpToolDefinition[] = [
   {
     name: "molis_work_v1_context_resolve",
     description:
-      "Read the current connection without changing it. Use the returned binding when bound. Otherwise call context_bind directly only if the current message explicitly asks to connect or advance a named project with Molis Work and exactly one returned project matches unambiguously. A mention, history or host hint is insufficient. Without that choice, ask the user: for choose show suggested_projects nearest first with each reason_code, for suggested show the candidates, and for unbound list projects and offer to create one. Bind personal space only on explicit request with binding_scope=session and on-screen confirmation.",
+      "Read the current connection. For bound, use the returned project. Otherwise call context_bind directly only if the user explicitly asks in this message to connect or advance a named project with Molis Work and exactly one returned project matches. A mention, history or host hint is insufficient. Without an explicit choice, ask the user. For choose, list suggested_projects nearest first and explain whether each is linked to this folder or a parent folder. For suggested, show the candidates for confirmation. For unbound, list projects and offer to create one. Show names without reason codes or project IDs. Bind personal space only on explicit request with binding_scope=session and on-screen confirmation.",
     inputSchema: {
       type: "object",
       properties: {},
@@ -67,14 +67,14 @@ const CONTEXT_TOOLS: McpToolDefinition[] = [
   {
     name: "molis_work_v1_context_unbind",
     description:
-      "Removes the association after the user explicitly asks. By default it removes only the current Session's override; with binding_scope=workspace_default it removes the long-term association, brought in by the tool, between the current directory and the given project; a directory relationship the user created themselves is not removed and the result is changed=false with kept: then tell the user to remove it in the project settings, and do not say it was removed. Never deletes the project or its database.",
+      "Use only when the user asks to disconnect. By default, remove the override for this session only. With binding_scope=workspace_default and project_id, remove the folder default and any link created by a tool. A folder link the user created stays in place. If the result includes kept, explain that the link remains and can be removed in Project settings. In that case changed=true means only the default was removed. Check resolution for the current connection. This tool never deletes a project or its database.",
     inputSchema: {
       type: "object",
       properties: {
         binding_scope: {
           type: "string",
           enum: ["session", "workspace_default"],
-          description: "session removes only the current native Session's override; workspace_default removes the long-term association between the current directory and the given project",
+          description: "session clears the current session override. workspace_default clears the specified project’s folder default and any link made by a tool. A link the user created remains.",
         },
         project_id: { type: "string", description: "Required when removing a workspace_default association" },
       },
@@ -102,7 +102,7 @@ const CONTEXT_TOOLS: McpToolDefinition[] = [
   {
     name: "molis_work_v1_project_delete",
     description:
-      "After a separate delete confirmation in the current conversation, deletes a project Molis Work manages: removes its Session bindings, working directory associations and project directory (including the database), plus the data each plugin saved for it (documents, forms and responses, to-dos, memory, assistant work and so on), and leaves a deletion receipt. Files in the project's default output directory stay where they are; this entry does not delete them, and when files are left the result's kept_output_directory gives their location. Retrying with the same request key returns the original receipt. The personal space cannot be deleted. Refused while the project still has a running terminal (code=catalog.project_terminal_live): ask the user to close the terminal first, then delete. While Molis Work is running, it performs the deletion and releases the project's runtime environment. The receipt records each data owner's cleanup item by item: a step that did not finish (for example memory, since this entry does not run the Agent execution service) stays pending and is continued by a process that has that service (Molis Work while it runs).",
+      "Delete a local project only after the user names it and separately confirms deletion in this conversation. This removes the database, session bindings, folder associations and project data saved by plugins. Files in the default output folder are preserved. Report kept_output_directory when present. Personal space cannot be deleted. For a cloud project, ask the user to move it to the trash in Molis Work. If catalog.project_terminal_live is returned, ask the user to close the project's terminal before retrying. Reuse the same idempotency_key for retries. Check the receipt for unfinished cleanup steps and tell the user what remains pending.",
     inputSchema: {
       type: "object",
       properties: {

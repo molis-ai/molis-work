@@ -3,7 +3,7 @@ import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/plat
 import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { createExecutionLifetime, type ExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { SHELF_BUTTONS } from "./buttons.js";
+import { defaultChoice, SHELF_BUTTONS } from "./buttons.js";
 import { publicItem, requireItem, saveCatalog, type CatalogAccess } from "./catalog.js";
 import { activeJob, noAi, registerActiveJob, unregisterActiveJob, type ActiveShelfJob, type CatalogFile, type StoredItem } from "./catalog-shape.js";
 import { DEFAULT_SHORTCUT_KINDS } from "./contract.js";
@@ -114,7 +114,7 @@ function planRun(input: Pick<ShelfRunJobInput, "recipe" | "item_id" | "item_ids"
   if (!spec.requires_agent && !ports.materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "shelf.error.extract-unavailable" });
   const optionId = !button ? null
     : input.option_id && (button.recipe === "extract_text" || button.choices.some(choice => choice.id === input.option_id))
-      ? input.option_id : button.default_choice;
+      ? input.option_id : defaultChoice(button);
   const outputName = !button ? shortcutOutputName(items[0].name, shortcut!.name)
     : button.recipe === "extract_text" ? resultNameForExtract(items[0].kind)
     : button.recipe === "extract_structure" && optionId !== "json" ? "extracted.md" : button.output_file;

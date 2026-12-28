@@ -10,6 +10,7 @@ import { CODING_OPEN } from "./fixtures/coding-composer.js";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
@@ -32,6 +33,8 @@ test("what Coding changed without asking stands under its answer with one press 
   assert.ok(browser);
   try {
     const page = await browser.page(), lang = process.env.MOLIS_WORK_SHOT_LANG ?? "zh";
+    assert.ok(lang === "zh" || lang === "en" || lang === "ja");
+    const say = pageText(lang, "todo"), action = say("todo.directory.name") + " · " + say("todo.actions.items-create.title");
     const shot = async (name: string) => {
       if (!shouldSaveReviewScreenshots()) return;
       for (const theme of ["dark", "light"]) {
@@ -50,11 +53,11 @@ test("what Coding changed without asking stands under its answer with one press 
     await page.wait(CODING_OPEN, { timeoutMs: 30_000 });
     await frame.waitFor(`${rows}.length === 2 && ${rows}.every(row => row.checkVisibility() && row.querySelector('[data-agent-undo]'))`, 30_000);
     await shot("wide");
-    if (lang === "zh") assert.deepEqual(await frame.evaluate(`${rows}.map(row => [row.querySelector('.mw-made__verb').textContent, row.querySelector('.mw-made__name').textContent, row.querySelector('[data-agent-undo]').textContent.trim()])`),
-      [["已改好", "待办 · 新建待办「补上退款金额校验」", "撤销"], ["已改好", "待办 · 新建待办「把退款说明发给客服看一遍」", "撤销"]]);
+    assert.deepEqual(await frame.evaluate(`${rows}.map(row => [row.querySelector('.mw-made__verb').textContent, row.querySelector('.mw-made__name').textContent, row.querySelector('[data-agent-undo]').textContent.trim()])`),
+      ["补上退款金额校验", "把退款说明发给客服看一遍"].map(what => [say("common.reading.changed"), say("common.reading.change-of", { action, what }), say("common.reading.undo")]));
     await frame.click("[data-agent-undo]");
     await frame.waitFor(`!${rows}[0].querySelector('[data-agent-undo]') && ${rows}[1].querySelector('[data-agent-undo]')`, 15_000);
-    if (lang === "zh") assert.equal(await frame.evaluate(`${rows}[0].querySelector('.mw-made__verb').textContent`), "已撤销");
+    assert.equal(await frame.evaluate(`${rows}[0].querySelector('.mw-made__verb').textContent`), say("common.reading.undone"));
     await shot("undone");
     await page.viewport(360, 780);
     await frame.waitFor(`${rows}.every(row => { const at = row.getBoundingClientRect(); return at.left >= 0 && at.right <= innerWidth; })`, 15_000);

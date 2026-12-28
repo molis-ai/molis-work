@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -143,4 +143,24 @@ test("AC-T5-01 and AC-T5-02: the current catalog requires its tables and the che
     } finally { damaged.close(); }
     assert.deepEqual(await readFile(path), before);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("uninstall refuses an unreadable catalog path instead of reporting zero projects", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "molis-work-uninstall-catalog-link-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const home = join(directory, "home"), projects = join(home, "projects");
+  await mkdir(projects, { recursive: true });
+  await symlink("catalog.db", join(projects, "catalog.db"));
+  const service = createLocalUninstallService({
+    homeDirectory: home,
+    runtimeIntegrationService: hostInstaller.runtimeIntegrations({
+      homeDirectory: home, userHomeDirectory: directory,
+      runtimeExecutables: { codex: null, "claude-code": null, opencode: null, "pi-agent": null, "grok-build": null },
+    }),
+    webServiceManager: hostInstaller.webService({ homeDirectory: home, userHomeDirectory: directory, platform: "linux" }),
+  });
+  const preview = await service.prepare();
+  assert.equal(preview.status, "conflict");
+  assert.deepEqual(preview.conflicts, [unreadableCatalogWords()]);
+  await assert.rejects(service.confirm({ plan_id: preview.plan_id, decision: "confirmed" }), { code: "installer.uninstall.conflict" });
 });

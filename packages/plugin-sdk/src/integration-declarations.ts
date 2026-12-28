@@ -4,7 +4,7 @@ import { isSafeOAuthPattern, regexPatternSafetyProblem } from "./oauth-pattern.j
 import { assertJsonSchema } from "./json-schema.js";
 import { isRecord } from "./json-value.js";
 import type { JsonSchema } from "@molis-ai/molis-work-contracts/platform/json";
-import { isLocalOnlyHostname, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLocalOnlyHostname, isLoopbackHttpUrl, urlCarriesCredentials } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { INTEGRATION_KINDS, type ConnectorRequestService } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { oauthMethodProblems } from "./oauth-declarations.js";
 import { draftTextOwner, tryOwnedTextRef } from "./ui/text-lookup.js";
@@ -246,9 +246,7 @@ function mcpMethodProblems(id: string, method: Record<string, unknown>): string[
   if (unknown.length) problems.push(`Connection service ${id}: the mcp auth method does not accept these fields: ${unknown.join(", ")}`);
   let endpoint: URL | undefined;
   try { endpoint = typeof method.endpoint === "string" && method.endpoint.length <= 4096 ? new URL(method.endpoint) : undefined; } catch { endpoint = undefined; }
-  // 词表：守 C-02；命中只拒绝凭据型查询参数，从不放行。
-  if (!endpoint || endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.hash ||
-    [...endpoint.searchParams.keys()].some(key => /^(auth|authorization|password|secret|token|access_token|refresh_token|api[_-]?key)$/iu.test(key))) {
+  if (!endpoint || endpoint.protocol !== "https:" || urlCarriesCredentials(endpoint) || endpoint.hash) {
     problems.push(`Connection service ${id}: mcp.endpoint must be an HTTPS address without credentials`);
   }
   if (typeof method.auth !== "string" || !["oauth", "bearer", "either", "none"].includes(method.auth)) problems.push(`Connection service ${id}: mcp.auth must be oauth, bearer, either or none`);

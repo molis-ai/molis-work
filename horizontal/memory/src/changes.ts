@@ -34,9 +34,12 @@ export interface MemoryWritesPorts {
   bindEditTargets?(ids: readonly string[], effect?: "local_write" | "destructive"): void;
   projectTitle?(projectId: string): Promise<string | null>;
   isForgotten(kind: "memory" | "memory-candidate", id: string): boolean;
-  recordChange(caller: MemoryCaller, input: { kind: MemoryChangeKind; spaces: MemorySpaces; memory_id: string | null; text: string;
+  recordChange(caller: MemoryCaller, input: { spaces: MemorySpaces; memory_id: string | null; text: string;
     by: MemoryChange["by"]; rule: string | null; policy?: MemoryChange["policy"]; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: MemoryUndoPlan | null; applied_version?: number;
-    content?: MemoryChangeRecord["content"]; memory_kind?: MemoryChangeRecord["memory_kind"]; character_id?: string | null }): MemoryChangeRecord;
+    content?: MemoryChangeRecord["content"]; memory_kind?: MemoryChangeRecord["memory_kind"] } & (
+    | { kind: "removed"; character_id?: string | null }
+    | { kind: Exclude<MemoryChangeKind, "removed">; character_id: string | null }
+  )): MemoryChangeRecord;
 }
 
 export async function carriesVendorKey(ports: Pick<MemoryWritesPorts, "backend">, caller: MemoryCaller, texts: readonly unknown[]): Promise<boolean> {
@@ -307,8 +310,8 @@ export function createMemoryChanges(ports: MemoryWritesPorts) {
   const erases = createMemoryErase({ backend: ports.backend, ledger: ports.ledger, operations: ports.operations, scopes: ports.scopes,
     preferences: ports.preferences, bindTarget: ports.bindChangeTarget,
     purge: (caller, target, version) => purgeMemory(ports, caller, target, version),
-    record: (caller, target, original) => ports.recordChange(caller, { spaces: target?.meta.spaces ?? lastSpaces(ports, original.entry.memory_id), ...(target ? { memory_kind: target.meta.kind, character_id: target.meta.character_id } : {}), by: memoryActor(caller), rule: null, undo: null,
-      ...(target ? { kind: "edited" as const, memory_id: target.entry.memory_id, text: target.entry.text, applied_version: target.entry.version,
+    record: (caller, target, original) => ports.recordChange(caller, { spaces: target?.meta.spaces ?? lastSpaces(ports, original.entry.memory_id), by: memoryActor(caller), rule: null, undo: null,
+      ...(target ? { kind: "edited" as const, memory_kind: target.meta.kind, character_id: target.meta.character_id, memory_id: target.entry.memory_id, text: target.entry.text, applied_version: target.entry.version,
         reason: tryUiText("workbench.memory.change.erased") ?? "Removed a sensitive part; the original memory and its history were cleared" }
         : { kind: "removed" as const, memory_id: original.entry.memory_id, text: "", reason: null }) }) });
   const helpers: ChangeHelpers = { edits, erases };

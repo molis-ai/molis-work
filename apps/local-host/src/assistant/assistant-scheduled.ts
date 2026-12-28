@@ -1,4 +1,4 @@
-import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, pluginsBehind, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { assistantScheduledActions, type AssistantScheduledRunInput, type AssistantScheduledWork } from "@molis-ai/molis-work-contracts/services/assistant-scheduled";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
@@ -52,7 +52,7 @@ export function createScheduledWorks(ports: HostedPorts): ScheduledWorks {
  * Another plugin's call stands behind the keeper's. The round read what the keeper may, so its reply goes to the keeper and the person and not
  * through the keeper to a plugin that had it scheduled (S-observation-records ⑭).
  */
-const askedByAnother = (caller: ActionExecutionContext): boolean => !!caller.enclosing_plugins?.length || !!caller.answers_plugins?.length || caller.delegated_by !== undefined;
+const askedByAnother = (caller: ActionExecutionContext): boolean => !!caller.answers_plugins?.length || pluginsBehind(caller).some(plugin => plugin !== caller.host_plugin?.plugin_id);
 
 export function assistantScheduledRegistration(service: () => ScheduledWorks, project: (projectId: string) => Promise<LocalHostProjectReference>, holdFolder: HoldFolder): { definitions: ActionDefinition[]; handlers: ActionHandlerBinding[] } {
   const here = (caller: ActionExecutionContext) => {

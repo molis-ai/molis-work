@@ -6,7 +6,7 @@ import {
   CLIPBOARD_LIMIT, clipboardEntryToMaterial, deleteClipboardEntry, initializeShelfFiles,
   reuseResultAsMaterial, seedSampleCopy,
 } from "./admissions.js";
-import { SHELF_BUTTONS } from "./buttons.js";
+import { defaultChoice, SHELF_BUTTONS } from "./buttons.js";
 import {
   claimCopyOriginal, createCatalogAccess, createDevicePreferences, deleteShelfCopy,
   hideCopy, openCopyFile, publicItem, readChildCopy, readCopyFile, shelfPreferenceSnapshot, writeShelfCopy,
@@ -34,7 +34,7 @@ function recipeTable(ai: ShelfAiStatus): readonly ShelfRecipeAvailability[] {
   return SHELF_BUTTONS.map(button => {
     // What the model is told is not the page's business.
     const { skill: _skill, instructions: _instructions, method: _method, choice_meanings: _meanings, ...shown } = { method: null, choice_meanings: null, ...button };
-    return { ...shown, available: !shown.requires_agent || ai.available, reason: shown.requires_agent && !ai.available ? ai.reason : null };
+    return { ...shown, default_choice: defaultChoice(button), available: !shown.requires_agent || ai.available, reason: shown.requires_agent && !ai.available ? ai.reason : null };
   });
 }
 

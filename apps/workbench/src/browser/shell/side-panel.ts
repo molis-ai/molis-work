@@ -213,18 +213,17 @@ function saySideShown(key: string, open: boolean, options: Omit<SideShown<unknow
   document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target: null, open, ...options } }));
 }
 
-function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: RestoreSide; pressed?: boolean }, change?: "show" | "dismiss" | "narrow") {
+function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; restore?: RestoreSide; pressed?: boolean }, change?: "show" | "dismiss" | "keep-main") {
   const moved = change === "show" || change === "dismiss";
   const { panel, views, phone, host } = c;
   const side = sideState(c);
-  // The narrow column occupies the same space as settings. Keep the blocks to restore on return.
-  const cover = host.getState().exclusive;
-  const covered = phone.matches && (cover === "settings" || cover === "project-settings");
-  // A tool open beside the editor is not a request to cover it. Keep the desktop layout
-  // and any moved tab intact. An explicit open (including the column toggle) still wins.
-  const passiveTool = phone.matches && (change === "narrow" || (!change && !c.seen.size))
-    && host.ops.sideFront(host.getState())?.kind === "side";
-  const here = side.open && !covered && !passiveTool
+  // A restored column must not cover the editor or settings. An explicit open stays visible
+  // through redraws. Keep the desktop blocks and any moved tab intact.
+  const state = host.getState();
+  const restoring = change === "keep-main" || (!change && !c.seen.size);
+  const keepMain = phone.matches && restoring && (state.exclusive === "settings"
+    || state.exclusive === "project-settings" || host.ops.sideFront(state)?.kind === "side");
+  const here = side.open && !keepMain
     ? side.blocks.filter(
         (block) => block.kind === "pane" || !views.tool(block.itemId!) || sideOffered(c, block.itemId!),
       )
@@ -606,7 +605,7 @@ function bindSidePaneLifecycle(c: SideCtx, settle: () => void) {
   addEventListener("resize", () => paintSideWidth(c));
   phone.addEventListener("change", () => {
     const keepMain = phone.matches && !panel.contains(document.activeElement);
-    drawSidePanel(c, undefined, keepMain ? "narrow" : undefined);
+    drawSidePanel(c, undefined, keepMain ? "keep-main" : undefined);
   });
 }
 
@@ -649,9 +648,9 @@ export const createSidePane = (host: SideHost) => {
     paintSideWidth(c, true);
   });
   bindSidePaneLifecycle(c, settle);
-  const restore = () => {
+  const restore = (change?: "keep-main") => {
     settle();
-    drawSidePanel(c);
+    drawSidePanel(c, undefined, change);
   };
   restore();
   return {

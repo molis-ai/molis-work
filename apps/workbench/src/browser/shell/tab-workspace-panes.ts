@@ -509,7 +509,7 @@ function reconcilePanesPass(
 ) {
   const { root, state, ops, titlebarStrip, strip, panesEl, places, clones } = workspace;
   if (state.exclusive) {
-    if (root.dataset.exclusive !== state.exclusive) workspace.sidePane?.restore();
+    if (root.dataset.exclusive !== state.exclusive) workspace.sidePane?.restore("keep-main");
     root.dataset.exclusive = state.exclusive;
     document.title = places.coverLabel(state.exclusive) + " · Molis Work";
     if (titlebarStrip) {

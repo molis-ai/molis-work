@@ -1,6 +1,6 @@
 {
-  "revision": "0f76bfd0054923254314ce1e5d1f39ebc3175e54",
-  "generatedAt": "2026-12-28T06:08:34Z",
+  "revision": "62561e4ef3dad27b3f9f00ca6948245f37d138cf",
+  "generatedAt": "2026-12-28T06:21:19Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8969,7 +8969,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0f76bfd0054923254314ce1e5d1f39ebc3175e54/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/62561e4ef3dad27b3f9f00ca6948245f37d138cf/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10539,24 +10539,12 @@
       "title": "同步冲突处理时保护未列入对比的本机成果版本"
     },
     {
-      "number": 4383,
-      "title": "修复窄侧栏下问题标题和编辑操作超出可视范围"
-    },
-    {
       "number": 4385,
       "title": "同步历史区分本机快照和云端删除，拒绝用不存在的版本覆盖本机"
     },
     {
-      "number": 4386,
-      "title": "修复通知设置重复挂载，一次选择只处理一次"
-    },
-    {
       "number": 4387,
       "title": "122-3：工作记录写明每次操作动的是哪样东西"
-    },
-    {
-      "number": 4388,
-      "title": "分别核对弹窗重复提交和界面观测请求"
     },
     {
       "number": 4389,
@@ -10585,10 +10573,6 @@
     {
       "number": 4397,
       "title": "Cognia · 资料目录与正文共用查询条件"
-    },
-    {
-      "number": 4398,
-      "title": "Coding · 接入统一目录搜索和新建会话入口"
     },
     {
       "number": 4399,
@@ -10837,6 +10821,14 @@
     {
       "number": 4464,
       "title": "Git 与插件 SDK · 分片提交仅在最后一块消耗单次按键凭证"
+    },
+    {
+      "number": 4465,
+      "title": "修正工作目录重新定位时的范围判断，保留项目同步授权方法的调用对象"
+    },
+    {
+      "number": 4466,
+      "title": "fix(sync-journal): 透传 ReplicaDatabase 包装器的事务与连接状态，避免顶层立即事务降级为 DEFERRED SAVEPOINT"
     }
   ]
 }

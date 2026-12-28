@@ -73,6 +73,9 @@ test("public Feed sources register offline, replay terminal sync, and roll back 
       assert.equal(first.run.phase, "terminal");
       assert.equal(first.run.outcome, "completed");
       assert.equal(executeCount, 1);
+      const pulled = service.feed.snapshot(DEMO_PROJECT_ID).feed_items[0]!;
+      assert.equal(pulled.source_kind, firstRegistration.source.kind);
+      assert.deepEqual(pulled.tags, [], "system source kinds stay out of the reader’s tags");
 
       const replay = await service.sync(firstRegistration.source.source_id, {
         idempotencyKey: "source-sync-test-0001",

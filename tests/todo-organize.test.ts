@@ -78,6 +78,65 @@ const exampleAnswer = (existing?: { id: string; relation: string; changes?: Reco
   reference_only: [{ summary: "下周团建改到周四（通知）", material: 1 }],
 });
 
+test("Todo review clears the inherited deadline time when the date is removed", async t => {
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: [{ kind: "request", title: "Review",
+    evidence: [{ material: 1, excerpt: "Review Friday at noon" }], due: { phrase: "Friday at noon", when: { kind: "weekday", weekday: 5, time: "12:00" } } }] }));
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ ...MAIL, text: "Review Friday at noon" }] });
+  const one = batch.candidates[0]!;
+  assert.equal(one.due_time, "12:00");
+  const applied = await f.me.invoke(organize.apply, { id: batch.batch_id, decisions: [{ candidate_id: one.candidate_id, action: "add", edits: { due_date: null } }] });
+  const { item } = await f.me.invoke(todoActions.get, { id: applied.results[0]!.item_id! });
+  assert.deepEqual([item.due_date, item.due_time], [null, null]);
+});
+
+test("Todo organizer keeps generated refs distinct from literal ones and contacts whole", async t => {
+  const names = ["ask", "ask", "ask#1"];
+  const f = fixture(t, () => JSON.stringify({ reference_only: [], candidates: names.map((ref, i) => ({
+    ref, kind: "waiting", title: "Contact " + i, depends_on: i ? [] : ["ask#1"],
+    waiting: { who: "Lee", what: "Review", address: i === 0 ? "lee@example.org" : "slee@example.org" },
+    evidence: [{ material: 1, excerpt: "Review" }],
+  })) }));
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Mail", text: "Review <slee@example.org>" }] });
+  const [first, second, third] = batch.candidates;
+  assert.deepEqual(batch.candidates.map(c => c.waiting?.address), [null, "slee@example.org", "slee@example.org"]);
+  assert.notEqual(first!.candidate_id, third!.candidate_id);
+  assert.notEqual(first!.candidate_id, second!.candidate_id);
+  assert.deepEqual(first!.depends_on, [third!.candidate_id]);
+});
+
+test("Todo organizer cannot cite materials outside the current call", async t => {
+  let first = true;
+  const f = fixture(t, () => {
+    if (!first) return JSON.stringify({ reference_only: [], candidates: [] });
+    first = false;
+    return JSON.stringify({ reference_only: [{ material: 2, summary: "Wrong source" }], candidates: [{ kind: "request", title: "Verify", evidence: [{ material: 2, excerpt: "Same words" }] }] });
+  });
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "First", text: "a".repeat(40_000) }, { title: "Second", text: "Same words" }] });
+  assert.equal(f.prompts.length, 2);
+  assert.deepEqual(batch.reference_only, []);
+  assert.deepEqual(batch.candidates[0]!.evidence, []);
+  assert.ok(batch.candidates[0]!.unverified);
+});
+
+test("Repeated titles keep only the sourced draft, in either call order, and mixed quotes stay unverified", async t => {
+  const materials = [{ title: "First", text: "First ".padEnd(40_000, "a") }, { title: "Second", text: "Second" }];
+  for (const material of [1, 2]) {
+    let call = 0;
+    const f = fixture(t, () => {
+      call++;
+      return JSON.stringify({ reference_only: [], candidates: [
+        { kind: "request", title: "Review", why: "From " + call, evidence: [{ material, excerpt: materials[material - 1]!.title }] },
+        { kind: "request", title: "Verify", evidence: [{ material: call, excerpt: "First" }] },
+      ] });
+    });
+    const { batch } = await f.me.invoke(organize.extract, { materials });
+    assert.equal(call, 2);
+    const [review, verify] = batch.candidates;
+    assert.deepEqual([review!.selected, review!.why, review!.evidence.map(item => item.material)], [true, "From " + material, [material]]);
+    assert.deepEqual([verify!.selected, verify!.unverified], [false, true]);
+  }
+});
+
 test("W2-18-TODO-DATE-01: new and existing todos use the same literal date and time despite contradictory model dates", async t => {
   for (const mode of ["new", "existing", "protected", "accepted"] as const) {
     let answer = "";
@@ -713,8 +772,7 @@ test("RAC-1677: organizing preserves full AI candidate titles past 200 character
 });
 
 test("RAC-1678: adopting a candidate keeps its whole why as the source's reason, and ignoring one keeps the person's whole reason", async t => {
-  // A candidate's why is cut to the 500 characters a todo source's reason counts (RAC-1656); apply's schema allows a 100-character
-  // ignore reason. One 🟢 is one character but two UTF-16 units.
+  // Exercise the former limits with a non-BMP character that uses two UTF-16 units.
   const wide = (count: number) => "🟢".repeat(count);
   const why = "a" + wide(499), reason = "a" + wide(99);
   const passage = [{ material: 1, excerpt: "请周五前发新版方案" }];

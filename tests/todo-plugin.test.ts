@@ -534,6 +534,35 @@ test("Todo browser client guards AbortError, cleans up scope listeners/timers, e
   assert.equal(winListeners.some((l) => l.type === "beforeunload" && l.signal === controller.signal), true,
     "window beforeunload listener must bind with host.scope.signal");
 
+  // The write succeeded. A later read failure must neither encourage a duplicate submission nor take Undo away.
+  Object.assign(host.scope, { alive: true });
+  page.load = async () => { throw realError; };
+  page.request = async () => ({ item: { id: "new", title: "Check", status: "open" }, change_id: "change" });
+  el.quickInput.value = "Check";
+  for (const fn of el.quick.listeners.get("submit") ?? []) fn({ preventDefault() {} });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(el.quickInput.value, "");
+  assert.equal(el.noteText.textContent, word("todo.note.added-refresh-failed", { title: "Check" }));
+  assert.equal((state.undo as { change_id: string }).change_id, "change");
+  assert.equal((state.noteView as { id: string }).id, "new");
+  assert.equal(shownFailures.length, 1);
+
+  // Opening a different item during confirmation cannot make that item the target of the deletion.
+  let deleted = "";
+  const remove = new NodeStub();
+  remove.matchedSelectors.add("[data-todo-delete]");
+  state.selected = { id: "initial", title: "First" };
+  page.post = async (target: { id: string }) => { deleted = target.id; };
+  page.ask = async (_message: string, _label: string, run: () => Promise<void>) => {
+    state.selected = { id: "second", title: "Next" };
+    await run();
+    return true;
+  };
+  await todoBrowser.runCommand(page, remove);
+  assert.equal(deleted, "");
+  assert.equal((state.selected as { id: string }).id, "second");
+  state.selected = null;
+
   // Trigger noteTimer + searchTimer, then abort & run scope.own cleanups.
   (page.showNote as (text: string) => void)("saved");
   el.search.value = "find-me";
@@ -727,6 +756,17 @@ test("P2-5 Todo completeRow/stepOut guard host.scope.alive across pause/waitForM
   };
 
   const drain = async () => { for (let i = 0; i < 8; i += 1) await new Promise<void>(resolve => setImmediate(resolve)); };
+
+  for (const status of ["waiting", "doing", "cancelled"]) {
+    const s = setup({ still: true });
+    s.page.rowOf = () => ({ id: "t1", title: "Task 1", status, archived_at: null });
+    s.row1.dataset.todoStatus = status;
+    s.page.request = async () => { throw new Error("Write failed"); };
+    await (s.page.completeRow as (id: string) => Promise<void>)("t1");
+    assert.equal(s.row1.dataset.todoStatus, status);
+    assert.equal(s.failures.length, 1);
+    s.unmount();
+  }
 
   // 1. Aborting during stepOut's 320ms pause causes zero reflow, zero load, zero openDetail, and zero toast/note.
   {

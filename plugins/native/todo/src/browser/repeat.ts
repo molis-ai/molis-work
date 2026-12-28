@@ -24,13 +24,15 @@ export function installRepeat(page: TodoPage): void {
       body.querySelector("[data-repeat-of]")!.textContent = item.title;
       const done = body.querySelector<HTMLButtonElement>("[data-repeat-done]")!, stop = body.querySelector<HTMLButtonElement>("[data-repeat-stop]");
       const error = body.querySelector<HTMLElement>("[data-repeat-error]")!;
+      let saving = false;
       const editor = mountRecurrenceEditor(body.querySelector<HTMLElement>("[data-repeat-editor]")!, {
         value: { rule, start, time: item.due_date ? item.due_time : null, time_zone: null }, signal, timeElsewhere: true,
-        onChange: () => { done.disabled = !editor.usable(); },
+        onChange: () => { done.disabled = saving || !editor.usable(); },
         ...(readable ? { read: (text: string) => host.invokeAction<RecurrenceReading>(read, { text, start }) } : {}),
       });
       const save = async (repeat: RecurrenceRule | null) => {
-        done.disabled = true;
+        if (saving) return;
+        saving = done.disabled = true;
         if (stop) stop.disabled = true;
         error.hidden = true;
         try {
@@ -42,6 +44,7 @@ export function installRepeat(page: TodoPage): void {
         } catch (failure) {
           if (isAbort(failure)) return;
           if (signal.aborted) { page.showFailure(failure); return; }
+          saving = false;
           done.disabled = !editor.usable();
           if (stop) stop.disabled = false;
           error.hidden = false;

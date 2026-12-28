@@ -5,6 +5,7 @@ import { activeUiLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { date, id, idsInput, itemSchema, localDate, text, todoErrors, todoModelRequired } from "./action-schema.js";
 import { TODO_SUBJECT_KIND, type TodoItem } from "./contract.js";
 import { replyFlags, type TodoModelCall } from "./date-reading.js";
+import { waitingPeople } from "./waiting.js";
 import type { TodoAccess } from "./store-support.js";
 import type { TodoStore, TodoStores } from "./store.js";
 
@@ -37,12 +38,24 @@ const days = (from: string, to: string) => Math.max(0, Math.round((Date.parse(`$
 
 const stillWaits = (item: TodoItem | null): boolean => item?.status === "waiting" && !item.archived_at && item.waiting !== null;
 
+/** Use all current waits to disambiguate names, even when only one of two addresses was selected. */
+function checkRecipient(store: TodoStore, items: readonly TodoItem[]): void {
+  if (items.length < 2) return;
+  const { personOf } = waitingPeople(store.active().filter(item => item.status === "waiting"));
+  const key = personOf(items[0]!).key;
+  if (!key || items.some(item => personOf(item).key !== key)) {
+    throw todoErrors.invalid("These to-dos are waiting on different people", { key: "todo.error.same-recipient" });
+  }
+}
+
 function waited(store: TodoStore, ids: readonly string[], access: TodoAccess): TodoItem[] {
-  return ids.map(itemId => {
+  const items = ids.map(itemId => {
     const item = store.get(itemId, access);
     if (!stillWaits(item)) throw todoErrors.invalid("This to-do is not waiting on anyone", { key: "todo.error.not-waiting", args: { title: item.title } });
     return item;
   });
+  checkRecipient(store, items);
+  return items;
 }
 
 /**
@@ -50,7 +63,10 @@ function waited(store: TodoStore, ids: readonly string[], access: TodoAccess): T
  * what the person keeps from AI (`kept`).
  */
 export function nudgePrompt(items: readonly TodoItem[], today: string, keptOf?: ActionExecutionContext["kept_from_ai"]) {
-  const kept = keptOf?.(items.flatMap(item => item.sources.flatMap(({ subject }) => subject ? [subject] : []))) ?? [];
+  const kept = keptOf?.(items.flatMap(item => [{ kind: TODO_SUBJECT_KIND, id: item.id }, ...item.sources.flatMap(({ subject }) => subject ? [subject] : [])])) ?? [];
+  if (kept.some(entry => entry.kind === TODO_SUBJECT_KIND && items.some(item => item.id === entry.id))) {
+    throw todoErrors.forbidden("This to-do excludes AI access", { key: "todo.error.nudge-private" });
+  }
   const given = ({ excerpt, subject }: TodoItem["sources"][number]) => excerpt && !(subject && kept.some(({ kind, id }) => kind === subject.kind && id === subject.id));
   const evidence = planPromptMaterials({
     source: "todo.nudge", today, app_language: activeUiLocale() ?? "en",
@@ -80,7 +96,9 @@ export function createTodoNudgeHandlers(ports: Pick<TodoStores, "read" | "write"
     bindActionHandler(todoNudgeActions.record, (input, caller) => ports.write(store => {
       // The letter has gone out by now: what was finished or deleted meanwhile must not keep the rest from being written down.
       const ids = input.ids.filter(itemId => stillWaits(store.find(itemId)));
-      return store.nudged(ids, { follow_up_on: input.follow_up_on, address: input.address }, ports.access(caller));
+      const access = ports.access(caller);
+      if (ids.length > 1) waited(store, ids, access);
+      return store.nudged(ids, { follow_up_on: input.follow_up_on, address: input.address }, access);
     })),
   ];
 }

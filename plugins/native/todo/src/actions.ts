@@ -64,7 +64,7 @@ const FIELD_LABELS: Record<TodoEditableField, [string, string]> = {
 };
 
 /** The facts a reader (search, the Assistant) needs, in plain words; the owner's revision says when it changed. */
-export function todoText(item: TodoItem): string {
+export function todoText(item: PublishedTodo & Pick<TodoItem, "archived_at" | "remind_at" | "edited_fields" | "sources" | "links">): string {
   const statusLabel = tryUiText(STATUS_LABELS[item.status][0]) ?? STATUS_LABELS[item.status][1];
   const waitingParts = item.waiting ? [item.waiting.contact ? `${item.waiting.who} <${item.waiting.contact.address}>`.trim() : item.waiting.who, item.waiting.what].filter(Boolean) : [];
   return [
@@ -310,7 +310,8 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
   const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? (ports.complete ? { available: true } : todoModelRequired());
   const publication = todoPublication.bind(ports.fixedVersions!, {
     snapshot: (itemId, caller) => read(store => publishedTodo(store.get(itemId, todoAccess(caller)))),
-    preview: todo => ({ media_type: "text/plain", text: [todo.title, todo.notes, todo.status, todo.important ? "★" : "", todo.due_date, todo.due_time, todo.planned_date, todo.waiting?.who, todo.waiting?.what, todo.waiting?.follow_up_on, todo.repeat && recurrenceText(todo.repeat.rule)].filter(Boolean).join("\n") }),
+    preview: todo => ({ media_type: "text/plain", text: [todo.title, todoText({ ...todo, archived_at: null, remind_at: null,
+      waiting: todo.waiting && { ...todo.waiting, contact: null, nudged_at: null }, edited_fields: [], sources: [], links: [] })].join("\n") }),
     save: (snapshot, caller, copyId) => write(store => {
       const { item } = store.create({ ...asInput(snapshot), request_id: "publish:" + copyId }, todoAccess(caller), null, snapshot.repeat);
       return { surface: TODO_PLUGIN_ID, id: item.id, title: item.title };
@@ -377,7 +378,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
       create: async (input, caller) => (await write(store => store.create(input, todoAccess(caller)))).item.id,
       markDone: (target, done, caller) => write(store => { if (done) store.setStatus(target, "done", todoAccess(caller)); else store.reopen(target, todoAccess(caller)); }),
     }),
-    bindSearchEntriesHandler(todoSearchActions.entries, caller => read(store => store.list(readerAccess(caller)).map((entry): SearchEntry => ({
+    bindSearchEntriesHandler(todoSearchActions.entries, caller => read(store => store.list(readerAccess(caller)).filter(entry => !entry.archived_at).map((entry): SearchEntry => ({
       subject: { kind: TODO_SUBJECT_KIND, id: entry.id }, revision: String(entry.revision), title: entry.title, summary: searchText(entry.notes, 1000), updated_at: entry.updated_at, content: "context", open: openRef(entry.id),
     })))),
     bindActionHandler(composerPick, (input, caller) => read(store => todoPicks(store.list(readerAccess(caller)), input))),

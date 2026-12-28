@@ -212,6 +212,9 @@ test("Todo rejects broken nested records before replacing the item, history or o
     ["sources_json", [null]], ["sources_json", [{ title: "Incomplete source" }]],
     ["links_json", [null]], ["links_json", [{ kind: "goal", title: "Missing subject" }]],
     ["waiting_json", { who: "A" }], ["edited_fields_json", ["unknown"]],
+    ["waiting_json", { who: "A", what: "Review", contact: { channel: "email", address: "not an address" }, since: "2026-10-01", follow_up_on: null, nudged_at: null }],
+    ["waiting_json", { who: "A", what: "Review", contact: null, since: "2026-10-01", follow_up_on: null, nudged_at: "2026-02-30T08:00:00Z" }],
+    ["actor", ["user"]], ["kind", ["update"]],
     ["before_json", { link_added: { kind: "goal", subject: null } }],
   ] as const;
   for (const [field, value] of cases) {
@@ -220,8 +223,9 @@ test("Todo rejects broken nested records before replacing the item, history or o
     const item = b!.get(first.id, access), history = b!.history(first.id, access), rows = overview();
     a!.update(first.id, { title: "Should not arrive" }, access);
     const edit = f.take();
-    const bad = structuredClone(edit.value) as { item: Record<string, string>; changes: { before_json: string | null }[] };
+    const bad = structuredClone(edit.value) as { item: Record<string, string>; changes: Record<string, unknown>[] };
     if (field === "before_json") bad.changes.at(-1)!.before_json = JSON.stringify(value);
+    else if (field === "actor" || field === "kind") bad.changes.at(-1)![field] = value;
     else bad.item[field] = JSON.stringify(value);
     remote.receive({ ...edit, value: bad });
     assert.equal(remote.conflicts().find(conflict => conflict.key === edit.key)?.reason, "todo.error.sync_record_invalid", field);

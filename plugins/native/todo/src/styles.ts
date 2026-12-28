@@ -176,7 +176,7 @@ export const TODO_STYLES = `
   .todo-candidate-why, .todo-candidate-existing, .todo-candidate-uncertain { margin: 0; font-size: 12px; color: var(--ink-soft); }
   .todo-candidate-existing--conflict, .todo-candidate-existing--maybe_done { color: var(--tone-attention, var(--ink)); }
   .todo-candidate-uncertain { color: var(--muted); }
-  .todo-candidate-evidence { margin: 0; padding: 2px 10px; border-left: 2px solid var(--line-strong); font-size: 12px; color: var(--ink-soft); }
+  .todo-candidate-evidence { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; padding: 2px 10px; border-left: 2px solid var(--line-strong); font-size: 12px; color: var(--ink-soft); }
   .todo-candidate-evidence small { color: var(--faint); }
   .todo-candidate-protected { font-size: 12px; }
   .todo-candidate-suggest { padding: 0; height: auto; font-size: 12px; }
@@ -293,7 +293,7 @@ export const TODO_STYLES = `
 
   /* Sources: one framed card each; a todo the person wrote down has only a line. */
   .todo-sources { display: grid; gap: 8px; }
-  .todo-source { display: grid; gap: 6px; padding: 12px 14px; border-radius: var(--r-card); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line), var(--lift-1); font-size: 13px; color: var(--ink-soft); }
+  .todo-source { display: grid; min-width: 0; overflow-wrap: anywhere; gap: 6px; padding: 12px 14px; border-radius: var(--r-card); background: var(--paper); box-shadow: inset 0 0 0 1px var(--line), var(--lift-1); font-size: 13px; color: var(--ink-soft); }
   .todo-source-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .todo-source-head > :is(strong, .mw-btn--link) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--ink); }
   .todo-source-head > .mw-btn--link { color: var(--accent); }

@@ -93,7 +93,7 @@ function metaFor(page: TodoPage, item: TodoRow): [string, string][] {
     const waiting = item.waiting?.who ? uiText.text("todo.review.waiting-who", { who: item.waiting.who }) : uiText.text("todo.meta.waiting");
     meta.push(["waiting", item.waiting?.follow_up_on ? uiText.text("todo.meta.follow-up", { waiting, day: page.dayLabel(item.waiting.follow_up_on) }) : waiting]);
   }
-  if (item.remind_at && item.status !== "done" && item.status !== "cancelled") meta.push(["remind", uiText.text("todo.quick.remind-at", { date: page.timeLabel(item.remind_at) })]);
+  if (item.remind_at && !item.reminder_acknowledged_at && item.status !== "done" && item.status !== "cancelled") meta.push(["remind", uiText.text("todo.quick.remind-at", { date: page.timeLabel(item.remind_at) })]);
   return meta;
 }
 
@@ -372,6 +372,8 @@ export function installReminders(page: TodoPage): void {
       const title = make("button", "mw-btn mw-btn--link", item.title);
       title.type = "button";
       title.dataset.todoId = item.id;
+      title.dataset.todoOpenLinked = item.id;
+      title.setAttribute("aria-label", item.title);
       const time = item.remind_at ? page.timeLabel(item.remind_at) : "";
       text.append(title, make("small", "", missed ? uiText.text("todo.reminder.missed", { time }) : time));
       const later = make("details", "todo-reminder-later"), menu = make("div", "mw-menu");

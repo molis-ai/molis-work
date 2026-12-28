@@ -2,7 +2,7 @@ import { createImeGuard, isAbort, parseClockTime, setHtmlIfChanged, statusOf } f
 import { liveMarks } from "@molis-ai/molis-work-plugin-sdk/merge";
 import { renderNote } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
-import { showsText } from "../shared.js";
+import { isMailAddress, showsText } from "../shared.js";
 import { STATUS_RINGS, dateOf, installWorks, paintDraft, renderHistory, renderLinks, renderSources, renderWorks, sourceTitleOf, todayOf } from "./detail-panels.js";
 import { arrive, civil, completedNote, fitArea, fromLocalInput, isoDay, make, monthDay, toLocalInput, undoOf, weekday, type DetailPayload, type ItemPayload, type ListPayload, type TodoPage } from "./page.js";
 
@@ -64,9 +64,9 @@ function paintPopDate(page: TodoPage, datePop: HTMLElement, calendar: HTMLElemen
     quick.append(button);
   };
   if (name === "remind") {
-    choice(uiText.text("todo.date.tonight"), today, "20:00");
+    if (Date.parse(`${today}T20:00`) > Date.now()) choice(uiText.text("todo.date.tonight"), today, "20:00");
     choice(uiText.text("todo.date.tomorrow-morning"), plus(today, 1), "09:00");
-    if (due && due >= today) choice(uiText.text("todo.date.due-day-morning"), due, "09:00");
+    if (due && Date.parse(`${due}T09:00`) > Date.now()) choice(uiText.text("todo.date.due-day-morning"), due, "09:00");
   } else if (name === "since") {
     choice(uiText.text("todo.date.today"), today);
     choice(uiText.text("todo.date.yesterday"), plus(today, -1));
@@ -244,9 +244,8 @@ function todoMaterial(page: TodoPage, item: TodoItem) {
 
 /**
  * The address goes along only when it was changed here: with another name and no word about the address, the old one was not theirs.
- * One half written is not sent yet: the field says so itself, and the rest of the wait is saved.
  */
-const addressPatch = (field: HTMLInputElement, saved: string) => field.validity.valid && field.value.trim() !== saved ? { contact: field.value.trim() ? { channel: "email", address: field.value.trim() } : null } : {};
+const addressPatch = (field: HTMLInputElement, saved: string) => field.value.trim() !== saved ? { contact: field.value.trim() ? { channel: "email", address: field.value.trim() } : null } : {};
 
 function patchFromEditor(page: TodoPage): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
@@ -280,6 +279,16 @@ function flushDetail(page: TodoPage, title: HTMLInputElement | HTMLTextAreaEleme
     if (!target || !state.dirtyKeys.size) return;
     if (state.dirtyKeys.has("title") && !showsText(title.value)) { titleError(true); throw new Error(uiText.text("todo.error.title-empty")); }
     titleError(false);
+    if (state.dirtyKeys.has("waiting")) {
+      const address = page.field("waiting.address") as HTMLInputElement;
+      const invalid = !address.validity.valid || (!!address.value.trim() && !isMailAddress(address.value.trim()));
+      address.setAttribute("aria-invalid", String(invalid));
+      if (invalid) {
+        const message = uiText.text("todo.error.contact-invalid");
+        page.detailHint(message);
+        throw new Error(message);
+      }
+    }
     const patch = patchFromEditor(page), read = state.read ?? { revision: target.revision, title: target.title, notes: target.notes }, sent = new Set(state.dirtyKeys);
     state.dirtyKeys = new Set();
     const run = async () => {
@@ -375,6 +384,7 @@ export function installDetail(page: TodoPage): void {
     page.field("waiting.follow_up_on").value = item.waiting?.follow_up_on ?? "";
     page.field("waiting.since").value = item.waiting?.since ?? "";
     page.field("waiting.address").value = item.waiting?.contact?.address ?? "";
+    page.field("waiting.address").removeAttribute("aria-invalid");
     titleError(false); fitArea(title); fitArea(notes);
     if (switching) { page.closePop(); page.$<HTMLDetailsElement>("[data-todo-history-fold]").open = false; page.$("[data-todo-scroll]").scrollTop = 0; toast.hidden = true; state.works = []; }
     renderSources(page, item); renderLinks(page, item); renderHistory(page); paintOtherEdits(page); renderWorks(page);
@@ -449,7 +459,7 @@ export function installDetail(page: TodoPage): void {
   };
   page.flush = () => flushDetail(page, title, notes, titleError, readItem);
   page.queueSave = (name) => {
-    state.dirtyKeys.add(name); page.paintSave(); clearTimeout(state.saveTimer);
+    state.dirtyKeys = new Set(state.dirtyKeys).add(name); page.paintSave(); clearTimeout(state.saveTimer);
     state.saveTimer = window.setTimeout(() => { state.saveTimer = 0; void page.flush().catch(() => undefined); }, ["title", "notes", "waiting"].includes(name) ? 600 : 50);
   };
   page.paintOtherEdits = () => paintOtherEdits(page);

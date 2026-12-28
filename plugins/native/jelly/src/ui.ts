@@ -170,8 +170,8 @@ export const JELLY_STYLES = `
   .jelly-md-src { box-sizing: border-box; width: 100%; border: 0; outline: 0; resize: none; background: transparent; color: var(--ink); font: inherit; font-size: 15px; line-height: 1.75; }
   .jelly-rail .jelly-md-src { min-height: 180px; padding: 12px; border-radius: var(--r-card); background: var(--surface-soft); font-size: 13px; &:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset, -1px); } }
   .jelly-note-status { flex: none; white-space: nowrap; .mw-btn--link { min-height: 0; margin-inline-start: 6px; padding: 0; } }
-  .jelly-notes { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); }
-  .jelly-nlist { min-height: 0; overflow: auto; padding: 0 8px 24px 16px; > .mw-input-group { margin: 2px 8px 8px; } }
+  .jelly-notes { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); &[data-open] > .jelly-nlist, &:not([data-open]) > .jelly-editor { display: none; } }
+  .jelly-nlist { min-height: 0; overflow: auto; width: min(100%, 52rem); justify-self: center; box-sizing: border-box; padding: 0 16px 24px; > .mw-input-group { margin: 2px 8px 8px; } }
   .jelly-nrow {
     display: block; width: 100%; padding: 8px; border: 0; border-radius: var(--r-row, 8px); background: transparent; color: var(--ink); font: inherit; text-align: left; cursor: pointer;
     &:hover { background: var(--nav-hover); }
@@ -180,7 +180,6 @@ export const JELLY_STYLES = `
     span { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; }
   }
   .jelly-editor { --jelly-edge: max(24px, calc((100% - 46rem) / 2)); min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-  .jelly-pick { margin: auto; padding-bottom: 10%; }
   .jelly-ebar { display: flex; align-items: center; gap: 8px; flex: none; min-height: 44px; padding-inline: var(--jelly-edge); }
   .jelly-note-day { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; .mw-input { width: 9.5rem; } }
   .jelly-writing { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding: 16px var(--jelly-edge) 48px; > .jelly-md-src { flex: 1 0 auto; min-height: 12rem; overflow: hidden; } }
@@ -264,7 +263,6 @@ export const JELLY_STYLES = `
     .jelly-allday .jelly-cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
     .jelly-ruler span { right: 3px; }
     .jelly-row-open { gap: 8px; }
-    .jelly-notes { grid-template-columns: minmax(0, 1fr); &[data-open] > .jelly-nlist, &:not([data-open]) > .jelly-editor { display: none; } }
     .jelly-nlist { padding-inline: 8px; }
     .jelly-editor { --jelly-edge: 16px; }
     .jelly-ebar { flex-wrap: wrap; > .jelly-note-day { order: 1; flex-basis: 100%; .mw-input { width: 12rem; } } }

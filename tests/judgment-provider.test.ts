@@ -30,6 +30,13 @@ test("each kind of rule is asked as its own question, and an answer carries a pr
   }
 });
 
+test("scores can fall between levels but never outside the scale", async () => {
+  const scale = { ...base, primitive: "score", criteria: ["low", "medium", "high"] } as unknown as JudgmentRuleRecord;
+  const evaluate = (level: number) => providerOf(async () => ({ model: "m", answers: { decision: { level } } })).evaluate(scale, "state");
+  for (const level of [0, 1.05, 2]) assert.equal((await evaluate(level)).score, level);
+  for (const level of [-.01, 2.01, NaN, Infinity]) await assert.rejects(evaluate(level), { code: "functions.provider_failed" });
+});
+
 test("cancelling before the question keeps it from being asked, and a late answer is refused", async () => {
   const controller = new AbortController(); controller.abort();
   await assert.rejects(providerOf(async () => assert.fail("must not execute")).evaluate(choice, "state", controller.signal), { name: "AbortError" });

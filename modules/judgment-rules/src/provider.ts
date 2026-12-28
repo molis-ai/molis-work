@@ -18,6 +18,7 @@ export type JudgmentQuestion = ChoiceQuestion
 export interface JudgmentAnswer {
   readonly choice?: string | null;
   readonly holds?: boolean;
+  /** A position on the scale, including fractional scores from a weighted distribution. */
   readonly level?: number;
   readonly probability?: number;
   readonly probabilities?: Readonly<Record<string, number>>;
@@ -91,7 +92,7 @@ export function readAnswer(answer: JudgmentAnswer | undefined, record: JudgmentR
   }
   if (record.primitive === "score") {
     const level = answer?.level;
-    if (level === undefined || !Number.isInteger(level) || level < 0 || level >= record.criteria.length) throw refused("no level");
+    if (level === undefined || !Number.isFinite(level) || level < 0 || level > record.criteria.length - 1) throw refused("no level");
     return { ...blank, primitive: "score", score: level, legend: record.criteria };
   }
   const choice = answer?.choice;

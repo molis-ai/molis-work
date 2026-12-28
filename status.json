@@ -1,6 +1,6 @@
 {
-  "revision": "7e0c7aeb3af05101361d6fcca5a07be6b7ed4303",
-  "generatedAt": "2026-12-28T21:50:30Z",
+  "revision": "8ba9556d2666c064dbbd3083ee200e0e04218c2d",
+  "generatedAt": "2026-12-28T22:21:52Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8980,7 +8980,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/7e0c7aeb3af05101361d6fcca5a07be6b7ed4303/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/8ba9556d2666c064dbbd3083ee200e0e04218c2d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10128,24 +10128,12 @@
       "title": "差异对比的空白页保留一个主操作"
     },
     {
-      "number": 4492,
-      "title": "图片草稿只显示一个可用的模型设置入口"
-    },
-    {
       "number": 4496,
       "title": "窄窗优先保留正在操作的主区和设置页"
     },
     {
-      "number": 4501,
-      "title": "事项页把有关联的两件事连起来，点开定先后（122-3 ④）"
-    },
-    {
       "number": 4502,
       "title": "问卷先添加题目再开始收集，支持放弃刚新建的问卷"
-    },
-    {
-      "number": 4509,
-      "title": "选择第一步后再创建工作流，窄屏直达插件"
     },
     {
       "number": 4510,
@@ -10198,10 +10186,6 @@
     {
       "number": 4548,
       "title": "逐项复验 57 项，修复项目首次加载、设置恢复和插件安装，移除 13 项待办"
-    },
-    {
-      "number": 4549,
-      "title": "工作台 · 联合验证官方插件目录、搜索条件与草稿返回"
     },
     {
       "number": 4550,

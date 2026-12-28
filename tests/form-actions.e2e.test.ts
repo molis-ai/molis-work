@@ -124,11 +124,12 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   await command('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]},sessionId);
   await navigate(()=>command('Page.navigate',{url:`${origin}/projects/${projectId}/?openPlugin=${FORM_PLUGIN_ID}`},sessionId));await open();
   await click('[data-form-new]');await idle();const id=read().forms[0]!.id;
+  assert.equal(await evaluate("document.querySelector('[data-form-publish]').checkVisibility()"),false);
   await input('[data-form-title]','实际问卷');await saved();
   // Each question is created by the real editor, including stable option IDs.
   for(const type of ['text','singleChoice','multiChoice','dropdown','rating','date']){
-    await evaluate(`(()=>{const node=document.querySelector('[data-form-question-type]');node.value=${JSON.stringify(type)};node.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-    await click('[data-form-add-question]');await idle();
+    await click(`[data-form-add-question="${type}"]`);await idle();
+    assert.equal(await evaluate("document.querySelector('[data-form-publish]').checkVisibility()"),true);
     await input('[data-form-question]:last-child [data-question-title]',type==='text'?'原始问题':type);
     if(type==='text')await click('[data-form-question]:last-child [data-question-required]');
     if(['singleChoice','multiChoice','dropdown'].includes(type)){

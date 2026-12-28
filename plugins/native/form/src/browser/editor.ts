@@ -226,6 +226,7 @@ const resetEditing = (page: FormPage) => {
 };
 
 export const fillEditor = (page: FormPage, record: FormRecord) => {
+  page.bench.removeAttribute("data-stage-new");
   resetEditing(page);
   if (page.sel?.id !== record.id) {
     page.draft?.close();
@@ -260,6 +261,7 @@ export const closeEditor = (page: FormPage) => {
   page.autosave = null;
   page.sel = null;
   page.bench.querySelector("[data-form-kept]")?.setAttribute("data-draft-kept", "");
+  page.bench.removeAttribute("data-stage-new");
   page.bench.setAttribute("data-expanded", "false");
   page.workspace.hidden = true;
   publishContext(page);
@@ -483,6 +485,7 @@ export const queueSave = (page: FormPage) => {
   const seq = page.editorSeq;
   // Any fresh edit clears a previous save failure (413, transient network error, conflict) so the editor never deadlocks.
   if (page.saveError) page.saveError = null;
+  page.bench.removeAttribute("data-stage-new");
   page.editRev += 1;
   page.autosave?.markDirty();
   if (page.sel) paintStatus(page, page.sel);

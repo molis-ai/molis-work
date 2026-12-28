@@ -97,7 +97,7 @@ const generated = async (page: FormPage, record: FormRecord, prompt: string) => 
 const changeCollection = async (page: FormPage, tail: "/publish" | "/close", note: string, after?: (sel: FormRecord) => void) => {
   await save(page);
   const sel = open(page);
-  if (tail === "/publish" && !(sel.questions || []).length) { showNote(page, uiText.text("form.note.no-questions-collect"), true); return; }
+  if (tail === "/publish" && !(sel.questions || []).length) { showNote(page, uiText.text("form.note.no-questions-collect"), true, "empty-collection"); return; }
   const payload = await page.request<FormAnswer>("POST", formPath(sel.id, tail), {});
   if (page.sel?.id !== sel.id) return loadList(page);
   bringIn(page, sel, payload.form);
@@ -152,6 +152,7 @@ const COMMANDS: readonly Command[] = [
       if (page.editRev !== left && !await leaveEditing(page)) return;
       setTab(page, "editor");
       fillEditor(page, payload.form);
+      page.bench.setAttribute("data-stage-new", "");
       placed({ verb: "created", title: formTitle(payload.form), object: { kind: "form", id: payload.form.id } });
     },
   },
@@ -186,8 +187,7 @@ const COMMANDS: readonly Command[] = [
   {
     when: "here", find: on("[data-form-add-question]"),
     run(page, found) {
-      const type = (found.dataset.formAddQuestion || page.typeSelect?.value || "text") as FormQuestionType;
-      if (page.typeSelect) page.typeSelect.value = type;
+      const type = found.dataset.formAddQuestion as FormQuestionType;
       const row = renderQuestion(page, { id: "q-" + crypto.randomUUID(), type, title: "", required: false, ...(usesOptions(type) ? { options: [{ label: "" }, { label: "" }] } : {}) });
       page.questionsEl.append(row);
       land(row);
@@ -306,7 +306,6 @@ function mountFormWorkbench(root: HTMLElement): void {
         <strong>${uiText("form.empty.title")}</strong>
         <p>${uiText("form.empty.hint")}</p>
         <p data-placement-target></p>
-        <button class="mw-btn mw-btn--primary" type="button" data-form-new>${stageIcon("plus")}<span>${uiText("form.action.new")}</span></button>
       </div>
       <p class="form-placement-line" data-placement-target></p>
       <div data-form-rows></div>
@@ -338,6 +337,7 @@ function mountFormWorkbench(root: HTMLElement): void {
             <button class="mw-btn mw-btn--ghost" type="button" data-form-delete data-stage-danger>${uiText("form.action.delete")}</button>
           </div>
         </details>
+        <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-form-delete data-stage-discard-new>${uiText("form.action.discard-new")}</button>
       </div>
       <p class="form-status-note" data-form-note role="status" aria-live="polite" hidden></p>
       <div class="form-workspace" data-form-pane="editor" data-form-kept data-draft-kept>
@@ -347,15 +347,7 @@ function mountFormWorkbench(root: HTMLElement): void {
         </div>
         <div data-form-questions></div>
         <div class="form-add-row" data-form-add-row role="group" aria-label="${uiText("form.question.add-type")}">
-          <button class="mw-btn mw-btn--secondary" type="button" data-form-add-question>${stageIcon("plus")}<span>${uiText("form.question.add")}</span></button>
-          <select class="mw-select" data-form-question-type hidden aria-hidden="true" tabindex="-1">
-            <option value="text">${uiText("form.type.text")}</option>
-            <option value="singleChoice">${uiText("form.type.single")}</option>
-            <option value="multiChoice">${uiText("form.type.multi")}</option>
-            <option value="dropdown">${uiText("form.type.dropdown")}</option>
-            <option value="rating">${uiText("form.type.rating")}</option>
-            <option value="date">${uiText("form.type.date")}</option>
-          </select>
+          <strong>${uiText("form.question.add")}</strong>
           <button class="form-add-type" type="button" data-form-add-question="text">${uiText("form.type.text")}</button>
           <button class="form-add-type" type="button" data-form-add-question="singleChoice">${uiText("form.type.single")}</button>
           <button class="form-add-type" type="button" data-form-add-question="multiChoice">${uiText("form.type.multi")}</button>

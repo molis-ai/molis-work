@@ -9,6 +9,7 @@
     "form.action.delete": "删除",
     "form.action.new": "新建问卷",
     "form.action.reload": "重新加载",
+    "form.action.discard-new": "放弃新建…",
     "form.agent-prompt.form-draft-questions.purpose": "根据你的要求生成问卷题目；如果不清楚填写对象、题数或用途，会先通过几个选择题向你确认",
     "form.agent-prompt.form-draft-questions.title": "生成题目",
     "form.agent-prompt.form-draft-questions.used-by-1": "问卷题目生成",

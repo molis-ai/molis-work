@@ -82,6 +82,19 @@ test("Notion import uses fixed API endpoints, current markdown version, complete
   assert.doesNotMatch(result.source_url, /shared|private|heading/u);
 });
 
+test("Notion import never combines a title with another page's content", async t => {
+  const readDocument = documentReader(t);
+  const id = NOTION_ID.toUpperCase().replaceAll("-", "");
+  const read = (pageId: string, bodyId: string) => readDocument({ source: "notion", url: NOTION_URL }, {
+    token: "notion-secret", fetch: async (url) => json(String(url).endsWith("/markdown")
+      ? markdown({ id: bodyId }) : { ...page(), id: pageId }),
+  });
+  assert.equal((await read(id, id)).source_id, NOTION_ID);
+  for (const ids of [[id, "other"], ["other", id]] as const) {
+    await assert.rejects(read(ids[0], ids[1]), errorCode("provider", 502, "common.error.upstream"));
+  }
+});
+
 test("Notion import refuses truncated, inaccessible and empty page content", async t => {
   const readDocument = documentReader(t);
   for (const [body, code] of [
@@ -190,6 +203,27 @@ test("Google Docs import verifies type and downloads plain text using Drive scop
   assert.equal(result.content, "Google 正文");
   assert.equal(urls[1], `https://www.googleapis.com/drive/v3/files/${GOOGLE_ID}/export?mimeType=text%2Fplain`);
   assert.equal(result.source_url, `https://docs.google.com/document/d/${GOOGLE_ID}/edit`);
+});
+
+test("Drive distinguishes a disabled API and rate limits from a document access denial", async t => {
+  const readDocument = documentReader(t);
+  for (const [reason, code, status, key] of [
+    ["insufficientPermissions", "permission_denied", 403, "google-drive.import.error.read-permission"],
+    ["rateLimitExceeded", "rate_limited", 429, "common.service.rate-limited"],
+    ["SERVICE_DISABLED", "provider", 502, "google-drive.import.error.api-disabled"],
+  ] as const) {
+    await assert.rejects(readDocument({ source: "google-docs", url: `https://docs.google.com/document/d/${GOOGLE_ID}/edit` }, {
+      token: "google-secret", fetch: async () => json({ error: { details: [{ reason }] } }, 403),
+    }), errorCode(code, status, key));
+  }
+});
+
+test("an unknown document error is not a reason to change sharing permissions", async t => {
+  const readDocument = documentReader(t);
+  await assert.rejects(readDocument({ source: "lark", url: "https://team.larksuite.com/wiki/WikiToken1234567890" }, {
+    token: "cli_example:secret", fetch: async (input) => json(String(input).endsWith("/internal")
+      ? { code: 0, tenant_access_token: "access" } : { code: 54321, msg: "unknown" }),
+  }), errorCode("provider", 502, "common.error.upstream"));
 });
 
 test("Google Docs download restrictions fail before requesting document content", async t => {

@@ -210,7 +210,7 @@ export function importedDocumentWarnings(version: ArtifactVersionRecord): OwnedT
   });
 }
 
-function hostWords(version: ArtifactDisplayIdentity): ArtifactDisplayWords | undefined {
+export function hostArtifactWords(version: ArtifactDisplayIdentity): ArtifactDisplayWords | undefined {
   if (hostImportedVersion(version)) return { title: t.text("workbench.browser-ui.imported-file-type"), pluginTitle: ARTIFACTS_HOST_PRODUCER.name };
   return undefined;
 }
@@ -245,7 +245,7 @@ export function readArtifactDisplayFor({ store, localHost, hostReference, homeDi
     for (const version of versions) {
       const key = typeKey(version);
       if (words.has(key)) continue;
-      const own = hostWords(version);
+      const own = hostArtifactWords(version);
       if (own) { words.set(key, own); continue; }
       const producer = version.producer_plugin_id;
       let source = sources.get(producer);

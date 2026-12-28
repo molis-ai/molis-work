@@ -692,6 +692,16 @@ test("IM-13 with a phone turned sideways the words of a conclusion stay in view,
   })()`);
   await whole(rail, noteText);
   await contextInView();
+  // A sliver of the author's name alone gives no context for the conclusion.
+  await page.wait(`(() => {
+    const stream = document.querySelector('${side}').getBoundingClientRect();
+    const pane = document.querySelector('${rail}').getBoundingClientRect();
+    const words = ${said(side, agreed)}.querySelector('.mw-disc-msg-body');
+    const line = words.getBoundingClientRect();
+    return words.textContent.includes("Desktop first, then.") && line.top >= Math.max(0, pane.top, stream.top) - 1
+      && line.bottom <= Math.min(innerHeight, pane.bottom, stream.bottom) + 1
+      && words.contains(document.elementFromPoint(line.left + line.width / 2, line.top + line.height / 2));
+  })()`);
   await page.evaluate(`document.querySelector('${rail} [data-discussion-source] [data-discussion-tick]').scrollIntoView({ block: 'nearest' })`);
   await pointOf(page, `${rail} [data-discussion-source] [data-discussion-tick]`);
   await page.command("Input.insertText", { text: "Desktop ships Friday." });

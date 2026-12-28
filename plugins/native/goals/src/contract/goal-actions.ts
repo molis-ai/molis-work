@@ -38,6 +38,12 @@ const creating = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I,
   return { ...definition, action: { ...action, result_subject: { id: "goal.goal_id" } } };
 };
 
+/**
+ * It is asked about a proposal, a link or the store and answers with that, not with a goal. A link that ends changes the goals at both its ends:
+ * naming the one it went out from would refresh that goal's page alone and leave the other's as it was.
+ */
+export const answersNoGoal = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, result_subject: false } });
+
 export type InitializeBoardOutput = { project_id: string; replayed: boolean; observed_event_cursor: number };
 export type { GoalCreateActionInput, GoalDecisionActionInput, GoalSplitInput } from "../action-schema.js";
 
@@ -77,24 +83,25 @@ function userOnly<Input, Output>(definition: ActionDefinition<Input, Output>, pe
   return { ...definition, action: { ...definition.action, audiences: ["user"], ...(permissions ? { permissions } : {}) } };
 }
 
-const initialize = goalAction<InitializeBoardOutput>()("goals.board.initialize", "初始化目标资料库",
+const initialize = answersNoGoal(goalAction<InitializeBoardOutput>()("goals.board.initialize", "初始化目标资料库",
   "Initialize a missing goals store for the current project through trusted management. Do not bind a project directory or overwrite an existing store. Reuse the request key for retries.", "local_write",
-  initializeInput, object({ project_id: text, replayed: boolean, observed_event_cursor: count }));
-const submit = goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }>()("goals.tree.submit", "提交结构提案",
-  "Propose new goals and directed parent or dependency links for human approval in the Molis Work workbench. No goals are created on submission. For five or more changes supply narrative and an explanation per item.", "local_write", treeSubmitInputSchema, treeSubmitResultSchema);
+  initializeInput, object({ project_id: text, replayed: boolean, observed_event_cursor: count })));
+const submit = answersNoGoal(goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }>()("goals.tree.submit", "提交结构提案",
+  "Propose new goals and directed parent or dependency links for human approval in the Molis Work workbench. No goals are created on submission. For five or more changes supply narrative and an explanation per item.", "local_write", treeSubmitInputSchema, treeSubmitResultSchema));
 const treeSubmit: typeof submit = {
   ...submit, action: { ...submit.action, result_view: GOALS_TREE_SUBMIT_RESULT } };
 export type GoalSplitInvalidReply = { json_invalid: true; text: string; truncated?: true };
-const split = goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }
+const split = answersNoGoal(goalAction<{ proposal: GoalTreeProposalRecord; replayed: boolean; observed_event_cursor: number }
   | GoalSplitInvalidReply>()("goals.fragment.split", GOALS_TREE_INTAKE.verb,
   "Ask the model to split the selected passage into proposed steps. Only the person's approval in Goals creates the goals.", "local_write",
   splitInput,
-  { oneOf: [treeSubmitResultSchema, object({ json_invalid: { const: true }, text, truncated: { const: true } }, ["json_invalid", "text"])] });
+  { oneOf: [treeSubmitResultSchema, object({ json_invalid: { const: true }, text, truncated: { const: true } }, ["json_invalid", "text"])] }));
 const goalTreeDecisionRef = { capability_id: "goals.tree.decide" } as const;
 const goalEventDecisionRef = { capability_id: "goals.decisions.record" } as const;
 
 const treeDecide = goalAction<GoalTreeProposalDecisionResult<never>>()(goalTreeDecisionRef.capability_id, "审批结构提案",
   "Record the person's per-item or all-or-nothing batch decision through protected review. The Host supplies identity and origin.", "local_write", treeDecideInputSchema, treeDecisionResultSchema);
+const treeDecideProposal: typeof treeDecide = { ...treeDecide, action: { ...treeDecide.action, input_subject: { id: "proposal_id" } } };
 const decide = goalAction<GoalEventDecisionResult>()(goalEventDecisionRef.capability_id, "记录用户决定",
   "Record a person's protected decision after checking the request and current agreement. The Host supplies identity and origin. Models may only request or cite decisions.", "local_write",
   decideInput,
@@ -150,9 +157,9 @@ export const goalEntryActions = {
     intake: GOALS_TREE_INTAKE, result_view: { summary: "Goal step breakdown", text_pointer: "/text", truncated_pointer: "/truncated", title_pointer: "/proposal/summary", link: GOALS_TREE_SUBMIT_RESULT.link } } },
   treeRead: goalAction<GoalTreeProposalListResult>()("goals.tree.read", "读取结构提案",
     "Reads goal structure proposals in this project, optionally filtered by proposal or root goal.", "query", treeReadInputSchema, treeReadResultSchema),
-  treeCheck: goalAction<GoalTreeProposalCheckResult>()("goals.tree.check", "检查结构提案",
-    "Validates a structure proposal’s baseline and relationship constraints and saves the check result without changing live goals.", "local_write", treeCheckInputSchema, treeCheckResultSchema),
-  treeDecide: affectsGoalSlices(protectedDecision(treeDecide, treeReview), "home", "search", "mainline"),
+  treeCheck: answersNoGoal(goalAction<GoalTreeProposalCheckResult>()("goals.tree.check", "检查结构提案",
+    "Validates a structure proposal’s baseline and relationship constraints and saves the check result without changing live goals.", "local_write", treeCheckInputSchema, treeCheckResultSchema)),
+  treeDecide: affectsGoalSlices(protectedDecision(treeDecideProposal, treeReview), "home", "search", "mainline"),
   treeReview,
   active: goalAction<ReturnType<GoalsCommandApi["setActiveGoal"]>>()("goals.active.set", "设为当前目标",
     "Marks an open goal outside archive and trash as the active goal without starting work or changing completion status.", "local_write",

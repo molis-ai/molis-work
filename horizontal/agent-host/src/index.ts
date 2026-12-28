@@ -139,6 +139,8 @@ export interface AgentRoundCalls {
   memory?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "current_scene" | "spaces"> | null;
   /** Whose work the round is, and what set that off (`ActionCallContext.pieces_of_work`): all of it, none when empty, whatever call happens to have the round made. */
   pieces_of_work?: AgentStartAuthority["pieces_of_work"];
+  /** For a child: the conversation of the round that sent it off, which the runtime may not keep yet. */
+  sent_from?: string;
   /** How a plugin reads what the turn knows of the person's work (`ActionCallContext.context_reader`); a child started in the turn is given the same. */
   context?: import("@molis-ai/molis-work-contracts/platform/plugin-context").PluginContextReader;
 }

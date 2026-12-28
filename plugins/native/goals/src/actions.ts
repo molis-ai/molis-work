@@ -1,5 +1,5 @@
 import { bindActionHandler, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type ActionUserAction, ActionError, WORK_PROGRESS_CONTINUITY_PROTOCOL, defineArtifactLinkSubjectsAction, defineSearchEntriesAction, defineSubjectContextAction, searchText, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
-import { object, count, boolean, text, enumeration, goalRecordSchema, goalAction, affectsGoalSlices, goalPolicySchema, goalRelationSchema, identifier, goalPluginActions, goalConfigSchema, goalStateSchema, goalReportEventSchema, progress, concern, decisionRequest, decision, reason, closure, agreement, goalEntryActions, goalArchiveResultSchema, goalTrashResultSchema, planningImpactSchema, planningGraphIssueSchema, goalEventSchema, goalEventPageSchema, goalTimelineSchema, goalHistoryItemSchema, goalHistoryPageSchema } from "./contract/goal-actions.js";
+import { object, count, boolean, text, enumeration, goalRecordSchema, goalAction, affectsGoalSlices, answersNoGoal, goalPolicySchema, goalRelationSchema, identifier, goalPluginActions, goalConfigSchema, goalStateSchema, goalReportEventSchema, progress, concern, decisionRequest, decision, reason, closure, agreement, goalEntryActions, goalArchiveResultSchema, goalTrashResultSchema, planningImpactSchema, planningGraphIssueSchema, goalEventSchema, goalEventPageSchema, goalTimelineSchema, goalHistoryItemSchema, goalHistoryPageSchema } from "./contract/goal-actions.js";
 import { acknowledgeInput, addRelationInput, deactivateRelationInput, configureInput, reportInput, concernInput, requestDecisionInput, citeDecisionInput, agreeInput, closeInput, resumeInput, archiveInput, trashInput, eventsInput, historyInput, latestEventsInput, noteInput } from "./action-schema.js";
 import type { GoalEventAcknowledgementsApi, GoalEventAcknowledgementBy, GoalEventMutationResult, GoalPolicy, GoalRelationRecord, GoalsCommandApi, GoalsQueryApi, GoalAcceptanceReading, ConfigureGoalEventsResult, ReportGoalEventsResult, GoalEventConcernResult, GoalEventDecisionRequestResult, GoalEventDecisionResult, GoalEventAgreementResult, GoalEventClosureResult, GoalEventResumeResult, GoalsLifecycleApi, GoalRecord, GoalsPlanningApi, GoalEventHistoryPage, GoalEventListPage, GoalEventTimelinePage, GoalWorkEventRecord, GoalContractView } from "./contract/goals.js";
 import { arraySchema as array, nullableSchema as nullable, objectSchema, searchEntriesPage, pageCaller, subjectContextPage, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
@@ -88,16 +88,18 @@ function protectedHandler<I, O>(definition: ActionDefinition<I, O>, run: (input:
 /** A Goal's rule is the user's acceptance at closure; quality checks belong to Coding (specs/coding-quality-assurance). */
 const policy = goalPolicySchema;
 const relation = goalRelationSchema;
+/** A link changes the goal it goes out from: that one now has a parent, or waits. */
+const linksFrom = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, input_subject: { id: "from_goal_id" } } });
 export const goalsConfigurationActions = {
   relations: withResultItems(goalAction<Page<GoalRelationRecord> & { observed_event_cursor: number }>()("goals.relations.list", "读取目标关系",
     "Lists incoming and outgoing relationships for the project or a goal, keeping proposed, active, and inactive states.", "query",
     object({ goal_id: identifier, ...pageFields }, []), object({ ...pageSchema(relation).properties, observed_event_cursor: count })), { list: "items", id: "relation_id" }),
-  relationAdd: affectsGoalSlices(userOperation(goalAction<ReturnType<GoalsCommandApi["addRelation"]>>()("goals.relations.add", "建立目标关系",
+  relationAdd: affectsGoalSlices(linksFrom(userOperation(goalAction<ReturnType<GoalsCommandApi["addRelation"]>>()("goals.relations.add", "建立目标关系",
     "Create a directed relationship with explicit endpoints and type. The default state is active. Use proposed for a suggestion. Duplicates, self-links and links to trashed goals are rejected. Active parent and dependency links must not create cycles. Retry with the same key.", "local_write",
-    addRelationInput, object({ relation_id: identifier, replayed: boolean, observed_event_cursor: count }))), "home"),
-  relationDeactivate: affectsGoalSlices(userOperation(goalAction<ReturnType<GoalsCommandApi["deactivateRelation"]>>()("goals.relations.deactivate", "解除目标关系",
+    addRelationInput, object({ relation_id: identifier, replayed: boolean, observed_event_cursor: count })))), "home"),
+  relationDeactivate: affectsGoalSlices(answersNoGoal(userOperation(goalAction<ReturnType<GoalsCommandApi["deactivateRelation"]>>()("goals.relations.deactivate", "解除目标关系",
     "Deactivates an active goal relationship, with an optional reason, while preserving the record in history.", "local_write",
-    deactivateRelationInput, object({ relation, replayed: boolean, observed_event_cursor: count }))), "home"),
+    deactivateRelationInput, object({ relation, replayed: boolean, observed_event_cursor: count })))), "home"),
   policyResolve: goalAction<{ policy: GoalPolicy; observed_event_cursor: number }>()("goals.policy.resolve", "读取目标生效规则",
     "Combines project defaults, parent minimums, and goal settings to show the effective review policy. Read-only.", "query",
     object({ goal_id: identifier }), object({ policy, observed_event_cursor: count })),

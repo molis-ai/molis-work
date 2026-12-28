@@ -34,7 +34,7 @@ test("once the person has said what became of a write, 「接着做」 is offere
   for (const [what, at] of Object.entries({
     "a round has begun since": view({ rounds: [asked, { ...later, started_at: "2026-11-08T00:02:00Z" }] }), "nobody said": view({ rounds: [{ ...asked, activity: [{ ...letter, said_at: undefined }] }] }),
     "one is still at its owner": view({ unsettled: [{ change_id: "c2", state: "pending" }] }), "its card still stands": view({ unsettled_writes: [{}] }),
-    "a review waits": view({ reviews: [{}] }), "a question waits": view({ rounds: [{ ...asked, awaiting_input: [{ pending_id: "q" }] }] }), "a part is under way": view({ delegated: [part] }),
+    "a review waits": view({ reviews: [{}] }), "a question waits": view({ rounds: [{ ...asked, awaiting_input: [{ pending_id: "q" }] }] }), "a helper asks them": view({ delegated_questions: [{ pending_id: "q" }] }), "a part is under way": view({ delegated: [part] }),
     "running": view({}, { state: "running" }), "stopped by the person": view({}, { state: "stopped" }), "archived": view({}, { archived: true }),
   })) assert.equal(answeredSince(at), undefined, what);
   const text = (tasks: AgentBoardTask[]) => goOnAfterAnswer({ curId: "w1", ...view(), board: { kind: "board", view: { session_id: "s", version: 1, tasks }, at: 0 } });

@@ -1,3 +1,4 @@
+import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   ActionSubject,
@@ -518,11 +519,7 @@ function createFilesSearch(rt: FilesRuntime): () => void {
           rt.paint();
         }
       } catch (error) {
-        if (
-          searchId === id &&
-          rt.filter.value.trim() === query &&
-          (error as { name?: string } | null)?.name !== "AbortError"
-        ) {
+        if (searchId === id && rt.filter.value.trim() === query && !isAbortError(error)) {
           rt.searchError = error;
           rt.found = { query, cards: [], error: true };
           rt.paint();

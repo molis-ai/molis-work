@@ -159,8 +159,16 @@ function readKeychainService(service: string): string | null {
 }
 
 function readKeychain(access: SecretStoreAccess = {}): string | null {
-  if (access.keychain === "cached") throw new Error("Keychain access requires an explicit credential operation; automatic access was not attempted");
+  if (access.keychain === "cached") throw automaticAccessRefused();
   return readKeychainService(KEYCHAIN_SERVICE);
+}
+
+const automaticAccessRefused = () => new Error("Keychain access requires an explicit credential operation; automatic access was not attempted");
+
+/** Whether this Home's master key is, or would be, the Keychain's: the choice `resolveMasterKey` makes, before anything is read or created. */
+function usesKeychain(): boolean {
+  if (fs.existsSync(secretsPath())) return loadFile().backend === "keychain+aes-gcm";
+  return !readProductEnv("ENCRYPTION_KEY") && preferKeychain();
 }
 
 function keychainItemExists(): boolean {
@@ -618,6 +626,9 @@ export function createFileSecretStore(access: SecretStoreAccess = {}): SecretSto
   if (hit) return hit;
   const failure = keychainFailures.get(key);
   if (failure) throw failure;
+  // Refused before the lock is taken: an automatic writer (the work records) asks again for every text it keeps until the person's own
+  // operation unlocks the Keychain, and a lock cycle for each held the whole Host still for seconds while a page was loading.
+  if (access.keychain === "cached" && usesKeychain()) throw automaticAccessRefused();
   let master: ResolvedMaster;
   try {
     master = withSecretsLock(() => resolveMasterKey(access));

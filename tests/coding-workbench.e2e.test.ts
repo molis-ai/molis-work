@@ -329,9 +329,12 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await click(`${coding} [data-coding-results-open]`);
   await click(`${coding} [data-coding-results-close]`);
   await click(`${coding} [data-coding-home-open]`);
-  await click(`${coding} [data-coding-session]`);
+  // A session can take the bar before its first read and draft restore finish.
+  // Reopen the same conversation and wait for its usable box before opening another surface.
+  await click(`${coding} [data-coding-session="${first}"]`);
   await waitFor(`document.querySelector('${coding}').dataset.codingDetail === 'true'`);
-  await b.waitFor(CODING_TAKEN, 30_000);
+  await waitFor(`${CODING_ON_SHOW} === '${first}'`);
+  await b.waitFor(`${CODING_OPEN} && document.querySelector('${CODING_BOX}').value === 'first session draft'`, 30_000);
   // The drawer and the explicit main navigation, on a companion's page (Git's; Files', which this used, retired in batch 06).
   await open(GIT_PLUGIN_ID);
   await waitFor(`!document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-refresh]').disabled`);

@@ -69,9 +69,11 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
   const refresh = () => document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
   const view = async () => ui ??= (await loadNotifications()).createNotificationsView(page);
 
-  /** The approval's own card is on the page: a task's, a plugin's or the side browser's. */
-  const cardShown = (asks: readonly string[]) => [...document.querySelectorAll<HTMLElement>("[data-agent-review-item], [data-task-decision]")]
-    .some(card => asks.includes(card.dataset.agentReviewItem ?? card.dataset.taskDecision!) && card.checkVisibility());
+  /** The approval's own card is on the page: a task's, a plugin's, a conversation's or the side browser's. */
+  const cardShown = (asks: readonly string[]) => [...document.querySelectorAll<HTMLElement>("[data-agent-review-item], [data-task-decision], [data-review]")]
+    .some(card => asks.includes(card.dataset.agentReviewItem ?? card.dataset.taskDecision ?? card.dataset.review!) && card.checkVisibility());
+  /** A sub-task's question is on the page, in the conversation that handed it out. */
+  const askedHere = (work: string) => [...document.querySelectorAll<HTMLElement>("[data-question] [data-assistant-asked-from]")].some(card => card.dataset.assistantAskedFrom === work && card.checkVisibility());
   /** The desktop's window may stand open behind another app: nothing in it is before the person then, and the system tells them. */
   const behind = () => system !== undefined && document.documentElement.dataset.windowActive === "false";
   /** A page without a row of its own is up in its row's panel. */
@@ -79,11 +81,12 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
     const section = path.match(/\/settings\/([a-z-]+)/)?.[1] ?? "";
     return document.querySelector<HTMLElement>(`[data-settings-panel="${UNLISTED_SETTINGS_ROWS[section] ?? section}"]`)?.checkVisibility() === true;
   };
-  const inFront = ({ work_id, open: at, settings_path, asks, level }: Notice): boolean => {
+  const openWorkIs = (work_id: string) => Boolean(panel && !panel.hidden && session.curId === work_id);
+  const inFront = ({ work_id, open: at, settings_path, asks, level, waits }: Notice): boolean => {
     if (behind()) return false;
     if (asks && cardShown(asks)) return true;
     if (settings_path) return settingsShown(settings_path);
-    if (work_id) return Boolean(panel && !panel.hidden && session.curId === work_id);
+    if (work_id) return openWorkIs(work_id) || waits === true && !asks?.length && askedHere(work_id);
     if (!at || (at.project_id ?? PERSONAL_SPACE_PROJECT_ID) !== here()) return false;
     if (at.surface === "discussion") return globalThis.molisWorkDiscussion?.showingPlace(at.id ?? "") === true;
     // One about an object is before the person while they have that object open. A list it stands in says nothing of its time having come.
@@ -98,10 +101,10 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
     if (!signal.aborted) refresh();
     return answer;
   };
-  /** Seen at once here; when it could not be kept, the next read says so. */
-  const seen = (notice: Notice) => {
-    const same = (one: Notice) => notice.work_id ? one.work_id === notice.work_id : one.notification_id === notice.notification_id;
-    const sent = change(notice.work_id ? { state: "seen", work_id: notice.work_id } : { state: "seen", notification_id: notice.notification_id });
+  /** Seen at once here; when it could not be kept, the next read says so. A conversation is seen with all it tells, unless only this one's card is up (`alone`). */
+  const seen = (notice: Notice, alone = false) => {
+    const work_id = alone ? undefined : notice.work_id, same = (one: Notice) => work_id ? one.work_id === work_id : one.notification_id === notice.notification_id;
+    const sent = change(work_id ? { state: "seen", work_id } : { state: "seen", notification_id: notice.notification_id });
     read = { ...read, items: read.items.map(one => same(one) && one.unseen ? { ...one, unseen: false } : one) };
     return sent;
   };
@@ -113,11 +116,11 @@ export function createNotifications({ host, session, panel, openWork, openDiscus
   const seeInFront = () => {
     const notice = read.items.find(one => one.unseen && inFront(one));
     if (!notice || document.hidden) return;
-    const key = notice.work_id ?? notice.notification_id;
+    const alone = notice.work_id !== undefined && !openWorkIs(notice.work_id), key = alone ? notice.notification_id : notice.work_id ?? notice.notification_id;
     if (key !== tried) { tried = key; failures = 0; retryAt = 0; }
     if (seeing || Date.now() < retryAt) return;
     seeing = true;
-    void seen(notice).then(() => { failures = 0; }, () => { retryAt = Date.now() + Math.min(30_000, 1000 * 2 ** Math.min(failures++, 5)); }).finally(() => { seeing = false; });
+    void seen(notice, alone).then(() => { failures = 0; }, () => { retryAt = Date.now() + Math.min(30_000, 1000 * 2 ** Math.min(failures++, 5)); }).finally(() => { seeing = false; });
   };
 
   /** On a page of that project's workbench it opens in place; from anywhere else that page is gone to. */

@@ -4,13 +4,13 @@ import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/projec
 import type { AgentStartExecution, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { markDispatchRefusal } from "../inference.js";
-import { goesUnder, type ToldOpening } from "../rounds/openings.js";
+import { goesUnder, type ToldOpening } from "../rounds/going-on.js";
 import { addMaterialBytes } from "./prologue-frozen.js";
 import { readResourceBytes, readResourceText, stageTextResource } from "./prologue-node-kit.js";
 import type { SessionIndex } from "./prologue-session-index.js";
 
 /**
- * A text the round opens with: its name in the conversation (`rounds/openings.ts`), none for one lent to this round alone, and what the
+ * A text the round opens with: its name in the conversation (`rounds/going-on.ts`), none for one lent to this round alone, and what the
  * runtime's own records call it. `unread`, `stands`, `during_round`: as `AgentTextMaterial` has them. `whole`: the text it only points to.
  */
 export interface OpeningText { readonly text: string; readonly name?: string; readonly once?: true; readonly stands?: true; readonly during_round?: "archived" | "never"; readonly whole?: WholeText; readonly label: string; readonly quotes?: readonly MaterialRef[]; readonly unread?: string }

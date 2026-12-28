@@ -120,15 +120,16 @@ test("118-4: only a questionnaire whose every question is prefilled becomes one 
   }
 
   // Only the Assistant is held to using such answers once; a plugin's Agent or work handed on may ask about something lasting.
-  const line = (own: boolean, more: Partial<AssistantWorkView["rounds"][number]["awaiting_input"][number]> = {}) => {
+  const line = (own: boolean, below = false) => {
     const shown = view("awaiting-input");
     if (!own) Object.assign(shown.work, { executor: { kind: "plugin", plugin_id: "coder" } });
-    shown.rounds[0]!.awaiting_input = [{ ...ask(choice(0, { default: [0] })), ...more }];
+    const asks = ask(choice(0, { default: [0] }));
+    if (below) shown.delegated_questions = [{ ...asks, delegated_from: { work_id: "child", run_id: "run-9" } }]; else shown.rounds[0]!.awaiting_input = [asks];
     drawAssistantReply({ view: shown }, { say, drafts: () => ({}), card: () => "" });
-    return /data-ix-note[^>]*>([^<]*)</.exec((shown.rounds[0]!.awaiting_input[0] as { html?: string }).html!)![1];
+    return /data-ix-note[^>]*>([^<]*)</.exec(((shown.delegated_questions ?? shown.rounds[0]!.awaiting_input)[0] as { html?: string }).html!)![1];
   };
   const goesOn = "提交回答后将继续执行本轮任务。";
-  assert.deepEqual([line(true), line(false), line(true, { delegated_from: { work_id: "child", run_id: "run-9" } })], ["仅本次任务生效，不会更改你的设置。", goesOn, goesOn]);
+  assert.deepEqual([line(true), line(false), line(true, true)], ["仅本次任务生效，不会更改你的设置。", goesOn, goesOn]);
 });
 
 test("AC-21: a plain question offers its options and words; a question that can no longer be answered says why and offers no answer", () => {

@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { ActionError, findSubjectReader, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import type { AgentMemoryExtractionRequest, AgentMemoryExtractor } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentMemoryCaller, AgentMemoryExtractionRequest, AgentMemoryExtractor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { MemoryUpkeepReport } from "@molis-ai/molis-work-contracts/services/memory";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
@@ -74,7 +74,8 @@ const FORMATION_SCHEMA = { type: "object", properties: { drafts: { type: "array"
 } } } }, required: ["drafts"] } satisfies PrologueStructuredRequest["schema"];
 
 /** One registered Host generation for all fixed destinations. The SDK owns admission and candidate writes. */
-export function memoryExtractor(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory })): AgentMemoryExtractor {
+export function memoryExtractor(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory }),
+  messageTaken: (caller: AgentMemoryCaller, signal: AbortSignal) => Promise<void> = async () => {}): AgentMemoryExtractor {
   return { async extract(caller, input) {
     const generate = generation();
     if (!generate) throw new ActionError("actions.model_required", "No text model for memory extraction", { text_key: "common.error.model-required" });
@@ -89,10 +90,10 @@ export function memoryExtractor(homeDirectory: string, generation: () => HostTex
     const prompt = materialPrompt(homeDirectory, MEMORY_EXTRACT, data);
     const result = await generate(prompt.user, promptRequest(prompt, {
       structured: { name: "memory_formation", schema: FORMATION_SCHEMA }, signal: input.signal,
-      timeoutMs: "until-cancelled", maxOutputTokens: "model-window", beforeDispatch: () => input.before_dispatch(arrived),
+      timeoutMs: "until-cancelled", maxOutputTokens: "model-window", beforeDispatch: async () => { await messageTaken(caller, input.signal); await input.before_dispatch(arrived); },
       onReceipt: () => { arrived = true; }, origin: hostTextOrigin({ actor_id: caller.actor_id, project_id: caller.project_id }),
     }));
-    result.validateResult(); input.signal.throwIfAborted();
+    result.validateResult(); await messageTaken(caller, input.signal); input.signal.throwIfAborted();
     if (result.structured === undefined) recordKeptMemoryReply(homeDirectory, caller, MEMORY_EXTRACT.prompt_id, result);
     const wellFormed = compileActionSchema(draftSchema(input, [...slots.keys()]));
     // "None" is often written as null or a blank: the field is then not there, and the draft stands.

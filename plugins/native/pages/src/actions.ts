@@ -2,7 +2,7 @@ import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { PAGES_FOLDER_KIND, PAGES_GENERATION_KIND, PAGES_SUBJECT_KIND, pageFields, pageOutput, pageSize, pagesDisplayTitle, pagesPresentationOverview, pagesPresentationValues } from "./store-support.js";
-import { arraySchema as array, bindDirectoryListHandler, bindFileEntriesHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, objectSchema as object, subjectContextPage, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { arraySchema as array, bindTitleDirectoryHandler, bindFileEntriesHandler, bindPresentationOverviewHandler, bindSearchEntriesHandler, callerProject, createActionDefinition, objectSchema as object, subjectContextPage, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionShape, InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
@@ -353,14 +353,14 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bindSearchEntriesHandler(pagesActions.searchEntries, () => ports.read(store => store.list().map(document => ({
       subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document), summary: "",
       updated_at: document.updated_at, content: "context" as const, open: { surface: PAGES_PLUGIN_ID, id: document.id } })))),
-    bindDirectoryListHandler(pagesActions.directoryList, () => ports.read(store => {
+    bindTitleDirectoryHandler(pagesActions.directoryList, () => ports.read(store => {
       const all = store.list(), documents = all.filter(item => !item.template_key), templates = all.filter(item => item.template_key);
       const folders = store.listFolders(), named = new Set(folders.map(folder => folder.id));
       const row = (item: PagesRecord) => ({ id: item.id, title: pagesDisplayTitle(item), kind: PAGES_SUBJECT_KIND });
       const rows = (folder: string | null) => documents.filter(item => (item.folder_id && named.has(item.folder_id) ? item.folder_id : null) === folder).map(row);
       return [{ rows: rows(null) }, ...folders.map(folder => ({ title: folder.title, rows: rows(folder.id) })),
         ...(templates.length ? [{ title: readPagesText("pages.template.group", "Templates"), rows: templates.map(row) }] : [])];
-    })),
+    }), { add: { label: { key: "pages.intake.document.verb" }, target: "intake", id: "document" } }),
     bindFileEntriesHandler(pagesActions.fileEntries, () => ports.read(store => {
       const folders = new Map(store.listFolders().map(folder => [folder.id, folder.title]));
       return store.list().map(document => ({

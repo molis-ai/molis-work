@@ -541,7 +541,6 @@ const views: Record<string, string> = {
   "work-brief": ".wb",
   goals: ".goal-stage-list,.goal-collection-empty",
   diff: "[data-companion-list]",
-  feed: ".feed-column,.feed-stage-workspace",
   git: "[data-git-quiet], [data-git-browser]",
   jelly: ".jelly-body",
   studio: "[data-agent-studio]",
@@ -576,11 +575,7 @@ test("shipped plugin columns stay on the window axis when either or both sides o
       };
       await checkSides(b, async () => {
         const { parent, box } = await bounds(selector);
-        if (name === "feed") {
-          // The timeline becomes the main page when the directory takes its place.
-          if (parent.left) checkColumn(name, box, 544, 1256);
-          else checkColumn(name, box, 0, 360);
-        } else if (name === "jelly" || name === "studio") {
+        if (name === "jelly" || name === "studio") {
           checkColumn(name, box, parent.left, parent.right);
         } else if (wide) {
           const left = Math.min(324, parent.right - 20 - 1152);

@@ -183,8 +183,12 @@ function projectNowView(step: WorkPathNow, input: PathProjectionInput): PathNowV
   const there = questions ? undefined : renderButton({ variant: "primary", size: "sm", label: t.text(can ? "workbench.matters.done-next" : "workbench.matters.next-one"), attrs: { [can ? "data-mt-finish" : "data-mt-pass"]: step.key } });
   const own = ownReason(step.reason), at = own && "since" in own ? own.since : step.asks[0]?.updated_at;
   const who = step.asks[0]?.executor.label ?? "", lead = leadOf(step.reason), why = whyOf(step, matter, view);
-  if (isMatter(step)) return { ...projectStartView(step.subject.id, input), key: step.key, lead, why, canPutOff: true,
-    actions: (step.reason.code === "waited" ? renderButton({ variant: "secondary", size: "sm", label: t.text("workbench.matters.is-done"), attrs: { "data-mt-done": step.subject.id } }) : "") + pass };
+  if (isMatter(step)) {
+    // One that was begun shows what is in it, and whether it is done comes first where another one waits for that; one that was not, the ways to begin.
+    const id = step.subject.id, begun = begunBefore(view, id), start = projectStartView(id, input), waited = step.reason.code === "waited";
+    const done = begun || waited ? renderButton({ variant: begun && waited ? "primary" : "secondary", size: "sm", label: t.text("workbench.matters.is-done"), attrs: { "data-mt-done": id } }) : "";
+    return { ...start, ...(begun ? { body: matterInside(view, input.things, pluginTitle, id, input.kin(id)) } : {}), key: step.key, lead, why, canPutOff: true, actions: done + pass };
+  }
   const after = [...(who && questions ? [t.text("workbench.matters.goes-on", { who, title: step.asks[0]!.title })] : []),
     ...view.mainline.orders.filter(order => order.first === step.item_id).map(order => t.text("workbench.matters.then-next", { name: itemName(view, order.then) }))];
   return {

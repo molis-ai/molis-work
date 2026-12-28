@@ -41,6 +41,7 @@ export const FORM_STYLES = `
   }
   .form-identity > * { box-sizing: border-box; inline-size: calc(100% + 16px); margin-inline: -8px; padding-inline: 8px; }
   .form-identity .form-title { height: auto; min-height: 40px; font-size: 24px; line-height: 1.35; font-weight: var(--weight-title, 600); letter-spacing: -.02em; color: var(--ink); }
+  .form-identity .form-title, .form-question [data-question-title] { min-width: 0; max-height: none; resize: none; }
   .form-identity .form-description { min-height: 32px; max-height: none; padding-block: 5px; resize: none; overflow: hidden; font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
 
   [data-form-questions] { display: flex; flex-direction: column; counter-reset: form-question; }
@@ -93,7 +94,7 @@ export const FORM_STYLES = `
   [data-form-preview], .form-fill-fields { display: grid; gap: 28px; }
   :is([data-form-preview], .form-fill-fields) .form-field {
     gap: 8px;
-    > :first-child { color: var(--ink); font-size: 15px; line-height: 1.5; font-weight: var(--weight-control, 500); }
+    > :first-child { color: var(--ink); font-size: 15px; line-height: 1.5; font-weight: var(--weight-control, 500); white-space: pre-wrap; overflow-wrap: anywhere; }
     > :is(.mw-input, .mw-select, .mw-select-picker) { inline-size: min(100%, 30rem); }
     > .mw-date-wrap { align-self: start; inline-size: min(100%, 14rem); > .mw-input { inline-size: 100%; } }
   }
@@ -173,7 +174,7 @@ export const FORM_STYLES = `
   .form-fill-lede { font-size: 13px; white-space: pre-wrap; }
   .form-fill-fields { padding-block: 8px; }
   /* A title, description or question of any length wraps inside the sheet instead of widening it. */
-  .form-fill-sheet h1, .form-fill-lede, .form-fill-fields .form-field > :first-child { overflow-wrap: anywhere; min-width: 0; }
+  .form-fill-sheet h1, .form-fill-lede, .form-fill-fields .form-field > :first-child { overflow-wrap: anywhere; min-width: 0; white-space: pre-wrap; }
   .form-fill-error { margin: 0; color: var(--red); font-size: 13px; &:empty { display: none; } }
   .form-fill-actions { display: flex; justify-content: space-between; gap: 8px; }
 

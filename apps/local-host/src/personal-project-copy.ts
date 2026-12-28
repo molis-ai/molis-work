@@ -93,6 +93,7 @@ export interface CopyableLocalProject {
   readonly project_id: string;
   readonly display_name: string;
   readonly plugins: readonly string[];
+  readonly switched_off?: readonly string[];
 }
 
 export interface LocalProjectsCopyContext {
@@ -143,11 +144,16 @@ export async function listCopyableLocalProjects(
     return catalog
       .listProjects()
       .filter(project => !catalog.recycle.isRecycled(project.project_id))
-      .map(project => ({
-        project_id: project.project_id,
-        display_name: project.display_name,
-        plugins: catalog.listProjectPlugins(project.project_id),
-      }))
+      .map(project => {
+        // Read both lists in one snapshot. A switch changes the copy even when membership is unchanged.
+        const { plugins, switched_off } = catalog.projectPluginMembershipWithRevision(project.project_id);
+        return {
+          project_id: project.project_id,
+          display_name: project.display_name,
+          plugins,
+          ...(switched_off?.length ? { switched_off } : {}),
+        };
+      })
       .sort((a, b) => a.project_id.localeCompare(b.project_id));
   });
 }
@@ -183,7 +189,12 @@ function createProjectMetadataCopyOwner(
         key: JSON.stringify([identity.targetProjectId, "project"]),
         value: {
           spaceId: targetSpaceId,
-          project: { project_id: identity.targetProjectId, display_name: identity.targetTitle, plugins: [...raw.project.plugins] },
+          project: {
+            project_id: identity.targetProjectId,
+            display_name: identity.targetTitle,
+            plugins: [...raw.project.plugins],
+            ...(raw.project.switched_off ? { switched_off: [...raw.project.switched_off] } : {}),
+          },
         },
       };
     },
@@ -298,6 +309,7 @@ export async function executeLocalProjectsCopy(
       async prepareProject(project, check) {
         check();
         const sourceProject = byId.get(project.sourceId);
+        if (!sourceProject) throw errors.copy_project_invalid("Local project missing or recycled", { key: "workbench.personal.error.copy-missing" });
         await context.targetWithCatalog({ homeDirectory: context.targetHome }, async catalog => {
           check();
           // Atomically create in hidden (recycled) state and reconcile exact plugin membership
@@ -306,7 +318,8 @@ export async function executeLocalProjectsCopy(
             project_id: project.targetId,
             display_name: project.title,
             actor_id: context.actorId,
-            plugins: sourceProject?.plugins ?? [],
+            plugins: sourceProject.plugins,
+            switched_off: sourceProject.switched_off ?? [],
           }, check);
         });
         check();

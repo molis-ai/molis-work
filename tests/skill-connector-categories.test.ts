@@ -17,7 +17,8 @@ import { packageAuthor } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { assistantWorkConnections, workConnectionsKey } from "../apps/local-host/dist/assistant/assistant-work-connections.js";
+import { accountQuestion, homeCategoryAccounts } from "../apps/local-host/dist/agent-definitions/skill-catalog.js";
+import { assistantWorkConnections, prepareWorkConnectionAnswer, workConnectionsKey } from "../apps/local-host/dist/assistant/assistant-work-connections.js";
 
 /**
  * A skill's connector categories against the person's connections (specs/assistant-service-connections §13.7; ASC-38～40). The services
@@ -111,6 +112,44 @@ test("ASC-38 ASC-39 ASC-40: a skill's category needs an account, its placeholder
     withConnectorConnections(h.home, store => { store.remove(jira); store.remove(slack); });
     assert.deepEqual((await list()).availability, { available: false, reason: "connection_missing", detail: "project-tracker" });
   } finally { await h.close(); }
+});
+
+test("ASC-03 ASC-39: a name ending in an account number still selects the exact connection on the card", async t => {
+  const h = await installedPackageHost(), db = new DatabaseSync(":memory:");
+  t.after(async () => { db.close(); await h.close(); });
+  const category = "project-tracker", store = new AssistantStore(db), actor_id = h.person.actor_id;
+  const create = () => store.create({ actor_id, title: "Accounts", scope: h.reference.project_id, project_ref: h.reference, origin: null });
+  await h.plugins();
+  const ids = withConnectorConnections(h.home, connections => {
+    const ordered = [1, 2, 3].map(i => connections.createToken({ serviceId: "linear", displayName: "Team", token: "fixture-" + i }).connection_id)
+      .sort((a, b) => a.localeCompare(b));
+    connections.rename(ordered[2]!, "Team · 1");
+    return ordered;
+  });
+  const list = async () => accountQuestion(category, (await homeCategoryAccounts(h.home)).get(category) ?? []);
+  const { id, choices } = await list();
+  assert.deepEqual(choices.map(item => item.connection_id), ids);
+  const options = choices.map(({ label }, i) => ({ index: 10 - i, label }));
+  const question = { index: 0, id, type: "choice" as const, prompt: "Which account?", options, required: true, multiple: false, allow_other: false };
+  const answers = [{ question: 0, indexes: [options[2]!.index] }];
+  const work = create(), binding = () => store.setting(actor_id, workConnectionsKey(work.work_id));
+  const select = await prepareWorkConnectionAnswer(h.home, store, work, [question], answers);
+  select();
+  assert.deepEqual(JSON.parse(binding()!), { [category]: ids[2] });
+  assert.equal(new Set(options.map(item => item.label)).size, ids.length);
+  const next = create(), unchanged = () => store.setting(actor_id, workConnectionsKey(next.work_id));
+  const answer = (rows = options) => prepareWorkConnectionAnswer(h.home, store, next, [{ ...question, options: rows }], answers);
+  await assert.rejects(answer(options.toReversed()), { code: "assistant.stale" });
+  await assert.rejects(answer(options.map(item => ({ ...item, index: options[2]!.index }))), { code: "assistant.stale" });
+  const delayed = await answer();
+  withConnectorConnections(h.home, connections => {
+    connections.remove(ids[2]!);
+    connections.createToken({ serviceId: "linear", displayName: "Team · 1", token: "replacement" });
+  });
+  assert.notEqual((await list()).id, id);
+  await assert.rejects(answer(), { code: "assistant.stale" });
+  assert.throws(delayed, { code: "assistant.stale" });
+  assert.equal(unchanged(), null);
 });
 
 for (const delivery of ["opening", "supplement", "after-run"] as const) test(`SCAF-05 ASC-39 ASC-40 the real Assistant round waits for and reuses the work's selected account (${delivery})`, { timeout: 120_000 }, async t => {

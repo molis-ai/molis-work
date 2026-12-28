@@ -59,6 +59,7 @@ interface StudioState {
   selectionSeq: number;
   refreshSeq: number;
   previewGeneration: number;
+  readonly previewReady: Set<string>;
   hasLoaded: boolean;
   loadError: unknown;
   busy: boolean;
@@ -110,7 +111,7 @@ function queryStudioDom(root: HTMLElement): StudioDom | null {
 }
 
 function renderDraftRows(dom: StudioDom, state: StudioState, handlers: { select: (id: string) => void; retry: () => void }): void {
-  const { draftsList, emptyView, detailView, titleEl, uuidEl, buildBtn, previewBtn, resetBtn, deleteBtn, installBtn } = dom;
+  const { draftsList, emptyView, detailView, titleEl, uuidEl } = dom;
   draftsList.replaceChildren();
   if (state.loadError !== null && !state.hasLoaded) {
     const box = createEl("div", "as-load-error");
@@ -130,12 +131,17 @@ function renderDraftRows(dom: StudioDom, state: StudioState, handlers: { select:
       button.type = "button";
       button.dataset.studioDraftRow = draft.build_uuid;
       if (draft.build_uuid === state.selectedId) button.setAttribute("aria-current", "true");
-      button.append(createEl("span", "as-draft-name", draft.title), createEl("span", "as-draft-id mw-num", draft.plugin_uuid.slice(0, 8)));
+      button.append(createEl("span", "as-draft-name", draft.title));
       button.addEventListener("click", () => handlers.select(draft.build_uuid));
       draftsList.append(button);
     }
   }
   const current = state.drafts.find(item => item.build_uuid === state.selectedId);
+  const options = detailView.querySelector<HTMLDetailsElement>(".as-extra");
+  if (options && options.dataset.draft !== current?.build_uuid) {
+    options.open = false;
+    options.dataset.draft = current?.build_uuid ?? "";
+  }
   emptyView.hidden = Boolean(current);
   detailView.hidden = !current;
   if (!current) {
@@ -147,8 +153,16 @@ function renderDraftRows(dom: StudioDom, state: StudioState, handlers: { select:
     if (titleEl) titleEl.textContent = current.title;
     if (uuidEl) uuidEl.textContent = current.plugin_uuid;
   }
+  syncButtons(dom, state, current);
+}
+
+// The list contains source drafts. Only a successful build or a working preview tells us there is output to open.
+function syncButtons(dom: StudioDom, state: StudioState, current: StudioDraft | undefined): void {
+  const preview = !!current && state.previewReady.has(current.build_uuid);
+  dom.buildBtn?.classList.toggle("mw-btn--primary", !preview);
+  dom.previewBtn?.classList.toggle("mw-btn--primary", preview);
   const disabled = state.busy || !current;
-  for (const button of [buildBtn, previewBtn, resetBtn, deleteBtn, installBtn]) {
+  for (const button of [dom.buildBtn, dom.previewBtn, dom.resetBtn, dom.deleteBtn, dom.installBtn]) {
     if (button) button.disabled = disabled;
   }
 }
@@ -171,12 +185,14 @@ function bindStudioActions(dom: StudioDom, host: StudioHost, state: StudioState,
   const renderPreview = (preview: StudioSandboxPreview, draftId: string, atSelection: number): void => {
     if (host.scope.signal.aborted || state.selectedId !== draftId || state.selectionSeq !== atSelection) return;
     if (!preview.ok) {
+      state.previewReady.delete(draftId);
       clearPreview();
       const message = t("plugin-builder.studio.preview-failed", { reason: preview.problems[0]?.text ?? preview.problems[0]?.code ?? "" });
       if (previewBody) previewBody.textContent = message;
       setFeedback(message, "warn");
       return;
     }
+    state.previewReady.add(draftId);
     const origin = baseOrigin();
     if (openPreviewLink && preview.preview_url) {
       openPreviewLink.hidden = false;
@@ -227,7 +243,10 @@ function bindStudioActions(dom: StudioDom, host: StudioHost, state: StudioState,
   }
 
   bindSelected(buildBtn, async ({ draft, sameDraft }) => {
+    state.previewReady.delete(draft.build_uuid);
+    clearPreview();
     const built = await call<StudioBuildResult>("plugin_builder.build", { build_uuid: draft.build_uuid });
+    if (built.ok) state.previewReady.add(draft.build_uuid);
     if (!sameDraft()) return;
     setFeedback(
       built.ok ? t("plugin-builder.studio.build-ok") : t("plugin-builder.studio.build-has-errors", { count: built.errors.length }),
@@ -257,6 +276,7 @@ function bindStudioActions(dom: StudioDom, host: StudioHost, state: StudioState,
     });
     if (!ok || !sameDraft()) return;
     await call<StudioDraftDeleteResult>("plugin_builder.drafts.delete", { build_uuid: draft.build_uuid });
+    state.previewReady.delete(draft.build_uuid);
     if (sameDraft()) { clearPreview(); setFeedback(""); }
     await refreshDrafts();
   });
@@ -301,15 +321,9 @@ function studioClient(host: StudioHost): void {
   const failureToast = createFailureToast(dom.shell, host.scope);
   const state: StudioState = {
     drafts: [], selectedId: null, selectionSeq: 0, refreshSeq: 0,
-    previewGeneration: 0, hasLoaded: false, loadError: null, busy: false,
+    previewGeneration: 0, previewReady: new Set(), hasLoaded: false, loadError: null, busy: false,
   };
   const selected = () => state.drafts.find(item => item.build_uuid === state.selectedId);
-  const syncButtons = () => {
-    const disabled = state.busy || !selected();
-    for (const button of [dom.buildBtn, dom.previewBtn, dom.resetBtn, dom.deleteBtn, dom.installBtn]) {
-      if (button) button.disabled = disabled;
-    }
-  };
   const render = () => renderDraftRows(dom, state, {
     select: id => {
       if (state.selectedId === id) return;
@@ -374,14 +388,14 @@ function studioClient(host: StudioHost): void {
     async withBusy(work, forSelection) {
       if (state.busy) return;
       state.busy = true;
-      syncButtons();
+      syncButtons(dom, state, selected());
       try {
         await work();
       } catch (error) {
         if (!ops.isAborted(error)) ops.showActionError(error, forSelection);
       } finally {
         state.busy = false;
-        syncButtons();
+        syncButtons(dom, state, selected());
       }
     },
     runForSelected(work) {

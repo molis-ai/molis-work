@@ -32,9 +32,15 @@
 - **DGT-05** 订阅和收件箱打开后，正文区直接展示当前插件的完整条目列表，可在本页搜索、切换范围、新增，条目较多时可继续加载。没有条目和筛选后无匹配各有提示。选择条目后正文原位显示详情，返回列表保留条件和位置。宽窗左侧可并排显示全局目录，页面内不再有夹在两者之间的窄目录或未选择提示。收起全局目录、分屏、手机和浮层也可完成查看和操作。
 - **DGT-06** 左侧目录保留摘要和各组的工具。点条目直达详情，点组名或“还有 N 条”进入正文完整列表。进入列表时可带上该组的搜索和筛选，不把摘要的数量上限带入正文，也不把其他插件的筛选传进来。
 
+2026-12-27 根据两张整窗截图和正文区截图校正。原来的订阅固定保留消息栏，未选中时正文一直提示选文。平台已有整页列表和详情切换、页头搜索与工具，收件箱已在用，抽取共同的完整目录页组合。两个插件各自维护列表读取、来源、状态和操作。只把从目录进入完整列表所需的条件交给当前插件，不更改目录默认开关、权限、数据或其他插件自建导航的能力。验证两种打开顺序、已读与撤销、来源设置、超过目录摘要的结果、窄屏和批量处理。
+
 本文保留验收和插件盘点，接入合同见插件开发手册。用下方命令复测，另核对页面资源限额和 SDK 样例合同。
 
 ## 其他插件的目录盘点
+
+以下保留首批只接入订阅和收件箱时的盘点。后续 20 个原生插件的接入范围、列表与编辑器的关系见[官方插件统一目录](../../official-plugin-directory/spec.md)。
+
+2026-12-27 在 `98dcd7f180` 对照本地 20 个插件复查。Feed 和 Inbox 的目录查询均已声明搜索、筛选和新增，其他组只提供行或自行组织页面。正文完整列表由页面读取，不使用左侧目录的取样上限。
 
 基于 `17135a705d`，沿 `plugins/native` 下 20 个插件的目录查询绑定和页面入口核查。19 个提供全局目录行，只有 Diff 没有绑定。是否保留自己的导航是独立选择。[官方连接器](../../../plugins/official-integrations/catalog/src/index.ts)提供设置面板，[内容包](../../../plugins/content/README.md)只提供声明，未发现它们自建主页面目录。下面只盘点首批之外的 18 个插件，未调整它们的页面。
 
@@ -55,7 +61,7 @@
 pnpm build
 node scripts/run-tests.mjs tests/feed-directory-list.test.ts tests/inbox-directory-list.test.ts tests/workbench-directory.test.ts tests/chrome-inner-scroll.test.ts
 node scripts/run-tests.mjs tests/plugin-css-tokens.test.mjs tests/plugin-declarative-mounting.test.ts tests/ui-request-client.test.ts
-node scripts/run-tests.mjs --test-name-pattern="Directory tools|Feed finds saved history|Opening an unread result|Feed reads the directory|91B-2 Feed: the list|91B-2 Inbox:|the directory is closed until asked|a floating directory leaves just" tests/feed-source-menu-refresh.e2e.test.ts tests/inbox.e2e.test.ts tests/workbench-frame.e2e.test.ts
+node scripts/run-tests.mjs --test-name-pattern="Feed shows the full directory|Feed opens the complete filtered page|the directory and the page beside it stand|Global search opens the selected source|Directory tools|Feed finds saved history|Opening an unread result|Feed reads the directory|91B-2 Feed: the article|91B-2 Inbox:|the directory is closed until asked|a floating directory leaves just" tests/feed-source-menu-refresh.e2e.test.ts tests/inbox.e2e.test.ts tests/workbench-frame.e2e.test.ts
 pnpm health:check && pnpm boundary:check && pnpm lint:ci && pnpm typecheck:tests
 ```
 

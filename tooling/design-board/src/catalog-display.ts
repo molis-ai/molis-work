@@ -1,7 +1,8 @@
-import { escapeHtml, icon, renderAlert, renderButton, renderEmpty, renderSkeleton, renderStateRing, renderMenu, renderMenuItem, renderNote, renderNotice, renderNoticeBell, renderNoticeList, renderColumnChart, renderFigure, renderHeatGrid, renderShareBar, renderSparkline, renderSwitch, renderTrendChart, renderBadge, renderPopover, renderPresentationForm, renderSheet, say, type PresentationFormValues, renderCodingRoundMaterials, renderEnvChecklist, renderMaterialIssueRow, renderMaterialsFunnel, renderMaterialsTrack, renderScopeDeltaCard, renderTaskAttemptBudget, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiLocale, escapeHtml, icon, renderAlert, renderButton, renderEmpty, renderSkeleton, renderStateRing, renderMenu, renderMenuItem, renderNote, renderNotice, renderNoticeBell, renderNoticeList, renderColumnChart, renderFigure, renderPresentationBlock, renderHeatGrid, renderShareBar, renderSparkline, renderSwitch, renderTrendChart, renderBadge, renderPopover, renderPresentationForm, renderSheet, say, type PresentationFormValues, renderCodingRoundMaterials, renderEnvChecklist, renderMaterialIssueRow, renderMaterialsFunnel, renderMaterialsTrack, renderScopeDeltaCard, renderTaskAttemptBudget, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { compareChange, renderDiff, type DiffSides, type DiffViewLabels } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { section, specimen, type CatalogSay, mark } from "./catalog-parts.js";
 import type { FormKind, OwnedPresentationObject } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { PresentationBlockAnswers, PresentationBlockGives, PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { presentationOwnerHue, RECOVERY_PARTS_STYLES, renderFileRow } from "@molis-ai/molis-work-design-system";
 
 // The board's 展示逻辑 chapter: how content is shown when there is none, while it loads, when it failed, when the result is
@@ -173,6 +174,24 @@ export function notificationsSection(say: CatalogSay): string {
     </div>`);
 }
 
+/** Pictures of the board's own, so a wall has something on it without a plugin or a network. */
+const picture = (path: string) => { const tone = 30 + Number(path.slice(1)) * 9;
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 120"><rect width="160" height="120" fill="hsl(215 12% ${tone + 28}%)"/><path d="M0 ${tone + 40}l50-34 38 24 30-16 42 28v60H0z" fill="hsl(215 14% ${tone}%)"/></svg>`)}`; };
+
+/** What another page shows of a plugin (decision 132), drawn by the one renderer from the answers a plugin gives. */
+function blockSpecimens(say: CatalogSay): string {
+  const as_of = "2026-12-27T08:00:00.000Z", unit = { literal: say("workbench.catalog-board.ch.block-unit") }, drawn = <G extends PresentationBlockGives>(gives: G, answer: PresentationBlockAnswers[G], title: string, looks: readonly PresentationBlockLook[]) =>
+    `<div class="mw-chart-looks">${looks.map(look => renderPresentationBlock({ owner: "workbench", owner_prefix: "workbench", gives, answer } as Parameters<typeof renderPresentationBlock>[0], look, { locale: activeUiLocale(), title, media: picture })).join("")}</div>`;
+  const parts = ([[say("workbench.catalog-board.ch.share-weekly"), 108], [say("workbench.catalog-board.ch.share-daily"), 72], [say("workbench.catalog-board.ch.share-monthly"), 36], [say("workbench.catalog-board.ch.share-rarely"), 24]] as const).map(([name, value]) => ({ name: { literal: name }, value }));
+  const week = [14, 17, null, 21, 19, 18, 23].map((value, at) => ({ name: { literal: String(at + 1) }, value, at: `2026-12-2${at}` }));
+  return `${specimen(escapeHtml(say("workbench.catalog-board.ch.block-spec")), drawn("series", { as_of, points: parts, unit, total: 240 }, say("workbench.catalog-board.ch.block-title"), ["columns", "share", "list", "total"]))}
+      <div class="mw-stage-pair">
+        ${specimen(escapeHtml(say("workbench.catalog-board.ch.block-value-spec")), drawn("value", { as_of, value: 180, max: 240, unit }, say("workbench.catalog-board.ch.block-value-title"), ["figure", "progress"]))}
+        ${specimen(escapeHtml(say("workbench.catalog-board.ch.block-gap-spec")), drawn("series", { as_of, points: week, unit }, say("workbench.catalog-board.ch.block-gap-title"), ["trend"]))}
+      </div>
+      ${specimen(escapeHtml(say("workbench.catalog-board.ch.block-pictures-spec")), drawn("media", { as_of, items: [1, 2, 3, 4].map(n => ({ path: `/${n}`, alt: { literal: say("workbench.catalog-board.ch.block-picture", { n }) } })) }, say("workbench.catalog-board.ch.block-pictures-title"), ["wall", "single"]))}`;
+}
+
 export function chartsSection(say: CatalogSay): string {
   const days = ["workbench.catalog-board.ch.col-d1", "workbench.catalog-board.ch.col-d2", "workbench.catalog-board.ch.col-d3", "workbench.catalog-board.ch.col-d4", "workbench.catalog-board.ch.col-d5", "workbench.catalog-board.ch.col-d6", "workbench.catalog-board.ch.col-d7"];
   const week = [4, 6, 5, 9, 7, 3, 4], before = [3, 4, 6, 5, 6, 2, 3];
@@ -222,12 +241,14 @@ export function chartsSection(say: CatalogSay): string {
         ${specimen(escapeHtml(say("workbench.catalog-board.ch.spark-spec")), total)}
         ${specimen(escapeHtml(say("workbench.catalog-board.ch.sum-spec")), sum)}
       </div>
+      ${blockSpecimens(say)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ch.none-spec")), none)}
       ${specimen(escapeHtml(say("workbench.catalog-board.ch.rules-spec")), rules)}
     </div>`);
 }
 
 export const NOTICE_BOARD_STYLES = `
+  .mw-chart-looks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 28px; inline-size: 100%; align-items: start; }
   .mw-chart-lead { display: grid; gap: 20px; box-sizing: border-box; width: 100%; max-width: 560px; }
   .mw-chart-lead .mw-chart { inline-size: 100%; }
   .mw-chart-stat { display: grid; gap: 2px; box-sizing: border-box; width: 100%; max-width: 260px; }

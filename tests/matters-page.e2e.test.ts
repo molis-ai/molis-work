@@ -261,6 +261,71 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     assert.equal(await evaluate(title("now")), "Open at the east gate?", "looking at materials does not answer the decision");
   });
 
+  await t.test("hover reads only the matter under the pointer, clicking holds it without doing it first, leaving or Escape restores the line", async () => {
+    const guideTitle = '.mt-face [data-stop=now] [data-mt-refs]', todo = `.mt-face [data-mt-refs="${reminder.item_id}"]`;
+    const open = "document.querySelector('#mt-contents')?.open", who = "document.querySelector('#mt-owner')?.textContent";
+    const rect = (selector: string) => evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+    const move = async (selector: string) => command("Input.dispatchMouseEvent", { type: "mouseMoved", ...await rect(selector) }, sessionId);
+    const other = ".mt-head h1";
+    await atRest();
+    assert.equal(await evaluate("!!document.querySelector('[data-side-tool=item-contents]')"), false);
+    const initial = await rect(guideTitle);
+    await move(guideTitle);
+    await waitFor(`${open} && ${who} === "Update the guide" && !!document.querySelector("#mt-contents [data-ref-open]")`);
+    assert.equal(await evaluate("document.querySelector('#mt-contents').hasAttribute('data-pinned')"), false);
+    assert.deepEqual(await rect(guideTitle), initial);
+    await move("#mt-contents");
+    await shot("1a-hover");
+    await move(other);
+    await waitFor(`!${open}`);
+
+    await move(todo);
+    await waitFor(`${open} && ${who} === "Finish the reminder"`);
+    await click(todo);
+    await move(guideTitle);
+    await waitFor(`!!document.querySelector("#mt-contents[data-pinned] [data-ref-open]")`);
+    assert.deepEqual(await said("#mt-contents [data-ref-open] span"), ["Finish the reminder"]);
+    assert.equal(await evaluate(title("now")), "Open at the east gate?");
+    await shot("1b-pin");
+    await click(guideTitle);
+    await waitFor(`${who} === "Update the guide" && !!document.querySelector("#mt-contents[data-pinned]")`);
+    await click("#mt-contents [data-ref-close]");
+    await waitFor(`!${open}`);
+    await click(todo);
+    await command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
+    await waitFor(`!${open}`);
+    assert.equal(await evaluate(`document.activeElement === document.querySelector('${todo}')`), true);
+    assert.equal(await evaluate("document.querySelector('[data-bar-menu=projects]').hasAttribute('data-matter')"), false);
+    assert.equal(await evaluate(title("now")), "Open at the east gate?");
+    await move(other);
+  });
+
+  await t.test("a failed read can be retried, and a narrow pane uses a dismissible sheet for just this matter", async () => {
+    const trigger = `.mt-face [data-mt-refs="${reminder.item_id}"]`;
+    await command("Network.enable", {}, sessionId);
+    try {
+      await command("Network.setBlockedURLs", { urls: ["*/api/mainline/items/contents/view*"] }, sessionId);
+      await click(trigger);
+      await waitFor("!!document.querySelector('#mt-contents [data-ref-retry]')");
+      assert.deepEqual(await said("#mt-contents [data-ref-open] span"), []);
+    } finally { await command("Network.setBlockedURLs", { urls: [] }, sessionId); }
+    await click("[data-ref-retry]");
+    await waitFor("!!document.querySelector('#mt-contents [data-ref-open]')");
+    await click(trigger);
+    for (const width of [600, 390]) {
+      await browser.setViewport(width, 844);
+      await waitFor("document.querySelector('.mt-face').clientWidth <= 600");
+      await click(trigger);
+      await waitFor("!!document.querySelector('#mt-contents:modal [data-ref-open]')");
+      assert.equal(await evaluate("document.querySelector('#mt-contents').getBoundingClientRect().right <= innerWidth"), true);
+      await shot("1c-sheet-" + width);
+      await click("#mt-contents [data-ref-close]");
+      await waitFor("!document.querySelector('#mt-contents')?.open");
+    }
+    await browser.setViewport(1280, 860);
+    await atRest();
+  });
+
   await t.test("what was put off waits nowhere until its day: not first on the line, not in the numbers of the menu; taken back, it is there again", async () => {
     const waits = `document.querySelector('[data-ml-pick="${guide.item_id}"]')?.closest('[data-ml-scroll]') && !!document.querySelector('[data-ml-pick="${guide.item_id}"]').parentElement.querySelector('.ml-badge-wait')`;
     await waitFor(`${waits} === true`);
@@ -273,7 +338,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await waitFor(`${title("now")} === 'Download two packages?' && ${menuTitle} === ${title("now")} && ${waits} === false`);
     assert.equal(await evaluate("document.querySelector('[data-project-panel]').hidden"), false);
     await click("[data-bar-menu=projects]");
-    await evaluate("[...document.querySelectorAll('.mt-face [data-mt-ahead]')].find(one => one.textContent.includes('Update the guide')).click()");
+    await evaluate("[...document.querySelectorAll('.mt-face [data-mt-ahead]')].find(one => one.closest('[data-stop]').textContent.includes('Update the guide')).click()");
     await waitFor(`${title("now")} === 'Open at the east gate?' && ${waits} === true`);
     await atRest();
   });
@@ -389,7 +454,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await evaluate("document.querySelector('[data-choice]').click()");
     await waitFor(`${title("now")} === 'Print forty posters?'`);
     await atRest();
-    await evaluate("[...document.querySelectorAll('.mt-face [data-mt-ahead]')].find(one => one.textContent.includes('Finish the reminder')).click()");
+    await evaluate("[...document.querySelectorAll('.mt-face [data-mt-ahead]')].find(one => one.closest('[data-stop]').textContent.includes('Finish the reminder')).click()");
     await waitFor(`${title("now")} === 'Finish the reminder' && ${next} === 'Print forty posters?'`);
     later.length = 0;
     await again();
@@ -403,6 +468,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     for (const from of ["another desk", "the page itself"]) {
       await browser.reloadPage();
       await waitFor(inHand(true));
+      assert.equal(await evaluate("!!document.querySelector('[data-side-tool=item-contents]')"), false, "switching items must not recreate a bar tool");
       if (from === "another desk") { await foldConversation(browser); await click("[data-bar-menu=projects]"); await click("[data-mainline-all]"); }
       await waitFor(`${title("now")} === 'Finish the reminder'`);
     }
@@ -410,9 +476,14 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await browser.surfaceReady(builtinPluginUuid("todo"));
     await web.post(api("switch"), { item_id: null });
     // The page can restore its layout after the person has already opened the menu.
+    // Switching out can leave a response from the old page in flight. Its interception id expires on reload.
+    let reloaded = false;
+    const navigated = browser.on("Page.frameNavigated", ({ frame }, session) => {
+      if (session === sessionId && !(frame as { parentId?: string }).parentId) reloaded = true;
+    });
     const firstRead = Promise.withResolvers<string>();
     const off = browser.on("Fetch.requestPaused", (event, session) => {
-      if (session === sessionId) firstRead.resolve(String(event.requestId));
+      if (session === sessionId && reloaded && event.responseStatusCode === 200) firstRead.resolve(String(event.requestId));
     });
     await command("Fetch.enable", { patterns: [{ urlPattern: "*" + api("items/view"), requestStage: "Response" }] }, sessionId);
     try {
@@ -422,7 +493,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
       await click("[data-bar-menu=projects]");
       await waitFor("document.querySelector('[data-mainline-all]')?.checkVisibility()");
       await command("Fetch.continueRequest", { requestId }, sessionId);
-    } finally { off(); await command("Fetch.disable", {}, sessionId); }
+    } finally { navigated(); off(); await command("Fetch.disable", {}, sessionId); }
     await waitFor(`document.querySelector('[data-ml-pick="${guide.item_id}"]') && ${inHand(false)}`);
     assert.equal(await evaluate("document.querySelector('[data-mainline-all]').checkVisibility()"), true, "restoring the workspace keeps the open menu");
     await click("[data-mainline-all]");
@@ -442,7 +513,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await click("[data-mt-jot]");
     await type("[data-mt-name=jot] input", "Open day");
     await waitFor(`${title("now")} === 'Open day'`);
-    assert.ok((await said('.mt-face [data-mt-first] [data-mt-text]')).includes("Finish the reminder"), "the former step is still available");
+    assert.ok((await said('.mt-face [data-stop]:has([data-mt-first]) [data-mt-text]')).includes("Finish the reminder"), "the former step is still available");
     const id = (await web.post<{ mainline: { items: { item_id: string; name?: string }[] } }>(api("items/view"), {})).mainline.items.find(one => one.name === "Open day")!.item_id;
     await waitFor(`!!document.querySelector('[data-mt-ask="${id}"]')`);
     assert.equal(await evaluate("document.querySelectorAll('.mt-face [data-stop=now] [data-mt-put]').length"), 1);

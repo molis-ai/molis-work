@@ -290,7 +290,7 @@ const STEP_WORDS = [
   ["delegate-follow-up", ["请子任务修改", "正在请子任务修改", "已请子任务修改"], ["request a revision from a sub-task", "Requesting a revision from a sub-task", "Requested a revision from a sub-task"]],
   ["delegate-stop", ["停止子任务", "正在停止子任务", "已停止子任务"], ["stop a sub-task", "Stopping a sub-task", "Stopped a sub-task"]],
   ["memory-keep", ["记下你的要求", "正在记下你的要求", "已记下你的要求"], ["remember your request", "Saving your request to memory", "Remembered your request"]],
-  ["memory-list", ["查看已保存记忆", "正在查看已保存记忆", "已查看已保存记忆"], ["review saved memories", "Reviewing saved memories", "Reviewed saved memories"]],
+  ["memory-list", ["查看记忆", "正在查看记忆", "已查看记忆"], ["look at memories", "Looking at memories", "Looked at memories"]],
   // Memory V0 (#2020): forgetting from a round switches the memory off, and a suggestion stays a candidate until the person accepts it.
   ["memory-forget", ["停用一条记忆", "正在停用一条记忆", "已停用一条记忆"], ["switch off a memory", "Switching off a memory", "Switched off a memory"]],
   ["memory-suggest", ["建议保存记忆", "正在提交记忆建议", "已提交记忆建议，等待确认"], ["suggest a memory", "Suggesting a memory", "Suggested a memory for your approval"]],
@@ -486,6 +486,22 @@ test("CUI-10: a directory and two same-name originals keep distinct, translated 
     labels.add(targets.join(" "));
   });
   assert.equal(labels.size, 3);
+});
+
+test("a step that read an attachment of an earlier round says which, two of one name apart, and counts each once", () => {
+  const lists = [{ id: "earlier-1", title: "Lease", nth: 1 }, { id: "earlier-2", title: "Lease", nth: 2 }, { id: "earlier-3", title: "Notes" }];
+  const state = runStreamState(false, {}, { text_materials: [{ material_id: "earlier-attachments", title: "Earlier attachments", listed_texts: lists }] } as never);
+  const read = (call: string, id: string, outcome: "returned" | "failed" = "returned") => {
+    applyRunEvent(state, { type: "tool-call", call: { id: call, name: "read-round-text", input: { id, offset: 0 } } }, null);
+    applyRunEvent(state, { type: "tool-result", name: "read-round-text", callId: call, outcome, text: "text" }, null);
+  };
+  read("a", "earlier-1"); read("b", "earlier-2"); read("c", "earlier-3"); read("d", "earlier-3"); read("e", "earlier-9"); read("f", "earlier-3", "failed");
+  assert.deepEqual(state.activity.map(step => step.read_material_id), Array(6).fill(undefined), "none of them came with this round");
+  runWithLocale("zh", () => {
+    const rows = presentActivity(state.activity);
+    assert.deepEqual(rows.map(row => row.target), ["Lease · 附件 1", "Lease · 附件 2", "Notes", "Notes", "", ""]);
+    assert.deepEqual(rows.map(row => row.read_listed_id), ["earlier-1", "earlier-2", "earlier-3", "earlier-3", undefined, undefined]);
+  });
 });
 
 test("CUI-16: concurrent same-id reads keep the material of each call in SDK receipt order", () => {

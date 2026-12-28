@@ -63,7 +63,7 @@ function createAccountMenu() {
   }
   // The Molis account (its own dialog, account.ts) was in the project's menu; the foot's account bar is where it is reached now.
   requiredElement(menu, "[data-unified-account-link] > span").textContent = uiText.text("workbench.account-menu.molis-account");
-  // The workbench's own rows (通知, 记忆, 能力, 设置), where the page gives them: this menu is the bottom bar's first circle there.
+  // The page supplies the personal rows for the first circle on the bottom bar.
   const rows = document.querySelector<HTMLTemplateElement>("template[data-account-menu-rows]");
   if (rows) requiredElement(menu, "hr").before(rows.content);
   document.body.append(menu);
@@ -146,6 +146,8 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
       menu.style.left = Math.max(10, Math.min(rect.left, innerWidth - menu.offsetWidth - 10)) + "px";
       // It grows away from what opened it: what is read after it opens never covers the circle under it.
       const above = rect.top > innerHeight / 2;
+      menu.style.maxHeight = Math.max(0, (above ? rect.top : innerHeight - rect.bottom) - 19) + "px";
+      menu.style.overflowY = "auto";
       menu.style.top = above ? "auto" : rect.bottom + 9 + "px";
       menu.style.bottom = above ? innerHeight - rect.top + 9 + "px" : "auto";
       if (!state().loaded) { feedback(uiText.text("workbench.account-menu.reading-account-status")); showingLoading = true; }

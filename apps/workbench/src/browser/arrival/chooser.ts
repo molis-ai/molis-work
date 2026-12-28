@@ -1,3 +1,4 @@
+import { setLetters } from "../letters.js";
 import { createImeGuard } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Host } from "../assistant/types.js";
 import { createAssistant } from "../assistant/island.js";
@@ -67,32 +68,6 @@ function formatAgo(iso: string | null): string {
   if (dayKey(at) === dayKey(yesterday)) return globalThis.t.text("workbench.chooser-client.yesterday");
   if (minutes < 10080) return globalThis.t.text("workbench.chooser-client.n-n-ago", { n: Math.round(minutes / 1440) });
   return new Intl.DateTimeFormat(currentLocale(), { month: "short", day: "numeric" }).format(at);
-}
-
-/**
- * A name of the credits is set letter by letter, so it can open up as it comes into focus. A long one wraps, and stays as it is. So does
- * one with anything but separate letters in it: joined scripts, combining marks and emoji would come apart.
- */
-const LONG_NAME = 24;
-const SEPARATE_LETTERS = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\p{N}\p{P}ー ]+$/u;
-function setLetters(words: HTMLElement, name: string): number {
-  const letters = [...name];
-  if (!SEPARATE_LETTERS.test(name) || letters.reduce((width, letter) => width + (letter.charCodeAt(0) > 0x2e7f ? 2 : 1), 0) > LONG_NAME) return 0;
-  let at = 0;
-  words.replaceChildren(...name.split(" ").flatMap((word, index) => {
-    if (index) at += 1;
-    const whole = document.createElement("span");
-    whole.className = "credit-word";
-    whole.append(...[...word].map((letter) => {
-      const one = document.createElement("i");
-      one.className = "credit-letter";
-      one.style.setProperty("--i", String(at++));
-      one.textContent = letter;
-      return one;
-    }));
-    return index ? [" ", whole] : [whole];
-  }));
-  return letters.length;
 }
 
 interface CreditsHost {
@@ -297,7 +272,7 @@ function mountChooser(host: Host, openSearch: (from: HTMLElement) => void): void
   const settle = () => {
     rows().forEach((row) => {
       if ($(".credit-letter", row)) return;
-      const letters = setLetters($(".credit-words", row), row.dataset.name!);
+      const letters = setLetters($(".credit-words", row), row.dataset.name!, { word: "credit-word", letter: "credit-letter" });
       $(".credit-tail", row).style.setProperty("--i", String(letters));
     });
     credits.refreshTimes();

@@ -170,6 +170,34 @@ async function setupSessionsBrowser(t: TestContext, options: { ports?: Partial<S
   return { ...await page(shared), anotherPage: () => page(shared), userHome, alphaDir };
 }
 
+test("External AI sessions open below Memory with the project's sessions or all permitted personal history", { timeout: 120_000 }, async t => {
+  const ctx = await setupSessionsBrowser(t);
+  if (!ctx) return;
+  const { home, alpha, goto, evaluate, waitFor } = ctx;
+  const saved = await home.request("/api/sessions/scope", { method: "POST", body: {
+    sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }],
+  } });
+  assert.ok(saved.ok);
+  await home.host.sessions!.service.waitForDiscoveryIdle();
+  const rows = "document.querySelectorAll('[data-sessions-body] [data-session-key]')";
+  const menu = "#mw-account-menu [data-work-surface-open=memory] + [data-work-surface-open=sessions]";
+  for (const [space, width, view, count] of [[alpha.project_id, 1440, "project", 1], ["personal", 390, "all", 2]] as const) {
+    await goto(`/projects/${space}/`, width, 844);
+    await waitFor(`document.body.dataset.projectId === "${space}" && document.querySelector('${menu}') && globalThis.molisWorkOpenPlugin`);
+    await evaluate("document.querySelector('[data-bar-you]').click()");
+    await waitFor(`document.querySelector('${menu}').checkVisibility()`);
+    await evaluate(`document.querySelector('${menu}').click()`);
+    await waitFor(`${rows}.length === ${count} && document.querySelector('[data-sessions-body]').checkVisibility()`);
+    assert.equal(await evaluate("document.querySelector('[data-sessions-view][aria-selected=true]').dataset.sessionsView"), view);
+    assert.equal(await evaluate("document.querySelector('#mw-account-menu').hidden"), true);
+    const titles = await evaluate<string[]>(`[...${rows}].map(row => row.textContent)`);
+    assert.ok(titles.some(title => title.includes("Fix contrast token")));
+    assert.equal(titles.some(title => title.includes("Investigate standalone spike")), view === "all");
+    await evaluate("document.querySelector('[data-sessions-view=unfiled]').click()");
+    await waitFor("document.querySelector('[data-unfiled-card] .sessions-row-title')?.textContent === 'Investigate standalone spike'");
+  }
+});
+
 test("SRB-19: the directory and reader share a record, find reveals folded hits and Escape restores the filter", { timeout: 120_000 }, async t => {
   const ctx = await setupSessionsBrowser(t, { olderSessions: 2 });
   if (!ctx) return;

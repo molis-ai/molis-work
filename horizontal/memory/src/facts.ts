@@ -251,7 +251,9 @@ export function memoryUses(receipt: AgentMemoryUseReceipt): MemoryUseRecord[] {
   const consumer = MEMORY_CONSUMERS.find(value => value === receipt.consumer);
   if (!consumer) throw new Error("Invalid consumer on memory usage receipt");
   const work_id = receipt.usage?.work_id ?? null, title = (receipt.usage?.title ?? tryUiText("workbench.memory.usage.model-run") ?? "Model run").slice(0, 160);
-  return receipt.contexts.filter(context => context.status === "response-observed").flatMap(context => context.references)
+  // What a look-up answered with itself was asked for by the model, in an answer that came back: it counts from the look-up.
+  const observed = receipt.contexts.filter(context => context.status === "response-observed");
+  return [...observed.flatMap(context => context.references), ...observed.length ? receipt.answered ?? [] : []]
     .map(reference => ({ memory_id: reference.memory_id, memory_version: reference.version, work: work_id ?? sessionWork(receipt.run), work_id, at: receipt.started_at, consumer, title }));
 }
 

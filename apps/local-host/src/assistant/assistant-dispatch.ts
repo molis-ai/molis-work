@@ -246,7 +246,7 @@ export class AssistantDispatch {
       const had = intent?.default_folder || from?.report_only ? undefined : from?.folder ?? from?.no_folder;
       if (!intent?.default_folder && !had) return intent;
       const chosen = had && !had.default && !rounds.slice(at + 1).some(round => !round.written_by) ? had : undefined;
-      held = chosen ? this.ports.chosenFolder?.(ownerOf(work), chosen.workspace_id) : this.ports.defaultFolder(ownerOf(work));
+      held = chosen ? this.ports.chosenFolder?.(ownerOf(work), chosen.workspace_id) : this.ports.defaultFolder(ownerOf(work), work.opened_by);
       if (!held) return { ...intent, no_folder: chosen ? { workspace_id: chosen.workspace_id, name: chosen.name } : { default: true } };
     }
     // Paths said so far may be in another folder: that of the round done again, or of the last round that had one.

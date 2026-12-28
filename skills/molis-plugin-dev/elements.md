@@ -54,7 +54,7 @@ Use `slot: "side"` for a tool with its own tab. A moved main tab keeps its origi
 
 ## Your plugin and AI
 
-You declare roles, Skills, actions open to `agent`, a conversation and whether it takes work; the platform runs it all (choose among exposing actions to `agent`, declaring `methods` Skills, declaring `agent.roles`, calling `services.model.complete`, starting bounded `services.agents.start` work, or attaching `agent.conversation`). For bounded agent work, keep the id returned by `services.agents.start`. Use `read` to check progress and `stop` to end the task.
+You declare roles (with the permission `agent:run`), Skills, actions open to `agent`, a conversation and whether it takes work; the platform runs it all (choose among exposing actions to `agent`, declaring `methods` Skills, declaring `agent.roles`, calling `services.model.complete`, starting bounded `services.agents.start` work, or attaching `agent.conversation`). For bounded agent work, keep the id returned by `services.agents.start`. Use `read` to check progress and `stop` to end the task.
 
 It works until something is really done when it has a goal. Pass the person's own words as `goal` to `services.agents.start`, or set it on a conversation you keep with `agentConversationActions.setGoal`. The platform checks the goal's tasks at every reply.
 

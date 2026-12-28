@@ -10,6 +10,16 @@ export function noteKey(inside: Element): string | null {
   return part && JSON.stringify([part.dataset.task, part.dataset.taskDecision, part.dataset.reviewReference, part.dataset.reviewVersion]);
 }
 
+/** The project menu and the page can both show the same question. Keep one draft, including when one of them opens later. */
+export function shareNote(field: HTMLTextAreaElement, other: ParentNode | null): void {
+  const key = noteKey(field);
+  if (!key) return;
+  if (field.value) drafts.set(key, field.value); else drafts.delete(key);
+  given.set(field, field.value);
+  const copy = other && fieldOf(other);
+  if (copy && noteKey(copy) === key) { copy.value = field.value; given.set(copy, field.value); }
+}
+
 /** Draw `root` again and keep the words being written into a decision's field, with the caret. A field that comes back later has them again. */
 export function keepNote(root: ParentNode, paint: () => void): void {
   const field = fieldOf(root), had = field ? { key: noteKey(field), value: field.value, written: field.value !== (given.get(field) ?? ""), focus: document.activeElement === field, at: field.selectionStart } : null;

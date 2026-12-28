@@ -88,6 +88,8 @@
     "schedule.permission.schedule-read.reason": "读取当前空间的定时任务",
     "schedule.permission.schedule-write.reason": "新建、修改、停用和删除定时任务",
     "schedule.permission.agent-run.reason": "在预定时间让助理新建对话，按你输入的原文执行一次（仅只读）",
+    "schedule.permission.workspace-read.reason": "助理按时办事时，可读取这个项目文件夹里的文件",
+    "schedule.permission.sessions-history.reason": "助理按时办事时，可参考归入这个项目的其他 AI 工具对话",
     "schedule.permission.work-records-read.reason": "助理按时办事时，可参考这个项目的工作记录，例如总结你这周做了什么",
     "schedule.permission.model-read.reason": "检查是否已选择可用模型",
     "schedule.permission.actions-invoke.reason": "到时间后通知助理执行定时任务",

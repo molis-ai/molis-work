@@ -69,8 +69,8 @@ export function nameMatterForObject(from: HTMLElement, named: (name: string) => 
   from.setAttribute("aria-expanded", "true"); const input = holder.querySelector("input")!; input.focus();
 }
 
-export function newList(): ListState {
-  return { by: "group", editing: "", adding: false, doneOpen: false, edits: new Map() };
+export function newList(edits: ListState["edits"]): ListState {
+  return { by: "group", editing: "", adding: false, doneOpen: false, edits };
 }
 
 /** A quick rename or choice of day can cover an unfinished request without replacing it. */

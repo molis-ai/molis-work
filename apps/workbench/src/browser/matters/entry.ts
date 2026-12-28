@@ -213,7 +213,10 @@ async function handleMatterSubmit(ctrl: MattersControls, event: SubmitEvent): Pr
       if (id === ctrl.state.expanded) ctrl.state.expanded = "";
     }
   }
-  if (list !== ctrl.state.list) return;
+  if (list !== ctrl.state.list) {
+    if (id) ctrl.draw(saved ? undefined : field);
+    return;
+  }
   if (created) ctrl.showItem(created, ctrl.state.face);
   else ctrl.draw(!saved ? field : what === "rename" && id ? tail(id) : undefined);
 }
@@ -392,10 +395,11 @@ function paintMattersBeside(
 export function createMatters(host: MattersHost) {
   addStyles();
   const RIDE = `molis.matters.beside:${host.projectId}`;
-  // Layout switches unmount the tab. Keep unsent words only in this window, never in navigation storage.
+  // Only a new matter belongs to the tab. An edit already has a matter, even before the first tab opens.
   const drafts = new Map<string, ListState>();
+  const edits: ListState["edits"] = new Map();
   const state: MattersState = {
-    list: newList(),
+    list: newList(edits),
     things: new Map(), begun: new Set(), settled: [],
     face: "line", open: "", starting: "", expanded: "", failed: new Set(), listTop: 0, earlierOpen: false,
     page: null, menu: null, menuDrawn: "", just: undefined, calm: 0, calmTimer: 0, beat: 0, stood: undefined, answered: "", drawn: "",
@@ -602,8 +606,8 @@ export function createMatters(host: MattersHost) {
       keepPosition(state); clear();
       clearTimeout(state.beat); state.just = state.stood = undefined; state.settled.length = 0; state.answered = "";
       const previous = state.page?.dataset.systemTab, next = root?.dataset.systemTab;
-      if (previous && (state.list.jotting || state.list.edits.size)) drafts.set(previous, state.list);
-      if (!expanding) state.list = (next && drafts.get(next)) || newList();
+      if (previous && state.list.jotting) drafts.set(previous, state.list);
+      if (!expanding) state.list = (next && drafts.get(next)) || newList(edits);
       if (next) drafts.delete(next);
       state.list.editing = ""; state.list.adding = false; delete state.list.selected;
       state.page = root; state.drawn = "";

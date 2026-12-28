@@ -125,13 +125,30 @@ test("MLN-08: the project menu keeps the name and the current matter through cre
     assert.equal(await evaluate("document.querySelectorAll('[data-system-owner=work-item]').length"), 0);
     assert.equal((await read()).mainline.current, first.item_id);
     await click(`.mt-face [data-mt-cancel-edit="${light.item_id}"]`);
-    await click("[data-bar-menu=projects]");
   });
-  await click("[data-ml-index-open]");
-  assert.equal(await evaluate(`document.querySelectorAll('[data-ml-pick="${first.item_id}"]').length`), 1, "recent items appear just once");
-  await click(`[data-ml-pick="${light.item_id}"]`);
-  await waitFor(closed);
-  assert.equal((await read()).mainline.current, light.item_id);
+
+  await t.test("a request written without a tab follows its matter on the first explicit switch through the index", async () => {
+    const tab = await evaluate<string>("document.querySelector('[data-system-owner=matters]').dataset.systemTab");
+    await click(`[data-tab-id="${tab}"] [data-tab-close]`);
+    await waitFor("!document.querySelector('[data-system-owner=matters]')");
+    await click("[data-bar-menu=projects]");
+    await click(`[data-ml-path] [data-mt-start="${light.item_id}"]`);
+    await waitFor(`document.querySelector('[data-ml-path] [data-mt-ask="${light.item_id}"]')?.checkVisibility()`);
+    await click(`[data-ml-path] [data-mt-ask="${light.item_id}"]`);
+    const field = `[data-mt-name="ask:${light.item_id}"] input`, words = "先确认  进场时间";
+    await waitFor(`document.activeElement.matches('[data-ml-path] ${field}')`);
+    await command("Input.insertText", { text: words }, sessionId);
+    await click("[data-ml-index-open]");
+    assert.equal(await evaluate(`document.querySelectorAll('[data-ml-pick="${first.item_id}"]').length`), 1, "recent items appear just once");
+    await click(`[data-ml-pick="${light.item_id}"]`);
+    await waitFor(closed);
+    assert.equal((await read()).mainline.current, light.item_id);
+    await waitFor(`document.querySelector('.mt-face [data-mt-menu="${light.item_id}"]')?.checkVisibility()`);
+    assert.equal(await evaluate(`document.querySelector('.mt-face ${field}')?.value`), words);
+    assert.equal(await evaluate("document.querySelectorAll('[data-system-owner=matters]').length"), 1);
+    assert.equal(await evaluate("document.querySelectorAll('[data-system-owner=work-item]').length"), 0);
+    await click(`.mt-face [data-mt-cancel-edit="${light.item_id}"]`);
+  });
 
   await t.test("a late save leaves the search in progress and the newly matching matter in its results", async () => {
     await b.setViewport(1060, 790);

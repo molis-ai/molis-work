@@ -345,8 +345,10 @@ export function mountHome(host: HomeHost) {
     abortSlices(); shared[1]?.abort(); shared[1] = null; clicking?.abort(); clicking = null;
     closePeek(); placement.close(false); needsRead = true; if (release) drop();
   };
-  function paint(result: SurfaceHomeDisplay) {
-    if (editor.holdPaint()) return;
+  const paint = () => editor.settled(draw);
+  function draw() {
+    const result = shared[0];
+    if (!result || editor.holdPaint()) return;
     const firstRun = root.querySelector<HTMLElement>("[data-first-run]");
     const page = renderHome(result, controls, { since: visit.begin(), readAt: new Date().toISOString(), showAll, opened,
       layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, adjusting: editor.adjusting, redo: editor.redo, starting: Boolean(firstRun && !firstRun.hidden),
@@ -357,12 +359,13 @@ export function mountHome(host: HomeHost) {
       if (issue) molisWorkRequest.show(line, issue, globalThis.t.text("workbench.home-event-actions.source-unavailable"));
     }
     if (version) version.innerHTML = page.version;
+    primary.apply(); corrections.afterPaint();
   }
-  const repaint = (next: SurfaceHomeDisplay) => { paint(next); primary.apply(); corrections.afterPaint(); };
+  const repaint = (next: SurfaceHomeDisplay) => { if (next === shared[0]) paint(); };
   const [applySlices, dirtySlices, clearDirtySlices, abortSlices, disposeSlices] = createHomeSliceApplier(
     host, visible, shared, checkPeekChanged, refreshPeekOffers, refreshBlocks, repaint,
     error => { if (unsafeError(error)) drop(); caption("workbench.home.refresh-failed", "refresh", error); }, () => editor.changed());
-  const releases = [bindPersonalTasks(root), bindJotLine(root), bindFirstRun(root, () => { if (shared[0]) { paint(shared[0]); primary.apply(); } })];
+  const releases = [bindPersonalTasks(root), bindJotLine(root), bindFirstRun(root, () => { if (shared[0]) paint(); })];
   const onHomeRefresh = (event: Event) => { if ((event as CustomEvent).detail.trigger === "manual") void sync(true); else void applySlices(); };
   root.addEventListener("molis-work:view-refresh", onHomeRefresh);
 
@@ -383,10 +386,10 @@ export function mountHome(host: HomeHost) {
       const before = sameShown(shared[0], result);
       checkPeekChanged(shared[0], result);
       releaseHomeTextBut(host, shared[0], result); shared[0] = result; needsRead = false; clearDirtySlices(verify);
-      if (!before) { placement.close(false); paint(result); }
-      else { corrections.rendering(result); const read = margin.querySelector(".mw-first-page__margin-head small"); if (read) read.textContent = homeReadAt(new Date().toISOString()); }
+      if (!before) { placement.close(false); paint(); }
+      else { corrections.rendering(result); const read = margin.querySelector(".mw-first-page__margin-head small"); if (read) read.textContent = homeReadAt(new Date().toISOString()); primary.apply(); corrections.afterPaint(); }
       refreshBlocks({ trigger: "manual" });
-      primary.apply(); corrections.afterPaint(); refreshPeekOffers(true);
+      refreshPeekOffers(true);
       caption(receipt ? "workbench.home.open-failed" : undefined, receipt ? "open-result" : undefined);
     } catch (error) {
       if (request.signal.aborted || shared[1] !== request || !visible()) return;

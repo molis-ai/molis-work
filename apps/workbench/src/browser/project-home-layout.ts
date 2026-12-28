@@ -1,6 +1,7 @@
 import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { HomeLayout, HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
+import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { blockKey, editLayout, homeBlocks, homeButton, layoutWord, rowOverridesOf, type LayoutEdit } from "./project-home-render.js";
 
@@ -63,6 +64,12 @@ function changeFor(step: Step, display: SurfaceHomeDisplay): Request | null {
 
 export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: EditorHost) {
   const queue: Step[] = [];
+  const lifetime = new AbortController();
+  // Both the layout and the notice above it can move a button between a field change and a click.
+  const settled = afterPress(node => groups.contains(node) || status.contains(node), lifetime.signal);
+  let notice: (() => void) | undefined;
+  const displayNotice = () => { const show = notice; notice = undefined; show?.(); };
+  const tell = (show: () => void) => { notice = show; settled(displayNotice); };
   let request: AbortController | undefined, retry: Request | undefined;
   let adjusting = false, redo = false, moved = false, deferred = false;
   const fieldFocused = () => {
@@ -71,7 +78,7 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
   };
   const cancel = () => {
     request?.abort();
-    request = retry = undefined;
+    request = retry = notice = undefined;
     queue.length = 0;
     moved = adjusting = redo = deferred = false;
   };
@@ -106,7 +113,7 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
     const control = active instanceof HTMLElement && groups.contains(active) && active.dataset.homeControl;
     const focus = step?.kind === "edit" && step.focus || (control ? '[data-home-control="' + CSS.escape(control) + '"]' : undefined);
     const pending = request = new AbortController();
-    if (change.change !== "read") status.textContent = layoutWord("workbench.home.layout.saving");
+    if (change.change !== "read") tell(() => { status.textContent = layoutWord("workbench.home.layout.saving"); });
     try {
       const state = await host.request(change, pending.signal);
       const latest = host.current();
@@ -118,8 +125,9 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
       if (changed) await host.sync();
       if (pending.signal.aborted || !host.current()) return;
       host.paint();
-      if (change.change === "read") { status.replaceChildren(); return; }
-      if (!queue.some(item => item.kind !== "done")) saved(change.change, state);
+      const verb = change.change;
+      if (verb === "read") { tell(() => status.replaceChildren()); return; }
+      if (!queue.some(item => item.kind !== "done")) tell(() => saved(verb, state));
       if (focus && !fieldFocused() && (active === groups.ownerDocument.activeElement || groups.ownerDocument.activeElement === groups.ownerDocument.body))
         groups.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
     } catch (error) {
@@ -128,7 +136,7 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
       else if (change.change === "save") {
         // Retry the same snapshot, never replay a toggle or an undo on an uncertain result.
         retry = change;
-        failed();
+        tell(failed);
       } else { queue.length = 0; host.readFailed(error); }
     } finally {
       if (request === pending) { request = undefined; resume(); }
@@ -136,7 +144,7 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
   }
 
   function resume(): void {
-    if (retry) { failed(); return; }
+    if (retry) { tell(failed); return; }
     if (queue.length || moved) void run();
     else if (!request && deferred && !fieldFocused()) host.paint();
   }
@@ -174,8 +182,9 @@ export function bindHomeLayout(groups: HTMLElement, status: HTMLElement, host: E
       else handleLayoutActionKey(key, host, kind => enqueue({ kind }), edit);
     },
     changed() { moved = host.visible(); resume(); },
-    resume, cancel,
+    resume, cancel, settled,
     dispose() {
+      lifetime.abort();
       cancel();
       groups.removeEventListener("change", change);
       groups.removeEventListener("focusout", blur);

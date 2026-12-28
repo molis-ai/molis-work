@@ -94,4 +94,29 @@ test("Home keeps later text while a previous field is still saving", { timeout: 
   await navigate();
   await b.waitFor("document.querySelector('.home-text-block p')", 25_000);
   assert.equal(await b.evaluate("document.querySelector('.home-text-block p').textContent"), "确认时间和地点");
+
+  const lines = "\n\n  第一项   说明\n\n\n次の項目\n<draft>\n";
+  await b.click(ctl("adjust"));
+  await b.click(body);
+  await b.evaluate("document.activeElement.select()");
+  await enter(lines);
+  // The save triggered by leaving the field can finish before the person releases Done.
+  const point = await b.evaluate<{ x: number; y: number }>(`(() => {
+    const button = document.querySelector('${ctl("layout:done")}');
+    button.scrollIntoView({block:'center',behavior:'instant'});
+    const rect = button.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+  })()`);
+  const press = (type: string) => b.command("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 }, b.sessionId);
+  await press("mousePressed");
+  await b.waitFor("window.edits.length === 1");
+  await b.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+  assert.equal(await b.evaluate(`document.elementFromPoint(${point.x}, ${point.y})?.closest('button')?.dataset.homeControl`), "layout:done");
+  await press("mouseReleased");
+  await b.waitFor(`${saved} && !document.querySelector('[data-home-adjust-bar]')`);
+  await navigate();
+  await b.waitFor("document.querySelector('.home-text-block p')", 25_000);
+  assert.equal(await b.evaluate("document.querySelector('.home-text-block p').innerText"), lines);
+  await b.click(ctl("adjust"));
+  assert.equal(await b.evaluate(`document.querySelector('${body}').value`), lines);
 });

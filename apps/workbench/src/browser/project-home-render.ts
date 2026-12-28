@@ -242,8 +242,9 @@ export function adjustControls(block: HomeBlock, index: number, total: number): 
     (["", "row", "card"] as const).map(value => `<option value="${value}"${(block.form ?? "") === value ? " selected" : ""}>${e(layoutWord(STYLE_TITLES[value]))}</option>`).join("")}</select></label>` : "";
   const placeholder = defaultRows(block);
   const rows = placeholder === undefined ? "" : `<label class="home-adjust__field"><span>${e(layoutWord("workbench.home.layout.count"))}</span><input class="mw-input" type="number" min="1" step="1" inputmode="numeric" data-home-layout-count="${index}" value="${count ?? ""}" placeholder="${placeholder}"></label>`;
+  // HTML drops the first newline immediately after <textarea>. Supply one before the original text.
   const text = block.kind === "text" ? `<label class="home-adjust__field"><span>${e(layoutWord("workbench.home.layout.text-title"))}</span><input class="mw-input" data-home-layout-title="${index}" value="${e(block.title)}"></label>`
-    + `<label class="home-adjust__field home-adjust__field--wide"><span>${e(layoutWord("workbench.home.layout.text-body"))}</span><textarea class="mw-input" rows="3" data-home-layout-body="${index}">${e(block.body)}</textarea></label>` : "";
+    + `<label class="home-adjust__field home-adjust__field--wide"><span>${e(layoutWord("workbench.home.layout.text-body"))}</span><textarea class="mw-input" rows="3" data-home-layout-body="${index}">\n${e(block.body)}</textarea></label>` : "";
   const removable = block.kind === "text" || block.kind === "custom_page";
   return `<div class="home-adjust" data-home-adjust="${e(key)}">`
     + adjustBtn(layoutWord("workbench.home.layout.up"), "layout:move-up:" + index, index === 0 ? { disabled: "" } : {})
@@ -268,7 +269,7 @@ export function adjustBar(canUndo: boolean, custom: boolean, hiddenRowCount = 0,
 
 /** A text block as the person wrote it: plain text, never markup (C-05). */
 export function textBlockHtml(block: Extract<HomeBlock, { kind: "text" }>): string {
-  const body = block.body.trim() ? block.body.split(/\n{2,}/u).map(part => `<p>${e(part).replaceAll("\n", "<br>")}</p>`).join("") : "";
+  const body = block.body.trim() ? `<p>${e(block.body)}</p>` : "";
   return `<section class="mw-first-page__section home-text-block" data-home-group="${e(blockKey(block))}">${block.title.trim() ? `<h2>${e(block.title)}</h2>` : ""}${body}</section>`;
 }
 

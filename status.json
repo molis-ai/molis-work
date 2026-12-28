@@ -1,6 +1,6 @@
 {
-  "revision": "f983929ca448271217a63fcd900bae830ca72e11",
-  "generatedAt": "2026-12-28T09:59:40Z",
+  "revision": "08021af048549f105cd22b7febf69731bfbc89fd",
+  "generatedAt": "2026-12-28T10:01:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8976,7 +8976,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f983929ca448271217a63fcd900bae830ca72e11/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/08021af048549f105cd22b7febf69731bfbc89fd/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10274,10 +10274,6 @@
       "title": "拒绝覆盖编码损坏的数据，区分格式不明和版本不兼容的提示"
     },
     {
-      "number": 4291,
-      "title": "修复工作台目录和右侧栏开合时正文左右漂移"
-    },
-    {
       "number": 4292,
       "title": "按项目权限显示移除方式，确认删除前说明数据范围和文件去向"
     },
@@ -10508,10 +10504,6 @@
     {
       "number": 4368,
       "title": "fix(workbench): 编辑或关闭凭据表单后停止重试，移除连接前明确账号"
-    },
-    {
-      "number": 4369,
-      "title": "按单次请求统计事项列表和内容页的目录读取次数"
     },
     {
       "number": 4370,
@@ -10860,6 +10852,10 @@
     {
       "number": 4502,
       "title": "问卷先添加题目再开始收集，支持放弃刚新建的问卷"
+    },
+    {
+      "number": 4503,
+      "title": "本人按下、插件只转交的资讯操作算本人的，和账号、文件用同一条规则（决定 127 补 ⑦）"
     }
   ]
 }

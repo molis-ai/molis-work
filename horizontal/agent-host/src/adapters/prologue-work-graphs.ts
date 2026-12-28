@@ -167,7 +167,7 @@ export async function endStep(runtime: Runtime, input: Parameters<AgentConversat
       if (input.failed) {
         // What waited, or waits for its turn, cannot be said to have failed: it is under way first.
         const free = runtime.boards.get(ref).nodes.find(one => one.id === node.id)!;
-        if (free.state === "ready") await runtime.boards.transition({ ref, nodeId: node.id, to: "running", scope: { node: node.id, generation: free.generation } });
+        if (free.state === "ready" || free.state === "waiting") await runtime.boards.transition({ ref, nodeId: node.id, to: "running", scope: { node: node.id, generation: free.generation } });
       }
       await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: node.id, by: undefined, note: input.note, atMs: now(), to: input.failed ? "failed" : "cancelled",
         ...(input.actor_id ? { human: { kind: "human", id: input.actor_id }, override: true } : holder ? { session: holder } : {}) });
@@ -204,14 +204,23 @@ async function placeWorkStep(runtime: Runtime, ref: ExactRef<"task-board">, sess
 /**
  * A part that did not get done goes on from nothing: what its step waits for, and what it could go on from by now, goes before the step ends. The runtime
  * leaves both as a round fails, for the helpers it sent off, and gives back a moment later what that round had taken up. Left there, the next round of a step
- * that has ended would be asked for and held for the person. Only for a step no round stands on.
+ * that has ended would be asked for and held for the person. Only for a step no round stands on. Cut off before the step's end is written, it is `letGo`,
+ * and is ended as the Host next starts.
  */
-async function letGoOfWaits(runtime: Runtime, graph: string, nodeId: string, note: string, now: () => number): Promise<void> {
-  for (const wait of runtime.waits.list({ board: graph, node: nodeId, states: ["waiting"] })) await runtime.waits.cancel(wait.ref.id, note);
+async function letGoOfWaits(runtime: Runtime, graph: string, nodeId: string, note: string, now: () => number, withdrawn: () => boolean): Promise<void> {
+  for (const wait of runtime.waits.list({ board: graph, node: nodeId, states: ["waiting"] })) {
+    if (withdrawn()) return;
+    await runtime.waits.cancel(wait.ref.id, note);
+  }
+  if (withdrawn()) return;
   const step = nodeIn(runtime, graph, nodeId), next = step?.continuation;
   if (step && next && ["armed", "eligible", "claimed"].includes(next.state))
     await runtime.boards.handOver({ ref: boardRef(graph), nodeId, from: step.assignee, to: step.assignee, scope: { node: nodeId, generation: step.generation }, note, atMs: now() });
 }
+
+/** A step its own holder has let go of (`letGoOfWaits`): one generation on from its last round. One the person has begun again is `ready` until its round stands on it. */
+const letGo = (step: Node, last: Node["attempts"][number]) => step.assignee?.kind === "session" && step.assignee.id === last.session.id
+  && step.generation === last.generation + 1 && (step.state === "waiting" || step.state === "running");
 
 /**
  * End a part's step as the round on it ended, reported by the session that holds it at `generation`. The SDK settles
@@ -235,7 +244,8 @@ async function endStepAs(runtime: Runtime, graph: string, nodeId: string, genera
       await endStepAs(runtime, graph, under.id, under.generation, "cancelled", note, now, assertCurrent);
     try {
       if (type !== "completed" && !stoodOn(node)) {
-        await letGoOfWaits(runtime, graph, nodeId, note, now);
+        await letGoOfWaits(runtime, graph, nodeId, note, now, withdrawn);
+        if (withdrawn()) return;
         node = nodeIn(runtime, graph, nodeId);
         // Handed to its own holder, it is the same step a generation on. A round that has begun on it meanwhile ends it itself.
         if (!node || ENDED.includes(node.state) || node.assignee?.kind !== "session" || stoodOn(node)) return;
@@ -315,7 +325,7 @@ async function reconcileWorkSteps({ runtime, index, boards, now, isWorkGraph, vi
         let check: (() => void) | undefined;
         if (verify) {
           const step = view(ref.id, found.node);
-          if (step.parent !== ROOT && !isPartStep(step.node_id) || !(step.session_id === last.session.id && step.generation === last.generation
+          if (step.parent !== ROOT && !isPartStep(step.node_id) || !(step.session_id === last.session.id && step.generation === last.generation || letGo(found.node, last)
             || step.session_id === owner.session && step.settled_session === last.session.id)) continue;
           check = await verify(ref.id, owner.session, step, { session_id: last.session.id, run_id: run.id });
           if (!check) continue;

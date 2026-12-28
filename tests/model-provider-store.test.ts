@@ -1,5 +1,5 @@
 import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
-import { ModelProviderStore, createModelProviderTables } from "@molis-ai/molis-work-service-models";
+import { ModelProviderStore, createModelProviderTables, modelProvidersChanged, onModelProvidersChanged } from "@molis-ai/molis-work-service-models";
 import { resolveModelPrice, type ModelSecretPort } from "@molis-ai/molis-work-service-models/testing";
 import { UNMARKED_IMAGES } from "@molis-ai/molis-work-service-agent-host";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -471,4 +471,26 @@ test("manual provider setup preserves every enabled model and its complete ID", 
       assert.deepEqual(item.store.get("many")?.models, models);
     }
   } finally { item.db.close(); await rm(item.directory, { recursive: true, force: true }); }
+});
+
+test("onModelProvidersChanged returns an unsubscribe disposer and iterates a snapshot safely", () => {
+  const seenA: string[] = [];
+  const seenB: string[] = [];
+  let stopA: () => void = () => {};
+  stopA = onModelProvidersChanged(home => {
+    seenA.push(home);
+    stopA();
+  });
+  const stopB = onModelProvidersChanged(home => {
+    seenB.push(home);
+  });
+  try {
+    modelProvidersChanged("/home/one");
+    modelProvidersChanged("/home/two");
+    assert.deepEqual(seenA, ["/home/one"]);
+    assert.deepEqual(seenB, ["/home/one", "/home/two"]);
+  } finally {
+    stopA();
+    stopB();
+  }
 });

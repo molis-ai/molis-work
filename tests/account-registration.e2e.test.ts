@@ -1,5 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import test from 'node:test';
 import {openGoalBrowser} from './fixtures/goal-browser.js';
 import {pluginFrameBrowser} from './fixtures/plugin-frame-browser.js';
@@ -175,6 +177,57 @@ test('ASR-04 first installation page stays inert until registration, while its r
       await browser.evaluate(`${retry}.click()`);
       await browser.waitFor(`${registered} && !${retry}`);
       assert.equal(await browser.evaluate("window.busyProbe.dialogs"), 1);
+    });
+    await t.test('PCSYNC-03 first sync choice waits for the current device receipt and offers a way out', async () => {
+      // Keep the installation page, real session and language packs. Substitute only sync responses.
+      const script = await browser.command('Page.addScriptToEvaluateOnNewDocument', { source:`{
+        const original = window.fetch.bind(window);
+        const policy = {spaceId:'personal:review',revision:4,selections:[]};
+        const probe = window.consentProbe = {sent:[]};
+        window.fetch = async (input, init) => {
+          const url = new URL(String(input),location.href);
+          if (url.pathname === '/api/sync' && !url.search)
+            return Response.json({available:true,device:{automatic:null},policy});
+          if (url.pathname !== '/api/sync/device') return original(input,init);
+          const {automatic} = JSON.parse(init.body);
+          probe.sent.push([init.method,new Headers(init.headers).get('x-molis-sync-space'),automatic]);
+          if (probe.sent.length === 1) return Response.json({available:false,expired:true});
+          if (probe.sent.length === 2) return Response.json({available:true,device:{automatic:!automatic},policy});
+          return Response.json({available:true,device:{automatic},policy});
+        };
+      }`}, browser.sessionId) as {identifier:string};
+      const selector = '[data-sync-consent][open]';
+      try {
+        for (const [locale, choice] of [['en',true],['ja',false],['zh',null]] as const) {
+          await browser.setViewport(locale === 'ja' ? 1024 : 390,830);
+          const url = f.origin+'/locale?lang='+locale+'&next='+encodeURIComponent(cogniaPage);
+          await browser.navigate(()=>browser.command('Page.navigate',{url},browser.sessionId));
+          await browser.waitFor(`document.documentElement.lang.startsWith('${locale}') && document.querySelector('${selector}')`);
+          const label = choice ? 'workbench.sync-consent.enable-auto-sync' : 'workbench.sync-consent.not-now';
+          const press = async (key:string) => {
+            const n = await browser.evaluate<number>(`[...document.querySelectorAll('${selector} footer button')].findIndex(b=>b.checkVisibility() && b.textContent===t.text('${key}'))`);
+            assert.ok(n >= 0,key);
+            await browser.click(selector+' footer button:nth-of-type('+(n+1)+')');
+          };
+          const warning = (key:string) => `document.querySelector('${selector} [role=alert]:not([hidden])')?.textContent===t.text('${key}')`;
+          await press(label);
+          await browser.waitFor(warning('common.error.account-session-expired'));
+          await press(label);
+          await browser.waitFor(warning('workbench.sync-consent.sync-temporarily-unavailable'));
+          assert.equal(await browser.evaluate(`(d=>d.scrollWidth<=d.clientWidth+1&&d.getBoundingClientRect().right<=innerWidth)(document.querySelector('${selector}'))`),true);
+          if (process.env.BL_SCREENSHOT_DIR) {
+            const { data } = await browser.command<{data:string}>('Page.captureScreenshot',{format:'png'},browser.sessionId);
+            await writeFile(join(process.env.BL_SCREENSHOT_DIR,'sync-consent-'+locale+'.png'),Buffer.from(data,'base64'));
+          }
+          await press(choice === null ? 'common.control.close' : label);
+          await browser.waitFor(`!document.querySelector('${selector}')`);
+          assert.deepEqual(await browser.evaluate('window.consentProbe.sent'),
+            Array.from({length:choice === null ? 2 : 3},()=>['PUT','personal:review',Boolean(choice)]));
+        }
+      } finally {
+        await browser.command('Page.removeScriptToEvaluateOnNewDocument',script,browser.sessionId);
+        await browser.setViewport(1440,900);
+      }
     });
     await t.test('ASR-04 a browser leaving while its first status reply is pending does not block logout', async () => {
       await browser.command('Page.addScriptToEvaluateOnNewDocument', {source:`{

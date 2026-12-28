@@ -16,6 +16,21 @@ const chrome = sharedGoalChrome();
 /** Nothing waits to be stored: the save line says so for a moment, then falls silent. */
 const stored = "[undefined, 'saved'].includes(document.querySelector('[data-pages-editor-status]').dataset.mwState)";
 
+function savedDocument(homeDirectory: string, projectId: string, id: string) {
+  const store = openPagesStore(homeDirectory, projectId);
+  try { return store.get(id); } finally { store.close(); }
+}
+
+// RAC-2813/RAC-2815: the child can finish saving before its MessagePort update reaches the parent's unload guard.
+function savedInWorkbench(page: { id: string; version: number }) {
+  return `(() => {
+    const root = document.querySelector('[data-work-surface="${builtinPluginUuid("pages")}"]');
+    const context = JSON.parse(root?.getAttribute('data-assistant-context') || 'null');
+    return Boolean(context && context.object?.id === ${JSON.stringify(page.id)}
+      && context.object.version === ${page.version} && context.unsaved !== true && !('draft_text' in context));
+  })()`;
+}
+
 /** Hold the real write while the person keeps editing, then complete or interrupt the original request. */
 async function duringPagePost(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, urlPattern: string,
   submit: () => Promise<void>, edit: () => Promise<void>, offline = false) {
@@ -221,7 +236,7 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
     return Math.min(input.left, title.left, innerWidth - input.right, innerWidth - title.right) > 0 &&
       document.documentElement.scrollWidth <= innerWidth && input.bottom <= innerHeight;
   })()`), true, "long titles and the composer stay inside the narrow block");
-  const type = (text: string) => command("Input.insertText", { text }, sessionId);
+  const type = async (text: string) => { await command("Input.insertText", { text }, sessionId); };
   const first = "请核对试读安排。", second = "报名截止日也一起确认。", pending = "单独开一条，不接在回复下面。";
   await side.click("[data-comment-new]");
   await type(first);
@@ -254,22 +269,57 @@ test("Pages comments: new drafts stay with the document, replies keep their targ
   await browser.setViewport(1090, 670);
   await browser.click('[data-side-tool="files"]');
   await side.waitFor("innerHeight > 0 && innerHeight < 300");
-  for (const touch of [true, false]) {
+  const inReach = async (touch: boolean, scopeOpen: boolean) => {
+    const targets = ["[data-molis-failure-step]", "[data-comment-reply]", "[data-comment-draft]", "[data-comment-ai]", send];
+    // Opening the assistant scrolls the thread to the scope note. The composer stays put.
+    if (!scopeOpen) targets.push("[data-comment-mode=notes]");
+    assert.deepEqual(await side.evaluate(`${JSON.stringify(targets)}.flatMap(selector => {
+      const el = document.querySelector(selector), rect = el?.getBoundingClientRect();
+      if (!rect) return [selector];
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      return rect.top < 0 || rect.bottom > innerHeight || rect.left < 0 || rect.right > innerWidth ||
+        (${touch} && el.matches("button, textarea") && Math.min(rect.width, rect.height) < 44) || !el.contains(hit)
+        ? [{ selector, touch: ${touch}, panel: [innerWidth, innerHeight], box: [rect.x, rect.y, rect.width, rect.height] }] : [];
+    })`), [], "modes, recovery, reply, draft, assistant and send stay in reach after a failed reply");
+    const preview = await side.evaluate<{ text: string; readable: boolean }>(`(() => {
+      const el = document.querySelector('[data-comment-preview]'), box = el.getBoundingClientRect();
+      return { text: el.textContent, readable: box.width >= 2 * parseFloat(getComputedStyle(el).fontSize) &&
+        el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) };
+    })()`);
+    assert.deepEqual(preview, { text: first, readable: true }, "the original reply target still has room for an excerpt");
+    assert.equal(await side.evaluate(draft + ".value"), second);
+  };
+  const checkPanel = async (touch: boolean) => {
     await command("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 }, sessionId);
     // The side panel is a plugin frame with a target of its own: touch emulation reaches it only through that target.
     await side.frameCommand("Emulation.setTouchEmulationEnabled", { enabled: touch, maxTouchPoints: 1 });
     await side.waitFor(`matchMedia("(pointer: coarse)").matches === ${touch}`);
-    const targets = ["[data-comment-mode=notes]", "[data-molis-failure-step]", "[data-comment-reply]", "[data-comment-draft]", send];
-    assert.deepEqual(await side.evaluate(`${JSON.stringify(targets)}.filter(selector => {
-      const el = document.querySelector(selector), rect = el?.getBoundingClientRect();
-      return !rect || rect.top < 0 || rect.bottom > innerHeight || rect.left < 0 || rect.right > innerWidth ||
-        (${touch} && el.matches("button") && Math.min(rect.width, rect.height) < 44) ||
-        !el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
-    })`), [], "modes, recovery, draft and send stay in reach after a failed reply");
+    await inReach(touch, false);
     await side.click("[data-comment-ai]");
+    await side.waitFor("document.querySelector('[data-comment-ai]').getAttribute('aria-pressed') === 'true'");
     assert.ok(await side.evaluate("document.querySelector('.pages-comment-context').clientHeight >= 44"), "assistant scope leaves a scrollable thread and mode switch");
+    await inReach(touch, true);
     await side.click("[data-comment-ai]");
-  }
+    await side.waitFor("document.querySelector('[data-comment-ai]').getAttribute('aria-pressed') === 'false'");
+  };
+  for (const touch of [true, false]) await checkPanel(touch);
+  await browser.setViewport(800, 670);
+  await side.waitFor("innerWidth > 0 && innerWidth < 200 && innerHeight > 0 && innerHeight < 300");
+  await checkPanel(true);
+  await editor.click(".ProseMirror > p:nth-of-type(2)");
+  await editor.waitFor("document.querySelector('.ProseMirror > p:nth-of-type(2)').contains(getSelection().anchorNode)");
+  await duringPagePost(browser, `*/pages/${a.id}?*`, () => type("本周"), async () => {
+    await side.waitFor("document.querySelector('[data-comment-send]').disabled");
+    await inReach(true, false);
+    const waiting = pageText("zh", "pages")("pages.comments.waiting-save");
+    assert.deepEqual(await side.evaluate(`(() => {
+      const control = document.querySelector('[data-comment-send]');
+      return [control.ariaLabel, getComputedStyle(control, '::before').content, control.querySelector('svg').checkVisibility(),
+        control.scrollWidth <= control.clientWidth && control.scrollHeight <= control.clientHeight];
+    })()`), [waiting, JSON.stringify(waiting), false, true], "the reason replaces the send icon and fits while the document is saving");
+  });
+  await side.waitFor("!document.querySelector('[data-comment-send]').disabled");
+  await checkPanel(false);
   await side.click("[data-comment-draft]");
   for (const type of ["rawKeyDown", "keyUp"]) {
     await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers: 2 }, sessionId);
@@ -847,6 +897,9 @@ test("Pages linking a goal after a failed autosave keeps the edited title and bo
   const expected = ["周报修订版", "还没保存的进展", target];
   assert.deepEqual(await read(), expected);
   assert.equal(await frame.evaluate("document.querySelector('[data-pages-note]').checkVisibility()"), false);
+  const saved = savedDocument(homeDirectory, projectId!, doc.id);
+  assert.equal(saved.goal_id, target);
+  await browser.waitFor(savedInWorkbench(saved));
   await browser.navigate(() => command("Page.navigate", { url }, sessionId));
   await frame.waitFor(`${goal}?.options.length > 1 && document.querySelector('.ProseMirror')`);
   assert.deepEqual(await read(), expected);
@@ -925,10 +978,16 @@ test("Pages checklist clicks keep the box and text in step before the pointer le
     strike: getComputedStyle(document.querySelector('.ProseMirror .pages-task-content')).textDecorationLine.includes('line-through')
   })`);
   await open();
+  let version = doc.version;
   for (const checked of [true, false]) {
     await frame.click(box);
     assert.deepEqual(await state(), { checked, strike: checked });
     await frame.waitFor(stored);
+    const saved = savedDocument(homeDirectory, projectId!, doc.id);
+    assert.ok(saved.version > version);
+    assert.partialDeepStrictEqual(saved.body.content?.[0], { type: "task_list", content: [{ type: "task_item", attrs: { checked } }] });
+    version = saved.version;
+    await browser.waitFor(savedInWorkbench(saved));
     await open();
     assert.deepEqual(await state(), { checked, strike: checked });
   }
@@ -978,13 +1037,7 @@ for (const width of [1440, 390]) {
         return { id: page.id, version: page.version };
       } finally { saved.close(); }
     })();
-    // RAC-2813/RAC-2815: child save completion precedes its MessagePort context reaching the parent's unload guard.
-    await browser.waitFor(`(() => {
-      const root = document.querySelector('[data-work-surface="${builtinPluginUuid("pages")}"]');
-      const context = JSON.parse(root?.getAttribute('data-assistant-context') || 'null');
-      return Boolean(context && context.object?.id === ${JSON.stringify(savedPage.id)}
-        && context.object.version === ${savedPage.version} && context.unsaved !== true && !('draft_text' in context));
-    })()`);
+    await browser.waitFor(savedInWorkbench(savedPage));
     await reloadPage();
     await browser.waitFor(`document.querySelector('[data-work-surface-open="${builtinPluginUuid("pages")}"]')`);
     if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("pages")) {

@@ -177,7 +177,7 @@ test("S-50 PG-009 W5-01-CODING-46 the integration entry refuses a session anothe
   }
 });
 
-test("S-50 PG-009 PW-6 PW-4 a writer's worktree review is Git's: a caller the permission service lets through reaches git.writers.prepare whatever it holds, the review names Git's installation, nothing is made before a person approves, and a caller the person denied is refused", { timeout: 60_000 }, async t => {
+test("S-50 PG-009 PW-6 PW-4 a writer's worktree review is Git's: a caller the permission service lets through reaches git.writers.prepare whatever review kind it holds, one that was not given the folder read does not, the review names Git's installation, nothing is made before a person approves, and a caller the person denied is refused", { timeout: 60_000 }, async t => {
   const host = await openHost(t);
   try {
     // W5-01-CODING-41/42 since batch 109-2, batch 113 P 0a: whether a plugin may call Git's action is the Host's permission service's,
@@ -186,19 +186,19 @@ test("S-50 PG-009 PW-6 PW-4 a writer's worktree review is Git's: a caller the pe
     await host.deny("denied", gitActions.writersPrepare.capability_id);
     await assert.rejects(host.prepare("denied", "operation-denied"), { code: "actions.plugin_permission" });
     assert.deepEqual(host.reviews.list(host.projectId), [], "the refused call left no review");
-    // PW-6: a caller that does not declare the folder read, declares it ungranted, or claims Git's review kind reaches the action by the
-    // scope default; Git asks for the review as itself, and a person rejects each before the next is asked for (one waits at a time).
-    // Each holds vcs:run, which every caller of Git's actions holds itself since batch 113 #2627; what it lacks is the folder read.
+    // Decision 127: the project's folders are the person's, so a caller that does not declare the folder read, or was not given it, is
+    // refused before Git runs. Each holds vcs:run, which every caller of Git's actions holds itself since batch 113 #2627.
     const runs = { permission: VCS, reason: "Drives Git's reads, which run git" };
     await host.start("undeclared", [runs], [VCS]);
     await host.start("ungranted", reader, [VCS]);
-    await host.start("claims-kind", [...reader, { permission: "review:git-worktree", reason: "A kind the caller does not start" }], ["review:git-worktree", VCS]);
-    for (const name of ["undeclared", "ungranted", "claims-kind"]) {
-      const asked = await host.prepare(name, `operation-${name}`), waiting = host.reviews.get(asked.review_id)!;
-      assert.equal(waiting.plugin_id, GIT, `${name}: the review is Git's`);
-      assert.equal(host.worktrees(), 1, `${name}: nothing is created before a person approves`);
-      assert.equal((await host.reviews.respond({ review_id: asked.review_id, version: waiting.reference.version, decision: "reject", actor_id: "web-user" })).status, "rejected");
-    }
+    for (const name of ["undeclared", "ungranted"]) await assert.rejects(host.prepare(name, `operation-${name}`), { code: "actions.plugin_permission" }, name);
+    assert.deepEqual(host.reviews.list(host.projectId), [], "no refused call left a review");
+    // PW-6: one that claims Git's review kind reaches the action like any other; Git asks for the review as itself, and the person rejects it.
+    await host.start("claims-kind", [...reader, { permission: "review:git-worktree", reason: "A kind the caller does not start" }], ["review:git-worktree", READ, VCS]);
+    const asked = await host.prepare("claims-kind", "operation-claims-kind"), waiting = host.reviews.get(asked.review_id)!;
+    assert.equal(waiting.plugin_id, GIT, "the review is Git's");
+    assert.equal(host.worktrees(), 1, "nothing is created before a person approves");
+    assert.equal((await host.reviews.respond({ review_id: asked.review_id, version: waiting.reference.version, decision: "reject", actor_id: "web-user" })).status, "rejected");
     assert.equal(host.worktrees(), 1, "nothing was made for a rejected review");
     // The same call from a caller holding the read: Git asks for the review as itself, and nothing is created before a person approves.
     const caller = await host.start("caller", reader, [READ, VCS]);
@@ -476,7 +476,7 @@ test("PG035-GIT-05 PG035-WRITER-05 a plugin's dependency check asks whether an a
 const roundResult = { session_id: "no-such-session", run_id: "no-such-run" }, choice = { path: ["README.md"], revision: "fixture" };
 const integrate = (operation_id: string) => ({ ...roundResult, operation_id, files: [choice] });
 
-test("S-50 S-15 PG035-WRITER-01 PW-6 PW-4 a writer's worktree or integration review is started by Git for a caller the permission service lets through, whatever it holds: one the person denied is refused before Git runs", { timeout: 60_000 }, async t => {
+test("S-50 S-15 PG035-WRITER-01 PW-6 PW-4 a writer's worktree or integration review is started by Git for a caller the permission service lets through: one the person denied, or that was not given the folder read, is refused before Git runs", { timeout: 60_000 }, async t => {
   const h = await openGitHost(t, true);
   const holder = await h.start("holder", [READ, VCS]), lacking = await h.start("lacking", [VCS]), denied = await h.start("denied", [READ, VCS]);
   // PW-4 (batch 113 P 0a): the person denied this caller the writers' actions; its own client is refused before Git is asked.
@@ -492,14 +492,13 @@ test("S-50 S-15 PG035-WRITER-01 PW-6 PW-4 a writer's worktree or integration rev
     await assert.rejects(gateway.invoke(callAs(issued, claimed), gitActions.integrationPrepare, integrate("integration-claimed")), { code: "actions.plugin_permission" });
   }
   assert.deepEqual(h.reviews.list(h.projectId), [], "no refused call left a review");
-  // PW-6: the folder read Git's actions list no longer decides a plugin's call. A caller holding nothing lists the writers' directories
-  // and asks for a worktree by the scope default; Git starts the review as itself, and the person rejects it.
-  assert.deepEqual(await lacking.actions.invoke(gitActions.writersList, { workspace_id: h.workspaceId }), []);
-  const asked = await lacking.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-lacking"));
-  assert.equal(h.reviews.get(asked.review_id)?.plugin_id, GIT, "the review is Git's, not the caller's");
-  await h.reject(asked.review_id);
-  assert.equal(h.worktrees(), 1, "nothing is created for a rejected review");
-  // The caller holding the read lists and asks the same way.
+  // Decision 127: the project's folders are the person's. A caller that was not given the folder read neither lists the writers' directories
+  // nor asks for a worktree or an integration.
+  await assert.rejects(lacking.actions.invoke(gitActions.writersList, { workspace_id: h.workspaceId }), { code: "actions.plugin_permission" });
+  await assert.rejects(lacking.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-lacking")), { code: "actions.plugin_permission" });
+  await assert.rejects(lacking.actions.invoke(gitActions.integrationPrepare, integrate("integration-lacking")), { code: "actions.plugin_permission" });
+  assert.deepEqual(h.reviews.list(h.projectId), [], "no refused call left a review");
+  // The caller holding the read lists and asks; Git starts the review as itself.
   assert.deepEqual(await holder.actions.invoke(gitActions.writersList, { workspace_id: h.workspaceId }), []);
   const prepared = await holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-held"));
   assert.equal(h.reviews.get(prepared.review_id)?.plugin_id, GIT, "the review names the installation holding its kind: Git's");
@@ -624,7 +623,7 @@ test("S-35 S-50 PG035-WRITER-04 a worktree review whose call is withdrawn, or wh
   await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-aborted"), { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" });
   // The calling installation stops while the review reads the project's folders: its last check refuses, and no review is published.
   h.duringRead(1, () => holder.runtime.stop(holder.install_id, { preserve_enabled: true }));
-  await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-stopped")), CALLER_STOPPED);
+  await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-stopped")), { code: "actions.plugin_permission" }, "a stopped installation holds the folder read no more");
   assert.deepEqual(h.reviews.list(h.projectId), []);
   assert.equal(h.worktrees(), 1);
 });

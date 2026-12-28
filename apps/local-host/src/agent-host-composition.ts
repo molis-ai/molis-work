@@ -36,6 +36,7 @@ import {
 } from "./agent-host-composition-helpers.js";
 import { isLocalReport, startAuthority, type PluginRoundKind } from "./agent-host-start-authority.js";
 import { AgentWorks } from "./agent-works.js";
+import { answeredPlugins } from "./agent-works-store.js";
 import { storedSandboxConsent } from "./board-permission.js";
 import { HOST_PROVIDER_ID } from "./local-provider-permissions.js";
 import { mayWork } from "./may-run-agents.js";
@@ -88,6 +89,8 @@ export interface AgentHostCompositionOptions {
   prepareDirectory?: PrepareProjectDirectory;
   /** The owning server supplies storage and credential access for this Home. */
   prologue?: Omit<PrologueNodeAdapterOptions, "app" | "permissions"> & { permissions?: UnifiedPermissionService };
+  /** The composition's own: the plugins given what comes of a conversation (`answeredPlugins`). */
+  answered?(runtimeId: string, sessionId: string): Promise<ReadonlySet<string>>;
 }
 
 /** Whether the call still counts: asked before each write, and in the tick it is made in. */
@@ -156,7 +159,8 @@ export interface AgentHostComposition {
  * Prologue is registered when its owning server supplies storage and secrets.
  * Its capability matrix stays read-only until effect approval is connected.
  */
-export function composeAgentHost(options: AgentHostCompositionOptions): AgentHostComposition {
+export function composeAgentHost(given: AgentHostCompositionOptions): AgentHostComposition {
+  const options: AgentHostCompositionOptions = { ...given, answered: (runtimeId, sessionId) => answeredPlugins({ homeDirectory: home, agentHost }, runtimeId, sessionId) };
   const permissions = options.localHost.permissions?.service;
   if (!permissions) throw new ActionError("actions.unavailable", "Agent Host requires the permissions service", { text_key: "common.error.unavailable" });
   const home = options.homeDirectory ?? resolveConfiguredHome();
@@ -202,12 +206,12 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     if (!prologue) throw new ActionError("actions.model_required", "Drafting requires a text model", { text_key: "common.error.model-required" });
     return prologue.inference;
   };
-  /** Every round of a plugin, its own start's and one the platform starts in its name, is asked for as `agent.run.start` is, and for `agent:run` where the plugin declares it: a person who took that back wants none of its rounds. */
+  /** Every round of a plugin, its own start's and one the platform starts in its name, is asked for as `agent.run.start` is, and for `agent:run`, which the plugin declares: a person who took that back wants none of its rounds. */
   const permits = actionPermission(() => options.localHost.permissions?.service), { startRun } = agentHostCapabilities;
-  const mayStart = ({ actor_id, project_id, plugin_id }: Pick<HostPluginCaller, "actor_id" | "project_id" | "plugin_id">, perms: readonly string[] = []) => permits({ actor_id, project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin_id }, permissions: [] },
-    { ...startRun, action: { ...startRun.action, permissions: perms } }, { provider_id: HOST_PROVIDER_ID, title: "", kind: "system" });
+  const mayStart = ({ actor_id, project_id, plugin_id }: Pick<HostPluginCaller, "actor_id" | "project_id" | "plugin_id">) => permits({ actor_id, project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: plugin_id }, permissions: [] },
+    { ...startRun, action: { ...startRun.action, permissions: [AGENT_RUN_PERMISSION] } }, { provider_id: HOST_PROVIDER_ID, title: "", kind: "system" });
   const assertMayStart = (caller: HostPluginCaller) => {
-    if (!mayStart(caller, caller.declaration.manifest.permissions.some(({ permission }) => permission === AGENT_RUN_PERMISSION) ? [AGENT_RUN_PERMISSION] : [])) throw new ActionError("actions.plugin_permission", "Plugin lacks an action grant", { text_key: "workbench.kernel.error.plugin-permission" });
+    if (!mayStart(caller)) throw new ActionError("actions.plugin_permission", "Plugin lacks an action grant", { text_key: "workbench.kernel.error.plugin-permission" });
   };
   // Connected external MCP tools join the project directory; they follow every list, save and connection change.
   const externalMcp = createExternalMcpDirectory({ localHost: options.localHost, homeDirectory: options.homeDirectory });

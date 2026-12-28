@@ -640,3 +640,9 @@ table.tb{width:100%;border-collapse:collapse}.tb th{font-weight:450;color:var(--
 .c2d{display:flex;flex-direction:column;gap:14px;font-size:14px}.c2d p{margin:0;line-height:1.6}.c2d small{margin-left:8px;font-size:12px}.c2d .hit{background:var(--mist);border-radius:12px;padding:10px 12px;margin-inline:-12px}.c2d textarea{width:100%;height:auto;resize:none;margin-top:6px}
 .phone .c2k{grid-template-columns:1fr;gap:0}.phone .c2k dd{margin-bottom:6px}.phone .c2x{padding-left:12px}.phone .c2p .bt.s{height:44px}.phone .c2h{min-height:48px}
 .phone .c2h .nm{white-space:normal}
+/* 117-2 助理团：转交出去的，任务板行尾写明由谁负责 */
+.who:is(.w4,.w5){background:var(--paper);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink)}
+.ln .by{margin-left:auto;padding-left:10px;font-size:12px;flex:none;color:var(--low)}.ln:is(.run,.you) .by{color:var(--ink)}.ln .by+.r{margin-left:0;padding-left:8px}
+.an .ans>.card{margin:10px 0 2px}.an .cl>svg.i{color:var(--low)}.an .cl .x svg.i{width:13px;height:13px}.me b{font-weight:600}
+.t2gb{display:grid;grid-template-columns:1fr auto;gap:2px 10px;width:100%;text-align:left;font-size:12px;padding:0 0 14px;margin-bottom:10px;border-bottom:1px solid var(--rule)}.t2gb .w{grid-column:1/3;font-size:13px;line-height:1.55;color:var(--ink)}.t2gb .bar{grid-column:1/3;display:block;height:3px;margin:7px 0 0}.t2gb:hover .w{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--edge)}
+.t2gi{display:block;font-size:13px;margin:2px 0 10px}.t2gi .tx{height:auto;margin-top:7px;padding:9px 12px;line-height:1.55;font-size:13.5px;resize:none;display:block}

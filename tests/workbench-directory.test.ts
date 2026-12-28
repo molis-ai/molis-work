@@ -10,7 +10,7 @@ import { ActionError, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT } from "@m
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { bindDirectoryListHandler, directoryList, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { bindDirectoryListHandler, directoryList, titleDirectory, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { attachmentFilesByOwner } from "@molis-ai/molis-work-service-materials";
@@ -29,6 +29,24 @@ test("a directory keeps the plugin's order, stops where its room ends and says h
   assert.deepEqual(directoryList([{ rows: rows("a", "b") }, { title: "Folder", rows: rows("c", "d") }, { title: "Last", rows: rows("e") }], 3),
     { sections: [{ rows: rows("a", "b") }, { title: "Folder", rows: rows("c") }], more: 2 });
   assert.deepEqual(directoryList([{ title: "Empty", rows: [] }], 10), { sections: [], more: 0 }, "a section without rows leaves no heading");
+});
+
+test("the full title directory matches before counting and paging across sections", () => {
+  const source = [{ rows: rows(...Array.from({ length: 65 }, (_, i) => "Earlier " + i)) },
+    { title: "One", rows: [{ id: "a", title: "Plan", state: "waiting" as const }, { id: "b", title: "PLAN", state: "running" as const }] },
+    { title: "Two", rows: [{ id: "c", title: "Next plan", state: "waiting" as const }] }];
+  const query = { limit: 1, search: " pLan ", filters: [{ id: "state", value: "waiting" }] };
+  const first = titleDirectory(source, query, { states: ["waiting"] });
+  assert.deepEqual(first.sections, [{ title: "One", rows: [{ id: "a", title: "Plan", state: "waiting" }] }]);
+  assert.equal(first.more, 1);
+  const rest = titleDirectory(source, { ...query, offset: 1 }, { states: ["waiting"] });
+  assert.deepEqual(rest.sections, [source[2]]);
+  assert.equal(rest.more, 0);
+  const empty = titleDirectory(source, { ...query, search: "missing" }, { states: ["waiting"] });
+  assert.deepEqual(empty.sections, []);
+  assert.equal(empty.more, 0);
+  assert.deepEqual(empty.tools, first.tools);
+  assert.equal(titleDirectory(source, { limit: 60 }).more, 8);
 });
 
 test("a directory is the person's own read with the platform's types and schemas", () => {
@@ -157,11 +175,12 @@ function directoryReader() {
   runInContext(pageTextScriptForPacks("en", [shippedPagePack("workbench", "en")]), realm);
   const dir = browserModule("shell/directory", realm);
   let item: string | null = null;
+  const opened: string[] = [];
   const visit = (id: string | null) => { item = id; document.dispatchEvent(new Event("molis-work:place-changed")); };
   const handle = dir.mountDirectoryList({
     route: (path: string) => path, open: () => true, front: () => ({ plugin: "notes", item }),
     places: () => ({ home: { surface: "home", name: "Home" }, personal: [], groups: [{ surface: "notes", name: "Notes" }] }),
-    openRow: (_plugin: string, row: { id: string }) => visit(row.id), chosen() {},
+    openRow: (_plugin: string, row: { id: string }) => { opened.push(row.id); visit(row.id); }, chosen() {},
   }, () => null);
   const send = (type: string, dataset: Record<string, string>, value = "", keys = {}) => {
     const target = Object.assign(new DirectoryElement(), {
@@ -175,7 +194,7 @@ function directoryReader() {
     return event;
   };
   handle.refresh();
-  return { list, requests, visit, send, refresh: () => handle.refresh(true) };
+  return { list, requests, visit, send, opened, refresh: () => handle.refresh(true) };
 }
 
 // DGT-01
@@ -198,7 +217,7 @@ test("partial directory reads keep available rows, withhold counts and retry the
 });
 
 test("an opened result belongs only to the displayed filter and expires on leaving, even during a refresh", async () => {
-  const { list, requests, visit, send, refresh } = directoryReader();
+  const { list, requests, visit, send, opened, refresh } = directoryReader();
   await requests.shift()!.reply("Already read", "New note", "Other");
   send("click", { dirFilter: "status", dirValue: "unread" });
   assert.ok(!list.innerHTML.includes("3 results"), "the pending filter must not show the previous answer's count");
@@ -208,6 +227,7 @@ test("an opened result belongs only to the displayed filter and expires on leavi
   assert.ok(list.innerHTML.includes("2 results"), "the count now belongs to the unread results");
   assert.ok(!list.innerHTML.includes("Already read"));
   send("click", { directoryPlugin: "notes", directoryRow: "New note" });
+  assert.deepEqual(opened, ["Already read", "New note"]);
   refresh();
   const reading = requests.shift()!;
   assert.equal(reading.query.opened, "New note");
@@ -239,6 +259,23 @@ test("a row held under the pointer while filtered results arrive cannot become a
   send("click", previous);
   t.mock.timers.runAll();
   assert.ok(!list.innerHTML.includes("Read earlier"));
+  refresh();
+  assert.equal(requests.shift()!.query.opened, undefined);
+});
+
+test("cancelling a directory press releases the pending redraw without opening a result", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { list, requests, send, opened, refresh } = directoryReader();
+  await requests.shift()!.reply("Previous");
+  const row = { directoryPlugin: "notes", directoryRow: "Previous" };
+  send("pointerdown", row);
+  refresh();
+  await requests.shift()!.reply("Updated");
+  assert.ok(list.innerHTML.includes("Previous") && !list.innerHTML.includes("Updated"));
+  send("pointercancel", row);
+  t.mock.timers.runAll();
+  assert.ok(list.innerHTML.includes("Updated") && !list.innerHTML.includes("Previous"));
+  assert.deepEqual(opened, []);
   refresh();
   assert.equal(requests.shift()!.query.opened, undefined);
 });

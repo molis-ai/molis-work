@@ -86,6 +86,11 @@ export type CallerPlugin = ReturnType<typeof callerPlugin>;
 /** `plugin`, declaring one read-only `reader` role: a plugin a test starts rounds as, since starting one is a plugin's own action. */
 export function withReaderRole(plugin: CallerPlugin): CallerPlugin {
   plugin.definition.manifest.agent = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only", prompts: ["reader"], host_tools: ["read-file"] }] };
+  for (const [permission, reason] of [["agent:run", "Starts rounds as itself"], ["workspace:read", "Its rounds work in the project's folder"]] as const) {
+    if (plugin.held.includes(permission)) continue;
+    plugin.definition.manifest.permissions = [...plugin.definition.manifest.permissions, { permission, reason }];
+    plugin.held.push(permission);
+  }
   const prompts = [agentPrompt("reader", "Answer from the supplied context only.", { layer: "role" })];
   Object.assign(plugin.definition.manifest, { prompts: declarationsOf(prompts) });
   plugin.definition.prompt_bodies = bodiesOf(prompts);

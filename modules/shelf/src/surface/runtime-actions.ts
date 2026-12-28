@@ -65,6 +65,9 @@ const define = <O>() => <const S extends ActionSchema>(name: keyof typeof ACTION
   });
 };
 
+/** The artifact stays as it was: what the command makes is one new item. */
+const makesItem = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, subject_kinds: ["shelf_item"], result_subject: { id: "item.item_id" } } });
+
 /** Results of the caller's project offered to Shelf (those their producers mark `copy_out`): read for the project each call is for (44B). */
 export const shelfRuntimeActions = {
   results: withResultItems(define<{ results: { reference: ArtifactReference; version: number; title: string }[] }>()("results.list", "Available project artifacts",
@@ -73,9 +76,9 @@ export const shelfRuntimeActions = {
   preview: define<ShelfArtifactPreview>()("results.preview", "Preview project artifact", "Preview the text and fingerprint of a fixed artifact version before copying it to the Shelf.",
     "query", object({ reference }), preview, ["artifact:read"]),
   // The answer repaints the personal panel, clipboard history included, so only that panel receives.
-  receive: define<{ item: ShelfItemRecord; snapshot: ShelfSnapshot }>()("results.receive", "Add project artifact to Shelf",
+  receive: makesItem(define<{ item: ShelfItemRecord; snapshot: ShelfSnapshot }>()("results.receive", "Add project artifact to Shelf",
     "Copy a fixed artifact version into the Shelf using the previewed fingerprint; rejected if the artifact changed.", "local_write", object({ reference, expected_fingerprint: { type: "string", minLength: 1 } }),
-    { type: "object", required: ["item", "snapshot"] }, ["artifact:read", "storage:private", "shelf:read", "shelf:write", "actions:invoke"], ["user"]),
+    { type: "object", properties: { item: { type: "object", properties: { item_id: text }, required: ["item_id"] } }, required: ["item", "snapshot"] }, ["artifact:read", "storage:private", "shelf:read", "shelf:write", "actions:invoke"], ["user"])),
 };
 export const SHELF_RUNTIME_ACTIONS: readonly ActionDefinition[] = Object.values(shelfRuntimeActions);
 

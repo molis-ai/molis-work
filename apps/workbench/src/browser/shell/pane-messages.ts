@@ -63,14 +63,21 @@ export function anchorRect(anchor: HTMLElement): { left: number; right: number; 
 /** How the right column is laid out for the room there is (decision 101): pure, so the rule can be read and tested on its own. */
 export const SIDE_HEAD = 46,
   SIDE_BLOCK_MIN = 230,
-  SIDE_GAP = 10,
-  SIDE_MIN = 288;
+  SIDE_GAP = 10;
+
+// Four tools fit the narrowest desktop. Keep the full reading width for a 280px protected area and the page's insets.
+const WORKBENCH_MIN = 139, ARRIVAL_MIN = 288, READING_WIDTH = 320;
+export const sideMin = (toolWidth: number | null, needsArea = false) =>
+  needsArea ? READING_WIDTH : toolWidth === null ? ARRIVAL_MIN : WORKBENCH_MIN;
 
 /** The widest the column may be: the work always keeps more than half of the window. */
-export const sideMax = (windowWidth: number) => Math.max(SIDE_MIN, Math.floor(windowWidth * 0.45));
-/** The width the person dragged it to, else the page's own: narrower in a window that has less to give. */
-export const sideWidth = (windowWidth: number, dragged: number | null) =>
-  Math.min(sideMax(windowWidth), Math.max(SIDE_MIN, dragged ?? (windowWidth < 1120 ? SIDE_MIN : 320)));
+export const sideMax = (windowWidth: number) => Math.max(ARRIVAL_MIN, Math.floor(windowWidth * 0.45));
+/** The workbench follows its tools until resized. Arrival screens keep their own reading width. */
+export const sideWidth = (windowWidth: number, dragged: number | null, toolWidth: number | null, needsArea = false) => {
+  const min = sideMin(toolWidth, needsArea);
+  const preferred = dragged ?? toolWidth ?? (windowWidth < 1120 ? min : READING_WIDTH);
+  return Math.min(sideMax(windowWidth), Math.max(min, preferred));
+};
 
 /**
  * Which open blocks are folded to their names because the column cannot hold them all: the one untouched longest goes first, the

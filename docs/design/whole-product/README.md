@@ -86,6 +86,7 @@
 | 115-10 Coding 第二波 | 计划页把主张、代码、要你定的放一起，能批注后送回；老代码一片一片换，对不上只停那一片；深查前先说开几路、花多少 | `plan` `modern` `modern-diff` `review` `ci` `deep` |
 | 116-1 记忆（**已定稿**，用户 2026-12-20；[体检结论](../../../specs/post-anticorruption-roadmap/reference/batches/116.md#batch-116-review)；2026-12-24 按[决定 122](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-122) 改过一版，用户当天**定稿**，[改了什么](#memory-116-3)） | 分类、卡片、一条条三层；一条只有一份，范围是「到处 / 只在个人空间 / 指定项目（多选）」三选一，多勾一个项目不复制；只给某个角色用的另写一行；新记的默认只在当时的项目用，点「到处都用」才放开；会过期的单列在「当前例外」并写日期，会变的写「用前先查」，AI 推断的写「AI 推断」；14 天没用的收起来、能放回；归纳出来的挂着依据、一键否掉；改你写的、升成每次都带着、扩到所有项目，都在「整理过的」里一次问一句；同一种改名改了 4 次才来问，记下后起名照做；资料里的话只当资料，要记你点一下；忘掉后原地留一行，1 分钟内能撤销；抹掉几个字立刻生效、没有撤销；卡和分类同样三样能改；键盘：上下走、回车开、X 勾上（动作收进输入框）、/ 找、⌫ 忘掉；正在读、还没有、没读到、翻不了四种状态和「设置 › 记忆」；日文写全 | `knows` `mem-short` `mem-one` `mem-guess` `mem-role` `mem-undo` `mem-erase` `mem-rule` `mem-card` `mem-cat` `mem-dream` `mem-habit` `mem-name` `mem-past` `mem-find` `mem-many` `mem-used` `mem-said` `mem-outside` `mem-inc` `mem-inc-ask` `mem-inc-old` `mem-set` `mem-none` `mem-load` `mem-bad` `mem-off` |
 | 117-1 助理（**已确认**，用户 2026-12-20；[怎么做](#assistant-117)，[源码](b-assistant-117.js)） | 自己拆活派人，也能直接 @；「每步先问我」是一张普通的待确认卡；「一直办到完」先写清什么算完，在等别人不算卡住，办到了问收不收；在别处继续分打开、办一部分、整件交出三种；设置三块：认识你、定时简报、主动帮手，都有上限、能先停；安静准备只有一行虚线 | `team` `team-at` `ask-step` `ask-held` `goal-set` `as-goal` `goal-wait` `goal-done` `cont` `cont-ok` `cont-fail` `dock` `intro` `intro-done` `briefing` `brief-me` `brief-page` `brief-quiet` `helper` `helper-pause` `helper-full` `offers` `offer-start` |
+| 117-2 助理团执行与交付（**已确认**，用户 2026-12-27，[决定 129](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-129)；[怎么做](#team-117)，[源码](b-team-117.js)） | 对话始终由助理负责。@ 谁，助理就转交给谁，任务板写明这件由谁负责；对方有事在这段对话里问你，办完助理核对过再告诉你。想再改，接着跟助理说 | `t2-at` `t2-to` `t2-ask` `t2-page` `t2-done` `t2-cant` `t2-goal` |
 | 117-10 助理里的终端（**已确认**，用户 2026-12-22，[决定 111](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-111)；[怎么做](#terminal-117)，[源码](b-terminal-117.js)） | 对话右上角唤起一个普通终端，开在「任务」「信息」旁边，只有终端本身；你说话时助理才读，读了哪几行写在回话上；只有你能做的一步，助理给命令，你贴过去、按回车 | `term-from` `terminal` `term-ask` `term-pw` `term-done` `term-err` `term-hide` `term-busy` `term-split` `term-narrow` `term-nodir` |
 | 118-1 引导（用户 2026-12-21 确认，[做法](#onboarding-118)） | 七步都在，用不上的自己跳过；右上角随时跳过；最多补两句，一屏看完就用，示例默认不放；摆好后第一件事在输入框里 | `ob-hello` `ob-lang` `ob-look` `welcome` `ob-think` `ob-ask` `ob-fail` `ob-read` `ob-source` `ob-model` `ob-preview` `ob-todos` `ob-feed` `ob-code` `ob-adopt` `ob-partial` `ob-resume` `ob-skipped` `ob-new` `ob-empty` `ob-open` `ob-noperm` `ob-tidy` `ob-tidy-diff` `ob-tidy-chat` `prep` `ob-save` |
 | 119-1 情境与置物架（[已确认](../../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-review)，[做法](#context-shelf)） | 划选条照现行排法，最多 3 个推荐，判断回来只加重、不挪位置；一句话或一次几条建，先说缺什么，也能按原话建；插件页「加一条」里说一句就起草；轻的松手就放加撤销，重的先看样子，放不下就地说原因；置物架写清哪件没用上；轮盘的去处跟着插件变；从别的应用只收东西，不动 AI | `pick` `pick-key` `pick-date` `pick-more` `pick-nomodel` `make` `make-many` `make-page` `make-fail` `drag-light` `drag-no` `drag-heavy` `drag-key` `drop-input` `shelf` `shelf-empty` `shelf-run` `shelf-fail` `shelf-nomodel` `recipe` `recipe-new` `edge` `hotkey` `shelf-set` `service` `service-later` `shortcuts` |
@@ -157,7 +158,7 @@
 
 ## 117-1 怎么做
 
-**已确认（用户 2026-12-20 看原型后定）。** 细化都在 `b-assistant-117.js`；共用部件只动了这些：待确认可以说明「什么时候才算」（`core.js` 的 `left`），任务板上被拦住的那一步是橙点（`b-board.js` 的 `g3`），对话里接上新文件的卡、页头多一个「在别处打开或继续」（`b-assistant.js`），旧的终端、简报、认识你、主动帮手定义搬进新文件后从 `b-assistant.js`、`scenes.js` 删掉，`index.html` 多载一个文件。原型里的 Coding、Pages 是插件自己给的名字，平台的句子只留插件名的空位（决定 97）。中、英、日三种文字都写了。对着代码核过的现状写在 [117 批「体检结论」](../../../specs/post-anticorruption-roadmap/reference/batches/117.md#batch-117-review)。
+**已确认（用户 2026-12-20 看原型后定）。** 「一直办到完」「在别处打开或继续」和 @ 角色这三样已被取代，以 [117-2](#team-117) 为准。细化都在 `b-assistant-117.js`；共用部件只动了这些：待确认可以说明「什么时候才算」（`core.js` 的 `left`），任务板上被拦住的那一步是橙点（`b-board.js` 的 `g3`），对话里接上新文件的卡、页头多一个「在别处打开或继续」（`b-assistant.js`），旧的终端、简报、认识你、主动帮手定义搬进新文件后从 `b-assistant.js`、`scenes.js` 删掉，`index.html` 多载一个文件。原型里的 Coding、Pages 是插件自己给的名字，平台的句子只留插件名的空位（决定 97）。中、英、日三种文字都写了。对着代码核过的现状写在 [117 批「体检结论」](../../../specs/post-anticorruption-roadmap/reference/batches/117.md#batch-117-review)。
 
 **和 12 月 14 日初版相比改了什么**
 
@@ -178,6 +179,35 @@
 - 「每步先问我」和「一直办到完」都在对话右边「信息」里开（初版的位置），每条对话各管各的。
 - 在别处继续：没有能接的插件时，这个按钮不出现，不做假的成功。
 - 主动帮手备好的东西只放首页「接下来」那一行虚线，点「开始办」前先核对一遍现在的情况（`offer-start`），外发、付钱、删掉找不回的仍走待确认卡。
+
+<a id="team-117"></a>
+
+## 117-2 怎么做
+
+**已确认（用户 2026-12-27 看原型后定）。** 当天先出过 21 屏的一版，用户看后说「流程过于复杂，用户用不明白」，定了[决定 129](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-129)，重画成 7 屏。用户只需要懂一件事：有事跟助理说，想指定谁就 @ 谁。画面和流程都在 `b-team-117.js`；117-1 那一组保留原样，方便对照。
+
+**和 117-1 相比改了什么**
+
+| 改了什么 | 为什么 |
+| --- | --- |
+| @ 的名单里角色和能接活的插件排在一起，用法一样；Coding 多一行「只看不改」；选中后名字写进这句话里，一句话能 @ 好几个，每个都看到整句原话 | 用户分不清「换人说话」和「派一件活」。现在只有一种：助理转交 |
+| 发出去以后，助理先读，再说交给了谁。对话里的输入框一直是跟助理说话；点开任务板上某一步时，是直接对那一步说 | 不再有「现在由谁负责」「换回助理」 |
+| 任务板上转交出去的步骤，行尾写明由谁负责；没写的是助理自己办 | 用户要的就是「注明该任务是谁在负责」 |
+| 对方要你定的事，在这段对话里问，按 1、2、3 也能答 | 同屏做完，不用跳走 |
+| 办完先回到助理，核对过再告诉你结果，旁边直接打开做出来的东西 | 整件事由助理负责到底 |
+| 想再改，接着跟助理说，它转告对方：对方正在做，就补进这一轮；做完了，任务板新加一步 | 不用记得去哪里说 |
+| 点开那一步，用的是任务板现成的页面。上面是助理交代的话，你的原话一字不改放在最前 | 转交会多一道手，要能看到有没有走样 |
+| 交不出去时，助理说清原因，当场给办法 | 插件没有模型、没有文件夹、被停用，都是同一种说法 |
+| 「在别处打开或继续」整个去掉；「一直办到完」的开关换成「信息」里一行完成条件，可以不写 | 都是要用户多学的东西。写了条件，任务板最上面才出现进度：写下时还没做完的和以后新加的都算，早就做完的不算 |
+
+**没有单独画的**：角色页和外部会话的交接，都是打开一段已经填好 @ 的助理对话，和 `t2-at` 一样；对方中途被停用，和 `t2-cant` 一样由助理说明；一个项目里第一次交给某个插件，会先弹现成的确认卡，样稿按已经选过「始终允许」画。
+
+**共用的地方动了哪些**
+
+- `core.js`、`b-board.js`、`scenes.js`：认名字和头像时，除了角色还认能接活的插件（`WHOS()`）；任务板一行多了「由谁负责」（`by`），别的批次没有填，样子不变。
+- `style.css` 末尾「117-2」一段；`index.html` 多加载一个脚本。
+
+「字幕台」是编出来的插件，用来说明名单不只认 Coding。
 
 <a id="terminal-117"></a>
 

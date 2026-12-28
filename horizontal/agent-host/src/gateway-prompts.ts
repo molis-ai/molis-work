@@ -470,6 +470,8 @@ export const GATEWAY_FEEDBACK = {
     "Access to this read was denied and nothing came back. The code above is all this answer says about why. Stop this lookup until access changes. Leave actions that depend on the result undone. Report the denial, what its code says and its impact, without guessing a further cause or fix. Continue only independent work."),
   networkOff: internalPrompt("system:agent-host", "tool.feedback.network-off",
     "The person turned the network off for this conversation or its project. Nothing ran. Go on with what is already here. If the work needs the network, tell the person what for and stop there. Do not look for another way to reach it."),
+  linkSlip: internalPrompt("system:agent-host", "tool.feedback.link-slip",
+    "Nothing ran. Each address below was written with a few characters different from one this conversation was given: {{links}}. Send the call again with the address as it was given (`read`). If the one you wrote is the one you mean, send the call again unchanged and it goes ahead."),
   messageOffline: internalPrompt("system:agent-host", "tool.feedback.message-offline",
     "The person turned the network off for this conversation, and a session named here has it on. It cannot work for this one, so no message was sent. Go on with what is already here, or tell the person what you need from it. Answering a message it sent you, with inReplyTo, is allowed."),
   commandsNeedNetworkOff: internalPrompt("system:agent-host", "tool.feedback.commands-network-off",

@@ -90,7 +90,7 @@ export interface WelcomePlace { readonly name: string; readonly writes: boolean 
 
 /** What this page is for, and what it does without asking, said as it is. */
 export function welcomeHtml(place: WelcomePlace | null): string {
-  const lede = !place ? uiText.text("coding.welcome.no-folder") : place.writes ? uiText.text("coding.welcome.lede", { folder: place.name }) : uiText.text("coding.welcome.lede-reading", { folder: place.name });
-  return `<div class="coding-welcome" data-coding-welcome><h2>${uiText("coding.welcome.title")}</h2><p>${escapeHtml(lede)}</p><ul>${STARTERS.map(one =>
+  const lede = !place ? uiText.text("coding.welcome.no-folder") : place.writes ? uiText.text("coding.welcome.lede", { folder: place.name, read: uiText.text("coding.intent.discuss"), edit: uiText.text("coding.intent.execute") }) : uiText.text("coding.welcome.lede-reading", { folder: place.name });
+  return `<div class="coding-welcome" data-coding-welcome><h2>${uiText("coding.welcome.title")}</h2><p>${escapeHtml(lede)}</p><p>${uiText("coding.welcome.examples")}</p><ul>${STARTERS.map(one =>
     `<li><button type="button" class="mw-btn mw-btn--ghost" data-coding-prompt="${one.prompt()}" data-coding-prompt-way="${one.way}">${one.label()}</button></li>`).join("")}</ul></div>`;
 }

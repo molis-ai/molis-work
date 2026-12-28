@@ -8,14 +8,16 @@ import { SIMULATED_SOURCE_CLASSES } from "./read-actions.js";
 import type { ObservationEnvironment } from "./records.js";
 import type { ObservationWriter } from "./writer.js";
 
-/** What a record names beside the objects: the action called, the plugin that read, and the conversation it is about. */
-const ABOUT_THE_RECORD: ReadonlySet<string> = new Set(["action", "plugin", "agent_session"]);
+/** What a record names beside the objects: the action called and the plugin that read. */
+const ABOUT_THE_RECORD: ReadonlySet<string> = new Set(["action", "plugin"]);
+const SESSION = "agent_session";
 
 /**
  * What was done to which objects in the caller's project since a moment, for finding how matters bear on each other (122-3). Three kinds of
  * record say it, read here as one: a command that ended well (its objects, S-observation-records), the files an AI round wrote and the
- * materials it was given. A read, a failure, a refusal and a simulated run are none; neither is a call nobody can be named for (a plugin's own,
- * a workflow's). It is read under the same rules as any other read of the records, always for the `assistant` use, which the person can turn
+ * materials it was given; a round that began says that its conversation went on. Only what came back with a new version was changed: a command
+ * that names none may have put the object somewhere or marked it. A read, a failure, a refusal and a simulated run are none; neither is a call
+ * nobody can be named for (a plugin's own, a workflow's). It is read under the same rules as any other read of the records, always for the `assistant` use, which the person can turn
  * off: then `missing` says so and nothing is read. A call with a plugin behind it is refused.
  */
 export async function readObjectTouches({ env, writer }: { readonly env: ObservationEnvironment; readonly writer: ObservationWriter }, caller: ActionCallContext, since: string): Promise<ObjectTouches> {
@@ -33,13 +35,14 @@ export async function readObjectTouches({ env, writer }: { readonly env: Observa
     const rows = (fact: string, more: string) => db.prepare(`SELECT seq, fact, subjects, occurred_at, audience, runtime_session_id FROM records
       WHERE ${records.sql} AND fact = ? AND occurred_at >= ? AND outcome = 'succeeded' AND source_class NOT IN (${simulated}) ${more}`)
       .all(...records.params, fact, since, ...SIMULATED_SOURCE_CLASSES) as { seq: number; fact: string; subjects: string; occurred_at: string; audience: string; runtime_session_id: string | null }[];
-    const found = [...rows("action.call", "AND json_extract(detail, '$.operation') = 'command' AND json_array_length(subjects) > 1"), ...rows("agent.changes", ""), ...rows("agent.materials", "")];
+    const found = [...rows("action.call", "AND json_extract(detail, '$.operation') = 'command' AND json_array_length(subjects) > 1"), ...rows("agent.changes", ""), ...rows("agent.materials", ""), ...rows("agent.run", "AND stage = 'started'")];
     const touches = found.sort((a, b) => a.occurred_at < b.occurred_at ? -1 : a.occurred_at > b.occurred_at ? 1 : a.seq - b.seq).flatMap((row): ObjectTouch[] => {
       const subjects = JSON.parse(row.subjects) as (ActionSubject & { version?: string | number })[];
-      const session = row.runtime_session_id ?? subjects.find(({ kind }) => row.fact !== "action.call" && kind === "agent_session")?.id;
+      const session = row.runtime_session_id ?? (row.fact === "action.call" ? undefined : subjects.find(({ kind }) => kind === SESSION)?.id);
       if (session === undefined && row.audience !== "user") return [];
-      return subjects.filter(({ kind }) => !ABOUT_THE_RECORD.has(kind)).map(({ kind, id, version }) => ({ at: row.occurred_at, ...(session === undefined ? {} : { session }),
-        did: row.fact === "agent.materials" ? "used" : "changed", subject: { kind, id }, ...(version === undefined ? {} : { version: String(version) }) }));
+      const about = subjects.filter(({ kind }) => !ABOUT_THE_RECORD.has(kind) && (kind !== SESSION || row.fact === "agent.run"));
+      return about.map(({ kind, id, version }) => ({ at: row.occurred_at, ...(session === undefined ? {} : { session }), did: row.fact === "agent.materials" ? "used" : version === undefined ? "other" : "changed",
+        subject: { kind, id }, ...(version === undefined ? {} : { version: String(version) }) }));
     });
     const stored = readStoredSettings(db);
     const lost = db.prepare(`SELECT state, reason, MIN(started_at) AS started_at, MAX(ended_at) AS ended_at FROM coverage_gaps WHERE ${gaps.sql} AND ended_at >= ?

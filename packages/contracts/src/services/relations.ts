@@ -41,12 +41,17 @@ export interface Relation {
 
 /**
  * A stretch of the work records that was not there to look at, so that "nothing found" is not read as "not related". `off`: the person does not
- * let them be used; `paused`: none are being kept now; `lost` and `expired`: that stretch is gone.
+ * let them be used; `paused`: none were being kept; `lost` and `expired`: that stretch is gone. `unread`: a relation is left out because what it is
+ * about could not be read just now, which is not the same as being kept from the caller: that is never said.
  */
-export interface RelationsMissing { code: "off" | "paused" | "lost" | "expired"; from?: string; to?: string }
+export interface RelationsMissing { code: "off" | "paused" | "lost" | "expired" | "unread"; from?: string; to?: string }
 
-/** One thing done to one object, whatever kind of record said so. `session`: the conversation that did it; absent, the person themself. */
-export interface ObjectTouch { readonly at: string; readonly session?: string; readonly did: "changed" | "used"; readonly subject: ActionSubject; readonly version?: string }
+/**
+ * One thing done to one object, whatever kind of record said so. `session`: the conversation that did it; absent, the person themself. `changed`: it
+ * has a new version since; `used`: an AI was given it; `other`: something was done about it that left it as it was, as far as is known (put into a
+ * matter, marked as read, a round begun), so it only says that whoever did it went on.
+ */
+export interface ObjectTouch { readonly at: string; readonly session?: string; readonly did: "changed" | "used" | "other"; readonly subject: ActionSubject; readonly version?: string }
 /** What the work records hold of it (`horizontal/observation`), and what of them was not there. */
 export interface ObjectTouches { readonly touches: readonly ObjectTouch[]; readonly missing: readonly RelationsMissing[] }
 
@@ -81,7 +86,7 @@ export const relationActions = {
     result_items: { list: "relations", id: "relation_id" },
     input_schema: inputSchemaFor<RelationsFindRequest>()({ type: "object", properties: { item_id: id, subject: ACTION_SUBJECT_SCHEMA } } as const),
     output_schema: { type: "object", properties: { relations: { type: "array", items: RELATION_SCHEMA }, since: at,
-      missing: { type: "array", items: { type: "object", properties: { code: { enum: ["off", "paused", "lost", "expired"] }, from: at, to: at }, required: ["code"] } } }, required: ["relations", "since", "missing"] } } } as ActionDefinition<RelationsFindRequest, RelationsFindResult>,
+      missing: { type: "array", items: { type: "object", properties: { code: { enum: ["off", "paused", "lost", "expired", "unread"] }, from: at, to: at }, required: ["code"] } } }, required: ["relations", "since", "missing"] } } } as ActionDefinition<RelationsFindRequest, RelationsFindResult>,
   decide: { capability_id: "relations.decide", operation: "command", action: { ...settles,
     title: "Settle how two work items are related", description: "Record the person's answer to one relation from relations.find: put one work item before the other (choice first, with its item_id in first), or put the relation away (dismiss). Use only when the person says so. Refused once what it rests on has changed.",
     input_schema: inputSchemaFor<RelationDecideRequest>()({ type: "object", properties: { relation_id: id, choice: { enum: ["first", "dismiss"] }, first: id }, required: ["relation_id", "choice"] } as const),

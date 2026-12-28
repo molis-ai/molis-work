@@ -13,7 +13,7 @@ const RUNTIME = "prologue";
 /** What finding relations between matters asks of the Host (122-3): the work records, whose conversation a session is, and which waits for which. */
 export function relationPorts(host: {
   readonly observation?: Pick<HostObservation, "layer">;
-  readonly works?: () => Pick<AssistantStore, "ofSession">;
+  readonly works?: () => Pick<AssistantStore, "ofSession" | "carriedIn">;
   agents(): Promise<AgentHost | undefined>;
   /** What is installed in the caller's project, by its Manifest: nothing is started for it. */
   manifests(caller: ActionCallContext): Promise<readonly PluginManifest[]>;
@@ -39,15 +39,17 @@ export function relationPorts(host: {
         return !!phase && !isTerminalAgentPhase(phase);
       };
       const placeOf = async (session_id: string): Promise<{ subject?: ActionSubject; item_id?: string }[]> => {
-        const work = host.works?.().ofSession(caller.actor_id, session_id);
-        if (work) return [work.work_item_id ? { item_id: work.work_item_id } : { subject: { kind: ASSISTANT_WORK_KIND, id: work.work_id } }];
+        const works = host.works?.(), own = works?.ofSession(caller.actor_id, session_id), work = own ?? works?.carriedIn(caller.actor_id, session_id);
+        const places = work ? [work.work_item_id ? { item_id: work.work_item_id } : { subject: { kind: ASSISTANT_WORK_KIND, id: work.work_id } }] : [];
+        if (own) return places;
         await adapter?.collaboration?.boards?.handouts.load(session_id).catch(() => undefined);
-        const at = agents?.conversation(session_id), own = at && kindOf.get(at.owner.plugin_id), id = own?.by_session ? session_id : at?.item_id;
-        return own && id !== undefined ? [{ subject: { kind: own.kind, id } }] : [];
+        const at = agents?.conversation(session_id), its = at && kindOf.get(at.owner.plugin_id), id = its?.by_session ? session_id : at?.item_id;
+        return [...places, ...(its && id !== undefined ? [{ subject: { kind: its.kind, id } }] : [])];
       };
       const found = await Promise.all(sessions.map(async session => {
-        const chain = [session, ...await agents?.allAbove(session).catch(() => []) ?? []];
-        return [session, { places: (await Promise.all(chain.map(placeOf))).flat(), unfinished: (await Promise.all(chain.map(underWay))).some(Boolean) }] as const;
+        // What a sub-task or a handed-out part does is done for the conversation all of it is for.
+        const chain = [session, ...await agents?.allAbove(session).catch(() => []) ?? []].reverse();
+        return [session, { root: chain[0]!, places: (await Promise.all(chain.map(placeOf))).flat(), unfinished: (await Promise.all(chain.map(underWay))).some(Boolean) }] as const;
       }));
       return { found: new Map(found), kinds: new Set([ASSISTANT_WORK_KIND, ...[...kindOf.values()].map(({ kind }) => kind)]) };
     },

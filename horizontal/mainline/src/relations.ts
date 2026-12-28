@@ -9,7 +9,7 @@ export interface RelationConversation { readonly item_id?: string; readonly unfi
 export interface RelationInput {
   /** The person's open matters, each with the things in it: what it holds and the object it is. */
   readonly matters: readonly { readonly item_id: string; readonly things: readonly ActionSubject[] }[];
-  /** What was done to which object, oldest first. */
+  /** What was done to which object, oldest first; what a sub-task did is its conversation's. */
   readonly touches: readonly ObjectTouch[];
   readonly conversations: ReadonlyMap<string, RelationConversation>;
   /** Conversations queued behind another one. */
@@ -28,8 +28,11 @@ export interface FoundRelation extends BareRelation { readonly rests_on: readonl
 const keyOf = (subject: ActionSubject): string => JSON.stringify([subject.kind, subject.id]);
 export const pairOf = (one: { readonly a: string; readonly b: string }): string => JSON.stringify([one.a, one.b].sort());
 
+/** What made a difference to a thing, or was made with it. */
+type Use = ObjectTouch & { readonly did: "changed" | "used" };
+const isUse = (touch: ObjectTouch): touch is Use => touch.did !== "other";
 /** What was done to one thing: by which matter's conversation, or by the person. */
-interface Thing { readonly subject: ActionSubject; readonly key: string; readonly holders: readonly string[]; readonly touches: readonly ObjectTouch[] }
+interface Thing { readonly subject: ActionSubject; readonly key: string; readonly holders: readonly string[]; readonly touches: readonly Use[] }
 
 /**
  * Every relation there is, the most pressing first: a wait, both changing one thing, a change under what the other made, both using one thing.
@@ -48,21 +51,21 @@ export function relationsAmong(input: RelationInput): FoundRelation[] {
 }
 
 function thingsOf({ matters, touches, ignored }: RelationInput): Thing[] {
-  const things = new Map<string, { subject: ActionSubject; holders: string[]; touches: ObjectTouch[] }>();
+  const things = new Map<string, { subject: ActionSubject; holders: string[]; touches: Use[] }>();
   const thing = (subject: ActionSubject) => { const key = keyOf(subject); let found = things.get(key); if (!found) things.set(key, found = { subject: { kind: subject.kind, id: subject.id }, holders: [], touches: [] }); return found; };
   for (const { item_id, things: held } of matters) for (const subject of held) if (!ignored(subject)) { const { holders } = thing(subject); if (!holders.includes(item_id)) holders.push(item_id); }
-  for (const touch of touches) if (!ignored(touch.subject)) thing(touch.subject).touches.push(touch);
+  for (const touch of touches) if (isUse(touch) && !ignored(touch.subject)) thing(touch.subject).touches.push(touch);
   return [...things].map(([key, found]) => ({ key, ...found }));
 }
 
 type MatterOf = (session: string | undefined) => string | undefined;
 /** The matter a change belongs to: its conversation's, or for the person's own the only one the thing is in. In several, it is not known whose. */
 const changedFor = (touch: ObjectTouch, thing: Thing, matterOf: MatterOf) => touch.session === undefined ? thing.holders.length === 1 ? thing.holders[0] : undefined : matterOf(touch.session);
-const said = (touch: ObjectTouch, item_id: string): RelationEvidence => ({ who: touch.session === undefined ? "person" : "conversation", item_id, did: touch.did, at: touch.at });
+const said = (touch: Use, item_id: string): RelationEvidence => ({ who: touch.session === undefined ? "person" : "conversation", item_id, did: touch.did, at: touch.at });
 
 /** Two conversations with something under way changed it, each for its own matter; or one did, and the person changed it for another matter since it began. */
 function bothChange({ conversations, touches }: RelationInput, thing: Thing, matterOf: MatterOf): FoundRelation[] {
-  const last = new Map<string, { item: string; touch: ObjectTouch }>();
+  const last = new Map<string, { item: string; touch: Use }>();
   for (const touch of thing.touches) {
     const item = touch.did === "changed" ? changedFor(touch, thing, matterOf) : undefined;
     if (item !== undefined && (touch.session === undefined || conversations.get(touch.session)!.unfinished)) last.set(touch.session ?? "", { item, touch });
@@ -80,18 +83,19 @@ function bothChange({ conversations, touches }: RelationInput, thing: Thing, mat
 }
 
 /**
- * A conversation was given it, made something, and has done nothing since; then it was changed for another matter. Whether the conversation has
+ * A conversation was given it, made something, and nothing was done since for that matter; then it was changed for another matter. Whether the conversation has
  * looked at it again by itself is not on record, so once it goes on at all after the change it is taken to have seen it.
  */
 function basisChanged({ touches }: RelationInput, thing: Thing, matterOf: MatterOf): FoundRelation[] {
-  const given = new Map<string, ObjectTouch>();
+  const given = new Map<string, Use>();
   for (const touch of thing.touches) if (touch.did === "used" && touch.session !== undefined) given.set(touch.session, touch);
   return [...given].flatMap(([session, basis]): FoundRelation[] => {
     const b = matterOf(session), change = thing.touches.filter(touch => touch.did === "changed" && touch.session !== session && touch.at > basis.at).at(-1);
     const a = change && changedFor(change, thing, matterOf);
     if (b === undefined || !change || a === undefined || a === b || change.version !== undefined && change.version === basis.version) return [];
     const own = touches.filter(touch => touch.session === session && touch.at >= basis.at), made = own.some(touch => touch.did === "changed" && keyOf(touch.subject) !== thing.key);
-    if (!made || own.some(touch => touch.at > change.at)) return [];
+    // Another conversation of the same matter that had it since has seen it too.
+    if (!made || own.some(touch => touch.at > change.at) || thing.touches.some(touch => touch.at > change.at && matterOf(touch.session) === b)) return [];
     return [{ kind: "affected", code: "basis_changed", a, b, subject: thing.subject, evidence: [said(basis, b), said(change, a)], rests_on: [thing.key, session, change.version ?? change.at], at: change.at }];
   });
 }

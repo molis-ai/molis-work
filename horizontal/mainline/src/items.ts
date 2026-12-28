@@ -433,7 +433,7 @@ function sourceOf(sources: readonly ItemSource[], kind: string, part?: WorkItemP
   return source;
 }
 
-export async function readable(caller: ActionCallContext, client: ActionClient, subject: ActionSubject, directory?: readonly ActionView[]): Promise<ActionSubjectContext> {
+async function readable(caller: ActionCallContext, client: ActionClient, subject: ActionSubject, directory?: readonly ActionView[]): Promise<ActionSubjectContext> {
   if (subject.kind === WORK_ITEM_KIND) {
     throw new ActionError("actions.input_invalid", "Cannot nest or reconvert a work item", { text_key: "workbench.mainline.error.nested-item-forbidden" });
   }

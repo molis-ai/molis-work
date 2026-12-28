@@ -12,11 +12,12 @@ const SINCE = "2026-12-01T00:00:00.000Z";
 
 test("122-3 the records say who changed or was given which object, and leave out whatever nobody did on purpose", async t => {
   const f = observationHome(t), edit: ActionDefinition = { capability_id: "notes.edit", operation: "command", action: { title: "Edit", description: "Edit a note.", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent", "workflow", "plugin"],
-    permissions: ["notes:write"], subject_kinds: ["note"], input_subject: { id: "id" }, input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] }, output_schema: { type: "object", properties: {} } } } as never;
-  f.service.registerProvider({ provider: { provider_id: "notes", title: "Notes", kind: "system" }, definitions: [edit], handlers: [bindActionHandler(edit, input => { if ((input as { id: string }).id === "bad") throw new Error("no"); return {}; })] } as never);
+    permissions: ["notes:write"], subject_kinds: ["note"], input_subject: { id: "id" }, result_subject: { id: "id", revision: "rev" }, input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] }, output_schema: { type: "object", properties: { id: { type: "string" }, rev: { type: "string" } } } } } as never;
+  f.service.registerProvider({ provider: { provider_id: "notes", title: "Notes", kind: "system" }, definitions: [edit], handlers: [bindActionHandler(edit, input => { const { id } = input as { id: string }; if (id === "bad") throw new Error("no"); return id === "marked" ? { id } : { id, rev: "2" }; })] } as never);
   const may = { permissions: ["notes:write"] }, call = (id: string, caller: ReturnType<typeof person>) => f.service.invoke(caller, { capability_id: "notes.edit", provider_id: "notes" }, { id }).catch(() => undefined);
   await call("mine", person(may)); await call("talked", person({ ...may, audience: "agent", principal: { kind: "assistant" }, runtime_session_id: "s1" }));
   await call("flow", person({ ...may, audience: "workflow", principal: { kind: "workflow" } } as never)); await call("bad", person(may)); await call("elsewhere", person({ ...may, project_id: "p2" }));
+  await call("marked", person(may));
   await withObservationSource("system_check", () => call("checked", person(may)));
   const agent = f.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: "a", project_id: "p1" }), session = { kind: "agent_session", id: "s2" };
   agent.record({ fact: "agent.materials", outcome: "succeeded", subjects: [session, { kind: "note", id: "given", version: 3 }] });
@@ -24,7 +25,8 @@ test("122-3 the records say who changed or was given which object, and leave out
   agent.record({ fact: "agent.run", outcome: "succeeded", stage: "started", subjects: [session] });
   const read = (caller = person()) => f.layer.objectTouches(caller, SINCE);
   const { touches, missing } = await read();
-  assert.deepEqual(touches.map(({ session: by, did, subject, version }) => [by ?? "person", did, subject.id, version]), [["person", "changed", "mine", undefined], ["s1", "changed", "talked", undefined], ["s2", "used", "given", "3"], ["s2", "changed", "w:a.md", "d1"]]);
+  assert.deepEqual(touches.map(({ session: by, did, subject, version }) => [by ?? "person", did, subject.id, version]), [["person", "changed", "mine", "2"], ["s1", "changed", "talked", "2"], ["person", "other", "marked", undefined],
+    ["s2", "used", "given", "3"], ["s2", "changed", "w:a.md", "d1"], ["s2", "other", "s2", undefined]]);
   assert.deepEqual(missing, []);
   assert.deepEqual((await f.layer.objectTouches(person(), "2027-01-01T00:00:00.000Z")).touches, []);
   await assert.rejects(read(pluginCaller("other")), { code: "observation.forbidden" });
@@ -40,15 +42,16 @@ test("122-3 the records say who changed or was given which object, and leave out
 
 test("122-3 a session is the conversation its plugin declares, or of the one it works for; what has nothing under way or is unknown says so", async () => {
   const executor = { plugin_uuid: "maker", actions: [{ capability_id: "maker.open", action: { ...WORK_EXECUTOR_PROTOCOL["session.open"], subject_kinds: ["maker_talk"] } }] }, taker = { plugin_uuid: "taker", agent: { conversation: { takes_work: { role_ids: ["r"] } } } };
-  const known: Record<string, object> = { own: { owner: { plugin_id: "maker" }, item_id: "t1" }, part: { owner: { plugin_id: "maker" } }, taken: { owner: { plugin_id: "taker" } }, stranger: { owner: { plugin_id: "other" }, item_id: "t9" } }, phases: Record<string, string> = { own: "running", over: "completed" };
+  const known: Record<string, object> = { own: { owner: { plugin_id: "maker" }, item_id: "t1" }, part: { owner: { plugin_id: "maker" } }, carried: { owner: { plugin_id: "maker" }, item_id: "t2" }, taken: { owner: { plugin_id: "taker" } }, stranger: { owner: { plugin_id: "other" }, item_id: "t9" } }, phases: Record<string, string> = { own: "running", over: "completed" };
   const loaded: string[] = [], adapter = { collaboration: { boards: { handouts: { load: async (id: string) => { loaded.push(id); } } } }, projectBoard: { inHand: async () => ["stranger"], read: async () => ({ items: [{ session_id: "b", waits_for: ["a"] }, { session_id: "c" }] }) },
     readSessionStatus: async ({ session_id }: { session_id: string }) => { if (!phases[session_id]) throw new Error("gone"); return { status: { latest_phase: phases[session_id] } }; } };
   const ports = relationPorts({ agents: async () => ({ runs: () => true, adapter: () => adapter, allAbove: async (id: string) => id === "part" ? ["own"] : [], conversation: (id: string) => loaded.includes(id) ? known[id] : undefined }) as never, manifests: async () => [executor, taker] as never,
-    works: () => ({ ofSession: (actor: string, id: string) => actor === person().actor_id && id === "talk" ? { work_id: "w1" } : id === "inside" ? { work_id: "w2", work_item_id: "m1" } : undefined }) as never });
-  const { found, kinds } = await ports.conversations(person(), ["own", "part", "taken", "stranger", "over", "talk", "inside"]);
-  assert.deepEqual([...found].map(([id, { places, unfinished }]) => [id, places, unfinished]), [
-    ["own", [{ subject: { kind: "maker_talk", id: "t1" } }], true], ["part", [{ subject: { kind: "maker_talk", id: "t1" } }], true], ["taken", [{ subject: { kind: takenWorkKind("taker"), id: "taken" } }], false], ["stranger", [], true], ["over", [], false],
-    ["talk", [{ subject: { kind: "assistant_work", id: "w1" } }], false], ["inside", [{ item_id: "m1" }], false]]);
+    works: () => ({ ofSession: (actor: string, id: string) => actor === person().actor_id && id === "talk" ? { work_id: "w1" } : id === "inside" ? { work_id: "w2", work_item_id: "m1" } : undefined, carriedIn: (_actor: string, id: string) => id === "carried" ? { work_id: "w3", work_item_id: "m2" } : undefined }) as never });
+  const { found, kinds } = await ports.conversations(person(), ["own", "part", "taken", "stranger", "over", "talk", "inside", "carried"]);
+  const own = { subject: { kind: "maker_talk", id: "t1" } };
+  assert.deepEqual([...found].map(([id, { root, places, unfinished }]) => [id, root, places, unfinished]), [
+    ["own", "own", [own], true], ["part", "own", [own], true], ["taken", "taken", [{ subject: { kind: takenWorkKind("taker"), id: "taken" } }], false], ["stranger", "stranger", [], true], ["over", "over", [], false],
+    ["talk", "talk", [{ subject: { kind: "assistant_work", id: "w1" } }], false], ["inside", "inside", [{ item_id: "m1" }], false], ["carried", "carried", [{ item_id: "m2" }, { subject: { kind: "maker_talk", id: "t2" } }], false]]);
   assert.deepEqual([...kinds], ["assistant_work", "maker_talk", takenWorkKind("taker")]);
   assert.deepEqual(await ports.waits(person()), [{ session: "b", after: "a" }]);
   const bare = relationPorts({ agents: async () => undefined, manifests: async () => [] });

@@ -31,15 +31,20 @@ function insert({ db, actorId, projectId }: LinkScope, row: LinkRow): void {
     .run(actorId, projectId, row.relation_id, row.item_a, row.item_b, row.first_item, row.relation, row.decided_at);
 }
 
+/** Whether, with `first` before the other, a matter would wait for itself in the end. */
+function circular(scope: LinkScope, relationId: string, relation: Pick<BareRelation, "a" | "b">, first: string): boolean {
+  const then = new Map<string, string[]>();
+  for (const link of readLinks(scope)) if (link.first !== null && link.relation_id !== relationId) then.set(link.first, [...then.get(link.first) ?? [], other(link.relation, link.first)]);
+  const reached = [other(relation, first)];
+  for (const item of reached) for (const next of then.get(item) ?? []) if (!reached.includes(next)) reached.push(next);
+  return reached.includes(first);
+}
+
 /** Keeps the person's answer. An order that would make a matter wait for itself in the end is refused. */
 export function writeLink(scope: LinkScope, relation_id: string, relation: BareRelation, first: string | null, now: string, changed: () => void): void {
   homeTransaction(scope.db, () => {
-    if (first !== null) {
-      const then = new Map<string, string[]>();
-      for (const link of readLinks(scope)) if (link.first !== null && link.relation_id !== relation_id) then.set(link.first, [...then.get(link.first) ?? [], other(link.relation, link.first)]);
-      const reached = [other(relation, first)];
-      for (const item of reached) for (const next of then.get(item) ?? []) if (!reached.includes(next)) reached.push(next);
-      if (reached.includes(first)) throw mainlineErrors.relation_circular("The order would make a matter wait for itself", { key: "workbench.mainline.error.relation-circular" });
+    if (first !== null && circular(scope, relation_id, relation, first)) {
+      throw mainlineErrors.relation_circular("The order would make a matter wait for itself", { key: "workbench.mainline.error.relation-circular" });
     }
     scope.db.prepare("DELETE FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND first_item IS NULL AND decided_at < ?")
       .run(scope.actorId, scope.projectId, new Date(Date.parse(now) - DISMISSED_KEPT_MS).toISOString());
@@ -56,14 +61,15 @@ export function dropLink({ db, actorId, projectId }: LinkScope, relationId: stri
   });
 }
 
-/** A matter that is taken out takes what was settled about it along, and brings it back with it. */
+/** A matter that is taken out takes what was settled about it along, the latest first, and brings it back with it. */
 export function takeLinksOf({ db, actorId, projectId }: LinkScope, itemId: string): LinkRow[] {
-  const rows = db.prepare(`SELECT ${COLUMNS} FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND ? IN (item_a, item_b)`).all(actorId, projectId, itemId) as unknown as LinkRow[];
+  const rows = db.prepare(`SELECT ${COLUMNS} FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND ? IN (item_a, item_b) ORDER BY decided_at DESC, relation_id`).all(actorId, projectId, itemId) as unknown as LinkRow[];
   db.prepare("DELETE FROM mainline_links WHERE owner_actor_id = ? AND project_id = ? AND ? IN (item_a, item_b)").run(actorId, projectId, itemId);
   return rows.map(row => ({ ...row }));
 }
+/** An order that meanwhile runs the other way round stays out: the later answer is the person's. */
 export function putLinksBack(scope: LinkScope, rows: readonly LinkRow[]): void {
-  for (const row of rows) insert(scope, row);
+  for (const row of rows) if (row.first_item === null || !circular(scope, row.relation_id, { a: row.item_a, b: row.item_b }, row.first_item)) insert(scope, row);
 }
 
 export const other = ({ a, b }: Pick<BareRelation, "a" | "b">, one: string): string => one === a ? b : a;

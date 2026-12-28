@@ -34,6 +34,8 @@ export function notesPlugin() {
     related: new Map<string, ActionSubject[]>(), next: new Map<string, WorkItemNextStep | null>(), nextCalls: 0, valuesCalls: 0,
     /** Set to make the next 「建成」 fail after the note is made: a cancel or a lost answer on the way back. */
     failAfterCreate: false,
+    /** Its reader answers nobody for a while. */
+    unreadable: false,
     /** Hold the reply after the source has written so another action can change the arrangement. */
     afterCreate: undefined as (() => Promise<void>) | undefined,
   };
@@ -62,6 +64,7 @@ export function notesPlugin() {
     const note = (id: string) => { const found = state.notes.get(id); if (!found) throw new ActionError("notes.missing", "没有这条笔记", { text_key: "", kind: "not_found" }); return found; };
     return { views: [], actions: [
       bindActionHandler(reader, (input, caller) => {
+        if (state.unreadable) throw new ActionError("notes.busy", "稍后再读", { text_key: "", kind: "unavailable" });
         const found = note(input.subject_id);
         return subjectContextPage({ subject: { kind: "note", id: found.id }, revision: found.revision ?? "1", title: found.title, content: `正文：${found.title}` }, input, caller);
       }),

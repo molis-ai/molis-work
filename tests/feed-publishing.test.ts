@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { publishingActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { feedManifest, feedQueryActions, feedRuleActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
+import { pageText } from "./fixtures/page-text.js";
 import { publishingProject } from "./fixtures/published-object.js";
 
 test("publishing Feed sources and rules never starts a pull or matches an unrelated project source", async t => {
@@ -16,6 +17,13 @@ test("publishing Feed sources and rules never starts a pull or matches an unrela
   const { rule } = await personal.invoke(feedRuleActions.create, { name: "Releases", match: { source_id: source.source_id } });
   const published = await publish("feed_rule", rule.rule_id);
   const open = () => me.invoke(publishingActions.open, published.here);
+  const words = pageText("zh", "feed");
+  assert.equal(published.file.data, [rule.name, words("feed.ui.suggest-manual-review")].join("\n"));
+  const query = "新品\r\n  market reports";
+  const search = (await personal.invoke(feedSourceActions.register, { kind: "web_query", query, name: "Web updates" })).source;
+  const shared = await publish("source", search.source_id);
+  assert.equal(shared.file.data, [search.name, search.description, words("feed.sources.web-search"), query].join("\n"));
+  assert.equal((await project.invoke(feedQueryActions.snapshot, {})).sources.some(row => row.source_id === search.source_id), false);
   assert.deepEqual((await open()).related, [null]);
   assert.ok(!JSON.stringify(await open()).includes(source.source_id));
   // Even the same plugin may not pass off the rule's UUID as a subscription.

@@ -360,10 +360,11 @@ test("Feed rule preview matches recent source messages without writes or backfil
   const data = await harness();
   try {
     const another = (await createLocalFeedSourceService(data.store.db, DEMO_PROJECT_ID).register({ kind: "web_query", query: "another source" })).source;
+    const privateSample = ["sk", "proj", "preview1234567890abcdef"].join("-");
     for (let index = 0; index < 7; index++) data.feed.ingestItem({
       source: data.source, externalId: `preview-${index}`, title: index === 6 ? "LAUNCH now" : `Message ${index}`,
       summary: index === 5 ? "launch in summary" : "summary",
-      body: index === 4 ? "launch in body" : "body", tags: index === 3 ? ["launch"] : [],
+      body: index === 4 ? `launch in body ${privateSample}\n  original ending` : "body", tags: index === 3 ? ["launch"] : [],
       occurredAt: `2026-09-${String(index + 10).padStart(2, "0")}T00:00:00.000Z`, attention: false,
     });
     data.feed.ingestItem({ source: another, externalId: "foreign", title: "launch from another source", summary: "foreign", occurredAt: "2026-09-30T00:00:00.000Z", attention: false });
@@ -379,6 +380,10 @@ test("Feed rule preview matches recent source messages without writes or backfil
     const samples = (response?.body as { samples: { title: string; matched: boolean; input: string }[] }).samples;
     assert.deepEqual(samples.map(item => [item.title, item.matched]), [["LAUNCH now", true], ["Message 5", true], ["Message 4", true], ["Message 3", true], ["Message 2", false]]);
     assert.equal(samples[0]?.input, "LAUNCH now\nsummary\nbody");
+    assert.equal(samples[2]!.input.includes(privateSample), false);
+    assert.ok(samples[2]!.input.endsWith("\n  original ending"));
+    const original = data.feed.snapshot(DEMO_PROJECT_ID).feed_items.find(item => item.title === "Message 4");
+    assert.ok(original && data.feed.getFeedItem(DEMO_PROJECT_ID, original.item_id).body?.includes(privateSample), "only the judgment input is redacted");
     assert.deepEqual(data.feed.snapshot(DEMO_PROJECT_ID), before);
     assert.deepEqual(data.store.db.prepare("SELECT total_changes() AS n").get(), writesBefore);
     await assert.rejects(() => routes.handle({ ...request, body: { source_id: "source-from-another-project", contains: "launch" } }), { code: "feed.invalid_transition", text_key: "feed.error.rule-project-source" });

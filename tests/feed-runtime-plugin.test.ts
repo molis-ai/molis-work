@@ -43,6 +43,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { libraryGit, publishLibrary, repositoryDns } from "./fixtures/research-library.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { pageText } from "./fixtures/page-text.js";
 import { createLocalFeedApplication, endedFeedRuns, feedDatabaseOf, storedFeedRuns } from "./fixtures/feed-library.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { preinstalledEntry } from "./fixtures/preinstalled-fixture.js";
@@ -645,7 +646,7 @@ test("F-pm3-07 writing() rejects AsyncFunction command handlers and rolls back s
     { code: "actions.execution_failed" },
   );
   const fakeFeed = standIn<FeedApplication>({
-    getFeedItem: () => ({ item_id: "item-1", revision: 1, disposition: "unread" }),
+    getFeedItem: () => ({ item_id: "item-1", revision: 1, disposition: "inbox", read_at: null }),
     ensureInboxEntryForFeedItem: () => {
       write("ensure");
       return { entry: { entry_id: "entry-1", status: "done", revision: 1 }, created: false };
@@ -864,7 +865,7 @@ test("new mail: a source pointed at another address, or connected again after a 
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: false });
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.enabled, { source_id: f.sourceId, enabled: true });
   assert.ok(lastPull(), "a pause keeps its place");
-  // The settings form sends the address along with a new name.
+  // A client can send the same address along with a new name.
   await f.client.invoke(caller(CONFIGURE).context, feedSourceActions.update, { source_id: f.sourceId, name: "Renamed", description: "", values: { feed_url: f.entry.feed_url } });
   assert.ok(lastPull(), "so does a new name");
   // One synced from another device comes without its address, and takes the one the person gives it here.
@@ -943,7 +944,7 @@ test("BL-feed-precise-wakeup keeps one entry for each source that is pulled on i
   assert.equal(f.due!.next(), null);
 });
 
-test("BL-feed-precise-wakeup updates the exact wake time on pull failure, connector rate-limit backoff, account disconnect, and missed-run decisions", async t => {
+test("BL-feed-precise-wakeup updates the exact wake time on pull failure and missed-run decisions", async t => {
   const f = await syncing(t, { clock: true });
   // 1) RSS failure consumes the slot and advances the wake entry to the next interval rather than polling every 30s.
   f.feeds.delete(f.entry.feed_url);
@@ -1438,7 +1439,7 @@ test("RAC-1031 a hand-in item is judged by the capture rule as the caller: the j
   assert.equal(f.seen.judged.length, 1);
 });
 
-test("RAC-1032 a sync judges what it brought in by the retained bodies, which only the action can read; a rule changed meanwhile records nothing", async t => {
+test("RAC-1032 a sync judges retained bodies and records the result after a rename but skips a disabled rule", async t => {
   const f = await judging(t);
   const rule = await f.rule({ source_id: f.sourceId });
   await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
@@ -1591,6 +1592,9 @@ test("124-3a a message no model could judge waits in Feed's library, through a r
   const written = await f.client.invoke(caller(JUDGING).context, feedContentActions.receive, receive("judge-waits")).then(itemOf);
   assert.equal(waiting(), 1, "the message is kept, and so is what it is still to be asked");
   assert.deepEqual(f.ledger().filter(row => row.use_id === feedCaptureUse.use_id), [], "nothing is recorded as judged");
+  await f.running.runtime.stop(f.installId());
+  await f.running.runtime.start(f.installId());
+  assert.equal(waiting(), 1, "the pending judgment is still in the library after the plugin restarts");
   model = true;
   await f.client.invoke(caller(JUDGING_SYNC).context, feedSourceActions.sync, { source_id: f.sourceId });
   assert.equal(waiting(), 0);
@@ -2556,11 +2560,84 @@ test("P1-64: C-09 refusals propagate from completeFailure and work-events while 
 
   const words = pluginPackageText(feedManifest);
   assert.ok(words);
-  const missingResult = await runWithLocale("zh", () => runWithRegisteredText(words, () => eventsFor(async () => {
+  const missing = (locale: "zh" | "en" | "ja") => runWithLocale(locale, () => runWithRegisteredText(words, () => eventsFor(async () => {
     throw new ActionError("actions.subject_unavailable", "missing goal", { text_key: "common.error.not-found" });
-  }).handle(baseCaller, window))) as { events: Array<{ facts: Array<[string, string]> }> };
-  assert.equal(missingResult.events.length, 1);
-  assert.ok(missingResult.events[0]!.facts.some(([, value]) => value.includes("goal-missing")));
+  }).handle(baseCaller, window))) as Promise<{ source: { title: string }; events: Array<{ facts: Array<[string, string]> }> }>;
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const result = await missing(locale), text = pageText(locale, "feed");
+    assert.equal(result.source.title, text("feed.directory.name"));
+    assert.equal(result.events.length, 1);
+    const facts = result.events[0]!.facts;
+    assert.equal(new Map(facts).get(text("feed.work-event.fact-attached")), text("feed.work-event.linked-goal"));
+    assert.equal(facts.some(([, value]) => value.includes("goal-missing")), false, "no internal goal id in visible labels");
+  }
+  const subject = createFeedContentHandlers(feed, DEMO_PROJECT_ID, async current => {
+    feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
+    return current;
+  }).find(binding => binding.capability_id === feedSubjectAction.capability_id)!;
+  await assert.rejects(async () => subject.handle(baseCaller, { subject_id: item.item_id }),
+    { code: "actions.subject_unavailable", text_key: "feed.error.material-archived" });
+  assert.deepEqual((await missing("zh")).events, [], "an ignored message no longer appears in project activity");
+});
+
+for (const ignore of ["later", "earlier"] as const) test(`Feed events omit the ${ignore} item ignored while the other body loads`, async t => {
+  const directory = mkdtempSync(join(tmpdir(), "feed-events-"));
+  const file = join(directory, "project.db");
+  seedDemoBoard(file);
+  const store = new LocalProjectDatabase(file);
+  t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
+  const feed = createLocalFeedApplication(store.db);
+  const now = new Date().toISOString();
+  const source = feed.sources.upsert({
+    project_id: DEMO_PROJECT_ID, source_id: "event-source", kind: "github", definition_id: "github", sync_kind: "github",
+    name: "Reviews", description: "", status: "active", enabled: true, item_count: 0, origin: "molis_work",
+    config: {}, schedule: { mode: "manual" }, cursor: {}, credential_ref: null, account_label: null,
+    last_sync_at: null, last_outcome: null, last_error_code: null, imported_at: now, updated_at: now,
+  });
+  for (const title of ["First", "Second"]) {
+    feed.ingestItem({ source, externalId: title, title, summary: title, body: title + "  body\nend", occurredAt: now, attention: false });
+  }
+  const batch = [...feed.reads.items(DEMO_PROJECT_ID, source.source_id)];
+  assert.equal(batch.length, 2);
+  const removed = batch[ignore === "later" ? 1 : 0]!, kept = batch[ignore === "later" ? 0 : 1]!;
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const loaded: string[] = [];
+  const binding = createFeedContentHandlers(feed, DEMO_PROJECT_ID, async current => {
+    loaded.push(current.item_id);
+    if (current.item_id === kept.item_id) {
+      entered.resolve();
+      await release.promise;
+    }
+    return current;
+  }, undefined, async () => new Map([["github", "organization" as const]]))[0]!;
+  installHostUiText();
+  const words = pluginPackageText(feedManifest);
+  assert.ok(words);
+  const window = { from: new Date(Date.now() - 60_000).toISOString(), to: new Date(Date.now() + 60_000).toISOString(), now };
+  const caller = { actor_id: OWNER, project_id: DEMO_PROJECT_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["feed:read", "inbox:read"], signal: new AbortController().signal, beforeEffect: async () => {}, assert_authority_current: () => {} };
+  const read = () => runWithLocale("zh", () => runWithRegisteredText(words, () => binding.handle(caller, window))) as Promise<{ events: Array<{ subject: { id: string }; category: string; content: string }> }>;
+  const pending = read();
+  await entered.promise;
+  feed.setDisposition(DEMO_PROJECT_ID, removed.item_id, "archived");
+  release.resolve();
+  const result = await pending;
+  assert.deepEqual(result.events.map(event => [event.subject.id, event.category, event.content]),
+    [[kept.item_id, "organization", kept.title + "  body\nend"]]);
+  assert.deepEqual(loaded, ignore === "later" ? [kept.item_id] : [removed.item_id, kept.item_id]);
+  feed.undoIgnore(DEMO_PROJECT_ID, removed.item_id);
+  assert.deepEqual((await read()).events.map(event => event.subject.id), batch.map(item => item.item_id));
+  if (ignore === "earlier") {
+    let revoked = false;
+    const stop = createFeedContentHandlers(feed, DEMO_PROJECT_ID, async current => {
+      revoked = current.item_id === kept.item_id;
+      return current;
+    })[0]!;
+    await assert.rejects(async () => runWithLocale("zh", () => runWithRegisteredText(words, () => stop.handle({
+      ...caller, assert_authority_current() {
+        if (revoked) throw new ActionError("actions.forbidden", "revoked", { text_key: "common.error.forbidden" });
+      },
+    }, window))), { code: "actions.forbidden" });
+  }
 });
 
 test("P1-64: what a rolled-back write would have had judged is never judged; the committed one is judged once", async t => {

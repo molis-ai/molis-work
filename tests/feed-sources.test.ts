@@ -31,6 +31,7 @@ import { createFeedInboxHandlers, feedInboxActions, feedManifest, type FeedMater
 import { WEB_SEARCH_QUOTA_EXHAUSTED } from "@molis-ai/molis-work-contracts/services/web-search";
 import type { SourcePullResult } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
+import { pageText } from "./fixtures/page-text.js";
 
 test("public Feed sources register offline, replay terminal sync, and roll back failed commits", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-feed-source-"));
@@ -198,7 +199,8 @@ test("a web query source says which search last answered it, and nothing before 
     assert.equal(shown(), null);
     assert.match(line(), /href="\/settings\/connectors\?project=demo"/u, "before the first pull the source already leads to where the search is chosen");
     await service.sync(source_id, { idempotencyKey: "built-in" });
-    assert.equal(shown(), "the built-in search", "the built-in search is named as Settings names it");
+    const english = pageText("en", "feed");
+    assert.equal(shown(), english("feed.stage-ui.builtin-search"), "the built-in search is named as Settings names it");
     search = { source_id: "connection-1", title: "Tavily" };
     await service.sync(source_id, { idempotencyKey: "tavily" });
     assert.equal(shown(), "Tavily");
@@ -209,7 +211,9 @@ test("a web query source says which search last answered it, and nothing before 
     refusal = WEB_SEARCH_QUOTA_EXHAUSTED;
     const { source, run } = await service.sync(source_id, { idempotencyKey: "no-quota" });
     assert.deepEqual([run.error_code, source.status, source.last_error_code], [WEB_SEARCH_QUOTA_EXHAUSTED, "error", WEB_SEARCH_QUOTA_EXHAUSTED]);
-    assert.match(line(), /reached its free limit.*href="\/settings\/connectors/su, "the source says why nothing comes in, beside the link to where the search is chosen");
+    const quotaLine = line();
+    assert.ok(quotaLine.includes(english("feed.run.search-quota")), "the source says why nothing comes in");
+    assert.match(quotaLine, /href="\/settings\/connectors\?project=demo"/u, "the remedy leads to the project's search settings");
     search = { source_id: "connection-2", title: "Brave Search" }; unread = true;
     await service.sync(source_id, { idempotencyKey: "unread" });
     assert.equal(shown(), "Brave Search", "a changed search shows even when none of its pages could be read");
@@ -719,11 +723,16 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     const stage = () => fetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("feed")}`);
     const page = await readFeedFrame(await stage(), prefix);
     assert.match(page, /data-feed-sources-dialog/);
-    assert.match(page, /id="feed-source-dialog-title">添加来源/);
+    const text = pageText("zh", "feed");
+    assert.ok(page.includes(`id="feed-source-dialog-title">${text("feed.ui.add-source")}</h2>`));
     assert.match(page, /<select class="mw-select" data-source-config-field="scope">[\s\S]*value="in:inbox is:unread" selected[\s\S]*value="is:starred"/);
-    assert.match(await readFeedFrame(await stage(), prefix, renderSourceWorkbench), /首次和后续同步都按所选范围收信，不会导入整个邮箱的历史邮件。/);
-    assert.match(page, /打开外部连接/);
-    assert.match(page, /请先在「设置 › 外部连接」中授权 Gmail，创建来源后在来源设置中选择对应邮箱账号。/);
+    assert.ok((await readFeedFrame(await stage(), prefix, renderSourceWorkbench)).includes(text("feed.ui.initial-incremental-syncs-use-same-range-full-mailbox")));
+    for (const [service, key] of [["gmail", "feed.ui.authorize-gmail-connectors-create-source-then-choose-its"], ["github", "feed.ui.git-hub-accounts-managed-settings-connectors-feed-uses"]] as const) {
+      const card = page.split(`data-feed-setup-kind="${service}"`)[1]?.split("</article>")[0];
+      assert.ok(card?.includes(text(key)), service);
+      assert.ok(card?.includes(text("feed.ui.open-connectors")), service);
+      assert.ok(card?.includes(`data-feed-add-account="${service}"`), service);
+    }
     // RAC-2667 (T-121): an account source's settings name the plugin, the slot and the record, never an account or an installation; the
     // page script reads and binds through the Host's record-slot path, and an account already chosen is changed by disconnecting first.
     assert.match(page, /data-plugin-record-slot="\{&quot;plugin_id&quot;:&quot;04e96c4f-993a-405f-8b01-d65d1b47ef51&quot;,&quot;slot_id&quot;:&quot;gmail&quot;,&quot;service_id&quot;:&quot;gmail&quot;,&quot;record_key&quot;:&quot;[^&]+&quot;\}"/);
@@ -787,11 +796,11 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     assert.match(feedPage, new RegExp(`data-source-runtime-action="resume" data-source-id="${registeredBody.source.source_id}"`));
     const realPage = await readFeedFrame(await stage(), prefix, renderSourceWorkbench);
     assert.match(realPage, new RegExp(`data-real-source-id="${registeredBody.source.source_id}"`));
-    assert.match(realPage, /首次拉取后自动检测/);
+    assert.ok(realPage.includes(text("feed.stage-ui.validate-the-feed-and-record-conditional-requests")));
     assert.match(realPage, /data-source-runtime-action="pause"/);
     // 91B-2: the details and the schedule save with one 「保存来源设置」, and the schedule is a frequency said in words.
     assert.match(realPage, new RegExp(`data-source-config-save data-source-id="${registeredBody.source.source_id}"`));
-    assert.match(realPage, /<option value="30" selected>每 30 分钟<\/option>/);
+    assert.ok(realPage.includes(`<option value="30" selected>${text("feed.stage-ui.every-count-count", { count: 30 })}</option>`));
     assert.match(realPage, new RegExp(`data-source-runtime-action="resume" data-source-id="${registeredBody.source.source_id}"`));
 
     const github = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: "github-test-token-12345" }));

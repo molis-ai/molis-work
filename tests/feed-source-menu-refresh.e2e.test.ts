@@ -2,6 +2,8 @@ import { copyTabBeside, openGlobalSearch } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
+import { feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
+import { pageText } from "./fixtures/page-text.js";
 import { observePageRefresh } from "./fixtures/plugin-frame-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from 'node:assert/strict';
@@ -602,6 +604,9 @@ test("Directory tools search and filter Feed without a second list beside the re
   await b.click(row(other.item));
   const reading = `document.querySelector('[data-feed-detail="${other.item}"]')?.checkVisibility()`;
   await view.waitFor(`${reading} && !document.querySelector('[data-feed-column]').checkVisibility()`);
+  const details = `document.querySelector('[data-feed-detail="${other.item}"]')`;
+  assert.equal(await view.evaluate(details + ".querySelector('.feed-detail-meta span').textContent"), pageText("zh", "feed")("feed.sources.web-search"));
+  assert.deepEqual(await view.evaluate(`[...${details}.querySelectorAll('.feed-detail-tags span')].map(node => node.textContent)`), [other.record.kind]);
   await shot(b, "directory-reader");
   await b.click(group + " [data-dir-close]");
   await b.waitFor(`document.querySelector('${row(first.item)}')?.checkVisibility()`);
@@ -613,7 +618,7 @@ test("Directory tools search and filter Feed without a second list beside the re
   await b.waitFor(`document.querySelector('${row(first.item)}') && !document.querySelector('${row(other.item)}')`);
   await b.click(group + " [data-dir-menu]");
   await b.click(group + ' [data-dir-value="saved"]');
-  const summary = new Intl.ListFormat("zh", { style: "narrow", type: "conjunction" }).format(["已保存", first.name]);
+  const summary = new Intl.ListFormat("zh", { style: "narrow", type: "conjunction" }).format([pageText("zh", "feed")("feed.ui.saved"), first.name]);
   await b.waitFor(`document.querySelector('${group} [data-dir-edit]')?.title === ${JSON.stringify(summary)}`);
   assert.equal(await b.evaluate(`document.querySelector('${group} [data-dir-edit]').textContent`), summary);
   await b.click(group + ".mw-text-dir__summary [data-dir-clear]");
@@ -786,7 +791,8 @@ test("91B-2 Feed: the list stays beside the article, opening turns the row's rin
   await view.waitFor(`!document.querySelector('${row(second!)}') && document.activeElement?.matches('${row(third!)}') && document.querySelector('[data-feed-detail="${second}"]')?.checkVisibility() === false`);
   assert.equal(await view.evaluate("[...document.querySelectorAll('[data-feed-entry-id]')].filter(node => node.checkVisibility()).length"), 2);
   const toast = "document.querySelector('[data-toast]')";
-  await b.waitFor(`${toast}?.textContent.includes('已忽略「Bravo note」') && ${toast}.querySelector('[data-toast-action]')`, 10_000);
+  const notice = pageText("zh", "feed")("feed.stage.ignored-title", { title: "Bravo note" });
+  await b.waitFor(`${toast}?.textContent.includes(${JSON.stringify(notice)}) && ${toast}.querySelector('[data-toast-action]')`, 10_000);
   const ignored = feedDatabaseOf(b.store.db, b.projectId!).prepare("SELECT disposition FROM feed_items WHERE item_id = ?").get(second) as { disposition: string };
   assert.equal(ignored.disposition, "archived");
 
@@ -819,11 +825,65 @@ test("91B-2 Feed: a saved message that is ignored and then undone from the toast
   assert.equal(disposition(), "saved");
   await view.click(ignore);
   const toast = "document.querySelector('[data-toast]')";
-  await b.waitFor(`${toast}?.textContent.includes('已忽略「Kept note」') && ${toast}.querySelector('[data-toast-action]')`, 10_000);
+  const notice = pageText("zh", "feed")("feed.stage.ignored-title", { title: "Kept note" });
+  await b.waitFor(`${toast}?.textContent.includes(${JSON.stringify(notice)}) && ${toast}.querySelector('[data-toast-action]')`, 10_000);
   assert.equal(disposition(), "archived");
   await b.click("[data-toast-action]");
   await view.waitFor(`document.activeElement?.matches('${row}') && document.querySelector('${row}')?.dataset.feedEntryStatus === 'saved'`);
   assert.equal(disposition(), "saved", "back where it was");
+});
+
+test("Renaming a source preserves the original description and later edits from another client", { timeout: 120_000 }, async t => {
+  const b = await browser(t), projectId = b.projectId!, plugin = builtinPluginUuid("feed");
+  const service = createLocalFeedSourceService(b.store.db, projectId);
+  const originalName = "Weekly\r\n  Reports";
+  const query = "market\r\n  reports";
+  const { source: { source_id } } = await service.register({ kind: "web_query", query, name: originalName });
+  let description = "First line\r\n  第二行\r\n三行目";
+  await service.update(source_id, { description });
+  const host = b.localHost;
+  assert.ok(host);
+  const reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
+  const view = await pluginFrameBrowser(t, b, plugin);
+  const panel = `[data-feed-task-config="${source_id}"]:not([hidden])`;
+  const field = panel + " [data-source-config-field=name]", save = panel + " [data-source-config-save]";
+  for (const [locale, width, name] of [["en", 390, "Daily report"], ["ja", 1024, "週報"], ["zh", 1440, "市场周报"]] as const) {
+    const next = encodeURIComponent(`/projects/${projectId}/?openPlugin=${plugin}`);
+    await b.setViewport(width, 920);
+    await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + locale + "&next=" + next }, b.sessionId));
+    await view.click("[data-feed-rail-toggle]");
+    await view.click(`[data-feed-source-menu][open] [data-feed-task-toggle="${source_id}"]`);
+    await view.click('button[data-feed-view="settings"]');
+    await view.waitFor(`document.querySelector('${field}')?.checkVisibility()`);
+    const text = pageText(locale, "feed");
+    assert.equal(await view.evaluate(`document.querySelector('${save}').textContent.trim()`), text("feed.ui.save-source-settings"));
+    if (locale === "en") assert.equal(await view.evaluate(`document.querySelector('${field}').value`), originalName.replaceAll("\r\n", "\n"));
+    const fields = await view.evaluate(`Array.from(document.querySelectorAll('${panel} .feed-source-form [readonly]'), field =>
+      [field.labels[0].querySelector('span').textContent, field.value])`);
+    assert.deepEqual(fields, [[text("feed.ui.search-term"), query.replaceAll("\r\n", "\n")],
+      [text("feed.ui.pull-scope"), text("feed.stage-ui.search-results")]]);
+    assert.equal(await view.evaluate(`document.querySelector('${panel} [data-source-config-field=description]').value`), description.replaceAll("\r\n", "\n"));
+    for (const theme of ["light", "dark"]) {
+      await b.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, b.sessionId);
+      await view.waitFor("document.documentElement.dataset.resolvedTheme === " + JSON.stringify(theme));
+      assert.ok(await view.evaluate(`((el) => el.scrollWidth <= el.clientWidth)(document.querySelector('${panel} [data-source-settings]'))`));
+      await shot(b, "settings-" + locale + "-" + theme);
+    }
+    await view.click(field);
+    await view.evaluate(`document.querySelector('${field}').select()`);
+    await b.command("Input.insertText", { text: name }, b.sessionId);
+    await view.waitFor(`document.querySelector('${save}')?.disabled === false`);
+    if (locale !== "en") {
+      description = name + "\r\n  Updated by another client";
+      await host.actionClient(reference).invoke(await host.localPersonContext(reference), feedSourceActions.update, { source_id, description });
+    }
+    await view.click(save);
+    await b.waitFor(`document.querySelector('[data-toast]')?.textContent.includes(${JSON.stringify(text("feed.sources.source-settings-saved"))})`);
+    const saved = service.feed.sources.get(projectId, source_id);
+    assert.equal(saved.name, name);
+    assert.equal(saved.config.query, query);
+    assert.equal(saved.description, description);
+  }
 });
 
 test("P1-9 Feed runs native reportValidity before locking source forms inert on Save Settings and Add Source", { timeout: 120_000 }, async t => {

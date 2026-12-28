@@ -213,7 +213,7 @@ ${F}:is([data-feed-view="settings"], [data-feed-view="rules"], [data-feed-view="
 .feed-setup-panel .mw-form__footer { flex:none; display:flex; justify-content:flex-end; gap:8px; padding-block:12px 36px; padding-inline:var(--feed-form-inline); border:0; }
 .feed-setup-panel label { display:flex; flex-direction:column; gap:8px; margin:16px 0; font-size:12px; color:var(--ink-soft); }
 .feed-setup-panel :is(input:not([type=checkbox]),textarea) { box-sizing:border-box; width:100%; min-height:36px; padding:8px 12px; background:var(--paper); border:1px solid var(--line-strong); border-radius:6px; color:var(--ink); font:inherit; font-size:13px; }
-.feed-setup-panel input[readonly] { background:var(--rail); color:var(--muted); }
+.feed-setup-panel :is(input,textarea)[readonly] { background:var(--rail); color:var(--muted); }
 /* Same box as the text fields beside it; only background-color, so the trigger keeps its chevron image. */
 .feed-setup-panel .mw-select-picker__trigger { box-sizing:border-box; width:100%; min-height:36px; padding:8px 32px 8px 12px; background-color:var(--paper); background-position:right 10px center; border:1px solid var(--line-strong); border-radius:6px; color:var(--ink); font:inherit; font-size:13px; }
 .feed-setup-panel textarea { resize:vertical; line-height:1.65; }
@@ -369,7 +369,6 @@ ${singlePage(`html[data-directory-beside] ${F}`)}
 .feed-materials li strong { color: var(--ink-soft); font-size: 12px; font-weight: var(--weight-control, 500); }
 .feed-materials li small { color: var(--faint); font-size: 11px; }
 .feed-materials li p { margin: 4px 0 0; overflow: hidden; color: var(--muted); font-size: 11px; line-height: 1.5; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
-.feed-materials .feed-material-empty { grid-template-columns: 22px minmax(0, 1fr); }
 .feed-material-content { margin-top: 8px; color: var(--muted); font-size: 11px; }
 .feed-material-content summary { color: var(--blue-dark); cursor: pointer; }
 .feed-material-content > div { max-height: 320px; margin-top: 8px; padding: 12px; overflow: auto; border-radius: 8px; color: var(--ink-soft); background: color-mix(in srgb, var(--rail) 54%, transparent); font-size: 11px; line-height: 1.7; white-space: pre-wrap; }
@@ -386,7 +385,7 @@ ${singlePage(`html[data-directory-beside] ${F}`)}
 .feed-connector-card > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .feed-connector-card strong { font-size: 12px; }
 .feed-connector-card em { color: var(--blue-dark); font-size: 11px; font-style: normal; }
-.feed-connector-card :is(> p, details p) { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.feed-connector-card > p, .feed-connector-card details p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
 .feed-connector-card details { padding-top: 8px; border-top: 1px solid color-mix(in srgb, var(--line) 64%, transparent); display: grid; gap: 8px; }
 .feed-connector-card summary { color: var(--muted); font-size: 11px; cursor: pointer; }
 .feed-source-progress { position: sticky; bottom: 36px; margin: 0; padding: 8px 12px; border-radius: 8px; font-size: 11px; color: var(--blue-dark); background: color-mix(in srgb, var(--blue) 10%, var(--paper)); }
@@ -408,7 +407,7 @@ ${singlePage(`html[data-directory-beside] ${F}`)}
 .feed-source-form { display: grid; gap: 16px; }
 .feed-setup-panel .feed-source-form label, .feed-source-form label { display: grid; gap: 6px; margin: 0; font-size: 12px; color: var(--ink-soft); }
 .feed-source-form :is(input, textarea) { box-sizing: border-box; width: 100%; }
-.feed-source-form input[readonly] { color: var(--muted); background: var(--control-fill); }
+.feed-source-form :is(input,textarea)[readonly] { color: var(--muted); background: var(--control-fill); }
 /* The account slot is the row's width: the connection card the workbench draws takes the place Feed leaves in it (its width is the card's). */
 .feed-source-form [data-plugin-record-slot] { display: grid; gap: 8px; }
 .feed-source-form [data-plugin-record-slot] > a { justify-self: start; }

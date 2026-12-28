@@ -174,6 +174,11 @@ test("P1-61: FeedSourceService.update merges submitted fields with LWW when back
     assert.deepEqual([updated.last_sync_at, updated.last_outcome], [null, null]);
 
     simulateConcurrentSync = false;
+    feed.sources.upsert({ ...updated, status: "error", last_error_code: "connector.rate_limited", last_sync_at: syncedAt, last_outcome: "failed" });
+    const sameAddress = await service.update(first.source.source_id, { name: "Same feed", values: { feed_url: "https://EXAMPLE.com/c.xml" } });
+    assert.equal(sameAddress.name, "Same feed");
+    assert.deepEqual([sameAddress.status, sameAddress.last_error_code, sameAddress.last_sync_at, sameAddress.last_outcome],
+      ["error", "connector.rate_limited", syncedAt, "failed"], "renaming cannot turn a failed pull into a recovery");
     await assert.rejects(
       service.update(first.source.source_id, { values: { feed_url: "https://example.com/b.xml" } }),
       { code: "feed.source_idempotency_conflict", text_key: "feed.error.source-exists" },

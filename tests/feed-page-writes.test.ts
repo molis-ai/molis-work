@@ -261,13 +261,14 @@ test("a pull after the service forgot the position asks for a new one, from the 
 
 test("adding a source still sets how often it pulls after the person moved on", async t => {
   const register = new Node("button", { "data-feed-source-register": "web_query" });
-  const query = new Node("input", { "data-feed-source-value": "web_query" });
-  query.value = "agent os";
+  const query = new Node("textarea", { "data-feed-source-value": "web_query" });
+  query.value = "agent\n  os";
   const frequency = new SelectNode({ "data-feed-create-frequency": "" }, ["0", "360"], "360", "0");
-  const form = new FormNode("form", { "data-feed-add-form": "" }, [register, new Node("input", { "data-feed-add-name": "" }), query, frequency]);
+  const form = new FormNode("form", { "data-feed-add-form": "" }, [register, new Node("textarea", { "data-feed-add-name": "" }), query, frequency]);
   const page = await feedPage(t, [form]);
   await page.submit(form);
   const create = page.underWay("POST", "/sources");
+  assert.deepEqual(create.body, { kind: "web_query", name: "", query: query.value });
   await page.moveOn();
   create.answer({ source: { source_id: "new-source" } });
   await settle();
@@ -291,8 +292,14 @@ function sourceSettings() {
 
 test("both parts of a source's settings are saved after the person moved on", async t => {
   const { save, area } = sourceSettings(), page = await feedPage(t, [area]);
+  const description = new Node("textarea", { "data-source-config-field": "description" });
+  description.value = description.defaultValue = "Line one\n  Second line";
+  const endpoint = new Node("input", { "data-source-config-field": "feed_url", "data-source-value": "" });
+  endpoint.defaultValue = endpoint.value = "https://example.com/feed";
+  area.append(description, endpoint, new SelectNode({ "data-source-config-field": "scope" }, ["all", "unread"], "unread"));
   await page.click(save);
   const details = page.underWay("PATCH", "/sources/source-1");
+  assert.deepEqual(details.body, { name: "Release notes" });
   await page.moveOn();
   details.answer({});
   await settle();

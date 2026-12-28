@@ -339,11 +339,20 @@ export class FeedAttachments {
       }),
       bindActionHandler(feedAttachmentActions.read, async (input, caller) => {
         const { item, attachment, file, files } = await here(input.subject_id, caller.signal);
-        // As the message itself: what the person set aside is given to no model. They can still open the file.
-        if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "Feed material is archived", { text_key: "feed.error.material-archived" });
+        // The person can ignore the message while the file is downloading or its text is being extracted.
+        const assertReadable = () => {
+          const latest = this.located(item.item_id, attachment.attachment_id);
+          if (latest.file !== file) throw attachmentMissing();
+          if (latest.item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "Feed material is archived", { text_key: "feed.error.material-archived" });
+        };
+        assertReadable();
         const blob = files.open(file);
         if (!blob || !materials?.extract) throw feedErrors.attachment_not_here("Attachment cannot be read", { key: "feed.error.attachment-not-here" });
-        const read = this.lastRead?.file === file ? this.lastRead : { file, ...await wholeText(materials.extract, { file_name: attachment.name, blob }, caller.signal) };
+        let read = this.lastRead;
+        if (read?.file !== file) {
+          read = { file, ...await wholeText(materials.extract, { file_name: attachment.name, blob }, caller.signal) };
+          assertReadable();
+        }
         if (!read.text.trim()) throw feedErrors.attachment_no_text("Attachment has no readable text", { key: "feed.error.attachment-no-text" });
         this.lastRead = read;
         return subjectContextPage({ subject: { kind: FEED_ATTACHMENT_KIND, id: input.subject_id }, revision: String(blob.info.size), title: attachment.name, content: read.text, truncated: read.truncated,

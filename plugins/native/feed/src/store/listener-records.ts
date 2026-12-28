@@ -248,17 +248,18 @@ export function recoverInterruptedListenerRuns(
   return Number(result.changes);
 }
 
+// A batch shares a timestamp. Its insertion order, not the provider's opaque event ids, orders revisions and cursors.
 export function readPendingDeliveries(db: FeedSql, projectId: string, sourceId: string, operationId: string): Delivery[] {
   return (db.all(`
     SELECT * FROM listener_deliveries
     WHERE source_id = ? AND operation_id = ?
       AND state IN ('pending', 'retry_wait')
-    ORDER BY created_at, raw_event_id
+    ORDER BY rowid
   `, sourceId, operationId) as Row[]).map(row => mapDelivery(row, projectId));
 }
 
 export function readSetAsideDeliveries(db: FeedSql, projectId: string, sourceId: string): Delivery[] {
-  return (db.all(`SELECT held.* FROM ${SET_ASIDE_SQL} AND held.source_id = ? ORDER BY held.created_at, held.raw_event_id`, sourceId) as Row[])
+  return (db.all(`SELECT held.* FROM ${SET_ASIDE_SQL} AND held.source_id = ? ORDER BY held.rowid`, sourceId) as Row[])
     .map(row => mapDelivery(row, projectId));
 }
 

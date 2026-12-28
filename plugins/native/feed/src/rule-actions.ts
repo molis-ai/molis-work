@@ -45,8 +45,8 @@ export const feedRuleActions = {
   create: define<{ rule: FeedOutRuleRecord }>()("create", "创建捕捉规则", "Save a capture rule for this project. Existing items are not processed.", createRuleInput, result, "local_write"),
   update: define<{ rule: FeedOutRuleRecord }>()("update", "修改捕捉规则", "Change the existing rule in this project without copying it or reprocessing items.", object({ rule_id: id, patch: object(ruleFields, []) }, ["rule_id", "patch"]), result, "local_write"),
   delete: define<{ rule: FeedOutRuleRecord }>()("delete", "删除捕捉规则", "Delete this project's rule and its binding. Keep captured material and past judgments.", object({ rule_id: id }, ["rule_id"]), result, "local_write"),
-  evaluate: define<{ evaluated: number }>()("evaluate", "处理已有消息", "Apply current capture rules to the specified item and save the actual results.", object({ item_ids: { type: "array", minItems: 1, items: id } }, ["item_ids"]), object({ evaluated: { type: "integer", minimum: 0 } }, ["evaluated"]), "local_write", ["feed:read", "feed:write", "inbox:write", "model:invoke"], { cost: "metered" }),
-  preview: define<FeedRulePreview>()("preview", "预览关键词命中", "Check keyword matches and show the original text of the five most recent items from the current source. No model call, Inbox write or output is created.", object({ source_id: id, contains: { type: "string" } }, ["source_id"]), {
+  evaluate: define<{ evaluated: number }>()("evaluate", "处理已有消息", "Apply enabled capture rules to the selected messages and save the results. This may call a paid model or add messages to Inbox.", object({ item_ids: { type: "array", minItems: 1, items: id } }, ["item_ids"]), object({ evaluated: { type: "integer", minimum: 0 } }, ["evaluated"]), "local_write", ["feed:read", "feed:write", "inbox:write", "model:invoke"], { cost: "metered" }),
+  preview: define<FeedRulePreview>()("preview", "预览关键词命中", "Check keyword matches for the five newest messages from this source and return their judgment inputs with secrets redacted. No model calls, Inbox writes or saved artifacts.", object({ source_id: id, contains: { type: "string" } }, ["source_id"]), {
     type: "object", properties: { samples: { type: "array", items: { type: "object", properties: { item_id: id, title: text, matched: { type: "boolean" }, input: text }, required: ["item_id", "title", "matched", "input"] } } }, required: ["samples"],
   }),
   slots: slotActions.slots, changeSlot: slotActions.change,
@@ -149,7 +149,7 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
       return { samples: await Promise.all(feed.reads.page(projectId, { source_id: args.source_id, limit: 5, offset: 0 }).map(async item => {
           const original = await hydrate(feed.getFeedItem(projectId, item.item_id));
           return { item_id: original.item_id, title: original.title, matched: feedOutRuleMatches(rule, original),
-            input: [original.title, original.summary, original.body ?? ""].filter(Boolean).join("\n") };
+            input: feedCaptureContent(original) };
         })) };
     }),
   ];

@@ -164,6 +164,14 @@ test("124-5: a first read comes in batches that all say so, and an item's text i
     }
     asked.length = 0; batches = [[letter("8", { page: 9 })], [letter("9", { done: 4 })]]; await run("rebuild", "rebuild_cursor");
     assert.deepEqual(asked, ["rebuild_cursor", "catch_up"]);
+
+    for (const pages of [[4, 4], [5, 4, 5]]) {
+      const id = "stalled-" + pages.join("-");
+      batches = pages.map(page => [letter("stalled", { done: page })]);
+      await assert.rejects(run(id), { code: "listener.connector_failed", text_key: "feed.error.pull-interrupted" });
+      assert.equal(listener.getRunByOperationId(DEMO_PROJECT_ID, id)?.phase, "interrupted");
+      assert.equal(batches.length, 1, "a repeated cursor must not trigger another request");
+    }
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
@@ -306,6 +314,7 @@ test("Raw Event becomes one durable Signal and resumes after adapter failure wit
       assert.equal(recovered.phase, "terminal");
       assert.equal(recovered.recovery_count, 1);
       assert.equal(recovered.created_count, 2);
+      assert.equal(recovered.empty, false, "an empty retry response does not erase earlier deliveries");
       assert.deepEqual(restartedListener.checkpoint(DEMO_PROJECT_ID, sourceId).cursor, { page: 2 });
       assert.equal(restartedSignals.query.list(DEMO_PROJECT_ID, sourceId).length, 2);
 
@@ -359,6 +368,35 @@ test("Raw Event becomes one durable Signal and resumes after adapter failure wit
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("an interrupted batch resumes in provider order, including consecutive revisions of a single item", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "listener-order-")), path = join(directory, "project.sqlite");
+  seedDemoBoard(path);
+  const store = openFeedStore(path);
+  try {
+    const sourceId = createSource(store), sql = fromProjectConnection(store.db), signals = new SignalsModule(sql);
+    const first = { ...rawEvent("mail", { page: 1 }), raw_event_id: "z-first" };
+    const second = { ...rawEvent("mail", { page: 2 }), raw_event_id: "a-second", payload: { title: "Revised" } };
+    const cursors: unknown[] = [];
+    const driver: ConnectorDriver = {
+      driver_id: "batch-order",
+      async health() { return { ok: true, status: "connected", message: "ready" }; },
+      async poll({ cursor }) {
+        cursors.push(cursor);
+        return { ok: true, mode: "live", events: cursors.length === 1 ? [first, second] : [], cursor_after: { page: 2 } };
+      },
+    };
+    const listener = new ListenerHost(sql, connectorWith(driver), signals.commands);
+    const input = { project_id: DEMO_PROJECT_ID, source_id: sourceId, connection_id: "fixture-connection", operation_id: "interrupted", adapter: adapter("mail") };
+    await assert.rejects(listener.run(input), { code: "listener.delivery_failed" });
+    const recovered = await listener.run(input);
+    assert.deepEqual(cursors[1], { page: 2 });
+    assert.equal(recovered.empty, false);
+    const [saved] = signals.query.list(DEMO_PROJECT_ID, sourceId);
+    assert.equal(saved?.revision, 2);
+    assert.deepEqual(saved?.payload, second.payload);
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
 // J3B-01/J3B-02: the real lease refusal retains its current owner code.

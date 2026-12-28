@@ -579,6 +579,20 @@ test("save answered after the person moved on draws nothing over the new view, s
   assert.equal(h.errorCalls.length, 0);
 });
 
+test("a failed refresh after saving or adding to Inbox reports the write and the read separately", async t => {
+  for (const [action, message] of [["save", "feed.ui.saved-material"], ["inbox", "feed.ui.added-inbox"]] as const) {
+    const failure = new Error("refresh failed");
+    const h = await createStageHarness(t, { refreshSubjectImpl: async () => { throw failure; } });
+    const button = createArchiveAction("item-1");
+    button.dataset.feedAction = action;
+    await h.stage.click(button, { preventDefault: () => {} });
+    assert.deepEqual(h.apiCalls, [{ path: "/items/item-1/" + action, method: "POST" }]);
+    assert.deepEqual(h.refreshCalls, [{ kind: "feed_item", id: "item-1" }]);
+    assert.deepEqual(h.toasts.map(toast => toast.message), [message]);
+    assert.deepEqual(h.errorCalls, [failure]);
+  }
+});
+
 test("a promotion answered after the person moved on opens nothing over what they are reading, and a new goal is still told on the workbench's card", async (t) => {
   const promote = deferred<Record<string, unknown>>();
   const opened: unknown[] = [];

@@ -71,7 +71,10 @@ export function createFeedItemHandlers(feed: FeedApplication, board: string, por
       const model = modelReadsAction(caller);
       if (input.subject.kind !== "feed_item") throw new ActionError("actions.subject_mismatch", "Feed offers require a feed_item subject", { text_key: "common.error.invalid" });
       let current: FeedItemRecord;
-      try { current = feed.getFeedItem(board, input.subject.id); } catch { throw new ActionError("actions.subject_unavailable", "Feed item not found", { text_key: "feed.error.item-not-found" }); }
+      try { current = feed.getFeedItem(board, input.subject.id); } catch (error) {
+        if (!(error instanceof ActionError) || error.code !== "feed.item_not_found") throw error;
+        throw new ActionError("actions.subject_unavailable", "Feed item not found", { text_key: "feed.error.item-not-found" });
+      }
       const at = { item_id: current.item_id };
       if (current.disposition === "archived") return { offers: [{ offer_id: "feed.restore", title: model ? "Restore to Feed" : (tryUiText("feed.item.offer.restore") ?? "Restore to Feed"), action: ref(feedItemActions.restore), input: at }] };
       const offers: SubjectActionOffer[] = [];

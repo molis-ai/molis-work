@@ -79,7 +79,10 @@ export function feedRules(page: FeedPage) {
     if (force || !section.dataset.catalogState) void catalog(section);
   });
   const read = (section: HTMLElement): RuleInput => {
-    const current = section.dataset.ruleMode || "keyword", instructions = value(section, "data-feed-rule-instructions"), contains = current === "keyword" ? value(section, "data-feed-out-rule-contains") : "", selected = current === "existing" ? value(section, "data-feed-out-rule-function-key") : "";
+    const current = section.dataset.ruleMode || "keyword";
+    const instructions = current === "natural" ? value(section, "data-feed-rule-instructions") : "";
+    const contains = current === "keyword" ? value(section, "data-feed-out-rule-contains") : "";
+    const selected = current === "existing" ? value(section, "data-feed-out-rule-function-key") : "";
     if (current === "keyword" && !contains) throw new Error(uiText.text("feed.rule-authoring.enter-keyword-preview-matching-messages"));
     if (current === "natural" && !instructions) throw new Error(uiText.text("feed.rule-authoring.describe-messages-want-capture-first"));
     if (current === "existing" && !selected) throw new Error(uiText.text("feed.rule-authoring.choose-rule"));

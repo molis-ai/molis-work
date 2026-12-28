@@ -77,12 +77,12 @@ function feedEntries(view: FeedStageView): FeedUiEntry[] {
       item: itemModel({ ...item, item_type: "feed" }),
       preset: "feed",
       provider: item.provider,
-      kind_label: "Feed",
-      source_label: item.source_label || item.source_kind,
+      kind_label: uiText.text("feed.directory.name"),
+      source_label: item.source_label || uiText.text("feed.directory.name"),
       disposition: item.disposition === "inbox" ? "feed" : item.disposition,
       title: feedDisplayTitle(item),
       summary: richPlainText(item.summary || item.body),
-      updated_at: item.source_updated_at || item.updated_at,
+      updated_at: item.source_updated_at ?? item.source_created_at ?? item.imported_at,
       read: Boolean(item.read_at),
       attention_rank: 0,
     })),
@@ -143,15 +143,19 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, ui: FeedUiPr
   const uiKind = feedSourceUiKind(source);
   const presentation = view.data.source_presentations[source.source_id];
   const entry = view.data.source_catalog?.find(item => item.id === source.definition_id);
-  const running = runs.some((run) => run.phase === "running"), nextPull = nextPullAt(source, Date.now());
+  const now = Date.now();
+  const running = runs.some((run) => run.phase === "running"), nextPull = nextPullAt(source, now);
   const attention = source.status === "error" || source.status === "disconnected";
   const statusKind = running ? "syncing" : attention ? "attention" : source.status === "paused" ? "paused" : "active";
-  const retryAfterAt = runs.find((run) => run.error_code === "connector.rate_limited")?.receipt?.retry_after_at;
+  const latest = runs.find(run => run.phase !== "running");
+  const retryAfterAt = source.last_error_code === "connector.rate_limited" && latest?.error_code === source.last_error_code
+    ? latest.receipt?.retry_after_at : undefined;
   const values = (source.config.preset_id ? source.config.values : source.config.input) as Record<string, string> | undefined;
   const configuredEndpoint = entry && !entry.setup ? entry.name
     : String(source.config.url ?? values?.[entry?.setup?.fields[0]?.key ?? ""] ?? source.config.query ?? source.account_label ?? source.kind);
   const scope = typeof source.config.scope === "string" && source.config.scope
     ? source.config.scope
+    : source.kind === "web_query" ? uiText.text("feed.stage-ui.search-results")
     : uiKind === "github" ? uiText.text("feed.stage-ui.notifications-prs-review-requests") : uiKind === "gmail" ? uiText.text("feed.stage-ui.selected-labels-unread-mail") : uiKind === "connector" ? uiText.text("feed.stage-ui.account-inbound-updates") : uiText.text("feed.stage-ui.public-feed-updates");
   return {
     project_id: source.project_id,
@@ -177,17 +181,19 @@ function sourceModel(source: FeedSourceRecord, view: FeedStageView, ui: FeedUiPr
     ignored_count: view.data.snapshot.facets.filter((row) => row.source_id === source.source_id).reduce((sum, row) => sum + row.ignored, 0),
     set_aside: view.data.snapshot.set_aside[source.source_id] ?? 0,
     ui_kind: uiKind,
-    type_label: entry?.setup ? entry.name : (uiKind === "github" ? "GitHub" : uiKind === "gmail" ? "Gmail" : uiKind === "subscription" ? uiText.text("feed.source.artifact") : uiKind === "connector" ? source.name : uiText.text("feed.stage-ui.other-source")),
+    type_label: source.kind === "web_query" ? uiText.text("feed.sources.web-search") : entry?.setup ? entry.name : (uiKind === "github" ? "GitHub" : uiKind === "gmail" ? "Gmail" : uiKind === "subscription" ? uiText.text("feed.source.artifact") : uiKind === "connector" ? source.name : uiText.text("feed.stage-ui.other-source")),
     status_kind: statusKind,
     status_label: running ? uiText.text("feed.stage-ui.pulling") : sourceStatusLabel(source.status),
     last_fetch_label: source.last_sync_at ? ui.formatDate(source.last_sync_at) : uiText.text("feed.stage-ui.not-pulled-yet"),
-    next_fetch_label: !source.enabled || source.status === "paused"
-      ? uiText.text("feed.stage-ui.paused")
-      : typeof retryAfterAt === "string" && Number.isFinite(Date.parse(retryAfterAt))
-        ? uiText.text("feed.stage-ui.retry-after-rate-limit-time", { time: ui.formatDate(retryAfterAt) })
-        : nextPull !== null
-          ? ui.formatDate(nextPull)
-          : uiText.text("feed.stage-ui.waiting-manual-pull"),
+    next_fetch_label: source.status === "disconnected"
+      ? uiText.text("feed.stage-ui.disconnected")
+      : !source.enabled || source.status === "paused"
+        ? uiText.text("feed.stage-ui.paused")
+        : typeof retryAfterAt === "string" && Date.parse(retryAfterAt) > now
+          ? uiText.text("feed.stage-ui.retry-after-rate-limit-time", { time: ui.formatDate(retryAfterAt) })
+          : nextPull !== null
+            ? ui.formatDate(nextPull)
+            : uiText.text("feed.stage-ui.waiting-manual-pull"),
     schedule_label: source.schedule.mode === "manual"
       ? uiText.text("feed.stage-ui.manual-pulls-only")
       : source.schedule.enabled ? pullFrequencyText(source.schedule.interval_minutes) : uiText.text("feed.stage-ui.scheduled-pulls-off"),

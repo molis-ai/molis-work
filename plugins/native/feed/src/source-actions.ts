@@ -54,7 +54,7 @@ export const feedSourceActions = {
   enabled: define<{ source: FeedSourceRecord }>()("enabled", "暂停或恢复来源", "Pause or resume fetching from a source. Pausing keeps all items already received.", "local_write",
     closed({ source_id: id, enabled: { type: "boolean" } }, ["source_id", "enabled"]), sourceResult),
   // What the one page of things that run by themselves stops a source with. It answers nothing of the source, so it asks for no reading of Feed (U-01).
-  stop: define<{ stopped: true }>()("stop", "停下自动拉取", "Stop fetching from a source by itself. It keeps everything already received and is resumed in Feed.", "local_write",
+  stop: define<{ stopped: true }>()("stop", "暂停来源", "Pause scheduled and manual pulls for this source. Existing messages remain available. Resume the source in Feed to pull again.", "local_write",
     closed({ source_id: id }, ["source_id"]), closed({ stopped: { const: true } }, ["stopped"]), [...SHARED, "workflow"], [FEED_SOURCES_PERMISSION]),
   disconnect: define<{ source: FeedSourceRecord }>()("disconnect", "断开来源账号", "断开账号型来源所用的账号；公开来源请暂停或删除", "local_write",
     closed({ source_id: id }, ["source_id"]), sourceResult, LOCAL),

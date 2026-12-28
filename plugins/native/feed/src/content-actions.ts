@@ -46,7 +46,13 @@ function createFeedHomeEventsHandler(
 ) {
   return bindActionHandler(feedWorkEventsAction, async (window, caller) => {
     assertWorkEventWindow(window);
+    const check = () => {
+      caller.signal?.throwIfAborted();
+      caller.assert_authority_current?.();
+    };
+    check();
     const byService = await categories();
+    check();
     const inbox = feed.listInboxEntries(board);
     const inboxed = new Set(inbox.filter(entry => entry.subject_type === "feed_item").map(entry => entry.subject_id));
     const faults = new Set(inbox.filter(entry => entry.subject_type === "source_fault").map(entry => entry.subject_id));
@@ -71,12 +77,26 @@ function createFeedHomeEventsHandler(
         open: { kind: "group", surface: FEED_PLUGIN_ID, id: source.source_id, title: source.name, label: uiText.text("feed.ui.view-source") },
       });
     }
+    // A page of IDs can outlive the decision to ignore a message. Check the
+    // stored version before reading any retained body and after the last await.
+    const currentItem = (id: string, revision: number) => {
+      try {
+        const current = feed.getFeedItem(board, id);
+        if (current.disposition !== "archived" && current.revision === revision) return current;
+      } catch (error) {
+        if (!(error instanceof ActionError) || error.code !== "feed.item_not_found") throw error;
+      }
+    };
+    const pending: Array<{ revision: number; event: WorkEvent }> = [];
     for (const original of feed.reads.items(board)) {
       caller.signal?.throwIfAborted();
       const occurred = original.source_created_at ?? original.source_updated_at ?? original.imported_at;
-      if (inboxed.has(original.item_id) || !withinWorkEventWindow(occurred, window)) continue;
-      const item = await hydrate(feed.getFeedItem(board, original.item_id));
-      let goalLabel = item.linked_goal_id ? uiText.text("feed.work-event.goal-id", { id: item.linked_goal_id }) : "Feed";
+      if (original.disposition === "archived" || inboxed.has(original.item_id) || !withinWorkEventWindow(occurred, window)) continue;
+      const current = currentItem(original.item_id, original.revision);
+      if (!current) continue;
+      const item = await hydrate(current);
+      check();
+      let goalLabel: string | undefined;
       if (item.linked_goal_id && readSubject) {
         try { goalLabel = (await readSubject({ kind: "goal", id: item.linked_goal_id }, caller)).title; }
         catch (error) {
@@ -84,22 +104,31 @@ function createFeedHomeEventsHandler(
           throwIfCallRefused(error);
           if (actionErrorKind(error) !== "not_found") throw error;
         }
-        if (feed.getFeedItem(board, item.item_id).revision !== item.revision) continue;
+        check();
       }
-      events.push({
+      const feedName = uiText.text("feed.directory.name");
+      goalLabel ||= item.linked_goal_id ? uiText.text("feed.work-event.linked-goal") : feedName;
+      pending.push({ revision: item.revision, event: {
         event_kind: "item-arrived", event_id: `feed:${item.item_id}`, subject: { kind: "feed_item", id: item.item_id }, occurred_at: occurred,
         placement: "occurred", category: (item.source_id && sourceCategories.get(item.source_id)) || DEFAULT_CONNECTION_SERVICE_CATEGORY,
-        title: feedDisplayTitle(item), summary: item.summary || item.source_label || "Feed", content: feedItemBody(item) || item.title,
+        title: feedDisplayTitle(item), summary: item.summary || item.source_label || feedName, content: feedItemBody(item) || item.title,
         facts: [
-          [uiText.text("feed.work-event.fact-from"), item.source_label || item.source_kind],
+          [uiText.text("feed.work-event.fact-from"), item.source_label || feedName],
           [uiText.text("feed.work-event.fact-state"), uiText.text("feed.work-event.recorded")],
           [uiText.text("feed.work-event.fact-attached"), goalLabel],
         ],
         needs_attention: false,
         open: { kind: "item", surface: FEED_PLUGIN_ID, id: item.item_id, title: feedDisplayTitle(item), label: uiText.text("feed.work-event.open-item") },
-      });
+      } });
     }
-    return { source: { surface: FEED_PLUGIN_ID, title: "Feed", icon: "rss" }, events };
+    if (pending.length) {
+      for (const entry of feed.listInboxEntries(board)) if (entry.subject_type === "feed_item") inboxed.add(entry.subject_id);
+      for (const { revision, event } of pending) {
+        if (!inboxed.has(event.subject.id) && currentItem(event.subject.id, revision)) events.push(event);
+      }
+    }
+    check();
+    return { source: { surface: FEED_PLUGIN_ID, title: uiText.text("feed.directory.name"), icon: "rss" }, events };
   });
 }
 
@@ -136,10 +165,10 @@ export function createFeedContentHandlers(
     createFeedHomeEventsHandler(feed, board, hydrate, categories, readSubject),
     ...bindWorkflowContentHandlers(feedContentActions, {
       list: (request, caller) => workflowStartPage([...feed.reads.items(board)]
-        .map(item => ({ item_id: item.item_id, title: feedDisplayTitle(item), caption: item.source_label || item.source_kind || "Feed", at: item.imported_at })), request, 100, caller),
+        .map(item => ({ item_id: item.item_id, title: feedDisplayTitle(item), caption: item.source_label || uiText.text("feed.directory.name"), at: item.imported_at })), request, 100, caller),
       read: async ({ item_id }): Promise<WorkflowPayload> => {
         const item = await hydrate(feed.getFeedItem(board, item_id));
-        return { title: item.title, body: feedItemWhole(item), url: item.url ?? null, source: item.source_label || item.source_kind || "Feed", source_ref: { kind: "feed_item", id: item.item_id } };
+        return { title: item.title, body: feedItemWhole(item), url: item.url ?? null, source: item.source_label || uiText.text("feed.directory.name"), source_ref: { kind: "feed_item", id: item.item_id } };
       },
       receive: (input, caller) => {
         const now = new Date().toISOString();
@@ -154,7 +183,7 @@ export function createFeedContentHandlers(
     bindDirectoryListHandler(feedDirectoryListAction, (_caller, input) => feedDirectory(feed, board, input)),
     bindActionHandler(feedRunningAction, () => ({ items: feed.sources.stored(board).flatMap((source): SelfRunning[] => {
       if (source.schedule.mode !== "interval" || !source.schedule.enabled || sourceDeletedAt(source)) return [];
-      const title = source.name.trim() || source.source_id, next_at = nextPullAt(source, Date.now()), stuck = sourceStuck(source);
+      const title = source.name.trim() || uiText.text("feed.source.artifact"), next_at = nextPullAt(source, Date.now()), stuck = sourceStuck(source);
       return [{ id: source.source_id, title, when: { every_minutes: source.schedule.interval_minutes }, next_at, state: stuck ? "waiting" : next_at ? "on" : "off",
         ...(source.last_sync_at ? { last: { at: source.last_sync_at, state: source.last_outcome === "failed" ? "failed" : "done" } } : {}),
         open: { kind: "item", surface: FEED_PLUGIN_ID, id: source.source_id, title, label: uiText.text("feed.directory.name") },
@@ -175,8 +204,14 @@ export function createFeedContentHandlers(
       return [...items, ...sources];
     }),
     bindActionHandler(feedSubjectAction, async (input, caller) => {
-      const item = await hydrate(feed.getFeedItem(board, input.subject_id));
-      if (item.disposition === "archived") throw new ActionError("actions.subject_unavailable", "Feed material is archived", { kind: "conflict", text_key: "feed.error.material-archived" });
+      const readable = () => {
+        caller.signal?.throwIfAborted();
+        const current = feed.getFeedItem(board, input.subject_id);
+        if (current.disposition === "archived") throw new ActionError("actions.subject_unavailable", "Feed material is archived", { kind: "conflict", text_key: "feed.error.material-archived" });
+        return current;
+      };
+      const item = await hydrate(readable());
+      readable(); // The person may have ignored the message while a retained body was loading.
       return subjectContextPage({
         subject: { kind: "feed_item", id: item.item_id }, revision: String(item.revision), title: feedDisplayTitle(item), content: withAddress(item, [feedItemBody(item), feedTextLeftOut(item), feedAttachmentNames(item)].filter(Boolean).join("\n\n")),
         ...(item.linked_goal_id ? { attached_to: [{ kind: "goal", id: item.linked_goal_id }] } : {}), open: { surface: FEED_PLUGIN_ID, id: item.item_id },

@@ -14,7 +14,7 @@ import { FeedAttachments } from "./attachments.js";
 import { askForAttachments } from "./store/attachments.js";
 import { feedItemRecord } from "./application-support.js";
 import { feedArtifactPreviewHandler, createFeedContentHandlers } from "./content-actions.js";
-import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CONTENT_LEDGER_BATCH, isFeedBodyRef, type FeedContentRelease } from "./constants.js";
+import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CONTENT_LEDGER_BATCH, FEED_PLUGIN_ID, isFeedBodyRef, type FeedContentRelease } from "./constants.js";
 import { createFeedJudgments, feedHomeJudgmentTrigger, feedInboxJudgmentTrigger } from "./judgments.js";
 import { createFeedInboxHandlers } from "./inbox-actions.js";
 import type { LinkedContextInput } from "./page-schema.js";
@@ -181,7 +181,7 @@ export function createFeedPlugin(): PluginDefinition {
       let cursor: string | null = null;
       do {
         const page: Page<AttentionEntryRecord> = await actions.invokeQuery<PageRequest, Page<AttentionEntryRecord>>(FEED_STAGE_INBOX_READ, { cursor });
-        entries.push(...page.items);
+        entries.push(...page.items.filter(entry => entry.owner_plugin_uuid === FEED_PLUGIN_ID));
         cursor = page.next_cursor;
       } while (cursor !== null);
       return entries;

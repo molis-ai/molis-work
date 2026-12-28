@@ -142,8 +142,17 @@ function applyStageFilter(
   const badge = q("[data-feed-filter-badge]"), reset = q<HTMLButtonElement>("[data-feed-filter-reset]");
   if (badge) { badge.textContent = String(activeCount); badge.hidden = activeCount === 0; }
   if (reset) reset.disabled = activeCount === 0;
+  const filtered = Boolean(query) || activeCount > Number(sort !== "newest") || state.quick !== "all";
   const clear = q("[data-feed-clear-filters]");
-  if (clear) clear.hidden = !query && activeCount === 0 && state.quick === "all";
+  if (clear) clear.hidden = !filtered;
+  if (empty) {
+    const title = q("[data-feed-empty-title]", empty), add = q("[data-feed-add-toggle]", empty);
+    if (title) {
+      title.dataset.defaultTitle ??= title.textContent ?? "";
+      title.textContent = filtered ? uiText.text("feed.ui.no-matching-messages") : title.dataset.defaultTitle;
+    }
+    if (add) add.hidden = filtered;
+  }
   q("[data-feed-filter-trigger]")?.classList.toggle("is-active", activeCount > 0);
   if (q("[data-feed-list]") && host.scope.alive && host.scope.visible) writeStoredJson(preferences, { quick: state.quick, fields: { search: value("search", ""), "source-filter": source, "type-filter": provider, "time-filter": time, "status-filter": status, sort } }, "session");
 }
@@ -192,6 +201,8 @@ async function loadPersistedDetail(
     if (state.selected !== id || state.detailRequest !== controller) return null;
     const detail = new DOMParser().parseFromString(feedDetail(host, reply), "text/html").querySelector<HTMLElement>(detailOf(id));
     if (!detail) throw new Error(uiText.text("feed.stage.item-detail-response-incomplete"));
+    const source = detail.querySelector<HTMLElement>("[data-open-source-record]");
+    if (source && !page.q('[data-feed-task="' + CSS.escape(source.dataset.openSourceRecord!) + '"]')) source.remove();
     if (more && kept?.detail) {
       const loaded = [...kept.detail.querySelectorAll(".feed-materials > ul > li")];
       const list = detail.querySelector(".feed-materials > ul");

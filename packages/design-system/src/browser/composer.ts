@@ -183,7 +183,7 @@ function wire(c: Composer, { drafts, menus, sender, voice }: Parts, files: HTMLI
     if (!target || !shell.contains(target) || target.matches(":disabled")) return;
     const data = target.dataset;
     if (data.composerAdd !== undefined) { c.typed = ""; return menus.openAdd(true, true, target); }
-    if (data.composerVoice !== undefined) { c.close(); return voice.press(); }
+    if (data.composerVoice !== undefined) { if (!event.isTrusted) return; c.close(); return voice.press(); }
     if (data.composeMenuToggle !== undefined) return menus.toggleDelivery(target);
     if (data.composerDelivery) { c.delivery = data.composerDelivery as AgentSteerMode; c.close(); field.focus(); return c.paint(); }
     if (data.composerStatusAction === "restore") return sender.restore();

@@ -8,7 +8,7 @@ Voice input the Host offers (`120-2`): the person speaks and the words go into t
 - the connection to the native helper (`VoiceHelperConnection`), whose program is in `apps/local-host/native/voice` and is the only process that opens the microphone;
 - the person's choice (`VoiceChoice`), read each time: `"device"`, a `VoiceTranscriptionService`, or `"unavailable"` when a service was chosen and cannot be used.
 
-A page has one connection per dictation (`VOICE_SOCKET_PATH`, contract `services/voice`). `open` gives it a `VoiceDictation` to start, finish, retry and cancel, and tells it how it is going. The page keeps where the words belong; this package never learns it.
+A page has one connection per dictation (`VOICE_SOCKET_PATH`, contract `services/voice`). `open` gives it a `VoiceDictation` to start, finish, retry and cancel, and tells it how it is going. The page keeps track of the destination field. The socket offers the same public selection as the settings page. The page checks it against the user's choice, then the Host checks the provider, model and origin again before starting the microphone. If they change, a new press is required. Permission checks still apply before sending a recording or using the result.
 
 Adding another way to turn speech into text is another `VoiceTranscriptionService`, or another answer of the helper. The pages and plugins that take dictation do not change.
 

@@ -1,6 +1,6 @@
 import { composerComposition } from "../composer-rules.js";
 import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { voiceField } from "../voice-field.js";
+import { canDictateInto, voiceField } from "../voice-field.js";
 import { composerMemory } from "./composer-state.js";
 import type { ComposerHandle, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { COMPOSER_ASSET, composerFileEvents, replacesFile, type ComposerMount } from "./composer-state.js";
@@ -169,7 +169,7 @@ window.molisPicture ??= (opener, picture) => { void load().then(() => globalThis
 // own `molisDictate`, which asks this document for the strip.
 window.molisVoiceStrip ??= field => load().then(() => globalThis.molisVoiceStripProgram?.(field) ?? null, () => { field.done(); return null; });
 window.molisDictate ??= (field, { signal } = {}) => {
-  if (field.disabled || field.readOnly || signal?.aborted) return;
+  if (!canDictateInto(field) || signal?.aborted) return;
   const life = new AbortController(), done = () => life.abort(), { mark, insert } = voiceField(field, life.signal, done);
   signal?.addEventListener("abort", done, { once: true, signal: life.signal });
   void window.molisVoiceStrip?.({ mark, insert, done, place: () => field.getBoundingClientRect() }).then(strip => {

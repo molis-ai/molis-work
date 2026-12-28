@@ -43,7 +43,7 @@ export type VoiceClientMessage =
   | { readonly type: "open_settings" };
 
 export type VoiceServerMessage =
-  | { readonly type: "ready"; readonly availability: VoiceAvailability }
+  | ({ readonly type: "ready" } & VoiceSelection)
   /** Before the first sound: the recorder starts, or the system fetches this language (`fetching_language`). */
   | { readonly type: "preparing"; readonly route: VoiceRoute; readonly fetching_language: boolean }
   /** `level` is how loud it is now, 0 to 1. `seconds_left` only when the chosen service can take little more. */
@@ -64,12 +64,22 @@ export interface VoiceServiceChoice {
   /** The address recordings would go to, as the person sees it when they choose. */
   readonly origin: string;
 }
-export interface VoiceSettings {
+/** What the page saw, without any credential or grant. The name can change without changing the destination. */
+export interface VoiceSelection {
   readonly availability: VoiceAvailability;
+  readonly chosen: VoiceServiceChoice | null;
+}
+export interface VoiceSettings extends VoiceSelection {
+  /** A service was selected but can no longer be used, even if this install also lacks a recorder. */
+  readonly service_unavailable: boolean;
   /** Whether this computer can turn speech into text by itself. */
   readonly device: boolean;
   readonly services: readonly VoiceServiceChoice[];
-  readonly chosen: VoiceServiceChoice | null;
+}
+
+type Destination = Pick<VoiceServiceChoice, "provider_id" | "model_id" | "origin">;
+export function sameVoiceChoice(a: Destination | null, b: Destination | null): boolean {
+  return a === null || b === null ? a === b : a.provider_id === b.provider_id && a.model_id === b.model_id && a.origin === b.origin;
 }
 
 export const VOICE_PROVIDER_ID = "system.voice";

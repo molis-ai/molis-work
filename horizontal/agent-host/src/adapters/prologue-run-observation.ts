@@ -252,12 +252,12 @@ interface RunObservationContext {
 
 /**
  * What a material is the text of, at the version read. One that names no source but repeats a single thing (what the person gave the Assistant, the object
- * they had open) is of that; one that repeats several only lists them, and what an action listed or how a Skill says to work is no object of theirs.
+ * they had open) is of that; a list only names things, and what an action listed or how a Skill says to work is no object of theirs.
  */
-function sourcesOf({ material_ref, read_revision, source_version_uuid, quotes = [] }: AgentTextMaterial): ObservationSubject[] {
+function sourcesOf({ material_ref, read_revision, source_version_uuid, lists, quotes = [] }: AgentTextMaterial): ObservationSubject[] {
   if (material_ref) return [{ kind: material_ref.subject.kind, id: material_ref.subject.id, ...(read_revision !== undefined ? { version: read_revision } : {}) }];
   if (source_version_uuid !== undefined) return [{ kind: "artifact", id: source_version_uuid }];
-  const [quote, ...others] = quotes;
+  const [quote, ...others] = lists ? [] : quotes;
   if (!quote || others.length || quote.pin.mode !== "current" || !quote.pin.read_revision || actionOfSource(quote)) return [];
   const { subject: { kind, id }, pin } = quote;
   // Read by its size alone, it has no version to name.

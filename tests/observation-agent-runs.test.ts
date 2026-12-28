@@ -64,7 +64,8 @@ async function round(t: test.TestContext, observeRun: (start: { owner: typeof ow
     text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_version_uuid: "e560a65c-956d-4321-b7e7-3b31fb123a47" },
       { material_id: "m2", title: "The plan", text: "Two sessions.", quotes: [quoted("plan", "3")], told_once: true }, { material_id: "m2-2", title: "The plan", text: "On Saturday.", quotes: [quoted("plan", "3")], told_once: true },
       { material_id: "m3", title: "A file by its size", text: "Gate: east.", quotes: [quoted("gate", "size:11")] },
-      { material_id: "m4", title: "What there is", text: "plan, page", quotes: [quoted("plan", "3"), quoted("page", "1")] }, { material_id: "m5", title: "What can be read", text: "notes.list", quotes: [actionSource({ capability_id: "notes.list", provider_id: plugin })] }],
+      { material_id: "m4", title: "What there is", text: "plan, page", quotes: [quoted("plan", "3"), quoted("page", "1")] },
+      { material_id: "m6", title: "What was worked on", text: "draft", quotes: [quoted("draft", "2")], lists: true }, { material_id: "m5", title: "What can be read", text: "notes.list", quotes: [actionSource({ capability_id: "notes.list", provider_id: plugin })] }],
     role: { role_id: "reader", execution: "read-only", host_tools: ["context-remaining"],
       prompts: [resolvedPrompt("reader.base", "Read carefully; answer in one line.")],
       skills: [{ ref: skill, name: "Release notes", tools: [], named: true, body: "Group the notes by area." }] } }, { call_id: "call-start-1" });
@@ -114,7 +115,7 @@ test("OCL-01 OCL-03 OCL-05 OCL-06: an Agent round records its start, the prompt 
   assert.deepEqual(find("agent.skill").subjects[1], { kind: "skill", id: `${plugin}/release-notes` });
   assert.equal(text("material:m1", find("agent.materials")), "v2: faster sync; fixed login", "the text the model could read, as it was");
   assert.deepEqual(find("agent.materials").subjects.slice(1), [{ kind: "artifact", id: "e560a65c-956d-4321-b7e7-3b31fb123a47" }, { kind: "note", id: "plan", version: "3" }, { kind: "note", id: "gate" }],
-    "122-3 each thing a text is of, once, at the version read; a list of several is of none of them");
+    "122-3 each thing a text is of, once, at the version read; a list is of none of them, however few");
   assert.equal(text("reply", find("agent.reply")), "Ready to help.", "one reply per model call, its deltas joined");
   // The request the model received, byte for byte as the runtime sent it, one per model call and joined to that call's usage.
   const requests = records.filter(record => record.fact === "agent.model_request"), usage = find("agent.usage");

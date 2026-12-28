@@ -71,6 +71,9 @@ test("每种起不来的情况各有各的下一步", () => withPageText("zh", [
   const recoveries = phases.map((phase) => projectGit({ phase, status: null }).recovery);
   assert.equal(new Set(recoveries).size, phases.length, "四种麻烦不该给同一句建议");
   assert.equal(recoveries.every((text) => text !== undefined), true);
+  const missing = projectGit({ phase: "not-a-repository", status: null, reason: "directory_not_created" });
+  assert.ok(missing.recovery);
+  assert.notEqual(missing.recovery, recoveries[1], "a missing folder cannot be initialized as a repository");
 }));
 
 test("刷新后选中的行没了就不再报告它被选中", () => {

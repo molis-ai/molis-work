@@ -15,6 +15,8 @@ export interface FeedItemPage {
   item_id?: string;
   after_id?: string;
   search?: string;
+  /** Current source names matching search, resolved by the owner before paging. */
+  matchingSourceIds?: string[];
   status?: FeedItemDisposition | "active" | "all";
   unread?: boolean;
   since?: string;

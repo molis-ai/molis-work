@@ -168,6 +168,8 @@ export type AgentTextMaterial = MaterialNotices & {
    * caller can no longer read one of them the Host takes the text out of it, with the summaries made from it. A picked piece names itself; what an action listed names that action too (`actionSource`).
    */
   quotes?: readonly MaterialRef[];
+  /** It only names what it quotes, with a title or a line on each: the work records do not say that the round was given them. */
+  lists?: true;
   /**
    * When a round under way gives this text up with one of its `quotes`. Always as soon as the person keeps one from AI. Left out: also once one can
    * no longer be read. `archived`: it was archived already as the round began, which alone does not take it. `never`: the rest waits for the

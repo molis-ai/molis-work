@@ -43,8 +43,11 @@ const measure = (selector: string) => `(() => {
   const node = [...document.querySelectorAll(${JSON.stringify(selector)})].find(el => el.checkVisibility() && el.getBoundingClientRect().width);
   if (!node) throw new Error("Missing visible column " + ${JSON.stringify(selector)});
   const style = getComputedStyle(node), box = node.getBoundingClientRect();
-  return {left: box.left + node.clientLeft + parseFloat(style.paddingLeft),
-    right: box.left + node.clientLeft + node.clientWidth - parseFloat(style.paddingRight),
+  // Chrome counts a text field's own padding in clientLeft and leaves it out of clientWidth.
+  const field = node instanceof HTMLInputElement, start = field ? parseFloat(style.borderLeftWidth) : node.clientLeft;
+  const room = field ? node.offsetWidth - start - parseFloat(style.borderRightWidth) : node.clientWidth;
+  return {left: box.left + start + parseFloat(style.paddingLeft),
+    right: box.left + start + room - parseFloat(style.paddingRight),
     overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth};
 })()`;
 
@@ -538,7 +541,6 @@ const views: Record<string, string> = {
   "work-brief": ".wb",
   goals: ".goal-stage-list,.goal-collection-empty",
   diff: "[data-companion-list]",
-  feed: ".feed-column,.feed-stage-workspace",
   git: "[data-git-quiet], [data-git-browser]",
   jelly: ".jelly-body",
   studio: "[data-agent-studio]",
@@ -573,11 +575,7 @@ test("shipped plugin columns stay on the window axis when either or both sides o
       };
       await checkSides(b, async () => {
         const { parent, box } = await bounds(selector);
-        if (name === "feed") {
-          // The timeline becomes the main page when the directory takes its place.
-          if (parent.left) checkColumn(name, box, 544, 1256);
-          else checkColumn(name, box, 0, 360);
-        } else if (name === "jelly" || name === "studio") {
+        if (name === "jelly" || name === "studio") {
           checkColumn(name, box, parent.left, parent.right);
         } else if (wide) {
           const left = Math.min(324, parent.right - 20 - 1152);

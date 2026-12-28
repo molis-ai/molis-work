@@ -1038,11 +1038,11 @@ test("mainline switcher surfaces refresh error without wiping hydrated items", a
   requestHandler = async () => {
     if (mode === "fail") throw makeError("mainline offline", { callId: "call-ml-1" });
     return {
-      mainline: { revision: "1", current: null, items: [{ item_id: "i1", name: "Launch", source: null }], groups: [{ group_id: "g1", name: "Now", items: [{ item_id: "i1", pinned: false }] }], recent: [], completed: [], completed_total: 0 },
+      mainline: { revision: "1", current: null, items: [{ item_id: "i1", name: "Launch", source: null }], groups: [{ group_id: "g1", name: "Now", items: [{ item_id: "i1", pinned: false }] }], recent: [], completed: [], completed_total: 0, orders: [] },
       resolved: { i1: { state: "ok", title: "Launch" } },
       counts: { items: {}, groups: {} },
       sources: [],
-      task_items: {},
+      task_items: {}, subject_items: {},
     };
   };
 
@@ -1134,7 +1134,7 @@ test("the matters asked for by a page opened with the window are not read a seco
   let asked = 0, answer!: (value: unknown) => void;
   requestHandler = () => { asked++; return new Promise(resolve => { answer = resolve; }); };
   const read = (revision: string) => ({
-    mainline: { revision, current: null, recent: [], completed: [], completed_total: 0, items: [], groups: [{ group_id: "g1", name: "Default", items: [] }] },
+    mainline: { revision, current: null, recent: [], completed: [], completed_total: 0, orders: [], items: [], groups: [{ group_id: "g1", name: "Default", items: [] }] },
     counts: { items: {}, groups: {} }, resolved: {}, sources: [], task_items: {}, subject_items: {}, makes: [],
   });
   const attention = (revision: string) => doc.dispatchEvent(new (globalThis as unknown as { CustomEvent: typeof CustomEvent }).CustomEvent("molis-work:attention",

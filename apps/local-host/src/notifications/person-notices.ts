@@ -22,7 +22,6 @@ import { attentionChanged } from "@molis-ai/molis-work-service-attention";
 import { NOTIFICATION_HOME_TABLES, Notifications } from "@molis-ai/molis-work-service-notifications";
 import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
-import type { SavedFailure } from "../assistant/assistant-errors.js";
 import { installedPluginDeclarations, partitionReachesPlugin } from "../effective-plugin-manifests.js";
 import { isAvailableInstallState } from "../installed-release.js";
 import { readPartitionReachSync, type PartitionReminder } from "../partition-plugin-scope.js";
@@ -90,7 +89,7 @@ export function notificationKinds(home: string, now = Date.now()): NotificationK
 /** What a notification says and where it goes. */
 export interface NoticeContent extends Pick<PersonNotification, "detail" | "open" | "settings_path"> {
   /** With `failure`, why it stopped: a line of its own. */
-  readonly text: OwnedTextRef & { readonly failure?: SavedFailure };
+  readonly text: OwnedTextRef & { readonly failure?: Extract<OwnedTextRef, { readonly key: string }> };
   /** Where the approval it is about waits, for one that is about an approval: a conversation, or the operation when no round asked for it. */
   readonly place?: string;
   /** The plugin it came from, when the platform says it for one. */

@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 
 /** Whether `actual` is the Home's control token, compared in constant time. */
 export function controlTokenMatches(expected: string, actual: unknown): boolean {
@@ -329,6 +330,11 @@ export function currentWebRequest(): IncomingMessage | undefined { return curren
 
 /** Leave any inherited HTTP request's web session when starting host-owned background work (search/knowledge refresh). */
 export function outsideWebSessionRequest<T>(operation: () => T): T { return currentRequest.exit(operation); }
+
+/** Autonomous work gets neither the page request nor the action that happened to wake it. */
+export function outsideCaller<T>(run: () => T): T {
+  return outsidePluginAction(() => outsideWebSessionRequest(run));
+}
 
 /** Prepared workbench actions belong to an actual page session, never the bare control credential. */
 export function webSurfaceSession(): AbortSignal | undefined {

@@ -11,7 +11,7 @@ import { bindActionClient, type ActionCallContext, type ActionDefinition, type B
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AssistantService, AssistantStore, assistantServiceFor, ensureSystemAgentService, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { knownExecutors } from "../apps/local-host/dist/work-executor.js";
+import { knownExecutors } from "../apps/local-host/dist/executor-offers.js";
 import { bench, HAND } from "./fixtures/assistant-bench.js";
 import { toldNow } from "./fixtures/told-now.js";
 import { EXECUTOR_MODES, standingOf, roleDefinitions, roleOfCapability, roleViews } from "./fixtures/work-executor-fake.js";

@@ -26,7 +26,7 @@ import {
   type JudgmentUseDefaultRule,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, mcpActionReference, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import type { AgentCapabilityWords, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentCapabilityWords, AgentToolActivity, CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { providerTextOwner, resolveManifestText, textArgs, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { scopedMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -221,11 +221,6 @@ export function localizeCallRecords<R extends ActionCallRecord>(rows: readonly R
   const words = resolveActionLibraryWords(views, options);
   return rows.map((row, index) => row.words
     ? { ...row, title: words.titles.get(views[index]!) ?? row.title, provider_title: words.providers.get(views[index]!) ?? row.provider_title } : row);
-}
-
-export interface CapabilityStepReader {
-  (activity: readonly AgentToolActivity[]): readonly AgentToolActivity[];
-  titles(id: string, capability: AgentCapabilityWords): AgentCapabilityWords;
 }
 
 /** The same action and provider name a step and its undo, including a change made in a sub-task. */

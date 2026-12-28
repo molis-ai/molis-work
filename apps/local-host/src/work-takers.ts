@@ -10,7 +10,8 @@ import { assistantFailureWords } from "./assistant/assistant-errors.js";
 import { LOCAL_OWNER_PERMISSIONS, localWebActionContext } from "./local-web-actions.js";
 import { startPartitionPeer } from "./partition-plugin-hosts.js";
 import type { HostPersonEntry } from "./project-host-ports.js";
-import { knownExecutors, TO_CONTROL, WorkExecutor } from "./work-executor.js";
+import { knownExecutors } from "./executor-offers.js";
+import { TO_CONTROL, WorkExecutor } from "./assistant/work-executor.js";
 
 /** The Host as the takers of its projects are reached: the person's own entry, and which project a space is. */
 export interface WorkTakerPorts {

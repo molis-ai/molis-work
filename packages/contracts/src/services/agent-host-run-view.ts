@@ -312,6 +312,12 @@ export interface AgentCapabilityWords extends Pick<ActionMetadata, "title" | "ti
   readonly provider: Pick<ActionProvider, "provider_id" | "kind" | "title" | "title_text" | "title_args" | "text_prefix" | "plugin_id">;
 }
 
+/** A run's capability steps as one person reads them, and the same two titles for a change that is taken back. */
+export interface CapabilityStepReader {
+  (activity: readonly AgentToolActivity[]): readonly AgentToolActivity[];
+  titles(id: string, capability: AgentCapabilityWords): AgentCapabilityWords;
+}
+
 /** A capability read, changed or offered as a button: such a step is named by its capability, never by an id. */
 const CAPABILITY_STEPS: ReadonlySet<AgentActivityKind | undefined> = /* @__PURE__ */ new Set<AgentActivityKind>(["capability-read", "capability-change", "suggest"]);
 

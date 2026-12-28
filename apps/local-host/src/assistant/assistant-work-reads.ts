@@ -9,9 +9,9 @@ import { hostLog, readWorkbenchRef, readWorkbenchText, repeatingFailure } from "
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { standingThere, takenState, type AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { undoView } from "../change-undos.js";
+import { undoView } from "./change-undos.js";
 import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-local-tools-service.js";
-import { TO_CONTROL } from "../work-executor.js";
+import { TO_CONTROL } from "./work-executor.js";
 import type { AssistantMaterialAccess } from "./assistant-attachments.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";

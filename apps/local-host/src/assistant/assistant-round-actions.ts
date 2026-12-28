@@ -11,13 +11,13 @@ import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memo
 import { isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
-import { actionKey, directEligible } from "../change-undos.js";
+import { actionKey, directEligible } from "./change-undos.js";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
-import { hostLog } from "@molis-ai/molis-work-host-base";
+import { hostLog, requestDateTimeLocale } from "@molis-ai/molis-work-host-base";
 import { declaredAndHeld } from "../permission-host.js";
-import { handedOver } from "../plugin-callers.js";
-import { type WebLocale, dateTimeLocale } from "../web-locale.js";
+import { handedOver } from "@molis-ai/molis-work-service-permissions";
+import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { assistantErrors } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
@@ -95,7 +95,7 @@ export function assistantActionRows<View extends Omit<ActionView, "availability"
     && !upsRefusesAssistantAction(permissions, view, caller));
 }
 
-export const assistantActionContext = (work: StoredWork, options: { call_id?: string; locale?: WebLocale; signal?: AbortSignal } = {}): ActionCallContext => ({
+export const assistantActionContext = (work: StoredWork, options: { call_id?: string; locale?: UiLanguageTag; signal?: AbortSignal } = {}): ActionCallContext => ({
   actor_id: ASSISTANT_ACTOR, audit_actor_id: "assistant:" + work.work_id, call_id: options.call_id ?? newCallId(),
   ...(work.session_id ? { runtime_session_id: work.session_id } : {}), project_id: workPartition(work),
   audience: "agent", principal: { kind: "assistant" }, permissions: [], locale: options.locale, signal: options.signal,
@@ -141,7 +141,7 @@ export function assistantRoundActions(
   dispatched?: (view: ActionView) => void,
   /** What the Assistant knows of the turn itself (`assistantTurnContext`); what the Agent host knows of the round joins it when the round starts. */
   turn?: PluginContextReader,
-  locale?: WebLocale,
+  locale?: UiLanguageTag,
   /** The Skills the person named for this round (its materials): the round's frozen list, so a `manual` one can be read. */
   roundSkills: readonly SkillSelection[] = [],
   /** A delegated work's report of what it delivers against the requirements it was handed (absent when it was handed none). */
@@ -588,5 +588,5 @@ export function assistantContributions(views: readonly ActionView[]): AssistantC
     return { provider_id: provider.provider_id, title: provider.title, ...(provider.plugin_id ? { plugin_id: provider.plugin_id } : {}),
       actions: rows.length, reads: rows.filter(view => view.action.effect === "read").length, changes: commands.length,
       readable_kinds: readable, linked_changes: linked.length, searchable, gaps };
-  }).sort((a, b) => b.gaps.length - a.gaps.length || a.title.localeCompare(b.title, dateTimeLocale()));
+  }).sort((a, b) => b.gaps.length - a.gaps.length || a.title.localeCompare(b.title, requestDateTimeLocale()));
 }

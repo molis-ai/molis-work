@@ -35,7 +35,7 @@ import { mayWork } from "../apps/local-host/dist/may-run-agents.js";
 import { keepPluginUp } from "../apps/local-host/dist/partition-plugin-hosts.js";
 import { workTakers } from "../apps/local-host/dist/work-takers.js";
 import { assistantBackgroundTasks } from "../apps/local-host/dist/assistant/assistant-line-actions.js";
-import { WorkExecutor } from "../apps/local-host/dist/work-executor.js";
+import { WorkExecutor } from "../apps/local-host/dist/assistant/work-executor.js";
 import { executorInputActions } from "../apps/local-host/dist/assistant/assistant-action-policy.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../apps/local-host/dist/local-web-actions.js";
 import { openCharacters } from "./fixtures/characters-store.js";

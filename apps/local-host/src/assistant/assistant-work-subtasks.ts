@@ -15,7 +15,7 @@ import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assertSubtaskGraph, assertSubtaskRun, assertSubtaskWork, watchSubtaskGraph } from "./assistant-work-control.js";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
-import type { WorkExecutor } from "../work-executor.js";
+import type { WorkExecutor } from "./work-executor.js";
 
 export { checkAssistantOwner } from "./assistant-sdk-children.js";
 export { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";

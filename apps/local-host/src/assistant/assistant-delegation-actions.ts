@@ -16,7 +16,7 @@ import { resolveActionLibraryWords } from "../action-words.js";
 import { projectActionLocaleReaders } from "../web-mcp-action-settings.js";
 import { directoryWordResolver } from "../ui-text-provider.js";
 import { assistantActionOwners, actionReference, assistantActionContext, assistantActionRows, assistantActionScope } from "./assistant-round-actions.js";
-import { actionKey } from "../change-undos.js";
+import { actionKey } from "./change-undos.js";
 
 interface Ports {
   readonly host: HostPersonEntry;

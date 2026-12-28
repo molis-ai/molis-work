@@ -122,6 +122,7 @@ export type {
   AgentStepUndo,
   AgentToolActivity,
   AgentCapabilityWords,
+  CapabilityStepReader,
   AgentActivityKind,
   AgentRunSkillRead,
   AgentTokenCount,

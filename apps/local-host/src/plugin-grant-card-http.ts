@@ -1,4 +1,4 @@
-import { executorProviders } from "./work-executor.js";
+import { executorProviders } from "./assistant/work-executor.js";
 import { characterRefKey, parseCharacterChoiceRef } from "@molis-ai/molis-work-contracts/modules/character-refs";
 import { CHARACTER_PLUGIN_ID, characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";

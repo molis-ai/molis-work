@@ -30,6 +30,9 @@ export { cameAlone, cameOf, partSteps, theirOwn, worksFor } from "./dispatch/par
 export { handedTo, partReply, questionReceipt, unsupportedFact } from "./dispatch/returns.js";
 export { catalogueRoles, nameableRoles, namesRole, type DispatchRole, type RolePlaces } from "./dispatch/roles.js";
 export { DispatchSlots } from "./dispatch/slots.js";
+export { waitForSubagent } from "./subagent-queue.js";
+export { PROLOGUE_APP_ID } from "./app-identity.js";
+export { sessionGone } from "./errors.js";
 import { keptFor, type PartKeeper } from "./dispatch/kept.js";
 import { conversationAbove, conversationsAbove, type ConversationTree } from "./above.js";
 import { PROLOGUE_RUNTIME_ID } from "./adapters/prologue.js";

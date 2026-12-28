@@ -2,7 +2,7 @@ import { assistantCitedMaterials } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, type ActionChangeText, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { finishCursorPage, pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentMaterialUse, type AgentMemoryRecallFact, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, type AgentMaterialUse, type AgentMemoryRecallFact, type AgentRunView, type AgentSessionView, type CapabilityStepReader } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantActivity, AssistantChanges, AssistantMethod, AssistantPendingReview, AssistantRound, AssistantRoundResult, AssistantUnsettledChange, AssistantWork, AssistantWorkObject, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
 import { readWorkbenchRef, readWorkbenchText } from "@molis-ai/molis-work-host-base";
@@ -11,8 +11,7 @@ import { materialUse, mayHaveRead, mayHaveReadLater } from "@molis-ai/molis-work
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { t as uiText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import type { CapabilityStepReader } from "../action-words.js";
-import { TO_CONTROL } from "../work-executor.js";
+import { TO_CONTROL } from "./work-executor.js";
 import { assistantErrors, assistantWords, reportedTask, scheduledMessage } from "./assistant-errors.js";
 import type { PersonActions } from "./assistant-executor.js";
 import { isMaterialExcerpt, methodKey, roundMaterialId, type ReadMaterial } from "./assistant-external-sessions.js";

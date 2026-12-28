@@ -92,7 +92,7 @@ async function openPage(t: TestContext) {
         const input = { method: request.method, url, body: Buffer.concat(chunks).toString(), response };
         if (receive) { const deliver = receive; receive = undefined; deliver(input); } else held.push(input);
       });
-    } else if (url.startsWith("/settings/connectors") || url.startsWith("/settings/connections")) {
+    } else if (url.startsWith("/settings/connections")) {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(runWithLocale(locale, () => renderMolisWorkSettings(view(), "connections-page-control-0123456789")));
     } else if (url === "/api/browser/search-engine") {
@@ -123,7 +123,7 @@ async function openPage(t: TestContext) {
   await page.command("Runtime.enable");
   await page.viewport(1440, 960);
   const open = async (service: string) => {
-    await page.command("Page.navigate", { url: `${origin}/settings/connectors?connector=${service}` });
+    await page.command("Page.navigate", { url: `${origin}/settings/connections?connector=${service}` });
     await page.wait(`document.querySelector('[data-connectors-settings]')?.dataset.connectorsBound === '1' && ${service ? shown(service) : "document.querySelector('[data-box-found]')?.checkVisibility()"}`);
   };
   const next = () => new Promise<Held>((resolve, reject) => {

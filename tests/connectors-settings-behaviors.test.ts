@@ -494,8 +494,8 @@ test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors"
       active: true,
   })));
   assert.match(panel, /打开外部连接/);
-  assert.match(panel, /href="\/settings\/connectors\?connector=github&amp;project=project-test"/);
-  assert.match(panel, /href="\/settings\/connectors\?connector=gmail&amp;project=project-test"/);
+  assert.match(panel, /href="\/settings\/connections\?connector=github&amp;project=project-test"/);
+  assert.match(panel, /href="\/settings\/connections\?connector=gmail&amp;project=project-test"/);
   assert.match(panel, /账号已连接/);
   assert.doesNotMatch(panel, /data-feed-connector-token/);
   assert.doesNotMatch(panel, /GitHub 访问令牌/);
@@ -577,7 +577,7 @@ test("Connectors HTTP saves a GitHub connection, hides plaintext, and gates the 
         "x-molis-work-control-token": CONTROL,
         "x-molis-work-idempotency-key": `connectors-${Date.now()}-${Math.random().toString(36).slice(2)}`,
       });
-      const disconnectedPage = await (await fetch(`${origin}/settings/connectors`)).text();
+      const disconnectedPage = await (await fetch(`${origin}/settings/connections`)).text();
       assert.match(disconnectedPage, /data-connectors-settings/);
       assert.match(disconnectedPage, /<section class="connection-flow" data-connector-item="github" hidden>/);
       assert.match(disconnectedPage, /type="password"[^>]*data-connector-token="github"/);
@@ -610,7 +610,7 @@ test("Connectors HTTP saves a GitHub connection, hides plaintext, and gates the 
       assert.equal(createdBody.verification?.available, true);
       assert.deepEqual(githubCalls, ["https://api.github.com/user"], "the save's own check is one read of the account");
       const connectionId = createdBody.connection.connection_id;
-      const connectedPage = await (await fetch(`${origin}/settings/connectors`)).text();
+      const connectedPage = await (await fetch(`${origin}/settings/connections`)).text();
       assert.match(connectedPage, /工作 GitHub/);
       assert.doesNotMatch(connectedPage, new RegExp(TOKEN));
       assert.match(connectedPage, new RegExp(`data-connection-row="${connectionId}"`));

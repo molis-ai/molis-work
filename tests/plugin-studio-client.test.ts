@@ -230,7 +230,7 @@ test("P1-22: action errors are caught visibly and stale async responses cannot o
   assert.ok(toast.classList.has("is-visible"));
   assert.equal(toast.textContent.trim(), words("plugin-builder.studio.action-failed"));
   assert.ok(toast.findByData("molis-call-id", "studio-late-13"));
-  assert.equal(toast.findByData("molis-failure-step", "reconnect")?.attrs.href, "/settings/connectors");
+  assert.equal(toast.findByData("molis-failure-step", "reconnect")?.attrs.href, "/settings/connections");
   assert.equal(page.toasts.length, 0);
 });
 

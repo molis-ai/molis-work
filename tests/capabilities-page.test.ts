@@ -121,16 +121,17 @@ test("system capability pages derive unknown capabilities, bindings, lifecycle a
     const connectionsPage = await read(`/settings/connections?project=${project.project_id}`);
     assert.doesNotMatch(connectionsPage, /data-judgment-settings/, "what judges is picked with the other models");
     assert.doesNotMatch(connectionsPage, /TypeSafe 账号|data-functions-settings/);
-    for (const address of ["functions?", "connections?connector=model-api&", "connectors?connector=model-api&"]) {
-      const response = await fetch(`${base}/settings/${address}project=${project.project_id}`, { redirect: "manual" });
-      assert.equal(response.headers.get("location"), `/settings/models?project=${project.project_id}`);
+    // A caller uses the owning page directly. No alias or query rewrite is needed.
+    for (const section of ["models", "connections"]) {
+      const response = await fetch(`${base}/settings/${section}?project=${project.project_id}`, { redirect: "manual" });
+      assert.equal(response.status, 200);
+      assert.match(await response.text(), section === "models" ? /data-model-settings/ : /data-connectors-settings/);
     }
     // 外部 AI 工具 holds what each client may use of Molis Work (the former 对外接入) as its second part.
     const runtimes = await read("/settings/runtimes");
     assert.match(runtimes, /<h1 id="settings-title">外部 AI 工具<\/h1>/);
     assert.match(runtimes, /data-mcp-settings[\s\S]*data-mcp-access/);
     assert.match(await read(`/settings/runtimes?project=${project.project_id}`), /<form class="mcp-access-scope" method="get" action="\/settings\/runtimes">/);
-    assert.equal((await fetch(`${base}/settings/connectors?project=${project.project_id}`, { redirect: "manual" })).headers.get("location"), `/settings/connections?project=${project.project_id}`);
   } finally {
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await host.close(); await rm(home, { recursive: true, force: true });

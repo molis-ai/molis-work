@@ -103,7 +103,6 @@ export {
   INSTALLED_PLUGIN_PAGE_CLASS,
 } from "./plugin-workbench.js";
 export {
-  movedSettingsPath,
   PLATFORM_PROJECT_SETTINGS_REGISTRY,
   platformSettingsAt,
   type PlatformSettingsPage,

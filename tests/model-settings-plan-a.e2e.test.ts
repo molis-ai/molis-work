@@ -294,7 +294,7 @@ test("Home 插件页打开模型设置，经过账号连接和关闭再打开都
   await waitFor(field + "?.checkVisibility()");
   await evaluate(`(() => { const input = ${field}; input.value = 'draft-input'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   const restored = field + "?.value === 'draft-input' && document.querySelector('[data-home-model-status]').hidden";
-  assert.equal(await open("/settings/connections?connector=model-api"), false);
+  assert.equal(await open("/settings/models"), false);
   await waitFor(restored);
   assert.equal(await evaluate("document.querySelector('[data-home-model-back]').hidden"), true);
   assert.equal(await open("/settings/connections?connector=mcp-bearer"), false);

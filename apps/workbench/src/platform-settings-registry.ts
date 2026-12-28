@@ -23,8 +23,6 @@ export interface PlatformSettingsSection {
   readonly query?: string;
   /** The fragments it reads, space-joined. */
   readonly hash?: string;
-  /** Settings addresses that lead here now, with the parameters they add. */
-  readonly moved?: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
 const PAGE_TITLE = {
@@ -88,7 +86,7 @@ export const settingsRowLabel = (id: keyof typeof ROW_LABEL) => t.text(ROW_LABEL
 
 const SECTIONS = /* @__PURE__ */ (() => [
   // 个人: what is changed most. models: the Host's page data reads setup/template/provider (modelTemplatePageData reads new with template once the shell opens it).
-  { id: "models", title: PAGE_TITLE.models, query: "setup template provider new", moved: { functions: {} }, row: { label: ROW_LABEL.models, icon: "key", group: ROW_GROUP.models, order: 9 } },
+  { id: "models", title: PAGE_TITLE.models, query: "setup template provider new", row: { label: ROW_LABEL.models, icon: "key", group: ROW_GROUP.models, order: 9 } },
   { id: "subscription", title: PAGE_TITLE.subscription, row: { label: ROW_LABEL.subscription, icon: "calendar", group: ROW_GROUP.subscription, order: 10 } },
   // notifications (125-3a): how each kind reaches the person, and their quiet times. The Host's notifications/http.ts gives its data and takes its changes.
   { id: "notifications", title: PAGE_TITLE.notifications, row: { label: ROW_LABEL.notifications, icon: "bell", group: ROW_GROUP.notifications, order: 11 } },
@@ -102,7 +100,7 @@ const SECTIONS = /* @__PURE__ */ (() => [
     row: { label: ROW_LABEL.memory, icon: "bookmark", group: ROW_GROUP.memory, order: 45 } },
   // connections (with 网页搜索 in it): the Host's web-catalog-settings.ts reads setup; browser/settings/connectors/entry.ts reads connector.
   { id: "connections", page: "connectors", title: PAGE_TITLE.connections, query: "setup connector",
-    moved: { connectors: {} }, row: { label: ROW_LABEL.connections, icon: "link", group: ROW_GROUP.connections, order: 50 } },
+    row: { label: ROW_LABEL.connections, icon: "link", group: ROW_GROUP.connections, order: 50 } },
   // runtimes: the tools on this machine, then what they may use here (web-mcp-action-settings.ts reads client/client_custom, project and q/filter).
   { id: "runtimes", title: PAGE_TITLE.runtimes, query: "client client_custom q filter",
     row: { label: ROW_LABEL.runtimes, icon: "terminal", group: ROW_GROUP.runtimes, order: 55 } },
@@ -159,24 +157,6 @@ export const settingsSectionPath = (id: string): string => `/settings/${id}`;
 export function platformSettingsAt(pathname: string): { readonly section: PlatformSettingsSection; readonly page: PlatformSettingsPage } | null {
   const section = PLATFORM_SETTINGS_REGISTRY.find(entry => settingsSectionPath(entry.id) === pathname);
   return section ? { section, page: settingsSectionPage(section) } : null;
-}
-
-/** Where a settings address that moved leads: `/settings/<moved>` to its section's address and the parameters it adds. */
-const MOVED_SETTINGS_ADDRESSES: Readonly<Record<string, { readonly path: string; readonly query: Readonly<Record<string, string>> }>> =
-  /* @__PURE__ */ (() => Object.fromEntries(PLATFORM_SETTINGS_REGISTRY.flatMap(section => Object.entries(section.moved ?? {})
-    .map(([from, query]) => [`/settings/${from}`, { path: settingsSectionPath(section.id), query }] as const))))();
-
-/** Resolve the same address in the Host, workbench and Home panel. A setup request retains its authorization. */
-export function movedSettingsPath(pathname: string, query: URLSearchParams): string | undefined {
-  if ((pathname === "/settings/connectors" || pathname === "/settings/connections")
-      && query.get("connector") === "model-api" && !query.has("setup")) {
-    query.delete("connector");
-    return settingsSectionPath("models");
-  }
-  const moved = Object.hasOwn(MOVED_SETTINGS_ADDRESSES, pathname) ? MOVED_SETTINGS_ADDRESSES[pathname] : undefined;
-  if (!moved) return undefined;
-  for (const [key, value] of Object.entries(moved.query)) query.set(key, value);
-  return moved.path;
 }
 
 /** The page the bar's 能力包 key opens. While it is up, that key (not 设置) is the cover's opener, and 设置 does not reopen on it. */
@@ -264,7 +244,6 @@ export const PROJECT_ID_HASH_SECTION = "projects";
 /** The standalone Home model settings pages that read more than the defaults, by the address the dialog opens. */
 export const HOME_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = /* @__PURE__ */ (() => Object.freeze({
   "/settings/models": PLATFORM_SETTINGS_QUERY.models!,
-  "/settings/connectors": PLATFORM_SETTINGS_QUERY.connections!,
   "/settings/connections": PLATFORM_SETTINGS_QUERY.connections!,
 }))();
 

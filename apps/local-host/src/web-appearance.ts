@@ -223,14 +223,7 @@ export function arriveAtProjectPage(request: IncomingMessage, response: ServerRe
 }
 
 export async function redirectSettingsAddress(request: IncomingMessage, response: ServerResponse, url: URL,
-  homeDirectory: string | undefined, projects: () => Promise<readonly { project_id: string }[]>,
-  movedSettingsPath: (path: string, query: URLSearchParams) => string | undefined): Promise<boolean> {
-  const moved = request.method === "GET" && movedSettingsPath(url.pathname, url.searchParams);
-  if (moved) {
-    response.writeHead(302, { location: `${moved}${url.search}`, "cache-control": "no-store" });
-    response.end();
-    return true;
-  }
+  homeDirectory: string | undefined, projects: () => Promise<readonly { project_id: string }[]>): Promise<boolean> {
   if (!homeDirectory || !isTopLevelNavigation(request) || !SETTINGS_PATH.test(url.pathname)) return false;
   if (url.pathname === "/settings/update" && url.searchParams.get("desktop") === "running") return false;
   const known = await projects();

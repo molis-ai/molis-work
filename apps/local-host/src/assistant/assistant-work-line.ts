@@ -81,14 +81,14 @@ export const lineOrder = (path: WorkPath): AssistantLineOrder => ({
   ahead: path.ahead.map(step => ({ ...row(step), how: step.way.code, ...("at" in step.way && step.way.at !== null ? { day: step.way.at } : {}) })), quiet: path.idle });
 
 /** The person's line and its task table, read as them through the mainline service and put in order by the rule their page runs. */
-export async function readPersonPath(client: Client, putOffs: WorkPathInput["putOffs"], at = new Date()): Promise<{ path: WorkPath; table: WorkLineReadResult["table"] }> {
+export async function readPersonPath(client: Client, putOffs: WorkPathInput["putOffs"], at = new Date()): Promise<{ path: WorkPath; table: WorkLineReadResult["table"]; mainline: MainlineReadResult["mainline"]; issues: WorkLineReadResult["issues"] }> {
   const now = at.toISOString();
   const [line, read] = await Promise.all([
     client.invoke(mainline(mainlineActions.line.capability_id), workLineWindow(at.getTime())) as Promise<WorkLineReadResult>,
     client.invoke(mainline(mainlineItemActions.read.capability_id), { counts: true }) as Promise<MainlineReadResult>]);
   const key = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
   const items = new Map([...read.counts?.task_items ?? [], ...read.counts?.subject_items ?? []].map(one => [key(one.subject), one.item_id]));
-  return { table: { ...line.table, tasks: toldOnce({ tasks: line.table.tasks, events: [] }).tasks }, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: read.mainline, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(key(subject)),
+  return { mainline: read.mainline, issues: line.issues, table: { ...line.table, tasks: toldOnce({ tasks: line.table.tasks, events: [] }).tasks }, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: read.mainline, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(key(subject)),
     completes: new Set(read.sources.filter(source => source.complete).map(source => source.kind)), putOffs, now, dayOf: value => localDate(new Date(value)) }) };
 }
 

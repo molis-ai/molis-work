@@ -175,7 +175,8 @@ export function serviceAction<const S extends ActionSchema, O>(id: string,
   const write = effect === "external_send";
   const definition = createActionDefinition<InferActionInput<ServiceSchema<S>>, O>(id, write ? effect : "query", {
     ...metadata, scheduling: "concurrent", permissions: [PLUGIN_CONNECTIONS_PERMISSION], subject_kinds: ["connector"],
-    ...(write ? { external: true, delegation: "confirmation-only", audiences: ["user", "agent", "workflow"] as const }
+    // What a write answers with is the service's own message, task or file, never a connector: nothing here keeps or opens it by that id.
+    ...(write ? { result_subject: false, external: true, delegation: "confirmation-only", audiences: ["user", "agent", "workflow"] as const }
       : { audiences: ACCOUNT_READ_AUDIENCES }),
     input_schema: { ...input, properties: { ...input.properties as object, ...selector }, additionalProperties: false },
     output_schema: output,

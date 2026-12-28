@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import test from "node:test";
 import { backgroundTaskRow, backgroundTaskRows, readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
 import { ActionError, bindActionClient, defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -159,13 +161,17 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
   assert.deepEqual(postTable.tasks.find(task => task.subject.id === "held")?.decisions.map(decision => decision.id), ["owned"]);
   // Put off at the page, by what it asks there, it waits for them nowhere: neither on Home nor for the Assistant, who are not shown what it proposes.
   const readsLine = () => client.invoke(assistant, { capability_id: "assistant.background.read" }, {}) as Promise<{ line: { now: Array<{ title: string }> } }>;
-  // A brief is kept for a few seconds in each language, so each look here is in another one.
-  const waits = async (language: string) => [(await (await fetch(`${home.origin}/api/projects/${project.project_id}/brief`, { headers: { "accept-language": language, "x-molis-work-control-token": home.controlToken } })).json() as { summary: { waiting: number } }).summary.waiting,
+  const waits = async () => [(await home.web.get<{ lines: Array<{ project_id: string; waiting: number }> }>("/api/projects/lines")).lines.find(line => line.project_id === project.project_id)!.waiting,
     (await readsLine()).line.now.length, (await home.web.post<WaitingReadResult>(projectRoute + "/api/mainline/waiting", workLineWindow(Date.now()))).items.length];
-  assert.deepEqual(await waits("zh"), [1, 1, 1]);
+  assert.deepEqual(await waits(), [1, 1, 1]);
+  // Read by the person's own page, and kept: the thing's name goes there, never what it proposes.
+  await fetch(`${home.origin}/api/projects/lines`, { headers: { "x-molis-work-control-token": home.controlToken } });
+  const kept = readFileSync(join(home.home, "config", "project-arrival.json"), "utf8");
+  assert.match(kept, /"waiting": 1/);
+  for (const secret of [...row.decisions.map(decision => decision.ask), "review content from the queue", "owned.md"]) assert.ok(!kept.includes(secret), secret);
   assert.deepEqual([row.asks, copy.tasks.find(task => task.subject.id === "held")?.asks], [["owned"], []], "only that it is still open is told to everybody");
   withPersonNotices(home.home, true, ({ all }) => all.putOff({ owner_id: view.provider.plugin_id! }, { partition_id: project.project_id, object_id: "held", mark: waitingMark([row]), until: "changed" }));
-  assert.deepEqual(await waits("en"), [0, 0, 0]);
+  assert.deepEqual(await waits(), [0, 0, 0]);
   const answer: BackgroundTaskDecideRequest = { source: row.source, subject: row.subject, decision: "owned", role: "approve", review_version: "proposal-1" };
   const post = (input: BackgroundTaskDecideRequest) => home.web.post(route + "/decide", input);
   await assert.rejects(client.invoke(me, mainlineActions.decide, answer), { code: "actions.forbidden" }, "a user-shaped invocation needs the actual page entry");

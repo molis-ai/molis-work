@@ -25,7 +25,7 @@ const iconButton = (hook: string, label: string, glyph: PluginIconName, hidden =
 
 /** The page's name and what can be done to the whole repository; then which branch this is and how it stands against its remote. */
 function head(manage: string): string {
-  return renderPageHead({ title: uiText.text("git.directory.name"), className: "git-chrome", actions: `
+  return renderPageHead({ directory: true, title: uiText.text("git.directory.name"), className: "git-chrome", actions: `
       ${button("data-git-push", uiText("git.op.push"), { kind: "secondary", glyph: "upload", hidden: true })}${button("data-git-pull", uiText("git.op.pull"), { kind: "secondary", glyph: "download", hidden: true })}
       <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-git-refresh aria-label="${uiText("git.dir.refresh")}" title="${uiText("git.dir.refresh")}"><span class="mw-spinner" hidden></span>${icon("refresh")}</button>
       <details class="plugin-stage-more git-more"><summary class="mw-btn mw-btn--ghost mw-btn--icon-only" aria-label="${uiText("git.more")}" title="${uiText("git.more")}">${icon("more")}</summary><div class="plugin-stage-more-actions">

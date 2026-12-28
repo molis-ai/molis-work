@@ -618,7 +618,8 @@ export interface ActionMetadata {
    * undeclared, `actionResultSubject` reads the result by the rule written in its comment. `false`: what it answers with, and an `id` it is
    * given, are of something else than its subject kind (a draft from a material, a conversation about an idea), so no caller keeps a relation
    * or offers to open it. With an `input_subject` beside it, the command is still about that
-   * object and only its answer is none to keep: a delete leaves nothing to open.
+   * object and only its answer is none to keep: a delete leaves nothing to open. A command that changes several objects at once says `false` as
+   * well and names each where it writes (`services.ui.invalidate`, `subjects`).
    */
   readonly result_subject?: { readonly id: string; readonly revision?: string } | false;
   /**

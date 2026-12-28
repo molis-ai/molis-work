@@ -771,6 +771,12 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
     },
   };
   bindSettingsNavigationEvents(nav);
+  // A settings page can be detached while the list changes a level or quiet time.
+  // Pass the receipt to the cached form, leaving its unsubmitted fields in place.
+  document.addEventListener("molis-work:notice-settings-kept", event => {
+    const panel = globalSettings?.caches.get("notifications");
+    panel?.dispatchEvent(new CustomEvent("notice-settings-kept", { detail: (event as CustomEvent).detail }));
+  });
   const leave = (section: string) => {
     if (lastSettingsSection === section && !settingsRow(section, "settings")) lastSettingsSection = "appearance";
     for (const [panel, first, kind] of [

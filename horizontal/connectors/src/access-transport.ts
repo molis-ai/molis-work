@@ -335,11 +335,10 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       if (!hasConnectorsStore(home)) return { bound: true, state: "disconnected" };
       return withConnectorConnections(home, store => {
         const connection = store.get(call.connection_id);
-        if (!connection || store.addressChange(connection)) return { bound: true, state: "disconnected" as const };
-        const matchesService = connection.service_id === call.service_id;
-        const state = matchesService ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
-        const origin = matchesService && service?.tenant ? store.targetOrigin(connection.connection_id) : null;
-        const isOAuth = matchesService && connection.auth_method === "oauth";
+        if (!connection || connection.service_id !== call.service_id || store.addressChange(connection)) return { bound: true, state: "disconnected" as const };
+        const state = shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id));
+        const origin = service?.tenant ? store.targetOrigin(connection.connection_id) : null;
+        const isOAuth = connection.auth_method === "oauth";
         const rawOAuthContext = isOAuth ? apiOAuthContext(home, connection.connection_id) : undefined;
         const safeContext = rawOAuthContext ? safePublicOAuthContext(rawOAuthContext) : undefined;
         return {

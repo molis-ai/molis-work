@@ -563,13 +563,15 @@ function mount(root: HTMLElement) {
   ctx.ruleForm?.addEventListener("submit", (event) => { event.preventDefault(); submitDefault(); });
   ctx.reviewsDisclosure?.addEventListener("toggle", () => { if (ctx.reviewsDisclosure.open && !ctx.reviewsLoaded) void ctx.loadReviews(); });
   if (ctx.scopeBar) {
+    let lastProject = isProjectValue(project.value) ? project.value : [...project.options].find(o => isProjectValue(o.value))?.value;
+    project.addEventListener("change", () => { if (isProjectValue(project.value)) lastProject = project.value; });
     for (const btn of ctx.scopeBar.querySelectorAll<HTMLElement>("[data-authorization-scope]")) {
       btn.addEventListener("click", () => {
         const target = btn.dataset.authorizationScope;
         if (target === "all") project.value = "";
         else if (target === "device") project.value = "device";
         else if (target === "home") project.value = "home";
-        else if (target === "space") { const first = [...project.options].find((o) => isProjectValue(o.value)); if (first && !isProjectValue(project.value)) project.value = first.value; }
+        else if (target === "space" && lastProject) project.value = lastProject;
         void ctx.load();
       });
     }

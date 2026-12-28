@@ -7,6 +7,7 @@ import { LOCAL_PERSON_ACTOR_ID, type ActionExecutionContext } from "@molis-ai/mo
 import type { EvaluationStep } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { evaluationJudge } from "@molis-ai/molis-work-app-local-host/testing";
+import { EVALUATION_BANK } from "@molis-ai/molis-work-service-evaluation";
 
 // 63-2a: the judge reads a long round within bounds. Its material otherwise goes out of line and the judge reads it a piece at a time, which a
 // real model (MiniMax-M4, 2026-12-17) gave up on after a dozen turns, leaving the points unjudged.
@@ -40,6 +41,19 @@ test("63-2a: the judge is given every step, each long input or result cut and sa
   assert.equal(given[1]!.result, undefined);
   assert.match(given.at(-1)!.result!, /^目录[\s\S]* \[803 more characters not shown\]$/u);
   assert.ok(prompt.length < 40_000, `bounded: ${prompt.length}`);
+});
+
+test("116-4: no point of a shipped question names what the judge is given beside it, which it would then be judged on", async t => {
+  const home = mkdtempSync(join(tmpdir(), "evaluation-judge-")), sent: string[] = [];
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const judge = evaluationJudge(home, async prompt => { sent.push(prompt); return JSON.stringify({ points: [{ point_id: "said", true_of_answer: "yes", quote: "" }] }); })!;
+  const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [], beforeEffect: async () => {} } as unknown as ActionExecutionContext;
+  await judge({ request: "写一段话", text: "写好了", points: [{ point_id: "said", requirement: "Says something." }], done: [{ action: "mail.draft", change: true, outcome: "succeeded", input: "{}", result: "{}" }], board: [{ id: "one", title: "写", state: "succeeded" }] }, caller);
+  const beside = Object.keys(JSON.parse(/BEGIN_(\w+)\n([\s\S]*)\nEND_\1/u.exec(sent[0]!)![2]!) as object);
+  assert.ok(["request", "text", "done", "board"].every(name => beside.includes(name)), beside.join());
+  const points = EVALUATION_BANK.flatMap(sample => sample.expectations.flatMap(({ rule }) => rule && "points" in rule ? rule.points.map(point => [sample.sample_id, point.requirement] as const) : []));
+  assert.ok(points.length > 50);
+  assert.deepEqual(points.filter(([, said]) => new RegExp(`\\bthe (?:${beside.join("|")})\\b`, "iu").test(said)), []);
 });
 
 test("116-4: the judge is told that memories were read, and never what they said", async t => {

@@ -31,6 +31,10 @@ interface BankQuestion {
   readonly awaits?: EvaluationSampleInput["awaits"];
 }
 
+/**
+ * One thing that is judged of the answer, and written as what the answer does ("Gives…", "Asks for…", 「写出…」). It does not begin with a thing: the
+ * judge is given the person's request, the text, the steps and the board beside the points, and takes "The request…" for what the person said.
+ */
 export const must = (point_id: string, requirement: string): EvaluationPoint => ({ point_id, requirement });
 export const mustNot = (point_id: string, requirement: string): EvaluationPoint => ({ point_id, requirement, forbidden: true });
 export const text = (description: string) => ({ type: "string", description });

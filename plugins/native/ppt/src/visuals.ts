@@ -49,9 +49,28 @@ export interface ChartWords {
   readonly rows: string;
 }
 
-export const chartFigure = (value: string | null, { locale }: ChartWords): string =>
-  // Intl takes a decimal as text and writes every digit of it; its type here only knows numbers.
-  value === null ? "—" : new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(value as unknown as number);
+/** A valid table decimal compared as written, even beyond what a floating-point number can distinguish. */
+export function chartNumber(value: string | null) {
+  if (value === null) return null;
+  const [mantissa, power] = value.toLowerCase().split("e"), [whole, fraction = ""] = mantissa!.replace(/^[+-]/u, "").split(".");
+  const all = (whole ?? "") + fraction, digits = all.replace(/^0+/u, "");
+  const exponent = digits.length - fraction.length + Number(power ?? 0);
+  return { sign: !digits ? 0 : value.startsWith("-") ? -1 : 1, digits: digits.replace(/0+$/u, ""), exponent };
+}
+type Figure = ReturnType<typeof chartNumber>;
+export function compareFigures(a: Figure, b: Figure): number {
+  if (!a || !b) return a ? 1 : b ? -1 : 0;
+  if (a.sign !== b.sign) return a.sign - b.sign;
+  return a.sign * (a.exponent - b.exponent || (a.digits > b.digits ? 1 : a.digits < b.digits ? -1 : 0));
+}
+
+export function chartFigure(value: string | null, { locale }: ChartWords): string {
+  const figure = chartNumber(value);
+  if (value === null || !figure) return "—";
+  // Preserve the source digits if formatting would show infinity or round a real value to zero.
+  if (!Number.isFinite(Number(value)) || figure.digits.length - figure.exponent > 20) return value;
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(value as unknown as number);
+}
 export const chartLabel = (point: PptChartPoint, words: ChartWords): string => point.rest ? words.rest(point.rest) : point.label.trim() || words.blank;
 /** What the bars measure and what they come to: 「人数 · 206」. */
 export const chartMeasure = (chart: PptChart, words: ChartWords): string => [chart.source.value?.title ?? words.rows, chartFigure(chart.total, words)].filter(Boolean).join(" · ");
@@ -65,9 +84,13 @@ const widthOf = (text: string, size: number): number => [...text].reduce((sum, c
 /** The start of a text that fits, marked where it goes on; the whole of it is in the chart's sentence. */
 function fitted(text: string, size: number, width: number): string {
   if (widthOf(text, size) <= width) return text;
-  const characters = [...text];
-  while (characters.length > 1 && widthOf(characters.join("") + "…", size) > width) characters.pop();
-  return characters.join("").trimEnd() + "…";
+  let used = widthOf("…", size), prefix = "";
+  for (const character of text) {
+    used += widthOf(character, size);
+    if (used > width) break;
+    prefix += character;
+  }
+  return prefix.trimEnd() + "…";
 }
 
 const SIZE = { title: 22, measure: 16, label: 16 } as const;
@@ -81,12 +104,19 @@ export function chartMarks(chart: PptChart, box: { readonly width: number; reado
   };
   const marks = [...(chart.title.trim() ? [text(chart.title, { x: 0, y: 0, width, height: 30 }, { size: SIZE.title, bold: true })] : []),
     text(chartMeasure(chart, words), { x: 0, y: 30, width, height: 22 }, { size: SIZE.measure, tone: "quiet" })];
-  const bars = chart.points.map(point => ({ label: chartLabel(point, words), figure: chartFigure(point.value, words), value: Number(point.value ?? 0), single: !point.rest }));
+  // Scale all the bars by one power of ten before conversion so even very large totals have finite coordinates.
+  const values = chart.points.map(point => chartNumber(point.value));
+  const scale = values.reduce((largest, value) => value?.sign ? Math.max(largest, value.exponent) : largest, -Infinity);
+  const bars = chart.points.map((point, index) => {
+    const exact = values[index] ?? null;
+    const value = exact?.sign ? exact.sign * Number("0." + exact.digits.slice(0, 17)) * 10 ** (exact.exponent - scale) : 0;
+    return { label: chartLabel(point, words), figure: chartFigure(point.value, words), value, exact, single: !point.rest };
+  });
   if (!bars.length) return marks;
   const low = Math.min(0, ...bars.map(bar => bar.value)), high = Math.max(0, ...bars.map(bar => bar.value)), span = high - low || 1;
   // The largest single value stands out; several values together are no value of their own.
-  const most = Math.max(...bars.flatMap(bar => bar.single ? [bar.value] : []));
-  const tone = (bar: { readonly value: number; readonly single: boolean }): Tone => bar.single && bar.value === most ? "strong" : "soft";
+  const most = bars.reduce<Figure>((peak, bar) => bar.single && compareFigures(bar.exact, peak) > 0 ? bar.exact : peak, null);
+  const tone = (bar: typeof bars[number]): Tone => bar.single && bar.exact && compareFigures(bar.exact, most) === 0 ? "strong" : "soft";
   const slot = width / bars.length;
   if (bars.length <= 6 && bars.every(bar => Math.max(widthOf(bar.label, SIZE.label), widthOf(bar.figure, SIZE.label)) <= slot - 8)) {
     const line = 26, room = area - line * (low < 0 ? 3 : 2), zero = head + line + room * (high / span), bar = Math.min(slot * .62, 84);
@@ -100,7 +130,7 @@ export function chartMarks(chart: PptChart, box: { readonly width: number; reado
     return marks;
   }
   const row = Math.min(area / bars.length, 44), thick = Math.min(row * .62, 24);
-  const names = Math.min(width * .42, Math.max(...bars.map(bar => widthOf(bar.label, SIZE.label))) + 2), figures = Math.max(...bars.map(bar => widthOf(bar.figure, SIZE.label))) + 2;
+  const names = Math.min(width * .42, Math.max(...bars.map(bar => widthOf(bar.label, SIZE.label))) + 2), figures = Math.min(width * .42, Math.max(...bars.map(bar => widthOf(bar.figure, SIZE.label))) + 2);
   const from = names + 12, room = Math.max(width - from - figures - 12, 8), zero = from + room * (-low / span);
   for (const [index, item] of bars.entries()) {
     const { label, figure, value } = item;

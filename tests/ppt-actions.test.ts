@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, bindActionClient, type ActionAvailability, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { buildPptx, pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { buildPptx, pptActions as actions, pptContentActions, pptManifest, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { pageClientScript } from "./fixtures/page-client-script.js";
 import { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
@@ -23,8 +23,8 @@ import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { pageTextForPacks, pageTextScriptForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import type { HostCompleteText } from "@molis-ai/molis-work-service-models";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
-import { pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host/testing";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { pluginPackageText, pluginPagesFor, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host/testing";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 
 /** The page's shared failure view, as the tests need it: it writes the failure's own words, as `show` does without an ID. */
 const FAILURE_VIEW = { show(target: { textContent: string | null }, error: unknown, fallback?: string) { target.textContent = (error as Error)?.message || fallback || ""; } };
@@ -483,8 +483,13 @@ test("RAC-1884: pptxFilename cuts at 80 whole characters, and still replaces for
     { name: "81 emoji", title: wide(81), filename: wide(80) + ".pptx" },
     { name: "a title that fits", title: "季度演示", filename: "季度演示.pptx" },
     { name: "forbidden characters", title: "Q4 <评审> / 决定: 1?", filename: "Q4 _评审_ _ 决定_ 1_.pptx" },
-    { name: "only control characters", title: "\u0001\u0002", filename: "演示稿.pptx" },
   ]) await t.test(c.name, () => assert.equal(pptxFilename(c.title), c.filename));
+  installHostUiText();
+  const reader = pluginPackageText(pptManifest)!;
+  for (const locale of ["zh", "en", "ja"] as const) await t.test(locale, () => {
+    const name = runWithLocale(locale, () => runWithRegisteredText(reader, () => pptxFilename("\u0001\u0002")));
+    assert.equal(name, pageText(locale, "ppt")("ppt.create.kind-title") + ".pptx");
+  });
 });
 
 test("F-plugins-rest-w2-09 / C14: slidesFromMarkdown keeps all bullets on headed slides and only splits heading-free paragraphs every 6 bullets", () => {

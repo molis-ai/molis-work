@@ -4,7 +4,7 @@ import { collectPages, createElement, isAbort } from "@molis-ai/molis-work-plugi
 import type { OutlineDocument, PptChart } from "../contract.js";
 import { DEFAULT_PAGE_SIZE, outlineDocumentKey } from "../outline-helpers.js";
 import { slideBoxes } from "../visuals.js";
-import { pagePath, required, type Failure, type Ppt, type PptPage } from "./page.js";
+import { fieldText, pagePath, required, type Failure, type Ppt, type PptPage } from "./page.js";
 import { chartNode } from "./visuals.js";
 
 const uiText = globalThis.t;
@@ -35,29 +35,38 @@ interface Picker {
 function openPicker(page: PptPage, name: string, ready: () => boolean): Picker | null {
   const box = page.el.bench.querySelector<HTMLDialogElement>(`[data-ppt-${name}-dialog]`);
   if (!box || box.open) return null;
+  page.s.closePicker?.();
   const part = <T extends HTMLElement>(selector: string) => required<T>(box, selector), closing = new AbortController();
   const submit = part<HTMLButtonElement>("[type=submit]"), error = part("[data-ppt-dialog-error]");
+  const close = () => {
+    if (closing.signal.aborted) return;
+    closing.abort();
+    delete page.s.closePicker;
+    if (box.open) box.close();
+  };
+  page.s.closePicker = close;
   let sending = false;
   const settle = () => { submit.disabled = sending || !ready(); submit.toggleAttribute("data-loading", sending); };
   const picker: Picker = { box, part, submit, settle, signal: AbortSignal.any([closing.signal, page.host.scope.signal]),
     fail(reason, words = uiText.text("ppt.error.request")) {
-      if (isAbort(reason)) return;
+      if (picker.signal.aborted || isAbort(reason)) return;
       if (!box.open) { page.showFailure(reason, words); return; }
       error.hidden = false;
       molisWorkRequest.show(error, reason, words);
     },
-    refuse(words) { error.hidden = false; error.textContent = words; return "stay"; },
+    refuse(words) { if (!picker.signal.aborted) { error.hidden = false; error.textContent = words; } return "stay"; },
     clear() { error.hidden = true; },
     async send(work) {
-      if (sending || !ready()) return;
+      if (sending || !ready() || picker.signal.aborted) return;
       sending = true; error.hidden = true; settle();
-      try { if (await work() !== "stay") box.close(); }
+      try { if (await work() !== "stay") close(); }
       catch (reason) { picker.fail(reason); }
-      finally { sending = false; settle(); }
+      finally { sending = false; if (!picker.signal.aborted) settle(); }
     } };
   error.hidden = true;
-  box.querySelectorAll<HTMLElement>("[data-ppt-dialog-close]").forEach(node => { node.onclick = () => box.close(); });
-  box.onclose = () => closing.abort();
+  box.querySelectorAll<HTMLElement>("[data-ppt-dialog-close]").forEach(node => { node.onclick = close; });
+  box.oncancel = close;
+  box.onclose = () => { if (!box.open) close(); };
   settle();
   box.showModal();
   return picker;
@@ -141,9 +150,10 @@ export async function openPicturePicker(page: PptPage): Promise<void> {
   const say = (text: string) => { note.textContent = text; note.hidden = !text; };
   const put = async (blob: Blob, alt: string): Promise<void | "stay"> => {
     let data_base64: string;
-    try { data_base64 = await prepared(blob); } catch { return picker.refuse(uiText.text("ppt.image.unsupported")); }
-    await page.change(url => page.request<Reply>("POST", url + "/images", { slide_id, data_base64, alt }));
-    page.land(page.el.previewEl.querySelector(".is-current .ppt-picture"));
+    try { data_base64 = await prepared(blob); } catch { return picker.refuse(uiText.text("ppt.image.file-unreadable")); }
+    if (signal.aborted || !picker.box.open) return;
+    await page.change(url => page.request<Reply>("POST", url + "/images", { slide_id, data_base64, alt }), signal);
+    if (!signal.aborted) page.land(page.el.previewEl.querySelector(".is-current .ppt-picture"));
   };
   const choose = (index: number) => {
     chosen.index = index;
@@ -176,8 +186,8 @@ export async function openPicturePicker(page: PptPage): Promise<void> {
     say(uiText.text("ppt.outline.loading"));
     try {
       const { pictures, linked } = await page.request<WorkflowPictures>("GET", page.api + "/document-pictures" + query({ page_id: document.id, provider_id: document.page_source.provider_id, capability_id: document.page_source.capability_id }), undefined, signal);
-      if (read === reads) show(pictures, linked);
-    } catch (error) { if (read === reads) { say(""); picker.fail(error); } }
+      if (read === reads && !signal.aborted) show(pictures, linked);
+    } catch (error) { if (read === reads && !signal.aborted) { say(""); picker.fail(error); } }
   };
   file.value = "";
   part("[data-ppt-picture-computer]").onclick = () => file.click();
@@ -186,7 +196,7 @@ export async function openPicturePicker(page: PptPage): Promise<void> {
     if (!blob) return;
     // The file is the choice itself: nothing else has to be picked for it.
     chosen.index = 0;
-    void picker.send(() => put(blob, "")).finally(() => { file.value = ""; if (picker.box.open) choose(-1); });
+    void picker.send(() => put(blob, "")).finally(() => { if (!signal.aborted) { file.value = ""; choose(-1); } });
   };
   list.onkeydown = event => {
     const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
@@ -207,11 +217,12 @@ export async function openPicturePicker(page: PptPage): Promise<void> {
   say(uiText.text("ppt.outline.loading"));
   try {
     const { items, reason } = await offered(page, "/picture-documents", signal);
+    if (signal.aborted) return;
     for (const item of items) documents.set(outlineDocumentKey(item), item);
     select.append(option("", uiText.text("ppt.image.choose-document")), ...items.map(item => option(outlineDocumentKey(item), sourceName(item))));
     select.disabled = !items.length;
     say(reason ?? (items.length ? "" : uiText.text("ppt.outline.no-docs")));
-  } catch (error) { say(""); picker.fail(error, uiText.text("ppt.outline.docs-failed")); }
+  } catch (error) { if (signal.aborted) return; say(""); picker.fail(error, uiText.text("ppt.outline.docs-failed")); }
 }
 
 // ── A chart ──
@@ -223,10 +234,11 @@ export async function openChartPicker(page: PptPage): Promise<void> {
   if (!picker) return;
   const { part, signal } = picker, tables = new Map<string, OutlineDocument>();
   const table = part<HTMLSelectElement>("[data-ppt-chart-table]"), group = part<HTMLSelectElement>("[data-ppt-chart-group]"), value = part<HTMLSelectElement>("[data-ppt-chart-value]");
-  const name = part<HTMLInputElement>("[data-ppt-chart-name]"), preview = part("[data-ppt-chart-preview]"), note = part("[data-ppt-chart-note]");
+  const name = part<HTMLTextAreaElement>("[data-ppt-chart-name]"), preview = part("[data-ppt-chart-preview]"), note = part("[data-ppt-chart-note]");
   const say = (text: string) => { note.textContent = text; note.hidden = !text; };
   const box = slideBoxes({ chart: current ?? ({} as PptChart) }, false).chart!;
   const draw = () => {
+    window.molisFit?.(name);
     preview.replaceChildren();
     const chart = reading?.chart;
     const deck = page.liveRecord();
@@ -253,18 +265,18 @@ export async function openChartPicker(page: PptPage): Promise<void> {
     try {
       if (wanted) {
         const { columns } = await ask({});
-        if (turn !== reads) return;
+        if (turn !== reads || signal.aborted) return;
         columnChoices(columns, wanted);
         if (!columns.length) { say(uiText.text("ppt.chart.no-columns")); return; }
       }
       const answer = await ask({ group_by: group.value, ...(value.value ? { value: value.value } : {}) });
-      if (turn !== reads) return;
+      if (turn !== reads || signal.aborted) return;
       reading = answer;
       const chart = answer.chart!, rest = chart.points.at(-1)?.rest;
       if (!named) name.value = uiText.text("ppt.chart.default-title", { value: chart.source.value?.title ?? uiText.text("ppt.chart.rows"), group: chart.source.group.title });
       say(!chart.points.length ? uiText.text("ppt.chart.no-rows") : rest ? uiText.text("ppt.chart.rest-note", { count: rest, shown: chart.points.length - 1 }) : "");
       draw();
-    } catch (error) { if (turn === reads) { say(""); picker.fail(error); } }
+    } catch (error) { if (turn === reads && !signal.aborted) { say(""); picker.fail(error); } }
   };
   name.value = current?.title ?? "";
   name.oninput = () => { named = true; draw(); };
@@ -277,8 +289,10 @@ export async function openChartPicker(page: PptPage): Promise<void> {
     if (!chart) return;
     const { source: { table: from, group: by, value: added } } = chart;
     if (!from) return;
+    const title = fieldText(name, current?.title ?? "");
     void picker.send(async () => {
-      await page.change(url => page.request<Reply>("POST", url + "/charts", { slide_id, provider_id: from.provider_id, item_id: from.item_id, group_by: by.key, value: added?.key ?? null, title: name.value }));
+      await page.change(url => page.request<Reply>("POST", url + "/charts", { slide_id, provider_id: from.provider_id, item_id: from.item_id, group_by: by.key, value: added?.key ?? null, title }), signal);
+      if (signal.aborted) return;
       page.land(page.el.previewEl.querySelector(".is-current .ppt-chart"));
       void page.checkCharts();
     });
@@ -289,6 +303,7 @@ export async function openChartPicker(page: PptPage): Promise<void> {
   draw();
   try {
     const { items, reason } = await offered(page, "/chart-tables", signal), keyOf = (provider: string, item: string) => JSON.stringify([provider, item]);
+    if (signal.aborted) return;
     for (const item of items) tables.set(keyOf(item.page_source.provider_id, item.id), item);
     const from = current?.source.table, before = from && keyOf(from.provider_id, from.item_id);
     table.append(option("", uiText.text("ppt.chart.choose-table")), ...[...tables].map(([key, item]) => option(key, sourceName(item))));
@@ -296,7 +311,7 @@ export async function openChartPicker(page: PptPage): Promise<void> {
     say(reason ?? (items.length ? "" : uiText.text("ppt.chart.no-table")));
     if (current && before && tables.has(before)) { table.value = before; await read({ group: current.source.group.key, value: current.source.value?.key ?? "" }); }
     else if (items.length === 1) { table.selectedIndex = 1; await read({}); }
-  } catch (error) { say(""); picker.fail(error, uiText.text("ppt.chart.tables-unreadable")); }
+  } catch (error) { if (signal.aborted) return; say(""); picker.fail(error, uiText.text("ppt.chart.tables-unreadable")); }
 }
 
 // ── The final version ──
@@ -305,7 +320,7 @@ export async function openChartPicker(page: PptPage): Promise<void> {
  * Shows the figures a fixed version is about to keep, and says when a table has newer ones. `pin` keeps the deck only at the version shown:
  * when it changed elsewhere while the window was open, the window shows it as it is now and asks again.
  */
-export function openFinal(page: PptPage, id: string, pin: (seen: number) => Promise<void>): void {
+export function openFinal(page: PptPage, id: string, pin: (seen: number, signal: AbortSignal) => Promise<void>): void {
   const picker = openPicker(page, "final", () => true);
   if (!picker) return;
   const { part } = picker, note = part("[data-ppt-final-note]");
@@ -330,11 +345,12 @@ export function openFinal(page: PptPage, id: string, pin: (seen: number) => Prom
     void picker.send(async () => {
       // Another deck took this one's place behind the window: these figures are not that deck's.
       if (page.s.selected?.id !== id) return;
-      try { await pin(seen); }
+      try { await pin(seen, picker.signal); }
       catch (error) {
         if ((error as Failure).code !== "ppt.seen_changed") throw error;
         await page.refresh({ trigger: "manual", signal: picker.signal });
-        if (!page.s.selected) return picker.refuse(uiText.text("ppt.error.not-found"));
+        if (picker.signal.aborted) return;
+        if (page.s.selected?.id !== id) return picker.refuse(uiText.text("ppt.error.not-found"));
         show(uiText.text("ppt.final.changed"));
         return "stay";
       }

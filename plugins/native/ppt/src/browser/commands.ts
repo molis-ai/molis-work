@@ -15,16 +15,20 @@ async function reloadDeck(page: PptPage): Promise<void> {
   const { s } = page;
   const seq = s.editorSeq;
   clearTimeout(s.saveTimer);
-  if (s.saveRun) await s.saveRun.catch(() => {});
-  if (seq !== s.editorSeq) return;
-  if (page.unsaved() && !await page.ask(uiText.text("ppt.dialog.reload-confirm"), uiText.text("ppt.action.reload"))) return;
-  if (seq !== s.editorSeq || !s.selected) return;
-  const id = s.selected.id, edits = s.editRev;
-  const payload = await page.request<Reply>("GET", deckUrl(page, id));
-  // Typed on, or moved to another deck, while it was being read: that stays.
-  if (seq !== s.editorSeq || s.selected?.id !== id || s.editRev !== edits) return;
-  page.fillEditor(payload.presentation);
-  await page.loadList();
+  try {
+    if (s.saveRun) await s.saveRun.catch(() => {});
+    if (seq !== s.editorSeq) return;
+    if (page.unsaved() && !await page.ask(uiText.text("ppt.dialog.reload-confirm"), uiText.text("ppt.action.reload"))) return;
+    if (seq !== s.editorSeq || !s.selected) return;
+    const id = s.selected.id, edits = s.editRev;
+    const payload = await page.request<Reply>("GET", deckUrl(page, id));
+    // Typed on, or moved to another deck, while it was being read: that stays.
+    if (seq !== s.editorSeq || s.selected?.id !== id || s.editRev !== edits) return;
+    page.fillEditor(payload.presentation);
+  } finally {
+    if (seq === s.editorSeq && page.unsaved() && !s.saveError) void page.save().catch(page.showSaveFailure);
+  }
+  await page.loadList().catch(page.listFailed);
 }
 
 /** Save before leaving the open deck; if saving failed, ask before discarding rather than trapping the person. */
@@ -47,7 +51,7 @@ async function createDeck(page: PptPage): Promise<void> {
   if (!await leaveDeck(page)) return;
   const left = page.s.editRev;
   const payload = await page.request<Reply>("POST", page.api, {});
-  await page.loadList();
+  await page.loadList().catch(page.listFailed);
   // Typed on in the deck still open while the new one was made: that is stored before it gives way.
   if (page.s.editRev !== left && !await leaveDeck(page)) return;
   page.s.slideKey = payload.presentation.slides[0]?.id || "";
@@ -71,7 +75,7 @@ async function backToList(page: PptPage): Promise<void> {
   if (!await leaveDeck(page)) return;
   if (seq !== page.s.editorSeq) return;
   page.closeEditor();
-  await page.loadList();
+  await page.loadList().catch(page.listFailed);
 }
 
 /** With charts, the person first sees which figures the version keeps; without any there is nothing to ask. */
@@ -81,7 +85,7 @@ async function finalize(page: PptPage): Promise<void> {
   // Asked first, so the window can say that a table has newer figures; saved last, so what was typed meanwhile is in the version it shows.
   await page.checkCharts();
   await page.save();
-  if (page.s.selected?.id === id) openFinal(page, id, seen => pinFixed(page, seen));
+  if (page.s.selected?.id === id) openFinal(page, id, (seen, signal) => pinFixed(page, seen, signal));
 }
 
 /** Takes the picture or the chart off the slide being written, as an edit like any other. */
@@ -108,16 +112,16 @@ async function refreshChart(page: PptPage): Promise<void> {
 }
 
 /** A pin leaves the editor’s read version and any changes made while it ran untouched. */
-async function pinFixed(page: PptPage, seen?: number): Promise<void> {
+async function pinFixed(page: PptPage, seen?: number, signal?: AbortSignal): Promise<void> {
   const opened = page.open(), { id } = opened;
   await page.save();
-  if (page.host.scope.signal.aborted) return;
+  if (page.host.scope.signal.aborted || signal?.aborted) return;
   const { title } = page.s.selected?.id === id ? page.s.selected : opened;
   const payload = await page.request<ArtifactPinResult>("POST", deckUrl(page, id, "/pin"), seen === undefined ? {} : { read_version: seen });
   if (page.host.scope.signal.aborted) return;
   page.placed({ verb: "versioned", title: deckTitle(title), object: { kind: "presentation", id }, artifact: payload.artifact,
     note: uiText.text("ppt.fixed.done-note", { version: payload.ordinal }) });
-  await page.loadList();
+  await page.loadList().catch(page.listFailed);
 }
 
 async function downloadExport(
@@ -165,11 +169,15 @@ async function deleteDeck(page: PptPage): Promise<void> {
     clearTimeout(s.saveTimer);
     if (s.saveRun) await s.saveRun.catch(() => {});
     if (!same()) return;
-    await page.request("POST", deckUrl(page, page.open().id, "/delete"), {});
+    try { await page.request("POST", deckUrl(page, id, "/delete"), {}); }
+    catch (error) {
+      if (same() && page.unsaved() && !s.saveError) void page.save().catch(page.showSaveFailure);
+      throw error;
+    }
   });
   if (!deleted) return;
   if (same()) page.closeEditor();
-  await page.loadList();
+  await page.loadList().catch(page.listFailed);
 }
 
 /** A color chosen from the swatches: the deck is changed, saved later, and shown again. */
@@ -233,7 +241,7 @@ async function putSlideBack(page: PptPage, deckId: string, slide: Slide, before:
   }
   const { presentation } = await page.request<Reply>("GET", deckUrl(page, deckId)), edited = [slide.id];
   await page.request<Reply>("POST", deckUrl(page, deckId), { slides: itemsForSave(presentation.slides, withItemBack(presentation.slides, slide, before), new Set(edited)), read_version: presentation.version, edited });
-  await page.loadList();
+  await page.loadList().catch(page.listFailed);
 }
 
 function removeSlide(page: PptPage, button: HTMLElement): void {
@@ -336,7 +344,7 @@ export function installCommands(page: PptPage): void {
     if (!(event.target as Element).closest(".ppt-workspace") || !s.selected) return;
     s.selected = page.liveRecord();
     page.paintView(s.selected);
-    if ([el.slideTitle, el.slideBullets, el.slideNotes].includes(event.target as HTMLInputElement)) page.syncSlideLabel();
+    if ([el.slideTitle, el.slideBullets, el.slideNotes].includes(event.target as HTMLTextAreaElement)) page.syncSlideLabel();
     page.queueSave();
   });
 }

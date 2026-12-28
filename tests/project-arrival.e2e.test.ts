@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
-import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { addProjectPlugin, createProject, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROJECT_ARRIVAL_RELATIVE_PATH } from "../apps/local-host/dist/project-arrival.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -348,6 +348,31 @@ test("moving quickly down the names asks the Host for the project it stops on, n
   const calls = await evaluate<string[]>("window.__briefCalls");
   assert.equal(calls.length, 1, `one read for the project it stopped on: ${JSON.stringify(calls)}`);
   assert.match(calls[0]!, new RegExp(`/api/projects/${others[2]}/brief`));
+});
+
+test("an exact plugin name focuses Add without changing the project until that button is activated", { timeout: 90_000 }, async t => {
+  const browser = await openChooser(t);
+  if (!browser) return;
+  const { web, others, open, click, waitFor, command, sessionId, press, evaluate } = browser;
+  const project = others[1]!, todo = builtinPluginUuid("todo");
+  await addProjectPlugin(web, project, builtinPluginUuid("lingguang"));
+  const before = await projectPluginRevision(web, project);
+  await open(`/projects/${project}/?openPlugin=home`);
+  await browser.surfaceReady("home");
+  await click("[data-bar-menu=plugins]");
+  await waitFor("document.activeElement.matches('[data-plugin-find]')");
+  await command("Input.insertText", { text: "待办" }, sessionId);
+  const add = `[data-plugin-toggle="${todo}"][data-state=available]`;
+  await press("Enter");
+  assert.equal(await evaluate(`document.activeElement.matches('${add}')`), true);
+  await press("ArrowUp");
+  await waitFor("document.activeElement.matches('[data-plugin-find]')");
+  await press("ArrowDown");
+  assert.equal(await evaluate(`document.activeElement.matches('${add}')`), true);
+  assert.equal(await projectPluginRevision(web, project), before);
+  await press("Enter");
+  await waitFor(`document.querySelector('[data-plugin-toggle="${todo}"][data-state=added]')`);
+  assert.notEqual(await projectPluginRevision(web, project), before);
 });
 
 test("personal results and exact plugin names keep the active keyboard choice in scope", { timeout: 90_000 }, async t => {

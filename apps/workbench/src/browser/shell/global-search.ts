@@ -1,4 +1,4 @@
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import type {
   SearchHit,
   SearchOpenResponse,
@@ -161,8 +161,9 @@ const MEMORIES = 5;
 /** Found where they are kept, and opened beside the page; a page without that place lists none. */
 async function findMemories(s: SearchState, query: string): Promise<SearchResults["memories"]> {
   if (!document.querySelector("[data-side-memory]")) return [];
-  const space = s.scope === "personal" ? PERSONAL_SPACE_PROJECT_ID : s.scope === "project" ? s.host.projectId : undefined;
-  const input = { query, limit: MEMORIES, ...(space ? { spaces: [space] } : {}) };
+  const spaces = s.scope === "personal" ? [MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID]
+    : s.scope === "project" && s.host.projectId ? [s.host.projectId] : undefined;
+  const input = { query, limit: MEMORIES, spaces };
   try {
     const { items } = await molisWorkRequest<MemoryPageResponse>(
       s.host.route("/api/memory/page?input=" + encodeURIComponent(JSON.stringify(input))),

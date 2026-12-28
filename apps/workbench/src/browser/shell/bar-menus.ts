@@ -257,6 +257,8 @@ export const mountPluginPanel = (menus: BarMenus, host: PluginPanelHost) => {
   const t = globalThis.t;
   const tiles = () => [...panel.querySelectorAll<HTMLElement>("[data-plugin-tile]")];
   const entry = (tile: HTMLElement) => tile.querySelector<HTMLElement>(".plugin-rail-item")!;
+  // An unadded plugin has a disabled title. Navigate to its Add button without changing membership.
+  const targetOf = (tile: HTMLElement) => tile.querySelector<HTMLElement>("[data-plugin-toggle][data-state=available]:enabled") ?? entry(tile);
   const shown = () => tiles().filter((tile) => !tile.hidden);
   // Keep Tab, arrows and Enter in the same order. The rail may be replaced while the menu is open.
   let promoted: { tile: HTMLElement; next: Element | null } | undefined;
@@ -293,7 +295,7 @@ export const mountPluginPanel = (menus: BarMenus, host: PluginPanelHost) => {
   const take = (tile: HTMLElement | undefined, beside = false) => {
     if (!tile) return;
     const open = tile.querySelector<HTMLElement>("[data-work-surface-open]");
-    if (!open) return tile.querySelector<HTMLButtonElement>("[data-plugin-toggle]")?.click();
+    if (!open) return targetOf(tile).focus();
     if (!beside) return open.click();
     menus.close();
     host.openBeside(open.dataset.workSurfaceOpen!);
@@ -392,7 +394,7 @@ export const mountPluginPanel = (menus: BarMenus, host: PluginPanelHost) => {
     if (!row.length) return;
     event.preventDefault();
     if (to < 0) find.focus();
-    else if (row[to]) entry(row[to]).focus();
+    else if (row[to]) targetOf(row[to]).focus();
     else if (event.key === "ArrowDown") panel.querySelector<HTMLElement>("[data-global-menu] button")?.focus();
   });
   menus.on("plugins", {

@@ -158,12 +158,34 @@ test("a file is found by its part, whatever Google calls the download today", as
 test("only a listed file from this message can be located, even when another message has the same part ID", async () => {
   const f = rig(() => Response.json(message));
   const locate = (item_id: string, attachment_id: string) => f.provider.attachment!({ item_id, attachment_id }, connectorControl());
-  assert.equal(await locate("gmail-msg-m2", "1"), null);
+  await assert.rejects(locate("gmail-msg-m2", "1"), /Gmail message/u);
   assert.equal(await locate("gmail-msg-m1", "0.0"), null, "message body");
   assert.equal(await locate("gmail-msg-m1", "0.1"), null, "inline picture");
   const mismatched = await f.provider.sync({ cursor: null }, connectorControl());
   assert.equal(mismatched.ok, false);
   assert.ok(!("cursor" in mismatched));
+});
+
+test("an incomplete response or damaged inline file is not mistaken for a missing attachment", async () => {
+  const locate = (answer: (url: URL) => Response) => rig(answer).provider.attachment!({ item_id: "gmail-msg-m1", attachment_id: "2" }, connectorControl());
+  const inline = (body: object) => Response.json({ ...message, payload: { ...payload, parts: [{ ...payload.parts[2], body }] } });
+  const full = (body: object) => (url: URL) => url.searchParams.has("fields") ? Response.json({ ...message, payload: outlineOf(payload) }) : inline(body);
+  for (const malformed of [null, { id: "m1" }, { ...message, payload: {} }]) {
+    await assert.rejects(locate(() => Response.json(malformed)), /Gmail message/u);
+  }
+  for (const body of [{}, { data: "aGVsbG8!" }, { data: "YQ=" }, { data: "TQ==QQ==" }, { data: "A" }, { data: 1 },
+    { data: text("hello"), size: 6 }, { attachmentId: ".." }]) {
+    await assert.rejects(locate(full(body)), /Gmail attachment/u);
+  }
+  for (const data of ["-_8", "-_8="]) {
+    assert.deepEqual(await locate(full({ data, size: 2 })), { content_base64: Buffer.from([251, 255]).toString("base64") });
+  }
+  assert.deepEqual(await locate(full({ data: "", size: 0 })), { content_base64: "" });
+  assert.deepEqual(await locate(full({ attachmentId: "A-new" })), {
+    url: "https://gmail.googleapis.com/gmail/v1/users/me/messages/m1/attachments/A-new", json_field: { name: "data", encoding: "base64url" },
+  });
+  assert.equal(await locate(url => url.searchParams.has("fields") ? Response.json({ ...message, payload: outlineOf(payload) })
+    : new Response("", { status: 410 })), null);
 });
 
 test("Gmail reads MIME types case-insensitively and flags a partially read body at the depth limit", async () => {

@@ -501,33 +501,34 @@ export async function locateAttachment(ctx: Pick<GmailFetchContext, "fetchImpl" 
       throw new Error(`Gmail message HTTP ${response.status}`);
     }
     const json: unknown = await response.json();
-    if (!isRecord(json) || json.id !== id || !isRecord(json.payload)) return { kind: "missing" };
+    if (!isRecord(json) || json.id !== id || !isRecord(json.payload) || (!isRecord(json.payload.body) && !Array.isArray(json.payload.parts))) {
+      throw new Error("Gmail message response is incomplete or mismatched");
+    }
     for (const file of fileParts(json.payload as GmailPart)) if (file.id === input.attachment_id) return { kind: "part", part: file.part };
     return { kind: "part", part: null };
   };
   const outline = await read(true);
   if (outline.kind === "refused") return { refused: "needs_auth" };
   if (outline.kind === "missing") return null;
-  let part = outline.part, full = false;
-  // The outline goes a few levels down. A file deeper than that is looked for in the whole mail.
-  if (!part) {
+  let part = outline.part;
+  // The outline omits inline data and deep parts. Use the complete response for both the content and its current download ID.
+  if (!part || (!part.body?.attachmentId && part.body?.data === undefined)) {
     const whole = await read(false);
     if (whole.kind === "refused") return { refused: "needs_auth" };
     if (whole.kind === "missing") return null;
     part = whole.part;
-    full = true;
   }
   if (!part) return null;
-  if (part.body?.attachmentId) {
-    if (part.body.attachmentId === "." || part.body.attachmentId === "..") return null;
-    return { url: `https://${GMAIL_HOST}${partUrl(id, part.body.attachmentId)}`, json_field: { name: "data", encoding: "base64url" } };
+  const { attachmentId, data, size } = part.body ?? {};
+  if (attachmentId !== undefined) {
+    if (typeof attachmentId !== "string" || !attachmentId || attachmentId === "." || attachmentId === "..") throw new Error("Gmail attachment ID is invalid");
+    return { url: `https://${GMAIL_HOST}${partUrl(id, attachmentId)}`, json_field: { name: "data", encoding: "base64url" } };
   }
-  // Google puts a very small file into the message itself.
-  let data = part.body?.data;
-  if (data === undefined && !full) {
-    const whole = await read(false);
-    if (whole.kind === "refused") return { refused: "needs_auth" };
-    data = whole.kind === "part" ? whole.part?.body?.data : undefined;
+  // Buffer.from skips invalid characters. Only accept the exact base64url representation, padded or unpadded.
+  if (typeof data !== "string") throw new Error("Gmail attachment content is missing");
+  const bytes = Buffer.from(data, "base64url"), encoded = bytes.toString("base64url");
+  if ((size !== undefined && bytes.length !== size) || (data !== encoded && data !== encoded.padEnd(Math.ceil(encoded.length / 4) * 4, "="))) {
+    throw new Error("Gmail attachment content is invalid or truncated");
   }
-  return data === undefined ? null : { content_base64: Buffer.from(data, "base64url").toString("base64") };
+  return { content_base64: bytes.toString("base64") };
 }

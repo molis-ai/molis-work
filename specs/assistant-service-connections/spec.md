@@ -14,7 +14,7 @@
 
 ## 1. 用户目标与产品承诺
 
-2026-10-18 统筹结论（[审查及用户决定](https://github.com/molis-ai/molis-work/pull/661#issuecomment-6246058612)）：#661 保留为一个集成 PR，完成下述修订并同步已合入 #634、#709 的 main 后，由统筹复核最终 head、安排一次 full-suite。用户接受 `images.connections.list` 从 v1 升 v2，外部 MCP 工具名由 `images.connections.list__v1` 改为 `images.connections.list__v1`，旧名停用，调用方须改用新名。
+2026-10-18 统筹结论（[审查及用户决定](https://github.com/molis-ai/molis-work/pull/661#issuecomment-6246058612)）：#661 保留为一个集成 PR，完成下述修订并同步已合入 #634、#709 的 main 后，由统筹复核最终 head、安排一次 full-suite。用户接受 `images.connections.list` 从 v1 升 v2。当时外部 MCP 工具名由 `images.connections.list__v1` 改为 `images.connections.list__v2`，旧名停用，调用方须改用新名。此处记录的是 #661 当时的变更，后续版本调整见 [#1762](https://github.com/molis-ai/molis-work/pull/1762)。
 
 本轮修订沿用 ASC-07、ASC-14、ASC-22：HubSpot [官方安装脚本](https://api.hubapi.com/hub/cli/backend/hub-cli/latest/install.sh) 已明确忽略 `HUBSPOT_VERSION`、只下载 `latest`，[官方版本页](https://github.com/HubSpot/agent-cli/releases) 没有可固定版本的二进制附件，因此移除 HubSpot 的受管安装适配及安装下载源许可，保留已有 CLI 的登录、账号检测和业务读取（2026-12-03 起受管安装、下载源许可与 `security-invariants-native-cli` 一并作废，依据第 113 批 D5-04（`specs/slimming-and-unified-permissions/spec.md:962`：Host 不代装 CLI 与本机 MCP 程序，只探测本机有没有装；没装给官方安装指引，本人点「检查这台电脑」或「装好了，再检查」再查）；HubSpot 与其他 CLI 一样只探测、给官方安装指引、再检查）。准备受管安装时须在下载、建立请求或安装目录前明确拒绝；由 `tests/security-invariants-native-cli.test.ts` 验证拒绝错误码、零下载及无连接/安装副作用，既有 CLI 路径由 `tests/connector-cli.test.ts` 验证。同时补充 stdio MCP 的 Java、Ruby、Perl 加载环境变量拒绝项（`JAVA_TOOL_OPTIONS`、`_JAVA_OPTIONS`、`RUBYOPT`、`PERL5OPT`），由 `tests/security-invariants-local-mcp.test.ts` 逐项断言启动前拒绝；外部 MCP 无权限重连用例明确断言 `actions.forbidden`。旧 HTTP MCP 的 Prologue `credential_ref` 不加读取兼容，归维护八与连接库 1→2 同次处理，细节登记在防腐 spec §4.1；安全编号保留主线 S-35，本功能安装/跨入口 MCP 为 S-36、接入意图为 S-37，文档与用例同步。PowerShell 的 Graph 模块只由 PSGallery 固定版本，未另校验文件摘要，此边界不计为与原生发行物同等的校验和保证。
 
@@ -36,7 +36,7 @@
 | 已有 OAuth、token、CLI、MCP 连接方式及账号读取动作 | 连接管理主要是设置页流程；账号读取不代表所有业务 API 已登记 | [连接方式](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/host-connector-methods.ts)、[账号动作](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/connector-account-actions.ts) |
 | 个人助理按自己的身份使用当前作用域中的 Agent 动作，并有停用和操作确认机制 | 不能直接借用 Coding 或外部 Agent 的授权；需要让同一连接在正确授权下跨入口复用 | [助理授权](https://github.com/molis-ai/molis-work/blob/afe440dd874249291ee0f82463dbd8d76e8fe8e9/apps/local-host/src/assistant/assistant-authority.ts) |
 
-现行实现可对照[连接目录](../../apps/local-host/src/connectors/directory.ts)、[CLI](../../apps/local-host/src/connectors/cli.ts)、[MCP 目录与调用](../../apps/local-host/src/connectors/outbound-mcp.ts)、[账号动作](../../apps/local-host/src/connectors/actions.ts)、[助理动作上下文](../../apps/local-host/src/assistant/assistant-round-actions.ts)和[连接授权](../../apps/local-host/src/assistant/assistant-connection-authority.ts)。
+现行实现可对照[连接目录](../../horizontal/connectors/src/directory.ts)、[CLI](../../horizontal/connectors/src/cli.ts)、[MCP 目录与调用](../../horizontal/connectors/src/outbound-mcp.ts)、[账号动作](../../horizontal/connectors/src/actions.ts)、[助理动作上下文](../../apps/local-host/src/assistant/assistant-round-actions.ts)和[连接授权](../../apps/local-host/src/assistant/assistant-action-policy.ts)。
 
 ### 1.2 本次范围
 

@@ -5,6 +5,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
+import { moveTabToSide, openSideTool } from "./fixtures/workbench-bar.js";
 
 /** The workbench's frame as a person uses it (decisions 101 and 104; docs/design/whole-product): what opens, what gives way, what stays. */
 const chrome = sharedGoalChrome();
@@ -335,6 +336,117 @@ test("settings line up with the assistant input and leave room for the directory
   await aligned(general);
 });
 
+test("the side column follows the visible tools until resized and resumes on double-click", sandboxTimeout, async t => {
+  const b = await open(t, 1440, 900, ["lingguang"]);
+  if (!b) return;
+  const divider = ".side-panel-divider";
+  const files = '[data-side-tool="files"]';
+  const measure = async () => {
+    await b.settle();
+    const buttons = await b.evaluate<{ left: number; right: number; more: boolean }[]>(`[...document.querySelectorAll('[data-side-tools] > button')]
+      .filter(button => button.getClientRects().length).map(button => {
+        const { left, right } = button.getBoundingClientRect();
+        return { left, right, more: button.hasAttribute('data-side-more') };
+      })`);
+    const column = await b.box("[data-side-panel]");
+    assert.equal(await b.evaluate("Number(document.querySelector('.side-panel-divider').getAttribute('aria-valuenow'))"), column.width);
+    return { column, first: buttons[0]!, last: buttons.at(-1)! };
+  };
+  const aligned = async () => {
+    const { column, first, last } = await measure();
+    assert.equal(column.left, first.left);
+    assert.equal(column.right, last.right);
+    return { column, last };
+  };
+  await b.click(files);
+  const wide = await aligned();
+  await b.setViewport(800, 900);
+  const narrow = await aligned();
+  assert.equal(narrow.last.more, true, "More takes the last visible slot");
+  assert.ok(narrow.column.width < wide.column.width, "the tools in the menu take no width");
+  const search = await b.box("[data-side-files-filter]");
+  assert.ok(search.width >= 44 && search.left >= narrow.column.left && search.right <= narrow.column.right);
+
+  await b.click(divider);
+  await b.key("ArrowLeft");
+  const chosen = narrow.column.width + 24;
+  assert.equal((await measure()).column.width, chosen, "the first key step starts at the actual auto width");
+  await b.setViewport(1440, 900);
+  assert.equal((await measure()).column.width, chosen);
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-side-body=files]')?.checkVisibility()");
+  assert.equal((await measure()).column.width, chosen, "the manual width survives a reload");
+  const handle = await b.box(divider);
+  for (const clickCount of [1, 2]) for (const type of ["mousePressed", "mouseReleased"]) {
+    await b.command("Input.dispatchMouseEvent", { type, x: handle.left + handle.width / 2, y: handle.top + handle.height / 2,
+      button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount }, b.sessionId);
+  }
+  assert.equal((await aligned()).column.width, wide.column.width);
+  await b.setViewport(800, 900);
+  assert.equal((await aligned()).column.width, narrow.column.width);
+});
+
+test("narrow tools leave the browser address and discussion controls reachable", sandboxTimeout, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
+  if (!b) return;
+  await b.setViewport(1180, 900);
+  const url = b.origin + "/locale?lang=ja&next=" + encodeURIComponent(`/projects/${b.projectId}/`);
+  await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
+  await b.waitFor("document.querySelector('.side-tools-menu')");
+  await openSideTool(b, "browser");
+  await openSideTool(b, "discussion");
+  const controls = ["[data-browser-address]", "[data-browser-action=sites]", "[data-browser-action=give]",
+    "[data-discussion-topics-toggle]", "[data-discussion-find]", "[data-side-block=discussion] [data-side-close]"];
+  for (const width of [1180, 800]) {
+    await b.setViewport(width, 900);
+    await b.evaluate(settled);
+    const clipped: string[] = await b.evaluate(`${JSON.stringify(controls)}.filter(selector => {
+      const node = document.querySelector(selector), r = node.getBoundingClientRect();
+      return r.width < (node.matches("input") ? 44 : 24) || !node.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })`);
+    assert.deepEqual(clipped, [], "controls within the column at " + width);
+    await b.click("[data-browser-address]");
+    assert.equal(await b.evaluate("document.activeElement.matches('[data-browser-address]')"), true);
+  }
+});
+
+test("a tab moved to the side has room for both an existing card and a new one", sandboxTimeout, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!b) return;
+  await b.setViewport(1440, 900);
+  b.observePageClient(TODO, "window.uiForTest = host;");
+  const child = await pluginFrameBrowser(t, b, TODO);
+  await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${TODO}` }, b.sessionId));
+  await child.waitFor("window.uiForTest && uiForTest.scope.visible");
+  // A missing request shows a real card with a retry button. No sending provider is needed.
+  const ask = () => child.evaluate(`void (() => {
+    const place = document.body.appendChild(document.createElement('div'));
+    place.id = 'request'; place.style.cssText = 'position:fixed;left:6px;bottom:6px;width:calc(100vw - 12px)';
+    uiForTest.sendCard(place, { action: 'letters.send', request_id: 'missing' }).catch(() => {});
+  })()`);
+  const retry = `document.querySelector('[data-send-area] [data-framed-control="again"]')?.checkVisibility()`;
+  await ask();
+  await b.waitFor(retry);
+  await moveTabToSide(b);
+  await b.waitFor("document.querySelector('[data-side-pane-tab] iframe[data-plugin-frame]')?.checkVisibility()");
+  const width = "document.querySelector('[data-side-panel]').getBoundingClientRect().width";
+  const auto = await b.evaluate<number>(`(() => {
+    const tools = [...document.querySelectorAll('[data-side-tools] > button')].filter(button => button.getClientRects().length);
+    return tools.at(-1).getBoundingClientRect().right - tools[0].getBoundingClientRect().left;
+  })()`);
+  assert.ok(auto < 280);
+  for (const existing of [true, false]) {
+    if (!existing) await ask();
+    await b.waitFor(width + " === 320 && " + retry);
+    const handle = ".side-panel-divider";
+    await b.click(handle);
+    await b.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }, b.sessionId);
+    await b.command("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 }, b.sessionId);
+    await child.evaluate("document.getElementById('request').remove()");
+    await b.waitFor(width + " === " + auto + " && !document.querySelector('[data-send-area]')");
+  }
+});
+
 test("several blocks stand beside the work, the oldest folds for room, and the page they stand beside is not loaded again", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;
@@ -651,7 +763,8 @@ test("pages side by side or stacked are parted by space and one short line, and 
 });
 
 test("beside an open block a split too narrow for its pages takes the directory's room, and gives it back", sandboxTimeout, async t => {
-  const b = await open(t, 1300, 900);
+  // With the slimmer default column, 1300px can already fit two 400px pages and the directory.
+  const b = await open(t, 1140, 900);
   if (!b) return;
   const directory = () => b.evaluate<string>("document.querySelector('[data-workspace]').dataset.directory");
   await b.plugin(TODO);

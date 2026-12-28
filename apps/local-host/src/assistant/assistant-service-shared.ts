@@ -51,6 +51,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   attachments?: AssistantAttachmentPort;
   /** The person's own terminals in these conversations; absent where no page can show one. */
   terminals?: Pick<AssistantTerminals, "view">;
+  /** Whether what this action reads may go to the plugin that is given what comes of the conversation (decision 127). */
+  mayBeGiven?(plugin: string, project: string, view: ActionView): boolean;
   /** The default folder of a project or of the personal space, held for one round that names none; none where the Assistant may not read it. */
   defaultFolder?: import("./assistant-hosted.js").HoldFolder;
   /** A folder the person chose for an earlier round, held again for what goes on with that round; none where it cannot be used now. */

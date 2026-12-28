@@ -838,7 +838,7 @@ async function librarySetup(t: TestContext, home = false) {
     },
   } as AgentRuntimeAdapter);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
-  const consumer = callerPlugin("library", {}), other = callerPlugin("library-other", {}), bystander = callerPlugin("library-bystander");
+  const consumer = callerPlugin("library", { "workspace:read": true }), other = callerPlugin("library-other", {}), bystander = callerPlugin("library-bystander");
   // A plugin carrying Coding's own agent declaration, `mcp: true` included: what the product's Coding asks the library with.
   // Coding's roles carry catalog Skills, so a Manifest declaring them declares `skills:read` too (127-3).
   // It has no action of Coding's, so it names none for its rounds' materials.

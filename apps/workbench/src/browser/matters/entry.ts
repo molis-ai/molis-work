@@ -1,5 +1,5 @@
 import { toggleMatterFolder } from "../matter-folders.js";
-import { keepNote } from "../decision-note.js";
+import { keepNote, shareNote } from "../decision-note.js";
 import { format, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -80,6 +80,8 @@ interface MattersState {
   askingDay: { id: string; kind: string } | undefined;
   earlierOpen: boolean;
   page: HTMLElement | null;
+  menu: HTMLElement | null;
+  menuDrawn: string;
   just: Just | undefined;
   calm: number;
   calmTimer: number;
@@ -123,20 +125,26 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   if (!target) return;
   const { host, state, path, draw, park, holdCalm, ports, openJot, goTo, leave, wide, keep, drawBeside, load, openThing, unfold, begin, chooseDay, finish, change } = ctrl;
   const { list, things, settled } = state;
+  const menu = state.menu?.contains(target) ? state.menu : null, surface = menu ?? state.page;
   if (Date.now() < state.calm && target.closest('[data-stop="now"]')) { event.preventDefault(); event.stopImmediatePropagation(); return; }
   const read = path(), at = (key: string | undefined) => read.now.find(step => step.key === key), data = target.dataset;
-  if (target.closest("[data-task-decision]")) { state.stood = read.now[0]; state.answered = state.stood?.key ?? ""; return; }
+  if (target.closest("[data-task-decision]")) {
+    if (target.matches("[data-decision-send],[data-decision-answer]:not([data-decision-answer=revise])")) {
+      state.stood = read.now[0]; state.answered = state.stood?.key ?? "";
+    }
+    return;
+  }
   if (data.mtFace) { state.face = data.mtFace as typeof state.face; state.open = ""; state.starting = ""; draw(`[data-mt-face="${state.face}"]`); if (state.face === "line") park(); }
   else if ("mtJot" in data) openJot(target);
   else if ("mtArrange" in data) openArrange(ports(), target);
-  else if (data.mtOff) { const step = at(data.mtOff); if (step) host.line.putOff(step, target, document.body); }
+  else if (data.mtOff) { const step = at(data.mtOff); if (step) host.line.putOff(step, target, menu ?? document.body); }
   else if (data.mtGo || data.mtBack) { const step = at(data.mtGo || data.mtBack); if (step) goTo(step); }
   else if (data.mtFinish) { const step = at(data.mtFinish); if (step) void finish(step); }
   else if (data.mtPass) { const step = at(data.mtPass); if (step) { host.line.passOver(step); state.stood = undefined; } }
   else if (data.mtUndo) { const one = state.just?.step.key === data.mtUndo ? state.just : settled.find(row => row.key === data.mtUndo); one?.undo?.(); }
-  else if (data.mtFirst) { const step = at(data.mtFirst); state.starting = ""; if (step) void change("/api/mainline/first", { subject: step.subject }).then(done => { if (done) { state.stood = step; draw(); holdCalm(250); state.page?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (state.beside && state.stood) goTo(state.stood); } }); }
+  else if (data.mtFirst) { const step = at(data.mtFirst); state.starting = ""; if (step) void change("/api/mainline/first", { subject: step.subject }).then(done => { if (done) { state.stood = step; draw(); holdCalm(250); surface?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (!state.menu && state.beside && state.stood) goTo(state.stood); } }); }
   else if (data.mtAhead) { const step = read.ahead.find(one => one.key === data.mtAhead); if (step?.way.code === "put_off") { state.stood = { ...step, reason: { code: "chosen" } }; host.line.takeBack(step.subject.id); } else if (step?.item_id) void unfold("ahead:" + step.key, step.item_id, true); else if (step) { const place = placeOf(step); if (place) host.openPlace(place); } }
-  else if (data.mtStart) { state.starting = data.mtStart; draw(); park(); state.page?.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary')?.focus({ preventScroll: true }); }
+  else if (data.mtStart) { state.starting = data.mtStart; draw(); if (menu) void load(state.starting); park(); surface?.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary')?.focus({ preventScroll: true }); }
   else if (data.mtWay) void begin(data.mtOf!, data.mtWay);
   else if ("mtDay" in data) void chooseDay(target, data.mtDay!);
   else if ("mtEarlier" in data) { state.earlierOpen = true; draw(); }
@@ -186,17 +194,28 @@ function handleMatterSubmit(ctrl: MattersControls, event: SubmitEvent): void {
 }
 
 function handleMatterKeys(ctrl: MattersControls, event: KeyboardEvent): void {
-  const { list } = ctrl.state, row = (event.target as Element).closest<HTMLElement>("[data-mt-item]");
-  if (event.altKey && row && list.by === "group" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+  const { state } = ctrl, row = (event.target as Element).closest<HTMLElement>("[data-mt-item]");
+  const list = event.currentTarget === state.page && state.face === "all" ? state.list : undefined;
+  if (event.altKey && row && list?.by === "group" && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
     event.preventDefault(); moveByKey(ctrl.ports(), row.dataset.mtItem!, event.key === "ArrowDown");
-  } else if (event.key === "Escape" && !event.isComposing && (list.adding || list.editing || list.renaming || list.asking || list.selected || ctrl.state.askingDay)) {
+  } else if (event.key === "Escape" && !event.isComposing) {
+    if (list) {
+      if (!list.adding && !list.editing && !list.renaming && !list.asking && !list.selected) return;
+      list.adding = false; list.editing = list.renaming = ""; list.asking = undefined; delete list.selected;
+    } else if (state.askingDay) state.askingDay = undefined;
+    else return;
     event.preventDefault(); event.stopPropagation();
-    list.adding = false; list.editing = list.renaming = ""; list.asking = ctrl.state.askingDay = undefined; delete list.selected;
     (document.activeElement as HTMLElement | null)?.blur(); ctrl.draw();
   }
 }
 
-function paintMattersPage(
+function parkLine(box: HTMLElement | null, inset: number): void {
+  const stage = box?.querySelector<HTMLElement>('[data-stop="now"],[data-stop="just"],[data-stop="clear"]');
+  if (box && stage) box.scrollTop = Math.max(0, stage.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - inset);
+}
+
+/** Both places take the very same line, including its owner's questions. Only their frame, scrolling and focus differ. */
+function paintMatters(
   host: MattersHost,
   state: MattersState,
   path: () => WorkPath,
@@ -206,14 +225,33 @@ function paintMattersPage(
   park: () => void,
   focus?: string,
 ): void {
-  const { page, list } = state;
-  if (!page) return;
+  const { page, list, menu } = state;
+  if (!page && !menu) return;
   const all = host.view.read(), read = path(), loadState = host.view.state();
+  const ready = all.mainline.revision && host.line.read().ready;
+  let projected: ReturnType<typeof pathView> | undefined;
+  const line = (surface: "page" | "menu") => renderPath(projected ??= pathView(read), surface);
+  if (menu) {
+    // The switcher already owns the retry action and the inline editor for an empty project.
+    const html = ready ? line("menu") : !all.mainline.revision ? "" : renderMattersLoading();
+    if (html !== state.menuDrawn) {
+      const from = marksOf(menu), at = document.activeElement instanceof HTMLElement && menu.contains(document.activeElement) ? focusKey(document.activeElement) : "";
+      const before = menu.querySelector<HTMLElement>("[data-stop=now]")?.dataset.mtKey, top = menu.scrollTop;
+      state.menuDrawn = html; keepNote(menu, () => { menu.innerHTML = html; });
+      window.molisEnhanceDateInputs?.(menu);
+      if (before && before === menu.querySelector<HTMLElement>("[data-stop=now]")?.dataset.mtKey) menu.scrollTop = top;
+      else parkLine(menu, 68);
+      fly(from, menu, 380);
+      if (at && !focus) menu.querySelector<HTMLElement>(at)?.focus({ preventScroll: true });
+    }
+    if (focus && !menu.hidden) { menu.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true }); focus = undefined; }
+  }
+  if (!page) return;
   const faceHtml = () => {
     if (loadState === "error" && !all.mainline.revision) return renderMattersFailed();
-    if (!all.mainline.revision || !host.line.read().ready) return renderMattersLoading();
-    if (!all.mainline.items.length && !read.now.length && !read.ahead.length) return renderMattersEmpty();
-    if (state.face === "line") return `<div class="mt-face">${renderPath(pathView(read))}</div>`;
+    if (!ready) return renderMattersLoading();
+    if (!all.mainline.items.length && !read.now.length && !read.ahead.length && !read.done.length && !state.just && !state.settled.length) return renderMattersEmpty();
+    if (state.face === "line") return `<div class="mt-face">${line("page")}</div>`;
     const under = (id: string) => (list.renaming === id ? renderMatterRename(id, itemName(all, id)) : renderDayAsk(all, list.asking, id)) || (state.open === id ? matterInside(all, state.things, host.pluginTitle, id) : undefined);
     return `<div class="mt-face">${renderMatterList(listGroups(all, read, list.by, { open: state.open, plugin: host.pluginTitle, editing: list.editing, ...(list.selected ? { selected: list.selected } : {}), under }),
       { count: all.mainline.completed_total, open: list.doneOpen, rows: all.mainline.completed.map(id => ({ id, title: itemName(all, id) })) }, { movable: list.by === "group" && !list.selected, adding: list.adding, ...(list.selected ? { selected: list.selected.size } : {}) })}</div>`;
@@ -307,12 +345,14 @@ export function createMatters(host: MattersHost) {
     list: { by: "group", editing: "", adding: false, renaming: "", doneOpen: false },
     things: new Map(), begun: new Set(), settled: [],
     face: "line", open: "", starting: "", askingDay: undefined, earlierOpen: false,
-    page: null, just: undefined, calm: 0, calmTimer: 0, beat: 0, stood: undefined, answered: "", drawn: "",
+    page: null, menu: null, menuDrawn: "", just: undefined, calm: 0, calmTimer: 0, beat: 0, stood: undefined, answered: "", drawn: "",
     shown: false, beside: null, rail: null, strip: null, forgetting: "",
   };
+  const active = () => state.menu ?? state.page;
+  const viewing = () => Boolean(state.shown || state.beside || state.menu);
   const syncCalm = () => {
     const left = state.calm - Date.now(), on = left > 0;
-    for (const part of [state.page, state.rail, state.strip]) part?.toggleAttribute("data-calm", on);
+    for (const part of [state.page, state.menu, state.rail, state.strip]) part?.toggleAttribute("data-calm", on);
     clearTimeout(state.calmTimer);
     if (on) state.calmTimer = window.setTimeout(syncCalm, left);
   };
@@ -330,18 +370,18 @@ export function createMatters(host: MattersHost) {
   const scroller = () => state.page?.querySelector<HTMLElement>(".mt-scroll") ?? null;
   /** What stands before the person stays at one height; what is done goes up past it. */
   const park = () => {
-    const box = scroller(), stage = box?.querySelector<HTMLElement>('[data-stop="now"],[data-stop="just"]');
-    if (box && stage && state.face === "line") box.scrollTop = Math.max(0, stage.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 96);
+    if (state.face === "line") parkLine(scroller(), 96);
+    parkLine(state.menu, 68);
   };
   const related = createMatterContents(host);
-  const drawPage = (focus?: string) => { paintMattersPage(host, state, path, pathView, holds, scroller, park, focus); related.draw(); };
+  const drawPage = (focus?: string) => { paintMatters(host, state, path, pathView, holds, scroller, park, focus); related.draw(); };
   const press = (event: MouseEvent) => handleMatterPress(ctrl, event);
   const drawBeside = () => paintMattersBeside(host, state, path, pathView, isHere, press, syncCalm);
   const draw = (focus?: string) => { drawPage(focus); drawBeside(); };
   /** What comes by itself waits for a press under way: a button drawn anew between its press and its release gets no click. */
-  const unpressed = afterPress(target => [state.page, state.rail, state.strip].some(part => part?.contains(target)));
+  const unpressed = afterPress(target => [state.page, state.menu, state.rail, state.strip].some(part => part?.contains(target)));
 
-  const withLine = () => { const at = document.activeElement; return !at || at === document.body || Boolean(state.page?.contains(at) && !holds() || state.rail?.contains(at) || state.strip?.contains(at)); };
+  const withLine = () => { const at = document.activeElement; return !at || at === document.body || Boolean(active()?.contains(at) && !at.matches("input,textarea") || state.rail?.contains(at) || state.strip?.contains(at)); };
   const settle = () => {
     clearTimeout(state.beat);
     if (!state.just) return;
@@ -349,8 +389,8 @@ export function createMatters(host: MattersHost) {
     state.just = undefined; holdCalm(CALM_MS); state.stood = path().now[0]; draw();
     // The keyboard goes on with the line only when it was there: whoever has begun to write somewhere else is not taken away from it.
     const here = withLine();
-    if (here) state.page?.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary, [data-stop="clear"] .mt-title')?.focus({ preventScroll: true });
-    if (state.beside && state.stood && !isHere(state.stood)) goTo(state.stood, here);
+    if (here) active()?.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary, [data-stop="clear"] .mt-title')?.focus({ preventScroll: true });
+    if (!state.menu && state.beside && state.stood && !isHere(state.stood)) goTo(state.stood, here);
   };
   const showJust = (step: WorkPathNow, title: string, undo?: () => void) => { clearTimeout(state.beat); state.just = { step, title, ...(undo ? { undo } : {}) }; state.starting = ""; draw(); state.beat = window.setTimeout(() => unpressed(settle), still() ? 900 : SETTLES_MS); };
   const forgetFirst = (now: readonly WorkPathNow[]) => {
@@ -360,6 +400,8 @@ export function createMatters(host: MattersHost) {
     void host.call("/api/mainline/first", { subject: null }).then(() => host.view.refresh(), () => { /* it is tried again after the next change */ });
   };
   const changed = () => {
+    if (!viewing()) return;
+    if (!host.line.read().ready) { draw(); return; }
     const now = path().now, was = state.stood;
     if (!state.just && was && state.answered === was.key && !now.some(step => step.key === was.key && asksOf(step) === asksOf(was))) { state.answered = ""; showJust(was, titleOf(was)); return; }
     if (!state.just) {
@@ -377,7 +419,7 @@ export function createMatters(host: MattersHost) {
   const ports = (): ListPorts => ({ host, state: state.list, draw, change, inside: id => { state.open = ""; void unfold(id, id); } });
   const keep = () => { try { if (state.beside) sessionStorage.setItem(RIDE, JSON.stringify(state.beside)); else sessionStorage.removeItem(RIDE); } catch { /* this window only */ } };
   const goTo = (step: WorkPathNow, move = true) => {
-    const place = placeOf(step), from: Marks = marksOf(state.rail ?? state.page);
+    const place = placeOf(step), from: Marks = marksOf(state.menu ?? state.rail ?? state.page);
     // A conversation or a message opens beside the page and covers none of it: the line stays where it is.
     if (place && STANDS_BESIDE.has(place.surface)) { host.openPlace(place); return; }
     if (!state.beside) { state.beside = { side: "line" }; keep(); host.line.whole(true); host.column.lend(true); }
@@ -385,15 +427,16 @@ export function createMatters(host: MattersHost) {
     if (path().now[0]?.key !== step.key) { state.stood = step; void change("/api/mainline/first", { subject: step.subject }); }
     requestAnimationFrame(() => { drawBeside(); if (move) (state.rail ?? state.strip)?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); if (state.rail) fly(from, state.rail, 720); });
   };
-  const leave = () => { if (!state.beside) return; state.beside = null; keep(); drawBeside(); host.column.lend(false); host.line.whole(state.shown); };
-  const wide = () => { const from = marksOf(state.rail); leave(); state.face = "line"; host.openPage(); requestAnimationFrame(() => { draw(); park(); if (state.page) fly(from, state.page, 720); }); };
+  const leave = () => { if (!state.beside) return; state.beside = null; keep(); drawBeside(); host.column.lend(false); host.line.whole(viewing()); };
+  const wide = () => { const from = marksOf(state.menu ?? state.rail); leave(); state.face = "line"; host.openPage(); requestAnimationFrame(() => { draw(); park(); if (state.page) fly(from, state.page, 720); }); };
   const load = async (id: string) => { try { const read = await host.call<{ entries: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: id }); state.things.set(id, read.entries); } catch (error) { host.toast(error, true); state.things.set(id, state.things.get(id) ?? []); } unpressed(draw); };
   const openThing = (id: string, entry: MainlineContentEntryView) => { const step = path().now.find(one => one.item_id === id && placeOf(one)?.id === entry.open?.id); if (step) goTo(step); else if (entry.open) host.openPlace({ kind: "item", ...entry.open }); else void host.openObject(entry.subject); };
   const unfold = async (key: string, id: string, choose = false) => { state.open = state.open === key ? "" : key; draw(); if (!state.open) return; await load(id); const only = choose && state.open === key ? matterThings(view(), state.things, id) : undefined; if (only?.length === 1 && only[0]!.state === "ok" && only[0]!.subject.kind !== "workspace_folder") { state.open = ""; draw(); openThing(id, only[0]!); } };
   const begin = (id: string, way: string) => beginMatterWay(host, state, change, draw, id, way);
   const chooseDay = async (node: HTMLElement, date: string) => {
-    const id = node.dataset.mtOf!, kind = node.dataset.mtKind!; state.askingDay = state.list.asking = undefined;
-    if (await change("/api/mainline/items/convert", { item_id: id, kind, request_id: crypto.randomUUID(), ...(date ? { date } : {}) }, state.face === "all" ? tail(id) : '[data-stop="now"] .mt-title') && state.starting === id) { state.starting = ""; draw(); }
+    const id = node.dataset.mtOf!, kind = node.dataset.mtKind!, row = node.closest("[data-mt-item]");
+    if (row) state.list.asking = undefined; else state.askingDay = undefined;
+    if (await change("/api/mainline/items/convert", { item_id: id, kind, request_id: crypto.randomUUID(), ...(date ? { date } : {}) }, row ? tail(id) : '[data-stop="now"] .mt-title') && state.starting === id) { state.starting = ""; draw(); }
   };
   const finish = async (step: WorkPathNow, completed = true) => {
     try { await host.call("/api/mainline/objects/complete", { subject: step.subject, completed }); }
@@ -419,25 +462,45 @@ export function createMatters(host: MattersHost) {
   host.column.changed(() => { if (state.beside) drawBeside(); });
   try { const kept = JSON.parse(sessionStorage.getItem(RIDE) ?? "null") as Beside | null; if (kept?.side) { state.beside = kept; host.line.whole(true); host.column.lend(true); } } catch { /* starts closed */ }
 
+  const bind = (root: HTMLElement) => {
+    root.dataset.mattersBound = "";
+    root.addEventListener("click", press, true);
+    root.addEventListener("keydown", event => handleMatterKeys(ctrl, event));
+    root.addEventListener("input", ({ target }) => {
+      if (target instanceof HTMLTextAreaElement && target.matches("[data-decision-note]")) shareNote(target, root === state.menu ? state.page : state.menu);
+    });
+    root.addEventListener("change", event => { const input = event.target as HTMLInputElement;
+      // While a year is typed the field already gives whole dates, of the year 2, then 20.
+      if ("mtDayOther" in input.dataset && Number(input.value.slice(0, 4)) >= 1000) void chooseDay(input, input.value); });
+  };
   return {
+    wide,
+    menu(root: HTMLElement | null) {
+      if (root === state.menu) return;
+      if (!root && state.menu) { const old = state.menu; keepNote(old, () => old.replaceChildren()); old.removeAttribute("data-calm"); }
+      if (root && !viewing()) state.stood = undefined;
+      state.menu = root; state.menuDrawn = "";
+      host.line.whole(viewing());
+      if (!root) return;
+      if (!root.dataset.mattersBound) bind(root);
+      if (state.starting) void load(state.starting);
+      state.stood = path().now[0]; draw(); syncCalm();
+    },
     /** The page's own tab is open: `root` is where it is drawn, null once it is closed; `inView`: it is in one of the panes now. */
     show(root: HTMLElement | null, inView = false): void {
       related.mount(inView ? root : null);
       const came = inView && !state.shown;
-      state.shown = inView; host.line.whole(state.shown || Boolean(state.beside));
+      state.shown = inView; host.line.whole(viewing());
       // Coming back to it is a new look: what stands first now stands before the person.
-      if (came && !state.beside) state.stood = undefined;
+      if (came && !state.beside && !state.menu) state.stood = undefined;
       if (root === state.page) { if (came) state.stood = path().now[0]; draw(); return; }
       state.page = root; state.drawn = "";
       if (!root) return;
       if (!root.dataset.mattersBound) {
-        root.dataset.mattersBound = "";
-        root.addEventListener("click", press, true); root.addEventListener("submit", event => handleMatterSubmit(ctrl, event)); root.addEventListener("keydown", event => handleMatterKeys(ctrl, event)); bindDragging(ports, root);
-        root.addEventListener("change", event => { const input = event.target as HTMLInputElement;
-          // While a year is typed the field already gives whole dates, of the year 2, then 20.
-          if ("mtDayOther" in input.dataset && Number(input.value.slice(0, 4)) >= 1000) void chooseDay(input, input.value); });
+        bind(root); root.addEventListener("submit", event => handleMatterSubmit(ctrl, event)); bindDragging(ports, root);
       }
-      void host.view.refresh(); state.stood = path().now[0]; draw(); syncCalm(); park();
+      if (host.view.state() !== "loading") void host.view.refresh();
+      state.stood = path().now[0]; draw(); syncCalm(); park();
       if (document.activeElement === document.body) root.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary')?.focus({ preventScroll: true });
     },
     /** The page came to the front: the line beside another page is over. */

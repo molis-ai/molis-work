@@ -243,7 +243,7 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
         await end(ref);
         if (!index.continued_by) await deps.conversationBoards.remove(index.ref.id);
       }
-      for (const id of await purgeConversations(deps, owned)) deps.state.sessions.delete(id);
+      for (const id of await purgeConversations(deps, owned)) { deps.state.sessions.delete(id); deps.state.sourceLinks.delete(id); }
       await deps.conversationBoards.removeProject(projectId);
       await deps.mcpLibrary.removeProject(projectId);
     },

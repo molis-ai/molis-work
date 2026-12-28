@@ -189,9 +189,11 @@ function projectNowView(step: WorkPathNow, { view, pluginTitle, questions: rende
     ? renderButton({ variant: go ? "secondary" : "primary", size: "sm", label: t.text("workbench.matters.is-done"), attrs: { "data-mt-finish": step.key } })
     : renderButton({ variant: "secondary", size: "sm", label: t.text("workbench.matters.next-one"), attrs: { "data-mt-pass": step.key } });
   const there = questions ? undefined : renderButton({ variant: "primary", size: "sm", label: t.text(can ? "workbench.matters.done-next" : "workbench.matters.next-one"), attrs: { [can ? "data-mt-finish" : "data-mt-pass"]: step.key } });
+  const at = "since" in step.reason ? step.reason.since : step.asks[0]?.updated_at;
   const who = step.reason.code === "asked" || step.reason.code === "chosen" && step.asks.length ? step.asks[0]!.executor.label : "";
   return {
     key: step.key, ...(step.item_id ? { itemId: step.item_id } : {}), state: "now", lead: leadOf(step.reason), why: whyOf(step, matter), title: titleOf(step), canPutOff: true,
+    ...(at ? { when: localDate(new Date(at)) === localDate(new Date()) ? format.date(at, "time") : dayWords(at) } : {}),
     ...(questions ? { body: questions } : {}), ...(source ? { source } : {}),
     actions: questions ? "" : go + pass, ...(there ? { there } : {}),
     ...(who && questions ? { after: { lead: t.text("workbench.matters.after"), rows: [t.text("workbench.matters.goes-on", { who, title: step.asks[0]!.title })] } } : {}),
@@ -207,7 +209,7 @@ function projectJustView({ step, title, undo }: Just, path: WorkPath): PathNowVi
   };
 }
 
-function projectStartView(id: string, { view, askingDay }: PathProjectionInput): PathNowView {
+function projectStartView(id: string, { view, askingDay, things, pluginTitle }: PathProjectionInput): PathNowView {
   const begun = begunBefore(view, id);
   const convert = view.resolved[id]?.light ? view.sources.filter(source => source.create).map(source => ({ key: "convert:" + source.kind, label: source.create_title ?? t.text("workbench.mainline.convert-to", { kind: source.label }), icon: "flag" as PluginIconName })) : [];
   const makes = view.makes.map(make => ({ key: "make:" + make.station, label: t.text("workbench.matters.make", { kind: make.label }), icon: make.icon as PluginIconName }));
@@ -217,6 +219,7 @@ function projectStartView(id: string, { view, askingDay }: PathProjectionInput):
     why: t.text(begun ? "workbench.matters.why-resting" : "workbench.matters.why-start"),
     title: itemName(view, id), canPutOff: false,
     body: renderDayAsk(view, askingDay, id) || renderMatterStart(id, [...convert, ...makes]),
+    inside: matterInside(view, things, pluginTitle, id),
     actions: "",
   };
 }

@@ -8,7 +8,7 @@ import { renderAssistantDock } from "./assistant-dock.js";
 import { renderJotPanel } from "./project-home.js";
 import { renderWorkLine } from "./work-line-parts.js";
 import { renderSideTools, type SideTab, type SideViews } from "./side-panel.js";
-import { PLATFORM_NAVIGATION, platformNavigationHint } from "./platform-surfaces.js";
+import { platformPickerHints } from "./platform-surfaces.js";
 
 export interface ImmersiveShellPrimitives {
   readText(value: string): string;
@@ -113,7 +113,7 @@ export function renderPluginRail(
   const islands = islandPlugins(directory, everyone);
   const summaries = pluginStageSummaries(directory);
   // A summary is the Plugin's own text, so it is English in that Plugin's own words and nobody else's.
-  const hints: Record<string, string> = { ...Object.fromEntries(Object.entries(summaries).map(([id, { summary }]) => [id, summary])), ...Object.fromEntries(PLATFORM_NAVIGATION.map(({ id }) => [id, platformNavigationHint(id)])) };
+  const hints: Record<string, string> = { ...Object.fromEntries(Object.entries(summaries).map(([id, { summary }]) => [id, summary])), ...platformPickerHints() };
   const names = new Map<string, string>([...entries, ...islands].map(plugin => [plugin.id, plugin.label]));
   const sitesOf = new Map(cards.map(card => [card.id, card.sites]));
   const zoned = (html: string, zone: string) => html.replace("<button ", `<button data-rail-zone="${zone}" `).replace("<a ", `<a data-rail-zone="${zone}" `);
@@ -223,7 +223,7 @@ export interface BottomBarNavigation {
   /** The platform's own surfaces (the plugin studio) get their row beside the market (47-1 C); the shell page always gives them. */
   readonly hostSurfaces?: boolean;
   readonly directory?: PluginDirectory;
-  readonly personalSpace?: boolean;
+  readonly projectId: string | undefined;
 }
 
 /**
@@ -234,23 +234,25 @@ export interface BottomBarNavigation {
  */
 export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: { sideTabs?: readonly SideTab[]; sideViews?: SideViews; nav?: BottomBarNavigation } = {}): string {
   const { icon } = primitives, { nav } = parts;
+  const personalSpace = nav?.projectId === "personal";
+  const projectPanel = nav?.projectId && !personalSpace ? ' data-project-panel="matters"' : " data-project-panel";
   const opens = (panel: string) => ({ "data-bar-menu": panel, "aria-expanded": "false", "aria-controls": `bar-panel-${panel}` });
   const you = uiText.text("workbench.bar.you"), project = uiText.text("workbench.bar.project"), plugins = uiText.text("workbench.bar.plugins"), publish = uiText.text("workbench.publishing.waiting");
   const circles = renderBarCircles({ label: uiText.text("workbench.bar.circles"), items: [
     { icon: "user", label: you, attrs: { "data-account-link": "", "data-bar-you": "", "aria-haspopup": "menu", "aria-expanded": "false" } },
-    { icon: nav?.personalSpace ? "home" : "folder", label: project, attrs: opens("projects") },
+    { icon: personalSpace ? "home" : "folder", label: project, attrs: opens("projects") },
     { icon: "grid", label: plugins, attrs: opens("plugins") },
     // Publishing is from the personal space: the circle comes with the first thing put aside (browser/publishing/personal.ts).
-    ...(nav?.personalSpace ? [{ icon: "upload" as const, label: publish, attrs: { ...opens("publish"), "aria-haspopup": "dialog", hidden: true } }] : []),
+    ...(personalSpace ? [{ icon: "upload" as const, label: publish, attrs: { ...opens("publish"), "aria-haspopup": "dialog", hidden: true } }] : []),
   ] });
   const panel = (id: string, label: string, body: string, attrs = "") =>
     `<div class="bar-panel bar-panel--${id}" id="bar-panel-${id}" data-bar-panel="${id}" role="region" aria-label="${label}"${attrs} hidden>${body}</div>`;
   const find = uiText("workbench.plugin-panel.find");
-  const panels = nav ? `<template data-account-menu-rows>${nav.personal}</template>${panel("projects", uiText("workbench.settings-navigation.switch-project"), nav.projects, " data-project-panel")}${
-    nav.personalSpace ? "" : panel("jot", uiText("workbench.jot.panel-title"), renderJotPanel(), ' data-bar-from="projects"')}${
+  const panels = nav ? `<template data-account-menu-rows>${nav.personal}</template>${panel("projects", uiText("workbench.settings-navigation.switch-project"), nav.projects, projectPanel)}${
+    personalSpace ? "" : panel("jot", uiText("workbench.jot.panel-title"), renderJotPanel(), ' data-bar-from="projects"')}${
     panel("plugins", uiText("workbench.bar.plugins"), `<label class="plugin-panel-find">${icon("search")}<input class="mw-input" type="search" data-plugin-find placeholder="${find}" aria-label="${find}" autocomplete="off" enterkeyhint="go"></label>
       <p class="plugin-panel-head" data-plugin-panel-head><span>${uiText("workbench.plugin-panel.in-use")}</span><small>${uiText("workbench.plugin-panel.beside-hint")}</small></p>${nav.rail}<p class="plugin-panel-none" data-plugin-panel-none role="status" hidden>${uiText("workbench.immersive-shell.no-matching-plugins")}</p>${
-      renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces, nav.directory)}`, " data-plugin-panel")}${nav.personalSpace ? panel("publish", uiText("workbench.publishing.waiting"), "") : ""}` : "";
+      renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces, nav.directory)}`, " data-plugin-panel")}${personalSpace ? panel("publish", uiText("workbench.publishing.waiting"), "") : ""}` : "";
   return `<div class="workbench-bar" data-work-bar aria-label="${uiText("workbench.immersive-shell.bottom-bar")}">${
     renderWorkLine({ before: circles, slot: renderAssistantDock(primitives), after: renderSideTools(parts.sideTabs ?? [], parts.sideViews) })}${panels}</div>`;
 }

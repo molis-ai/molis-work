@@ -9,11 +9,10 @@ export { PLATFORM_SURFACE_CLIENT_PATHS } from "./platform-client-paths.js";
 
 interface Navigation {
   readonly glyph: PluginIconName;
-  readonly group: UiViewGroup;
-  readonly order: number;
   readonly hue: UiViewHue;
   readonly label: OwnedTextRef;
-  readonly hint: OwnedTextRef;
+  /** Only pages with this placement are offered alongside plugins in the picker and the new-tab menu. */
+  readonly picker?: { readonly group: UiViewGroup; readonly order: number; readonly hint: OwnedTextRef };
 }
 
 type ShellPage = {
@@ -45,9 +44,9 @@ interface HomePart {
 export const PLATFORM_SURFACES = [
   {
     id: "artifacts", provider_id: "system.artifacts", mount: "fragment", accepts_objects: true,
-    navigation: { glyph: "package", group: "make", order: 60, hue: "pink",
+    navigation: { glyph: "package", hue: "pink",
       label: { owner: "workbench", key: "workbench.artifacts.navigation-name" },
-      hint: { owner: "workbench", key: "workbench.artifacts.navigation-hint" } },
+      picker: { group: "make", order: 60, hint: { owner: "workbench", key: "workbench.artifacts.navigation-hint" } } },
     scope: "project", prefixes: ["/artifacts", "/api/artifacts"], access: "version-owner",
   },
   {
@@ -58,9 +57,9 @@ export const PLATFORM_SURFACES = [
   },
   {
     id: "sessions", provider_id: SESSIONS_PROVIDER_ID, mount: "deferred", accepts_objects: true,
-    navigation: { glyph: "history", group: "make", order: 65, hue: "indigo",
+    navigation: { glyph: "history", hue: "indigo",
       label: { owner: "workbench", key: "workbench.sessions.navigation-name" },
-      hint: { owner: "workbench", key: "workbench.sessions.navigation-hint" } },
+      picker: { group: "make", order: 65, hint: { owner: "workbench", key: "workbench.sessions.navigation-hint" } } },
     client: { path: PLATFORM_SURFACE_CLIENT_PATHS.sessions },
     search_row: PLATFORM_SURFACE_SEARCH_ROWS.sessions,
     scope: "project-or-home", prefixes: ["/api/sessions"], access: "local-owner",
@@ -68,9 +67,7 @@ export const PLATFORM_SURFACES = [
   {
     // Its data is the memory service's own `/api/memory`, the same in every project: there is no route of its own here.
     id: "memory", provider_id: MEMORY_PROVIDER_ID, mount: "deferred", accepts_objects: false,
-    navigation: { glyph: "note", group: "personal", order: 70, hue: "indigo",
-      label: { owner: "workbench", key: "workbench.memory-page.title" },
-      hint: { owner: "workbench", key: "workbench.memory-page.navigation-hint" } },
+    navigation: { glyph: "note", hue: "indigo", label: { owner: "workbench", key: "workbench.memory-page.title" } },
     client: { path: PLATFORM_SURFACE_CLIENT_PATHS.memory },
     scope: "project-or-home", prefixes: [], access: "local-owner",
   },

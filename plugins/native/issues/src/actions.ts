@@ -367,8 +367,10 @@ const action = <Output>() => <const S extends ActionSchema>(name: string, label:
   });
 // A new record can be taken back while unchanged using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
 const undo = { capability_id: "issues.discard", input: { id: "id", creation_token: "creation_token" } };
-const prepare = action<{ draft_id: string }>()("prepare", "准备问题草稿", "Prepare a draft in the current space with the person's original words, screenshots and reported page.", "local_write", draftInput, object({ draft_id: id }), ["user"]);
-const cancel = action<{ saved_id: string | null }>()("cancel_capture", "取消问题草稿", "Cancel an unsaved draft and discard its temporary screenshots. If already saved, return the issue ID.", "local_write", object({ draft_id: id }), object({ saved_id: { type: ["string", "null"] } }), ["user"]);
+/** A draft on the page is not a record yet; giving one up leaves a record it already became as it was. */
+const aboutDraft = { result_subject: false } as const;
+const prepare = action<{ draft_id: string }>()("prepare", "准备问题草稿", "Prepare a draft in the current space with the person's original words, screenshots and reported page.", "local_write", draftInput, object({ draft_id: id }), ["user"], aboutDraft);
+const cancel = action<{ saved_id: string | null }>()("cancel_capture", "取消问题草稿", "Cancel an unsaved draft and discard its temporary screenshots. If already saved, return the issue ID.", "local_write", object({ draft_id: id }), object({ saved_id: { type: ["string", "null"] } }), ["user"], aboutDraft);
 // The page's own naming (ISSUE-50, ISSUE-51): one bounded call to the Host's text model, made inside the action.
 const namingMeta = (permission: string) => ({ permissions: [permission, "model:invoke"], scheduling: "concurrent" as const, execution: { cost: "metered" as const } });
 const questionSchema = object({ status: { const: "needs_input" }, question: { type: "string", minLength: 1 } });

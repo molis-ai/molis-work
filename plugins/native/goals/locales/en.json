@@ -1182,6 +1182,7 @@
     "goals.history.status.removed": "Removed",
     "goals.permission.goals-read.reason": "Read project goals, progress, relationships, and history",
     "goals.permission.search-read.reason": "Find objects you can cite",
+    "goals.permission.workspace-read.reason": "Read project files you refer to when working on goals",
     "goals.permission.goals-write.reason": "Create, update, and advance project goals",
     "goals.permission.artifacts-read.reason": "Read saved result versions linked to goals",
     "goals.permission.goals-decide.reason": "Record your decisions on goal requests and plan proposals",

@@ -15,6 +15,7 @@
 | BL-950 | 委托验收通过 | 2026-12-26，[原生目录多选、撤下一项、保留授权与四档时间范围](qa/2026-12-26/third-pass.md)。 |
 | BL-b123-6-acceptance | 委托验收通过 | 2026-12-26，[报名人数、工作流、图表刷新与冻结、模板、文稿导出和评测详情](qa/2026-12-26/third-pass.md)。 |
 | BL-b38-settings-adoption-acceptance | 委托验收通过 | 2026-12-26，[项目按项采用设置、离开后重开、保留手工修改的撤销](qa/2026-12-26/third-pass.md)。 |
+| BL-written-source-links | 已完成 | 2026-12-27，用户定由平台核对：写入前拿链接与这次对话读到的比对，差三个字符以内就退回一次，附上读到的那条；原样再交则放行。见 [Agent Host](../horizontal/agent-host/README.md) 的 A link copied with a slip。 |
 | BL-401 | 委托验收通过 | 2026-12-26，[按决定 25 验证接受要求与批准完成各自生效](qa/2026-12-26/second-pass.md)。 |
 | BL-952 | 委托验收通过 | 2026-12-26，[桌面 Shelf 选段写入 Pages 和无标题段落命名](qa/2026-12-26/second-pass.md)。 |
 | BL-954 | 委托验收通过 | 2026-12-26，[打包 Local 客户端中连续阅读两篇中英文文稿](qa/2026-12-26/second-pass.md)。 |

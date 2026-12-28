@@ -40,9 +40,18 @@ export const ISSUES_STYLES = `
 .issues-page h1{font-size:17px;line-height:1.45;font-weight:var(--weight-title);letter-spacing:-.01em;margin:6px auto 12px;overflow-wrap:anywhere}
 .issues-prose{font-size:15px;line-height:1.75;white-space:pre-wrap;overflow-wrap:anywhere}
 [data-issue-source]{margin-top:20px;padding-top:12px;border-top:1px solid var(--line)}
-.issues-editor{display:grid;gap:12px}.issues-editor .mw-toggle-group{justify-self:start}
+.issues-editor{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.issues-editor .mw-toggle-group{justify-self:start;max-width:100%;flex-wrap:wrap}
 .issues-editor textarea{min-height:120px}
 .issues-editor .issues-bar{flex-wrap:wrap;padding-block:8px}
+/* The capture frame can be as narrow as the side tools. Let the type names and actions take another line, not the title's width. */
+@media(max-width:360px){
+  .issues-home,.issues-page{padding-inline:8px}
+  .issues-detail-bar,.issues-bar{flex-wrap:wrap}
+  .issues-editor .mw-toggle-group>button,.issues-bar>.mw-btn,.issues-detail-bar>.mw-btn{flex:none;max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;padding-inline:6px}
+  .issues-editor .issues-bar{padding-bottom:0}
+  .issues-bar .issues-tip:not(:empty){order:1;flex-basis:100%;white-space:normal;overflow-wrap:anywhere}
+}
 .issues-flag{margin:0;padding:8px 10px;border-radius:var(--r-control);background:var(--control-fill);color:var(--ink);font-size:13px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .issues-flag[data-tone=ask]{background:var(--amber-soft)}
 .issues-reply{display:block;max-height:30vh;overflow:auto;user-select:text}
@@ -52,5 +61,5 @@ dialog.issues-preview{width:calc(100vw - 32px);max-width:1440px;height:calc(100d
 .issues-preview-body{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);min-height:0;padding:16px}
 .issues-preview-view:not(.mw-media-zoom){overflow:auto;display:grid;place-items:safe center}
 .issues-preview-view:not(.mw-media-zoom) img{max-width:100%;max-height:100%;object-fit:contain}.issues-preview[data-zoom] .issues-preview-view img{max-width:none;max-height:none}
-@media (pointer:coarse){.issues textarea{font-size:16px}.issues-shots [data-remove]::after{content:"";position:absolute;inset:-11px}}
+@media (pointer:coarse){.issues-editor .mw-toggle-group>button{min-width:44px;min-height:44px}.issues textarea{font-size:16px}.issues-shots [data-remove]::after{content:"";position:absolute;inset:-11px}}
 `;

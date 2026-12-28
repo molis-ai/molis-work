@@ -1,4 +1,4 @@
-import { skillBodyPath, bindDirectoryListHandler, bindPresentationOverviewHandler, createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { skillBodyPath, bindTitleDirectoryHandler, bindPresentationOverviewHandler, createActionDefinition, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import { codingPrompts, codingMethods, CODING_SETTINGS_UI_CONTRIBUTION_ID, CODING_UI_CONTRIBUTION_ID } from "./skills.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { CHUNKED_JSON_POST_BYTES } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
@@ -109,7 +109,7 @@ export function createCodingPresentationHandlers(projectId: string, sessions: Pi
     }
   };
   return [
-    bindDirectoryListHandler(directoryList, caller => {
+    bindTitleDirectoryHandler(directoryList, caller => {
       assertOwner(caller);
       return [{ rows: sessions.begun(projectId).map((session): DirectoryListRow => {
         const row: DirectoryListRow = { id: session.session_id, title: sessionTitleFor(session) };
@@ -117,7 +117,7 @@ export function createCodingPresentationHandlers(projectId: string, sessions: Pi
         if (session.state === "running") row.state = "running";
         return row;
       }) }];
-    }),
+    }, { add: { label: { key: "coding.session.new-title" }, target: "intake", id: "session" } }),
     bindActionHandler(codingStage, (_input, caller) => {
       assertOwner(caller);
       if (caller.project_id !== projectId) throw new ActionError("actions.forbidden", "The requested project does not own this directory.", { text_key: "common.error.forbidden" });

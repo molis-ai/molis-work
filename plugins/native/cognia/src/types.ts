@@ -17,7 +17,7 @@ export const SKIP_REASON = {
 
 export type ImportSkipReason = typeof SKIP_REASON[keyof typeof SKIP_REASON];
 
-export const isBuiltInSource = (id: string): boolean => id === "manual" || id === "knowledge";
+export { ownSource as isBuiltInSource } from "./filters.js";
 
 export function ignoredPath(path: string): boolean {
   return path.split("/").some(part => isSkippedFolder(part, "linked"));

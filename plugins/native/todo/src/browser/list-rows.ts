@@ -1,5 +1,5 @@
 import { dateArg, recurrenceText, renderAvatar } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { REMINDER_LATE_MINUTES, type TodoWaitingPerson } from "../contract.js";
+import { REMINDER_LATE_MINUTES, VIEW_KEYS, todoQueryView, type TodoWaitingPerson } from "../contract.js";
 import { STATUS_RINGS, sourceTitleOf } from "./detail-panels.js";
 import { iconSvg, make, readTodoPages, type ListPayload, type ReminderEntry, type TodoFlag, type TodoPage, type TodoRow } from "./page.js";
 
@@ -14,10 +14,6 @@ export interface Group {
   readonly section?: { readonly title: string; readonly count: number; readonly hint?: string };
 }
 
-export const VIEW_KEYS: Record<string, string> = {
-  today: "todo.date.today", waiting: "todo.view.waiting", unscheduled: "todo.view.unscheduled",
-  upcoming: "todo.view.upcoming", all: "todo.view.all", closed: "todo.view.closed", review: "todo.view.review",
-};
 const EMPTY_TITLE: Record<string, string> = {
   today: "todo.empty.today-title", waiting: "todo.empty.waiting-title", unscheduled: "todo.empty.unscheduled-title",
   upcoming: "todo.empty.upcoming-title", all: "todo.empty.all-title", closed: "todo.empty.closed-title", search: "todo.empty.search-title",
@@ -310,7 +306,7 @@ export function installList(page: TodoPage): void {
       lastQuery = "";
       return;
     }
-    const params = new URLSearchParams({ view: state.query ? "search" : state.view });
+    const params = new URLSearchParams({ view: todoQueryView(state.view, state.query) });
     if (state.query) params.set("q", state.query);
     const query = params.toString(), sameView = query === lastQuery;
     if (more) { if (!sameView || state.listCursor === null) return; params.set("cursor", state.listCursor); }

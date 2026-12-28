@@ -135,6 +135,9 @@ test("the local filter spans pages after refresh and the controls fit the view i
       const original = molisWorkRequest;
       window.pages = [];
       window.molisWorkRequest = Object.assign(async (path, init) => {
+        if (path.includes("/knowledge/receipts?")) return {
+          total: 7, receipts: Array.from({ length: 7 }, (_, i) => ({ actor_id: "reader-" + i, agent: null, audience: "user",
+            at: "2026-12-01T08:30:00Z", via: "read", chars: i + 1 })) };
         if (!path.includes("/knowledge/overview")) return original(path, init);
         const url = new URL(path, location.href);
         const offset = Number(url.searchParams.get("offset"));
@@ -157,6 +160,15 @@ test("the local filter spans pages after refresh and the controls fit the view i
     await b.click(checked);
     await b.click(".knowledge-title");
     await b.waitFor("!!document.querySelector('[data-knowledge-adopt=title]')");
+    await b.waitFor("document.querySelector('.knowledge-detail-receipts')?.textContent.includes('reader-4')");
+    assert.deepEqual(await b.evaluate(`(() => {
+      const text = document.querySelector(".knowledge-detail-receipts").textContent;
+      return [
+        text.includes(globalThis.t.text("workbench.knowledge-detail.read-count-count-lately", { count: 7 })),
+        text.includes(globalThis.t.text("workbench.settings-parts.only-latest-count-listed", { count: 5 })),
+        text.includes("reader-5"), document.querySelector("[data-knowledge-organize-all]").getClientRects().length > 0,
+      ];
+    })()`), [true, true, false, true]);
     const details = await b.evaluate(`(() => {
       const root = document.querySelector(".knowledge-settings");
       const elements = [root, ...root.querySelectorAll(".knowledge-detail,.knowledge-receipt,.knowledge-batch,.knowledge-suggestion,.knowledge-suggestion button,.knowledge-toolbar,[data-knowledge-organize-all]")];

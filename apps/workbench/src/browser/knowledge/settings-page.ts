@@ -106,9 +106,11 @@ function renderDetailFooter(box: HTMLElement, card: KnowledgeCardRecord, host: K
   box.append(used);
   void host.api<KnowledgeReceiptsResponse>("/receipts?kind=" + encodeURIComponent(card.subject.kind) + "&id=" + encodeURIComponent(card.subject.id)).then(result => {
     used.textContent = result.total ? uiText.text("workbench.knowledge-detail.read-count-count-lately", { count: result.total }) : uiText.text("workbench.knowledge-detail.no-agent-has-read-its-original-yet");
-    for (const receipt of result.receipts.slice(0, 5)) {
+    const shown = result.receipts.slice(0, 5);
+    for (const receipt of shown) {
       used.append(el("span", "knowledge-receipt-inline", [readerOf(receipt), when(receipt.at), ...receipt.chars ? [uiText.text("workbench.knowledge-detail.chars-chars", { chars: count(receipt.chars) })] : []].join(" · ")));
     }
+    if (result.total > shown.length) used.append(el("span", "knowledge-receipt-inline", uiText.text("workbench.settings-parts.only-latest-count-listed", { count: shown.length })));
   }, () => { used.textContent = uiText.text("workbench.knowledge-detail.reads-cannot-be-loaded-right-now"); });
 }
 

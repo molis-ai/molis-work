@@ -260,14 +260,17 @@ const COMMANDS: readonly Command[] = [
       const seq = page.editorSeq, id = page.sel?.id;
       if (!id) return;
       const discard = found.hasAttribute("data-stage-discard-new");
+      const version = open(page).version;
+      let removed = false;
       const same = () => seq === page.editorSeq && page.sel?.id === id && (!discard || page.bench.hasAttribute("data-stage-new"));
       if (!await ask(page, uiText.text("form.dialog.delete-confirm", { title: page.titleInput.value || uiText.text("form.untitled") }), uiText.text("form.action.delete"), async () => {
         if (!same()) return;
         clearTimeout(page.saveTimer);
         if (page.savePromise) await page.savePromise.catch(() => {});
         if (!same()) return;
-        await page.request("POST", formPath(open(page).id, "/delete"), {});
-      })) return;
+        await page.request("POST", formPath(id, "/delete"), discard ? { discard_version: version } : {});
+        removed = true;
+      }) || !removed) return;
       if (same()) closeEditor(page);
       page.draft?.forget(id);
       await loadList(page);

@@ -36,7 +36,7 @@ const MATERIALS = "workbench.assistant-reading.tally-materials";
 
 function tallyOf(item: AssistantActivity): ReadingStep["tally"] {
   if (item.verb === "read" || item.verb === "file-read") {
-    const thing = item.read_material_id ?? (item.subject ? subjectKey(item.subject) : item.verb === "file-read" ? item.target : undefined);
+    const thing = item.read_material_id ?? item.read_listed_id ?? (item.subject ? subjectKey(item.subject) : item.verb === "file-read" ? item.target : undefined);
     if (thing) return { key: MATERIALS, thing, say: n => say(MATERIALS, { n }) };
     return item.provider ? { key: "from:" + item.provider, say: () => say("workbench.assistant-reading.tally-from", { from: item.provider! }) } : undefined;
   }

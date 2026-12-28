@@ -19,8 +19,9 @@ export const kindName = (group: NotificationKindGroup, kind: Kind): string => `$
 export function renderNotificationKinds(settings: Pick<NotificationSettings, "groups" | "choices">): string {
   const all = settings.groups.flatMap(group => group.kinds.map(kind => ({ group, kind, now: levelOf(settings, group.owner_id, kind) })));
   const row = ({ group, kind }: (typeof all)[number]) => {
-    const off = group.plugin === "off", from = [group.name, off ? t.text("workbench.notification.plugin-off") : group.added ? t.text("workbench.notification.added") : ""].filter(Boolean).join(" · ");
-    const words = `<span class="notice-kind__words"><strong>${escapeHtml(kind.name)}</strong><span>${escapeHtml(kind.description)}</span></span><span class="notice-kind__from">${escapeHtml(from)}</span>`;
+    const duplicate = all.some(other => other.group !== group && other.kind.name === kind.name);
+    const off = group.plugin === "off", from = [duplicate ? "" : group.name, off ? t.text("workbench.notification.plugin-off") : group.added ? t.text("workbench.notification.added") : ""].filter(Boolean).join(" · ");
+    const words = `<span class="notice-kind__words"><strong>${escapeHtml(duplicate ? kindName(group, kind) : kind.name)}</strong><span>${escapeHtml(kind.description)}</span></span><span class="notice-kind__from">${escapeHtml(from)}</span>`;
     const of = `class="notice-kind" data-kind data-owner="${escapeHtml(group.owner_id)}" data-channel="${escapeHtml(kind.channel_id)}"`;
     return off ? `<div ${of} data-off>${words}</div>` : `<button type="button" ${of} aria-haspopup="menu" aria-expanded="false">${words}${icon("chevron-down")}</button>`;
   };
@@ -93,7 +94,7 @@ export const renderSystemQuiet = (): string => renderSettingRow({ name: t.text("
 export function renderNotificationSettings(settings: NotificationSettings): string {
   return `<section class="settings-document notice-settings" data-notification-settings aria-labelledby="settings-title"><style>${NOTIFICATION_SETTINGS_STYLES}</style>
     <script type="application/json" data-notification-data>${JSON.stringify(settings).replaceAll("<", "\\u003c")}</script>
-    <header class="settings-heading"><h1 id="settings-title">${t("workbench.account-bar.notices")}</h1><p>${t("workbench.notification.settings-about")}</p></header>
+    <header class="settings-heading"><h1 id="settings-title">${t("workbench.account-bar.notices")}</h1><p>${t("workbench.notification.settings-about", { level: t.text("workbench.notification.level-strong") })}</p></header>
     <div data-system-off hidden>${renderSystemNoticesOff()}</div>
     <div data-quiet-now>${renderQuietNow(settings)}</div>
     <div class="notice-kinds" data-notice-kinds>${renderNotificationKinds(settings)}</div>

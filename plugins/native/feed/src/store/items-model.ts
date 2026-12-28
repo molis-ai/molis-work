@@ -223,7 +223,13 @@ export function feedPageSelection(page: FeedItemPage, keepInUnread?: string): { 
   if (page.since) add("coalesce(source_updated_at, source_created_at, imported_at) >= ?", new Date(page.since).toISOString());
   if (page.provider) add("provider = ?", page.provider);
   if (page.source_label) add("COALESCE(NULLIF(source_label, ''), source_kind) = ?", page.source_label);
-  if (page.search) add("instr(lower(title || ' ' || summary || ' ' || source_label), lower(?)) > 0", page.search);
+  if (page.search) {
+    const matches = "instr(lower(title || ' ' || summary || ' ' || source_label), lower(?)) > 0";
+    if (page.matchingSourceIds?.length) {
+      clauses.push("(" + matches + " OR source_id IN (SELECT value FROM json_each(?)))");
+      values.push(page.search, JSON.stringify(page.matchingSourceIds));
+    } else add(matches, page.search);
+  }
   const sort = page.sort ?? "newest", key = feedSortColumn[sort];
   const column = key === "source_updated_at" ? "coalesce(source_updated_at, source_created_at, imported_at)" : key;
   if (page.cursor != null) {

@@ -194,8 +194,13 @@ export async function updatePersonalCrossSpaceSettings(
       desiredProjects.add(id);
     }
   }
+  // A list alone replaces the full selection. With a boolean it changes only the named projects.
+  const group = desiredProjects !== undefined && body.project_enabled !== undefined;
+  if (desiredProjects && (body.project_id !== undefined || (group && typeof body.project_enabled !== "boolean"))) {
+    throw new ActionError("actions.input_invalid", "Expected a project selection or a single project toggle", { text_key: "common.error.invalid" });
+  }
   let singleToggle: { readonly id: string; readonly enabled: boolean } | undefined;
-  if (body.project_id !== undefined || body.project_enabled !== undefined) {
+  if (!group && (body.project_id !== undefined || body.project_enabled !== undefined)) {
     if (typeof body.project_id !== "string" || !body.project_id.trim() || typeof body.project_enabled !== "boolean") {
       throw new ActionError("actions.input_invalid", "a single toggle needs project_id and a boolean project_enabled", { text_key: "common.error.invalid" });
     }
@@ -212,9 +217,12 @@ export async function updatePersonalCrossSpaceSettings(
     });
   };
 
-  if (desiredEnabled !== undefined) await toggle(capability.spaceCross, desiredEnabled);
-  if (desiredAllProjects !== undefined) await toggle(capability.spaceUse("all"), desiredAllProjects);
-  if (desiredProjects !== undefined) {
+  // Close before changing the list. Reopen last so an interrupted request cannot restore a wider saved selection.
+  if (desiredEnabled === false) await toggle(capability.spaceCross, false);
+  if (desiredAllProjects === false) await toggle(capability.spaceUse("all"), false);
+  if (desiredProjects && group) {
+    for (const id of desiredProjects) await toggle(capability.spaceUse(id), body.project_enabled === true);
+  } else if (desiredProjects) {
     beforeEffect?.();
     const existing = await service.listGrants(personReadCaller(), {
       scopeKey: PERSONAL_SCOPE_KEY, subjectKey: PERSONAL_SUBJECT_KEY, capabilityPrefix: SPACE_USE_PREFIX, effect: "allow",
@@ -227,6 +235,8 @@ export async function updatePersonalCrossSpaceSettings(
     for (const id of desiredProjects) await toggle(capability.spaceUse(id), true);
   }
   if (singleToggle !== undefined) await toggle(capability.spaceUse(singleToggle.id), singleToggle.enabled);
+  if (desiredAllProjects === true) await toggle(capability.spaceUse("all"), true);
+  if (desiredEnabled === true) await toggle(capability.spaceCross, true);
   beforeEffect?.();
   return readPersonalCrossSpaceSettings(service, partitions);
 }
@@ -245,7 +255,7 @@ export const personalAccessSettingsActions = {
   setCrossSpace: personalAccessDoor.define({
     capability_id: "personal_access.cross_space.set",
     title: "Update personal cross-space access settings",
-    description: "Update the Personal Space cross-space switch and allowed projects in UnifiedPermissionService.",
+    description: "Choose which projects can share access with Personal Space. Pass project_ids to replace the selection, or pair project_enabled with project_id or project_ids to change only those projects.",
     scope: "home",
     effect: "local_write",
     input_schema: {

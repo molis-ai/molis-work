@@ -3,13 +3,12 @@ import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 interface CrossSpace {
   enabled: boolean;
   all_projects: boolean;
-  project_ids: string[];
   projects: { project_id: string; display_name: string; enabled: boolean }[];
 }
 type Change =
   | { enabled: boolean }
   | { all_projects: boolean }
-  | { project_ids: string[] }
+  | { project_ids: string[]; project_enabled: boolean }
   | { project_id: string; project_enabled: boolean };
 
 interface CrossSpaceCtx {
@@ -19,7 +18,7 @@ interface CrossSpaceCtx {
   ways: HTMLElement;
   toolbar: HTMLElement;
   search: HTMLInputElement;
-  selectAllBtn: HTMLInputElement;
+  selectAllBtn: HTMLButtonElement;
   countEl: HTMLElement;
   listEl: HTMLElement;
   emptyEl: HTMLElement;
@@ -30,6 +29,15 @@ interface CrossSpaceCtx {
   phase: "loading" | "error" | "ready";
   busy: boolean;
   save(body: Change, onDone?: () => void): Promise<void>;
+}
+
+function checkedSettings(value: CrossSpace | null): CrossSpace {
+  if (!value || typeof value.enabled !== "boolean" || typeof value.all_projects !== "boolean"
+    || !Array.isArray(value.projects) || !value.projects.every(project => project && typeof project.project_id === "string"
+      && project.project_id.trim() && typeof project.display_name === "string" && typeof project.enabled === "boolean")) {
+    throw new Error(globalThis.t.text("workbench.cross-space.incomplete"));
+  }
+  return value;
 }
 
 function showCrossSpaceError(errorEl: HTMLElement, failure: unknown, retry?: () => void) {
@@ -58,8 +66,8 @@ function buildProjectPick(ctx: CrossSpaceCtx, project: CrossSpace["projects"][nu
   if (!on) label.setAttribute("data-off", "");
   const box = document.createElement("input");
   box.type = "checkbox";
-  box.checked = on && Boolean(project.enabled || state.all_projects);
-  box.disabled = !on || busy;
+  box.checked = project.enabled || state.all_projects;
+  box.disabled = !on || busy || state.all_projects;
   box.addEventListener("change", () => {
     const nextChecked = box.checked;
     void save({ project_id: project.project_id, project_enabled: nextChecked }, () => {
@@ -73,7 +81,7 @@ function buildProjectPick(ctx: CrossSpaceCtx, project: CrossSpace["projects"][nu
       window.molisToast?.(message, project.enabled ? {
         undoLabel: globalThis.t.text("workbench.cross-space.restore"),
         undo: () => {
-          if (root.isConnected && ctx.state.enabled && ctx.state.projects.some((p) => p.project_id === project.project_id && !p.enabled))
+          if (root.isConnected && ctx.state.enabled && !ctx.state.all_projects && ctx.state.projects.some((p) => p.project_id === project.project_id && !p.enabled))
             void save({ project_id: project.project_id, project_enabled: true });
         },
       } : {});
@@ -97,8 +105,19 @@ function buildProjectPick(ctx: CrossSpaceCtx, project: CrossSpace["projects"][nu
   return label;
 }
 
+function selection(ctx: CrossSpaceCtx) {
+  const needle = ctx.search.value.trim().toLocaleLowerCase();
+  const visible = ctx.state.projects.filter(
+    (p) => !needle || (p.display_name || p.project_id).toLocaleLowerCase().includes(needle),
+  );
+  const clear = visible.length > 0 && visible.every((p) => p.enabled || ctx.state.all_projects);
+  return { visible, clear, filtered: Boolean(needle) };
+}
+
 function paintCrossSpace(ctx: CrossSpaceCtx) {
   const { master, masterHint, ways, toolbar, search, selectAllBtn, countEl, listEl, emptyEl, autoWrap, autoToggle, state, phase, busy } = ctx;
+  master.indeterminate = phase !== "ready";
+  masterHint.hidden = phase !== "ready";
   if (phase !== "ready") {
     master.disabled = search.disabled = selectAllBtn.disabled = autoToggle.disabled = true;
     emptyEl.hidden = toolbar.hidden = autoWrap.hidden = true;
@@ -113,25 +132,34 @@ function paintCrossSpace(ctx: CrossSpaceCtx) {
     return;
   }
   const on = Boolean(state.enabled);
-  const projects = Array.isArray(state.projects) ? state.projects : [];
+  const projects = state.projects;
   const empty = projects.length === 0;
   master.checked = on;
   master.disabled = busy;
-  masterHint.textContent = globalThis.t.text(on ? "workbench.cross-space.on-hint" : "workbench.cross-space.off-hint");
+  masterHint.textContent = !on ? globalThis.t.text("workbench.cross-space.off-hint")
+    : globalThis.t.text(state.all_projects ? "workbench.cross-space.all-hint" : "workbench.cross-space.on-hint");
   if (on) ways.removeAttribute("data-off");
   else ways.setAttribute("data-off", "");
   emptyEl.hidden = !empty;
-  toolbar.hidden = listEl.hidden = autoWrap.hidden = empty;
+  toolbar.hidden = listEl.hidden = empty;
+  autoWrap.hidden = false;
+  search.disabled = busy;
+  autoToggle.disabled = !on || busy;
+  autoToggle.checked = state.all_projects;
   if (empty) return;
-  search.disabled = selectAllBtn.disabled = autoToggle.disabled = !on || busy;
-  autoToggle.checked = Boolean(state.all_projects);
-  const checkedCount = on ? projects.filter((p) => p.enabled || state.all_projects).length : 0;
+  const checkedCount = projects.filter((p) => p.enabled || state.all_projects).length;
   countEl.textContent = globalThis.t.text("workbench.cross-space.count", { n: checkedCount, t: projects.length });
-  const needle = String(search.value || "").trim().toLocaleLowerCase();
-  const visible = projects.filter(
-    (p) => !needle || String(p.display_name || p.project_id).toLocaleLowerCase().includes(needle),
-  );
-  listEl.replaceChildren(...visible.map((project) => buildProjectPick(ctx, project, on)));
+  const { visible, clear, filtered } = selection(ctx);
+  selectAllBtn.disabled = !on || busy || state.all_projects || !visible.length;
+  selectAllBtn.textContent = filtered
+    ? globalThis.t.text(clear ? "workbench.cross-space.clear-results" : "workbench.cross-space.select-results")
+    : globalThis.t.text(clear ? "workbench.cross-space.clear-all" : "workbench.cross-space.select-all");
+  if (!visible.length) {
+    const none = document.createElement("p");
+    none.className = "mw-settings-section__note";
+    none.textContent = globalThis.t.text("workbench.cross-space.no-results");
+    listEl.replaceChildren(none);
+  } else listEl.replaceChildren(...visible.map((project) => buildProjectPick(ctx, project, on)));
 }
 
 export function mount(root: HTMLElement) {
@@ -145,14 +173,14 @@ export function mount(root: HTMLElement) {
     ways: root.querySelector<HTMLElement>("[data-cross-space-ways]")!,
     toolbar: root.querySelector<HTMLElement>("[data-cross-space-toolbar]")!,
     search: root.querySelector<HTMLInputElement>("[data-cross-space-search]")!,
-    selectAllBtn: root.querySelector<HTMLInputElement>("[data-cross-space-select-all]")!,
+    selectAllBtn: root.querySelector<HTMLButtonElement>("[data-cross-space-select-all]")!,
     countEl: root.querySelector<HTMLElement>("[data-cross-space-count]")!,
     listEl: root.querySelector<HTMLElement>("[data-cross-space-projects]")!,
     emptyEl: root.querySelector<HTMLElement>("[data-cross-space-empty]")!,
     autoWrap: root.querySelector<HTMLElement>("[data-cross-space-auto-wrap]")!,
     autoToggle: root.querySelector<HTMLInputElement>("[data-cross-space-all-projects]")!,
     errorEl: root.querySelector<HTMLElement>("[data-cross-space-error]")!,
-    state: { enabled: false, all_projects: false, project_ids: [], projects: [] },
+    state: { enabled: false, all_projects: false, projects: [] },
     phase: "loading",
     busy: false,
     save: async (body, onDone) => {
@@ -161,11 +189,12 @@ export function mount(root: HTMLElement) {
       showCrossSpaceError(ctx.errorEl, null);
       paintCrossSpace(ctx);
       try {
-        ctx.state = await molisWorkRequest<CrossSpace>(API, { method: "POST", body });
+        ctx.state = checkedSettings(await molisWorkRequest<CrossSpace>(API, { method: "POST", body }));
         window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
         onDone?.();
       } catch (failure) {
-        showCrossSpaceError(ctx.errorEl, failure);
+        // An interrupted batch can have committed some changes. Read back before allowing another edit.
+        await load(failure);
       } finally {
         ctx.busy = false;
         paintCrossSpace(ctx);
@@ -175,19 +204,25 @@ export function mount(root: HTMLElement) {
   ctx.master.addEventListener("change", () => void ctx.save({ enabled: ctx.master.checked }));
   ctx.autoToggle.addEventListener("change", () => void ctx.save({ all_projects: ctx.autoToggle.checked }));
   ctx.selectAllBtn.addEventListener("click", () => {
-    const allIds = (ctx.state.projects || []).map((p) => p.project_id);
-    const everyChecked = allIds.length > 0 && (ctx.state.projects || []).every((p) => p.enabled);
-    void ctx.save({ project_ids: everyChecked ? [] : allIds });
+    if (ctx.selectAllBtn.disabled) return;
+    const { visible, clear } = selection(ctx);
+    const ids = visible.filter((p) => p.enabled === clear).map((p) => p.project_id);
+    if (ids.length) void ctx.save({ project_ids: ids, project_enabled: !clear });
   });
   ctx.search.addEventListener("input", () => paintCrossSpace(ctx));
-  const load = async () => {
+  const load = async (saveFailure?: unknown) => {
     ctx.busy = true;
     ctx.phase = "loading";
     showCrossSpaceError(ctx.errorEl, null);
     paintCrossSpace(ctx);
     try {
-      ctx.state = await molisWorkRequest<CrossSpace>(API, { method: "GET" });
+      ctx.state = checkedSettings(await molisWorkRequest<CrossSpace>(API, { method: "GET" }));
       ctx.phase = "ready";
+      if (saveFailure) {
+        showCrossSpaceError(ctx.errorEl, saveFailure);
+        ctx.errorEl.append(" ", globalThis.t.text("workbench.cross-space.reloaded"));
+        window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
+      }
     } catch (failure) {
       ctx.phase = "error";
       showCrossSpaceError(ctx.errorEl, failure, () => void load());

@@ -1,3 +1,4 @@
+import { updatePersonalCrossSpaceSettings } from "../apps/local-host/dist/personal-access-http.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -309,4 +310,24 @@ test("Decision 88 D4 perm-04 single UPS personal-space asset policy exempts AI (
     capability: capability.action("overview.read"),
     effect: "read",
   }).verdict, "allow", "partition-to-partition crossFloor allows once ticked");
+});
+
+test("D-13 a master switch interrupted while narrowing the selection never opens a saved wider scope", async t => {
+  const home = await mkdtemp(join(tmpdir(), "cross-space-narrow-"));
+  const host = createMolisWorkLocalHost({ homeDirectory: home });
+  t.after(async () => { try { await host.close(); } finally { await rm(home, { recursive: true, force: true }); } });
+  const service = host.permissions!.service;
+  const spaces = ["keep", "private"].map(project_id => ({ project_id, display_name: project_id }));
+  const save = (data: Record<string, unknown>, check?: () => void) => updatePersonalCrossSpaceSettings(service, spaces, data, check);
+  await save({ enabled: false, all_projects: true, project_ids: ["keep", "private"] });
+  const stopped = new Error("session closed");
+  let count = 0;
+  await assert.rejects(save({ enabled: true, all_projects: false, project_ids: ["keep"] }, () => { if (++count === 2) throw stopped; }), stopped);
+  const allowed = service.check({ scope: { kind: "partition", partitionId: "private" }, subject: { kind: "assistant" },
+    caller: { principal: { kind: "assistant" }, project_id: PERSONAL_SPACE_PROJECT_ID }, capability: capability.action("overview.read"), effect: "read" });
+  assert.equal(allowed.verdict, "deny");
+  await assert.rejects(save({ project_ids: ["keep"], project_enabled: "yes" }), { code: "actions.input_invalid" });
+  await assert.rejects(save({ project_id: "private", project_ids: ["keep"], project_enabled: true }), { code: "actions.input_invalid" });
+  const after = await save({ enabled: true, all_projects: false, project_ids: ["keep"] });
+  assert.deepEqual([after.enabled, after.all_projects, after.project_ids], [true, false, ["keep"]]);
 });

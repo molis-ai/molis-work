@@ -87,12 +87,15 @@ test("S-agent-handout C-08 a helper that ended on an unknown write shows the sam
     return [run.latest_run?.phase, child.state, chat.child.state, chat.phase, !!chat.input_unavailable];
   };
   const before = await read();
+  // The helper has ended. Let its parent finish the last model call before assigning the next round its own script.
+  await w.ended(ref);
   await w.restart(true);
   const reopened = await read();
   const retry = await w.adapter.subagents!.command!(ref, (await helper()).subagent_id, {
     kind: "retry", source: "user-requested", child_run: original, request_id: "before-check",
   }, { actor_id: OWNER.actor_id, execution: {} });
-  assert.deepEqual([retry.state, await went(await again("Too early")), cards(), sent], ["not-applied", [PAUSED], [], [letter]]);
+  const next = await again("Too early");
+  assert.deepEqual([retry.state, await went(next), await went(next, "read-capability"), cards(), sent], ["not-applied", [PAUSED], ["completed"], [], [letter]]);
   const checked = await across(async () => { await says(review, "not-happened"); });
   const held = ["reconcile-required", "reconcile-required", "reconcile-required", "reconcile-required", true];
   assert.deepEqual([before, reopened, await read()], [held, held, ["failed", "failed", "failed", "failed", false]]);

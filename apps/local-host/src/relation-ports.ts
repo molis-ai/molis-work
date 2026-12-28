@@ -3,9 +3,8 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import { takenWorkKind } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
+import { ASSISTANT_WORK_KIND, type AssistantStore } from "@molis-ai/molis-work-service-assistant";
 import type { RelationPlaces, RelationPorts } from "@molis-ai/molis-work-service-mainline";
-import type { AssistantStore } from "./assistant/assistant-store.js";
-import { ASSISTANT_WORK_KIND } from "./assistant/assistant-work-line.js";
 import type { HostObservation } from "./observation-host.js";
 
 const RUNTIME = "prologue";

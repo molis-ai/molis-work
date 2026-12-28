@@ -1,4 +1,4 @@
-import { escapeHtml, format, renderButton, renderRails, t as uiText, type RailRow } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, formatDirectoryDate, renderButton, renderRails, t as uiText, type RailRow } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { underWay, waitsOnPerson, type CodingSessionState } from "../projection.js";
 import { CODING_SESSION_MARKS, sessionLabel, sessionTitleFor } from "../words.js";
 
@@ -23,10 +23,7 @@ export interface HomeSession {
 }
 
 /** Today reads as a clock time, earlier days as a date. */
-const when = (updated: string): string => {
-  const at = new Date(updated);
-  return Number.isNaN(at.getTime()) ? "" : format.date(updated, at.toDateString() === new Date().toDateString() ? "time" : "month-day");
-};
+const when = (updated: string): string => formatDirectoryDate(updated, uiText, { clockToday: true });
 
 const waits = (session: HomeSession) => Boolean(session.checkpoint_busy) || waitsOnPerson(session.state);
 const going = (session: HomeSession) => !waits(session) && underWay(session.state);

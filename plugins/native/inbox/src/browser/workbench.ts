@@ -1,4 +1,4 @@
-import { escapeHtml, format, icon, renderButton, renderMenu, renderMenuItem, renderDirectoryPage, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, formatDirectoryDate, icon, renderButton, renderMenu, renderMenuItem, renderDirectoryPage, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { InboxJudgmentSummary, InboxStageData } from "../actions.js";
 import type { UiPageData } from "@molis-ai/molis-work-contracts/platform/ui";
 import { INBOX_COMPOSE_OPTION_ID, INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_VERIFY_OPTION_ID } from "../identity.js";
@@ -59,12 +59,7 @@ export function inboxEmptyState(view: InboxView, query: string, counts: InboxVie
 }
 
 /** A time as a list shows it: the hour today, the day otherwise. */
-function compactDate(at: string): string {
-  const moment = new Date(at), now = new Date();
-  if (Number.isNaN(moment.getTime())) return "";
-  if (moment.toDateString() === now.toDateString()) return format.date(at, "time");
-  return format.date(at, moment.getFullYear() === now.getFullYear() ? "month-day" : "date");
-}
+const compactDate = (at: string): string => formatDirectoryDate(at, uiText, { clockToday: true });
 
 export const inboxPrimitives: InboxUiPrimitives = { escape: escapeHtml, icon, get text() { return uiText.text; }, formatDate: compactDate };
 

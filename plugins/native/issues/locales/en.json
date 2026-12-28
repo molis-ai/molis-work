@@ -117,7 +117,6 @@
     "issues.via.assistant": "Organized automatically",
     "issues.via.manual": "Recorded manually",
     "issues.via.mcp": "External client",
-    "issues.when.date": "{date}",
     "issues.when.minutes-ago": {
       "plural_arg": "count",
       "forms": {

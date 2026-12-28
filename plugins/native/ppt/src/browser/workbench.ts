@@ -75,7 +75,7 @@ export function mountPptWorkbench(root: HTMLElement): void {
         <p data-placement-target></p>
         <button class="mw-btn mw-btn--primary" type="button" data-ppt-new>${icon("plus")}<span>${uiText("ppt.action.new")}</span></button>
       </div>
-      <p class="ppt-placement-line" data-placement-target></p>
+      <p class="mw-placement-line" data-placement-target></p>
       <div data-ppt-rows></div>
       <button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-ppt-more hidden>${uiText("ppt.list.more")}</button>
     </div>

@@ -105,7 +105,6 @@
     "issues.via.assistant": "自动整理",
     "issues.via.manual": "手动记录",
     "issues.via.mcp": "外部客户端",
-    "issues.when.date": "{date}",
     "issues.when.minutes-ago": "{count} 分钟前",
     "issues.when.now": "刚刚",
     "issues.when.today": "今天 {time}",

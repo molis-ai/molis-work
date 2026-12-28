@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, promises as fs, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { projectDeletedHooksFor, vcsDerivedNamespace } from "@molis-ai/molis-work-app-local-host/testing";
 
 // S-102: a project's storage directory is <projects directory>/<project_id>; a project id is one plain directory name, so a catalog row
 // (an edited or restored catalog) can never point a file operation (delete, rename, source-state scan) outside that directory.
@@ -283,6 +283,20 @@ test("SSC-21 S-102 deleting a default output directory's files never follows a s
     assert.equal(inside.deletion.cleanup_state, "complete");
     assert.equal(existsSync(join(outputs, linkInside.project_id)), false);
     assert.equal(readFileSync(keep(linkInside.project_id), "utf8"), "keep", "the link is not followed");
+
+    // The writers' copies beside it are found the same way: a link on the way to them is refused, and nothing is removed until it is gone.
+    const withCopies = await catalog.createProject({ display_name: "写手的副本是链接", actor_id: "tester" });
+    leaveOutside(withCopies.project_id);
+    mkdirSync(join(outputs, withCopies.project_id)); writeFileSync(join(outputs, withCopies.project_id, "report.md"), "report");
+    const area = dirname(vcsDerivedNamespace(join(outputs, withCopies.project_id), "install-git"));
+    mkdirSync(dirname(area), { recursive: true }); symlinkSync(join(outside, withCopies.project_id), area);
+    const copies = await deleteWithOutput(catalog, withCopies.project_id);
+    assert.equal(outputStep(copies.deletion).state, "pending");
+    assert.equal((JSON.parse(outputStep(copies.deletion).error!) as { code: string }).code, "vcs.link_refused");
+    assert.deepEqual([readFileSync(keep(withCopies.project_id), "utf8"), existsSync(join(outputs, withCopies.project_id, "report.md"))], ["keep", true]);
+    unlinkSync(area); mkdirSync(join(area, "install", "writer-1"), { recursive: true });
+    assert.equal(await catalog.projectDeletion.finishAll(), 1, "only the folder that is a link still waits");
+    assert.deepEqual([existsSync(area), existsSync(join(outputs, withCopies.project_id))], [false, false]);
   } finally { catalog.close(); }
 });
 

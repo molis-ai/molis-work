@@ -19,7 +19,7 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the risk page's client. */
 export type RiskHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "onRefresh" | "root" | "side" | "mount" | "drafts" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal">
+  "bindDirectoryPage" | "onRefresh" | "root" | "side" | "mount" | "drafts" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal">
   & Partial<Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "showToast">> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
@@ -262,7 +262,7 @@ const barShown = (page: RiskPage) => Boolean(page.state.rows.length || filtered(
 const recordButton = () => renderButton({ label: globalThis.t.text("risk.action.new"), variant: "primary", size: "sm", icon: "plus", attrs: { "data-rk-act": "new" } });
 
 /** `count` is left out while a new read is under way, so it never counts rows another filter chose. */
-const pageHead = (options: { count?: number; views?: string; record?: boolean } = {}) => renderPageHead({ title: globalThis.t.text("risk.directory.name"),
+const pageHead = (options: { count?: number; views?: string; record?: boolean } = {}) => renderPageHead({ directory: true, title: globalThis.t.text("risk.directory.name"),
   ...(options.count === undefined ? {} : { count: String(options.count) }), ...(options.record === false ? {} : { actions: recordButton() }),
   more: { id: "rk-page-more", help: true }, ...(options.views ? { views: options.views } : {}), className: "rk-head" });
 

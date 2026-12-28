@@ -205,7 +205,15 @@ export async function openSearchHit(options: Pick<SearchServiceOptions, "index">
     const signal = access.caller.signal;
     try {
       const own = (await owner(hit.project_id)).access;
-      access = { ...own, caller: { ...own.caller, signal: signal && own.caller.signal ? AbortSignal.any([signal, own.caller.signal]) : signal ?? own.caller.signal } };
+      access = {
+        ...own,
+        caller: {
+          ...own.caller,
+          ...(access.caller.for_model ? { for_model: true as const } : {}),
+          ...(access.caller.audit_actor_id ? { audit_actor_id: access.caller.audit_actor_id } : {}),
+          signal: signal && own.caller.signal ? AbortSignal.any([signal, own.caller.signal]) : signal ?? own.caller.signal,
+        },
+      };
     } catch (error) { signal?.throwIfAborted(); return { state: "unavailable", hit_id, reason: failureReason(searchFailure(error)) }; }
   }
   const views = await access.client.discover(access.caller);

@@ -191,6 +191,7 @@
     "git.projection.unavailable": "Couldn’t open this project folder",
     "git.projection.waiting": "This project has no linked folder yet",
     "git.projection.working-tree-clean": "No changes",
+    "git.projection.create-directory": "Create the folder first, or choose an existing repository folder.",
     "git.result.reviews": "Git operation reviews",
     "git.result.save-failed": "Couldn’t save",
     "git.stage.manage": "Folder settings",

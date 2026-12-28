@@ -21,7 +21,7 @@ import type { MolisWorkWebServicePlan } from "./web-service-platform.js";
 export const UNINSTALL_OWNER = "molis-work-uninstall-v1";
 
 export interface MolisWorkUninstallChange {
-  kind: "runtime" | "web_service" | "launcher" | "release" | "install_manifest" | "user_data";
+  kind: "runtime" | "web_service" | "control_token" | "launcher" | "release" | "install_manifest" | "user_data";
   target: string;
   description: string;
 }
@@ -60,6 +60,7 @@ export interface MolisWorkUninstallServiceOptions {
 export interface PreparedUninstallPlan {
   purgeRegistry?: HomeStoreRegistry;
   publicPlan: MolisWorkUninstallPlan;
+  projectIds: string[];
   snapshotHash: string;
   runtimePlans: RuntimeIntegrationPlan[];
   webPlan: MolisWorkWebServicePlan;
@@ -110,7 +111,7 @@ export async function inspectOwnedHomeAssets(host: InstallerHost, homeDirectory:
   const controlToken = await readTextOrNull(controlTokenPath);
   if (controlToken != null) {
     const token = controlToken.trim();
-    if (token.length >= 32 && token.length <= 512 && !/[\r\n]/.test(token)) ownedPaths.push(controlTokenPath);
+    if (token.length >= 32 && token.length <= 512 && !/[\r\n\0]/.test(token)) ownedPaths.push(controlTokenPath);
     else conflicts.push(readWorkbenchText("workbench.installer.error.removal-changed", undefined, textArgs({ path: controlTokenPath })));
   }
   for (const launcher of CURRENT_LAUNCHER_NAMES.map((name) => path.join(homeDirectory, "bin", name))) {
@@ -150,13 +151,15 @@ async function installationRunning(home: string): Promise<boolean> {
   }
 }
 
-export function assetKind(target: string): MolisWorkUninstallChange["kind"] {
-  if (target.endsWith("installation.json")) return "install_manifest";
-  if (target.includes(`${path.sep}releases${path.sep}`)) return "release";
+export function assetKind(host: InstallerHost, home: string, target: string): MolisWorkUninstallChange["kind"] {
+  if (target === host.controlTokenPath(home)) return "control_token";
+  if (target === path.join(home, "config", "installation.json")) return "install_manifest";
+  if (path.dirname(target) === path.join(home, "releases")) return "release";
   return "launcher";
 }
 
 export function assetKindLabel(kind: MolisWorkUninstallChange["kind"]): string {
+  if (kind === "control_token") return readWorkbenchText("workbench.installer.asset.control-token");
   if (kind === "install_manifest") return readWorkbenchText("workbench.installer.asset.install-manifest");
   if (kind === "release") return readWorkbenchText("workbench.installer.asset.release");
   return readWorkbenchText("workbench.installer.asset.launcher");

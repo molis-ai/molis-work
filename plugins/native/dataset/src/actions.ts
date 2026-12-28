@@ -2,7 +2,7 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { listArg, t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, subjectContextPage, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+import { bindTitleDirectoryHandler, bindFileEntriesHandler, bindSearchEntriesHandler, callerProject, subjectContextPage, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { type ArtifactPinInput, type ArtifactPinResult, actionAvailabilityForCaller, actionAvailabilityReason, modelReadsAction, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, searchText, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type DeepReadonly, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -10,7 +10,7 @@ import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PLUG
 import { datasetErrors } from "./errors.js";
 import { fixedDatasetContent, fixedDatasetCsv, pageFields, readFixedDataset, toCsv, type DatasetStore, type DatasetStores } from "./store.js";
 import { datasetDisplayTitle } from "./display-title.js";
-import { bindDatasetPresentation, datasetPresentationValues } from "./presentation.js";
+import { bindDatasetBlocks, bindDatasetPresentation, datasetFigureBlock, datasetPresentationValues, datasetTallyBlock } from "./presentation.js";
 
 const text = { type: "string" } as const, id = { ...text, minLength: 1, pattern: "\\S" } as const, version = { type: "integer", minimum: 1 } as const;
 const columnFields = { id: text, name: text, type: { enum: ["text", "number", "date"] } } as const;
@@ -181,6 +181,8 @@ export const datasetActions = {
   searchEntries: datasetSearchActions.entries,
   directoryList: defineDirectoryListAction("dataset.directory.list", read),
   presentation: datasetPresentationValues,
+  tallyBlock: datasetTallyBlock,
+  figureBlock: datasetFigureBlock,
   subject: datasetSearchActions.subject,
   files: datasetSearchActions.files,
   fileContent: datasetSearchActions.fileContent,
@@ -292,11 +294,12 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     bindArtifactCompare(datasetActions.artifactCompare, DATASET_ARTIFACT_TYPE_ID,
       id => objectOrMissing(() => read(store => fixedDatasetContent(store.get(id)))),
       (content, current) => sameArtifactFields(content, current, ["title", "description", "columns", "rows"]), undefined, kept),
-    bindDirectoryListHandler(datasetActions.directoryList, () => read(store => [{
+    bindTitleDirectoryHandler(datasetActions.directoryList, () => read(store => [{
       rows: store.list().map(dataset => ({ id: dataset.id, title: datasetDisplayTitle(dataset), kind: "dataset" })),
     }])),
     ...createDatasetSearchHandlers(read),
     bindDatasetPresentation(read),
+    ...bindDatasetBlocks(read),
     bindActionHandler(datasetActions.placementExport, input => read(store => store.exportRecord(input.subject.id))),
     bindActionHandler(datasetActions.placementPut, (input) => {
       if (input.kind !== "dataset") throw datasetErrors.invalid("Unexpected object kind for dataset placement", { key: "common.error.invalid" });

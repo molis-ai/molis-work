@@ -12,7 +12,7 @@ export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "
 }
 
 /** What the Git bundle's factory gets on its own isolated `srcdoc` page. */
-export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh" | "pluginId" | "recordSelected" | "connectionNeed" | "sendCard" | "grantCard" | "surfaceFor" | "openBeside"> {
+export interface GitFactoryHost extends Pick<UiPluginClientHost, "bindDirectoryPage" | "onRefresh" | "pluginId" | "recordSelected" | "connectionNeed" | "sendCard" | "grantCard" | "surfaceFor" | "openBeside"> {
   readonly drafts: UiPageDrafts;
   readonly root: HTMLElement;
   mountPluginClient(root: Element): GitLifetime | null;
@@ -50,6 +50,7 @@ export interface View {
   readonly upstream: Upstream | null;
   readonly message: string;
   readonly reason?: "directory_not_created";
+  readonly recovery?: string;
 }
 
 /** A diff that was read and kept (a fixed version in the diff plugin). */
@@ -104,6 +105,8 @@ export interface WorkspaceForm {
   prBase: string;
   prDraft: boolean;
   prepared: PreparedEdit[];
+  readonly fields?: Readonly<Record<string, string>>;
+  readonly original?: Readonly<Record<string, string>>;
 }
 export const emptyForm = (): WorkspaceForm => ({ message: "", prTitle: "", prBody: "", prBase: "", prDraft: false, prepared: [] });
 /** A conflict's draft, or the file as read from disk while the person has not changed it. */

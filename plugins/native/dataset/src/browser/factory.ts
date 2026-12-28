@@ -14,7 +14,7 @@ function mountDatasetWorkbench(root: HTMLElement): void {
     dataset: "dataset",
     body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-dataset="directory">
-      ${renderPageHead({ title: uiText.text("dataset.directory.name"), actions: renderButton({ label: uiText.text("dataset.action.new"), icon: "plus", variant: "primary", attrs: { "data-dataset-new": "" } }), more: { id: "dataset-page-more", help: true } })}
+      ${renderPageHead({ directory: true, title: uiText.text("dataset.directory.name"), actions: renderButton({ label: uiText.text("dataset.action.new"), icon: "plus", variant: "primary", attrs: { "data-dataset-new": "" } }), more: { id: "dataset-page-more", help: true } })}
       <div class="mw-empty" data-dataset-empty hidden>
         <span class="mw-empty__mark">${icon("database")}</span>
         <strong>${uiText("dataset.empty.title")}</strong>
@@ -131,6 +131,7 @@ function mountDatasetWorkbench(root: HTMLElement): void {
 
 /** Dataset's page: tables, their columns and rows, CSV, versions. The tables themselves belong to the local host. */
 export default function mountDataset(host: DatasetHost): void {
+  host.bindDirectoryPage?.({ capability_id: "dataset.directory.list", title: globalThis.t.text("dataset.directory.name"), nativeList: true });
   const { root: bench } = host;
   const scope = host.mountPluginClient(bench);
   if (!scope) return;

@@ -270,7 +270,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-body { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 8px 24px 48px; }
 .git-body .mw-diff-rows { margin: 0; }
 .git-item[aria-busy=true] [data-git-diff] { animation: mw-busy-dim var(--dur-move) var(--ease-quint) var(--dur-move) both; }
-.git-measure { width: min(100%, 760px); margin-inline: auto; }
+.git-measure { width: min(100%, 760px); margin-inline: clamp(0px, var(--mw-page-center, 50% + 24px) - 24px - 380px, 100% - 760px) auto; }
 .git-note { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; margin: 0 0 16px; padding: 8px 8px 8px 16px; border-radius: 10px; background: var(--amber-soft); font-size: 13px; line-height: 20px; color: var(--ink); }
 .git-note > svg { flex: none; width: 14px; height: 14px; color: var(--amber); }
 .git-note > span { flex: 1 1 14rem; padding-block: 4px; overflow-wrap: anywhere; }
@@ -340,7 +340,7 @@ body.immersive-workbench .git-list .git-row { display: grid; grid: auto / 16px m
 .git-recent { flex: none; margin: 0; padding: 0 0 4px; font-size: 12px; line-height: 20px; font-weight: var(--weight-control, 500); color: var(--muted); }
 .git-clean .git-log { margin-inline: -8px; }
 .git-clean .git-log > li { padding-inline: 8px; }
-.git-quiet { display: grid; place-items: center; height: 100%; padding: 24px; }
+.git-quiet { display: grid; place-items: center; height: 100%; padding-block: 24px; padding-inline: var(--mw-page-insets, 24px); }
 .git-quiet > .mw-empty { max-width: 34em; padding-bottom: 12vh; text-align: center; justify-items: center; }
 .git-quiet p:empty { display: none; }
 

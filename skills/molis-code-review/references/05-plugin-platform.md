@@ -10,7 +10,7 @@
 
 - **只有一种插件 & 纯 UUID 身份（去 `kind`、去短名、去版本、去签名）**：
   - Manifest 不设顶层 `kind`。按需声明 `connection_services`、`integrations`、`actions`、`ui.views` 和 `settings_entries`。按实际能力核对 `permissions`，声明本身不授予权限。同一份插件随应用带与外装走同一条路对照验收，差异只减不增。
-  - 所有插件（内置、创作台生成、外部安装）全仓唯一以小写 `plugin_uuid` 识别（`129-5` 已清零内置短名与对照表）；严查残留短 slug 路由、名称长度硬顶、运行期/安装期 Ed25519 签名校验、发布者公钥信任分级或吊销表。
+  - 所有插件（内置、创作台生成、外部安装）全仓唯一以小写 `plugin_uuid` 识别；严查残留短 slug 路由、名称长度硬顶、运行期/安装期 Ed25519 签名校验、发布者公钥信任分级或吊销表。
   - Manifest 顶层与安全块（`databases`/`owner_files`/`permissions`/`local_access`）未知键及退役字段硬拒均由 `parsePluginManifest` 与 `G2` 门禁持续阻断（见 [`tooling/gates/README.md#g1-g5`](../../../tooling/gates/README.md#g1-g5)）；评审聚焦门禁是否被放宽及动态装配路径是否绕过 `parsePluginManifest`。
 - **服务归平台、账号归用户、插件只声明（决定 95）**：
   - 插件只声明自带外部服务与所需账号能力，绝不把账号生命周期绑定到单一插件；卸载插件不删用户账号，卸载带来服务的插件时只要还有账号在用就保留服务；外装连接器声明的 OAuth / 远端 MCP 授权在安装确认时钉死方法、公网 HTTPS 源站与回调路径（升级变更须重问），凭据永留宿主密钥库。
@@ -19,7 +19,7 @@
   - 核查同 `plugin_uuid` 内容变更重装：平台不锁 `databases.partition` 表结构（`D11`），由人类替换确认面清晰展示新旧作者标签、继承的数据/授权/连接，并提供「先卸载再装」选项；卸载过的预装插件更新后不自动装回。
   - 破坏性升级视作新 `plugin_uuid` 插件：仅当新插件主动声明 `supersedes: <旧 uuid>` 时，经受控只读旧分库与可选一键继承旧权限迁移，旧库留作备份。
   - 外部代码包声明使用本机文件、网络或终端（`local_access` / `terminal:run`）时，必须在安装时合并向本人征得一次明确同意（个人空间放开外部代码包安装时，若跨全部项目可见须给出明确提示，`A5-1`），同意后长期有效且可在权限页逐项撤回。
-  - **按需懒启动与零急切核权（`129-1` / `P1-34`）**：无页面、订阅、后台任务等启动期声明的插件在打开项目时仅按 Manifest 登记，首次实际用到才加载代码、闲置自动卸载（安装/升级/启用/重启时照旧当场运行校验）；**加载完成后必须按每个等待调用方重新核验实时权限才运行处理函数，首次加载途中撤权或停用必须立即终止插件进程**。严查插件在 `start()` 阶段循环调用 `context.requireGrant(...)` 导致部分撤权后整个插件不可用。
+  - **按需懒启动与零急切核权**：无页面、订阅、后台任务等启动期声明的插件在打开项目时仅按 Manifest 登记，首次实际用到才加载代码、闲置自动卸载（安装/升级/启用/重启时照旧当场运行校验）；**加载完成后必须按每个等待调用方重新核验实时权限才运行处理函数，首次加载途中撤权或停用必须立即终止插件进程**。严查插件在 `start()` 阶段循环调用 `context.requireGrant(...)` 导致部分撤权后整个插件不可用。
   - **故障隔离**：单个插件加载、迁移或刷新报错时不得拖垮 `ExtensionHost` 内其他插件，且发现与诊断日志能精确定位到故障 `plugin_uuid`。
 
 ## 2. 分档 `ExtensionHost`、宿主联网转发口、独立分库、懒加载 `srcdoc` 与跨空间资产引用
@@ -44,7 +44,7 @@
 
 - **语音输入只有平台一条路**：对话输入框自带麦克风，其他文字框调 `window.molisDictate(field)`。要查的是：有没有别的入口能开麦（动作、后台、框内消息），录音有没有落盘或交给页面，选用的转写服务换地址或撤回后是否当场停发。插件自己画语音按钮、不接语音都不是缺陷。边界以 [S-voice-input](../../../docs/system/security-invariants/S-voice-input.md) 为准。
 
-- **动作写的是哪件东西，由声明说**：会写东西的动作用 `result_subject` 指到自己这类对象，版本写成对象读取器答的那种。答的是别的东西时写 `false`，不写就会被当成自己的对象，对话里显示成「不在了」。声明了 `change_view` 的，核对它只给本人用、调用时重查授权，前后两份正文取自那次改动的记录而不是对象现在的样子。没声明 `change_view` 不是缺陷。
+- **动作写的是哪件东西，由声明说**：会写东西的动作用 `result_subject` 指到自己这类对象，版本写成对象读取器答的那种。答的是别的东西时写 `false`，不写就会被当成自己的对象，对话里显示成「不在了」。改了已有的对象又答不出新版本，只写 `input_subject`；答案里带着别的东西的 id，再加 `false`。删掉对象的写 `removes_subject`。一次改好几样也写 `false`，每一样在写入处经 `services.ui.invalidate` 的 `subjects` 报出。声明了 `change_view` 的，核对它只给本人用、调用时重查授权，前后两份正文取自那次改动的记录而不是对象现在的样子。没声明 `change_view` 不是缺陷。
 
 - **插件不重做平台的模型恢复**：插件调 `services.model` 只管任务、材料、结果与写入。插件里自己的重试、换模型、按报错原文判断原因或另做用量统计，都是重复平台能力；内置插件与外装包走同一合同。
 
@@ -55,10 +55,10 @@
 1. **首页聚合与总览（`S01`/`S03`）**：`presentation.overview` + `overview_projection`（插件维护的平台定格式只读总览表，零动态 SQL、同步 `dirty` 懒刷新；进展树与 `Work Brief` 开头均作为中性可选数据段接入，平台首页不认识任何具体插件名）。
 2. **全局搜索 `⌘K`（`S02`）**：统一走 `search.query`，严格按调用者当前可读范围返回（仅本人按 `⌘K` 可跨全部已打开项目 + 个人空间，并列名提示未打开未搜的项目；助理、工作流、MCP 与插件严禁使用该跨项目全搜特权）；点击命中结果先经原插件核对再打开定位。
 3. **主线/事项线、快捷新建、引用上下文（`S04`/`S05`/`S06`）**：事件登记、快捷新建/拖放吸纳（`intake`/`attach`）、`@` 引用与终端对象上下文（`subject_context` / `composer_source`）均严格按 Manifest 角色发现（保存固定版本统一走 `artifacts.pin`，禁设并行 `promote`）。
-4. **成果、文件处理器与导入导出（`S07`）**：核对 `113.1` 补齐的 `file_handlers`（扩展名/MIME 预览与导入导出声明）、二进制流式与 `BlobHandle` 旁路（严禁把大文件 base64 塞进同步 JSON 绕过 `L5-16` 256 KiB 门禁）。材料提取只收文件句柄：平台给的句柄（`fixedVersions.open`、`ownerFiles.open`）应原样交给 `materials.extract`，先整份读进内存再包一层、留到下一次调用再用都算问题；宿主侧读句柄须按实收字节计上限，不信 `info.size`，取消时不等对方应答。
+4. **成果、文件处理器与导入导出（`S07`）**：核对 `file_handlers`（扩展名/MIME 预览与导入导出声明）、二进制流式与 `BlobHandle` 旁路（严禁把大文件 base64 塞进同步 JSON 绕过 `L5-16` 256 KiB 门禁）。材料提取只收文件句柄：平台给的句柄（`fixedVersions.open`、`ownerFiles.open`）应原样交给 `materials.extract`，先整份读进内存再包一层、留到下一次调用再用都算问题；宿主侧读句柄须按实收字节计上限，不信 `info.size`，取消时不等对方应答。
 5. **到期提醒、自动运行与通用通知渠道（`S08`/`S09`）**：到期唤醒统一走 `services.due.register` / `.repeat` 与 `PluginDefinition.onDue`；插件里出现 `setInterval` 轮询、自己登记下一次、自己推算重复日期或自己存「错过」都要拦。会自己跑的任务经 `defineSelfRunningAction` 申报进平台「自动」页（`automatic.read`/`stop`/`hold`，已退役 `schedules.add`/`schedules.cancel`，决定 126）；`Schedule` 只管本人设的定时，人用日历归 `Jelly`、待办归 `Todo`；通知走 `notifications.channels` Opt-In 声明与「设置 › 通知」用户自主勾选。
 6. **设置、多标签/标题栏动作/自定义图标（`S10`/`S11`）**：核对 `settings_entries` / `slot: "settings"` / `person_settings`；核对 `accepts_objects` + `recordRow`（及 `record-gone` 404 回传）、`ui.views[].toolbar_actions` 标题栏动作，以及 `ui.icon` 包内 SVG 的 `C-05` 严格消毒。
-   - 核对[插件页面与可选目录](../../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory)：关闭目录仍可独立走通主路径；复用 SDK 列表/多选组件须在 Manifest 声明 `style_features: ["list-stage"]`；目录由插件的只读动作（`defineDirectoryListAction`）给数据、工作台统一画，行编号须与 `host.openItem` / 搜索的 `open.id` 一致，`state` 只在主人真的知道时给；内置与外装同一接口，严禁按插件名分支、另建索引、轮询或往目录里画 HTML；目录行声明可选 `kind` 仅提供个人空间发布挑选入口（决定 105），不决定发布资格，涉及发布仍须核对成果类型、`push.kinds`、动作与权限。目录与发布入口均已合入，直接对照[体验规格](../../../specs/product-experience-polish/spec.md#workbench-directory)按现行基线核对。
+   - 核对[插件页面与可选目录](../../../docs/platform/PLUGIN-DEVELOPMENT.md#workbench-directory)：关闭目录仍可独立走通主路径；复用 SDK 列表/多选组件须在 Manifest 声明 `style_features: ["list-stage"]`；目录由插件的只读动作（`defineDirectoryListAction`）给数据、工作台统一画，行编号须与 `host.openItem` / 搜索的 `open.id` 一致，`state` 只在主人真的知道时给；内置与外装同一接口，严禁按插件名分支、另建索引、轮询或往目录里画 HTML；目录行声明可选 `kind` 仅提供个人空间发布挑选入口（决定 105），不决定发布资格，涉及发布仍须核对成果类型、`push.kinds`、动作与权限。声明可选 `tools`（`search`/`filters`/`add`）时，须先筛选再截断、零结果保留控件；部分源失败设 `partial: true`，保留可读行并提供重试而不报总数。
 7. **精准失效刷新与实时回放（`S15`）**：逐条追踪 `/api/events` SSE 投递与断线重连回放——核查是否按接收端当前会话、账号、启用源与分区授权逐帧校验；某个挂起的 `subject` 读取器是否绝不阻塞其他插件安装；已删除条目在回放时是否干净退化为分区级全主题提示而不泄露已删 ID；撤权会话或宿主重启旧 UUID 是否只收到零正文的重置信号；未知刷新主题在作者校验期报精确诊断而不阻断合法主题运行。
 
 ## 4. 插件创作台（Plugin Studio）专项核查

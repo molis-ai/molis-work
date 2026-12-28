@@ -260,7 +260,7 @@ export const CONTEXT_ONBOARDING_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "apps/local-host",
   schema: "CREATE TABLE IF NOT EXISTS context_onboarding_journeys (id TEXT PRIMARY KEY, body TEXT NOT NULL, updated_at TEXT NOT NULL);",
-  // The journeys of a deleted project go with it; their staged files go to the Home's blobs/ and are collected there (BL-onboarding-journeys-project-deleted).
+  // The journeys of a deleted project go with it; their staged files go once the rows are gone (`removeIdleJourneyStaging`).
   forgetProject: { id: "context-onboarding", label: null, forget: (db, projectId) => {
     db.prepare("DELETE FROM context_onboarding_journeys WHERE json_extract(body, '$.project_id') = ?").run(projectId);
   } },
@@ -436,10 +436,10 @@ export async function hasStagedText(home: string, id: string, text: StagedText):
 }
 
 /** The rounds that have staging on disk, by journey id. */
-export async function stagedJourneyIds(home: string): Promise<{ id: string; modified_ms: number }[]> {
+export async function stagedJourneyIds(home: string): Promise<string[]> {
   const root = join(home, CONTEXT_ONBOARDING_HOME_STORE.path, "journeys");
   const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-  return Promise.all(entries.filter(entry => entry.isDirectory()).map(async entry => ({ id: entry.name, modified_ms: (await stat(join(root, entry.name))).mtimeMs })));
+  return entries.filter(entry => entry.isDirectory()).map(entry => entry.name);
 }
 
 /** The round is adopted: what it staged goes. */

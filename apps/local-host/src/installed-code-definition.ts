@@ -126,6 +126,8 @@ interface Instance {
   ending?: Promise<void>;
   /** The stop hook of a worker that went idle. Its next call waits for the hook, then loads the code again. */
   retiring?: Promise<void>;
+  /** Being started afresh while idle: its actions stay offered, and a call waits for the new worker. */
+  renewing?: boolean;
   /** Its `start` and idle `stop` under way, told apart so that a call made inside one of them can be recognised. */
   readonly transitions: Set<symbol>;
   stopped: boolean;
@@ -270,7 +272,8 @@ async function loadExtensionInstance(state: ExtensionCodeState, instance: Instan
     const host = assertWorkerLive(state.manifest, instance);
     // The Runtime validates a routed contribution itself. For a deferred start it only saw the declarations.
     if (instance.deferred) assertContributionMatchesManifest(state.manifest, contribution);
-    if (state.canDefer) host.unloadWhenIdle(instance.key, () => retireExtensionWorker(state, instance));
+    host.whenIdle(instance.key, { renew: () => renewExtensionWorker(state, instance),
+      ...(state.canDefer ? { unload: () => retireExtensionWorker(state, instance) } : {}) });
     instance.contribution = contribution;
     instance.firstLoadFailed = undefined;
   } catch (error) {
@@ -288,6 +291,17 @@ function restartExtensionInstance(state: ExtensionCodeState, instance: Instance)
     return Promise.reject(new ActionError("actions.plugin_unavailable", "Plugin cannot await its own action during start or stop", { text_key: "common.error.unavailable" }));
   }
   return instance.restarting ??= inTransition(instance, () => loadExtensionInstance(state, instance)).finally(() => { instance.restarting = undefined; });
+}
+
+/** An idle worker that must stay up is stopped and started again at once. One that cannot start is tried again by its next call, as after a crash. */
+async function renewExtensionWorker(state: ExtensionCodeState, instance: Instance): Promise<void> {
+  instance.renewing = true;
+  try {
+    await retireExtensionWorker(state, instance);
+    if (!instance.stopped) await restartExtensionInstance(state, instance);
+  } catch (error) {
+    if (!instance.stopped) hostLog.warn("plugins", "plugin_renew_failed", error, { plugin_id: state.manifest.plugin_uuid, install_id: instance.context.install_id });
+  } finally { instance.renewing = false; }
 }
 
 function routeLoadGuard(manifest: PluginManifest, instance: Instance, routeId: string): LazyLoadGuard {
@@ -403,7 +417,9 @@ function routedContribution(state: ExtensionCodeState, instance: Instance, value
     const [group, index, ...rest] = path;
     if (group === "actions" && typeof index === "number") {
       const id = instance.contribution!.actions![index]!.capability_id;
-      if (state.canDefer && rest[0] === "availability") return workerHandler(state, instance, c => c?.actions?.find(h => h.capability_id === id)?.availability ?? available);
+      if (rest[0] === "availability") {
+        return workerHandler(state, instance, c => c?.actions?.find(h => h.capability_id === id)?.availability ?? (state.canDefer || instance.renewing ? available : undefined));
+      }
       return workerHandler(state, instance, c => at(c?.actions?.find(h => h.capability_id === id), rest) as Handler);
     }
     if (group === "routes" && typeof index === "number") {

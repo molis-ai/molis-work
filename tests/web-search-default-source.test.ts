@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { createSourcePullPort, DEMO_PROJECT_ID, ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
+import { createSourcePullPort, DEMO_PROJECT_ID, existingPartitionPluginHost, ExtensionHost, homeIntegrationRegistry, IntegrationRegistry, pluginInstallActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { homeConnectorDirectory, withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionAudience } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WEB_SEARCH_BUILTIN_SOURCE, WEB_SEARCH_QUOTA_EXHAUSTED, type WebSearchSettingsView, type WebSearchQueryResponse } from "@molis-ai/molis-work-contracts/services/web-search";
@@ -617,6 +617,57 @@ test("ASC-55 SCAF-07: 401 marks a source as needing repair, and a search keeps t
     assert.equal((await search.settings()).default_source, WEB_SEARCH_BUILTIN_SOURCE, "and the new default stands for later searches");
   });
 });
+
+for (const change of ["choose", "replace", "disable", "cancel"] as const) {
+  test(`ASC-55: a search keeps its original account while the provider wakes (${change})`, async t => {
+    await withHome(t, async (home, seen, _answer, search) => {
+      const first = connect(home, "tavily", "tvly-test-key");
+      const second = connect(home, "deepseek-search", "sk-test-key");
+      await search.choose(first);
+      const host = existingPartitionPluginHost(home)!;
+      const owners = host.declaring(one => one.kind === "web_search" && one.service_id === "tavily");
+      assert.ok(owners.length);
+      const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+      const hold = host.assembly.hold.bind(host.assembly);
+      t.mock.method(host.assembly, "hold", async (plugin: string, partition: string) => {
+        if (owners.includes(plugin)) {
+          entered.resolve();
+          await release.promise;
+        }
+        return hold(plugin, partition);
+      });
+      const stop = new AbortController(), reason = new Error("cancelled before dispatch");
+      const running = search.query({ query: "early" }, "agent", undefined, stop.signal);
+      try {
+        await Promise.race([entered.promise, running.then(() => assert.fail("search did not hold its provider"))]);
+        assert.equal(seen.length, 0);
+        if (change === "choose") await search.choose(second);
+        if (change === "replace") withConnectorConnections(home, store => store.replaceToken(first, "tvly-replacement-key"));
+        if (change === "disable") withConnectorConnections(home, store => store.setEnabled(first, false));
+        if (change === "cancel") stop.abort(reason);
+      } finally { release.resolve(); }
+      if (change !== "choose") {
+        if (change === "cancel") await assert.rejects(running, error => error === reason);
+        else await assert.rejects(running, { code: change === "replace" ? "connector.web_search.changed" : "connector.web_search.source_unusable" });
+        assert.equal(seen.length, 0);
+        assert.equal((await search.settings()).last_use, null);
+        if (change === "replace") {
+          assert.equal((await search.query({ query: "retry" })).source.source_id, first);
+          assert.deepEqual(seen.map(row => row.headers.authorization), ["Bearer tvly-replacement-key"]);
+        }
+        return;
+      }
+      assert.equal((await running).source.source_id, first);
+      const after = await search.settings();
+      assert.equal(after.default_source, second);
+      assert.equal(after.last_use?.source_id, first);
+      assert.equal((await search.query({ query: "later" })).source.source_id, second);
+      assert.deepEqual(seen.map(row => [new URL(row.url).hostname, row.headers.authorization]),
+        [["api.tavily.com", "Bearer tvly-test-key"], ["api.deepseek.com", "Bearer sk-test-key"]]);
+      assert.deepEqual(seen.map(row => (row.body as { query: string }).query), ["early", "later"]);
+    });
+  });
+}
 
 test("SCAF-07: DeepSeek's query limit is checked in Unicode characters before dispatch", async t => {
   await withHome(t, async (home, seen, _answer, search) => {

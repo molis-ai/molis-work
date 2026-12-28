@@ -35,7 +35,7 @@ function placedAs(meta: AgentMemoryMeta, now: AgentMemoryMeta): AgentMemoryMeta 
 export function createMemoryEdits(ports: {
   backend: MemoryBackendPort; ledger: MemoryLedgerPort; operations: MemoryOperations; scopes: MemoryScopeCommandsApi;
   now(): Date; date(at: string): string; beforeEffect?(): void | Promise<void>; assertCurrent?(): void;
-  record(caller: MemoryCaller, input: Omit<MemoryChangeRecord, "actor_id" | "change_id" | "work" | "at" | "state" | "undoable">): MemoryChangeRecord;
+  record(caller: MemoryCaller, input: Omit<MemoryChangeRecord, "actor_id" | "change_id" | "work" | "at" | "state" | "undoable"> & { character_id: string | null }): MemoryChangeRecord;
 }) {
   const renew = async (caller: MemoryCaller, located: Located, at: string): Promise<MemoryChangeResult> => {
     if (!caller.memory_session && (located.entry.meta.session_ref || located.entry.meta.classification?.lifecycle === "session"))

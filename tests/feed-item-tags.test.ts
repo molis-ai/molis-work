@@ -80,6 +80,31 @@ test("RAC-1185 a pulled Feed item's stored tags carry its source kind and no sou
   }
 });
 
+test("a web search is the source, and only a person can add its internal name as a tag", async () => {
+  const data = await harness();
+  try {
+    const { source } = await data.service.register({ kind: "web_query", query: "open-air cinema" });
+    const synced = await data.service.sync(source.source_id, { idempotencyKey: "feed-web-source-tags" });
+    assert.equal(synced.created, 1);
+    const item = data.service.feed.snapshot(DEMO_PROJECT_ID).feed_items.find(candidate => candidate.source_id === source.source_id);
+    assert.ok(item);
+    assert.equal(item.source_kind, "web_query");
+    assert.deepEqual(item.tags, []);
+    assert.ok(!renderPersistedFeedItemDetail(item).includes("web_query"));
+
+    const personal = data.service.feed.ingestItem({
+      source, externalId: "human-web-tags", title: "Opening night", summary: "Plan the screening",
+      tags: ["web_query", "週末"], occurredAt: "2026-09-15T00:00:00.000Z", attention: false,
+    });
+    const saved = data.service.feed.getFeedItem(DEMO_PROJECT_ID, personal.item.item_id);
+    assert.deepEqual(saved.tags, ["web_query", "週末"]);
+    const detail = renderPersistedFeedItemDetail(saved);
+    for (const tag of saved.tags) assert.ok(detail.includes(tag));
+  } finally {
+    close(data);
+  }
+});
+
 // RAC-1186 BL-096: the read does not rewrite tags any more. A person's tag that happens to start with the old marker prefix comes back as it
 // was written, in the same order, from all three reads.
 test("RAC-1186 Feed reads keep a person's tag that starts with the old marker prefix exactly as written", async () => {

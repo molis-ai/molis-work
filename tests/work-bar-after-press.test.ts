@@ -136,6 +136,7 @@ function createWorkBarVm() {
   });
   const context = createContext({
     window: win,
+    performance: { timeOrigin: 1200 },
     document: doc,
     addEventListener: win.addEventListener.bind(win),
     removeEventListener: win.removeEventListener.bind(win),
@@ -435,6 +436,16 @@ test("something new to read stays marked on the bar until its box is opened, wha
   assert.equal(dot.hidden, false, "something new to read");
   bar.conversation({});
   assert.equal(dot.hidden, false, "a change that brings nothing new does not take the mark away");
+});
+
+test("a delayed document press cannot close an answer that was reopened after the press", () => {
+  const { env, dialog } = conversationBar();
+  env.doc.dispatch("molis:assistant-open", { timeStamp: 30, detail: { work_id: "example" } });
+  dialog.hidden = false;
+  env.win.dispatch("molis:surface-interaction", { detail: 1220 });
+  assert.equal(dialog.hidden, false, "the page was pressed before the open request");
+  env.win.dispatch("molis:surface-interaction", { detail: 1240 });
+  assert.equal(dialog.hidden, true, "a new press in the document closes the floating answer");
 });
 
 test("working on a page leaves the paired answer in sight, but still dismisses a floating one", () => {

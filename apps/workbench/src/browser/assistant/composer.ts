@@ -231,7 +231,7 @@ export function createComposer(options: Options) {
     if (input.value || edited) return input.value;
     // Null when it could not be read: that is not the same as nothing written.
     const kept = draftHere ? await draftHere.read(session.signal).catch(() => null) : "";
-    return input.value || kept;
+    return edited || input.value ? input.value : kept;
   };
   const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
   const say = (text: string, extra: Extra) => {
@@ -243,7 +243,7 @@ export function createComposer(options: Options) {
       const founded = error.body?.details?.work?.work_id;
       if (founded && founded === editorState.mountedEditor) mount = founded;
       if (!here()) return;
-      if (!extra.written_by && !input.value.trim()) starters.setWords(text);
+      if (!extra.written_by && !extra.work_item_id && !input.value.trim()) starters.setWords(text);
       showError(error);
     }).finally(() => { editorState.sending -= 1; syncComposer(); if (here()) composer?.refresh("lines"); });
   };

@@ -2,13 +2,15 @@
 
 每个客户端确认接入时都会获得独立凭据。移除接入即撤销该凭据。只有 Home 主令牌的请求不能选择客户端身份。Home 快照包含加密的客户端记录，解密主密钥单独保管。在同一 Home 可解密时，恢复会让接入清单回到快照时点。快照里的客户端可以再次接入，之后新增的客户端需要重新接入，之后撤销的客户端可能重新有效。恢复后请在设置里核对清单，再次移除不再信任的客户端。
 
-Runtime 经 MCP 连接 Molis Work 的项目。Runtime 消费 `molis_work_v1_context_resolve` 返回的公开状态、项目身份和连接，不读取 catalog 或数据库路径，也不从仓库名推断项目。已绑定 Session 或唯一、已验证 workspace membership 可以只读恢复；候选本身不授权绑定。
+Runtime 通过 MCP 连接到项目。请调用 `molis_work_v1_context_resolve` 获取连接状态和项目身份。不要直接读取项目库、根据仓库名推测项目，或把候选项目当成已确认的选择。
 
 ## Runtime 工作入口绑定（推荐）
 
 Runtime 宿主只在自己能保证稳定性的情况下提供 Session ID；它不是 Git 地址、目录名、仓库结构或模型从对话中推断的字符串。Molis Work 支持任意 MCP Runtime 在每次 `tools/call` 的 `_meta.threadId`、`_meta.sessionId` 或 `_meta["molis-work/sessionId"]` 中提供 Session ID，也支持 Claude Code 等 adapter 的稳定环境信号；普通工具参数不会被当成宿主身份。同一个长驻 MCP 进程收到不同 Session ID 时会清掉前一个 Session 的连接。没有 Session ID 时，Molis Work 仍可把 canonical workspace 用于查找历史候选，但绝不把目录或 MCP 进程伪装成 Session。一个 workspace 可关联多个 `project_id`；普通选择不自动设默认。
 
-安装本身不会写入 Runtime 配置。目前能接入的是 Codex、Claude Code、OpenCode、Pi Agent 和 Grok Build：在「设置 › 外部 AI 工具」预览并确认后，Molis Work 为它生成独立凭据，并把下面这组启动配置写进它的 MCP 设置。其他客户端还没有接入入口，手写同样的配置没有凭据，看得到连接工具的名字，但用不了：列项目、新建、绑定和所有动作都会被拒绝。接入后，还要在「设置 › 外部 AI 工具」打开允许它使用的空间。
+安装 Molis Work 不会自动配置外部 AI 工具。在「设置 › 外部 AI 工具」中选择 Codex、Claude Code、OpenCode、Pi Agent 或 Grok Build，预览并确认接入。Molis Work 会为这个客户端生成独立凭据，并写入 MCP 启动配置。接着，在同一页选择允许它使用的空间。
+
+下面是启动时可用的环境变量示例。工作入口 ID 和稳定性标记由宿主提供，服务地址取决于本机配置。只复制启动命令无法获得凭据。未接入的客户端在查询工具或调用项目列表时可能收到 `actions.connection_required`。
 
 ```bash
 MOLIS_WORK_HOME="$HOME/.molis-work" \
@@ -30,11 +32,14 @@ MOLIS_WORK_MCP_AUDIENCE="runtime" \
 - `unbound`：返回 `missing_stable_context` 或 `unknown_context`，不连接任何项目；同样先复用当前消息中对一个现有项目的明确选择，否则展示项目列表并询问选择或新建。
 - 用户明确拒绝某个 `suggested` 候选时，Runtime 调用 `molis_work_v1_context_reject_suggestion`。它只在这个 Session 不再提示该候选，随后可返回另一个候选或显式的项目列表／新建路径；不会解绑、删除或影响其他 Session。
 - 用户明确选定已有项目后，Runtime 调用 `molis_work_v1_context_bind`：`binding_scope=session` 只绑定当前原生 Session；`binding_scope=workspace_default` 将当前工作目录的默认项目记为所选项目，之后在该目录开启的新 Session 会在首次调用时自动衔接（显式 `session` 绑定仍可覆盖）；省略时有稳定 Session ID 则绑定当前 Session，并将工作目录关系记录为候选。对已绑定其他项目的入口再绑定，就是切换到新项目（可再切回）。
-- 用户在当前对话明确要求新建一个命名项目后，Runtime 调用 `molis_work_v1_context_create_and_bind`，传入项目名称、幂等键及可选 `binding_scope`（`session` 或 `workspace_default`）。它只在 `~/.molis-work` 创建项目 DB 并绑定；失败不会留下孤儿项目。
+- 用户在当前对话中明确指定新项目的名称并要求创建后，调用 `molis_work_v1_context_create_and_bind`。传入名称、幂等键和可选的 `binding_scope`（`session` 或 `workspace_default`）。项目保存在当前 Home 中。创建与绑定一起提交，绑定失败不会留下新项目。
 - 用户要求查看项目时，Runtime 调用 `molis_work_v1_context_list_projects`；它不暴露数据库路径，也不改变当前连接。
 - 用户明确要求仅解绑当前工作入口时，Runtime 调用 `molis_work_v1_context_unbind`。它不删除项目、DB 或其他 Runtime 的绑定。
-- 用户要解除当前目录与某个项目的长期关联时，Runtime 调用同一个工具，再传 `binding_scope=workspace_default` 和 `project_id`。工具只解除工具带进来的关联。用户本人建的目录关系不解除：返回 `changed=false`、`unbound_project=null` 和 `kept`（`work.context.person_relation_kept`），Runtime 转告用户到项目设置里解除，不说成已解除。
-- 删除项目及其 DB 是另一项单独确认：用户明确点名项目并确认删除后，Runtime 调用 `molis_work_v1_project_delete` 并传入 `delete_confirmed=true` 和幂等键。成功后返回删除收据（含各插件数据所有者的清理步骤，未完成的步骤用同一个幂等键重试），Runtime 不能继续使用旧连接。各插件为这个项目保存的数据（文稿、问卷与回答、待办、记忆、助理工作等）一并删除。Molis Work 正在运行时，stdio MCP 把删除交给它执行（项目的终端和运行环境都在它那里）：项目里还有正在运行的终端时拒绝（`catalog.project_terminal_live`，请用户先关闭终端，再用同一个幂等键重试），否则它先释放项目的运行环境再删除，记忆一步也由它当场完成。Molis Work 没有运行时，MCP 进程自己删除（此时没有终端可检查）：记忆放在 Agent 执行服务里，MCP 进程不运行它，所以 Home 里有 Agent 运行环境时这一步留在收据里（pending），由之后运行的 Molis Work 接着清理（它启动时和运行中每分钟做一次），收据完成之前不能把它当作已经删净；Molis Work 没有运行时，用同一个幂等键重试也只会得到同样的 pending。MCP 入口不删默认位置（`outputs/<项目>`）里的文件：结果里的 `kept_output_directory` 指明留下的文件夹位置。
+- 要取消当前目录的默认项目或解除工具建立的文件夹关联，调用同一工具，传入 `binding_scope=workspace_default` 和 `project_id`。用户手动建立的关联会保留，结果中会有 `kept`（`work.context.person_relation_kept`）。此时 `changed=true` 表示只取消了默认项目，`changed=false` 表示没有变更。两种情况都应告知用户，如需解除手动关联，请在项目设置中操作。当前连接以 `resolution` 为准。
+- 永久删除本地项目需要单独确认。用户点名项目并确认删除项目及其数据库后，调用 `molis_work_v1_project_delete`，提供 `project_id`、`delete_confirmed=true` 和幂等键。该工具不能删除个人空间。云空间中的项目请在 Molis Work 中移入回收站。
+  - 安装版通过本机常驻服务执行删除。服务未运行时，MCP 会尝试启动已安装的服务。若无法连接，请报告错误。若返回 `catalog.project_terminal_live`，请用户先关闭该项目的终端，再用原幂等键重试。
+  - 删除会解除项目绑定，移除项目数据库，并清理文稿、问卷及回答、待办、记忆和助理工作等项目数据。请核对删除回执。如果还有 `pending` 项，说明清理尚未完成。重试时沿用原幂等键。不要继续使用已删除项目的连接。
+  - 默认输出目录中的文件会保留。若回执包含 `kept_output_directory`，请告知用户文件所在的位置。
 
 Web 是可选查看和用户确认界面，不是连接项目或推进 Goal 的前置条件。浏览页面不会绑定 Runtime；项目设置管理 Session 关联、workspace membership 与目录默认项目（`workspace_default`）。项目创建、Runtime 配置、解除关联与删除仍各有自己的授权。
 
@@ -65,13 +70,13 @@ Web 是可选查看和用户确认界面，不是连接项目或推进 Goal 的�
 
 已精确授权的动作暂不可用时，`tools/list` 隐藏它；调用原工具名仍交给 Host 判断，返回同一原因和稳定错误码（例如 `actions.plugin_disabled`），并在这次操作留行时附可查询的诊断编号。未知、未授权、撤权或提供方不匹配的名字仍在 MCP 入口拒绝，不恢复管理工具权限。
 
-修改已有对象时，动作schema声明了读取版本（`expected_version`、`expected_revision`、`expected_revisions`、`expected_updated_at`）就建议带上读到的值：带了而对象已被别人改过，由对象的主人拒绝，原事实不变，先重新读取再决定是否提交。平台不强制带版本：schema 写成可选的不带也能提交。实际schema允许的`expected_revision: null`仍表示create-if-absent。
+修改对象前，先查看动作的输入定义。若支持 `expected_version`、`expected_revision`、`expected_revisions` 或 `expected_updated_at`，建议传入上次读取的值。若期间有人修改过对象，本次更新会被拒绝。请重新读取后再决定是否提交。标为可选的版本字段可以省略。只有在输入定义明确允许时，`expected_revision: null` 才表示仅在对象不存在时创建。
 
 动作的输入只含业务字段：项目、操作者和创建渠道由宿主从连接与会话注入，不接受 `project_id`、数据库路径、Web URL、`actor_id` / `actor_kind` / `runtime_actor_id`、`source_kind`。Runtime 写入时，宿主用会话身份生成审计作者（`runtime:<runtime_id>:<会话>`），没有稳定会话身份时写入被拒绝。
 
 最短工作路径是 `goals.create` → `goals.note`，无需类型或规划。需要结构化结果时用 `goals.events.configure` / `goals.events.report`。报告可以含多个事实和进展，整批有效才保存，回执给出当前状态、差距和游标。
 
-用户只在 Molis Work 工作台里作出决定。MCP 连接和命令行的另一端可能是模型，所以管理 MCP 只能读：调用 `molis_work_v1_review_request`，传入原动作的 `action` 和 `request_id`，或直接传 `reference` 回看；同一请求有多个可能的业务效果时，可以在读取时带上 `draft`。读到之后请用户到工作台里打开这条请求。工作台提交时，原版本、项目、安装、授权与规则仍有效才执行，身份和出处由 Host 注入。Runtime 可请求或引用已保存的决定。管理工具使用显式 `database_path` 或 `MOLIS_WORK_DATABASE` 指定项目库。
+审批由本人在工作台中完成。管理 MCP 只提供读取入口。调用 `molis_work_v1_review_request` 时传入 `project_id`，并通过 `database_path` 或 `MOLIS_WORK_DATABASE` 指定项目库。用原动作的 `action` 和 `request_id` 找到请求，或用 `reference` 重新打开。若请求包含多种可选操作，可一并传入 `draft`。请用户到工作台核对并决定。提交时，宿主会核对操作者、来源、项目、安装、版本和当前授权规则。
 
 服务不可用时报告失败，不切换数据库、改 URL 或使用 CLI 兜底。`mcp.context_refresh_required` 仅要求只读 `context_resolve`：返回 bound 后用原 idempotency_key 原样重试；未绑定则按项目选择流程处理。
 
@@ -79,14 +84,12 @@ Web 是可选查看和用户确认界面，不是连接项目或推进 Goal 的�
 
 ## 出错时的诊断编号
 
-每条 `tools/call` 是一次操作，Molis Work 给它一个编号（`call_id`，界面上叫「诊断编号」）：这次操作引起的所有调用在调用记录里共用它。编号只由 Molis Work 给，不读工具参数、`_meta` 或请求里自带的值；它不是身份，不授予任何权限。
+一次 `tools/call` 及其触发的调用共用一个诊断编号（`call_id`）。编号由 Molis Work 生成。请求参数或 `_meta` 中的自填编号不会生效。编号只用于查询记录，不授予权限。
 
-- 失败时将整个 `text` 解析为一个 JSON 对象，包含 `error`、`code` 及可选的 `details`、`call_id`。宿主记录了诊断编号时，可从 `call_id` 读取。已记录调用的命令成功时，编号在 `_meta["molis-work/callId"]`。
-- 只有这次操作在调用记录里留了行才给编号：命令（成功或失败）、处理器之前就被拒绝的调用（记为「未执行」）、失败的读取。读取成功不留行，什么都不带；还没走到动作的失败（例如工具未授权、`mcp.tool_unknown`、常驻服务不在）也没有编号。
-- 向用户报告失败时把编号（至少前 6 位）和错误码一起带上，用户和维护者据此在 Molis Work 的调用记录里找到这次操作的每一步（界面上按编号查找随后续版本）。
-- 常驻服务和 `molis-work-mcp` 进程要是同一个版本：旧版本的 MCP 进程调用动作时不带编号，会被新版常驻服务以 `actions.input_invalid` 拒绝，重启 MCP 进程即可。
-
-错误响应的 text 是一份 JSON `{ error, code, details?, call_id? }`，标准动作、上下文与管理工具共用现行格式。旧的文本前缀/末行 JSON 与 message 字段已退役；owner 的 current_version、fields、recovery 等保留在 details，code 与真实已记录的 call_id 由出口给出。没有调用记录就没有编号。
+- 失败时，将返回的 `text` 整体解析为 JSON，读取 `error`、`code` 和可选的 `details`、`call_id`。`current_version`、`fields`、`recovery` 等补充信息在 `details` 中。命令成功且有调用记录时，编号在 `_meta["molis-work/callId"]`。
+- 只有写入调用记录的操作会返回编号，包括命令、标为「未执行」的请求和失败的读取。成功的读取通常没有编号，返回值不符合输出定义时也会记录。请求在到达动作前失败（例如工具未授权、工具不存在或常驻服务不可用）时没有编号。
+- 报告错误时，请附上错误码和返回的诊断编号。在「设置 › 诊断」中输入完整编号或开头至少 6 个字符，即可查找近期记录。若匹配多次操作，请输入更长的前缀。
+- 常驻服务与 `molis-work-mcp` 应使用同一版本。升级后，若旧 MCP 进程因缺少诊断编号收到 `actions.input_invalid`，请重启该 MCP 进程。
 
 Goals 事件拒绝的现行 code 使用 goals.<原前缀>.<原因>，例如 goals.event_config.version_conflict、goals.event_progress.stale_goal、goals.event_http.unexpected_field。消息、kind 与 details 保持原含义；不读取或返回旧前缀。
 

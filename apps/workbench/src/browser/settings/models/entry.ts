@@ -15,7 +15,7 @@ import { actionButton, element as el, type ModelOptions } from "../elements.js";
 import { bindJudgmentModel } from "../judgment-model.js";
 
 import {
-  clearPrice, createModelView, discardReference, handleRefused,
+  cancelRecheck, clearPrice, createModelView, discardReference, handleRefused,
   type Choice, type ModelView, type PendingWrite, type ReleasedKey,
 } from "./form-view.js";
 
@@ -651,6 +651,7 @@ function showCredits(card: HTMLElement, managed?: ModelSettingsManaged) {
 }
 
 function expire(view: ModelView) {
+  cancelRecheck(view);
   view.generation++;
   view.credits = undefined;
   view.pendingWrite = undefined;
@@ -875,7 +876,7 @@ async function saveModelProvider(view: ModelView, detail: HTMLElement, provider:
     wrong[0].focus();
     return;
   }
-  clearTimeout(view.recheck);
+  cancelRecheck(view);
   view.clearRefusal();
   find("[data-model-limited]").hidden = true;
   view.begin();
@@ -1101,8 +1102,16 @@ function resume(view: ModelView) {
     window.addEventListener("beforeunload", onBeforeUnload);
     const release = globalThis.molisWorkAccountTransition?.page(root, async () => view.dirty || Boolean(judgmentKey(root)?.value),
       () => expire(view), () => resumeReads(view));
+    const dialog = root.closest("dialog");
+    const stop = () => {
+      view.visit++;
+      cancelRecheck(view);
+    };
+    dialog?.addEventListener("close", stop);
     const observer = new MutationObserver(() => {
       if (root.isConnected) return;
+      stop();
+      dialog?.removeEventListener("close", stop);
       observer.disconnect();
       window.removeEventListener("beforeunload", onBeforeUnload);
       release?.();
@@ -1218,9 +1227,14 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     if (event.key === "Enter") view.pick(first.dataset.modelPick!);
     else first.focus();
   });
-  root.addEventListener("click", async (event) => {
-    const button = (event.target as Element).closest("button");
-    if (!button || !root.contains(button) || view.busy) return;
+  const run = async (button: HTMLButtonElement, automatic = false) => {
+    if (!root.contains(button) || view.busy) return;
+    const save = button.matches("[data-model-save], [data-model-recheck], [data-model-save-check]");
+    if (save && !current(view)) return;
+    const { edits, visit } = view;
+    const detail = save ? find("[data-model-detail]") : undefined;
+    const provider = detail?.dataset.modelDetail;
+    const option = save ? find<HTMLSelectElement>("[data-model-connection]")?.selectedOptions[0] : undefined;
     try {
       if (button.matches("[data-managed-switch-byok]")) {
         view.begin(true);
@@ -1229,11 +1243,25 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       }
       await handleModelClick(view, button);
     } catch (error) {
-      if (button.matches("[data-model-save], [data-model-recheck], [data-model-save-check]")) handleRefused(view, error);
-      else view.showFailure(error);
+      if (!save) view.showFailure(error);
+      else if (current(view) && root.contains(button) && edits === view.edits) {
+        // ASC-62 allows one automatic check. The Home dialog can keep the form but replace its saved connections.
+        const retry = () => {
+          if (!detail || detail !== find("[data-model-detail]") || detail.dataset.modelDetail !== provider ||
+              edits !== view.edits || option !== find<HTMLSelectElement>("[data-model-connection]")?.selectedOptions[0]) return;
+          const again = find<HTMLButtonElement>("[data-model-recheck]");
+          if (again && !again.disabled) void run(again, true);
+        };
+        const mayRetry = !automatic && visit === view.visit && !button.matches("[data-model-save]");
+        handleRefused(view, error, mayRetry ? retry : undefined);
+      }
     } finally {
       view.unlock();
     }
+  };
+  root.addEventListener("click", event => {
+    const button = (event.target as Element).closest("button");
+    if (button) void run(button);
   });
   root.addEventListener("change", (event) => {
     const target = event.target as HTMLInputElement;

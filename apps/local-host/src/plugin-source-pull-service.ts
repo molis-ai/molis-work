@@ -20,7 +20,7 @@ import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 type FetchPort = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
 /** Raises `SOURCE_PULL_EVIDENCE_KEY_MISSING` (the public code Feed reads); `tests/security-invariants-evidence-shared-key.test.ts` asserts the code Feed records. */
-const sourcePullErrors = defineErrorCodes("host.source_pull", { evidence_key_missing: "unavailable" });
+const sourcePullErrors = defineErrorCodes("host.source_pull", { evidence_key_missing: "unavailable", evidence_unavailable: "unavailable" });
 
 /** The Manifest permissions that make the Host build `services.sourcePull`. */
 export const SOURCE_PULL_PERMISSIONS: readonly string[] = [PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, PLUGIN_SOURCE_PULL_QUERY_PERMISSION, PLUGIN_EVIDENCE_READ_PERMISSION, PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION, PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION];
@@ -101,7 +101,18 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
       }
     },
     readEvidence(contentRef) {
-      try { return content.read(contentRef); } catch { return null; }
+      try { return content.read(contentRef); }
+      catch (error) {
+        if (error instanceof ActionError && error.code === "storage.evidence_content.content_missing") return null;
+        if (isEvidenceKeyUnavailable(error)) {
+          throw sourcePullErrors.evidence_unavailable("Evidence key unavailable", { key: "workbench.storage.error.evidence-key" });
+        }
+        // A refusal or cancellation must still stop the caller. Do not send filesystem details to the plugin.
+        if (error instanceof ActionError && error.code !== "storage.evidence_content.content_damaged"
+          && error.code !== "storage.secret_entry_invalid" && error.code !== "storage.secret_entry_decryption_failed") throw error;
+        if (error instanceof Error && error.name === "AbortError") throw error;
+        throw sourcePullErrors.evidence_unavailable("Stored evidence unreadable", { key: "workbench.storage.error.saved-text-unavailable" });
+      }
     },
   };
 }

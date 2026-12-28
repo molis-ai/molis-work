@@ -1376,6 +1376,16 @@ test("RAC-1030 a Runtime Feed gives an item's retained text through the platform
   assert.ok(retained.length > 0 && retained.every(material => material.content_available === true && typeof material.content === "string" && material.content.length > 0), JSON.stringify(retained));
   // A caller who may read Feed but not decrypt its bodies is refused by the action, before any body is read.
   await assert.rejects(read(READ), { code: "actions.forbidden" });
+  const secrets = createLazyFileSecretStore(f.home), ref = "system:evidence:content-key:v1";
+  const key = secrets.get(ref);
+  assert.ok(key);
+  secrets.delete(ref);
+  const locked = (await read(BODIES)).item.materials.filter(material => material.content_ref);
+  assert.equal(locked.length, retained.length);
+  assert.ok(locked.every(material => material.content_available === false && material.content === null));
+  await assert.rejects(read(READ), { code: "actions.forbidden" });
+  secrets.put(ref, key);
+  assert.deepEqual((await read(BODIES)).item.materials.filter(material => material.content_ref), retained);
   // A body the platform no longer has makes the material unavailable, not the item unreadable.
   for (const material of retained) f.bodies().delete(material.content_ref!);
   const gone = (await read(BODIES)).item.materials.filter(material => material.content_ref);

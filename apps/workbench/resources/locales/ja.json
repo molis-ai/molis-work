@@ -10152,6 +10152,7 @@
     "workbench.storage.error.folder-permission": "「{path}」を開けません。このフォルダーと親フォルダーのアクセス権を確認するか、アクセス可能な別のフォルダーを選んでください。",
     "workbench.storage.error.in-use": "別のウィンドウや処理がこのデータを使用中です。そのウィンドウを閉じるか処理が終わるまでお待ちください。進行中の作業は取り消されていません。",
     "workbench.storage.error.linked-file": "ファイルまたはフォルダーがリンクに置き換わっています。元に戻してから再試行してください。",
+    "workbench.storage.error.saved-text-unavailable": "保存した本文を読み込めません。元のファイルと鍵を利用できるか確認してください。",
     "workbench.storage.error.snapshot-changed": "バックアップ中に「{file}」が変更されました。保存が終わってからもう一度お試しください。",
     "workbench.storage.error.snapshot-file": "「{file}」を読み取れません。リンクのない通常のファイルかどうかを確認してください。",
     "workbench.storage.error.snapshot-too-large": "「{file}」が大きすぎるため、バックアップ情報を読み取れません。",

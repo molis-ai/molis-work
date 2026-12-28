@@ -11150,6 +11150,7 @@
     "workbench.storage.error.folder-permission": "Couldn’t open “{path}”. Check permissions for this folder and its parent folders, or choose another accessible folder.",
     "workbench.storage.error.in-use": "Another window or task is using this data. Close that window or wait for the task to finish. Work in progress hasn’t been canceled.",
     "workbench.storage.error.linked-file": "The file or its folder was replaced by a link. Restore the original file or folder and try again.",
+    "workbench.storage.error.saved-text-unavailable": "The saved text couldn’t be read. Check that the original file and key are available.",
     "workbench.storage.error.snapshot-changed": "“{file}” changed during the backup. Wait for it to finish saving and try again.",
     "workbench.storage.error.snapshot-file": "Can’t read “{file}”. Check that it’s a regular file with no links.",
     "workbench.storage.error.snapshot-too-large": "“{file}” is too large to read its backup information.",

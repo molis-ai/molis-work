@@ -10282,6 +10282,7 @@
     "workbench.storage.error.folder-permission": "无法打开「{path}」。请检查此文件夹及其上级文件夹的访问权限，或更换其他可访问的文件夹。",
     "workbench.storage.error.in-use": "另一个窗口或任务正在使用这些数据。请先关闭该窗口或等待任务完成，进行中的工作不会被取消。",
     "workbench.storage.error.linked-file": "文件或其所在文件夹已被替换为符号链接，请恢复原文件或文件夹后重试。",
+    "workbench.storage.error.saved-text-unavailable": "无法读取已保存的正文。请检查原文件和密钥是否可用。",
     "workbench.storage.error.snapshot-changed": "备份期间「{file}」发生了变化。请等文件保存完再试。",
     "workbench.storage.error.snapshot-file": "无法读取「{file}」。请确认它是普通文件，且没有链接。",
     "workbench.storage.error.snapshot-too-large": "「{file}」过大，无法读取它的备份信息。",

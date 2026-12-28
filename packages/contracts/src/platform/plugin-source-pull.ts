@@ -17,6 +17,9 @@ export const PLUGIN_SOURCE_PULL_REPOSITORY_PERMISSION = "sources:read_repository
  */
 export const SOURCE_PULL_EVIDENCE_KEY_MISSING = "host.source_pull.evidence_key_missing";
 
+/** A saved body that could not be read. The caller may still show the item's metadata. */
+export const SOURCE_PULL_EVIDENCE_UNAVAILABLE = "host.source_pull.evidence_unavailable";
+
 /** What a plugin holds to keep its references in the platform's evidence ledger and have the bodies nobody holds deleted (`services.evidence`, S-98). */
 export const PLUGIN_EVIDENCE_COLLECT_PERMISSION = "evidence:collect";
 
@@ -257,7 +260,7 @@ export interface PluginSourcePullClient {
   plan?(request: SourcePullRequest): Promise<{ readonly intent_fingerprint: string }>;
   /** Refused with `SOURCE_PULL_EVIDENCE_KEY_MISSING`, before anything is fetched, while the Home's evidence key is lost. */
   pull?(request: SourcePullRequest, options: SourcePullOptions): Promise<SourcePullResult>;
-  /** The decrypted body of an evidence reference of the Home's evidence store, or `null` when there is none. */
+  /** The decrypted body of an evidence reference of the Home's evidence store, or `null` when absent. An unreadable body raises `SOURCE_PULL_EVIDENCE_UNAVAILABLE`. */
   readonly evidence?: { read(content_ref: string): Promise<string | null> };
   readonly vocabulary?: PluginSourceVocabulary;
   /** Present with `sources:pull_connector`. */

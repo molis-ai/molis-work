@@ -1,11 +1,11 @@
 {
   "revision": "fd2f9a4bafbfe98b8ea049ab944a3289eb05d7bf",
-  "generatedAt": "2026-12-28T15:38:45Z",
+  "generatedAt": "2026-12-28T15:49:06Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 5,
+    "active": 6,
     "next": 4,
-    "ready": 3,
+    "ready": 2,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -16,7 +16,8 @@
       "115-3",
       "116-4",
       "117-2",
-      "121-3"
+      "121-3",
+      "124-7"
     ],
     "next": [
       "114-4",
@@ -26,8 +27,7 @@
     ],
     "ready": [
       "114-3",
-      "122-3",
-      "124-7"
+      "122-3"
     ],
     "design": [],
     "check": [],
@@ -7528,17 +7528,20 @@
       "batch": "124",
       "title": "连接与资料整体验收",
       "kind": "验收运维",
-      "status": "部分合入",
-      "progressText": "部分合入",
-      "condition": "可继续",
-      "group": "ready",
+      "status": "实施中",
+      "progressText": "部分合入 · 实施中",
+      "condition": "",
+      "group": "active",
       "prs": [
-        "4092"
+        "4092",
+        "4529"
       ],
-      "openPrs": [],
+      "openPrs": [
+        "4529"
+      ],
       "parts": [],
-      "who": "",
-      "note": "八题两轮、20 项页面、6 份旧 Office、发送中断核对及 Tavily 免密实搜已验证。待补 Google 登录与收信、Tavily 原生密钥连接、Brave 实搜、TypeSafe 有效凭据、厂商撤权恢复和本人签认。",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4529 lane/124-7-typesafe-0JtFoCDh。此前八题两轮、20 项页面、6 份旧 Office、发送中断核对及 Tavily 免密实搜已验证。待补 Google 登录与收信、Tavily 原生密钥连接、Brave 实搜、TypeSafe 有效凭据、厂商撤权恢复和本人签认。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []

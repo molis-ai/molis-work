@@ -1,11 +1,11 @@
 {
   "revision": "492fe13b3cb208eb9d558a3bfed7d27d5a78dd40",
-  "generatedAt": "2026-12-28T06:54:39Z",
+  "generatedAt": "2026-12-28T07:18:34Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 4,
-    "next": 3,
-    "ready": 4,
+    "active": 5,
+    "next": 4,
+    "ready": 3,
     "design": 0,
     "check": 0,
     "paused": 3
@@ -14,17 +14,18 @@
     "active": [
       "114-2",
       "115-3",
+      "116-4",
       "117-2",
       "121-3"
     ],
     "next": [
       "114-4",
       "115-4",
+      "116-5",
       "117-4"
     ],
     "ready": [
       "114-3",
-      "116-4",
       "122-3",
       "124-7"
     ],
@@ -6799,15 +6800,19 @@
       "batch": "116",
       "title": "空闲整理、按需查原话与反馈",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "待评审",
+      "progressText": "待评审",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "4482"
+      ],
+      "openPrs": [
+        "4482"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#4482 lane/116-4-plan",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8522,7 +8527,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 116-4",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -10865,6 +10870,46 @@
     {
       "number": 4478,
       "title": "修复 Goals/Git 草稿 T7 团队撤销增量恢复与 Goals 读失败后提交清理"
+    },
+    {
+      "number": 4479,
+      "title": "项目说明同步先核对修订，重复添加优先沿用生效中的说明"
+    },
+    {
+      "number": 4480,
+      "title": "差异对比的空白页保留一个主操作"
+    },
+    {
+      "number": 4481,
+      "title": "平台 · 透传总览读取 HTTP 中止信号，并补回三项活跃回归测试（P2-3a + P2-4）"
+    },
+    {
+      "number": 4483,
+      "title": "fix(models,local-host): 图片生成改为事件订阅模型供应商变更，消除 200ms SQLite 轮询"
+    },
+    {
+      "number": 4484,
+      "title": "修复设计系统校验出错输入框的聚焦红框，并补齐高对比度模式键盘焦点外框"
+    },
+    {
+      "number": 4485,
+      "title": "修复纯空白标题在 Feed/Goals 转换与显示中的回退问题及项目插件成员修订号漏计 switched_off"
+    },
+    {
+      "number": 4486,
+      "title": "修复评测保留项增删后未触发工作记录设置页 SSE 刷新"
+    },
+    {
+      "number": 4487,
+      "title": "fix(workbench): 持久化新建角色未保存草稿并接入 accountTransition 离开提醒"
+    },
+    {
+      "number": 4488,
+      "title": "评测 · 在隔离评测子进程启动时应用继承的系统代理到 fetch"
+    },
+    {
+      "number": 4491,
+      "title": "设备登录只共用同一来源和数据目录的轮询"
     }
   ]
 }

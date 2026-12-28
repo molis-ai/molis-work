@@ -2,6 +2,7 @@ import { lstatSync } from "node:fs";
 import { basename, isAbsolute, relative } from "node:path";
 import { backup as backupDatabase, DatabaseSync, type SQLInputValue, type SQLOutputValue, type StatementSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
+import { isPromise } from "node:util/types";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import { pageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -464,11 +465,15 @@ class ProjectStatement<Args extends unknown[], Row> implements SqliteStatement<A
   }
 }
 
+/** Observe a real promise's late rejection without starting a lazy thenable after rollback. */
+export function isAsyncDatabaseResult(result: unknown): boolean {
+  if (!isPromise(result)) return typeof (result as { then?: unknown } | null)?.then === "function";
+  void Promise.prototype.then.call(result, undefined, () => undefined);
+  return true;
+}
+
 function assertSynchronousTransactionResult(result: unknown): void {
-  if (typeof (result as { then?: unknown } | null)?.then !== "function") return;
-  // The transaction fails synchronously. Observe a later rejection so it cannot terminate the Host after rollback.
-  void Promise.resolve(result).catch(() => undefined);
-  throw new TypeError("Transaction function cannot return a promise");
+  if (isAsyncDatabaseResult(result)) throw new TypeError("Transaction function cannot return a promise");
 }
 
 /**

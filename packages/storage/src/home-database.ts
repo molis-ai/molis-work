@@ -7,7 +7,7 @@ import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createLibraryPool, openLibraryFile, type LibraryLease, type LibraryPool, type PartitionLibrary } from "./partition-library.js";
 import { canonicalHomePath } from "./path-containment.js";
 import { assertExistingHomeSpace, assertExistingHomeSpacePreflight, homeSqlitePath, idempotentSqliteSchema, onHeldHomeSqliteReleased, openHomeSqliteDatabase } from "./sqlite-baseline.js";
-import { sqliteCreations, type SqliteBaselineDatabase } from "./sqlite-connection.js";
+import { isAsyncDatabaseResult, sqliteCreations, type SqliteBaselineDatabase } from "./sqlite-connection.js";
 import { statExistingSafeSqliteFile } from "./sqlite-owner-boundary.js";
 
 export type { HomeStoreDeclaration };
@@ -264,9 +264,7 @@ export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease
 /** What a borrow or a transaction on a block may hand back: anything but a promise. */
 export type HomeDatabaseResult<T> = T extends PromiseLike<unknown> ? never : T;
 
-const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof (value as { then?: unknown } | null)?.then === "function";
-const notSynchronous = (owner: string, what: string, value: PromiseLike<unknown>) => {
-  value.then(undefined, () => undefined);
+const notSynchronous = (owner: string, what: string) => {
   return new ActionError("actions.definition_invalid", `${owner} returned a promise from a ${what} callback`, { text_key: "common.error.invalid" });
 };
 
@@ -280,7 +278,7 @@ export function withHomeDatabase<T>(home: string, tables: HomeTables, work: (lib
   const lease = openHomeDatabase(home, tables);
   try {
     const result: unknown = work(lease.connection);
-    if (isThenable(result)) throw notSynchronous(tables.owner, `${tables.block}.db lease`, result);
+    if (isAsyncDatabaseResult(result)) throw notSynchronous(tables.owner, `${tables.block}.db lease`);
     return result as T;
   } finally {
     lease.release();
@@ -299,7 +297,7 @@ export function homeTransaction<T>(db: PartitionLibrary["writer"], work: () => H
   try {
     result = work();
     // Inspecting the return value may itself throw, for example when it has a getter for then.
-    if (!isThenable(result)) {
+    if (!isAsyncDatabaseResult(result)) {
       db.exec("COMMIT");
       return result as T;
     }
@@ -310,7 +308,7 @@ export function homeTransaction<T>(db: PartitionLibrary["writer"], work: () => H
     throw error;
   }
   abandon(db);
-  throw notSynchronous(owner, "transaction", result);
+  throw notSynchronous(owner, "transaction");
 }
 
 /**

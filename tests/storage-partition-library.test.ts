@@ -1028,3 +1028,38 @@ test("SQL examples stay literal in a plugin library and do not reserve Home tabl
     assert.equal(db.reader.prepare("SELECT body FROM sql_examples").get()!.body, example);
   });
 });
+
+test("a refused Home lease or transaction does not start a deferred write", t => {
+  const { home } = scratch(t);
+  t.after(() => releaseHeldHomeSqlite(home));
+  const tables = { block: "home" as const, owner: "tests/deferred", schema: "CREATE TABLE IF NOT EXISTS slim05_deferred (id TEXT)" };
+  registerHomeTables(tables);
+  const delayed = (db: DatabaseSync): unknown => ({
+    then() { db.exec("INSERT INTO slim05_deferred VALUES ('delayed')"); },
+  });
+  assert.throws(() => withHomeDatabase(home, tables, ({ writer }) => delayed(writer)), { code: "actions.definition_invalid" });
+  assert.throws(() => withHomeTransaction(home, tables, db => {
+    db.exec("INSERT INTO slim05_deferred VALUES ('rolled back')");
+    return delayed(db);
+  }), { code: "actions.definition_invalid" });
+  const ids = withHomeTransaction(home, tables, db => db.prepare("SELECT id FROM slim05_deferred").all());
+  assert.deepEqual(ids, []);
+});
+
+test("a refused library callback or savepoint cannot start a deferred write", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE items (id TEXT)");
+  const connection = { exec: (sql: string) => db.exec(sql), inTransaction: () => db.isTransaction };
+  const deferred = () => ({
+    keep: true, value: 0,
+    then() { db.exec("INSERT INTO items VALUES ('delayed')"); },
+  });
+  assert.throws(() => runLibraryTransaction(connection, deferred), { code: "actions.async_required" });
+  runLibraryTransaction(connection, hooks => {
+    assert.throws(() => hooks.savepoint(deferred), { code: "actions.async_required" });
+    db.exec("INSERT INTO items VALUES ('kept')");
+  });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(db.prepare("SELECT id FROM items").all().map(row => row.id), ["kept"]);
+});

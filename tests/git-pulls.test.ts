@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
@@ -45,6 +46,38 @@ test("whose turn a pull request is follows what stands before its merge", () => 
     [{ mine: false, review_requested: true, checks: checks({ failed: 1 }) }, "you", "review"], [{ mine: false }, "wait", "waiting"],
     [{ state: "merged" }, "done", "merged"], [{ state: "closed", checks: checks({ failed: 1 }) }, "done", "closed"],
   ] as const) assert.deepEqual(standingOf(listed(more) as never), { turn, state }, JSON.stringify(more));
+});
+
+test("a lost creation receipt is matched to the original fork, even after the folder changes remotes", { timeout: 180_000 }, async t => {
+  const { s, project, run, actions, world } = await pullShop(t);
+  run("remote", "add", "upstream", "git@github.com:corner-coffee/shop-site.git");
+  run("remote", "add", "fork", "git@github.com:linwan/shop-site.git");
+  run("update-ref", "refs/remotes/fork/feature/pickup", "HEAD");
+  run("branch", "--set-upstream-to=fork/feature/pickup");
+  const { send } = await actions.invoke(gitActions.pullsAsk, { what: { kind: "create", title: "Pickup", body: "Try it.", base: "main", draft: true } });
+  const post = async <T>(path: string, body: object, headers: Record<string, string> = {}) => {
+    const response = await fetch(`${s.origin}/projects/${project.project_id}/api/host/${path}`, { method: "POST", body: JSON.stringify(body),
+      headers: { origin: s.origin, "content-type": "application/json", "x-molis-work-control-token": s.controlToken, "x-molis-work-idempotency-key": randomUUID(), ...headers } });
+    assert.ok(response.ok, await response.clone().text());
+    return await response.json() as T;
+  };
+  const { page_id } = await post<{ page_id: string }>("plugin-pages", { plugin_id: builtinPluginUuid("git") });
+  const headers = { "x-molis-context-page": page_id }, request = { action: "git.pulls.send", request_id: send.id };
+  const offer = await post<{ sends: unknown; input: object; accounts: { account: string }[] }>("plugin-page-send", { operation: "read", ...request }, headers);
+  world.nextWrite = "lost-after";
+  await post("plugin-page-send", { operation: "send", ...request, sends: offer.sends, input: { ...offer.input, account: offer.accounts[0]!.account }, request_key: randomUUID() }, headers);
+  const own = world.pulls.pop()!;
+  assert.equal(own.headRepository.nameWithOwner, "linwan/shop-site");
+  // The first matching branch belongs to another fork, now the one checked out in the folder.
+  run("remote", "set-url", "fork", "git@github.com:other/shop-site.git");
+  const candidate = (number: number, nameWithOwner: string) => ({ ...own, id: "PR_" + number, number, url: "https://github.com/corner-coffee/shop-site/pull/" + number, headRepository: { nameWithOwner } });
+  world.pulls.push(candidate(71, "other/shop-site"), candidate(72, "linwan/shop-next"));
+  const check = async () => (await actions.invoke(gitActions.pullsCheckSend, { id: send.id })).send;
+  const unsure = await check();
+  assert.deepEqual([unsure.state, unsure.result], ["unknown", null]);
+  world.pulls.push(own);
+  const confirmed = await check();
+  assert.deepEqual([confirmed.state, confirmed.result?.number, world.writes.length], ["sent", own.number, 1]);
 });
 
 test("another page in the folder is told of its branch's pull request as Git's page has it, and only where pressing it leads there", { timeout: 180_000 }, async t => {

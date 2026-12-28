@@ -8,7 +8,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { constants, promises as fs } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { readGitSummary as summaryOf, prepareGitOperation as prepareOf, readConflictFile as conflictOf, readStatusOrDiff } from "@molis-ai/molis-work-plugin-git";
+import { GIT_PLUGIN_ID, prepareGitIndex, readGitSummary as summaryOf, prepareGitOperation as prepareOf, readConflictFile as conflictOf, readStatusOrDiff } from "@molis-ai/molis-work-plugin-git";
 import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { gatedWriter, workspaceContext } from "./fixtures/test-vcs.js";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -255,7 +255,10 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     assert.equal(summary.merging, true); assert.deepEqual(summary.conflicted, ["a.txt"]);
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "branch-switch", name: "topic" }), { code: "git.invalid", text_key: "git.error.unresolved-conflicts" });
     const conflict = await readConflictFile(workspace, "a.txt");
-    assert.equal(conflict.conflicts, 1); assert.equal(conflict.ours, "main"); assert.match(conflict.text, /<<<<<<< HEAD\nmain line\n=======\ntopic line\n>>>>>>> topic/);
+    assert.equal(conflict.conflicts, 1); assert.equal(conflict.ours, "main"); assert.equal(conflict.theirs, "topic");
+    const topic = (await git("rev-parse", "refs/heads/topic")).stdout.trim();
+    assert.equal(conflict.text, `shared\n<<<<<<< HEAD\nmain line\n=======\ntopic line\n>>>>>>> ${topic}\n`,
+      "the file names the exact reviewed commit while the conflict view still names the branch");
     await assert.rejects(readConflictFile(workspace, "missing.txt"), { code: "git.invalid", text_key: "git.error.no-conflict" });
     // A resolution with a marker left is refused; one without is written and staged, and only then can the merge be committed.
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: conflict.text }), { code: "git.invalid", text_key: "git.error.resolution-has-markers" });
@@ -341,6 +344,154 @@ for (const changed of ["url", "pushurl", "added-pushurl", "rewrite"] as const) {
     await assert.rejects(f.bare(f.a, "show-ref"), { code: 1 }); await assert.rejects(f.bare(f.b, "show-ref"), { code: 1 });
   });
 }
+
+test("a tag added after approval cannot redirect a merge away from the selected branch", async t => {
+  const f = await isolatedRepository(t);
+  const other = (await f.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Reviewed")).stdout.trim();
+  await f.git("update-ref", "refs/heads/topic", other);
+  const summary = await readGitSummary(f.workspace);
+  const merging = await prepareGitOperation(f.workspace, summary.revision, { action: "merge", branch: "topic" });
+  await f.git("tag", "topic", "HEAD");
+  await merging.execute();
+  assert.equal((await f.git("rev-parse", "HEAD")).stdout.trim(), other);
+  assert.deepEqual((await readGitSummary(f.workspace)).branches, ["main", "topic"]);
+});
+
+test("a merge or branch switch stays bound to the reviewed branch tip", async t => {
+  const f = await isolatedRepository(t);
+  await f.git("branch", "topic");
+  const summary = await readGitSummary(f.workspace);
+  const switching = await prepareGitOperation(f.workspace, summary.revision, { action: "branch-switch", name: "topic" });
+  const merging = await prepareGitOperation(f.workspace, summary.revision, { action: "merge", branch: "topic" });
+  const other = (await f.git("commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Another commit")).stdout.trim();
+  await f.git("update-ref", "refs/heads/unrelated", other);
+  await switching.check();
+  await merging.check();
+  await f.git("update-ref", "refs/heads/topic", other);
+  for (const prepared of [switching, merging]) {
+    await assert.rejects(prepared.check(), { code: "git.changed", text_key: "git.error.changed-during-review" });
+    await assert.rejects(prepared.execute(), { code: "git.changed", text_key: "git.error.changed-during-review" });
+    assert.equal(prepared.fields.find(field => "key" in field.label_text && field.label_text.key === "git.review.field.target-commit")?.value, summary.head_commit!.slice(0, 12));
+  }
+  assert.equal((await f.git("branch", "--show-current")).stdout.trim(), "main");
+  assert.equal((await f.git("rev-parse", "HEAD")).stdout.trim(), summary.head_commit);
+});
+
+test("a missing tracking ref never implies an up-to-date remote or permission to undo", async t => {
+  const f = await isolatedRepository(t);
+  await f.git("push", "-q", "-u", "origin", "main");
+  const synced = await readGitSummary(f.workspace);
+  await f.git("update-ref", "-d", "refs/remotes/origin/main");
+  const gone = await readGitSummary(f.workspace);
+  assert.equal(gone.upstream, "origin/main");
+  assert.equal(gone.upstream_gone, true);
+  assert.notEqual(gone.revision, synced.revision);
+  await assert.rejects(prepareGitOperation(f.workspace, gone.revision, { action: "commit-undo", commit: gone.head_commit! }),
+    { code: "git.invalid", text_key: "git.error.upstream-gone" });
+});
+
+test("the branch review distinguishes temporary switching from a checkout that runs repository hooks", async t => {
+  const f = await isolatedRepository(t), hooks = path.join(f.directory, "hooks"), ran = path.join(f.directory, "ran");
+  await mkdir(hooks);
+  await writeFile(path.join(hooks, "post-checkout"), `#!/bin/sh\necho checked >> "${ran}"\n`, { mode: 0o755 });
+  await f.git("config", "core.hooksPath", hooks);
+  const ask = async (op: Parameters<typeof prepareOf>[3]) => prepareGitOperation(f.workspace, (await readGitSummary(f.workspace)).revision, op);
+  const create = await ask({ action: "branch-create", name: "topic", checkout: false });
+  assert.deepEqual(create.boundary_text, { owner: GIT_PLUGIN_ID, key: "git.review.boundary.branch-create" });
+  await create.execute();
+  assert.equal((await f.git("branch", "--show-current")).stdout.trim(), "main");
+  const switching = await ask({ action: "branch-switch", name: "topic" });
+  assert.deepEqual(switching.boundary_text, { owner: GIT_PLUGIN_ID, key: "git.review.boundary.branch-switch" });
+  await assert.rejects(readFile(ran), { code: "ENOENT" });
+  await switching.execute();
+  assert.equal(await readFile(ran, "utf8"), "checked\n");
+  const both = await ask({ action: "branch-create", name: "feature", checkout: true });
+  assert.deepEqual(both.boundary_text, { owner: GIT_PLUGIN_ID, key: "git.review.boundary.branch-create-switch" });
+  await both.execute();
+  assert.equal(await readFile(ran, "utf8"), "checked\nchecked\n");
+});
+
+test("a copy of a credential path is refused on both sides even after the destination is edited", async t => {
+  const f = await isolatedRepository(t), context = workspaceContext(f.workspace), { workspace_id } = f.workspace;
+  t.after(() => context.vcs.close());
+  await f.git("config", "status.renames", "copies");
+  const source = path.join(f.root, ".env"), target = path.join(f.root, "copy.txt");
+  await writeFile(source, "fixture text\n");
+  await f.git("add", "-f", ".env");
+  await f.git("commit", "-qm", "fixture");
+  await writeFile(target, await readFile(source));
+  await writeFile(source, "revised fixture\n");
+  await f.git("add", ".env", "copy.txt");
+  await writeFile(target, "additional text\n");
+  const status = await f.git("status", "--porcelain=v1", "-z");
+  assert.ok(status.stdout.includes("CM copy.txt\0.env\0"));
+  for (const side of ["index", "worktree"] as const) {
+    const result = await readStatusOrDiff(context, { kind: "diff", workspace_id, side, path: ["copy.txt"] });
+    assert.equal(result.outcome, "denied");
+    await assert.rejects(prepareGitIndex(context, { workspace_id, action: side === "index" ? "unstage" : "stage", files: [{ path: ["copy.txt"] }] }),
+      { code: "git.read_failed", text_key: "common.error.forbidden" });
+  }
+  assert.equal((await f.git("status", "--porcelain=v1", "-z")).stdout, status.stdout);
+});
+
+test("unstaging a copy leaves the edited source staged", async t => {
+  const f = await isolatedRepository(t), context = workspaceContext(f.workspace), { workspace_id } = f.workspace;
+  t.after(() => context.vcs.close());
+  await f.git("config", "status.renames", "copies");
+  await writeFile(path.join(f.root, "copy.txt"), "base\n");
+  await writeFile(path.join(f.root, "nested", "a.txt"), "updated\n");
+  await f.git("add", "nested/a.txt", "copy.txt");
+  assert.ok((await f.git("status", "--porcelain=v1", "-z")).stdout.includes("C  copy.txt\0nested/a.txt\0"));
+  const preview = await readStatusOrDiff(context, { kind: "diff", workspace_id, side: "index", path: ["copy.txt"] });
+  assert.ok(preview.outcome === "diff");
+  const prepared = await prepareGitIndex(context, { workspace_id, action: "unstage", files: [{ path: ["copy.txt"], revision: preview.revision }] });
+  assert.deepEqual(prepared.files.map(file => file.path), ["copy.txt"]);
+  await prepared.execute(context.vcs.writer({ workspace_id, document: { shape: "file-changes", action_text: { owner: GIT_PLUGIN_ID, key: "git.review.unstage.action" }, files: prepared.files } }));
+  assert.equal((await f.git("show", ":nested/a.txt")).stdout, "updated\n");
+  assert.equal((await f.git("ls-files", "--", "copy.txt")).stdout, "");
+  assert.equal(await readFile(path.join(f.root, "copy.txt"), "utf8"), "base\n");
+});
+
+test("a worktree rename marked with intent-to-add stages both paths or neither", async t => {
+  const f = await isolatedRepository(t), context = workspaceContext(f.workspace), { workspace_id } = f.workspace;
+  t.after(() => context.vcs.close());
+  const old = path.join(f.root, "nested", "a.txt"), next = path.join(f.root, "new.txt");
+  await rename(old, next);
+  await f.git("add", "-N", "new.txt");
+  const preview = await readStatusOrDiff(context, { kind: "diff", workspace_id, side: "worktree", path: ["new.txt"] });
+  assert.ok(preview.outcome === "diff");
+  assert.deepEqual(preview.previous_path, ["nested", "a.txt"]);
+  assert.equal(preview.before, preview.after);
+  const stage = () => prepareGitIndex(context, { workspace_id, action: "stage", files: [{ path: ["new.txt"], revision: preview.revision }] });
+  const prepared = await stage();
+  assert.deepEqual(new Set(prepared.files.map(file => file.path)), new Set(["nested/a.txt", "new.txt"]));
+  const writer = () => context.vcs.writer({ workspace_id, document: { shape: "file-changes", action_text: { owner: GIT_PLUGIN_ID, key: "git.review.stage.action" }, files: prepared.files } });
+  await writeFile(old, "restored\n");
+  await assert.rejects(prepared.execute(writer()), { code: "git.changed" });
+  assert.equal((await f.git("show", ":nested/a.txt")).stdout, "base\n");
+  await rm(old);
+  await prepared.execute(writer());
+  assert.equal((await f.git("show", ":new.txt")).stdout, "base\n");
+  assert.equal((await f.git("ls-files", "--", "nested/a.txt")).stdout, "");
+});
+
+test("staging and unstaging through the reviewed index leave the worktree and index hook alone", async t => {
+  const f = await isolatedRepository(t), hooks = path.join(f.directory, "hooks"), ran = path.join(f.directory, "ran");
+  const context = workspaceContext(f.workspace), { workspace_id } = f.workspace;
+  t.after(() => context.vcs.close());
+  await mkdir(hooks);
+  await writeFile(path.join(hooks, "post-index-change"), `#!/bin/sh\necho changed >> "${ran}"\n`, { mode: 0o755 });
+  await f.git("config", "core.hooksPath", hooks);
+  await writeFile(path.join(f.root, "nested", "a.txt"), "edited\n");
+  for (const action of ["stage", "unstage"] as const) {
+    const prepared = await prepareGitIndex(context, { workspace_id, action });
+    const action_text = { owner: GIT_PLUGIN_ID, key: action === "stage" ? "git.review.stage.action" : "git.review.unstage.action" };
+    await prepared.execute(context.vcs.writer({ workspace_id, document: { shape: "file-changes", action_text, files: prepared.files } }));
+    assert.equal((await f.git("show", ":nested/a.txt")).stdout, action === "stage" ? "edited\n" : "base\n");
+    assert.equal(await readFile(path.join(f.root, "nested", "a.txt"), "utf8"), "edited\n");
+    await assert.rejects(readFile(ran), { code: "ENOENT" });
+  }
+});
 
 test("W2-18-GIT-TARGET-02 displays and pushes all effective targets, retaining the original remote and upstream", async t => {
   const f = await isolatedRepository(t);
@@ -558,7 +709,7 @@ test("QEA-40 QEA-162 S-53: resolution refresh preserves other staged blobs and r
   const filterRan = path.join(f.directory, "filter-ran"), hookRan = path.join(f.directory, "hook-ran");
   const filter = path.join(f.directory, "filter.sh"), hooks = path.join(f.directory, "hooks");
   await writeFile(filter, `#!/bin/sh\nprintf 'filter\\n' >> "${filterRan}"\ncat\n`, { mode: 0o755 });
-  await writeFile(path.join(f.root, ".git", "info", "attributes"), "other.txt filter=a=b\n");
+  await writeFile(path.join(f.root, ".git", "info", "attributes"), "other.txt filter=a=b\nnested/a.txt filter=a=b\n");
   await f.git("config", "filter.a=b.clean", filter);
   await f.git("config", "filter.a=b.required", "true");
   await mkdir(hooks);
@@ -571,7 +722,7 @@ test("QEA-40 QEA-162 S-53: resolution refresh preserves other staged blobs and r
   assert.equal((await f.git("ls-files", "--stage", "other.txt", "missing.txt")).stdout, other, "refresh cannot stage, remove or change unrelated entries");
   assert.equal(await readFile(path.join(f.root, "other.txt"), "utf8"), "edited\n");
   assert.equal((await f.git("show", ":nested/a.txt")).stdout, "reviewed resolution\n");
-  await assert.rejects(readFile(filterRan), { code: "ENOENT" }, "writing and refreshing the index do not execute the other file's clean filter");
+  await assert.rejects(readFile(filterRan), { code: "ENOENT" }, "resolution and index refresh run neither file's clean filter");
   // Batch 109-2: the resolved index replaces the live one through the platform's lock-and-rename (`publishIndex`), not a Git command, and
   // every Git command of the resolution runs on the scratch index without hooks, so no post-index-change runs at all.
   await assert.rejects(readFile(hookRan), { code: "ENOENT" }, "publishing the reviewed index invokes no repository hook");

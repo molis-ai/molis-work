@@ -53,11 +53,13 @@ export async function takeHandover(page: GitPage): Promise<void> {
 }
 
 async function fill(page: GitPage, { paths, message }: CommitHandover): Promise<void> {
+  const { workspace } = page;
   const wanted = new Set(paths), of = (kind: "changes" | "staged") => new Set(page.changeRows.filter(row => row.kind === kind).map(row => row.path.join("/")).filter(path => wanted.has(path)));
   // A row that is not in the list cannot be picked: the pages it may be on are read first.
   for (let cursor = page.changesCursor, before = null as string | null; cursor !== null && cursor !== before && new Set([...of("changes"), ...of("staged")]).size < wanted.size; cursor = page.changesCursor) {
     before = cursor;
     await moreChanges(page);
+    if (!page.lifetime.alive || page.workspace !== workspace) return;
   }
   const open = of("changes"), staged = [...of("staged")].filter(path => !open.has(path));
   page.picks.staged.clear(); page.picks.changes.clear();

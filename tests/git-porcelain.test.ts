@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ActionError } from "@molis-ai/molis-work-plugin-sdk";
-import { parsePorcelainStatus } from "@molis-ai/molis-work-plugin-git";
+import { parsePorcelainStatus, projectGit } from "@molis-ai/molis-work-plugin-git";
+import { withPageText } from "./fixtures/page-text.js";
 
 // The porcelain parse is the Git plugin's own since batch 109-2 (plugins/native/git/src/porcelain.ts, moved from the plugin SDK with
 // the Host's workspace Git service), read through the plugin's public entry.
@@ -25,6 +26,9 @@ test("重命名是两条记录，读错就会把后面所有条目都错开", ()
   assert.deepEqual(status.staged[0]?.path, ["new", "name.ts"]);
   assert.deepEqual(status.staged[0]?.orig_path, ["old", "name.ts"]);
   assert.deepEqual(status.staged[1]?.path, ["after.ts"], "原路径那条不能被当成下一个条目");
+  // Moving a file then git add -N on the new path can put R in the worktree column.
+  const unstaged = parsePorcelainStatus({ stdout: porcelain("## main", " R new.ts", "old.ts", " M after.ts") });
+  assert.deepEqual(unstaged.unstaged.map(item => [item.path, item.orig_path]), [[["new.ts"], ["old.ts"]], [["after.ts"], undefined]]);
 });
 
 test("同时有暂存与未暂存改动的文件两边都出现", () => {
@@ -55,6 +59,11 @@ test("分支行读出 HEAD 与领先/落后", () => {
   const behind = parsePorcelainStatus({ stdout: porcelain("## main...origin/main [behind 3]") });
   assert.deepEqual(behind.upstream, { name: "origin/main", ahead: 0, behind: 3 });
 
+  const gone = parsePorcelainStatus({ stdout: porcelain("## main...origin/main [gone]") });
+  assert.deepEqual(gone.upstream, { name: "origin/main", ahead: 0, behind: 0, gone: true });
+  const view = withPageText("zh", ["git"], () => projectGit({ phase: "ready", status: gone }));
+  assert.deepEqual(view.upstream, gone.upstream, "a missing upstream must not be presented as up to date");
+
   const detached = parsePorcelainStatus({ stdout: porcelain("## HEAD (no branch)") });
   assert.equal(detached.head.kind, "detached");
 
@@ -75,6 +84,11 @@ test("重命名缺了原路径时报错，而不是安静地少一条", () => {
 });
 
 test("只读到一半的状态照实标出来", () => {
-  assert.equal(parsePorcelainStatus({ stdout: porcelain("## main"), truncated: true }).truncated, true);
+  const partial = parsePorcelainStatus({ stdout: porcelain("## main"), truncated: true });
+  assert.equal(partial.truncated, true);
+  withPageText("zh", ["git"], () => {
+    const show = (truncated: boolean) => projectGit({ phase: "ready", status: { ...partial, truncated } });
+    assert.ok(show(true).message && show(true).message !== show(false).message);
+  });
   assert.equal(parsePorcelainStatus({ stdout: porcelain("## main") }).truncated, false);
 });

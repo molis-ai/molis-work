@@ -346,6 +346,13 @@ export function indexTitle(action: "stage" | "unstage", paths: readonly string[]
 
 export interface Popover { toggle(open: boolean, focus?: boolean): void }
 
+/** On a resize the trigger can move and the popover itself can get narrower. */
+export function placePopover(page: GitPage, box: HTMLElement, button: HTMLElement): void {
+  const frame = page.host.root.getBoundingClientRect(), at = button.getBoundingClientRect();
+  box.style.left = Math.max(8, Math.min(at.left - frame.left, frame.width - box.offsetWidth - 8)) + "px";
+  box.style.setProperty("--git-pop-top", Math.max(8, at.bottom - frame.top + 4) + "px");
+}
+
 /** A box of choices under the button it belongs to. Escape, a press elsewhere or a choice closes it; the arrows go through `choices`. */
 export function bindPopover(page: GitPage, box: HTMLElement, button: HTMLElement, choices: string, opened: () => void): Popover {
   const { lifetime, host } = page;
@@ -354,14 +361,13 @@ export function bindPopover(page: GitPage, box: HTMLElement, button: HTMLElement
     box.hidden = !open;
     button.setAttribute("aria-expanded", String(open));
     if (!open) { if (focus) button.focus({ preventScroll: true }); return; }
-    const frame = host.root.getBoundingClientRect(), at = button.getBoundingClientRect();
-    box.style.left = Math.max(8, Math.min(at.left - frame.left, frame.width - 368)) + "px";
-    box.style.top = at.bottom - frame.top + 4 + "px";
+    placePopover(page, box, button);
     opened();
   };
   const ime = createImeGuard();
   ime.bind(box, lifetime.signal);
   lifetime.listen(button, "click", () => toggle(box.hidden));
+  lifetime.listen(window, "resize", () => { if (!box.hidden) placePopover(page, box, button); });
   lifetime.listen(box, "keydown", event => {
     const key = event as KeyboardEvent, rows = [...box.querySelectorAll<HTMLButtonElement>(choices)], field = box.querySelector<HTMLElement>("input");
     if (ime.isActive(key)) return;

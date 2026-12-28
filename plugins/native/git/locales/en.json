@@ -44,7 +44,13 @@
     "git.conflict.use-disk": "Load latest file and choose again",
     "git.decision.uncertain": "Couldn’t confirm whether “{op}” completed. Check the approval card (will not retry automatically).",
     "git.decision.unconfirmed": "Outcome of “{op}” is unconfirmed. You can continue using this folder.",
-    "git.diff.reader.fold.reveal": "Show {count} unchanged lines",
+    "git.diff.reader.fold.reveal": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Show {count} unchanged line",
+        "other": "Show {count} unchanged lines"
+      }
+    },
     "git.diff.reader.line.comment-after": "Comment on line {number} after the change",
     "git.diff.reader.line.comment-before": "Comment on line {number} before the change",
     "git.diff.reader.msg.mode-executable": "File mode: made executable (100644 → 100755)",
@@ -73,13 +79,13 @@
     "git.group.conflicts": "Conflicts",
     "git.group.staged": "Staged",
     "git.group.unstaged": "Not staged",
-    "git.help.advanced": "You can stage and commit locally without a remote. If a merge hits conflicts, resolve each file and complete the merge, or abort it at any time. Images and other non-text files can’t be diffed here, but once staged in a terminal they can be committed together with other files.",
+    "git.help.advanced": "You can stage and commit without a remote. If a merge stops on conflicts, resolve the files and commit, or request to abort the merge. To include images or other non-text files, stage them in a terminal first. This page can’t show their diffs.",
     "git.help.advanced-summary": "No remote, merge conflicts and non-text files",
     "git.help.example-1": "Review changed files, stage what belongs together, and commit with a clear message",
     "git.help.example-2": "Push a finished branch to the remote, then create a pull request",
-    "git.help.scope": "Only repositories linked under Space settings › Folders are in scope. Staging, unstaging, and local commits triggered from the Git page run immediately and can be undone. Pushing and opening pull requests send data externally and always show the destination repository for your approval first.",
+    "git.help.scope": "Git only works with repositories linked to this project. Staging, unstaging, committing locally, and undoing a commit take effect as soon as you click. You can undo only the latest unpushed commit, excluding initial and merge commits. Check the destination before approving a push or pull request.",
     "git.help.title": "Git",
-    "git.help.what": "View the branch and changed files in the current project folder. Stage, commit, push, pull, merge, and create pull requests.",
+    "git.help.what": "Review branches and file changes in this project folder, stage and commit files, or sync with a remote. Connect GitHub to create and review pull requests.",
     "git.history.older": "Show older records",
     "git.history.title": "History",
     "git.host.conflicts": {
@@ -140,6 +146,7 @@
     "git.review.boundary.commit-undo": "Only undoes the latest local commit. No files change, and its changes return to staging.",
     "git.error.undo.moved": "There is a newer commit, so this commit can’t be undone here.",
     "git.error.undo.pushed": "This commit has already been pushed to the remote and can’t be undone here.",
+    "git.error.upstream-gone": "Couldn’t find the configured upstream branch. Check the remote branch and update tracking if necessary.",
     "git.error.undo.first-or-merge": "The initial commit and merge commits can’t be undone here.",
     "git.error.uncertain-commit-undo": "Couldn’t confirm whether the commit was undone. Check the commit history first.",
     "git.op.create-branch": "New branch “{name}”",
@@ -191,22 +198,23 @@
     "git.projection.unavailable": "Couldn’t open this project folder",
     "git.projection.waiting": "This project has no linked folder yet",
     "git.projection.working-tree-clean": "No changes",
+    "git.projection.status-partial": "Only part of the status was read. Run git status in a terminal to see all changes.",
     "git.result.reviews": "Git operation reviews",
     "git.result.save-failed": "Couldn’t save",
     "git.stage.manage": "Folder settings",
     "git.sync.no-remote": "No remote",
     "git.cap.conflict.description": "Read the current content (including conflict markers) of an unresolved merge or pull conflict file in a project folder (defaults to the default working folder). Read-only.",
     "git.cap.conflict.title": "Read conflict file",
-    "git.cap.operations.description": "Read approval outcomes and records for staging, commit, branch, push, and PR operations in a project folder (defaults to the default working folder). Read-only — never treats pending or unconfirmed runs as succeeded.",
+    "git.cap.operations.description": "Read the approval and outcome of Git operations in the selected or default project folder, including staging, commits, branch changes, merges, pulls, and pushes. Pending and unconfirmed operations do not count as successful.",
     "git.cap.operations.title": "Read Git operation log",
     "git.cap.pulls-list.title": "List repository pull requests",
-    "git.cap.pulls-list.description": "Use the selected GitHub account to list open and recently merged pull requests for this folder’s repository, showing whose turn it is on each.",
+    "git.cap.pulls-list.description": "List open and recently merged pull requests in this folder’s repository using the selected GitHub account. Highlight those that need your attention.",
     "git.cap.commits-hand-over.title": "Hand a turn’s changes to Git",
-    "git.cap.commits-hand-over.description": "Save the modified files and drafted message from a turn so Git opens with them preselected and prefilled. Nothing is staged or committed.",
+    "git.cap.commits-hand-over.description": "Send this turn’s files and draft commit message to Git. The page selects files with unstaged changes and keeps any message you’ve already entered. Nothing is staged or committed.",
     "git.cap.commits-take.title": "Receive handed-over changes",
     "git.cap.commits-take.description": "Retrieve the files and commit message handed over from another page. Provided once.",
     "git.cap.pulls-here.title": "Read this branch’s pull request",
-    "git.cap.pulls-here.description": "Share the current branch’s pull request and its last known status with other pages in this folder without querying GitHub again.",
+    "git.cap.pulls-here.description": "Share the pull request and last known status for the current branch in the default working folder with other pages. GitHub isn’t queried again.",
     "git.cap.pulls-read.title": "Read pull request details",
     "git.cap.pulls-read.description": "Read a pull request’s checks, changed files, commits, reviewers, and deployments.",
     "git.cap.pulls-discussion.title": "Read pull request discussion",
@@ -215,8 +223,8 @@
     "git.cap.pulls-file.description": "Read the line changes of a single file in a pull request.",
     "git.cap.pulls-check.title": "Read check result",
     "git.cap.pulls-check.description": "Read the result and failure details of a pull request check.",
-    "git.permission.connections-use.reason": "Read this repository’s pull requests with your chosen GitHub account",
-    "git.permission.actions-invoke.reason": "Call the GitHub plugin to read pull requests, checks, and comments",
+    "git.permission.connections-use.reason": "Use your selected GitHub account to read pull requests, checks, and comments and to check its public signing keys",
+    "git.permission.actions-invoke.reason": "Read pull requests, checks, comments, and public signing keys through the GitHub plugin",
     "git.error.pulls.not-github": "This folder’s remote isn’t hosted on GitHub, so pull requests can’t be loaded.",
     "git.error.pulls.moved": "This pull request was just updated and its file list changed. Refresh to view the latest.",
     "git.cap.prepare-index.description": "Stage or unstage specified files, or all changes on that side if none are named. Files that changed since inspection are refused. Actions you trigger on the Git page run immediately; requests from elsewhere wait for your approval.",
@@ -240,7 +248,7 @@
     "git.permission.review-git-index.reason": "Stage and unstage: runs immediately when triggered by you on the Git page; asks for your approval when requested by AI or another plugin",
     "git.permission.review-git-operation.reason": "Local commits and undos: run immediately when triggered by you on the Git page; branches, pushes, merges, pulls, conflict resolution, and any AI-initiated actions ask for your approval first",
     "git.permission.review-git-commit-push.reason": "List the selected files for your review; commits and pushes only after approval",
-    "git.permission.storage-private.reason": "Store your selected diff, commit message drafts, and conflict resolution drafts locally",
+    "git.permission.storage-private.reason": "Save selected diffs, commit and conflict drafts, signing settings, and records of pull request drafts, sends, fixes, and comment handling on this computer",
     "git.permission.workspace-read.reason": "Read Git status, branch summary, diffs, and conflicted files in linked project folders",
     "git.review.git-index.title": "Staging changes",
     "git.review.git-operation.title": "Git operation",
@@ -251,7 +259,7 @@
     "git.review.integrate-boundary": "Writes only the files listed below; if any changes during approval, nothing is written",
     "git.review.workspace-before": "Main workspace now",
     "git.review.integrated-content": "After integration",
-    "git.review.index-boundary": "Updates only the staging area without modifying working-tree files",
+    "git.review.index-boundary": "Only the staging area changes. Working files stay intact. Repository hooks and external file filters are disabled for this update.",
     "git.review.index-before": "Currently staged",
     "git.review.index-after": "Staged after approval",
     "git.review.commit-before": "In the last commit",
@@ -270,7 +278,7 @@
     "git.error.push.stopped": "Nothing was pushed — a pre-push hook may have failed. Check the hook output first; retrying in a terminal will push if checks pass.",
     "git.notification.push.commit-refused": "The commit didn’t pass repository checks, so nothing was committed or pushed.",
     "git.notification.push.unfinished": "Nothing was pushed. Open Git to check repository status before trying again.",
-    "git.permission.vcs-run.reason": "Run git only within linked project folders and platform security bounds (Git may run repository hooks)",
+    "git.permission.vcs-run.reason": "Run Git within the platform’s limits in linked project folders only. Git may run hooks and file filters configured in this repository.",
     "git.permission.review-git-worktree.reason": "Request approval to create a separate worktree; the folder is created and authorized only after you approve",
     "git.permission.review-git-integration.reason": "Request approval to apply file changes from an isolated worktree session back to the main workspace; files are written only after you approve",
     "git.review.git-worktree.title": "Create a separate worktree",
@@ -280,7 +288,7 @@
     "git.review.unstage.action": "Unstage these files",
     "git.review.integrate.action": "Apply worktree changes to the main workspace",
     "git.review.resolve.action": "Resolve the conflict with this content",
-    "git.review.resolve-boundary": "Writes only this file and marks the conflict resolved; if the file changes during approval, nothing is written",
+    "git.review.resolve-boundary": "Write the reviewed content to this file, stage it, and mark the conflict resolved. Stop if the file changes during review. Repository hooks and external file filters are disabled for the index update. No commit is made.",
     "git.review.conflict-before": "Current content with conflict markers",
     "git.review.resolved-after": "Resolved content",
     "git.review.worktree.action": "Create a separate worktree",
@@ -304,8 +312,10 @@
     "git.review.field.staged": "Staged files",
     "git.review.field.new-branch": "New branch",
     "git.review.field.start": "Starting point",
+    "git.review.field.target-commit": "Branch tip",
     "git.review.field.switch-to": "Switch to",
     "git.review.field.uncommitted": "Uncommitted changes",
+    "git.review.field.removal-scope": "What will be deleted",
     "git.review.field.merged-branch": "Branch to merge",
     "git.review.field.upstream": "Remote tracking branch",
     "git.review.field.file": "File",
@@ -348,7 +358,7 @@
         "other": "The remote is {count} commits ahead of this branch, so Git will reject the push (never force-pushes)"
       }
     },
-    "git.review.boundary.commit": "Commits only staged changes; unstaged changes stay intact. Runs repository Git hooks if configured. Does not push.",
+    "git.review.boundary.commit": "Commit staged changes only. Nothing is pushed. Git hooks configured in this repository may modify files or block the commit.",
     "git.review.boundary.commit-push": {
       "plural_arg": "count",
       "forms": {
@@ -356,12 +366,12 @@
         "other": "Commits only the {count} files below, excluding other staged and unstaged changes. Uses local Git credentials and never force-pushes. If a repository hook adds other files to the commit, nothing is pushed."
       }
     },
-    "git.review.boundary.branch-create-switch": "Creates the branch from the current commit and switches to it; uncommitted changes carry over without loss. Does not push.",
-    "git.review.boundary.branch-create": "Creates the branch only without switching to it or pushing.",
-    "git.review.boundary.merge": "Merges locally: fast-forwards when possible, otherwise creates a merge commit. Stops on conflicts so you can resolve them one by one in the panel. Does not push.",
-    "git.review.boundary.pull": "Fetches from the remote using local Git credentials and merges (without rebasing). Stops on conflicts so you can resolve them one by one. Does not push.",
-    "git.review.boundary.resolve": "Writes the content above to this file, stages it, and marks the conflict resolved. Other files aren’t touched and nothing is committed.",
-    "git.review.boundary.merge-abort": "Restores the repository to its state before the merge: reverts conflicted files and staged merge changes. Earlier commits aren’t affected.",
+    "git.review.boundary.branch-create-switch": "Create and switch to a branch from the current commit. Uncommitted changes carry over. Nothing is pushed. Git may run hooks and file filters configured in this repository.",
+    "git.review.boundary.branch-create": "Git briefly switches to the new branch, then switches back. Repository hooks are disabled for these switches. File filters may still run. Nothing is pushed.",
+    "git.review.boundary.branch-switch": "Switch to the selected branch and update the working tree. Git stops if switching would overwrite uncommitted changes. Git may run hooks and file filters configured in this repository.",
+    "git.review.boundary.merge": "Merge locally by fast-forwarding or creating a merge commit, depending on Git settings. Pause on conflicts for you to resolve. Nothing is pushed. Git may run hooks and file filters configured in this repository.",
+    "git.review.boundary.pull": "Fetch from the upstream branch using local Git credentials and merge without rebasing. Pause on conflicts for you to resolve. Nothing is pushed. Git may run hooks and file filters configured in this repository.",
+    "git.review.boundary.merge-abort": "Abort the merge and try to restore the previous working tree and staging area. Conflict resolutions and staged merge changes may be lost. Earlier commits stay intact. Git may run hooks and file filters configured in this repository.",
     "git.review.boundary.push": "Pushes the reviewed commit {commit} to every address above using existing Git credentials without force-pushing. Runs the repository’s pre-push hook if configured.",
     "git.review.boundary.push-set-upstream": "Pushes the reviewed commit {commit} to every address above using existing Git credentials without force-pushing, and sets the upstream tracking branch. Runs the repository’s pre-push hook if configured.",
     "git.review.detail.merge-aborted": "Merge aborted",
@@ -409,7 +419,7 @@
     "git.error.push-detached": "Can’t push from a detached HEAD. Create a branch first.",
     "git.error.push-no-commits": "There are no commits yet to push.",
     "git.error.push-nothing": "There are no commits to push",
-    "git.error.commit-files.partial": "{files} are partially staged. Fully stage or unstage them first.",
+    "git.error.commit-files.partial": "Partially staged: {files}. Fully stage or unstage each file first.",
     "git.error.commit-files.none": "The selected files have no changes left to commit. Refresh the list to check.",
     "git.error.commit-files.unfit": "Can’t review and commit {files} here (possible rename, non-text file, size limit, sensitive data, or Git content conversion). Check the files and remove any sensitive data before deciding whether to commit in a terminal.",
     "git.error.commit-files.behind": "“{branch}” on the remote is ahead of this branch. Pull first, then commit and push.",
@@ -449,7 +459,13 @@
     "git.standing.same": "Same as now",
     "git.standing.changes": "Uncommitted changes",
     "git.standing.counts": "{staged} staged, {unstaged} not staged",
-    "git.standing.merging": "Merge in progress, {count} conflicted file(s) remaining",
+    "git.standing.merging": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Merge in progress. {count} file has conflicts.",
+        "other": "Merge in progress. Files with conflicts: {count}"
+      }
+    },
     "git.standing.locked": "The staging area is locked. Another Git process may be running or was interrupted. Wait for it to finish, then check again.",
     "git.standing.remote": "“{branch}” on {name}",
     "git.standing.remote.landed": "At {commit} (the commit from this push)",
@@ -559,8 +575,8 @@
     "git.permission.review-git-worktree-remove.reason": "Request approval to remove a separate worktree; the folder is deleted only after you approve",
     "git.review.git-worktree-remove.title": "Remove worktree",
     "git.review.remove-worktree.action": "Remove worktree",
-    "git.review.remove-worktree.dirty": "This worktree contains uncommitted or untracked files (including ignored files). Approval permanently deletes them; the committed branch is kept.",
-    "git.review.remove-worktree.clean": "Delete the worktree folder and keep the committed branch.",
+    "git.review.remove-worktree.dirty": "This removes the entire worktree folder, including files ignored by Git. Edits made while approval is pending may also be lost. Commit what you need or save a copy outside this folder first.",
+    "git.review.remove-worktree.clean": "Remove the worktree folder and keep its branch and commits.",
     "git.error.worktree-filtered": "Files in this repository use Git content filters. A separate worktree can’t be prepared for them yet.",
     "git.error.worktree-main-dirty": "The main workspace has uncommitted changes that won’t carry into the new worktree. Commit or stash them first.",
     "git.error.worktree-dirty": "The worktree still has uncommitted changes or extra files, so the folder was kept. Save what you need before removing it.",
@@ -569,7 +585,7 @@
     "git.error.worktree-origin-mismatch": "This worktree’s origin couldn’t be verified. Check that it came from this repository.",
     "git.error.worktree-moved": "The worktree’s location has changed. Check the original folder.",
     "git.error.worktree-gone": "This worktree is gone or was created elsewhere.",
-    "git.error.worktree-remove-changed": "The worktree’s state changed. Review the removal again.",
+    "git.error.worktree-remove-changed": "Git status changed. The worktree folder was kept. Check the changes and request removal again.",
     "git.error.index.not-text": "This item isn’t a plain text file that can be staged, or it has unresolved conflicts",
     "git.error.index.too-large": "This file exceeds the current full-review size limit",
     "git.error.index.binary": "Full staging review doesn’t support binary files yet",
@@ -620,8 +636,8 @@
     "git.review.value.left-out-later": {
       "plural_arg": "count",
       "forms": {
-        "one": "{count} more file didn’t fit in this batch. Run this again once it finishes.",
-        "other": "{count} more files didn’t fit in this batch. Run this again once it finishes."
+        "one": "This batch leaves out {count} file. Process it once this batch finishes.",
+        "other": "This batch leaves out {count} files. Process the remaining files in smaller batches."
       }
     },
     "git.error.index.nothing-to-stage": "There are no changes to stage",
@@ -686,21 +702,9 @@
         "other": "Selected the {count} handed-over files."
       }
     },
-    "git.handed.some": {
-      "plural_arg": "total",
-      "forms": {
-        "one": "{total} file was handed over; selected {count} uncommitted file.",
-        "other": "{total} files were handed over; selected {count} uncommitted."
-      }
-    },
-    "git.handed.staged": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "The {count} uncommitted handed-over file is already staged.",
-        "other": "All {count} uncommitted handed-over files are already staged."
-      }
-    },
-    "git.handed.none": "All handed-over files are already committed or reverted.",
+    "git.handed.some": "Received {total} files. Selected {count} with unstaged changes.",
+    "git.handed.staged": "Files received with staged changes: {count}",
+    "git.handed.none": "None of the files received appear in the changes list.",
     "git.handed.message-kept": "Your existing commit message was kept.",
     "git.handed.unread": "Couldn’t read the handed-over files and commit message.",
     "git.list.unstage-picked": "Unstage {count}",
@@ -742,20 +746,22 @@
     "git.signing.git-signs": "Git currently signs with {key}",
     "git.signing.git-unsigned": "Commit signing is disabled in Git, so commits won’t be signed",
     "git.signing.key-gone": "This key isn’t loaded in ssh-agent, so commits will fail",
-    "git.signing.asking": "Checking key on GitHub…",
-    "git.signing.known": "Registered on GitHub",
-    "git.signing.unknown": "Not registered on GitHub — commits will show as Unverified",
+    "git.signing.asking": "Checking the GitHub account’s signing keys…",
+    "git.signing.known": "Listed as a signing key on the connected GitHub account",
+    "git.signing.unknown": "This key wasn’t found among the connected GitHub account’s signing keys.",
+    "git.signing.unread": "Couldn’t check signing keys. Check the GitHub connection and account permissions.",
     "git.signing.git-too-old": "Git 2.35 or later is required on this computer for SSH commit signing",
-    "git.signing.no-agent": "ssh-agent wasn’t found, so only Git’s own configuration can sign",
+    "git.signing.no-agent": "Couldn’t reach ssh-agent. Check that it’s running or choose another signing method.",
     "git.signing.no-keys": "No keys found in ssh-agent. Add one with ssh-add in a terminal, then reopen this panel",
     "git.signing.add": "Add public key to GitHub",
     "git.signing.add-hint": "Select “Signing Key” as the key type",
     "git.signing.copy": "Copy public key",
+    "git.signing.copy-failed": "Couldn’t copy the public key. Try again.",
     "git.signing.copied": "Copied",
     "git.signing.open-github": "Open GitHub",
     "git.signing.identity": "Commit identity",
     "git.signing.identity-default": "Leave blank to use Git config: {who}",
-    "git.signing.identity-missing": "No name or email is configured in Git — enter them here",
+    "git.signing.identity-missing": "Git is missing a name or email address. Enter both here.",
     "git.signing.identity-verify": "This email must be verified on the GitHub account holding the signing key for commits to show as Verified",
     "git.signing.name": "Name",
     "git.signing.email": "Email",
@@ -768,7 +774,7 @@
     "git.review.field.signature": "Signature",
     "git.review.value.signed-git": "Sign with {key} per Git config",
     "git.review.value.unsigned": "Unsigned",
-    "git.review.value.no-identity": "Git has no name and email configured; creating a merge commit will fail",
+    "git.review.value.no-identity": "Git needs both a name and an email address to create a merge commit",
     "git.review.value.picked-author": "{author} (original cherry-pick author), committed by {committer}",
     "git.review.value.author-committer": "{author}, committed by {committer}",
     "git.error.signing.identity": "Enter both a name and a valid email address (such as name@example.com) without angle brackets or invisible characters.",
@@ -834,7 +840,7 @@
     "git.pulls.title": "Pull requests",
     "git.pulls.your-turn": "Pull requests needing your attention",
     "git.pulls.empty": "No open or recently merged pull requests.",
-    "git.pulls.waiting": "{count} waiting on others",
+    "git.pulls.waiting": "{count} waiting",
     "git.pulls.merged": "{count} recently merged",
     "git.pulls.unlisted": {
       "plural_arg": "count",
@@ -843,10 +849,16 @@
         "other": "{count} older pull requests aren’t listed. View them on GitHub."
       }
     },
-    "git.pulls.author-gone": "Deleted account",
+    "git.pulls.author-gone": "Unknown author",
     "git.pulls.you": "You",
     "git.pulls.on-github": "View on GitHub",
-    "git.pulls.left": "{count} item(s) left before merge",
+    "git.pulls.left": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} item left before merge",
+        "other": "{count} items left before merge"
+      }
+    },
     "git.pulls.state.failed": {
       "plural_arg": "count",
       "forms": {
@@ -870,7 +882,7 @@
     "git.pulls.state.draft": "Draft",
     "git.pulls.state.merged": "Merged",
     "git.pulls.state.closed": "Closed",
-    "git.pulls.state.waiting": "Waiting on others",
+    "git.pulls.state.waiting": "Waiting",
     "git.pulls.conflict-help": "Merge {base} into this branch locally, resolve conflicts, then push",
     "git.pulls.behind-help": "This repository requires updating with {base} before merging",
     "git.pulls.not-approved": "{name} hasn’t approved yet",
@@ -902,7 +914,7 @@
       }
     },
     "git.pulls.checks-unreadable": "Can’t load checks",
-    "git.pulls.checks-unreadable-help": "The connected account lacks permission to read checks",
+    "git.pulls.checks-unreadable-help": "Refresh to try again. If checks still won’t load, check your GitHub account permissions.",
     "git.pulls.failed-step": "Failed step: {step}",
     "git.pulls.reading-check": "Loading failure details…",
     "git.pulls.check-failed": "Couldn’t load failure details.",
@@ -932,7 +944,7 @@
     },
     "git.pulls.reading-talk": "Loading discussion…",
     "git.pulls.talk-failed": "Couldn’t load discussion.",
-    "git.pulls.talk-hint": "Comments from others are shown for reference only and never trigger automatic actions.",
+    "git.pulls.talk-hint": "Comments from others never start tasks automatically.",
     "git.pulls.talk-more": "More items aren’t listed. View them on GitHub.",
     "git.pulls.nobody-said": "No comments yet.",
     "git.pulls.more-replies": {
@@ -970,7 +982,7 @@
     },
     "git.pulls.file-failed": "Couldn’t load changes for this file.",
     "git.pulls.only-renamed": "Renamed without changes (from {from}).",
-    "git.pulls.no-patch": "This file is binary or too large, so GitHub didn’t provide a diff.",
+    "git.pulls.no-patch": "GitHub didn’t provide a text diff for this file.",
     "git.pulls.about": "Description & commits",
     "git.pulls.commits": "Commits",
     "git.pulls.no-body": "No description provided.",
@@ -1003,15 +1015,16 @@
     "git.pulls.connect-do": "Connect GitHub",
     "git.pulls.reconnect": "Your GitHub sign-in expired or lacks required permissions.",
     "git.pulls.reconnect-do": "Sign in again",
-    "git.pulls.denied": "{account} doesn’t have access to {repository}. Request access from an admin or switch accounts in GitHub connection settings.",
-    "git.pulls.denied-anyone": "The connected account doesn’t have access to {repository}. Request access from an admin.",
+    "git.pulls.denied": "{account} can’t access {repository}. Check the repository URL and account permissions, or switch accounts in GitHub connection settings.",
+    "git.pulls.denied-anyone": "The connected account can’t access {repository}. Check the repository URL and account permissions.",
     "git.pulls.elsewhere": "This repository is on {host}. Only GitHub pull requests can be viewed here.",
     "git.pulls.alias": "Can’t resolve SSH alias {host} to a GitHub repository, so pull requests can’t be listed here.",
     "git.pulls.failed": "Couldn’t load pull requests. You can still work with local changes.",
-    "git.pulls.stale": "Can’t reach GitHub. Showing data loaded at {time}.",
+    "git.pulls.stale": "Couldn’t refresh data from GitHub. Showing data loaded at {time}.",
     "git.pulls.reply": "Reply",
     "git.pulls.settle": "Resolve",
     "git.pulls.handled-here": "Marked handled locally (GitHub doesn’t have a resolved state for regular comments).",
+    "git.pulls.handle-failed": "Couldn’t save this comment’s status. Try again.",
     "git.cap.pulls-handle.title": "Mark comment as handled",
     "git.cap.pulls-handle.description": "Mark a regular comment as handled or unhandled on this computer only. Doesn’t update GitHub.",
     "git.pulls.reopen-thread": "Reopen",
@@ -1039,7 +1052,7 @@
     "git.pulls.verdict.approve": "Approve",
     "git.pulls.verdict.request": "Request changes",
     "git.pulls.summary": "Summary",
-    "git.pulls.summary-hint": "Review summary (optional)",
+    "git.pulls.summary-hint": "Write a summary, or leave it blank if you’re approving or have inline comments.",
     "git.pulls.post": "Submit review…",
     "git.pulls.post-notes": {
       "plural_arg": "count",
@@ -1053,7 +1066,7 @@
     "git.sends.sending": "Sending — waiting for GitHub to respond…",
     "git.sends.unknown": "Outcome unconfirmed (will not retry automatically). Check GitHub first to see whether it arrived.",
     "git.sends.check": "Check status",
-    "git.sends.unsure": "Couldn’t confirm delivery automatically (will not retry automatically). Check GitHub first — if it’s already there, no action is needed; otherwise you can send it again.",
+    "git.sends.unsure": "Delivery is unconfirmed. Nothing will be resent automatically. Check GitHub first. Only mark this as undelivered and resend it if you’re sure it didn’t arrive.",
     "git.sends.soon": "Not visible on GitHub yet — it may still be processing. Check again in about 15 seconds (will not retry automatically).",
     "git.sends.look": "Check on GitHub",
     "git.fix.start": "Fix",
@@ -1067,8 +1080,8 @@
     "git.fix.done": {
       "plural_arg": "count",
       "forms": {
-        "one": "{executor} updated {count} file. Review it, then commit and push to re-run checks.",
-        "other": "{executor} updated {count} files. Review them, then commit and push to re-run checks."
+        "one": "{executor} changed {count} file. Review the change before committing and pushing.",
+        "other": "{executor} changed {count} files. Review the changes before committing and pushing."
       }
     },
     "git.fix.nothing": "{executor} finished without modifying any files. Open the conversation to see its response.",
@@ -1132,8 +1145,8 @@
     "git.fix.task-note": "I posted a comment on pull request #{number}:\n\n{words}\n\nFollow this instruction. PR context is in the attached material — read it first. Change only the files needed and summarize what you changed. Do not commit or push.",
     "git.notes.title": "Act on my PR comments automatically",
     "git.notes.reading": "Loading…",
-    "git.notes.off": "When enabled, Molis automatically acts on /molis comments you post as {account} on your own PRs while running on this computer. Comments from others are ignored.",
-    "git.notes.on": "On your own PRs, {executor} acts on /molis comments you post as {account}. Commits and pushes still require your approval; comments from others are ignored.",
+    "git.notes.off": "While Molis runs on this computer, automatically act on new comments starting with /molis that you post as {account} on your own PRs. Edited, hidden, or other people’s comments won’t start tasks. Commits and pushes still need approval.",
+    "git.notes.on": "While Molis runs on this computer, {executor} acts on new comments starting with /molis that you post as {account} on your own PRs. Edited, hidden, or other people’s comments won’t start tasks. Commits and pushes still need approval.",
     "git.notes.no-account": "Connect a GitHub account to Git first so your own comments can be verified.",
     "git.notes.stopped-taken": "Permission was revoked in Settings, so comment automation stopped.",
     "git.notes.stopped-account": "Git switched to a different GitHub account, so automation stopped. Enable it again for the current account.",
@@ -1153,10 +1166,10 @@
     "git.notes.error.unread": "Can’t load pull requests for this repository right now. Check your account and repository on the Git page.",
     "git.notes.error.changed": "The GitHub account or executor plugin just changed. Please review again.",
     "git.notes.channel.done": "PR comment task completed",
-    "git.notes.channel.done-about": "Changes requested by your PR comment are ready to review, commit, and push",
+    "git.notes.channel.done-about": "Notify you when a task started by a PR comment is ready to review",
     "git.notes.channel.stopped": "PR comment task incomplete",
     "git.notes.channel.stopped-about": "Work from a PR comment didn’t start or finish, or comment automation was disabled",
-    "git.notes.notice.done": "Changes requested on PR #{number} are ready",
+    "git.notes.notice.done": "Task from a comment on PR #{number} completed",
     "git.notes.notice.done-files": {
       "plural_arg": "count",
       "forms": {
@@ -1170,7 +1183,7 @@
     "git.notes.notice.long-why": "Comments or replies exceed the single-fetch limit, so the newest ones aren’t visible. Send your request directly in {executor} instead.",
     "git.notes.notice.account": "PR comment automation disabled",
     "git.notes.notice.account-why": "You authorized {account}, but Git now uses a different GitHub account. Enable it again to continue.",
-    "git.sends.absent": "Confirmed absent on GitHub",
+    "git.sends.absent": "Confirmed undelivered",
     "git.sends.recheck": "Check again",
     "git.sends.checking": "Checking…",
     "git.sends.arrived": "Confirmed delivered on GitHub — nothing was sent twice.",
@@ -1183,7 +1196,8 @@
     "git.sync.merging": "Merging {branch}",
     "git.sync.merging-any": "Merging",
     "git.sync.not-pushed": "No upstream branch set",
-    "git.sync.even": "Up to date with remote",
+    "git.sync.even": "Matches the local upstream reference",
+    "git.sync.upstream-gone": "Upstream branch not found",
     "git.sync.ahead": {
       "plural_arg": "count",
       "forms": {

@@ -52,6 +52,7 @@ async function look(page: GitPage): Promise<void> {
   opening.set(page, now);
   say(page, "");
   paintPullRequest(page);
+  if (summary.upstream_gone) { say(page, uiText.text("git.error.upstream-gone")); return; }
   if (!summary.upstream || summary.ahead > 0) { say(page, uiText.text("git.error.pr-push-first")); return; }
   try {
     const pulls = await request<PullsAnswer>(page, inFolder("/pulls", workspace));
@@ -92,7 +93,7 @@ function settle(page: GitPage, now: Opening, send: PullSend | undefined): void {
 async function check(page: GitPage, now: Opening, id: string, absent = false): Promise<void> {
   say(page, uiText.text("git.sends.checking"));
   try { arrive(page, now, (await request<{ send: PullSend }>(page, "/pulls/sends/check", "POST", { id, ...(absent ? { absent } : {}) })).send); }
-  catch (error) { if (opening.get(page) === now && !isAbort(error)) say(page, uiText.text("git.sends.check-failed"), { label: uiText.text("git.sends.check"), go: () => void check(page, now, id, absent) }); }
+  catch (error) { if (opening.get(page) === now && !isAbort(error)) say(page, uiText.text("git.sends.check-failed"), { label: uiText.text("git.sends.check"), go: () => void check(page, now, id) }); }
 }
 
 /** Opened, it is shown in its place in the list; anything else leaves the person at the form. */

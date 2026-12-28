@@ -64,7 +64,7 @@ export async function readGitSummary(context: GitReadContext, workspaceId: strin
   const [porcelain, headOrUnborn, refs, remotes, mergeHead, index, remoteMain] = await Promise.all([
     statusWithoutHelpers(vcs, workspaceId, ["--porcelain=v1", "-z", "--branch", "--untracked-files=all"]),
     headCommit(vcs, workspaceId),
-    text(vcs, workspaceId, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]),
+    text(vcs, workspaceId, ["for-each-ref", "--format=%(refname)", "refs/heads"]),
     effectivePushTargets(vcs, workspaceId),
     optional(vcs, workspaceId, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"]),
     text(vcs, workspaceId, ["diff", "--cached", "--raw", "--no-abbrev", "-z"]),
@@ -73,7 +73,8 @@ export async function readGitSummary(context: GitReadContext, workspaceId: strin
   const status = parsePorcelainStatus({ stdout: porcelain });
   const branch = status.head.kind === "detached" ? null : status.head.name;
   const head = status.head.kind === "unborn" ? null : headOrUnborn;
-  const branches = refs.split("\n").filter(Boolean);
+  // Git's %(refname:short) includes an extra "heads/" when another ref shares the name.
+  const branches = refs.split("\n").filter(ref => ref.startsWith("refs/heads/")).map(ref => ref.slice("refs/heads/".length));
   const merging = mergeHead !== null;
   const staged = status.staged.map(change => ({ path: change.path.join("/"), status: change.code[0] ?? "M" }));
   const conflicts = await Promise.all(status.conflicted.map(async change => {
@@ -84,6 +85,7 @@ export async function readGitSummary(context: GitReadContext, workspaceId: strin
   const revision = createHash("sha256").update(JSON.stringify([head, branch, status.upstream ?? null, index, merging, remotes, conflicts])).digest("hex");
   return {
     outcome: "summary", branch, head_commit: head, upstream: status.upstream?.name ?? null, ahead: status.upstream?.ahead ?? 0, behind: status.upstream?.behind ?? 0,
+    ...(status.upstream?.gone ? { upstream_gone: true as const } : {}),
     branches, main_branch: remoteMain?.replace(/^(?:remotes\/)?origin\//, "") || (["main", "master"].find(name => branches.includes(name)) ?? null), remotes, staged, unstaged: status.unstaged.length + status.untracked.length, conflicted: status.conflicted.map(change => change.path.join("/")), merging, ...(from ? { merging_from: from } : {}), revision,
   };
 }

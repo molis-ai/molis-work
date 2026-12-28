@@ -111,6 +111,7 @@ function standing(page: GitPage): { text: string; next?: "push" | "pull" } {
   if (summary.merging) return { text: summary.merging_from ? uiText.text("git.sync.merging", { branch: summary.merging_from }) : uiText.text("git.sync.merging-any") };
   if (!summary.remotes.length) return { text: uiText.text("git.sync.no-remote") };
   if (!summary.branch) return { text: "" };
+  if (summary.upstream_gone) return { text: uiText.text("git.sync.upstream-gone") };
   if (!summary.upstream) return { text: uiText.text("git.sync.not-pushed"), ...(summary.head_commit ? { next: "push" as const } : {}) };
   const { ahead, behind } = summary;
   if (behind) return { text: ahead ? uiText.text("git.sync.both", { ahead, behind }) : uiText.text("git.sync.behind", { count: behind }), next: "pull" };
@@ -218,6 +219,9 @@ export async function prepare(...asked: Asked): Promise<void> { await ask(...ask
 export async function ask(...[page, operation, title, source, revision = page.summary?.revision, byPress = true]: Asked): Promise<{ readonly error: unknown } | null> {
   if (!page.summary || page.busy || page.waiting || !page.lifetime.visible) return null;
   const workspace = page.workspace, operationId = crypto.randomUUID(), form = page.formDraft, signal = page.viewSignal, back = placeOf(page);
+  // A first commit or a merge has no single parent to undo to. Remember this before the page refreshes.
+  const undoMessage = operation.action === "commit" && page.summary.head_commit && !page.summary.merging && !page.summary.upstream_gone ? String(operation.message) : null;
+  if (operation.action === "commit") page.committing = null;
   let selection = page.resultSelection;
   const stillShowing = () => page.lifetime.alive && page.lifetime.visible && !signal?.aborted
     && page.viewSignal === signal && page.workspace === workspace && page.resultSelection === selection;
@@ -234,14 +238,14 @@ export async function ask(...[page, operation, title, source, revision = page.su
     const answer = await postChunkedJson({ workspace_id: workspace, operation_id: operationId, revision, operation },
       body => request<{ review_id: string; outcome?: string }>(page, "/operations", "POST", body, byPress && LOCAL_PRESS.has(operation.action)));
     pressed = answer.outcome !== undefined && answer.outcome !== "pending";
-    if (operation.action === "commit" && pressed) page.committing = String(operation.message);
+    if (operation.action === "commit" && pressed) page.committing = undoMessage;
     shown = remember(page, asked(answer.review_id, pressed), workspace) && stillShowing();
     page.asked = { reviewId: answer.review_id, operation, title };
   } catch (error) {
     const none = !dispatched || wasRefused(error), made = none ? null : await reviewAsked(page, operationId);
     if (made) {
       pressed = made.outcome !== "pending";
-      if (operation.action === "commit" && pressed) page.committing = String(operation.message);
+      if (operation.action === "commit" && pressed) page.committing = undoMessage;
       shown = remember(page, asked(made.review_id, pressed), workspace) && stillShowing();
       page.asked = { reviewId: made.review_id, operation, title };
     } else {

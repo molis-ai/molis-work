@@ -152,7 +152,7 @@ Molis 的 [Agent Host](../../docs/horizontal/agent-host.md) 已有“Prompt 分�
 | PCTX-05 | 可用且确认新鲜的同版本指令/资料能复用，压缩或缓存失效后需要原文时仍可取回；变化时发 `context-source-changed`，下一轮重读，不拿旧摘要代替 | Prologue 单测 + Molis 测试 |
 | PCTX-06 | 新鲜度未知标 unknown，不假装新；旧包可回放 | Prologue 单测 |
 | PCTX-07 | 压缩保留当前连续工作状态及本次需要的精确原话、写/命令回执、待批准、工具批次；历史原文沿记录规则可取，摘要不替代原证据；失败/取消不提交 | Prologue 单测 + live |
-| PCTX-08 | 压缩后真实缩短、T0 硬锚点与 `rereadable: false` 仍在、新一轮融合快照原子替换旧快照（无永久 `retained` 棘轮；按 [决定 131](../post-anticorruption-roadmap/reference/decisions.md#decision-131)，替换的只是「现在的情况」，各段摘要不重写，合计不超过上限），空/无效产出不破坏原历史 | Prologue 回归 + Agent Host 融合压缩回归 |
+| PCTX-08 | 压缩后真实缩短、T0 硬锚点与 `rereadable: false` 仍在、新一轮融合快照原子替换旧快照（无永久 `retained` 棘轮；[决定 131](../post-anticorruption-roadmap/reference/decisions.md#decision-131) 过线换上以后，这一条改验：替换的只是「现在的情况」，各段摘要不重写，合计不超过上限；没换上以前仍按整份替换验），空/无效产出不破坏原历史 | Prologue 回归 + Agent Host 融合压缩回归 |
 | PCTX-09 | 指令重复/矛盾报告带来源/版本/位置；不自动改规则 | Prologue 单测 |
 | PCTX-10 | 本次要求优先于项目、个人与提供方默认，临时选择不变成永久偏好；阶段、状态或模型条件改变后后续打包采用有效策略，`MAX_COMPOSED_INSTRUCTION_CHARS` 不越过有效预算 | Molis `agent-host` 测试 |
 | PCTX-11 | 用户能查看并纠正当前理解、取材与缺口，详细成本按需展开；无需逐项配 token 才能继续，trace 不泄露正文 | Molis 设置页/工作台测试 |
@@ -187,7 +187,7 @@ Molis 的 [Agent Host](../../docs/horizontal/agent-host.md) 已有“Prompt 分�
 ### 8.3 短期工作记忆上下文压缩校准（2026-12-04 [决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81)）
 
 随 [Agent 执行质量总纲 §3.9](../agent-execution-governance/spec.md#39-上下文三层粒度短期工作记忆压缩体系kv-cache-护栏与-116-记忆反填表校准) 细化第 62 / 127 / 116 / 115 / 117 批与上游窗口 B3 的压缩落地形态：
-- **上游 `62-0`（窗口 B3）**：废除 `compaction-history.ts` 永久 `retained: true` 不可改写棘轮改新快照原子替换旧快照（[决定 131](../post-anticorruption-roadmap/reference/decisions.md#decision-131) 改为只替换「现在的情况」，各段摘要不重写）；用窗口占比 token 预算（默认 15%–20%）＋完整工具回合边界取代硬编码 `KEEP_RECENT_MESSAGES = 6`（留尾前先微压缩尾部超大只读输出）；新增复用父会话热 KV-Cache 前缀的 Cache-Safe 同前缀压缩路径（冷 `ephemeral` 压缩器退为兜底，产物严守 `source: "cross-session"`＋nonce 防注入）；提供 `beforeCompaction` 预沉淀钩子串起「微压缩 → Pre-Compaction Flush → 融合快照 → `compaction-checkpoint`」。
+- **上游 `62-0`（窗口 B3）**：废除 `compaction-history.ts` 永久 `retained: true` 不可改写棘轮改新快照原子替换旧快照（`62-0` 交付的就是这样；[决定 131](../post-anticorruption-roadmap/reference/decisions.md#decision-131) 过线换上以后只替换「现在的情况」，各段摘要不重写）；用窗口占比 token 预算（默认 15%–20%）＋完整工具回合边界取代硬编码 `KEEP_RECENT_MESSAGES = 6`（留尾前先微压缩尾部超大只读输出）；新增复用父会话热 KV-Cache 前缀的 Cache-Safe 同前缀压缩路径（冷 `ephemeral` 压缩器退为兜底，产物严守 `source: "cross-session"`＋nonce 防注入）；提供 `beforeCompaction` 预沉淀钩子串起「微压缩 → Pre-Compaction Flush → 融合快照 → `compaction-checkpoint`」。
 - **Work 侧 `127-2` → `62-1A` → `62-4B` → `116-4`**：`127-2` 先把压缩提示词合并进 `horizontal/prompts` 单一英文基础正文＋角色侧重（暂保持兼容防现役坐标单测断裂）；`62-1A` 原子删除 `prologue-compaction.ts` JSON 坐标摘录旧码并同步切换为决定 81 自然语言融合工作快照（T0–T3 分级＋分类黑板主骨架＋3 处局部时序＋生命周期覆写与确定性分流）；`62-4B` 在中性会话底座统一承载供 Coding/助理/插件共用；`116-4` 挂入 `beforeCompaction` 做跨任务长期记忆预沉淀。
 
 ## 9. 参考

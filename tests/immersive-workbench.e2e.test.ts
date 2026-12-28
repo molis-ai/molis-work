@@ -228,9 +228,11 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
     id: card.dataset.marketPlugin, words: [...card.querySelectorAll('h3, p')].map(node => node.textContent)
   }))`);
   const matches = cards.filter(card => card.words.some(word => word.toLowerCase().includes("git"))).map(card => card.id);
-  assert.ok(matches.includes(builtinPluginUuid("git")) && matches.length < cards.length);
   await evaluate("(()=>{let q=document.querySelector('[data-market-search]');q.value='Git';q.dispatchEvent(new Event('input',{bubbles:true}));})()");
-  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-market-plugin]:not([hidden])')].map(x=>x.dataset.marketPlugin)"), matches);
+  const found = await evaluate<{ id: string; text: string }[]>("[...document.querySelectorAll('[data-market-plugin]:not([hidden])')].map(x=>({id:x.dataset.marketPlugin,text:x.textContent}))");
+  assert.deepEqual(found.map(({ id }) => id), matches);
+  assert.ok(found.some(({ id }) => id === builtinPluginUuid("git")) && !found.some(({ id }) => id === builtinPluginUuid("feed")), JSON.stringify(found.map(({ id }) => id)));
+  for (const { id, text } of found) assert.match(text, /git/iu, id);
   await click("[data-bar-menu=projects]");
   await waitFor("document.querySelector('[data-project-panel] [data-work-surface-open=artifacts]')?.checkVisibility()");
   await click("[data-project-panel] [data-work-surface-open=artifacts]");

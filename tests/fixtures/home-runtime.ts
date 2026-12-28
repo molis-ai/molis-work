@@ -53,9 +53,10 @@ export function pageIssuer(sessions: WebSessions, kind: "browser" | "native", co
   return request;
 }
 
+/** The Host gives each of its own closing steps ten seconds, so a busy machine may need more than one of them. */
 async function within(name: string, operation: Promise<unknown>) {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  try { await Promise.race([operation, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Home fixture cleanup timed out: ${name}`)), 5_000); })]); }
+  try { await Promise.race([operation, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Home fixture cleanup timed out: ${name}`)), 20_000); })]); }
   finally { clearTimeout(timer); }
 }
 

@@ -13,7 +13,7 @@ import type { codingTimelineWords } from "./timeline-words.js";
  */
 
 /** One tool call, sub-agent or thought of a round, as the run projection records it. */
-export interface RoundStep extends Pick<AgentToolActivity, "call_id" | "settled" | "name" | "target" | "activity_kind" | "capability" | "surface" | "read_material_id" | "output" | "output_truncated" | "output_hidden_lines"
+export interface RoundStep extends Pick<AgentToolActivity, "call_id" | "settled" | "name" | "target" | "activity_kind" | "capability" | "surface" | "read_material_id" | "read_listed" | "output" | "output_truncated" | "output_hidden_lines"
   | "compaction" | "error_code" | "failure_reason" | "ended_by" | "command_end" | "sequence" | "undos"> { readonly state: string; readonly at?: string | null }
 
 export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunView, "tool_previews" | "command_preview" | "retry_wait">> {
@@ -84,7 +84,7 @@ const baseName = (path: string) => path.split("/").at(-1)!;
 /** What a step worked on, in the person's terms: a material of the round by its label, a capability by its title and whose it is (never by its id), anything else as the step names it. */
 function stepTarget(item: RoundStep, run: Pick<ReadRun, "frozen">): string {
   const until = sleepsUntil(item), material = item.read_material_id === undefined ? undefined : run.frozen?.text_materials?.find(one => one.material_id === item.read_material_id);
-  return until ? waitingUntil(until) : material && materialLabel(material) || (capabilityStepName(item) ?? (item.name === "compaction" ? "" : item.target));
+  return until ? waitingUntil(until) : material && materialLabel(material) || item.read_listed?.title || (capabilityStepName(item) ?? (item.name === "compaction" ? "" : item.target));
 }
 
 function compactionWords({ compaction, output }: Pick<RoundStep, "compaction" | "output">): string {

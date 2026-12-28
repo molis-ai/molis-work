@@ -490,11 +490,11 @@ body.immersive-workbench .ml-hold-dialog .mw-btn--secondary:not(:disabled){backg
 body.immersive-workbench .ml-hold-dialog .mw-btn--secondary:hover:not(:disabled){background:var(--nav-hover);border-color:var(--line-strong)}
 .ml-no-match{margin:8px;font-size:12px;color:var(--muted)}
 
-/* Right sidebar 「这件事的东西」 */
+/* The block already supplies the right column's horizontal insets. */
 .side-item-contents{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden}
-.side-ic-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
-.side-ic-head strong{font-size:13px;font-weight:600;color:var(--ink);${ML_ELLIPSIS}}
-.side-ic-body{flex:1 1 auto;min-height:0;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:12px}
+.side-ic-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-block:8px 12px;border-bottom:1px solid var(--line)}
+.side-ic-head strong{min-width:0;font-size:13px;font-weight:600;line-height:1.6;color:var(--ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.side-ic-body{flex:1 1 auto;min-height:0;overflow:auto;padding-block:10px;display:flex;flex-direction:column;gap:12px}
 .side-ic-group{display:flex;flex-direction:column;gap:4px}
 .side-ic-group-title{margin:0 4px 2px;font-size:11px;font-weight:500;color:var(--muted)}
 .side-ic-row{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:9px;border:1px solid var(--line);background:var(--paper);transition:background-color ${ML_HOVER}}
@@ -517,6 +517,17 @@ dialog.mw-dialog.ml-hold-dialog::backdrop{background:var(--scrim)}
 .ml-hold-choice{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);cursor:pointer;font-size:13px}
 .ml-hold-choice:hover{background:var(--desk)}
 .ml-hold-create{display:flex;gap:6px;padding-top:8px;border-top:1px solid var(--line)}
+.ml-branch{margin:0 0 5px 9px;padding-left:9px;border-left:1px solid var(--line);min-width:0}
+.ml-branch p{color:var(--muted);font-size:13px;line-height:1.6;margin:6px 0}
+.ml-branch-row,.ml-pick-folder,.ml-branch-row>button:first-child{display:flex;align-items:center;gap:7px;min-width:0}
+.ml-branch-row>button:first-child,.ml-pick-folder{min-height:40px;padding:0 5px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.ml-branch-row>button:first-child{flex:1}.ml-pick-folder{flex:none;font-weight:500}
+.ml-pick-folder:hover,.ml-branch-row:hover{background:var(--nav-hover)}
+.ml-branch-row svg,.ml-pick-folder svg{width:15px;height:15px;color:var(--muted);flex:none}
+.ml-branch-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ml-pick-folder svg:last-child{margin-left:auto}
+.ml-pick-folder[aria-expanded=true] svg:last-child,.ml-branch-row>[aria-expanded=true] svg:first-child{transform:rotate(90deg)}
+@media (pointer:coarse){.ml-pick-folder,.ml-branch-row button{min-height:44px}}
 .ml-hold-foot{display:flex;justify-content:flex-end;gap:8px}
 
 /* Bottom helm 13th edition additions: list header scope toggle, neutral task item tag, composer 「在：事项名 ×」 pill */

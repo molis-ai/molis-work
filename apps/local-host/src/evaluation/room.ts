@@ -213,7 +213,8 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     };
   };
   const host = new RoomHost({
-    homeDirectory: home, recordedAnswer,
+    // Without the room's model every recall would fail, and the questions about memory would say nothing of how well it chooses. Goes with the recall that asks a model (116-4).
+    homeDirectory: home, recordedAnswer, recallModel: model,
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     actionAvailability: projectActionAvailability((settings, operation) => withCatalog(settings, operation), home),
   }, answered);

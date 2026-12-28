@@ -488,6 +488,22 @@ test("CUI-10: a directory and two same-name originals keep distinct, translated 
   assert.equal(labels.size, 3);
 });
 
+test("a step that read an attachment of an earlier round says which, two of one name apart, and counts each once", () => {
+  const lists = [{ id: "earlier-1", title: "Lease", nth: 1 }, { id: "earlier-2", title: "Lease", nth: 2 }, { id: "earlier-3", title: "Notes" }];
+  const state = runStreamState(false, {}, { text_materials: [{ material_id: "earlier-attachments", title: "Earlier attachments", listed_texts: lists }] } as never);
+  const read = (call: string, id: string, outcome: "returned" | "failed" = "returned") => {
+    applyRunEvent(state, { type: "tool-call", call: { id: call, name: "read-round-text", input: { id, offset: 0 } } }, null);
+    applyRunEvent(state, { type: "tool-result", name: "read-round-text", callId: call, outcome, text: "text" }, null);
+  };
+  read("a", "earlier-1"); read("b", "earlier-2"); read("c", "earlier-3"); read("d", "earlier-3"); read("e", "earlier-9"); read("f", "earlier-3", "failed");
+  assert.deepEqual(state.activity.map(step => step.read_material_id), Array(6).fill(undefined), "none of them came with this round");
+  runWithLocale("zh", () => {
+    const rows = presentActivity(state.activity);
+    assert.deepEqual(rows.map(row => row.target), ["Lease · 附件 1", "Lease · 附件 2", "Notes", "Notes", "", ""]);
+    assert.deepEqual(rows.map(row => row.read_listed_id), ["earlier-1", "earlier-2", "earlier-3", "earlier-3", undefined, undefined]);
+  });
+});
+
 test("CUI-16: concurrent same-id reads keep the material of each call in SDK receipt order", () => {
   const materials = ["old", "current"].map(material_id => ({ material_id, title: "Summary" }));
   const state = runStreamState(false, {}, { text_materials: materials } as never);

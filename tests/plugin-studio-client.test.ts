@@ -14,7 +14,12 @@ import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 const words = pageText("zh", "plugin-builder");
 class FakeElement {
-  readonly classList = new Set<string>();
+  readonly classList = new class extends Set<string> {
+    toggle(name: string, force: boolean) {
+      if (force) this.add(name); else this.delete(name);
+      return force;
+    }
+  }();
   readonly style = { pointerEvents: "" };
   getAttribute(name: string) { return this.attrs[name] ?? null; }
   closest(selector: string) { return this.getAttribute(selector.slice(1, -1)) === null ? null : this; }
@@ -171,6 +176,31 @@ test("P1-22: load failure shows an explicit error and retry button instead of em
   assert.equal(page.draftsList.findByData("studioLoadError"), undefined);
   assert.equal(page.titleEl.textContent, "Draft Alpha");
   assert.equal(page.detailView.hidden, false);
+});
+
+test("build leads until the selected draft has working output, and leads again after a failed rebuild", async () => {
+  let builds = 0;
+  const page = mountStudio(async (ref, input) => {
+    if (ref.capability_id === "plugin_builder.drafts.list") return { drafts: [DRAFT_A, DRAFT_B] };
+    assert.equal(ref.capability_id, "plugin_builder.build");
+    assert.equal(input.build_uuid, DRAFT_A.build_uuid);
+    return ++builds === 1 ? { ok: true } : { ok: false, errors: ["missing entry"] };
+  });
+  const next = () => [page.buildBtn, page.previewBtn].filter(button => button.classList.has("mw-btn--primary"));
+  await flush();
+  assert.deepEqual(next(), [page.buildBtn]);
+  await page.buildBtn.fire("click");
+  await flush();
+  assert.deepEqual(next(), [page.previewBtn]);
+  await page.draftsList.findByData("studioDraftRow", DRAFT_B.build_uuid)!.fire("click");
+  assert.deepEqual(next(), [page.buildBtn]);
+  await page.draftsList.findByData("studioDraftRow", DRAFT_A.build_uuid)!.fire("click");
+  assert.deepEqual(next(), [page.previewBtn]);
+  await page.buildBtn.fire("click");
+  await flush();
+  assert.equal(builds, 2);
+  assert.deepEqual(next(), [page.buildBtn]);
+  assert.equal(page.previewBtn.disabled, false, "a manual preview is still available");
 });
 
 test("P1-22: action errors are caught visibly and stale async responses cannot overwrite a newly selected draft", async () => {

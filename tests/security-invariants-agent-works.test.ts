@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { ensureSystemAgentService, existingPartitionPluginHost, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
+import { ensureSystemAgentService, existingPartitionPluginHost, LOCAL_OWNER_PERMISSIONS, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID, workExecutorRoleOf, type ActionCallContext, type ActionDefinition, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { characterRoleActions } from "@molis-ai/molis-work-contracts/modules/characters";
 import { capability, unattendedWorkId } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -29,16 +29,19 @@ import { openActionPage } from "./fixtures/page-actions.js";
 import { addProjectFolder, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { systemTextOf } from "./fixtures/prompt-body.js";
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
 import { withPersonNotices } from "../apps/local-host/dist/notifications/person-notices.js";
 import { hostedPlace } from "../apps/local-host/dist/assistant/assistant-hosted.js";
-import { assistantActionContext, assistantActionRows } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
+import { scheduleManifest } from "@molis-ai/molis-work-plugin-schedule";
+import { workflowsManifest } from "@molis-ai/molis-work-plugin-workflows";
+import { assistantActionContext, assistantActionRows, mayBeGiven } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { endRounds, wroteInParts } from "../apps/local-host/dist/assistant/handed-conversation.js";
 import { pluginChanged } from "../apps/local-host/dist/partition-plugin-scope.js";
 import { mailDesk } from "./fixtures/mail-desk.js";
 import { memoryHostFor } from "../apps/local-host/dist/memory/memory-host.js";
 
-const DESK = "3d1c7a52-9c0e-4b77-8d6e-5a2f1b9c4e11", SHOP = "6e4b2f90-1a3d-4c58-a7b1-0c9d8e7f6a12", OTHER = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c13";
+const DESK = "3d1c7a52-9c0e-4b77-8d6e-5a2f1b9c4e11", SHOP = "6e4b2f90-1a3d-4c58-a7b1-0c9d8e7f6a12", OTHER = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c13", READER = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c14";
 const MAKER = { kind: "plugin", plugin_id: SHOP, role_id: "maker" } as const;
 const publisher = { publisher_id: "example" }, entrypoints = [{ deployment: "local" as const, entrypoint: "./index.js" }], none = { capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
 const action = (name: string, operation: "command" | "query", permissions: string[], more: object = {}): ActionDefinition => ({ capability_id: `desk.${name}`, operation, action: { title: name, description: `${name} of the desk`, kind: operation === "query" ? "query" : "operation",
@@ -193,7 +196,7 @@ test("S-agent-works a piece of work is started, read and found again by its id, 
 });
 
 test("S-agent-works S-15 what a plugin has an AI do is done without the project's files while the plugin does not declare that it reads them (decision 127)", { timeout: 180_000 }, async t => {
-  const w = await world(t, {}, [desk(DESK, ["agent:run", "actions:delegate"]), shop()]);
+  const w = await world(t, {}, [desk(DESK, ["agent:run", "actions:delegate"]), shop(), desk(OTHER, ["agent:run", "connections:use"]), desk(READER, ["agent:run", "feed:read"])]);
   await assert.rejects(w.start("own"), { code: "actions.plugin_permission" }, "a role of its own that works in a folder");
   for (const where of ["shop", "assistant"] as const) {
     const done = await w.over(await w.start(where)), [round] = await w.rounds(await w.session(where, done.open));
@@ -207,6 +210,23 @@ test("S-agent-works S-15 what a plugin has an AI do is done without the project'
   assert.deepEqual([...new Set(offered())].sort(), ["sessions:history", "workspace:read"], "the person's own conversation has both");
   assert.deepEqual(offered(DESK), []);
   assert.deepEqual([...new Set(offered(SHOP))], ["workspace:read"]);
+  // Nor does it use the person's connected accounts for it: search the web with one, read their mail or write from it.
+  const accounts = (opened_by?: string) => assistantActionRows(every, assistantActionContext({ ...work, ...(opened_by ? { opened_by } : {}) }), new Set(), w.host.permissions!.service).filter(row => row.action.permissions.includes("connections:use")).map(row => row.capability_id);
+  const every = await w.client.discover({ ...w.by, permissions: [...LOCAL_OWNER_PERMISSIONS] });
+  assert.ok(accounts().includes("connectors.web_search.query"), "the person's own conversation has them");
+  assert.ok(accounts().includes("artifacts.import.external"), "saving a document out of one among them");
+  assert.deepEqual([accounts(DESK), accounts(SHOP)], [[], []]);
+  assert.deepEqual(accounts(OTHER), [], "declared, and nobody agreed to it");
+  await setServiceSwitch(w.host.permissions!.service, OTHER, w.project.project_id, "connections:use", true);
+  assert.deepEqual(accounts(OTHER), accounts(), "declared and agreed to, as at install");
+  await setServiceSwitch(w.host.permissions!.service, OTHER, w.project.project_id, "connections:use", false);
+  assert.deepEqual(accounts(OTHER), [], "and taken back");
+  // So with what an action asks every plugin for by name, as Feed does; what a plugin keeps itself is its own.
+  const { service } = w.host.permissions!, feed = { action: { ...every[0]!.action, permissions: ["feed:read"], explicit_plugin_permissions: ["feed:read"] } }, given = (plugin: string, provider_id: string) => mayBeGiven(service, plugin, w.project.project_id, { ...feed, provider: { provider_id, plugin_id: provider_id, title: "", kind: "plugin" } });
+  assert.deepEqual([given(DESK, "feed"), given(DESK, DESK), given(READER, "feed")], [false, true, true]);
+  // The bundled keepers of the person's own times and steps have what those need (S-15).
+  for (const { name, permissions } of [scheduleManifest, workflowsManifest]) for (const permission of ["workspace:read", "sessions:history", "connections:use", "feed:read"])
+    assert.ok(permissions.some(row => row.permission === permission), `${name} ${permission}`);
   // Nor is a file it names as what the words are about read for it as the round is prepared.
   await writeFile(join(w.folder, "secret.txt"), "TOPSECRET-4711");
   for (const [plugin, told] of [[DESK, false], [SHOP, true]] as const) {

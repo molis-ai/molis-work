@@ -7,6 +7,7 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { notifyPluginPage, pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { captureIndex } from "./fixtures/reading-index.js";
 
 /** Check the open list before a click can scroll anything into view. */
@@ -59,7 +60,8 @@ test("PTOC-06 Work Brief keeps a draft across chapter and version changes and cl
     await page.command("Page.navigate", { url: home.origin + "/locale?lang=zh&next=" + encodeURIComponent(projectPath) });
     const toggle = ".mw-reading-index__toggle", list = ".mw-reading-index__list";
     const sections = () => frame.evaluate(`[...document.querySelectorAll('${list} button')].map(node => node.textContent)`);
-    const chapters = ["信息来源", "当前进展", "待处理事项", "与上一版相比", "下一步"];
+    const text = pageText("zh", "work-brief");
+    const chapters = [text("work-brief.sec.sources"), text("work-brief.sec.now"), text("work-brief.sec.attention"), text("work-brief.sec.changes"), text("work-brief.sec.next")];
     await frame.waitFor(`document.querySelector('${toggle}')?.checkVisibility()`);
     await page.wait("document.querySelector('[data-framed-area] .surface-slot-body')?.innerText.includes('北门临时封路')");
     await frame.click(toggle);
@@ -75,7 +77,7 @@ test("PTOC-06 Work Brief keeps a draft across chapter and version changes and cl
     await frame.waitFor("document.querySelector('.mw-reading-index__chapter')?.checkVisibility()");
     await frame.click(toggle);
     await frame.click(list + " button:last-child");
-    await frame.waitFor("document.activeElement?.id === 'wb-next' && document.querySelector('.mw-frame__panel').scrollTop > 0 && document.querySelector('.mw-reading-index__chapter').textContent === '下一步'");
+    await frame.waitFor(`document.activeElement?.id === 'wb-next' && document.querySelector('.mw-frame__panel').scrollTop > 0 && document.querySelector('.mw-reading-index__chapter').textContent === ${JSON.stringify(chapters.at(-1))}`);
     assert.ok(await frame.evaluate(`(() => {
       const panel = document.querySelector('.mw-frame__panel').getBoundingClientRect();
       const next = document.querySelector('#wb-next').getBoundingClientRect();
@@ -227,7 +229,8 @@ test("129-2 Work Brief opens from the workbench, keeps references outside its fr
     await escape();
     await frame.waitFor("!document.querySelector('.wb-pop') && document.activeElement?.matches('[data-wb-value=ver]')");
     await frame.click("[data-wb-act=skip-next]");
-    await page.wait("document.querySelector('[data-toast]')?.innerText.includes('Set aside')");
+    const skipped = pageText("en", "work-brief")("work-brief.next.skipped-toast");
+    await page.wait(`document.querySelector('[data-toast]')?.innerText.includes(${JSON.stringify(skipped)})`);
     assert.equal(await frame.evaluate("!!document.querySelector('.mw-toast:not([data-failure-toast])')"), false, "the page keeps no toast of its own");
     await page.viewport(390, 844);
     const help = "header button[aria-controls]";
@@ -251,6 +254,58 @@ test("129-2 Work Brief opens from the workbench, keeps references outside its fr
     await page.wait("document.querySelector('[data-plugin-strip]') && window.molisShellStreams?.size");
     await frame.waitFor("document.querySelector('.wb-claims')?.innerText.includes('Ship ten days later')");
     await page.wait(`document.querySelector('[data-tab-kind=item][data-item-id=${JSON.stringify(topic.brief.brief_id)}]')`);
+  } finally { await browser.close(); }
+});
+
+test("Work Brief keeps edits separate by sentence, including a plus sign and an inherited property name as ids", { timeout: 90_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const project = await home.project("来月の予定", [WORK_BRIEF_PLUGIN_ID]);
+  const action = bindActionClient(home.host.actionClient(project.reference), () => person([...WORK_BRIEF_WRITE], project.project_id));
+  const { brief } = await action.invoke(workBriefActions.save, { request_id: "start", draft: { claims: [] } });
+  const brief_id = brief.brief_id;
+  await action.invoke(workBriefActions.edit, { brief_id, claim_id: "+", text: "月曜に発送" });
+  await action.invoke(workBriefActions.edit, { brief_id, claim_id: "__proto__", text: "金曜に納品" });
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(390, 844);
+    const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, WORK_BRIEF_PLUGIN_ID);
+    const path = `/projects/${project.project_id}/?openPlugin=${WORK_BRIEF_PLUGIN_ID}`;
+    await page.command("Page.navigate", { url: home.origin + "/locale?lang=ja&next=" + encodeURIComponent(path) });
+    const words = pageText("ja", "work-brief");
+    const first = '[data-wb-key="+"] .wb-claim__edit', second = '[data-wb-key="__proto__"] .wb-claim__edit';
+    const editor = "document.querySelector('[data-wb-focus=editor]')";
+    await frame.waitFor("document.querySelectorAll('.wb-claim__edit').length === 2");
+    assert.equal(await frame.evaluate(`document.querySelector('${first}').getAttribute('aria-label')`), words("work-brief.claim.edit-number", { index: 1 }));
+    await frame.click(first);
+    await frame.waitFor(editor + "?.value === '月曜に発送'");
+    assert.equal(await frame.evaluate("document.querySelectorAll('.wb-edit').length"), 1);
+    const draft = "火曜に発送\n午後  2 時まで";
+    await frame.evaluate(editor + ".select()");
+    await page.command("Input.insertText", { text: draft });
+    await frame.evaluate(editor + ".setSelectionRange(1, 3)");
+    await frame.click(second);
+    await frame.waitFor(editor + "?.value === '金曜に納品'");
+    await frame.click(first);
+    await frame.waitFor(editor + "?.value === " + JSON.stringify(draft));
+    assert.deepEqual(await frame.evaluate(`[${editor}.selectionStart, ${editor}.selectionEnd]`), [1, 3]);
+    await frame.click("[data-wb-act=save-claim]");
+    await frame.waitFor(`document.querySelector('.wb-words')?.innerText === ${JSON.stringify(draft)}`);
+    const current = (await action.invoke(workBriefActions.get, { brief_id })).version!;
+    assert.deepEqual(current.claims.map(claim => [claim.claim_id, claim.text]), [["+", draft], ["__proto__", "金曜に納品"]]);
+    const waiting = await action.invoke(workBriefActions.save, { brief_id, request_id: "conflict", draft: { claims: [] } });
+    assert.equal(waiting.proposal?.conflicts.length, 2);
+    await frame.waitFor("document.querySelectorAll('.wb-conflict').length === 2");
+    const disabled = "document.querySelector('[data-wb-act=resolve]').disabled";
+    await frame.click('[data-wb-value="mine:+"]');
+    assert.equal(await frame.evaluate(disabled), true, "the second sentence still needs a choice");
+    await frame.click('[data-wb-value="mine:__proto__"]');
+    await frame.waitFor("!" + disabled);
+    await frame.click("[data-wb-act=resolve]");
+    await frame.waitFor("document.querySelectorAll('.wb-words').length === 2");
+    assert.equal((await action.invoke(workBriefActions.get, { brief_id })).proposal, null);
   } finally { await browser.close(); }
 });
 

@@ -37,10 +37,12 @@ export interface BriefPageState {
   thenNow: "then" | "now";
   /** The open popover: "ver", or "cite:<claim>:<index>". */
   pop: string;
-  /** The sentence being edited (its claim id), or "+" for a new one of the person's own. */
-  editing: string;
+  /** Write results belong to one selection, even when the person returns to the same brief. */
+  selection: number;
+  /** An empty id adds a sentence. Existing sentences have nonempty ids. */
+  editing: { id: string } | null;
   /** The person's picks for a waiting proposal, by claim id. */
-  picks: Record<string, "mine" | "theirs">;
+  picks: Map<string, "mine" | "theirs">;
   /** What the last refresh reported, until the page is left or refreshed again. */
   delta: { changed: boolean; version: number; changes: BriefChange[] } | null;
   busy: "" | "refresh" | "write";
@@ -162,7 +164,7 @@ function versionHistory(page: BriefPage, shown: BriefVersion): string {
   const rows = history.items.length < 2 && !history.next_cursor ? `<p class="wb-pop-note">${esc(uiText.text("work-brief.version.none"))}</p>` : `<ul class="mw-items">${history.items.map(row =>
     `<li class="mw-item">${plainMark("history")}<span><strong>${esc(uiText.text("work-brief.version.label", { version: row.version }))}</strong><small>${esc(`${when(row.as_of)} · ${uiText.text(PRODUCER_WORD[row.produced_by.kind])}`)}</small></span><span class="mw-item__end">${
       row.fixed ? badge(uiText.text("work-brief.version.fixed")) : ""}${row.version === shown.version ? badge(uiText.text("work-brief.version.shown"), "info")
-      : act(uiText.text("work-brief.version.open"), "version", { variant: "ghost", value: String(row.version) })}</span></li>`).join("")}</ul>`;
+      : act(uiText.text("work-brief.version.open"), "version", { variant: "ghost", value: String(row.version), attrs: { "aria-label": uiText.text("work-brief.version.open-number", { version: row.version }) } })}</span></li>`).join("")}</ul>`;
   const more = history.next_cursor ? act(uiText.text("work-brief.version.earlier"), "versions-more", { disabled: historyLoading, attrs: { "data-wb-focus": "versions-more" } }) : "";
   const fix = shown.fixed ? "" : `<div class="wb-pop-foot"><p class="wb-pop-note">${esc(uiText.text("work-brief.version.fix-note"))}</p>${act(uiText.text("work-brief.version.fix"), "fix", { icon: "pin", value: String(shown.version), disabled: Boolean(busy) })}</div>`;
   return rows + more + fix;
@@ -179,7 +181,7 @@ function versionControl(page: BriefPage, view: BriefView): string {
 function headerActions(page: BriefPage, view: BriefView | null): string {
   const refreshing = page.state.busy === "refresh";
   return `<div class="wb-head-actions">${renderDirectoryButton()}${view?.version ? versionControl(page, view) : ""}${
-    act(refreshing ? uiText.text("work-brief.page.refreshing") : uiText.text("work-brief.page.refresh"), "refresh", { icon: "refresh", loading: refreshing, disabled: Boolean(page.state.busy) })}<span class="wb-help" data-help-slot></span></div>`;
+    act(refreshing ? uiText.text("work-brief.page.refreshing") : uiText.text("work-brief.page.refresh"), "refresh", { icon: "refresh", loading: refreshing, disabled: !view || Boolean(page.state.busy) })}<span class="wb-help" data-help-slot></span></div>`;
 }
 
 function banner(page: BriefPage, view: BriefView): string {
@@ -191,7 +193,9 @@ function banner(page: BriefPage, view: BriefView): string {
   }
   if (view.proposal) return renderAlert({ tone: "warning", title: uiText.text("work-brief.proposal.title", { count: view.proposal.conflicts.length }), body: uiText.text("work-brief.proposal.body") });
   if (state.delta) return renderAlert({ tone: "info", rise: true, title: uiText.text("work-brief.delta.title"),
-    body: state.delta.changed ? uiText.text("work-brief.delta.some", { count: state.delta.changes.length, version: state.delta.version }) : uiText.text("work-brief.delta.none") });
+    body: !state.delta.changed ? uiText.text("work-brief.delta.none")
+      : state.delta.changes.length ? uiText.text("work-brief.delta.some", { count: state.delta.changes.length, version: state.delta.version })
+      : uiText.text("work-brief.delta.saved", { version: state.delta.version }) });
   return "";
 }
 
@@ -213,13 +217,14 @@ function footnotes(page: BriefPage, claim: Claim, index: number, names: Map<stri
 function citeCard(cite: Cite, names: Map<string, string>): string {
   // A basis this person cannot read now carries no title: only the gap is said, and "gone" is not "no permission".
   if (!cite.title) return popover(`<p class="wb-pop-note">${esc(uiText.text(cite.gap === "gone" ? "work-brief.cite.gone" : "work-brief.cite.unreadable"))}</p>`);
-  const owner = names.get(cite.owner_plugin_id) ?? cite.owner_plugin_id;
+  const owner = names.get(cite.owner_plugin_id), time = when(cite.read_at);
+  const body = owner ? uiText.text("work-brief.cite.from", { owner, time }) : uiText.text("work-brief.sources.read-at", { time });
   const gap = cite.gap === "gone" || cite.gap === "unreadable" ? `<p class="wb-pop-note">${esc(uiText.text(cite.gap === "gone" ? "work-brief.cite.gone" : "work-brief.cite.unreadable"))}</p>` : slot("cite", cite.subject);
-  return popover(`${renderPreviewCard({ title: cite.title, body: uiText.text("work-brief.cite.from", { owner, time: when(cite.read_at) }) })}<div class="wb-pop-foot">${gap}</div>`);
+  return popover(`${renderPreviewCard({ title: cite.title, body })}<div class="wb-pop-foot">${gap}</div>`);
 }
 
 function claimEditor(claim: Claim | null, busy: boolean): string {
-  const id = claim?.claim_id ?? "+";
+  const id = claim?.claim_id ?? "";
   return `<form class="wb-edit" data-wb-form="claim" data-wb-value="${esc(id)}">${renderTextarea({ name: "text", value: claim?.text ?? "", rows: 3,
     attrs: { "aria-label": uiText.text(claim ? "work-brief.claim.edit" : "work-brief.claim.add-placeholder"), required: true, "data-wb-focus": "editor" } })}<div class="wb-actions">${
     // Taking the sentence out stands apart; Cancel then the save, left to right (DESIGN.md「Irreversible or external action」).
@@ -229,7 +234,7 @@ function claimEditor(claim: Claim | null, busy: boolean): string {
 
 function claimHtml(page: BriefPage, claim: Claim, index: number, names: Map<string, string>): string {
   const { state } = page, old = Boolean(state.old);
-  if (!old && state.editing === claim.claim_id) return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}">${claimEditor(claim, Boolean(state.busy))}</li>`;
+  if (!old && state.editing?.id === claim.claim_id) return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}">${claimEditor(claim, Boolean(state.busy))}</li>`;
   const conflict = !old && state.head?.proposal?.conflicts.find(entry => entry.claim_id === claim.claim_id);
   if (conflict) return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}">${conflictBlock(page, conflict.claim_id, conflict.mine, conflict.theirs)}</li>`;
   const change = !old && state.delta?.changes.find(entry => (entry.kind === "claim" || entry.kind === "cite") && entry.claim_id === claim.claim_id);
@@ -244,13 +249,13 @@ function claimHtml(page: BriefPage, claim: Claim, index: number, names: Map<stri
     if (!now) after += `<p class="wb-now" data-craft-turn>${esc(uiText.text("work-brief.old.now-gone"))}</p>`;
     else if (now.text !== claim.text) after += `<p class="wb-now" data-craft-turn><strong>${esc(uiText.text("work-brief.old.now-is"))}</strong>${esc(now.text)}</p>`;
   }
-  const edit = old || state.head?.proposal ? "" : act(uiText.text("work-brief.claim.edit"), "edit-claim", { variant: "ghost", icon: "edit", iconOnly: true, value: claim.claim_id, className: "wb-claim__edit",
+  const edit = old || state.head?.proposal ? "" : act(uiText.text("work-brief.claim.edit-number", { index }), "edit-claim", { variant: "ghost", icon: "edit", disabled: Boolean(state.busy), iconOnly: true, value: claim.claim_id, className: "wb-claim__edit",
     attrs: { "data-wb-focus": `edit:${claim.claim_id}` } });
-  return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}"${change ? " data-craft-new" : ""}><div class="wb-claim__text">${tags}${esc(claim.text)}${footnotes(page, claim, index, names)}${edit}</div>${after}</li>`;
+  return `<li class="wb-claim" data-wb-key="${esc(claim.claim_id)}"${change ? " data-craft-new" : ""}><div class="wb-claim__text">${tags}<span class="wb-words">${esc(claim.text)}</span>${footnotes(page, claim, index, names)}${edit}</div>${after}</li>`;
 }
 
 function conflictBlock(page: BriefPage, claimId: string, mine: string | null, theirs: string | null): string {
-  const pick = page.state.picks[claimId], removed = uiText.text("work-brief.proposal.removed");
+  const pick = page.state.picks.get(claimId), removed = uiText.text("work-brief.proposal.removed");
   return `<div class="wb-conflict"><p class="wb-conflict__title">${icon("circle-alert")}<span>${esc(uiText.text("work-brief.proposal.conflict"))}</span></p>
     <div class="wb-conflict__pair">${renderPreviewCard({ title: uiText.text("work-brief.proposal.mine"), body: mine ?? removed })}${renderPreviewCard({ title: uiText.text("work-brief.proposal.theirs"), body: theirs ?? removed })}</div>
     <div class="wb-actions">${act(uiText.text("work-brief.proposal.keep"), "pick", { variant: pick === "mine" ? "primary" : "secondary", value: `mine:${claimId}`, attrs: { "aria-pressed": String(pick === "mine") } })}${
@@ -261,7 +266,7 @@ function conflictBlock(page: BriefPage, claimId: string, mine: string | null, th
 function proposalFoot(page: BriefPage, proposal: BriefProposal, version: BriefVersion): string {
   const placed = new Set(version.claims.map(claim => claim.claim_id));
   const loose = proposal.conflicts.filter(conflict => !placed.has(conflict.claim_id)).map(conflict => conflictBlock(page, conflict.claim_id, conflict.mine, conflict.theirs)).join("");
-  const ready = proposal.conflicts.every(conflict => page.state.picks[conflict.claim_id]);
+  const ready = proposal.conflicts.every(conflict => page.state.picks.has(conflict.claim_id));
   return `${loose}<div class="wb-actions">${act(uiText.text("work-brief.proposal.discard"), "discard", { variant: "ghost", disabled: Boolean(page.state.busy) })}${
     act(uiText.text("work-brief.proposal.apply"), "resolve", { variant: "primary", disabled: !ready || Boolean(page.state.busy) })}</div>`;
 }
@@ -275,8 +280,8 @@ function claims(page: BriefPage, view: BriefView): string {
   const basis = `<p class="wb-basis">${icon("info")}<span>${esc(uiText.text("work-brief.basis.line", { count: read, time: when(version.as_of) }) + (missing.length ? " · " + uiText.text("work-brief.basis.missing", { names: listArg(missing) }) : ""))}</span></p>`;
   if (old) return list + basis;
   const proposal = view.proposal ? proposalFoot(page, view.proposal, version) : "";
-  const own = view.proposal ? "" : state.editing === "+" ? claimEditor(null, Boolean(state.busy))
-    : `<div class="wb-actions">${act(uiText.text("work-brief.claim.add"), "edit-claim", { variant: "ghost", icon: "plus", value: "+", attrs: { "data-wb-focus": "edit:+" } })}${act(uiText.text("work-brief.claim.ask"), "ask", { variant: version.claims.length ? "ghost" : "secondary", icon: "sparkles" })}</div>`;
+  const own = view.proposal ? "" : state.editing?.id === "" ? claimEditor(null, Boolean(state.busy))
+    : `<div class="wb-actions">${act(uiText.text("work-brief.claim.add"), "edit-claim", { variant: "ghost", icon: "plus", disabled: Boolean(state.busy), attrs: { "data-wb-focus": "edit:" } })}${act(uiText.text("work-brief.claim.ask"), "ask", { variant: version.claims.length ? "ghost" : "secondary", icon: "sparkles" })}</div>`;
   return list + proposal + own + basis;
 }
 
@@ -297,7 +302,7 @@ function changeRow(change: BriefChange, version: BriefVersion): string {
     esc(sentence(change.claim_id))}</small></span></li>`;
   if (change.kind === "cite") return `<li class="mw-item wb-change">${plainMark("link")}<span><strong>${esc(uiText.text(CITE_CHANGE_WORD[change.change]))}</strong><small>${esc(sentence(change.claim_id))}</small></span>${
     change.change === "gone" || change.change === "unreadable" || change.change === "removed" ? "" : slot("changed", change.subject)}</li>`;
-  return `<li class="mw-item wb-change">${plainMark(change.change === "added" ? "plus" : "check")}<span><strong>${esc(uiText.text(ATTENTION_CHANGE_WORD[change.change]))}</strong></span>${slot("changed", change.subject)}</li>`;
+  return `<li class="mw-item wb-change">${plainMark(change.change === "added" ? "plus" : "x")}<span><strong>${esc(uiText.text(ATTENTION_CHANGE_WORD[change.change]))}</strong></span>${slot("changed", change.subject)}</li>`;
 }
 
 function changes(view: BriefView): string {

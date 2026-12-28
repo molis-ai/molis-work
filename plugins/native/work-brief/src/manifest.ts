@@ -1,7 +1,7 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { localizeManifestActions } from "@molis-ai/molis-work-plugin-sdk";
 import { briefPublication } from "./briefs.js";
-import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_VIEW_ID } from "./model.js";
+import { BRIEF_KIND, WORK_BRIEF_NAME, WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_VIEW_ID } from "./model.js";
 import { WORK_BRIEF_SEARCH_ENTRIES, workBriefPresentation, workBriefPresentationActions } from "./presentation.js";
 import { WORK_BRIEF_DATABASE, workBriefActions, workBriefSync } from "./store.js";
 import { WORK_BRIEF_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -38,7 +38,7 @@ const PROJECT_ACTIONS = [...Object.values(workBriefActions), ...workBriefPresent
  */
 export const workBriefManifest: PluginManifest = {
   plugin_uuid: WORK_BRIEF_PLUGIN_ID,
-  name: "Work Brief", name_text: { key: "work-brief.directory.name" },
+  name: WORK_BRIEF_NAME, name_text: { key: "work-brief.directory.name" },
   summary: "Review project status, the evidence or gaps behind each claim, items needing attention and possible next steps.", summary_text: { key: "work-brief.directory.summary" },
   market: { category: "inform" },
   publisher: { publisher_id: "molis" },

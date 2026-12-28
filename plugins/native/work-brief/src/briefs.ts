@@ -8,8 +8,8 @@ import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionCardRunInFlight, actionErrorBody, actionErrorKind, compareCodeUnits, definePublishedKind, draftActionCard, isRecord,
   readPresentationOverview, runActionCard, trackActionCardRun, type ActionCard, type CardStore } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
-import { PLATFORM_TEXT_OWNER, activeUiLocale, dateArg, numberArg, providerTextOwner, say, t, textArgs, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND, READ_WORD, WORK_BRIEF_PLUGIN_ID, briefFixed, briefSubjectKey, compareBriefBodies, copyBriefSubject, emptyBriefBody, sourceTurn,
+import { PLATFORM_TEXT_OWNER, activeUiLocale, dateArg, numberArg, providerTextOwner, say, t, textArgs, tryOwnedTextRef, tryUiText, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND, READ_WORD, WORK_BRIEF_NAME, WORK_BRIEF_PLUGIN_ID, briefFixed, briefSubjectKey, compareBriefBodies, copyBriefSubject, emptyBriefBody, sourceTurn,
   type AttentionItem, type BriefBody, type BriefRecord, type BriefVersion, type Cite, type Claim, type NextCard, type NextMark, type NextMarkState, type NextOption,
   type ProducedBy, type ProposalConflict, type SourceRow } from "./model.js";
 import { WORK_BRIEF_READ, workBriefActions, workBriefErrors, type BriefSaved, type BriefStore, type BriefView } from "./store.js";
@@ -146,10 +146,22 @@ function savedView(store: BriefStore, brief: BriefRecord): BriefSaved {
   return { brief, version: version && body(version), proposal: proposal && { ...proposal, body: body(proposal.body) } };
 }
 const targetBrief = (store: BriefStore, briefId: string | undefined) => briefId ? store.get(briefId) : store.home();
-async function writeBrief(ports: BriefPorts, update: (store: BriefStore) => { result: BriefSaved; change?: "version" | "proposal" }): Promise<BriefSaved> {
+type ShowBody = Awaited<ReturnType<typeof briefReader>>;
+function shownSaved({ brief, version, proposal }: BriefSaved, show: ShowBody): BriefSaved {
+  return { brief, version: version && show(version), proposal: proposal && { ...proposal, body: show(proposal.body) } };
+}
+
+// Recheck access before a write so that a source failure cannot turn a committed edit into an apparent failure.
+// Anything added while the read was in flight remains masked until the next read.
+function editReader(ports: BriefPorts, briefId: string) {
+  const { version, proposal } = ports.read(store => savedView(store, store.get(briefId)));
+  return briefReader(ports.directory(), version, proposal?.body);
+}
+
+async function writeBrief(ports: BriefPorts, show: ShowBody, update: (store: BriefStore) => { result: BriefSaved; change?: "version" | "proposal" }): Promise<BriefSaved> {
   const { result, change } = await ports.write(update);
   if (change) ports.invalidate(result.brief, change);
-  return result;
+  return shownSaved(result, show);
 }
 
 /** Whether this call is the person acting directly (never a scene binding, plugin delegation, or non-human principal). */
@@ -327,14 +339,21 @@ async function saveBrief(ports: BriefPorts, input: SaveInput, caller: ActionExec
     if (input.new_topic && (input.brief_id || !input.title)) throw workBriefErrors.invalid("A new topic needs a title and no brief_id", { key: "work-brief.error.new-topic" });
     return { brief, current: brief && store.version(brief) };
   });
-  if (!before) return ports.write(store => store.answerOnce<BriefSaved>(request, input, () => { throw workBriefErrors.unavailable("The answer of this request is gone", { key: "common.error.conflict" }); }));
+  if (!before) {
+    // A replay keeps the original version, even when the caller can no longer read some of its sources.
+    const saved = await ports.write(store => store.answerOnce<BriefSaved>(request, input, () => {
+      throw workBriefErrors.unavailable("The answer of this request is gone", { key: "common.error.unavailable" });
+    }));
+    return shownSaved(saved, await briefReader(ports.directory(), saved.version, saved.proposal?.body));
+  }
   const directory = ports.directory(), views = await directory.discover(undefined, { provider_titles: "all-locales" });
   const drafted = await checkedDraft(input.draft, before.current, views, ports, at);
   const sources = withTurns(await readBriefSources(directory, views, before.current?.sources ?? [], at, caller.execution_signal ?? caller.signal!), drafted.attention, before.current?.sources ?? []);
   const named = input.task ? isReadable(await readBriefSubjects(directory, views, [input.task]), input.task) : false;
   const body: BriefBody = { sources, ...drafted }, made = producedBy(caller, input.task, named);
   let change: "version" | "proposal" | undefined;
-  return writeBrief(ports, store => ({ result: store.answerOnce(request, input, () => {
+  const show = await briefReader(directory, before.current, body);
+  return writeBrief(ports, show, store => ({ result: store.answerOnce(request, input, () => {
     // The draft lands on the brief as it is now: a sentence the person changed meanwhile is measured here, in the write, so it goes to a
     // proposal instead of being laid over (WBR-05); every other version stays in the list.
     const existing = input.new_topic ? null : targetBrief(store, input.brief_id);
@@ -393,9 +412,9 @@ async function refreshBrief(ports: BriefPorts, { brief_id, task }: RefreshInput,
   return { brief: stored.brief, version, changed: stored.changed, changes, ...(stored.changed ? { revision: stored.brief.revision } : {}) };
 }
 
-function editBrief(ports: BriefPorts, { brief_id, claim_id, text }: EditInput, caller: ActionExecutionContext): Promise<BriefSaved> {
+async function editBrief(ports: BriefPorts, { brief_id, claim_id, text }: EditInput, caller: ActionExecutionContext): Promise<BriefSaved> {
   if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "Editing a brief requires a direct human caller", { text_key: "work-brief.error.edit-person-only" });
-  return writeBrief(ports, store => {
+  return writeBrief(ports, await editReader(ports, brief_id), store => {
     const brief = store.get(brief_id), at = ports.now();
     // The change lands on the current version: a sentence a refresh or a draft took out meanwhile comes back as the person's own words.
     const current = store.version(brief) ?? emptyBriefBody();
@@ -414,9 +433,9 @@ function editBrief(ports: BriefPorts, { brief_id, claim_id, text }: EditInput, c
   });
 }
 
-function resolveBrief(ports: BriefPorts, { brief_id, proposal_id, discard, choices }: ResolveInput, caller: ActionExecutionContext): Promise<BriefSaved> {
+async function resolveBrief(ports: BriefPorts, { brief_id, proposal_id, discard, choices }: ResolveInput, caller: ActionExecutionContext): Promise<BriefSaved> {
   if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "Resolving a brief proposal requires a direct human caller", { text_key: "work-brief.error.proposal-person-only" });
-  return writeBrief(ports, store => {
+  return writeBrief(ports, await editReader(ports, brief_id), store => {
     const brief = store.get(brief_id), proposal = store.proposal(brief_id), at = ports.now();
     if (!proposal || proposal.proposal_id !== proposal_id) throw workBriefErrors.not_found("Brief proposal not found", { key: "work-brief.error.proposal-not-found" }, { proposal_id });
     // Every change of the person since the draft is in `conflicts` (an edit re-measures the proposal); one that is not would be lost, so it is refused.
@@ -427,7 +446,7 @@ function resolveBrief(ports: BriefPorts, { brief_id, proposal_id, discard, choic
       return { result: savedView(store, brief), change: "proposal" };
     }
     const taken = new Map((choices ?? []).map(choice => [choice.claim_id, choice.take]));
-    if (taken.size !== proposal.conflicts.length || proposal.conflicts.some(conflict => !taken.has(conflict.claim_id)))
+    if (taken.size !== (choices?.length ?? 0) || taken.size !== proposal.conflicts.length || proposal.conflicts.some(conflict => !taken.has(conflict.claim_id)))
       throw workBriefErrors.invalid("Choices must cover exactly the proposal conflicts", { key: "work-brief.proposal.pick-all" }, { conflicts: proposal.conflicts.map(conflict => conflict.claim_id) });
     const current = store.version(brief) ?? emptyBriefBody();
     let claims = proposal.body.claims;
@@ -520,30 +539,30 @@ const settledMarks = (briefId: string, marks: readonly NextMark[]): NextMark[] =
  */
 export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
   const { read, write } = ports;
-  const option = (briefId: string, optionId: string) => read(store => {
+  const option = (store: BriefStore, briefId: string, optionId: string) => {
     const brief = store.get(briefId), found = store.version(brief)?.next.find(entry => entry.option_id === optionId);
     if (!found) throw workBriefErrors.option_stale("Step missing from the current brief version", { key: "work-brief.error.step-removed" }, { brief_id: briefId, option_id: optionId });
-    return { found, mark: settledMarks(briefId, store.marks(briefId)).find(mark => mark.option_id === optionId) };
-  });
+    return found;
+  };
   const refuseDealt = (optionId: string, state: NextMarkState) => state === "unknown"
     ? workBriefErrors.option_stale("Previous step outcome is unconfirmed", { key: "work-brief.next.unknown-note" }, { option_id: optionId, state })
     : workBriefErrors.option_stale("Step already claimed", { key: state === "running" ? "work-brief.next.state.running" : "work-brief.error.step-handled" }, { option_id: optionId, state });
   return [
     bindActionHandler(workBriefActions.runNext, async ({ brief_id, option_id }, caller) => {
       if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "Running a brief step requires a direct human caller", { text_key: "work-brief.error.step-person-only" });
-      const { found, mark } = option(brief_id, option_id);
-      if (found.act.kind === "unavailable") throw workBriefErrors.option_stale("Step was unavailable when the brief was saved", { key: "work-brief.next.unavailable-note" }, { option_id });
-      if (found.act.kind !== "card") throw workBriefErrors.invalid("An assistant handoff has no runnable action", { key: "work-brief.error.step-handoff" }, { option_id });
-      if (mark && mark.state !== "later" && mark.state !== "failed") throw refuseDealt(option_id, mark.state);
-      const { failure: _previous, ...start }: NextCard = mark?.card ?? found.act.card;
       const directory = ports.directory(), key = flight(brief_id, option_id);
       if (actionCardRunInFlight(key)) throw refuseDealt(option_id, "running");
       return trackActionCardRun(key, async () => {
-        // The claim: one run per option. A second click while this one runs meets `running` and stops.
-        await write(store => {
+        // Read the current step and claim it in one write. A replacement draft may have removed it while the write waited.
+        const start = await write(store => {
+          const found = option(store, brief_id, option_id);
+          if (found.act.kind === "unavailable") throw workBriefErrors.option_stale("Step was unavailable when the brief was saved", { key: "work-brief.next.unavailable-note" }, { option_id });
+          if (found.act.kind !== "card") throw workBriefErrors.invalid("An assistant handoff has no runnable action", { key: "work-brief.error.step-handoff" }, { option_id });
           const now = store.marks(brief_id).find(entry => entry.option_id === option_id);
           if (now && now.state !== "later" && now.state !== "failed") throw refuseDealt(option_id, now.state === "running" ? "unknown" : now.state);
-          store.mark(brief_id, { option_id, state: "running", card: start, actor_id: caller.actor_id, at: ports.now() });
+          const { failure: _previous, ...prepared }: NextCard = now?.card ?? found.act.card;
+          store.mark(brief_id, { option_id, state: "running", card: prepared, actor_id: caller.actor_id, at: ports.now() });
+          return prepared;
         });
         let card: NextCard, invoked = false, failure: unknown;
         try {
@@ -576,24 +595,29 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         return { brief_id, mark: result };
       });
     }),
-    bindActionHandler(workBriefActions.setNext, ({ brief_id, option_id, state }, caller) => {
+    bindActionHandler(workBriefActions.setNext, async ({ brief_id, option_id, state }, caller) => {
       if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "Marking a brief step requires a direct human caller", { text_key: "work-brief.error.step-person-only" });
+      const prior = read(store => ({ version: store.version(store.get(brief_id)), marks: store.marks(brief_id) }));
+      const visible = await briefViewReader(ports.directory(), [prior.version], prior.marks);
       return write(store => {
-        const brief = store.get(brief_id);
+        const version = store.version(store.get(brief_id));
         const mark = settledMarks(brief_id, store.marks(brief_id)).find(entry => entry.option_id === option_id);
         const clearingUnknown = state === null && mark?.state === "unknown";
-        if (!clearingUnknown && !store.version(brief)?.next.some(entry => entry.option_id === option_id)) throw workBriefErrors.option_stale("Step missing from the current brief version", { key: "work-brief.error.step-removed" }, { brief_id, option_id });
+        if (!clearingUnknown && !version?.next.some(entry => entry.option_id === option_id)) throw workBriefErrors.option_stale("Step missing from the current brief version", { key: "work-brief.error.step-removed" }, { brief_id, option_id });
         // An unconfirmed run can only be cleared, by the person, after they checked at the owner's: the option is then free again.
         if (mark && mark.state !== "later" && mark.state !== "handed" && !clearingUnknown)
           throw workBriefErrors.conflict("Cannot change the mark after a step has started", { key: "work-brief.error.step-locked" }, { option_id, state: mark.state });
         store.mark(brief_id, state === null ? { option_id, state } : { option_id, state, actor_id: caller.actor_id, at: ports.now() });
-        return { brief_id, marks: settledMarks(brief_id, store.marks(brief_id)) };
+        return { brief_id, marks: visible.marks(settledMarks(brief_id, store.marks(brief_id)), version?.next) };
       });
     }),
   ];
 }
 
 // Fixed-version pinning and published artifact representation.
+
+/** An index refresh can finish after the owner is unmounted. Without a reader locale use its stable manifest name. */
+export const briefDisplayTitle = (title: string) => title || tryUiText("work-brief.presentation.home-title") || WORK_BRIEF_NAME;
 
 /** What a fixed version keeps: the words and what they stood on then. Everything is stored data; nothing is read again to show it. */
 type FixedCite = { kind: string; title: string; revision: string } | { gap: "gone" | "unreadable" };
@@ -617,7 +641,7 @@ function payloadOf(title: string, version: BriefVersion, stored: readonly Source
 
 /** The fixed version as Markdown: sentences with their numbered bases, then what waited and what was proposed. Text only, no markup of its own. */
 function markdownOf(payload: FixedPayload): string {
-  const lines = [`# ${payload.title}`, "", t.text("work-brief.fixed.heading", { time: dateArg(payload.as_of, "datetime"), version: numberArg(payload.version) }), ""];
+  const lines = [`# ${briefDisplayTitle(payload.title)}`, "", t.text("work-brief.fixed.heading", { time: dateArg(payload.as_of, "datetime"), version: numberArg(payload.version) }), ""];
   const notes: string[] = [];
   for (const claim of payload.claims) {
     const marks = claim.cites.map(cite => {
@@ -650,7 +674,16 @@ export const briefPublication = definePublishedKind<FixedPayload>({
 });
 
 /** Both the version menu and publication pin the requested immutable edition. Its marks come from fixedVersions. */
-export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersionsClient) {
+export function createFixHandlers(ports: BriefPorts, versions: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "matchesJson">) {
+  // An untitled home brief stays untitled in the portable JSON. Locale changes must not produce a new pin.
+  const fixed: typeof versions = {
+    readJson: (id, type) => versions.readJson(id, type),
+    matchesJson: (id, type, value) => versions.matchesJson(id, type, value),
+    fix: input => {
+      const data = "json" in input.content ? input.content.json : null;
+      return versions.fix(isRecord(data) && data.title === "" ? { ...input, title: briefDisplayTitle(data.title) } : input);
+    },
+  };
   const read = async (id: string, version?: number) => {
     const { brief, stored } = ports.read(store => {
       const found = store.get(id), entry = store.version(found, version);
@@ -658,7 +691,7 @@ export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersio
       return { brief: found, stored: entry };
     });
     const shown = (await briefReader(ports.directory(), stored))(stored);
-    return { brief, shown, json: payloadOf(brief.title || "Work Brief", shown, stored.sources) };
+    return { brief, shown, json: payloadOf(brief.title, shown, stored.sources) };
   };
   return [
     bindActionHandler(workBriefActions.fix, async ({ brief_id, version }, caller) => {
@@ -666,13 +699,13 @@ export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersio
       const { brief, shown, json } = await read(brief_id, version);
       const { artifact_type_id, schema_version } = briefPublication.produces;
       // The same edition can now show fewer sources. Let the platform compare what this caller can see.
-      const kept = await versions.fix({ artifact_type_id, schema_version, object_kind: BRIEF_KIND, object_id: brief_id,
+      const kept = await fixed.fix({ artifact_type_id, schema_version, object_kind: BRIEF_KIND, object_id: brief_id,
         source_revision: json.edition_id, title: json.title, content: { json } });
       if (kept.created) ports.invalidate(brief, "pin");
-      const fixed = briefFixed(kept.version);
-      return { brief: { ...brief, fixed: { ...brief.fixed, [shown.version]: fixed } }, version: { ...shown, fixed }, artifact: { version_uuid: fixed.version_uuid } };
+      const pin = briefFixed(kept.version);
+      return { brief: { ...brief, fixed: { ...brief.fixed, [shown.version]: pin } }, version: { ...shown, fixed: pin }, artifact: { version_uuid: pin.version_uuid } };
     }),
-    ...briefPublication.bind(versions, {
+    ...briefPublication.bind(fixed, {
       snapshot: id => read(id).then(({ json }) => json),
       sourceRevision: value => value.edition_id,
       preview: value => ({ media_type: "text/markdown", text: markdownOf(value) }),
@@ -681,7 +714,7 @@ export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersio
           const prior = store.find(copyId);
           if (prior) return { brief: prior, created: false };
           const at = ports.now();
-          const topic = store.create({ brief_id: copyId, scope: "topic", title: value.title }, at);
+          const topic = store.create({ brief_id: copyId, scope: "topic", title: briefDisplayTitle(value.title) }, at);
           const brief = store.append(topic, topic.revision, {
             sources: [], attention: [],
             claims: [...value.claims.map(claim => claim.text), ...value.attention.map(item => item.why)]

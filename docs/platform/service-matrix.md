@@ -8,14 +8,15 @@
 
 ## 1. 怎么读、从哪来
 
-- `homeConnectorDirectory` 在空 Home 列出 46 项，服务声明提供类别和线索。Feed 来源须同时有可绑定的服务槽和与服务 id 相符的来源集成。飞书、Lark、企业微信、Bitbucket 已声明来源集成，截至本次复核没有 Feed 的绑定槽。文档、固定记录读取及网页搜索归各适配器。目录入口见 [Host 实现](../../horizontal/connectors/src/directory.ts)。
-- `tests/service-matrix-doc.test.ts` 核对表里的服务、四种用途与技能类别和目录一致；加了服务或改了声明而没改这张表，测试会红。
-- **接入方式**：O = 账号登录（API OAuth），T = 贴密钥，C = 本机官方 CLI，M = 服务的 MCP。
-- **新 Home 里即可登录**：不配任何产品应用就能走完的方式。「MCP 登录」= 服务的 MCP 支持动态注册，点连接就能在浏览器里登录；API OAuth 要产品在服务方注册应用（ASC-47 的「产品应用配置未完成」），没配时界面照 §8.1 分开显示，不算用户没配。
+- [服务目录](../../horizontal/connectors/src/directory.ts)在空 Home 中列出 46 项。服务声明提供类别和项目线索。表中勾选的用途代表服务有对应实现，具体账号能否使用还取决于连接方式、授权和账号状态。
+- [Feed](../../plugins/native/feed/src/manifest.ts) 允许为每个来源单独绑定账号。目录只把满足以下条件的服务列为 Feed 来源：声明服务的插件也为该服务注册了可用的 `source` 集成，且服务声明了允许请求的地址或租户。飞书、Lark、企业微信和 Bitbucket 的[官方集成](../../plugins/official-integrations/catalog/src/index.ts)将 `source_available` 设为 `false`，因此不提供 Feed 来源。
+- **接入方式**中，O 表示账号登录（API OAuth），T 表示输入密钥或令牌，C 表示使用本机的官方命令行客户端，M 表示连接 MCP 服务。
+- **无需预注册产品应用的常用方式**列出三类入口。「贴密钥」需要有效的密钥或令牌。「本机 CLI」需要本人先安装官方客户端及所需模块。「MCP 登录」表示可向预设地址发起动态注册，能否登录还取决于服务方。自行填写的 MCP 地址和无需登录的本机服务不计入此列。API OAuth 需要产品在服务方注册应用，缺少配置时由产品方处理（ASC-47）。
+- [目录核对测试](../../tests/service-matrix-doc.test.ts)逐行检查服务 ID、接入方式、上述三类入口、四种用途与技能类别。
 
 ## 2. 矩阵
 
-| 服务 | 目录 id | 接入方式 | 新 Home 里即可登录 | Feed 来源 | 导入文档 | 助理可读 | 网页搜索 | 技能类别 | 项目线索 | 声明方 |
+| 服务 | 目录 ID | 接入方式 | 无需预注册产品应用的常用方式 | Feed 来源 | 导入文档 | 助理可读 | 网页搜索 | 技能类别 | 项目线索 | 声明方 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 模型 API | `model-api` | T | 贴密钥 |  |  |  |  | — | — | 平台 |
 | 远程 MCP | `mcp-bearer` | T、M | 贴密钥 |  |  |  |  | — | — | 平台 |
@@ -64,7 +65,7 @@
 | DeepSeek Search | `deepseek-search` | T | 贴密钥 |  |  |  | ✓ | `web-search` | — | 官方集成插件 |
 | Tavily | `tavily` | T | 贴密钥 |  |  |  | ✓ | `web-search` | — | 官方集成插件 |
 
-来源型集成另计：RSS、YouTube、公共网页查询（SEL 的 AnySearch）与手动来源不建账号连接，来源配置与同步归 Feed，见 [coverage.md](../../specs/assistant-service-connections/coverage.md)。
+RSS、YouTube 和手动添加的来源由 Feed 管理，无需为来源新建账号连接。Feed 的网页查询使用平台默认的搜索来源，可使用内置的 AnySearch，也可使用上表中已连接的搜索服务，见 [G-01](#g-01)。
 
 ## 3. ASC-38～55 与 BL 的现状
 
@@ -77,7 +78,7 @@
 | ASC-45～49 | 第 13 批已交（§13.2～13.6：默认直接连接、技术配置收起、可用性分开显示、连接后接续与复用、取消与重连在原处恢复），本批没改连接路径，只加按用途对照 | `tests/connectors-settings-behaviors.test.ts`、`tests/connector-method-directory.test.ts`、`tests/connector-setup.test.ts` |
 | ASC-50 | 未交（人工）：逐服务真实账号的完整体验 | [缺口 G-06](#g-06) |
 | ASC-51～53 | 第 13 批与助理权限批已交：三种权限选择跨入口同一份、本次工作许可的范围、断线自动恢复与合并提醒 | `tests/security-invariants-assistant-pages-permissions.test.ts`、`tests/connector-status.test.ts`、`tests/security-invariants-plugin-connections.test.ts` |
-| ASC-54 | 部分交（第 61 批）：设置 › 网页搜索选默认来源（AnySearch、Brave Search、DeepSeek Search、Tavily），平台动作 `connectors.web_search.query@1` 按默认查并写实际来源；助理经动作目录可用。第二个独立消费者 Coding 在第 65 批接 | `tests/web-search-default-source.test.ts`、`tests/catalog-connectors.test.ts`；[缺口 G-01](#g-01)、[G-07](#g-07) |
+| ASC-54 | 在「设置 › 外部连接」的网页搜索一行选择默认来源（AnySearch、Brave Search、DeepSeek Search、Tavily）。平台动作 `connectors.web_search.query@1` 使用默认来源并记录实际来源。助理可调用该动作，Feed 也使用同一默认来源。Coding 接入原计划见第 65 批 | [现行设置布局](../design/whole-product/README.md#sources-124)、`tests/web-search-default-source.test.ts`、`tests/catalog-connectors.test.ts`、[G-01](#g-01)、[G-07](#g-07) |
 | ASC-55 | 默认切换只影响后续请求，在途查询保留原账号。拒绝密钥的回复由连接 owner 投影为需处理状态。查询取消、账号移除或重授权后，旧结果不会写入最近使用 | `tests/web-search-default-source.test.ts`；[隔离 Home 复验](../../specs/archive/batch-61-audit-fixes/spec.md) |
 | 服务 ID 冲突诊断 | 已交：撞 ID 起不来的插件写明被哪个插件占用、能怎么办 | `tests/integration-registry.test.ts`、`tests/security-invariants-package-install-sheet.e2e.test.ts` |
 | 沙箱业务限额归属 | 已关（2026-12-09 随沙箱限额退役关闭，见[墓碑](../backlog-removed.md)）：`DEFAULT_SANDBOX_LIMITS` 与 `SandboxCallControl` 已移除，业务限额归插件 Manifest（决定 70 ②） | [G-05](#g-05) |
@@ -92,12 +93,12 @@
 
 | 编号 | 缺口 | 卡在哪 | 第 62 批要做的 |
 | --- | --- | --- | --- |
-| <a id="g-01"></a>G-01 | 已收：Feed 的网页查询经宿主的 `runWebSearch` 跟着默认来源走（`apps/local-host/src/web-search-actions.ts`），来源设置里写明上次搜索用的是哪个 | — | [`124-2`](../../specs/post-anticorruption-roadmap/reference/batches/124.md#batch-124-item-2) |
-| <a id="g-02"></a>G-02 | 本批统一目录、Feed 候选与添加校验。可绑定的服务仍受平台连接槽的服务表与 Feed Manifest 约束 | `plugins/official-integrations/catalog/src/request-profiles.ts`、`plugins/native/feed/src/manifest.ts`、`horizontal/connectors/src/access.ts` | 第 62 批逐服务用真实账号闭环。新沙箱服务要支持按来源选账号时，需一并验证槽、出站与凭据约束 |
+| <a id="g-01"></a>G-01 | 已完成。Feed 的网页查询使用[宿主的默认搜索来源](../../apps/local-host/src/web-search-actions.ts)。来源设置显示上次搜索实际使用的服务 | — | [`124-2`](../../specs/post-anticorruption-roadmap/reference/batches/124.md#batch-124-item-2) |
+| <a id="g-02"></a>G-02 | Feed 列出候选和添加来源时都按目录的 `source_pull` 资格校验。可为每个来源单独选账号 | [来源声明](../../plugins/official-integrations/catalog/src/index.ts)、[Feed 绑定](../../plugins/native/feed/src/manifest.ts)、[目录判定](../../horizontal/connectors/src/directory.ts) | 逐服务用真实账号验证。新增沙箱服务时一并检查绑定、允许请求的地址和凭据范围 |
 | <a id="g-03"></a>G-03 | 已收：外装的集成包声明的 `document_import`、`web_search` 由 `apps/local-host/src/installed-code-definition.ts` 接到它自己的隔离进程，声明了没实现或实现了没声明都会被拒绝（`tests/integration-registry.test.ts`） | — | [`119-5`](../../specs/post-anticorruption-roadmap/reference/batches/119.md#batch-119-item-5) |
 | <a id="g-04"></a>G-04 | 已收（`124-2`）：占用方由登记的同一条规则当场算出，拒绝的话和插件页都写出它的名字 | — | — |
 | <a id="g-05"></a>G-05 | 已关（2026-12-09 随沙箱限额退役关闭，见[墓碑](../backlog-removed.md)）：`DEFAULT_SANDBOX_LIMITS`、`SandboxCallControl` 与旧 `installed-plugin-host.ts` 均已移除，业务限额归插件 Manifest（决定 70 ②） | — | — |
-| <a id="g-06"></a>G-06 | 逐服务真实账号验收（ASC-50）：连接、断线、撤权、恢复 | 外部资格：API OAuth 要产品在各服务注册应用；只有 MCP 登录与贴密钥在新 Home 里可走 | 按上表逐行走真实账号；缺产品应用的服务只挡它自己那一行 |
+| <a id="g-06"></a>G-06 | 逐服务用真实账号验收连接、断线、撤权和恢复（ASC-50） | API OAuth 依赖已注册的产品应用。本机 CLI、贴密钥和 MCP 登录各有前提，见第 1 节 | 按服务和方式分别记录。缺少产品应用时标明受影响的方式，继续验证其他可用方式 |
 | <a id="g-07"></a>G-07 | Brave Search、DeepSeek Search、Tavily 按用户确认使用假服务。DeepSeek 的地址及 128 Unicode 字符上限已对上[官方 API](https://api-docs.deepseek.com/zh-cn/api/search/)，Host 在派出前检查长度 | 外部资格：真实密钥与服务计费 | 在隔离 Home 实查账号资格、响应、出处和费用提示 |
 | <a id="g-08"></a>G-08 | 没有官方连接器的工具的接入路径（ASC-41～44）。设置 › 外部连接的框里已写明两级：填它的 MCP 地址（登录头、两个等待时间都能填），或先从它导出文件放进项目材料 | 受管连接与「盯着一个文件夹」平台都还没有落点 | 两者的做法定下后补成四级 |
 | <a id="g-09"></a>G-09 | 项目自动化建议里 Hooks、命令两组只有缺口说明 | SDK：没有可装的 Hook／命令来源声明 | 在 [`65-3`](../../specs/post-anticorruption-roadmap/reference/batches/65.md#batch-65-item-3) 随 Coding 用户 Hooks 落地一并定声明，建议器按声明出建议并进 `automation.adoption.adopt@1` 采用卡 |

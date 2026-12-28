@@ -80,6 +80,16 @@ test("124-8 a plugin whose objects can be watched says exactly which one was cha
   const { note } = await call<{ note: { id: string } }>(JELLY, "jelly.note.save", { title: "随手", body: "一句" });
   assert.deepEqual(await heard(JELLY, "jelly_note", [note.id], () => call(JELLY, "jelly.note.delete", { id: note.id })), ["gone"]);
 
+  const split = async (first: string, pick: string) => {
+    const { series } = await call<{ series: { id: string } }>(JELLY, "jelly.series.create", { series: { title: "周会", start_date: first, rule: { unit: "week", every: 1, weekdays: [1] } } });
+    return heard(JELLY, "jelly_item", [series.id], async () => {
+      const next = await call<{ series: { id: string } }>(JELLY, "jelly.series.update", { id: series.id, scope: "thisAndFuture", original_date: pick, patch: { title: "例会" } });
+      assert.notEqual(next.series.id, series.id);
+    });
+  };
+  assert.deepEqual(await split("2026-12-07", "2026-12-14"), ["changed"], "the original series still holds an earlier occurrence");
+  assert.deepEqual(await split("2026-12-07", "2026-12-07"), ["gone"], "nothing remains under the original ID");
+
   const { spark } = await call<{ spark: { id: string } }>(LINGGUANG, "lingguang.create", { body: "一个念头" });
   assert.deepEqual(await heard(LINGGUANG, "lingguang_spark", [spark.id], () => call(LINGGUANG, "lingguang.discard", { ids: [spark.id] })), ["gone"]);
   const { document } = await call<{ document: { id: string } }>(PAGES, "pages.create", { title: "稿子" });

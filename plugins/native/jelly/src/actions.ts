@@ -406,7 +406,10 @@ function createCalendarWriteHandlers(ui: JellyRefreshUi, write: WriteRunner): Ac
       if (caller.signal?.aborted) return result;
       const subjects = [{ kind: JELLY_ITEM_SUBJECT_KIND, id: input.id }];
       if (result.series.id !== input.id) subjects.push({ kind: JELLY_ITEM_SUBJECT_KIND, id: result.series.id });
-      ui.invalidate({ topics: calendarTopics, subjects });
+      // Splitting at the first remaining occurrence drops the old ID. The store already
+      // reported that removal and the new ID, so a page refresh must not announce both as changed.
+      const replaced = result.series.id !== input.id && !result.ended;
+      ui.invalidate({ topics: calendarTopics, subjects, ...(replaced ? { objects: "same" } : {}) });
       return result;
     })),
     bindActionHandler(jellyActions.changeEntries, (input) => write((store, now) => changeEntries(store, input, now))),

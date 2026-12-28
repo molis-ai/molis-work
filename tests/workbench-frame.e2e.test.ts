@@ -127,12 +127,16 @@ test("the shared directory keeps a state filter editable when it finds no images
   const button = (choice: string) => `[data-page-directory-filters] [data-choice="${choice}"]`;
   const pressed = (choice: string) => `document.querySelector('${button(choice)}')?.getAttribute('aria-pressed') === 'true'`;
   await view.waitFor(pressed("running"));
-  const status = "document.querySelector('[data-slot=directory-page] [role=status]').textContent";
-  const empty = await view.evaluate<string>(status);
-  assert.ok(empty.trim());
+  const emptyMessage = async () => {
+    const text = await view.evaluate<string>("document.querySelector('[data-slot=directory-page] [role=status]').innerText");
+    assert.ok(text.trim(), "the page explains why there are no images");
+    assert.equal(await view.evaluate("!!document.querySelector('[data-page-directory-retry]')"), false, "the list was read successfully");
+    return text;
+  };
+  const noMatch = await emptyMessage();
   await view.click(button("all"));
   await view.waitFor(pressed("all"));
-  assert.notEqual(await view.evaluate(status), empty, "empty collection and no match are distinct");
+  assert.notEqual(await emptyMessage(), noMatch, "empty collection and no match are distinct");
   await view.click("[data-page-directory-back]");
   await view.waitFor("document.querySelector('[data-mw-open-directory]')?.checkVisibility()");
   await b.click(menu + " [data-dir-menu]");

@@ -417,7 +417,7 @@ test("a web search refused because the free quota is used up says so in the step
     const { process, after } = readRound([{ ...step, sequence: 1 }]);
     assert.match(process, words);
     assert.match(after, words, "what the person can put right is not left inside the closed line");
-    assert.deepEqual([...after.matchAll(/<a [^>]*href="([^"]*)"/gu)].map(match => match[1]), ["/settings/connectors"]);
+    assert.deepEqual([...after.matchAll(/<a [^>]*href="([^"]*)"/gu)].map(match => match[1]), ["/settings/connections"]);
   });
 });
 

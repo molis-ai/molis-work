@@ -455,6 +455,8 @@ test("Feed capture rule selector loads the shared directory instead of embedding
   assert.doesNotMatch(panel, /value="system_admit_inbox"/);
   assert.doesNotMatch(panel, /placeholder="system_admit_inbox"/);
   assert.match(panel, /data-feed-rule-instructions/);
+  assert.match(panel, /data-feed-rule-field="natural"[^>]*>.*?href="\/settings\/models"/s);
+  assert.doesNotMatch(panel, /connector=model-api/);
   assert.match(panel, /data-feed-rule-preview-run/);
 });
 
@@ -594,7 +596,7 @@ test("Gmail source detail opens Connectors with the current project", () => {
     surface: "source-workbench",
     model: model({ sources: [gmail] }),
   });
-  assert.match(html, /href="\/settings\/connectors\?connector=gmail&amp;project=project-test"/);
+  assert.match(html, /href="\/settings\/connections\?connector=gmail&amp;project=project-test"/);
   assert.match(html, /在「外部连接」管理账号/);
 });
 

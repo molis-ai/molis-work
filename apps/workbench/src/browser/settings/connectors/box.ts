@@ -10,32 +10,55 @@ function typedAddress(typed: string): URL | null {
 }
 
 /** The one box (settings-connection-lines.ts): a name finds a service, an address asks for its header and the two waits. */
-export function bindBox({ box, click, openService, resultFor, connectionAddress }: ConnectionPage) {
+export function bindBox({ box, click, openService, leaveService, resultFor, connectionAddress }: ConnectionPage) {
   const root = box.querySelector<HTMLElement>("[data-connection-box]");
   if (!root) return;
   const part = (name: string) => root.querySelector<HTMLElement>("[data-box-" + name + "]")!;
   const input = root.querySelector<HTMLInputElement>("[data-box-input]")!, mcp = root.querySelector<HTMLElement>("[data-box-mcp]");
-  const found = [...root.querySelectorAll<HTMLButtonElement>("[data-box-words]")];
+  const filter = part("filter"), category = root.querySelector<HTMLSelectElement>("[data-box-category]");
+  const entries = [...root.querySelectorAll<HTMLElement>("[data-box-entry]")];
+  // A service name can itself be a domain. A full address still goes to MCP.
+  const exact = (name: string) => entries.find(row => row.dataset.boxName === name || row.dataset.boxEntry === name);
+  const groups = root.querySelectorAll<HTMLElement>("[data-box-group]");
+  const count = part("count"), back = part("back"), directory = part("found");
+  let opener: HTMLButtonElement | undefined;
   const field = (key: string) => mcp!.querySelector<HTMLInputElement | HTMLSelectElement>('[data-protocol-field="' + key + '"]')!;
   const header = root.querySelector<HTMLElement>(".connection-box__header")!;
   /** Where the header and its value were typed for; they are for that place only. */
   let origin = "";
   const showBelow = (typed: string, url: URL | null) => {
-    const words = typed.toLocaleLowerCase();
-    root.querySelectorAll<HTMLElement>("[data-box-flows] > *").forEach((flow) => { flow.hidden = true; });
-    for (const button of found) button.hidden = !typed || Boolean(url) || !button.dataset.boxWords!.includes(words);
-    const hits = found.some((button) => !button.hidden), none = part("none");
-    part("common").hidden = Boolean(typed);
-    part("found").hidden = !hits;
-    none.hidden = !typed || Boolean(url) || hits;
-    if (!none.hidden) none.textContent = globalThis.t.text("workbench.connection-lines.not-found", { name: typed });
-    if (!mcp || mcp.hidden === !url) return;
-    mcp.hidden = !url;
-    // The box is the last thing on the page: what opens below it has to come into view.
-    if (url) mcp.scrollIntoView({ block: "nearest" });
+    const words = typed.toLowerCase();
+    if (!back.hidden) {
+      root.querySelectorAll<HTMLElement>("[data-box-flows] > :not([hidden])").forEach(flow => { flow.hidden = true; });
+      back.hidden = true;
+      leaveService();
+    }
+    let hits = 0;
+    for (const group of groups) {
+      const active = !category?.value || group.dataset.boxGroup === category.value;
+      const before = hits;
+      for (const row of group.querySelectorAll<HTMLElement>("[data-box-entry]")) {
+        row.hidden = !active || !row.dataset.boxWords!.includes(words);
+        if (!row.hidden) hits++;
+      }
+      group.hidden = hits === before;
+      group.querySelector("h3")!.hidden = Boolean(category?.value);
+    }
+    filter.hidden = Boolean(url);
+    count.hidden = Boolean(url);
+    count.textContent = globalThis.t.text("workbench.connection-lines.count", { count: hits });
+    directory.hidden = Boolean(url) || !hits;
+    const none = part("none");
+    none.hidden = Boolean(url) || !!hits;
+    if (!none.hidden) {
+      part("reset").hidden = !category?.value;
+      part("message").textContent = globalThis.t.text(category?.value ? "workbench.connection-lines.category-empty"
+        : mcp ? "workbench.connection-lines.not-found" : "workbench.connection-lines.no-match", { name: typed });
+    }
+    if (mcp) mcp.hidden = !url;
   };
   const read = () => {
-    const typed = input.value.trim(), url = typedAddress(typed);
+    const typed = input.value.trim(), url = mcp && !exact(typed.toLowerCase()) ? typedAddress(typed) : null;
     showBelow(typed, url);
     if (!mcp) return;
     if (origin !== (url?.origin ?? "")) field("sign_in_header").value = field("token").value = "";
@@ -49,19 +72,67 @@ export function bindBox({ box, click, openService, resultFor, connectionAddress 
     delete area.dataset.connectionRevision;
     field("authentication").value = "";
   };
-  input.addEventListener("input", read);
+  const updateResults = () => {
+    read();
+    // Leave room below the field for the matches or address form, above the workbench composer.
+    if (root.getBoundingClientRect().top < 0) root.scrollIntoView({ block: "start" });
+    else if (input.getBoundingClientRect().top > innerHeight / 2) input.scrollIntoView({ block: "center" });
+  };
+  input.addEventListener("input", updateResults);
+  category?.addEventListener("change", updateResults);
+  const allCategories = () => {
+    if (category?.value) {
+      category.value = "";
+      category.dispatchEvent(new Event("change", { bubbles: true }));
+    } else read();
+  };
+  click("[data-box-add]", () => {
+    // Keep an address and its in-progress setup intact when jumping back from the accounts.
+    if (!mcp || mcp.hidden) {
+      input.value = "";
+      allCategories();
+    }
+    root.scrollIntoView({ block: "start" });
+    input.focus({ preventScroll: true });
+    input.select();
+  });
+  click("[data-box-reset]", () => {
+    allCategories();
+    input.focus();
+  });
+  click("[data-box-clear]", () => {
+    input.value = "";
+    updateResults();
+    input.focus();
+  });
   input.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || composing(event)) return;
     event.preventDefault();
     if (mcp && !mcp.hidden) mcp.querySelector<HTMLButtonElement>("[data-protocol-start]")!.click();
-    else found.find((button) => !button.hidden)?.click();
+    else if (input.value.trim() && !directory.hidden) {
+      const match = exact(input.value.trim().toLowerCase());
+      const row = match && !match.hidden ? match : entries.find(entry => !entry.hidden);
+      row?.querySelector<HTMLButtonElement>("[data-box-pick]")?.click();
+    }
   });
-  click("[data-box-pick]", (button) => {
-    if (openService(button.dataset.boxPick!) instanceof HTMLDialogElement) return;
-    input.value = button.textContent!.trim();
+  click("[data-box-pick], [data-connector-open]", (button) => {
+    const item = openService(button.dataset.boxPick ?? button.dataset.connectorOpen!);
+    if (item && !(item instanceof HTMLDialogElement)) opener = button;
+  });
+  const returnToList = () => {
+    read();
+    (opener ?? input).focus();
+    opener = undefined;
+  };
+  back.addEventListener("click", returnToList);
+  root.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || composing(event) || back.hidden || root.querySelector(":popover-open")) return;
+    event.preventDefault();
+    returnToList();
   });
   box.addEventListener("connection-flow", () => {
-    for (const name of ["common", "found", "none"]) part(name).hidden = true;
+    filter.hidden = directory.hidden = count.hidden = part("none").hidden = true;
+    back.hidden = false;
     if (mcp) mcp.hidden = true;
   });
 

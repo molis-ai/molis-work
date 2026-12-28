@@ -393,6 +393,8 @@ function createSettingsPanel(navRoot: HTMLElement, bodyRoot: HTMLElement, option
     loadSection,
     loadFromHtml: panel.loadFromHtml,
     getActive: () => panel.active,
+    // The directory follows the requested page even while its contents load or show an error.
+    selectedSection: () => nav?.querySelector<HTMLElement>("[data-settings-section][aria-current=page]")?.dataset.settingsSection ?? panel.active,
     caches,
     replaceRoot(before: HTMLElement, after: HTMLElement) {
       const section = before.dataset.settingsPanel!;
@@ -748,13 +750,15 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
     opened: null,
     open: openShell,
     openGlobal: (fromProject = host.coverKind?.() === "project-settings") => {
-      const peer = fromProject && projectSettings?.getActive();
+      const selected = fromProject && projectSettings?.selectedSection();
+      const peer = selected === "rules" ? "authorizations" : selected;
       if (peer && settingsRow(peer)) return openShell("settings", peer);
       const active = globalSettings?.getActive() || "";
       openShell("settings", active && !KIT_SETTINGS_SECTIONS.includes(active) ? active : lastSettingsSection);
     },
     openProj: (fromGlobal) => {
-      const peer = fromGlobal && globalSettings?.getActive();
+      const selected = fromGlobal && globalSettings?.selectedSection();
+      const peer = selected === "authorizations" ? "rules" : selected;
       openShell("project-settings", peer && projectSections.includes(peer) ? peer : projectSettings?.getActive() || "general");
     },
     byProjUrl: (href, fromPage) => {

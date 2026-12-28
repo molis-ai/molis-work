@@ -219,7 +219,7 @@ export function editLayout(blocks: readonly HomeBlock[], edit: LayoutEdit, curre
 /** A block's name in the adjusting view. */
 export function blockName(block: HomeBlock, owners: Readonly<Record<string, { name?: string } | undefined>>): string {
   if (block.kind === "platform") return layoutWord(BLOCK_TITLES[block.block]);
-  if (block.kind === "plugin") return owners[block.plugin_id]?.name ?? block.plugin_id;
+  if (block.kind === "plugin") return owners[block.plugin_id]?.name || layoutWord("workbench.home.plugin-name-unavailable");
   if (block.kind === "custom_page") return block.title.trim() || layoutWord("workbench.home.layout.custom-block-untitled");
   return block.title.trim() || layoutWord("workbench.home.layout.text-untitled");
 }
@@ -320,7 +320,7 @@ export const presentationWord = common;
 export { correctionText as surfaceCorrectionWord };
 
 function ownerOf(data: SurfaceHomeDisplay, owner: string): PresentationFormValues["ownerDisplay"] {
-  return { ...data.display.owners[owner], name: data.display.owners[owner]?.name ?? owner, hue: data.display.owners[owner]?.hue ?? "gray" };
+  return { ...data.display.owners[owner], name: data.display.owners[owner]?.name || home("workbench.home.plugin-name-unavailable"), hue: data.display.owners[owner]?.hue ?? "gray" };
 }
 
 export const isPlacementControl = (kind: string) => kind === "place" || kind === "hand_off";
@@ -457,7 +457,7 @@ function sinceSection(data: SurfaceHomeDisplay, view: HomePageView, controls: Ma
   const quiet = (fold ? `<p class="mw-first-page__quiet"><button type="button" class="mw-first-page__link" data-home-control="${fold.key}" aria-expanded="${fold.key === "less"}">${e(fold.label)}</button></p>` : "")
     + recent.issues.map((_, index) => `<p class="mw-first-page__quiet" data-home-recent-issue="${index}">${e(home("workbench.home-event-actions.source-unavailable"))}</p>`).join("");
   return renderFirstPageSection({ title: home(since ? "workbench.home.since" : "workbench.home.recent"), note: since ? homeAt("workbench.home.since-after", view.since!) : undefined,
-    attrs: { "data-home-group": "since" }, body: `<div class="home-rows mw-first-page__rows">${list || `<p class="mw-first-page__quiet">${e(home("workbench.home.recent-empty"))}</p>`}</div>` + quiet });
+    attrs: { "data-home-group": "since" }, body: `<div class="home-rows mw-first-page__rows">${list || (recent.issues.length ? "" : `<p class="mw-first-page__quiet">${e(home("workbench.home.recent-empty"))}</p>`)}</div>` + quiet });
 }
 
 function outlineSections(data: SurfaceHomeDisplay, byKey: ReadonlyMap<string, SurfaceHomeRowDisplay>, controls: Map<string, HomeControl>,
@@ -589,9 +589,16 @@ function marginHtml(data: SurfaceHomeDisplay, shown: readonly Shown[], view: Hom
   }).join("");
   const add = written ? "" : `<div class="mw-first-page__add" data-home-write>${e(home("workbench.home.write-hint"))} <button type="button" class="mw-first-page__link" data-home-control="picker">${e(home("workbench.home.write-link"))}</button></div>`;
   return renderFirstPageMargin({ title: home("workbench.home.sources"), note: sources ? homeReadAt(view.readAt) : undefined, sources,
-    rest: sources ? quiet ? home("workbench.home.rest", quiet) : undefined : home("workbench.home.no-sources"),
+    rest: quiet ? home(sources ? "workbench.home.rest" : "workbench.home.quiet-sources", quiet)
+      : sources ? undefined : home("workbench.home.no-sources"),
     foot: (sources ? add : "") + `<div class="mw-first-page__all"><button type="button" class="mw-first-page__link" data-home-control="picker">${e(home("workbench.home.all-plugins"))}</button></div>`,
     attrs: { "data-home-sources": "" } });
+}
+
+function waitingStatus(group: SurfaceGroup | undefined, where: "home" | "position"): string {
+  if (group?.kind !== "attention" || group.state !== "unreadable") return "";
+  const retry = where === "home" ? 'data-home-control="refresh"' : "data-home-position-retry";
+  return `<p class="mw-first-page__quiet" role="status" data-home-waiting-status>${e(home("workbench.home.waiting-incomplete"))} <button type="button" class="mw-first-page__link" ${retry}>${e(home("workbench.home.word.reread"))}</button></p>`;
 }
 
 export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeControl>, view: HomePageView, fix?: CorrectionRender) {
@@ -606,7 +613,8 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const numbers = new Map(citedSources(lede?.lede).filter(source => groups.has(source)).map((source, index) => [source, index + 1]));
   const head = lede ? ledeHtml(lede, numbers, view, controls) : "";
   const inviting = Boolean(lede && !lede.lede.sentences.length && head);
-  const filled = Boolean(data.recent?.events.length || data.recent?.issues.length || shown.length || lede?.lede.sentences.length || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "disabled")));
+  const status = waitingStatus(data.groups.find(group => group.kind === "attention"), "home");
+  const filled = Boolean(status || data.recent?.events.length || data.recent?.issues.length || shown.length || lede?.lede.sentences.length || data.groups.some(group => group.kind === "plugin" && (group.state === "unreadable" || group.state === "reading" || group.state === "disabled")));
   const blocks = homeBlocks(view.layout, data.groups.flatMap(group => group.kind === "plugin" && group.owner_plugin_id ? [group.owner_plugin_id] : []));
   const outlineVisible = blocks.some(block => block.kind === "platform" && block.block === "outline" && !block.hidden);
   const draw = (block: HomeBlock): string => {
@@ -633,7 +641,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
   const margin = marginHtml(data, shown, view, controls, numbers, Boolean(lede));
   const version = lede?.lede.sentences.length && lede.open ? `<button type="button" class="mw-first-page__version" data-home-control="${e(openControl(lede.owner, lede.open, controls))}">${
     say(lede.lede.label)}${icon("chevron-down")}</button>` : "";
-  return { column: body, margin, version };
+  return { column: status + body, margin, version };
 }
 
 export function renderHomePeek(data: SurfaceHomeDisplay, row: SurfaceHomeRowDisplay, controls: Map<string, HomeControl>, framed?: readonly FramedSurfaceControl[]) {
@@ -651,5 +659,5 @@ export function renderPositionGroup(data: SurfaceHomeDisplay, index: number, con
   const head = correctionHeader(data, index, fix);
   if (fix?.headerOnly) return { html: head, count: 0 };
   const rows = rowList(data, group, controls, new Map(data.display.rows.map(row => [subjectKey(row.owner, row.subject), row])), framed, fix);
-  return { html: head + rows.html, count: rows.count, overflow: group.overflow?.count };
+  return { html: head + waitingStatus(group, "position") + rows.html, count: rows.count, overflow: group.overflow?.count };
 }

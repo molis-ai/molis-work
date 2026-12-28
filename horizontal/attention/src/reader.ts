@@ -212,7 +212,7 @@ export function attentionOverviewNotificationRows(partition: AttentionPartition,
 }
 
 export function attentionSurfaceEntries(partition: AttentionPartition,
-  selected?: Pick<AttentionSurfaceEntry, "owner_plugin_id" | "subject">): AttentionSurfaceEntry[] {
+  selected?: Pick<AttentionSurfaceEntry, "owner_plugin_id" | "subject">, onIncomplete?: () => void): AttentionSurfaceEntry[] {
   const reader = attentionReader(partition);
   const byUuid = new Map(reader.owners.map(owner => [owner.owner_plugin_uuid, owner]));
   const subjectOf = (owner: AttentionOwnerSource | undefined, type: string) => owner?.declaration.subjects.find(subject => subject.type === type);
@@ -231,6 +231,7 @@ export function attentionSurfaceEntries(partition: AttentionPartition,
     let cursor: string | undefined;
     do {
       const page = reader.page({ cursor }, active);
+      if (page.unavailable?.length) onIncomplete?.();
       entries.push(...page.items);
       cursor = page.next_cursor ?? undefined;
     } while (cursor !== undefined);

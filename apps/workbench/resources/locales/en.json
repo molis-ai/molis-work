@@ -8122,6 +8122,15 @@
     "workbench.home.next": "Next steps",
     "workbench.home.next-continue": "Recent work · {name}",
     "workbench.home.next-waiting": "Waiting for you · {name}",
+    "workbench.home.plugin-name-unavailable": "Plugin name unavailable",
+    "workbench.home.quiet-sources": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} source with nothing to show",
+        "other": "{count} sources with nothing to show"
+      }
+    },
+    "workbench.home.waiting-incomplete": "The list of pending items may be incomplete.",
     "workbench.home.no-sources": "No sources yet",
     "workbench.home.open": "Open",
     "workbench.home.open-failed": "Created, but can’t be opened right now.",
@@ -8136,8 +8145,8 @@
     "workbench.home.rest": {
       "plural_arg": "count",
       "forms": {
-        "one": "{count} more source with no updates",
-        "other": "{count} more sources with no updates"
+        "one": "{count} more source with nothing to show",
+        "other": "{count} more sources with nothing to show"
       }
     },
     "workbench.home.retry": "Try again",
@@ -12199,7 +12208,7 @@
     "workbench.assistant-threads.original-comment-context": "original comment context",
     "workbench.home-event-actions.catalog-unavailable": "Home items: the project’s plugin list could not be read",
     "workbench.home-event-actions.could-not-read-items": "The items could not be read right now",
-    "workbench.home-event-actions.source-unavailable": "the source is no longer available",
+    "workbench.home-event-actions.source-unavailable": "This source is currently unavailable",
     "workbench.settings-update.version": "Version",
     "workbench.settings-update.current-version": "Current version",
     "workbench.settings-update.unknown-version": "Unknown",
@@ -15474,7 +15483,7 @@
     "workbench.native-shelf.drop-undo": "Undo",
     "workbench.native-shelf.web-page-not-file": "The current window is a browser. Press {shortcut} to save a web page.",
     "workbench.package-install-card.artifact-reads": "Can read the full text of these artifacts and process items: {types}",
-    "workbench.home.recent-empty": "No recent changes yet.",
+    "workbench.home.recent-empty": "No recent changes.",
     "workbench.home.error.rule-missing": "Choose and enable a rule for the home page first.",
     "workbench.home.error.rule-unavailable": "This home page rule is unavailable. Choose another rule.",
     "workbench.home.error.rule-incompatible": "This rule doesn’t apply to this kind of item. Choose another rule.",

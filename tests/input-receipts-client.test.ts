@@ -16,7 +16,10 @@ class Node {
   fire(type: string, event: object = {}) { for (const listener of this.listeners.get(type) ?? []) listener({ preventDefault() {}, stopPropagation() {}, ...event }); }
   click() { this.fire("click"); }
   focus() { this.focused++; focus.on = this; }
-  closest(selector: string): Node | null { return this.className.split(" ").includes(selector.slice(1)) ? this : this.parent?.closest(selector) ?? null; }
+  closest(selector: string): Node | null {
+    const matches = selector.startsWith(".") ? this.className.split(" ").includes(selector.slice(1)) : this.tag === selector;
+    return matches ? this : this.parent?.closest(selector) ?? null;
+  }
   contains(node: unknown): boolean { return node === this || this.children.some(child => child.contains(node)); }
   querySelectorAll(selector: string): Node[] { return selector === "button" ? this.buttons() : []; }
   scrollIntoView() { this.revealed++; }
@@ -525,6 +528,11 @@ test("120-3: a receipt pressed as its step moves on is drawn again only once the
   point("pointerup", pressed); point("click", pressed); await over();
   assert.equal(reads(), "已新增步骤「改失败提示」 · 已完成");
   assert.equal(root.children.filter(child => child.tag === "summary").length, 1);
+  point("pointerdown", root.all("mw-receipt__added")[0]!);
+  state = "正在做"; ui.redraw(here);
+  assert.equal(reads(), "已新增步骤「改失败提示」 · 已完成");
+  point("pointercancel", body); await over();
+  assert.equal(reads(), "已新增步骤「改失败提示」 · 正在做");
   // A press anywhere else holds nothing back.
   point("pointerdown", body); state = "失败"; ui.redraw(here);
   assert.equal(reads(), "已新增步骤「改失败提示」 · 失败");

@@ -11,6 +11,7 @@ import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
 import { ACTION_GATEWAY_PATH, attachHostPresence, createHomeSnapshot, createMolisWorkLocalHost, readHostEndpoint, requestResidentHomeSnapshot, sendWebHealth, writeHostEndpoint } from "@molis-ai/molis-work-app-local-host/testing";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { smallSnapshotHome, snapshotBusinessFingerprint } from "./fixtures/home-snapshot-small.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
@@ -20,8 +21,11 @@ test("RAC-105-S-02: an idle real Host refuses the actual CLI before any backup f
   try {
     const before = await snapshotBusinessFingerprint(f.home);
     const result = spawnSync(process.execPath, ["--import", "tsx", fileURLToPath(new URL("../apps/desktop/launchers/cli/main.ts", import.meta.url)),
-      "home", "snapshot", "--home", f.home, "--to", f.snapshot, "--json"], { env: process.env, encoding: "utf8", timeout: 15_000 });
-    assert.equal(result.status, 1, result.stderr); assert.equal(result.stdout, ""); assert.match(result.stderr, /占用|所有权|使用/u);
+      "home", "snapshot", "--home", f.home, "--to", f.snapshot, "--json"], { env: { ...process.env, MOLIS_WORK_LOCALE: "ja" }, encoding: "utf8", timeout: 15_000 });
+    assert.equal(result.status, 1, result.stderr); assert.equal(result.stdout, "");
+    const { error } = JSON.parse(result.stderr) as { error: { code: string; message: string } };
+    assert.equal(error.code, "storage.owner.busy");
+    assert.equal(error.message, readWorkbenchText("workbench.storage.error.in-use", "ja"));
     assert.equal(fs.existsSync(f.snapshot), false);
     assert.deepEqual((await readdir(f.area)).filter(name => name.startsWith(".molis-home-snapshot-")), []);
     assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
@@ -286,6 +290,12 @@ test("102-2 S-07: production space-web-server serves root Home snapshots and let
   const cliEnv: NodeJS.ProcessEnv = { ...process.env, MOLIS_WORK_TEST: "1" };
   delete cliEnv.MOLIS_WORK_WEB_URL;
   // 1. Root installation Home while createSpaceWebServer is running succeeds via the gateway's home.snapshot (no 401 login error).
+  // A relative destination must be refused both online and offline. Use a missing parent so nothing can be published.
+  const invalid = await runCli(["home", "snapshot", "--home", f.home, "--to", "missing-parent/snapshot", "--json"], { ...cliEnv, MOLIS_WORK_LOCALE: "en" });
+  assert.equal(invalid.status, 1);
+  const failure = JSON.parse(invalid.stderr) as { error: { code: string; message: string } };
+  assert.equal(failure.error.code, "host.home_snapshot.invalid");
+  assert.equal(failure.error.message, readWorkbenchText("workbench.home-backup.error.absolute-path", "en"));
   const rootDest = join(f.area, "space-root-snapshot");
   const rootCli = await runCli(["home", "snapshot", "--home", f.home, "--to", rootDest, "--json"], cliEnv);
   assert.equal(rootCli.status, 0, rootCli.stderr);
@@ -337,6 +347,15 @@ test("102-2 S-07: requestResidentHomeSnapshot never falls back offline when Host
     requestResidentHomeSnapshot({ homeDirectory: spaceHome, destination: join(f.area, "should-not-fallback-1") }),
     { code: "actions.service_unavailable" },
   );
+
+  const teamHome = join(f.home, "teams", "space_" + "a".repeat(64), "space_" + "b".repeat(64));
+  fs.mkdirSync(join(teamHome, "config"), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(join(teamHome, "config", "web-control-token"), spaceToken, { mode: 0o600 });
+  await assert.rejects(
+    requestResidentHomeSnapshot({ homeDirectory: teamHome, destination: join(f.area, "team-during-switch") }),
+    { code: "actions.service_unavailable", text_key: "common.error.account-not-ready" },
+  );
+  assert.equal(fs.existsSync(join(f.area, "team-during-switch")), false);
 
   // Case 2: resident Host answers `/health` ready, then closes its listener before the POST arrives; must fail closed, never return null.
   const vanishingServer = createHttpServer((req, res) => {

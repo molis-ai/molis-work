@@ -3,7 +3,7 @@ import { eventSaid, stoppedForPerson, taskStopped, waitingMark, rankWorkLineEven
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
 import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, type ActionCallContext, type ActionClient, type ActionExecutionContext,
-  type ActionProvider, type ActionReference, type ActionSubject, type ActionView, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection,
+  type ActionProvider, type ActionReference, type ActionSubject, type ActionSubjectContext, type ActionView, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection,
   type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskPhrase, type OpenTarget, type RetainedActionAuthority,
   type TaskServesRole, type WorkEvent, type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type ReviewOwner, type ReviewReference, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -17,6 +17,7 @@ import { checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, type
 import { actionReferenceOf, compareCodeUnits, isProjectReadQuery, isRecord as record, resolveActionSubject, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 
 export { readAutomatic, stopAutomatic } from "./automatic.js";
+export { decideRelation, findRelations, undoRelation, type RelationPlaces, type RelationPorts } from "./relation-actions.js";
 export { MAINLINE_HOME_TABLES, completeItem, completeObject, convertItem, createItem, createMainlineService, detachItem, editGroups, holdsBind, holdsCandidates, holdsCreate, holdsList, holdsRelease,
   moveItem, readContents, readItemSubject, readMainline, removeItem, renameItem, restoreItem, setFirst, switchItem, type ItemDeclaration, type MainlineItemPorts, type MainlineService } from "./items.js";
 
@@ -445,7 +446,11 @@ function withArrangePermission(caller: ActionCallContext): ActionCallContext {
 }
 
 export async function openObject(caller: ActionCallContext, client: ActionClient, request: ObjectOpenRequest): Promise<ObjectOpenResult> {
-  const { context } = await resolveActionSubject(client, caller, request.subject);
-  const title = context.title.trim() || request.subject.id;
-  return { subject: context.subject, title, target: context.open ? { kind: "item", surface: context.open.surface, id: context.open.id, title, label: uiText.text("workbench.mainline.open") } : null };
+  return openedObject((await resolveActionSubject(client, caller, request.subject, undefined, undefined, "header")).context);
+}
+
+/** What an object is called and where it opens, from its owner's answer. */
+export function openedObject({ subject, title: named, open }: ActionSubjectContext): ObjectOpenResult {
+  const title = named.trim() || subject.id;
+  return { subject, title, target: open ? { kind: "item", surface: open.surface, id: open.id, title, label: uiText.text("workbench.mainline.open") } : null };
 }

@@ -79,9 +79,11 @@ test("129-6 a failed preinstall ledger write retries on the next launch, never a
   };
   const first = open();
   assert.equal(attempts, 1);
+  assert.ok(first.pending_preinstall_consents?.some(grant => grant.subject === "before<-system.materials:before"));
   assert.deepEqual(ledger.consents(DIFF_PLUGIN_ID), [], "an installation alone does not authorize the default");
   const next = open();
   assert.equal(next.installation_generation, first.installation_generation);
+  assert.equal(next.pending_preinstall_consents, undefined, "the retry clears the pending grants");
   assert.equal(attempts, 2);
   const defaults = ledger.consents(DIFF_PLUGIN_ID);
   const before = defaults.find(row => row.subject === "before<-system.materials:before");

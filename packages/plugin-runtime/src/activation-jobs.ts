@@ -45,7 +45,7 @@ import {
   type PluginInstance,
   workBehind,
 } from "./action-scope.js";
-import { enclosingPluginsOf } from "./install-rules.js";
+import { enclosingPluginsOf, forModelOf } from "./install-rules.js";
 import { platformRefusal } from "./lifecycle.js";
 
 export const backgroundErrors = defineErrorCodes("plugin", {
@@ -144,8 +144,8 @@ export function createActivationJobs(gate: ActivationJobGate) {
     project: string | null;
     begun?: number;
     called: boolean;
-    /** The plugins it came through, and the pieces of work it is for. */
-    enclosing: ReturnType<typeof enclosingPluginsOf> & ReturnType<typeof workBehind>;
+    /** The plugins it came through, whom what it makes answers (a model, other plugins), and the pieces of work it is for. */
+    enclosing: ReturnType<typeof enclosingPluginsOf> & ReturnType<typeof forModelOf> & ReturnType<typeof workBehind>;
     originAuth?: SharedOriginAuthority;
   } => {
     const scope = currentPluginInvocation();
@@ -160,7 +160,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
       const inherited = scope.permission_checks ? originByChecks.get(scope.permission_checks) : undefined;
       if (inherited) inherited.refs += 1;
       return { project: scope.caller.project_id, begun: scope.begun, called: !!scope.permission_checks && keptByCall.get(scope.permission_checks) === true,
-        enclosing: { ...enclosingPluginsOf(scope.caller, gate.plugin_uuid), ...workBehind(scope.caller) }, originAuth: inherited };
+        enclosing: { ...enclosingPluginsOf(scope.caller, gate.plugin_uuid), ...forModelOf(scope.caller), ...workBehind(scope.caller) }, originAuth: inherited };
     }
     if (!("definition" in scope) || scope.definition.operation !== "command" || pluginInvocationReadOnly(scope)) {
       throw backgroundErrors.background_job_origin("Only this plugin's own commands can register jobs", { key: "common.error.forbidden" });
@@ -184,7 +184,7 @@ export function createActivationJobs(gate: ActivationJobGate) {
     const originAuth: SharedOriginAuthority = { signal, assertCurrent, refs: 1, dispose: retained?.dispose };
     // The plugins the call that keeps it passes through (another plugin that called this command, and those it came through) stay with the
     // job: what it reaches later is asked of them too, as it would have been in that call (C-11, 统筹 12-05 security review).
-    return { project: scope.caller.project_id, begun: scope.begun, called: true, enclosing: { ...enclosingPluginsOf(scope.caller, gate.plugin_uuid), ...workBehind(scope.caller) }, originAuth };
+    return { project: scope.caller.project_id, begun: scope.begun, called: true, enclosing: { ...enclosingPluginsOf(scope.caller, gate.plugin_uuid), ...forModelOf(scope.caller), ...workBehind(scope.caller) }, originAuth };
   };
   /** `platform`: work the platform gives the activation, which needs no declaration; without one it holds no permission of the plugin's. */
   const keep = (job: string, work: (control: PluginJobControl) => Promise<void>, platform?: true): PluginKeptJob => {

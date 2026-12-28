@@ -4,7 +4,7 @@ import { ActionError, actionErrorFromAvailability, assertCallerCurrent, bindActi
 import { planPromptMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { bindDirectoryListHandler, bindSearchEntriesHandler, collectPagesSync, createActionDefinition, createInFlightCoalescer, objectSchema as object, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindTitleDirectoryHandler, bindSearchEntriesHandler, collectPagesSync, createActionDefinition, createInFlightCoalescer, objectSchema as object, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
@@ -367,8 +367,10 @@ const action = <Output>() => <const S extends ActionSchema>(name: string, label:
   });
 // A new record can be taken back while unchanged using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
 const undo = { capability_id: "issues.discard", input: { id: "id", creation_token: "creation_token" } };
-const prepare = action<{ draft_id: string }>()("prepare", "准备问题草稿", "Prepare a draft in the current space with the person's original words, screenshots and reported page.", "local_write", draftInput, object({ draft_id: id }), ["user"]);
-const cancel = action<{ saved_id: string | null }>()("cancel_capture", "取消问题草稿", "Cancel an unsaved draft and discard its temporary screenshots. If already saved, return the issue ID.", "local_write", object({ draft_id: id }), object({ saved_id: { type: ["string", "null"] } }), ["user"]);
+/** A draft on the page is not a record yet; giving one up leaves a record it already became as it was. */
+const aboutDraft = { result_subject: false } as const;
+const prepare = action<{ draft_id: string }>()("prepare", "准备问题草稿", "Prepare a draft in the current space with the person's original words, screenshots and reported page.", "local_write", draftInput, object({ draft_id: id }), ["user"], aboutDraft);
+const cancel = action<{ saved_id: string | null }>()("cancel_capture", "取消问题草稿", "Cancel an unsaved draft and discard its temporary screenshots. If already saved, return the issue ID.", "local_write", object({ draft_id: id }), object({ saved_id: { type: ["string", "null"] } }), ["user"], aboutDraft);
 // The page's own naming (ISSUE-50, ISSUE-51): one bounded call to the Host's text model, made inside the action.
 const namingMeta = (permission: string) => ({ permissions: [permission, "model:invoke"], scheduling: "concurrent" as const, execution: { cost: "metered" as const } });
 const questionSchema = object({ status: { const: "needs_input" }, question: { type: "string", minLength: 1 } });
@@ -423,9 +425,9 @@ export function issueActionHandlers(store: IssueStore, currentPage: () => Promis
     bindActionHandler(issuesActions.discard, input => store.discard(input)),
     bindActionHandler(issuesActions.list, input => store.list(input)),
     // Issues has no closed state. The owner's list contains every remaining issue.
-    bindDirectoryListHandler(issuesActions.directoryList, () => [{
+    bindTitleDirectoryHandler(issuesActions.directoryList, () => [{
       rows: collectPagesSync(nextCursor => store.list({ cursor: nextCursor })).map(({ id: issueId, title: issueTitle }) => ({ id: issueId, title: issueTitle })),
-    }]),
+    }], { add: { label: { key: "issues.intake.issue.verb" }, target: "intake", id: "issue" } }),
     bindSearchEntriesHandler(issuesActions.searchEntries, () => collectPagesSync(nextCursor => store.list({ cursor: nextCursor })).map(issue => ({
       subject: { kind: "issue", id: issue.id }, revision: String(issue.version), title: issue.title, summary: searchText(issue.description, 400),
       updated_at: issue.updated_at, content: "context" as const, open: { surface: ISSUES_PLUGIN_ID, id: issue.id } }))),

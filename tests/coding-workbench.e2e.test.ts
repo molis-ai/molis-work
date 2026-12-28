@@ -13,7 +13,7 @@ import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 const GIT_PLUGIN_ID = builtinPluginUuid("git");
 const DIFF_PLUGIN_ID = builtinPluginUuid("diff");
 const chrome = sharedGoalChrome();
-import { CODING_BOX, CODING_COMPOSER, CODING_ON_SHOW, CODING_ONLY_LOOKS, CODING_OPEN, CODING_SEND, CODING_SEND_READY, CODING_TAKEN, codingAdd, codingLookOnly } from "./fixtures/coding-composer.js";
+import { CODING_BOX, CODING_COMPOSER, CODING_ON_SHOW, CODING_ONLY_LOOKS, CODING_OPEN, CODING_SEND, CODING_SEND_READY, CODING_TAKEN, codingAdd, codingControl, codingLookOnly } from "./fixtures/coding-composer.js";
 import { saveFirstModel, standInKey } from "./fixtures/first-model-browser.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 
@@ -182,7 +182,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   const compared = await evaluate<string>(`document.querySelector('[data-companion="${DIFF_PLUGIN_ID}"] [data-companion-content]').textContent`);
   assert.match(compared, /first/); assert.match(compared, /second/, "Diff reads both versions fixed from the reader");
   const diffStage = await stage(DIFF_PLUGIN_ID);
-  assert.equal(diffStage.heading, "差异对比"); assert.deepEqual(diffStage.actions, ["打开项目资料", "刷新", "帮助"]);
+  assert.equal(diffStage.heading, "差异对比"); assert.deepEqual(diffStage.actions, ["搜索标题", "打开项目资料", "刷新", "帮助"]);
   // A comparison takes the wide measure: two columns of code do not fit the one for reading.
   assert.ok(diffStage.inset >= 32 && diffStage.column <= 1152 && diffStage.contentLeft >= 32, JSON.stringify(diffStage));
   await capture("diff-desktop");
@@ -237,6 +237,21 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await b.evaluate(`(() => { const node = document.querySelector('${CODING_BOX}'); node.value = ''; node.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContentBackward' })); })()`);
   await waitFor(`document.querySelector('${coding} [data-coding-prompt]')`);
   await capture("coding-welcome-desktop");
+  // In a writable folder a request to fix tests must not undo an explicit choice to look only.
+  const lookOnly = codingControl("look-only");
+  await b.waitFor(`document.querySelector('${lookOnly}:enabled[aria-pressed=false]')`);
+  await b.click(lookOnly);
+  await b.waitFor(CODING_ONLY_LOOKS);
+  const fixTests = `${coding} [data-coding-prompt][data-coding-prompt-way="execute"]`;
+  const request = await evaluate<string>(`document.querySelector('${fixTests}').dataset.codingPrompt`);
+  assert.ok(request.length);
+  await click(fixTests);
+  await b.waitFor(`document.querySelector('${CODING_BOX}').value === ${JSON.stringify(request)}`);
+  assert.equal(await b.evaluate(CODING_ONLY_LOOKS), true);
+  await barFill(CODING_BOX, "");
+  await b.click(lookOnly);
+  await b.waitFor(`document.querySelector('${lookOnly}[aria-pressed=false]')`);
+  await waitFor(`document.querySelector('${coding} [data-coding-prompt]:enabled')`);
   await click(`${coding} [data-coding-prompt][data-coding-prompt-way="discuss"]`);
   await b.waitFor(`document.querySelector('${CODING_COMPOSER} .mw-composer__input').value.includes('主要模块')`, 30_000);
   await b.waitFor(CODING_ONLY_LOOKS, 30_000);
@@ -329,9 +344,12 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   await click(`${coding} [data-coding-results-open]`);
   await click(`${coding} [data-coding-results-close]`);
   await click(`${coding} [data-coding-home-open]`);
-  await click(`${coding} [data-coding-session]`);
+  // A session can take the bar before its first read and draft restore finish.
+  // Reopen the same conversation and wait for its usable box before opening another surface.
+  await click(`${coding} [data-coding-session="${first}"]`);
   await waitFor(`document.querySelector('${coding}').dataset.codingDetail === 'true'`);
-  await b.waitFor(CODING_TAKEN, 30_000);
+  await waitFor(`${CODING_ON_SHOW} === '${first}'`);
+  await b.waitFor(`${CODING_OPEN} && document.querySelector('${CODING_BOX}').value === 'first session draft'`, 30_000);
   // The drawer and the explicit main navigation, on a companion's page (Git's; Files', which this used, retired in batch 06).
   await open(GIT_PLUGIN_ID);
   await waitFor(`!document.querySelector('[data-work-surface="${GIT_PLUGIN_ID}"] [data-git-refresh]').disabled`);

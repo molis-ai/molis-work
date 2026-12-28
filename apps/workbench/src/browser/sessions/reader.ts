@@ -35,9 +35,14 @@ export function paintReader(ctx: Reader, loading = false) {
   const rows = ctx.droidRows ?? ctx.rows;
   const index = rows.findIndex((row) => row.session_key === ctx.detail?.row.session_key);
   const offset = ctx.droidRows ? 0 : (ctx.pageCursors.length - 1) * EXTERNAL_SESSION_LIST_DEFAULT;
+  const answering = ctx.detailEl.querySelector<HTMLElement>("[data-session-asks] :focus");
   renderDetailPane(ctx.detailEl, ctx.detail, index < 0 ? -1 : offset + index, ctx.droidRows?.length ?? ctx.total, loading);
   ctx.handoff?.drawn(ctx.detail?.row ?? null);
   ctx.control?.drawn(ctx.detail?.row ?? null);
+  // Reattaching the same questions after a history refresh drops focus. Never pass it to a replacement card.
+  if (answering && document.activeElement === document.body && ctx.detailEl.contains(answering)) {
+    answering.focus({ preventScroll: true });
+  }
 }
 
 /** Brings one entry into sight and marks it, reading the part of the record around it when that is not here; null takes the mark away. Resolves to what it says. */

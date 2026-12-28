@@ -1,3 +1,5 @@
+import { columnStart } from "./page-column.js";
+
 /** Original task float geometry shared by the workbench and Home Assistant. */
 export const TASK_FLOAT_STYLES = `
 /* Where the task float stands (work-line-layout.ts measures and says which): in the information column's place where the
@@ -356,7 +358,7 @@ const WL_SHEET_2 = /* @__PURE__ */ (() => `.work-req-head,.work-req-why{align-it
    columns — what the owner gave and what is asked, then who registered it, how it stands, where it is kept and the tasks done
    for it. One column where its pane is narrow, the owner's part first. */
 .work-event-page-slot{height:100%;overflow:auto;container-type:inline-size;background:var(--paper)}
-.work-event-page-sheet{display:flex;flex-direction:column;gap:20px;max-width:1120px;margin:0 auto;padding:24px 32px 40px;box-sizing:border-box}
+.work-event-page-sheet{display:flex;flex-direction:column;gap:20px;max-width:1120px;margin:0 auto 0 ${columnStart("1120px")};padding:24px 32px 40px;box-sizing:border-box}
 .work-event-page-head>h2{display:flex;align-items:center;gap:10px;min-width:0;min-height:28px;margin:0;color:var(--ink);font-size:20px;font-weight:600;line-height:28px}
 .work-event-page-head strong{min-width:0;${WL_ELLIPSIS};font-weight:inherit}
 .work-event-page-head .work-event-mark{width:24px;height:24px;border-radius:8px}
@@ -424,7 +426,21 @@ const ML_SHEET_0 = /* @__PURE__ */ (() => `
 .ml-search-wrap>svg{position:absolute;left:9px;width:13px;height:13px;color:var(--muted);pointer-events:none;z-index:1}
 .ml-search-input{width:100%;height:32px;min-height:32px;padding:0 10px 0 28px;font-size:12px;box-sizing:border-box}
 .ml-scroll{flex:1 1 auto;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:4px;padding-right:2px}
-.ml-section-label{margin:6px 8px 2px;color:var(--muted);font-size:11px;font-weight:500;letter-spacing:.02em}
+/* The line yields room to the editor so its controls stay in sight when the menu opens upward. */
+.project-panel-matters{max-height:min(63dvh,600px)}
+.ml-path,.ml-index{min-height:0;overflow:auto;overflow-anchor:none}
+.ml-foot,.ml-load-state{flex:none}
+.ml-index{padding:0 5px 8px}.ml-index .ml-search-wrap{margin:4px 0 8px}
+.ml-foot{display:flex;align-items:center;justify-content:space-between;gap:4px;margin:8px 6px 4px;padding-top:5px;border-top:1px solid var(--line)}
+.ml-foot [data-ml-create-box]{flex:1;min-width:0}
+.ml-foot .mw-menu__item{width:auto;max-width:100%;gap:6px;padding-inline:7px;font-size:13px}
+.ml-foot [data-ml-index-open]{min-width:0;color:var(--muted);gap:2px}
+.ml-foot [data-ml-index-open]>svg{width:13px;height:13px}
+.ml-foot:has(form:not([hidden])) [data-ml-index-open],.project-panel-matters:has([data-ml-index]:not([hidden])) [data-ml-index-open]{display:none}
+@media(max-width:760px),(pointer:coarse){
+  .project-panel-matters{max-height:60dvh}
+  .ml-foot .mw-menu__item,.ml-index :is(.mw-menu__item,.ml-group-head,.ml-item-pick),.project-panel-heading :is(.mw-menu__item,.mw-btn){min-width:44px;min-height:44px}
+}
 .ml-group{display:flex;flex-direction:column;gap:1px}
 .ml-group-head{display:flex;align-items:center;gap:6px;width:100%;min-height:32px;padding:0 6px;border:0;border-radius:7px;background:transparent;color:var(--muted);font:inherit;font-size:12px;cursor:pointer;text-align:left;transition:background-color ${ML_HOVER},color ${ML_HOVER}}
 .ml-group-head:hover{background:var(--nav-hover);color:var(--ink)}
@@ -438,67 +454,47 @@ const ML_SHEET_0 = /* @__PURE__ */ (() => `
 .ml-item-row{display:flex;align-items:center;gap:4px;border-radius:8px;transition:background-color ${ML_HOVER}}
 .ml-item-row:hover,.ml-item-row:focus-within{background:var(--nav-hover)}
 .ml-item-row[data-current="true"]{background:var(--nav-active)}
-.ml-item-pick{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:7px;min-height:32px;padding:4px 8px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.ml-item-pick{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:9px;min-height:38px;padding:4px 8px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:pointer}
 .ml-item-pick[data-state="missing"],.ml-item-pick[data-state="denied"]{color:var(--muted)}
 .ml-item-title{flex:1 1 auto;min-width:0;${ML_ELLIPSIS}}
-.ml-item-sub{flex:none;font-size:11px;color:var(--muted)}
+.ml-item-sub{flex:0 1 auto;max-width:30%;${ML_ELLIPSIS};font-size:12px;color:var(--muted)}
 .ml-item-pin{flex:none;width:12px;height:12px;color:var(--accent)}
 .ml-item-acts{flex:none;display:inline-flex;align-items:center;gap:2px;padding-right:4px;opacity:0;transition:opacity ${ML_HOVER}}
 .ml-item-row:hover .ml-item-acts,.ml-item-row:focus-within .ml-item-acts,.ml-item-row[data-state="missing"] .ml-item-acts,.ml-item-row[data-state="denied"] .ml-item-acts{opacity:1}
-@media (hover:none),(pointer:coarse){.ml-item-acts{opacity:1}}
+@media (hover:none),(pointer:coarse){
+  .ml-item-row{flex-wrap:wrap;gap:0}
+  .ml-item-pick{flex-basis:160px}
+  .ml-item-acts{opacity:1;margin-left:auto}
+}
 .ml-icon-btn{display:inline-grid;place-items:center;width:32px;height:32px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);cursor:pointer;transition:background-color ${ML_HOVER},color ${ML_HOVER}}
 .ml-icon-btn:hover{background:var(--control-fill);color:var(--ink)}
 .ml-icon-btn>svg{width:13px;height:13px}
-.ml-create>summary{list-style:none;cursor:pointer}
-.ml-create>summary::-webkit-details-marker{display:none}
-.ml-create[open]{padding-bottom:6px}
-.ml-create-form{display:flex;gap:6px;align-items:center;padding:2px 8px 6px}
+/* The entry becomes a single writing surface. Name and close above, type and submit below. */
+.ml-create-form.mw-input-group{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:5px 6px;margin:4px 6px;padding:4px 7px 7px;border-radius:var(--r-card)}
+.ml-create-form .mw-input{grid-column:1/3;padding-inline:4px;min-height:32px;font-size:15px;box-sizing:border-box}
+.ml-create-form .ml-icon-btn{justify-self:end;margin-inline-end:-3px}
+.ml-create-form .mw-toggle-group{justify-self:start;min-width:0;max-width:100%;box-sizing:border-box;flex-wrap:wrap;padding:3px;gap:2px;border-radius:var(--r-control)}
+.ml-create-form .mw-toggle{min-width:40px;max-width:100%;padding:3px 5px;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+.ml-create-form .mw-btn{grid-column:2/4;justify-self:end;gap:0;padding-inline:9px}
+.ml-create-form .mw-btn.mw-btn--primary .mw-btn__key{margin-inline-start:4px;min-height:0;padding:0;border:0;background:none;color:inherit;font-size:13px}
+.ml-create-form:has([data-ml-create-types][hidden]){padding-block:5px}
+.ml-create-form:has([data-ml-create-types][hidden]) .mw-input{grid-column:1}
+.ml-create-form:has([data-ml-create-types][hidden]) .mw-btn{grid-column:3}
+@media (max-width:760px),(pointer:coarse){
+  .ml-create-form .mw-input{min-height:44px;font-size:16px}
+  .ml-create-form :is(.ml-icon-btn,.mw-toggle,.mw-btn){min-width:44px;min-height:44px}
+  .ml-create-form .mw-btn__key{display:none}
+}
 .ml-create-input{flex:1 1 auto;min-width:0;height:32px;min-height:32px;padding:0 10px;font-size:12px;box-sizing:border-box}
-body.immersive-workbench :is(.project-panel-matters,.ml-hold-dialog,.ml-item-page) .mw-btn--secondary:not(:disabled){background:var(--control-fill);border-color:var(--line)}
-body.immersive-workbench :is(.project-panel-matters,.ml-hold-dialog,.ml-item-page) .mw-btn--secondary:hover:not(:disabled){background:var(--nav-hover);border-color:var(--line-strong)}
-.ml-source-chips{padding-inline:8px;display:flex;flex-wrap:wrap;gap:4px}
-.ml-source-chips[hidden]{display:none}
-.ml-source-chip{display:inline-flex;align-items:center;gap:4px;min-height:32px;min-width:32px;padding:0 8px;border:1px solid var(--line);border-radius:var(--r-tag,6px);background:var(--paper);color:var(--ink-soft);font:inherit;font-size:11px;cursor:pointer;transition:background-color ${ML_HOVER},border-color ${ML_HOVER},color ${ML_HOVER}}
-.ml-source-chip:hover{background:var(--nav-hover);color:var(--ink);border-color:var(--line-strong)}
-.ml-source-chip[aria-pressed="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}
+body.immersive-workbench .ml-hold-dialog .mw-btn--secondary:not(:disabled){background:var(--control-fill);border-color:var(--line)}
+body.immersive-workbench .ml-hold-dialog .mw-btn--secondary:hover:not(:disabled){background:var(--nav-hover);border-color:var(--line-strong)}
 .ml-no-match{margin:8px;font-size:12px;color:var(--muted)}
 
-/* Organize Mainline modal/cover dialog (higher specificity than dialog.mw-dialog's 420px default) */
-
-/* Lightweight Item First Page (Option A reading flow, aligned with 36A First Page) */
-.ml-item-page{max-width:760px;margin:0 auto;padding:32px 28px 64px;display:flex;flex-direction:column;gap:24px;color:var(--ink)}
-.ml-item-page-head{display:flex;flex-direction:column;gap:10px;padding-bottom:18px;border-bottom:1px solid var(--line)}
-.ml-item-kicker{margin:0;font-size:12px;font-weight:500;color:var(--muted)}
-.ml-item-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.ml-item-title-row h1{min-width:0;margin:0;overflow-wrap:anywhere;font-size:24px;font-weight:600;line-height:1.25;letter-spacing:-.01em}
-.ml-item-rename-form{display:flex;align-items:center;gap:6px;flex:1 1 240px}
-.ml-item-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.ml-item-remove-btn.mw-btn--ghost:not(:disabled){border-color:transparent;color:var(--muted)}
-.ml-item-remove-btn.mw-btn--ghost:hover:not(:disabled){color:var(--red);background:color-mix(in srgb,var(--red) 8%,transparent);border-color:color-mix(in srgb,var(--red) 20%,transparent)}
-.ml-item-convert-wrap{position:relative;display:inline-flex;gap:6px;flex-wrap:wrap}
-.ml-item-sections{display:flex;flex-direction:column;gap:18px}
-.ml-item-section{display:flex;flex-direction:column;gap:8px}
-.ml-item-section-head{display:flex;align-items:center;gap:8px;margin:0;font-size:13px;font-weight:600;color:var(--ink-soft)}
-.ml-item-section-head em{font-style:normal;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
-.ml-item-section-list{display:flex;flex-direction:column;gap:4px}
-.ml-item-event-row{display:flex;align-items:center;gap:10px;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font:inherit;font-size:13px;text-align:left;cursor:pointer;transition:background-color ${ML_HOVER},border-color ${ML_HOVER}}
-.ml-item-event-row:hover{background:var(--desk);border-color:var(--line-strong)}
-.ml-item-event-row[data-waiting="true"]{border-color:color-mix(in srgb,var(--amber) 45%,var(--line))}
-.ml-item-event-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
-.ml-item-event-body strong{${ML_ELLIPSIS};font-weight:500}
-.ml-item-event-body small{${ML_ELLIPSIS};color:var(--muted);font-size:12px}
-.ml-item-empty{display:flex;flex-direction:column;gap:10px;padding:24px 20px;border-radius:12px;background:var(--desk);border:1px solid var(--line)}
-.ml-item-empty h2{margin:0;font-size:15px;font-weight:600}
-.ml-item-empty p{margin:0;font-size:13px;color:var(--muted);line-height:1.55}
-.ml-item-empty-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
-.ml-item-contents-strip{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:10px;background:var(--desk);border:1px solid var(--line);font-size:13px}
-.ml-item-contents-strip[hidden]{display:none}
-
-/* Right sidebar 「这件事的东西」 */
+/* The block already supplies the right column's horizontal insets. */
 .side-item-contents{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden}
-.side-ic-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
-.side-ic-head strong{font-size:13px;font-weight:600;color:var(--ink);${ML_ELLIPSIS}}
-.side-ic-body{flex:1 1 auto;min-height:0;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:12px}
+.side-ic-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-block:8px 12px;border-bottom:1px solid var(--line)}
+.side-ic-head strong{min-width:0;font-size:13px;font-weight:600;line-height:1.6;color:var(--ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.side-ic-body{flex:1 1 auto;min-height:0;overflow:auto;padding-block:10px;display:flex;flex-direction:column;gap:12px}
 .side-ic-group{display:flex;flex-direction:column;gap:4px}
 .side-ic-group-title{margin:0 4px 2px;font-size:11px;font-weight:500;color:var(--muted)}
 .side-ic-row{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:9px;border:1px solid var(--line);background:var(--paper);transition:background-color ${ML_HOVER}}
@@ -521,6 +517,17 @@ dialog.mw-dialog.ml-hold-dialog::backdrop{background:var(--scrim)}
 .ml-hold-choice{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);cursor:pointer;font-size:13px}
 .ml-hold-choice:hover{background:var(--desk)}
 .ml-hold-create{display:flex;gap:6px;padding-top:8px;border-top:1px solid var(--line)}
+.ml-branch{margin:0 0 5px 9px;padding-left:9px;border-left:1px solid var(--line);min-width:0}
+.ml-branch p{color:var(--muted);font-size:13px;line-height:1.6;margin:6px 0}
+.ml-branch-row,.ml-pick-folder,.ml-branch-row>button:first-child{display:flex;align-items:center;gap:7px;min-width:0}
+.ml-branch-row>button:first-child,.ml-pick-folder{min-height:40px;padding:0 5px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.ml-branch-row>button:first-child{flex:1}.ml-pick-folder{flex:none;font-weight:500}
+.ml-pick-folder:hover,.ml-branch-row:hover{background:var(--nav-hover)}
+.ml-branch-row svg,.ml-pick-folder svg{width:15px;height:15px;color:var(--muted);flex:none}
+.ml-branch-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ml-pick-folder svg:last-child{margin-left:auto}
+.ml-pick-folder[aria-expanded=true] svg:last-child,.ml-branch-row>[aria-expanded=true] svg:first-child{transform:rotate(90deg)}
+@media (pointer:coarse){.ml-pick-folder,.ml-branch-row button{min-height:44px}}
 .ml-hold-foot{display:flex;justify-content:flex-end;gap:8px}
 
 /* Bottom helm 13th edition additions: list header scope toggle, neutral task item tag, composer 「在：事项名 ×」 pill */
@@ -544,7 +551,6 @@ dialog.mw-dialog.ml-hold-dialog::backdrop{background:var(--scrim)}
   .ml-item-acts{opacity:1}
 }
 @media (max-width:760px){
-  .ml-item-page{padding:20px 16px 48px}
 }
 @media (max-width:540px){
 }

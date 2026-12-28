@@ -1,6 +1,7 @@
 import { CHANGE_UNDOS_HOME_TABLES } from "./change-undos.js";
 import { NOTIFICATION_HOME_TABLES } from "@molis-ai/molis-work-service-notifications";
 import { lstatSync, readdirSync } from "node:fs";
+import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONTEXT_LEDGER_SCHEMA } from "@molis-ai/molis-work-module-context-ledger";
 import { SERVER_DATABASE_BASELINE } from "@molis-ai/molis-work-module-local-collab";
@@ -23,12 +24,17 @@ import { SKILL_TABLES_SQL, SKILL_WORK_TABLES_SQL } from "./agent-definitions/ski
 
 export const HOME_RESTORE_STAGE_PREFIX = "restore-stage-";
 export const HOME_RESTORE_ORIGINALS_PREFIX = "restore-originals-";
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+export const isHomeRestoreName = (name: string): boolean =>
+  isPrefixedUuid(name, HOME_RESTORE_STAGE_PREFIX) || isPrefixedUuid(name, HOME_RESTORE_ORIGINALS_PREFIX);
 
 export function homeRestoreLeftovers(home: string): string[] {
-  let names: string[];
-  try { names = readdirSync(home); } catch { return []; }
-  return names.filter(name => new RegExp(`^(?:${escapeRegExp(HOME_RESTORE_STAGE_PREFIX)}|${escapeRegExp(HOME_RESTORE_ORIGINALS_PREFIX)})[0-9a-f-]+$`, "u").test(name)).sort();
+  try {
+    return readdirSync(home, { withFileTypes: true })
+      .filter(entry => entry.isDirectory() && isHomeRestoreName(entry.name)).map(entry => entry.name).sort();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    throw error;
+  }
 }
 
 export const DISCUSSION_HOME_STORE: HomeStoreDeclaration = {
@@ -108,7 +114,7 @@ export const ASSISTANT_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `$
  * beside that library (in memory for an in-memory one), so it never mixes into the project library.
  */
 export function openHomelessInstallStore(libraryFile: string | undefined): SqliteDatabase {
-  const file = libraryFile && libraryFile !== ":memory:" ? `${libraryFile}-plugin-installs` : ":memory:";
+  const file = libraryFile ? `${libraryFile}-plugin-installs` : ":memory:";
   const db = openSqliteConnection(file);
   try {
     applySqliteBaseline(db, file, HOME_PLUGIN_RUNTIME_BASELINE);

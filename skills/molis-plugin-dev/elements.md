@@ -54,7 +54,7 @@ Use `slot: "side"` for a tool with its own tab. A moved main tab keeps its origi
 
 ## Your plugin and AI
 
-You declare roles, Skills, actions open to `agent`, a conversation and whether it takes work; the platform runs it all (choose among exposing actions to `agent`, declaring `methods` Skills, declaring `agent.roles`, calling `services.model.complete`, starting bounded `services.agents.start` work, or attaching `agent.conversation`). For bounded agent work, keep the id returned by `services.agents.start`. Use `read` to check progress and `stop` to end the task.
+You declare roles (with the permission `agent:run`), Skills, actions open to `agent`, a conversation and whether it takes work; the platform runs it all (choose among exposing actions to `agent`, declaring `methods` Skills, declaring `agent.roles`, calling `services.model.complete`, starting bounded `services.agents.start` work, or attaching `agent.conversation`). For bounded agent work, keep the id returned by `services.agents.start`. Use `read` to check progress and `stop` to end the task.
 
 It works until something is really done when it has a goal. Pass the person's own words as `goal` to `services.agents.start`, or set it on a conversation you keep with `agentConversationActions.setGoal`. The platform checks the goal's tasks at every reply.
 
@@ -70,7 +70,7 @@ Files that must be written or commands that must pass need no action of yours: `
 
 ## Work records
 
-With work recording active, the Host records ordinary action calls at the gateway. A successful call can mean a job was accepted. Only the owner knows when the job actually delivered. Add a record if a consumer needs that distinction and existing receipts cannot supply it.
+With work recording active, the Host records ordinary action calls at the gateway, and for a finished command each object it changed: it reads them from `result_subject` or `input_subject`, and for a command over several objects from the `subjects` you give `services.ui.invalidate` while it runs. Declare those and report nothing about them yourself. A successful call can mean a job was accepted. Only the owner knows when the job actually delivered. Add a record if a consumer needs that distinction and existing receipts cannot supply it.
 
 Use the same public contract for bundled, Studio and installed plugins. Declare a plugin-owned fact in the Manifest's optional `observation.coverage`. The declaration describes coverage. Only reporting writes a fact. Use the Manifest's lowercase `plugin_uuid` as the prefix. The Host supplies the project, actor and installation.
 
@@ -98,7 +98,7 @@ try {
 
 Use the installation's action client directly. Keep business writes and errors outside the reporting block. A failed attempt stays a failure. A later undo refers to the original delivery. Do not send a completion after cancellation or retry a business write when reporting fails. When your plugin only hands the work to another owner, set `work.confirmed_by: { owner, work_ref }` to that owner's delivery, so the two are not counted as two deliveries. The Host links a report made during an AI tool attempt to that attempt by itself; a `tool_call_id` or `parent_run_id` you put in `detail` is dropped. Keep draft text and credentials out of reports. Use `detail` for small codes or counts and `evidence` for an authorized version reference, snapshot input or missing reason.
 
-When checking a new fact, use an isolated Home and a permitted reader. Compare `observation.records.query` with the saved revision. Check `observation.coverage.get` for gaps. For a retry, look for separate attempts and one effective delivery. A declaration or an accepted report alone cannot prove this; keep shared capture and counting rules aligned with the `system.observation` contract (`@molis-ai/molis-work-contracts/services/observation`).
+When checking a new fact, use an isolated Home and a permitted reader. A plugin reads back only what it reported itself; to read the whole project's records, declare `work-records:read` with the reason. The person's own view shows the whole project. Compare `observation.records.query` with the saved revision. Check `observation.coverage.get` for gaps. For a retry, look for separate attempts and one effective delivery. A declaration or an accepted report alone cannot prove this; keep shared capture and counting rules aligned with the `system.observation` contract (`@molis-ai/molis-work-contracts/services/observation`).
 
 ## Publishing a fixed version to a project
 

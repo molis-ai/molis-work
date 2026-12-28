@@ -409,40 +409,28 @@ function handleRecordSelected(workspace: WorkItemLayoutWorkspace, detail: Record
   if (tab.itemId === itemId) {
     // A refresh may publish a new title for the same record. Only its own mounted tab can rename it.
     if (paneTab !== tab.id || !title || title === tab.title) return;
-  } else {
-    const existing = pane.tabs.find((item) => item.plugin === plugin && item.kind === "item" && item.itemId === itemId);
-    if (existing) {
-      if (tab.view === "work") existing.view = "work";
-      workspace.strip.activate(pane.id, existing.id);
-      return;
-    }
-    tab.itemId = itemId;
+    // The frame can send its title before it reports expansion. Applying the layout would select the record again.
+    tab.title = title;
+    workspace.strip.updateTitle(tab);
+    workspace.panes.persist();
+    return;
   }
+  const existing = pane.tabs.find((item) => item.plugin === plugin && item.kind === "item" && item.itemId === itemId);
+  if (existing) {
+    if (tab.view === "work") existing.view = "work";
+    workspace.strip.activate(pane.id, existing.id);
+    return;
+  }
+  tab.itemId = itemId;
   if (title) tab.title = title;
   workspace.panes.apply();
   workspace.panes.persist();
 }
 
-function renameWorkItemTabs(workspace: WorkItemLayoutWorkspace, itemId: string, itemName: string) {
-  let renamed = false;
-  for (const pane of workspace.state.panes) {
-    for (const tab of pane.tabs) {
-      if (tab.kind === "system" && tab.owner === "work-item" && tab.itemId === itemId && tab.title !== itemName) {
-        tab.title = itemName;
-        renamed = true;
-      }
-    }
-  }
-  if (renamed) {
-    workspace.panes.apply();
-    workspace.panes.persist();
-  }
-}
-
 function restoreWorkItemLayout(
   workspace: WorkItemLayoutWorkspace,
   nextId: string | null,
-  detail: { source?: unknown; item_name?: string },
+  detail: { source?: unknown },
   activeItemStorageKey: string,
   switchNumber: number,
   openSource: (source: unknown, itemId: string, generation: number) => void,
@@ -489,17 +477,10 @@ function restoreWorkItemLayout(
   workspace.state = workspace.ops.create();
   workspace.sidePane?.restore();
   workspace.panes.apply();
-  if (nextId) {
+  if (nextId && detail.source) {
     workspace.sidePane?.open("item-contents");
-    if (detail.source) openSource(detail.source, nextId, switchNumber);
-    else
-      document.dispatchEvent(
-        new CustomEvent("molis-work:system-view-open", {
-          detail: { owner: "work-item", id: nextId, title: detail.item_name || nextId },
-          cancelable: true,
-        }),
-      );
-  } else workspace.sidePane?.restore();
+    openSource(detail.source, nextId, switchNumber);
+  } else if (!nextId) workspace.sidePane?.restore();
   workspace.panes.persist();
 }
 
@@ -557,7 +538,6 @@ export function bindWorkItemLayouts(workspace: WorkItemLayoutWorkspace, activeIt
     if (nextId === workspace.currentWorkItemId) {
       if (workspace.openingSource && detail.source && !sourceReadPending)
         openSource(detail.source, nextId!, itemSwitch);
-      if (nextId && detail.item_name) renameWorkItemTabs(workspace, nextId, detail.item_name);
       return;
     }
     for (const node of workspace.panes.collectMounted()) if (!node.hidden) workspace.rememberScroll(node);

@@ -1104,6 +1104,7 @@
     "goals.history.status.removed": "已解除",
     "goals.permission.goals-read.reason": "读取项目里的目标、进展、关系与历史记录",
     "goals.permission.search-read.reason": "查找可引用的对象",
+    "goals.permission.workspace-read.reason": "整理和核对目标时，读取你引用的项目文件",
     "goals.permission.goals-write.reason": "新建、更新和推进项目里的目标",
     "goals.permission.artifacts-read.reason": "读取与目标关联的成果版本",
     "goals.permission.goals-decide.reason": "记录你对目标事项或目标方案的决定",

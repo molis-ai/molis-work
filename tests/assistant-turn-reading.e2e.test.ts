@@ -203,8 +203,10 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
       const frame = document.querySelector('${frame}'), box = frame.getBoundingClientRect();
       return document.elementFromPoint(box.left + ${left}, box.top + ${top}) === frame;
     })()`);
+    await evaluate("window.__surfaceHit = 0; window.addEventListener('molis:surface-interaction', () => { window.__surfaceHit++; }, { once: true })");
     await editor.click("[data-pages-editor] .ProseMirror > p:first-of-type");
     await editor.waitFor("document.activeElement.matches('.ProseMirror')");
+    await waitFor("window.__surfaceHit > 0");
     if (withDiscussion) {
       if (width === 390) {
         assert.equal(await evaluate(discussionOpen), false, "opening the document leaves the phone sheet out of the way");
@@ -230,6 +232,15 @@ test("134-4 what a round made stays under its own answer, a refusal is no failur
       && document.querySelector('${pair}').getAttribute('aria-pressed') === 'true';
   })()`;
   await click(pair);
+  await waitFor(alongside);
+  // The composer now belongs to the answer on the left. The live document uses the right pane's axis.
+  await page.setViewport(1800, 960);
+  await waitFor(alongside);
+  await editor.waitFor(`(() => {
+    const box = document.querySelector("[data-pages-editor]").getBoundingClientRect();
+    return innerWidth > 960 && box.width > 0 && Math.abs(box.left + box.right - innerWidth) <= 2;
+  })()`);
+  await page.setViewport(1440, 900);
   await waitFor(alongside);
   await editor.click("[data-pages-editor] .ProseMirror > p:first-of-type");
   await editor.waitFor("document.activeElement.matches('.ProseMirror')");

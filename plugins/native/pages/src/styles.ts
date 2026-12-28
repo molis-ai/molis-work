@@ -122,8 +122,9 @@ const PAGES_BASE_STYLES = `
   [data-pages="workbench"] .pages-block-menu,
   [data-pages="workbench"] .pages-block-ghost { position: fixed; }
   .pages-workspace {
-    /* The room beside the text for a block's handle. It follows the pane, not the window. */
-    --pages-gutter: clamp(24px, 6cqi, 64px);
+    /* Reserve the block handle's room on both sides of the text. */
+    --pages-gutter: clamp(24px, 6cqi, 48px);
+    --pages-start: var(--mw-document-start, max(24px, 50% - 23rem));
     display: flex; flex-direction: column; gap: 0;
     flex: 1; min-height: 0; overflow: auto;
     background: var(--content-paper, var(--paper));
@@ -135,8 +136,8 @@ const PAGES_BASE_STYLES = `
   [data-pages="directory"] .mw-entry-status { grid-column: 2; }
   body.immersive-workbench [data-pages="directory"] .mw-stage-entry .plugin-stage-meta { display: block; grid-column: 3; text-align: end; font-variant-numeric: tabular-nums; color: var(--muted); }
   .pages-title {
-    flex: none; display: block; box-sizing: border-box; width: min(46rem, calc(100% - 48px)); margin: 48px auto 4px;
-    padding: 0 24px 0 var(--pages-gutter); border: 0; border-radius: 0; background: transparent;
+    flex: none; display: block; box-sizing: border-box; width: min(46rem, calc(100% - 48px)); margin: 48px auto 4px var(--pages-start);
+    padding: 0 var(--pages-gutter); border: 0; border-radius: 0; background: transparent;
     color: var(--content-ink, var(--ink)); font-size: 40px; line-height: 1.2; font-weight: 600;
     letter-spacing: -0.03em;
     /* Says it is cut while not being edited. */
@@ -154,11 +155,11 @@ const PAGES_BASE_STYLES = `
   }
   .pages-editor-host {
     position: relative;
-    width: min(46rem, calc(100% - 48px)); margin: 0 auto 64px;
+    width: min(46rem, calc(100% - 48px)); margin: 0 auto 64px var(--pages-start);
     min-height: 12rem;
   }
   .pages-editor-host .ProseMirror {
-    min-height: 12rem; padding: 4px 24px 120px var(--pages-gutter);
+    min-height: 12rem; padding: 4px var(--pages-gutter) 120px;
     color: var(--content-ink, var(--ink)); font-size: 15px; line-height: 1.75;
     caret-color: var(--content-ink, var(--ink));
     white-space: pre-wrap; overflow-wrap: break-word;
@@ -886,7 +887,7 @@ const PAGES_BASE_STYLES = `
   }
   /* A phone: the text takes the pane, and the gutter holds the grip alone. "/" still inserts a block. */
   @container plugin-stage (max-width: 560px) {
-    .pages-title, .pages-editor-host { width: calc(100% - 16px); }
+    .pages-title, .pages-editor-host { width: calc(100% - 16px); margin-inline: 8px; }
     .pages-block-handle { width: 22px; [data-pages-plus] { display: none; } }
   }
   @media (max-height: 280px) {
@@ -1001,7 +1002,7 @@ const PAGES_COMMENT_STYLES = `
       }
       footer { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
       [data-comment-ai] {
-        flex: none; padding: 0 7px; color: var(--ink-soft); white-space: nowrap;
+        flex: none; gap: 0; padding: 0 7px; color: var(--ink-soft); white-space: nowrap;
         &:hover { background: var(--nav-hover); text-decoration: none; }
         &[aria-pressed=true] { color: var(--accent); background: var(--nav-active); }
       }
@@ -1034,8 +1035,9 @@ const PAGES_COMMENT_STYLES = `
   @container page-comments (height < 360px) {
     .pages-comments:has(:is([data-comment-failure], [data-comment-scope]):not([hidden])):has([data-comment-form]:not([hidden])) {
       .pages-comment-context { display: block; flex: 1 1 0; min-height: 44px; overflow: auto; }
-      [data-comment-failure] { flex: none; margin-inline: 12px; padding: 0; max-height: max(44px, 28cqh); overflow: auto; }
-      [data-comment-error] { display: flex; align-items: center; gap: 6px; }
+      /* Leave the mode switch, reply and editor three touch rows plus the form's insets. */
+      [data-comment-failure] { flex: none; margin-inline: 12px; padding: 0; max-height: clamp(44px, 28cqh, 100cqh - 138px); overflow: auto; }
+      [data-comment-error] { display: flex; align-items: start; gap: 6px; }
       .mw-failure-actions { flex: none; max-width: 50%; margin-top: 0; }
     }
   }
@@ -1053,8 +1055,51 @@ const PAGES_COMMENT_STYLES = `
         [data-comment-replying] { grid-column: 1 / -1; }
         [data-comment-draft] { max-height: 2lh; }
         footer { margin-top: 0; gap: 3px; }
-        [data-comment-shortcut]:not([data-waiting=true]) { display: none; }
+        [data-comment-shortcut] { display: none; }
+        /* The disabled button already names the reason. Show it in the same slot
+           as the send icon rather than consuming a third row of the panel. */
+        [data-comment-shortcut][data-waiting=true] + [data-comment-send]:disabled {
+          width: 70px; height: 44px; border-radius: var(--r-control); white-space: normal;
+          font-size: 11px; line-height: 1.2; color: var(--muted); background: var(--surface-soft);
+          svg { display: none; }
+          &::before { content: attr(aria-label); }
+        }
       }
+    }
+  }
+  /* A narrow tool column has room for two controls across. Put the actions beside
+     the reply and draft instead of squeezing the field between both actions. */
+  @container page-comments (width < 260px) {
+    .pages-comments {
+      form[data-comment-form] { padding-inline: 4px; }
+      [data-molis-failure-step] { padding-inline: 2px; }
+      .pages-comment-composer {
+        padding-inline: 3px;
+        [data-comment-replying] { min-width: 0; gap: 2px; padding-inline-start: 4px; }
+        [data-comment-ai] { padding-inline: 2px; min-width: 44px; }
+        [data-comment-ai] span { display: none; }
+      }
+    }
+  }
+  @container page-comments (width < 260px) and (height < 300px) {
+    .pages-comments .pages-comment-composer {
+      grid-template-columns: minmax(0, 1fr) 24px 44px; column-gap: 2px;
+      [data-comment-replying] { grid-column: 1 / 3; }
+      [data-comment-draft] { grid-area: 2 / 1 / 3 / 3; }
+      [data-comment-replying][hidden] + [data-comment-draft] { grid-row: 1 / 3; }
+      footer { display: contents; }
+      [data-comment-ai] { grid-area: 1 / 3; }
+      [data-comment-send] { grid-area: 2 / 3; margin-inline: 0; justify-self: center; }
+      &:has([data-comment-shortcut][data-waiting=true]) {
+        [data-comment-draft] { grid-column-end: 2; }
+        [data-comment-send] { grid-column: 2 / 4; }
+      }
+    }
+  }
+  @container page-comments (width < 185px) and (height < 300px) {
+    .pages-comments .pages-comment-composer [data-comment-replying] {
+      strong { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      span { white-space: pre-wrap; max-height: 2lh; overflow: auto; text-overflow: clip; }
     }
   }
   @media (pointer: coarse) {
@@ -1064,7 +1109,7 @@ const PAGES_COMMENT_STYLES = `
     /* Four touch rows fit in the shortest stack: mode, recovery, reply and send.
        Spend the remaining height on the thread, keeping each target at 44px. */
     @container page-comments (height < 230px) {
-      .pages-comments:has([data-comment-replying]:not([hidden])) {
+      .pages-comments:has([data-comment-form]:not([hidden])) {
         .pages-comment-context { display: block; flex: 1 1 0; min-height: 44px; overflow: auto; }
         .mw-toggle-group, .pages-comment-composer { padding-block: 0; }
         [data-comment-form] { padding-block: 2px 4px; }

@@ -1,4 +1,5 @@
 import { withPersonNotices } from "./notifications/person-notices.js";
+import { validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -432,6 +433,15 @@ function refuseBrokenLocaleFiles(words: PluginLocaleReader, locale: string): voi
   refuseLocaleProblems(read.length > 0 ? read : inspectLocaleSet(packs, { default: words.default }));
 }
 
+/**
+ * A run on its own has no other plugin in it, so an action of another provider that the declaration names cannot be looked up here: it is
+ * checked when the package is installed. Everything the declaration says of the plugin itself is checked now, and the author is told what.
+ */
+function assertDevelopedPresentation(manifest: PluginManifest): void {
+  const problems = validatePresentationDeclaration(manifest);
+  if (problems.length) throw pluginErrors.declaration_invalid(problems.join("\n"), { key: "common.error.invalid" });
+}
+
 async function developPlugin(input: PluginDevelopmentInput, options: Parameters<typeof runPluginDevelopment>[1], definition: Awaited<ReturnType<typeof loadDevelopmentPlugin>>,
   words: PluginLocaleReader | null, locale: string | null): Promise<PluginDevelopmentResult> {
   const needsPartition = definition.manifest.databases?.partition !== undefined && !options.partitionScope;
@@ -442,7 +452,8 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
     ? partitionPluginScope(home.directory, options.project_id, definition.manifest.plugin_uuid, installIdentity(definition.manifest))
     : undefined);
   if (!options.partitionScope && partitionScope) mkdirSync(partitionScope.root, { recursive: true, mode: 0o700 });
-  const runtime = new PluginRuntime(options.repository, new PluginHostExecutor({ ...options, ...(home ? { home } : {}), ...(partitionScope ? { partitionScope } : {}), record: id => options.repository.get(id), localePacks: given => definitionOrigin(given) === definition ? words : null }), { installationChanged: () => pluginChanged(home?.directory), actions: options.actions, owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([definition]) } });
+  const runtime = new PluginRuntime(options.repository, new PluginHostExecutor({ ...options, ...(home ? { home } : {}), ...(partitionScope ? { partitionScope } : {}), record: id => options.repository.get(id), localePacks: given => definitionOrigin(given) === definition ? words : null }), { installationChanged: () => pluginChanged(home?.directory), actions: options.actions, owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([definition]) },
+    assertPresentation: assertDevelopedPresentation });
   const installed = runtime.install({ definition, deployment: "local", ...(input.grants === undefined ? {} : { grants: input.grants }), retain_private_data: true });
   const id = installed.install.install_id;
   const inEffect = () => { const state = runtime.get(id)?.state; return state === "installed" || state === "running"; };

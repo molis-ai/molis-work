@@ -1,3 +1,5 @@
+import { findPage, load as loadSettingsClient, prepare } from "./elements.js";
+
 // Preserve the settings document and unsaved input when opening another page over Home.
 export function mountHomeSettings(DEFAULTS: string, HOME_QUERY_EXTRAS: Readonly<Record<string, string>>) {
   const declared = (table: Readonly<Record<string, string>>, key: string) =>
@@ -8,6 +10,16 @@ export function mountHomeSettings(DEFAULTS: string, HOME_QUERY_EXTRAS: Readonly<
     for (const [key, value] of new URLSearchParams(search || "")) if (allowed.includes(key)) kept.append(key, value);
     const text = kept.toString();
     return text ? "?" + text : "";
+  };
+  const prepareSubscription = () =>
+    globalThis.molisWorkBindSubscriptionSettings?.prepare() ?? prepare("subscription");
+  const bindSubscription = (scope: HTMLElement) => {
+    if (globalThis.molisWorkBindSubscriptionSettings) {
+      globalThis.molisWorkBindSubscriptionSettings(scope);
+      return;
+    }
+    const root = findPage(scope, "[data-subscription-settings]");
+    if (root) loadSettingsClient("subscription", root, (client) => client.mount(root));
   };
   const dialog = document.querySelector<HTMLDialogElement>("[data-home-model-settings]")!;
   const content = dialog.querySelector<HTMLElement>("[data-home-model-content]")!;
@@ -22,10 +34,16 @@ export function mountHomeSettings(DEFAULTS: string, HOME_QUERY_EXTRAS: Readonly<
     pending?.abort();
     const controller = (pending = new AbortController());
     address = href;
-    const models = new URL(href, location.origin).pathname === "/settings/models",
-      key = models ? "models" : "connections";
+    const pathname = new URL(href, location.origin).pathname;
+    const models = pathname === "/settings/models";
+    const subscription = pathname === "/settings/subscription";
+    const key = models ? "models" : subscription ? "subscription" : "connections";
     dialog.querySelector("h2")!.textContent = globalThis.t.text(
-      models ? "workbench.home-model-settings.models" : "workbench.home-model-settings.account-connection",
+      models
+        ? "workbench.home-model-settings.models"
+        : subscription
+          ? "workbench.subscription.title"
+          : "workbench.home-model-settings.account-connection",
     );
     back.hidden = models;
     content.replaceChildren();
@@ -36,7 +54,12 @@ export function mountHomeSettings(DEFAULTS: string, HOME_QUERY_EXTRAS: Readonly<
     const reuse = cached && (models || cached.dataset.cachedHref === href);
     if (reuse) {
       content.append(cached);
+      if (subscription) {
+        bindSubscription(cached);
+        return;
+      }
       if (!models) return;
+      globalThis.molisWorkBindModelSettings(cached);
     }
     status.hidden = false;
     status.textContent = globalThis.t.text("workbench.home-model-settings.loading");
@@ -51,9 +74,15 @@ export function mountHomeSettings(DEFAULTS: string, HOME_QUERY_EXTRAS: Readonly<
         fallback: globalThis.t.text("workbench.home-model-settings.cannot-load-model-settings"),
       });
       const page = new DOMParser().parseFromString(html, "text/html");
-      const document = page.querySelector<HTMLElement>(models ? "[data-model-settings]" : "[data-connectors-settings]");
+      const document = page.querySelector<HTMLElement>(
+        models ? "[data-model-settings]" : subscription ? "[data-subscription-settings]" : "[data-connectors-settings]",
+      );
       if (!document) throw new Error(globalThis.t.text("workbench.home-model-settings.model-settings-page-incomplete"));
-      if (!reuse) await (models ? globalThis.molisWorkBindModelSettings : globalThis.molisWorkBindConnectorsSettings).prepare();
+      if (!reuse) {
+        if (models) await globalThis.molisWorkBindModelSettings.prepare();
+        else if (subscription) await prepareSubscription();
+        else await globalThis.molisWorkBindConnectorsSettings.prepare();
+      }
       if (controller.signal.aborted) return;
       if (reuse) {
         // Refresh connection choices after managing accounts without replacing unsaved model inputs.
@@ -84,6 +113,7 @@ export function mountHomeSettings(DEFAULTS: string, HOME_QUERY_EXTRAS: Readonly<
               if (first || ready) globalThis.document.dispatchEvent(new CustomEvent("molis-work:model-ready"));
             },
           });
+        else if (subscription) bindSubscription(document);
         else {
           let connectionAddress = url;
           globalThis.molisWorkBindConnectorsSettings(document, {
@@ -132,7 +162,7 @@ export function mountHomeSettings(DEFAULTS: string, HOME_QUERY_EXTRAS: Readonly<
     }
     if (
       url.origin !== location.origin ||
-      !["/settings/models", "/settings/connectors", "/settings/connections"].includes(url.pathname)
+      !["/settings/models", "/settings/connectors", "/settings/connections", "/settings/subscription"].includes(url.pathname)
     )
       return false;
     if (!dialog.open) dialog.showModal();

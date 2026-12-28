@@ -1,5 +1,6 @@
 import type { PromptReplyLanguage } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { activeUiIntlLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SHELF_PLUGIN_ID, type ShelfItemKind, type ShelfMethodRecipe, type ShelfRecipeAvailability } from "./contract.js";
 
 interface ButtonInstruction {
@@ -223,3 +224,9 @@ export const SHELF_BUTTONS: readonly ShelfButton[] = [
     default_choice: "full",
   },
 ];
+
+/** The choice an action stands on until the person picks one: a translation goes into the reader's own language, when it is on the list. */
+export function defaultChoice(button: ShelfButton): string {
+  const reader = button.recipe === "translate" ? activeUiIntlLocale()?.split("-")[0] : undefined;
+  return button.choices.find(choice => choice.id === reader)?.id ?? button.default_choice;
+}

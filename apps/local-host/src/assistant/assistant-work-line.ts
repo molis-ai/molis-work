@@ -9,6 +9,7 @@ import { assistantErrors } from "./assistant-errors.js";
 import type { PersonActions } from "./assistant-executor.js";
 import { reviewWordsText } from "./assistant-present.js";
 import { workPartition } from "./assistant-service-shared.js";
+import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredPathNote, StoredWork } from "./assistant-store.js";
 
 /**
@@ -17,7 +18,7 @@ import type { AssistantStore, StoredPathNote, StoredWork } from "./assistant-sto
  * knows it records itself (an answer, an approval, an object made); the round only says which item it works for and what nothing else shows.
  */
 const PROVIDER = "system.assistant.rules";
-const ASSISTANT_WORK_KIND = "assistant_work";
+export const ASSISTANT_WORK_KIND = "assistant_work";
 type Client = Pick<PersonActions, "invoke">;
 const mainline = (capability_id: string) => ({ capability_id, provider_id: MAINLINE_PROVIDER_ID });
 const conversation = (work: Pick<StoredWork, "work_id">): ActionSubject => ({ kind: ASSISTANT_WORK_KIND, id: work.work_id });
@@ -28,7 +29,11 @@ export async function workItemOf(work: StoredWork, client: Client): Promise<Work
   if (work.work_item_id) return (await items()).items.find(item => item.item_id === work.work_item_id);
   const { targets } = await client.invoke(mainline(mainlineItemActions.holdsList.capability_id), { subject: conversation(work) }) as { targets: ActionSubject[] };
   if (!targets.length) return undefined;
-  const { items: all, completed } = await items(), open = targets.flatMap(target => all.find(item => item.item_id === target.id && !completed.includes(item.item_id)) ?? []);
+  return onlyOpenHolder(await items(), targets);
+}
+
+export function onlyOpenHolder({ items, completed }: MainlineReadResult["mainline"], targets: readonly ActionSubject[]) {
+  const open = targets.flatMap(target => items.find(item => item.item_id === target.id && !completed.includes(item.item_id)) ?? []);
   return open.length === 1 ? open[0] : undefined;
 }
 
@@ -44,6 +49,34 @@ export async function keepMade(work: StoredWork, made: ActionSubject, client: Cl
     await client.invoke(mainline(mainlineItemActions.holdsBind.capability_id), { subject: made, target: { kind: WORK_ITEM_KIND, id: item.item_id } });
     return;
   }
+}
+
+/** Only the person's readable conversations with an unambiguous matter, as in workItemOf. Never project a title or a word from a conversation.
+ * A creation stays a creation across edits and is never suggested back to a person who removed the link. */
+export async function matterEvidence(
+  { store, actorId }: { store: Pick<AssistantStore, "get" | "relations" | "changesIn">; actorId: string },
+  projectId: string, itemId: string, conversations: readonly string[], heldBy: (subject: ActionSubject) => Promise<string | undefined>,
+) {
+  const evidence = new Map<string, { subject: ActionSubject; reason: "created" | "updated" | "material" }>();
+  const record = ({ kind, id }: ActionSubject, reason: "created" | "updated" | "material") => {
+    const key = kind + ":" + id, was = evidence.get(key);
+    if (kind === ASSISTANT_WORK_KIND || kind === WORK_ITEM_KIND || was?.reason === "created" || (was && reason === "material")) return;
+    evidence.set(key, { subject: { kind, id }, reason });
+  };
+  for (const id of conversations) {
+    let work: StoredWork;
+    try { work = store.get(actorId, id); }
+    catch (error) {
+      // The conversation may have disappeared after the list was read.
+      if (error instanceof ActionError && error.code === "assistant.not_found") continue;
+      throw error;
+    }
+    if (work.archived || work.delegated_by || work.reply_target || workPartition(work) !== projectId) continue;
+    if ((work.work_item_id ?? await heldBy(conversation(work))) !== itemId) continue;
+    for (const { subject, change } of store.changesIn(id)) if (change) record(subject, change);
+    for (const row of store.relations.forWork(identity(work))) if (row.relation === "material") record(row.object, "material");
+  }
+  return evidence;
 }
 
 /** What the person answered, in the words they were asked in and theirs: one note a question. One left empty settled nothing. */
@@ -81,14 +114,14 @@ export const lineOrder = (path: WorkPath): AssistantLineOrder => ({
   ahead: path.ahead.map(step => ({ ...row(step), how: step.way.code, ...("at" in step.way && step.way.at !== null ? { day: step.way.at } : {}) })), quiet: path.idle });
 
 /** The person's line and its task table, read as them through the mainline service and put in order by the rule their page runs. */
-export async function readPersonPath(client: Client, putOffs: WorkPathInput["putOffs"], at = new Date()): Promise<{ path: WorkPath; table: WorkLineReadResult["table"] }> {
+export async function readPersonPath(client: Client, putOffs: WorkPathInput["putOffs"], at = new Date()): Promise<{ path: WorkPath; table: WorkLineReadResult["table"]; mainline: MainlineReadResult["mainline"]; issues: WorkLineReadResult["issues"] }> {
   const now = at.toISOString();
   const [line, read] = await Promise.all([
     client.invoke(mainline(mainlineActions.line.capability_id), workLineWindow(at.getTime())) as Promise<WorkLineReadResult>,
     client.invoke(mainline(mainlineItemActions.read.capability_id), { counts: true }) as Promise<MainlineReadResult>]);
   const key = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
   const items = new Map([...read.counts?.task_items ?? [], ...read.counts?.subject_items ?? []].map(one => [key(one.subject), one.item_id]));
-  return { table: { ...line.table, tasks: toldOnce({ tasks: line.table.tasks, events: [] }).tasks }, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: read.mainline, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(key(subject)),
+  return { mainline: read.mainline, issues: line.issues, table: { ...line.table, tasks: toldOnce({ tasks: line.table.tasks, events: [] }).tasks }, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: read.mainline, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(key(subject)),
     completes: new Set(read.sources.filter(source => source.complete).map(source => source.kind)), putOffs, now, dayOf: value => localDate(new Date(value)) }) };
 }
 

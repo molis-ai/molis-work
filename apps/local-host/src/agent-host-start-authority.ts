@@ -43,8 +43,8 @@ import { shippedOwnerManifest } from "./host-surfaces.js";
 import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from "./mcp-action-client.js";
 import { assertMemories, memoryForAgentRun } from "./memory/memory-host.js";
 import { skillConsumerOf } from "./memory/memory-plugin-scene.js";
-import { servicePermission } from "./permission-host.js";
-import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, hostServiceEffect } from "./plugin-callers.js";
+import { declaredAndHeld, servicePermission } from "./permission-host.js";
+import { ACTIONS_DELEGATE_PERMISSION, artifactReadCallers, carriedPermissions, hostServiceEffect, WORKSPACE_READ_PERMISSION } from "./plugin-callers.js";
 import { RoundChanges, undoneFor } from "./plugin-changes.js";
 import { connectedAccountServices, spacePlugins } from "./plugin-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
@@ -153,7 +153,6 @@ export async function startAuthority(
   const pluginRoles = caller && manifest?.agent ? projectPluginRoles(homeDirectory ?? resolveConfiguredHome(), runtime.project_id,
     pluginInstallRecords(runtime.store.db), () => localHost.shelf?.records() ?? []) : null;
   const original = currentOriginalInput(caller);
-  const places = await runPlaces(options, runtime.project_id);
   const reference = { project_id: runtime.project_id, storage_key: runtime.store.path };
   const projectRecord = caller ? pluginInstallRecords(runtime.store.db).get(caller.install_id) : undefined;
   const record = caller ? projectRecord ?? localHost.shelf?.installation(caller.install_id) ?? null : null;
@@ -168,11 +167,17 @@ export async function startAuthority(
   // `dependencyCaller`): the plugins it came through stay in the question (C-11) and the installations whose artifacts it may read stay
   // as they were, so what the Host reads for it is never wider than the plugin's own call.
   const invocation = currentPluginInvocation(), outer = invocation && invocation.install_id === caller?.install_id ? invocation : undefined;
+  // Whoever had this plugin start the round is given what comes of it, so what they may not read is kept from it (S-observation-records ⑭).
+  const given = [...new Set([...(outer?.caller.answers_plugins ?? []), ...(enclosingPluginsOf(outer?.caller, pluginId).enclosing_plugins ?? [])])];
   const behind = workBehind(pieces_of_work ? { pieces_of_work } : outer?.caller), narrowed = reads !== undefined || report !== undefined;
   const starterContext = resolveTurnContextStarter(outer && "definition" in outer ? outer.caller.context_reader : undefined, turn_context);
   const starter = startedBy(invocation, !!handed?.scheduled);
   const instruction = handed?.scheduled ?? handed?.pageInstruction;
   const holds = servicePermission(() => localHost.permissions?.service, projectRecord ? runtime.project_id : null);
+  // The round's tools read the project's files, and what they read comes back to the plugin: without that permission it is given no folder (decision 127).
+  const permissions = localHost.permissions?.service;
+  const readsFiles = !caller || permissions !== undefined && declaredAndHeld(permissions, pluginId, runtime.project_id, [WORKSPACE_READ_PERMISSION]);
+  const places = readsFiles ? await runPlaces(options, runtime.project_id) : { writable: [], directories: undefined, worktrees: async () => [] };
   // The installation's own call with its own grants: how a round reads as the plugin that starts it, never as the round or the person.
   const asPlugin: ActionCallContext | undefined = caller && record ? { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal,
     // What the installation holds now, as the permission service answers it in its space (perm-11b).
@@ -218,6 +223,7 @@ export async function startAuthority(
     manifest: declared?.manifest ?? { roles: [] },
     // A round works in a read-write folder or one of the Host's worktrees of the default directory, never in a read-only folder (SSC-15).
     authorizedDirectories: places.writable.map(folder => folder.canonical_path),
+    ...(readsFiles ? {} : { noFolderFor: () => new ActionError("actions.plugin_permission", `Plugin does not declare or hold ${WORKSPACE_READ_PERMISSION}, so its rounds are given no project folder`, { text_key: "workbench.kernel.error.plugin-permission" }) }),
     ...(places.directories ? { directories: places.directories } : {}),
     worktrees: places.worktrees,
     // Called by agent-host once a start in a folder was checked, never by listing: a default location is made only to be used.
@@ -232,9 +238,9 @@ export async function startAuthority(
       ...(named?.named.from === "host" ? { delegated: { refs: named.named.refs, person: { actor_id: named.person.actor_id,
         project_id: runtime.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [SKILLS_READ_PERMISSION], call_id: callId, locale } } } : {}),
       named: named?.named.refs ?? [], consumer: skillConsumerOf(pluginId, runtime.project_id, homeDirectory) }) : {}),
-    // The person's picks for a round are read as the plugin itself would read them: the same two actions, with its own call and grants.
-    ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(readSignal ? { signal: readSignal } : {}) })), readSignal),
-      sourceStands: pluginSourceStands(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, ...(caller.signal ? { signal: caller.signal } : {}) }))) } : {}),
+    // The person's picks for a round are read as the plugin itself would read them: the same two actions, with its own call and grants, marked `for_model` so pieces kept from AI are refused.
+    ...(caller && asPlugin ? { materialReaders: pluginMaterialReaders(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, for_model: true as const, ...(readSignal ? { signal: readSignal } : {}) })), readSignal),
+      sourceStands: pluginSourceStands(bindActionClient(localHost.actionClient(reference), () => ({ ...asPlugin, for_model: true as const, ...(caller.signal ? { signal: caller.signal } : {}) }))) } : {}),
     mcp_owner: { project_id: runtime.project_id, plugin_id: pluginId },
     space: () => {
       try { return spacePlugins(runtime.project_id, homeDirectory ?? resolveConfiguredHome()); }
@@ -244,7 +250,7 @@ export async function startAuthority(
       try { return connectedAccountServices(homeDirectory ?? resolveConfiguredHome()); }
       catch (error) { hostLog.warn("agent-host", "connected_services_unreadable", error, { project_id: runtime.project_id }); throw error; }
     },
-    actions: roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, narrowed, reads, report }),
+    actions: roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, given, answered: options.answered, narrowed, reads, report }),
     ...(pluginRoles && caller ? { roles: () => spaceRoles(homeDirectory, caller.actor_id, runtime.project_id, pluginRoles), resolveCharacter: (choice, actorId) => resolveRoleCharacter(homeDirectory, actorId, runtime.project_id, choice, pluginRoles),
       readCharacter: (version, actorId) => readCurrentRole(homeDirectory, actorId, runtime.project_id, version, pluginRoles) } : {}),
     // The platform memory under the Agent work switch: the person's and this project's, where they apply.
@@ -266,16 +272,21 @@ interface RoundActionPortInput {
   readonly callId: string;
   readonly locale: string | undefined;
   readonly behind: ReturnType<typeof workBehind>;
+  readonly given: readonly string[];
+  readonly answered: AgentHostCompositionOptions["answered"];
   readonly narrowed: boolean;
   readonly reads: boolean | undefined;
   readonly report: PluginRoundReport | undefined;
 }
 
 /** Builds the round's action gateway port: scoped discovery, undo tracking, review preparation and live re-authorization. */
-function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, narrowed, reads, report }: RoundActionPortInput): NonNullable<AgentStartAuthority["actions"]> {
-  return async (runtimeId, { validate, session, skillRound, memory, context, pieces_of_work } = {}) => {
+function roundActionPort({ localHost, homeDirectory, runtime, pluginId, caller, reference, roundPrincipal, callId, locale, behind, given, answered, narrowed, reads, report }: RoundActionPortInput): NonNullable<AgentStartAuthority["actions"]> {
+  return async (runtimeId, { validate, session, skillRound, memory, context, pieces_of_work, sent_from } = {}) => {
     // A round says whose work it is itself; a look outside of any goes by the call it is made in.
-    const forWork = pieces_of_work ? pieces_of_work.length ? { pieces_of_work } : {} : behind;
+    // Whoever is given what comes of this conversation, in every round there, whoever began the round.
+    const answers = new Set([...given, ...(session ? await answered?.(runtimeId, sent_from ?? session.session_id) ?? [] : [])]);
+    answers.delete(pluginId);
+    const forWork = { ...(pieces_of_work ? pieces_of_work.length ? { pieces_of_work } : {} : behind), ...(answers.size ? { answers_plugins: [...answers] } : {}) };
     const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, spaces: [...memory.spaces] } : undefined;
     // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
     // must also allow every action. A read-only round admits project reads and registered Home MCP tools only. The session is checked by the Host,

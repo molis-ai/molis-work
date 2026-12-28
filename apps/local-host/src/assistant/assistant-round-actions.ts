@@ -5,6 +5,7 @@ import { ARRANGEMENT_SESSION } from "@molis-ai/molis-work-contracts/services/arr
 import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, onRoundStopped, type AgentStartAuthority, type ReferenceKindProblem } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentActionStep, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -14,6 +15,8 @@ import { actionKey, directEligible } from "../change-undos.js";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
+import { declaredAndHeld } from "../permission-host.js";
+import { handedOver } from "../plugin-callers.js";
 import { type WebLocale, dateTimeLocale } from "../web-locale.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
@@ -48,8 +51,20 @@ function observeUnsettledCommand(view: ActionView | undefined, call: Promise<unk
 
 export const actionReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
+/**
+ * What comes of a conversation a plugin opened goes to it, so what is the person's own is read there only while that plugin declares and holds
+ * it (decision 127): their files and conversations, what is in their connected accounts, and what an action asks every plugin for by name (Feed).
+ * Its own actions are its own.
+ */
+export function mayBeGiven(permissions: Pick<UnifiedPermissionService, "check" | "holdsService"> | undefined, plugin: string, space: string | null, view: Pick<ActionView, "action" | "provider">): boolean {
+  if (view.provider.plugin_id === plugin) return true;
+  const { permissions: named, explicit_plugin_permissions = [] } = view.action, declared = [...handedOver(named), ...explicit_plugin_permissions], account = named.includes(PLUGIN_CONNECTIONS_PERMISSION);
+  return (!declared.length || permissions !== undefined && declaredAndHeld(permissions, plugin, space, declared))
+    && (!account || permissions?.holdsService({ plugin_uuid: plugin, space, permission: PLUGIN_CONNECTIONS_PERMISSION, effect: "external_send" }) === true);
+}
+
 function upsRefusesAssistantAction(
-  permissions: Pick<UnifiedPermissionService, "check">,
+  permissions: Pick<UnifiedPermissionService, "check" | "holdsService">,
   view: Omit<ActionView, "availability">,
   caller: ActionCallContext,
 ): boolean {
@@ -63,14 +78,14 @@ function upsRefusesAssistantAction(
     capability: capability.action(view.capability_id),
     effect: view.action.effect,
   });
-  return decision.verdict === "deny";
+  return decision.verdict === "deny" || caller.answers_plugins?.some(plugin => !mayBeGiven(permissions, plugin, caller.project_id || null, view)) === true;
 }
 
 export function assistantActionRows<View extends Omit<ActionView, "availability">>(
   catalog: readonly View[],
   caller: ActionCallContext,
   disabled: ReadonlySet<string>,
-  permissions: Pick<UnifiedPermissionService, "check">,
+  permissions: Pick<UnifiedPermissionService, "check" | "holdsService">,
 ): View[] {
   if (!permissions) throw assistantErrors.authority("Assistant permission service missing", { key: "common.error.invalid" });
   return catalog.filter(view => view.action.audiences.includes("agent") && (!view.provider.project_id || view.provider.project_id === caller.project_id)
@@ -85,6 +100,7 @@ export const assistantActionContext = (work: StoredWork, options: { call_id?: st
   ...(work.session_id ? { runtime_session_id: work.session_id } : {}), project_id: workPartition(work),
   audience: "agent", principal: { kind: "assistant" }, permissions: [], locale: options.locale, signal: options.signal,
   ...(work.handed_for ? { pieces_of_work: work.handed_for } : {}),
+  ...(work.opened_by ? { answers_plugins: [work.opened_by] } : {}),
   // An arranging conversation sees the arranging actions and no others; any other conversation never sees them.
   ...(work.arrangement ? { agent_session: ARRANGEMENT_SESSION } : {}),
   // The work speaks for itself in the platform's requirements and acceptance (S-acceptance-subject-owner, S-assistant-delivery-own-object).
@@ -209,7 +225,7 @@ export function assistantRoundActions(
 }
 
 type RoundActionHost = Pick<HostActionClients & HostActionDirectory, "inspectActions" | "inspectActionMetadata" | "actionClient" | "prepareActionReview">
-  & { readonly permissions: { readonly service: Pick<UnifiedPermissionService, "check"> } | undefined }
+  & { readonly permissions: { readonly service: Pick<UnifiedPermissionService, "check" | "holdsService"> } | undefined }
   & Partial<Pick<HostActionDirectory & HostHomeParts, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "holdMcpTool">>;
 
 function createRoundActionCatalog(

@@ -43,6 +43,39 @@ async function opened(t: TestContext) {
   return { env, page, project, other, own, write, stored, at, press, until, open, row, beside, show };
 }
 
+test("Memory opens from You in both spaces and stays out of the plugin picker, its search and the new-tab list", { timeout: 120_000 }, async t => {
+  const f = await opened(t), kept = await f.write("通知先写时间", { spaces: ["*"] });
+  const plugins = "[data-bar-menu=plugins]", memory = "#mw-account-menu [data-work-surface-open=memory]";
+  for (const [space, width] of [[f.project.project_id, 1440], [PERSONAL_SPACE_PROJECT_ID, 390]] as const) {
+    const path = `/projects/${space}/`;
+    await f.page.viewport(width, 960);
+    await f.page.command("Page.navigate", { url: f.env.origin + path });
+    await f.until(`location.pathname === "${path}" && document.readyState === "complete" && ${f.at(memory)} && globalThis.molisWorkOpenPlugin`);
+    await f.page.click(plugins);
+    await f.until(`${f.at("[data-plugin-panel] [data-plugin-tile=sessions]")}?.checkVisibility()`);
+    assert.equal(await f.page.evaluate(`!!${f.at("[data-plugin-panel] [data-plugin-tile=memory]")}`), false);
+    await f.page.click("[data-plugin-find]");
+    await f.page.command("Input.insertText", { text: say("title") });
+    await f.until(`${f.at("[data-plugin-panel]")}.hasAttribute("data-finding")`);
+    assert.equal(await f.page.evaluate(`!!${f.at("[data-plugin-panel] [data-work-surface-open=memory]")}`), false);
+    await f.page.click(plugins);
+    if (width === 1440) {
+      await f.page.click("[data-titlebar-tabs] [data-tab-add]");
+      await f.until(`${f.at("[data-plus-open=sessions]")}?.checkVisibility()`);
+      assert.equal(await f.page.evaluate(`!!${f.at("[data-plus-open=memory]")}`), false);
+      await f.press("Escape");
+    }
+    await f.page.click("[data-bar-you]");
+    await f.page.click(memory);
+    await f.until(`${f.at(f.row(kept.memory_id))}?.checkVisibility()`);
+    assert.equal(await f.page.evaluate(`${f.at(f.row(kept.memory_id))}.textContent.includes("通知先写时间")`), true);
+    if (width === 1440) {
+      const tab = f.at(".tab-item[data-plugin=memory][aria-current]");
+      assert.equal(await f.page.evaluate(`${tab}?.title`), say("title"), "the active tab keeps its name without a removed-plugin warning");
+    }
+  }
+});
+
 test("one memory is changed beside the page: its words where they stand, where it is used, how long; a refused save keeps the words and says why", { timeout: 120_000 }, async t => {
   const f = await opened(t), kept = await f.write("通知先写时间"), field = '[data-side-memory] [data-memory-edit="text"]';
   const people = openCharacters(f.env.home, LOCAL_PERSON_ACTOR_ID); t.after(() => people.close());
@@ -89,6 +122,24 @@ test("one memory is changed beside the page: its words where they stand, where i
   // The block is put back by a reload with what it showed.
   await f.page.command("Page.reload");
   await f.until(`document.readyState === "complete" && ${f.at(field)}?.textContent === "通知先写时间和 <入口>"`);
+});
+
+test("personal search includes preferences used everywhere and in the personal space but no project-only memory", { timeout: 120_000 }, async t => {
+  const f = await opened(t);
+  const shared = await f.write("放映须知先列时间", { spaces: ["*"] });
+  const own = await f.write("放映须知用短句", { spaces: [PERSONAL_SPACE_PROJECT_ID] });
+  const local = await f.write("放映须知写明东门位置");
+  await f.page.viewport(1440, 1000);
+  await f.page.command("Page.navigate", { url: `${f.env.origin}/projects/${f.project.project_id}/` });
+  await f.until(`(() => { const dialog = document.querySelector('[data-global-search-dialog]'); if (!dialog?.open) ${openGlobalSearch}; return dialog?.open; })()`);
+  await f.page.evaluate("(() => { const input = document.querySelector('[data-global-search]'); input.value = '放映须知'; input.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  const hits = "Array.from(document.querySelectorAll('[data-global-search-kind=memory]'), hit => hit.dataset.globalSearchId)";
+  await f.page.click("[data-global-search-scope-option=project]");
+  await f.until(`${hits}.includes("${local.memory_id}")`);
+  assert.deepEqual(await f.page.evaluate(hits), [local.memory_id]);
+  await f.page.click("[data-global-search-scope-option=personal]");
+  await f.until(`${hits}.includes("${own.memory_id}")`);
+  assert.deepEqual(await f.page.evaluate(`${hits}.sort()`), [own.memory_id, shared.memory_id].sort());
 });
 
 test("the search finds a memory by its words and opens it beside whatever is in front; once forgotten it is not found", { timeout: 120_000 }, async t => {
@@ -306,6 +357,27 @@ test("the block opened before the page is the same reading: what one changes the
   await beside(gone.memory_id); await f.until(f.at(f.beside("forget", gone.memory_id))!);
   await f.page.click(f.row(gone.memory_id) + " .memory-row__check"); await f.page.click('[data-memory-page] [data-memory-act="forget-selected"]');
   await f.until(f.at(f.beside("take-back", gone.memory_id))!);
+});
+
+test("memory selection stays reachable beside the directory on a desktop", { timeout: 90_000 }, async t => {
+  const f = await opened(t), a = await f.write("开始前确认日期"), b = await f.write("留一份纪要");
+  await f.open();
+  await f.page.viewport(1100, 900);
+  await f.page.click("[data-directory-toggle]");
+  await f.until("document.querySelector('[data-workspace]').dataset.directory === 'open'");
+  for (const id of [a.memory_id, b.memory_id]) {
+    const check = f.row(id) + " .memory-row__check";
+    const box = await f.page.evaluate<{ left: number; right: number; start: number; end: number }>(`(() => {
+      const node = ${f.at(check)}, rect = node.getBoundingClientRect(), area = node.closest(".memory-page").getBoundingClientRect();
+      return { left: rect.left, right: rect.right, start: area.left, end: area.right };
+    })()`);
+    assert.ok(box.left >= box.start && box.right <= box.end, JSON.stringify(box));
+    await f.page.click(check);
+    await f.until(`${f.at(check)}.getAttribute('aria-checked') === 'true'`);
+  }
+  await f.until(`${f.at('[data-memory-page] [data-memory-act="forget-selected"]')}?.checkVisibility()`);
+  await f.page.click("[data-memory-page] [data-selection-clear]");
+  await f.until("!document.querySelector('[data-memory-page] .memory-row[data-selected]')");
 });
 
 test("several at once: what needs no change is no error, each forgotten row brings back its own, and taking a card back leaves who was on it", { timeout: 120_000 }, async t => {

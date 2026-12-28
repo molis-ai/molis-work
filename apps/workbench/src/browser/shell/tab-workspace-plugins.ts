@@ -42,6 +42,7 @@ function selectSurfaceItem(
   view: string | undefined,
   intent = "restore",
   panel?: string,
+  directory?: SurfaceSelection["directory"],
 ) {
   if (!surface) return;
   const last = workspace.lastSelection.get(surface),
@@ -78,7 +79,7 @@ function selectSurfaceItem(
     if (frame) frame.hidden = false;
   }
   workspace.lastSelection.set(surface, { paneTab, itemId, view, at: now });
-  surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, view, intent, panel } }));
+  surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId, view, intent, panel, ...(directory && { directory }) } }));
 }
 
 function showSideObjectSurface(
@@ -218,6 +219,7 @@ function projectOwnSurfaceView(
         panel: selection.panel,
         intent: selection.intent || "open",
         ...(selection.file ? { file: selection.file } : {}),
+        ...(selection.directory && { directory: selection.directory }),
       },
     }),
   );
@@ -483,14 +485,14 @@ function selectPluginView(ws: OpeningsWorkspace, pane: Pane, plugin: string, sel
   );
 }
 
-function openPluginInWorkspace(ws: OpeningsWorkspace, plugin: string, view?: string, panel?: string, file?: unknown) {
+function openPluginInWorkspace(ws: OpeningsWorkspace, plugin: string, view?: string, panel?: string, file?: unknown, directory?: SurfaceSelection["directory"]) {
   if (ws.openInSide(plugin)) return;
   if (settingsPageOf(ws, plugin)) return void openSettingsPageEvent(plugin);
   if (recallOpening(ws, plugin)) {
     const tab = ws.ops.sideFront(ws.state);
     if (typeof view === "string" && tab?.kind === "pane" && tab.plugin === plugin && sideRootOf(tab.id)) {
       writeSideView(ws, tab, view);
-      selectSurfaceItem(ws, sideRootOf(tab.id)!, null, view, "open", panel);
+      selectSurfaceItem(ws, sideRootOf(tab.id)!, null, view, "open", panel, directory);
     }
     return;
   }
@@ -502,7 +504,7 @@ function openPluginInWorkspace(ws: OpeningsWorkspace, plugin: string, view?: str
   ws.panes.persist();
   void ws.host.prepareSurface?.(paneSurfaceOf(ws, pane, plugin) as HTMLElement, "open");
   if (typeof view === "string")
-    selectPluginView(ws, pane, plugin, { id: view, panel, intent: "open", ...(file ? { file } : {}) });
+    selectPluginView(ws, pane, plugin, { id: view, panel, intent: "open", ...(file ? { file } : {}), directory });
   ws.setMobileView("document");
 }
 
@@ -647,8 +649,8 @@ function createViewAndRecordActions(workspace: OpeningsWorkspace) {
 
 /** Plugin pages and the records on them: which surface a plugin shows, opening a plugin, a record or an item (here or beside), and closing an item. */
 export function createOpenings(workspace: OpeningsWorkspace) {
-  const openPlugin = (plugin: string, view?: string, panel?: string, file?: unknown) =>
-    openPluginInWorkspace(workspace, plugin, view, panel, file);
+  const openPlugin = (plugin: string, view?: string, panel?: string, file?: unknown, directory?: SurfaceSelection["directory"]) =>
+    openPluginInWorkspace(workspace, plugin, view, panel, file, directory);
   const openItem = (
     plugin: string,
     itemId: string,

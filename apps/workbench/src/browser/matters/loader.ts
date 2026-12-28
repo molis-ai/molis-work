@@ -19,12 +19,12 @@ export interface MatterLinks {
   ready(): void;
   changed(run: () => void): () => void;
   choose(subject: ActionSubject, from: HTMLElement): void;
-  open(id: string): void;
+  open(id: string, face?: "line" | "all"): void;
 }
 declare global { var molisWorkMatters: MatterLinks | undefined; }
 
-/** Nothing of the matters page is on a window until it is opened there, or the line stood beside a page when the window was loaded. */
-export function installMatters(host: MattersHost): void {
+/** The menu, the page and the line beside it all open the same lazy program for this window. */
+export function installMatters(host: MattersHost) {
   const marker = document.createElement("span");
   marker.hidden = true; marker.dataset.systemViewOwner = MATTERS_OWNER; marker.dataset.systemViewIcon = "flag"; document.body.append(marker);
   let loading: Promise<Matters> | undefined;
@@ -38,13 +38,28 @@ export function installMatters(host: MattersHost): void {
     // A tab behind another in its pane is open and not in view.
     void program().then(matters => { matters.show(root, root.checkVisibility()); if (detail.active?.owner === MATTERS_OWNER) matters.front(); }).catch(failed);
   });
-  let wanted: string | undefined;
+  let opening = 0;
   globalThis.molisWorkMatters = {
     of(subject) { const { subject_items, mainline, resolved } = host.view.read(), id = subject_items[`${subject.kind}:${subject.id}`]; return id ? { id, name: itemDisplayTitle(resolved[id], mainline.items.find(item => item.item_id === id)?.name) } : undefined; },
     ready() { if (host.view.state() === "idle") void host.view.refresh(); },
     changed: host.view.changed,
     choose(subject, from) { void program().then(matters => matters.choose(subject, from)).catch(failed); },
-    open(id) { wanted = id; openMatters(); void program().then(matters => { if (wanted === id) matters.openItem(id); }).catch(failed); },
+    open(id, face = "all") {
+      const request = ++opening;
+      if (openMatters()) void program().then(matters => {
+        if (request === opening && (face === "all" || host.view.read().mainline.current === id)) matters.openItem(id, face);
+      }).catch(failed);
+    },
   };
   try { if (sessionStorage.getItem(`molis.matters.beside:${host.projectId}`)) void program().then(matters => matters.beside()).catch(failed); } catch { /* this window only */ }
+  let menu: HTMLElement | null = null;
+  return {
+    menu(root: HTMLElement | null) {
+      menu = root;
+      // Opening and closing during the import must not leave a hidden line reading the whole project.
+      if (root) void program().then(matters => { if (menu === root) matters.menu(root); }).catch(failed);
+      else void loading?.then(matters => { if (!menu) matters.menu(null); }, () => {});
+    },
+    expand() { void program().then(matters => matters.wide()).catch(failed); },
+  };
 }

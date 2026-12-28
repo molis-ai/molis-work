@@ -77,6 +77,7 @@ export function installDetail(page: IssuesPage): void {
     state.current = issue;
     state.editing = false;
     page.flag();
+    el.root.dataset.expanded = "true";
     el.home.hidden = true;
     el.detail.hidden = false;
     el.gone.hidden = true;
@@ -110,6 +111,7 @@ export function installDetail(page: IssuesPage): void {
       state.editing = true;
       page.fill(item.card ? { ...item, ...item.card } : item);
       page.flag(item.note, item.missingShots, item.failure, item.kind === "question" || item.kind === "pick");
+      el.root.dataset.expanded = "true";
       el.home.hidden = true;
       el.detail.hidden = false;
       page.mode();
@@ -134,6 +136,7 @@ export function installDetail(page: IssuesPage): void {
     state.current = null;
     state.editing = false;
     el.detail.hidden = true;
+    el.root.dataset.expanded = "false";
     el.home.hidden = false;
     page.render();
     page.listSettled(() => (el.list.querySelector<HTMLElement>('[data-issue-id="' + CSS.escape(id || "") + '"]') ?? el.desc).focus());

@@ -27,6 +27,7 @@ export { BACKGROUND_TASK_COLLECTION_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BAC
 export { defineResumeSummaryAction, isResumeSummaryAction, RESUME_SUMMARY_INPUT_TYPE, RESUME_SUMMARY_OUTPUT_TYPE, RESUME_SUMMARY_SCHEMAS, type ResumeItem, type ResumeProgressItem, type ResumeSummary, type ResumeSummaryInput } from "./placement-review-types.js";
 export { assertWorkEventWindow, defineWorkEventsAction, OPEN_TARGET_SCHEMA, type OpenTarget, withinWorkEventWindow, WORK_EVENT_COLLECTION_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, type WorkEvent, type WorkEventCollection, type WorkEventView, type WorkEventWindow } from "./work-schedule-types.js";
 export * from "./object-link.js";
+export { type ChangedObject, changedObjects } from "./changed-objects.js";
 export { assertDueReminderWindow, defineDueRemindersAction, DUE_REMINDER_COLLECTION_SCHEMA, DUE_REMINDER_SCHEMA, DUE_REMINDER_WINDOW_SCHEMA, DUE_REMINDERS_INPUT_TYPE, DUE_REMINDERS_OUTPUT_TYPE, type DueReminder, type DueReminderCollection, type DueReminderWindow, withinDueReminderWindow } from "./work-schedule-types.js";
 export { RUN_MISSED_GRACE_MS, runIsMissed } from "./work-schedule-types.js";
 export { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, defineSubjectOffersAction, SUBJECT_OFFER_SCHEMA, SUBJECT_OFFERS_INPUT_SCHEMA, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_SCHEMA, SUBJECT_OFFERS_OUTPUT_TYPE, type SubjectActionOffer, type SubjectOfferChoice, type SubjectOffersInput } from "./action-types-meta.js";
@@ -226,6 +227,12 @@ export interface ActionCallContext extends ActionCallOrigin, ActionDelegationSou
    * a round's materials; whatever an Agent's or an MCP client's call goes on to read). See `answersModel`. It only narrows.
    */
   readonly for_model?: true;
+  /**
+   * Host only: the plugins that are given what this call's round answers: the one that opened the conversation with the Assistant it is in
+   * (`assistant.scheduled.run`, `services.agents`; the parts handed out there too), and those a plugin's round was started for. What one of them
+   * may not read is kept from the round. It only narrows.
+   */
+  readonly answers_plugins?: readonly string[];
   readonly project_id: string | null;
   readonly audience: ActionAudience;
   /**
@@ -525,8 +532,9 @@ export interface ActionMetadata {
   readonly audiences: readonly ActionAudience[];
   readonly permissions: readonly string[];
   /**
-   * Permissions that another plugin calling this action as itself must explicitly declare in its Manifest and hold (never bypassed by
-   * `scope_default`), e.g. actions exposing content pulled from the person's connected external private accounts (`U-01`).
+   * Permissions every other plugin behind a call of this action must declare in its Manifest and hold, like a service held only by agreement
+   * (never bypassed by `scope_default`), e.g. actions exposing content pulled from the person's connected external private accounts (`U-01`).
+   * What the person starts in the Host's own surface stays theirs where a plugin only hands it on.
    */
   readonly explicit_plugin_permissions?: readonly string[];
   readonly subject_kinds: readonly string[];
@@ -610,7 +618,9 @@ export interface ActionMetadata {
    * in this action's `output_schema` (checked at registration). Callers that keep relations to results (the Assistant's work) use it;
    * undeclared, `actionResultSubject` reads the result by the rule written in its comment. `false`: what it answers with, and an `id` it is
    * given, are of something else than its subject kind (a draft from a material, a conversation about an idea), so no caller keeps a relation
-   * or offers to open it.
+   * or offers to open it. With an `input_subject` beside it, the command is still about that
+   * object and only its answer is none to keep: a delete leaves nothing to open. A command that changes several objects at once says `false` as
+   * well and names each where it writes (`services.ui.invalidate`, `subjects`).
    */
   readonly result_subject?: { readonly id: string; readonly revision?: string } | false;
   /**
@@ -790,6 +800,16 @@ export function modelReadsAction(caller: Pick<ActionCallContext, "audience">): b
 /** Whether what this call answers reaches a model, however many plugins it has passed through: what a person keeps from AI is kept from it. */
 export function answersModel(caller: Pick<ActionCallContext, "audience" | "for_model">): boolean {
   return caller.for_model === true || modelReadsAction(caller);
+}
+
+/**
+ * The plugins behind a call, whoever's it is: the one it is made as or for, the one whose action directory handed it on, the one whose page set it
+ * off (`page`, which only the Host can tell) and those whose running actions it is made inside. Everything that asks who may have what a call reaches
+ * asks these. Whom its answer goes to besides is `answers_plugins`.
+ */
+export function pluginsBehind(caller: Pick<ActionCallContext, "principal" | "host_plugin" | "delegated_by" | "enclosing_plugins">, page?: string): readonly string[] {
+  const named = [caller.principal?.kind === "plugin" ? caller.principal.plugin_uuid : undefined, caller.host_plugin?.plugin_id, caller.delegated_by, page, ...(caller.enclosing_plugins ?? [])];
+  return [...new Set(named.filter((id): id is string => typeof id === "string" && id.length > 0))];
 }
 
 /** Query results carrying an optional action's availability keep the same decision for both audiences. */

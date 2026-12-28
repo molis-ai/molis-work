@@ -183,6 +183,12 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-approval,.side-browser-sites{display:grid;gap:8px;flex:none;padding:12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.6}
 .side-browser-approval{grid-template-columns:minmax(0,1fr);background:var(--amber-soft);max-height:100%;overflow:auto;overflow-wrap:anywhere}
 .side-browser :is(.side-browser-approval,.side-browser-control,.side-browser-strip) .mw-btn{max-width:100%;white-space:normal;height:auto}
+@container side-panel (width < 280px){
+  .side-browser-bar{flex-wrap:wrap;padding-inline:4px}
+  .side-browser-address{order:-1;flex-basis:100%;margin:0}
+  .side-browser-tool{flex:1 1 24px;max-width:30px;padding-inline:0}
+  .side-browser-tool[data-browser-action=sites]{margin-inline-start:auto}
+}
 @media(pointer:coarse){
   .side-browser :is(.mw-btn,.side-browser-tool,.side-browser-address,.side-browser-address input){min-width:44px;min-height:44px}
   .side-browser-address{margin:0;padding-inline:6px}
@@ -407,6 +413,18 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-link{padding:0;border:0;background:none;color:var(--accent);font:inherit;text-align:left;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .side-files-link:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:2px}
 .side-files-state{max-width:42%;overflow-wrap:anywhere}
+@container side-panel (width < 265px){
+  .side-files-row[data-side-file]{display:grid;grid-template-columns:15px minmax(0,1fr) auto;gap:2px 6px;padding-inline:14px}
+  .side-files-row .side-files-state{grid-area:2/2/3/-1;max-width:none}
+}
+@container side-panel (width < 200px){
+  .side-files-head{flex-wrap:wrap;justify-content:flex-end}
+  .side-files-head .side-files-filter{flex-basis:100%}
+}
+@container side-panel (width < 180px){
+  .side-files-row[data-side-file]{grid-template-columns:15px minmax(0,1fr);padding-inline:8px}
+  .side-files-row[data-side-file] small{grid-column:2;overflow-wrap:anywhere}
+}
 .side-files-state[data-tone=problem]{color:var(--red)}
 .side-files-state[data-tone=attention]{color:var(--amber)}
 .side-files-hit span{display:grid;gap:1px}
@@ -496,7 +514,8 @@ function sideTabs(pluginTabs: readonly SideTab[], views: SideViews): SideTab[] {
 const domId = (tab: SideTab) => "page" in tab.mount ? tab.key : `plugin:${tab.key}`;
 
 export function renderSideTools(pluginTabs: readonly SideTab[] = [], views: SideViews = {}): string {
-  const tools = sideTabs(pluginTabs, views).map(entry => {
+  // The matter owns its contents. Keep the block addressable without offering a button or an overflow-menu entry.
+  const tools = sideTabs(pluginTabs, views).filter(entry => entry.key !== "item-contents").map(entry => {
     const id = domId(entry), page = "page" in entry.mount ? entry.mount.page : null;
     const keys = entry.keys ? {
       title: `${entry.title} ${entry.keys.replace("Mod+", "⌘").replace("Shift+", "⇧").replace("Alt+", "⌥")}`,
@@ -532,7 +551,7 @@ export function renderSidePanel(primitives: SidePanelPrimitives, pluginTabs: rea
     const frame = "src" in entry.mount ? `<iframe title="${primitives.escapeHtml(entry.title)}" data-src="${primitives.escapeHtml(entry.mount.src)}" data-side-frame></iframe>` : "";
     return renderSideBlock({
       id, title: entry.title, closeLabel: uiText.text("common.control.close"), ...(page?.tools ? { tools: page.tools() } : {}), fill: page ? page.fill === true : true, flush: page ? page.flush === true : true,
-      body: page ? page.body() : frame, attrs: { hidden: true }, bodyAttrs: { "data-side-body": id, ...page?.attrs },
+      body: page ? page.body() : frame, attrs: { hidden: true, ...(id === "item-contents" ? { "data-side-contextual": entry.title } : {}) }, bodyAttrs: { "data-side-body": id, ...page?.attrs },
     });
   });
   return renderSideColumn({ label: uiText.text("workbench.side-panel.right"), blocks, attrs: { id: "side-panel", "data-side-panel": "", hidden: true } });

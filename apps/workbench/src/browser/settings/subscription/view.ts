@@ -107,6 +107,7 @@ const words = {
   "loading": "workbench.subscription.loading",
   "saving": "workbench.subscription.saving",
   "empty": "workbench.subscription.empty",
+  "empty-loaded": "workbench.subscription.empty-loaded",
   "retry": "workbench.subscription.retry",
   "offline": "workbench.subscription.offline",
   "nocatalog": "workbench.subscription.nocatalog",
@@ -256,32 +257,50 @@ export function capacity(sub: BillingSubscription, used?: number) {
     ${meter(pct)}<span class="sub-metric-meta">${t("storageUsed")} ${storage(used)} · ${history}</span>`;
 }
 
-export function overview(sub: BillingSubscription, balance: BillingBalance | undefined, plans: BillingPlan[]) {
-  const current = sub.currentPeriod;
-  const match = plans.find(p => current && p.planId === current.planId && p.planVersion === current.planVersion);
-  const next = sub.futurePeriod;
-  const buttons = sub.ownerKind === "TENANT" ? `<span class="sub-readonly">${t("readOnly")}</span>` : next ? "" :
-    btn("plans", current ? (plans.some(p => BigInt(p.monthlyCredits) > BigInt(current.monthlyCredits)) ? "upgrade" : "change") : "choose", true, !plans.length)
-    + (match ? btn("renew", "renew") : "");
+export function creditMetric(balance: BillingBalance | undefined, pending: boolean) {
   const creditPct = balance ? ratio(balance.available, balance.granted) : null;
   const metaParts: string[] = [];
   if (balance?.consumed) metaParts.push(`${t("used")} ${credit(balance.consumed, 2)}`);
   if (balance?.reserved && Number(balance.reserved) > 0) metaParts.push(`${t("frozen")} ${credit(balance.reserved, 2)}`);
+  return `<div class="sub-metric-head"><b>${t("available")}</b>${creditPct !== null ? `<span class="sub-pct">${ratioLabel(creditPct)}</span>` : ""}</div>
+      ${balance ? `<div class="sub-metric-val"><strong>${credit(balance.available, 2)}</strong><span class="sub-unit">${balance.granted ? "/ " + credit(balance.granted, 2) + " " : ""}${t("credits")}</span></div>
+      ${meter(creditPct)}<span class="sub-metric-meta">${metaParts.join(" · ")}</span>` : pending ? t("loading") : btn("refresh", "retry")}`;
+}
+
+function parseBigInt(value: unknown): bigint | null {
+  return typeof value === "string" && /^-?\d+$/u.test(value) ? BigInt(value) : null;
+}
+
+function moreCredits(candidate: string, current: string): boolean {
+  const next = parseBigInt(candidate);
+  const base = parseBigInt(current);
+  return next !== null && base !== null && next > base;
+}
+
+export function planSummary(sub: BillingSubscription, plans: BillingPlan[]) {
+  const current = sub.currentPeriod;
+  const match = plans.find(p => current && p.planId === current.planId && p.planVersion === current.planVersion);
+  const next = sub.futurePeriod;
+  const buttons = sub.ownerKind === "TENANT" ? `<span class="sub-readonly">${t("readOnly")}</span>` : next ? "" :
+    btn("plans", current ? (plans.some(p => moreCredits(p.monthlyCredits, current.monthlyCredits)) ? "upgrade" : "change") : "choose", true, !plans.length)
+    + (match ? btn("renew", "renew") : "");
   const heroMeta = current
     ? (match ? `<span class="sub-hero-price">${price(match, current.interval)}</span><span class="sub-dot" aria-hidden="true">·</span>` : "")
       + `<span>${t("ends")} ${date(current.endsAt)}</span>`
     : `<span>${t("intro")}</span>`;
-  return `<div class="sub-head"><h1>${t("title")}</h1><span class="sub-space">${t(sub.ownerKind)}</span></div>
-    <div class="sub-hero">${art()}<div class="sub-hero-content">
+  return `<div class="sub-hero-content">
       <div class="sub-hero-title"><h2>${current ? e(current.planName) : t("inactive")}</h2>${current ? `<span class="sub-badge">${t("active")}</span>` : ""}</div>
       <p class="sub-hero-meta">${heroMeta}</p>
       ${next ? `<p class="sub-hero-next">${t("next")} · ${e(next.planName)} · ${date(next.startsAt)}</p>` : ""}
       ${buttons ? `<div class="sub-actions">${buttons}</div>` : ""}
-    </div></div>
-    <div class="sub-metrics"><div class="sub-metric">
-      <div class="sub-metric-head"><b>${t("available")}</b>${creditPct !== null ? `<span class="sub-pct">${ratioLabel(creditPct)}</span>` : ""}</div>
-      ${balance ? `<div class="sub-metric-val"><strong>${credit(balance.available, 2)}</strong><span class="sub-unit">${balance.granted ? "/ " + credit(balance.granted, 2) + " " : ""}${t("credits")}</span></div>
-      ${meter(creditPct)}<span class="sub-metric-meta">${metaParts.join(" · ")}</span>` : btn("refresh", "retry")}
+    </div>`;
+}
+
+export function overview(sub: BillingSubscription, balance: BillingBalance | undefined, plans: BillingPlan[], pending = false) {
+  return `<div class="sub-head"><h1>${t("title")}</h1><span class="sub-space">${t(sub.ownerKind)}</span></div>
+    <div class="sub-hero">${art()}${planSummary(sub, plans)}</div>
+    <div class="sub-metrics"><div class="sub-metric" data-balance>
+      ${creditMetric(balance, pending)}
     </div><div class="sub-metric" data-cloud>${capacity(sub)}</div></div>`;
 }
 
@@ -291,11 +310,13 @@ export function chooser(plans: BillingPlan[], interval: BillingInterval, renewal
   const cards = plans.map((p, i) => {
     const same = current?.planId === p.planId;
     const unchanged = same && current.interval === interval && current.planVersion === p.planVersion;
-    const upgrade = current && !same && BigInt(p.monthlyCredits) > BigInt(current.monthlyCredits);
+    const upgrade = Boolean(current && !same && moreCredits(p.monthlyCredits, current.monthlyCredits));
     const label = renewal ? "renew" : unchanged ? "current" :
       same && current.interval !== interval ? (annual ? "switchYear" : "switchMonth") : upgrade ? "upgrade" : "choosePlan";
     const amount = annual ? p.yearlyPriceMinor : p.monthlyPriceMinor;
-    const saved = BigInt(p.monthlyPriceMinor) * 12n - BigInt(p.yearlyPriceMinor);
+    const monthlyMinor = parseBigInt(p.monthlyPriceMinor);
+    const yearlyMinor = parseBigInt(p.yearlyPriceMinor);
+    const saved = monthlyMinor !== null && yearlyMinor !== null ? monthlyMinor * 12n - yearlyMinor : 0n;
     const accent = upgrade || (!current && plans.length > 1 && i === plans.length - 1);
     const rights = p.entitlements;
     return `<article class="${accent ? "sub-accent" : ""}"><h2>${e(p.name)}</h2>
@@ -333,7 +354,7 @@ export function row(r: BillingOrder, plans: BillingPlan[]) {
   const p = plans.find(x => x.planId === r.planId && x.planVersion === r.planVersion);
   const fullTime = date(r.createdAt, true);
   return `<details class="sub-item"><summary class="sub-order-grid">
-      <div class="sub-col-task"><div class="sub-task-title">${e(p?.name ?? r.planId)} <span class="sub-model-pill">${t(r.interval)}</span></div></div>
+      <div class="sub-col-task"><div class="sub-task-title"><span data-order-plan>${e(p?.name ?? r.planId)}</span> <span class="sub-model-pill">${t(r.interval)}</span></div></div>
       <div class="sub-time-main" title="${fullTime}">${shortDate(r.createdAt)}</div>
       <div><span class="sub-order-badge ${orderBadgeClass(r.status)}">${t(r.status)}</span></div>
       <div class="sub-col-num sub-actual">${money(r.amountMinor, r.currency)}</div>

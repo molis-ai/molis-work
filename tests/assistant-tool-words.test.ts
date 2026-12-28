@@ -301,10 +301,10 @@ const STEP_WORDS = [
   ["command", ["运行命令", "正在运行命令", "已运行命令"], ["run", "Running", "Ran"]],
   ["command-output", ["查看命令输出", "正在查看命令输出", "已查看命令输出"], ["check command output", "Checking command output", "Checked command output"]],
   ["compact", ["概括早期对话", "正在概括早期对话…", "已概括早期对话"], ["summarize earlier messages", "Summarizing earlier messages…", "Summarized earlier messages"]],
-  ["browser-list", ["查找侧栏浏览器", "正在查找侧栏浏览器", "已查找侧栏浏览器"], ["find the sidebar browser", "Looking for the sidebar browser", "Checked for the sidebar browser"]],
+  ["browser-list", ["检查侧栏浏览器", "正在检查侧栏浏览器", "已检查侧栏浏览器"], ["check the sidebar browser", "Checking the sidebar browser", "Checked the sidebar browser"]],
   ["browser-look", ["查看网页", "正在查看网页", "已查看网页"], ["look at the page", "Looking at the page", "Looked at the page"]],
   ["browser-act", ["操作网页", "正在操作网页", "已操作网页"], ["interact with the page", "Interacting with the page", "Interacted with the page"]],
-  ["computer-list", ["查看可操作的应用", "正在查看可操作的应用", "已查看可操作的应用"], ["check which apps are available", "Checking which apps are available", "Checked which apps were available"]],
+  ["computer-list", ["检查可用桌面", "正在检查可用桌面", "已检查可用桌面"], ["check available desktops", "Checking available desktops", "Checked available desktops"]],
   ["computer-look", ["查看应用窗口", "正在查看应用窗口", "已查看应用窗口"], ["look at the app’s window", "Looking at the app’s window", "Looked at the app’s window"]],
   ["computer-act", ["操作应用", "正在操作应用", "已操作应用"], ["interact with the app", "Interacting with the app", "Interacted with the app"]],
   ["approval", ["送交确认", "正在送交确认", "已送交确认"], ["present for review", "Presenting for review", "Presented for review"]],
@@ -335,6 +335,46 @@ function readRound(activity: AssistantActivity[], more: { asked?: Map<string, st
   const round = { run_id: "r-1", phase: "completed", started_at: "2026-12-13T00:00:00.000Z", ended_at: "2026-12-13T00:00:04.000Z", turns: [], activity, materials: [], awaiting_input: [], made: more.made };
   return drawRound(round, activity, { objects: more.objects ?? [], surface: () => "", glyph: () => "file", asked: more.asked ?? new Map(), undone: () => 0, goesOn: () => more.goesOn === true, reports: new Map(), dismissedAiRead: new Set(more.dismissed ? ["r-1"] : []), askedByCard: () => more.cards ?? 0 });
 }
+
+test("CUI-26: checking a command or a window is not another execution or a desktop action", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, [], () => {
+    const line = (...names: string[]) => readRound(presentActivity(names.map((name, sequence) => ({
+      call_id: String(sequence), sequence, name, state: "completed", summary: "", target: "", at: null,
+    })))).process.toLowerCase();
+    const ran = (n: number) => uiText.text("workbench.assistant-reading.tally-commands", { n }).toLowerCase();
+    const read = line("command-output", "await-commands");
+    assert.ok(read.includes(uiText.text("workbench.assistant-reading.tally-output").toLowerCase()), read);
+    assert.ok(read.includes(uiText.text("workbench.assistant-reading.tally-wait").toLowerCase()), read);
+    assert.ok(!read.includes(ran(2)), read);
+    const background = line("start-command", "command-output");
+    assert.ok(background.includes(uiText.text("workbench.assistant-reading.tally-started", { n: 1 }).toLowerCase()), background);
+    assert.ok(!background.includes(ran(1)), background);
+    const mixed = line("run-command", "command-output", "await-commands", "command-output");
+    assert.ok(mixed.includes(ran(1)) && !mixed.includes(ran(4)), mixed);
+    assert.ok(line("run-command", "run-command").includes(ran(2)));
+    const denied = presentActivity([{ call_id: "no", name: "run-command", target: "build", state: "failed", error_code: "EFFECT_NOT_AUTHORIZED", summary: "", at: null }]);
+    assert.ok(!readRound(denied).process.toLowerCase().includes(ran(1)));
+    assert.ok(readRound(denied).after.includes(uiText.text("workbench.assistant-process.not-authorized-nothing-done")));
+    for (const surface of [undefined, "desktop"] as const) {
+      const seen = (name: string) => readRound(presentActivity([{ call_id: "view", name, target: "", state: "completed", summary: "", at: null, surface }])).process.toLowerCase();
+      const acted = uiText.text(surface ? "workbench.assistant-reading.tally-computer" : "workbench.assistant-reading.tally-browser").toLowerCase();
+      assert.ok(seen("surface-act").includes(acted));
+      const observed = seen("surface-observe"), listed = seen("surface-list");
+      assert.ok(observed.includes(uiText.text(surface ? "workbench.assistant-reading.tally-window" : "workbench.assistant-reading.tally-page").toLowerCase()));
+      assert.ok(listed.includes(uiText.text(surface ? "workbench.assistant-reading.tally-desktop-list" : "workbench.assistant-reading.tally-browser-list").toLowerCase()));
+      assert.ok(!observed.includes(acted) && !listed.includes(acted));
+    }
+  });
+});
+
+test("starting and stopping a background command keep an unresolved effect visible outside the process line", () => {
+  for (const name of ["start-command", "command-stop"]) withPageText("zh", [], () => {
+    const step = { call_id: "run", name, target: "build", state: "started" as const, summary: "", at: null };
+    const ended = readRound(presentActivity([step], true));
+    assert.ok(ended.after.includes("build") && ended.after.includes("data-check-step"), name);
+    assert.equal(readRound(presentActivity([{ ...step, state: "completed" }])).after, "");
+  });
+});
 
 test("the sentence that says what became of a write offers 「接着做」, and only while there is something to go on from", () => withPageText("zh", [], () => {
   const step = (settled?: "completed" | "failed"): AssistantActivity => ({ call_id: "a", verb: "change", target: "desk.send", title: "寄信", capability_id: "desk.send", state: "unknown", sequence: 1, ...(settled ? { settled } : {}) });
@@ -446,6 +486,22 @@ test("CUI-10: a directory and two same-name originals keep distinct, translated 
     labels.add(targets.join(" "));
   });
   assert.equal(labels.size, 3);
+});
+
+test("a step that read an attachment of an earlier round says which, two of one name apart, and counts each once", () => {
+  const lists = [{ id: "earlier-1", title: "Lease", nth: 1 }, { id: "earlier-2", title: "Lease", nth: 2 }, { id: "earlier-3", title: "Notes" }];
+  const state = runStreamState(false, {}, { text_materials: [{ material_id: "earlier-attachments", title: "Earlier attachments", listed_texts: lists }] } as never);
+  const read = (call: string, id: string, outcome: "returned" | "failed" = "returned") => {
+    applyRunEvent(state, { type: "tool-call", call: { id: call, name: "read-round-text", input: { id, offset: 0 } } }, null);
+    applyRunEvent(state, { type: "tool-result", name: "read-round-text", callId: call, outcome, text: "text" }, null);
+  };
+  read("a", "earlier-1"); read("b", "earlier-2"); read("c", "earlier-3"); read("d", "earlier-3"); read("e", "earlier-9"); read("f", "earlier-3", "failed");
+  assert.deepEqual(state.activity.map(step => step.read_material_id), Array(6).fill(undefined), "none of them came with this round");
+  runWithLocale("zh", () => {
+    const rows = presentActivity(state.activity);
+    assert.deepEqual(rows.map(row => row.target), ["Lease · 附件 1", "Lease · 附件 2", "Notes", "Notes", "", ""]);
+    assert.deepEqual(rows.map(row => row.read_listed_id), ["earlier-1", "earlier-2", "earlier-3", "earlier-3", undefined, undefined]);
+  });
 });
 
 test("CUI-16: concurrent same-id reads keep the material of each call in SDK receipt order", () => {

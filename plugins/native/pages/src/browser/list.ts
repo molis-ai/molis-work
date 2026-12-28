@@ -6,6 +6,7 @@ import type { PagesRecord } from "./dom.js";
 import type { PagesPage } from "./page.js";
 
 const uiText = globalThis.t;
+const rowTitle = (record: PagesRecord) => record.title || uiText.text("pages.doc.untitled");
 
 type ActiveCell = {
   readonly kind: "page" | "folder";
@@ -52,7 +53,7 @@ const renderRow = (page: PagesPage, record: PagesRecord, level: 1 | 2) => {
   mark.innerHTML = ICON("note");
   const title = document.createElement("strong");
   title.title = record.title;
-  title.textContent = record.title || uiText.text("pages.doc.untitled");
+  title.textContent = rowTitle(record);
   leading.append(mark, title);
   const meta = make("span", "plugin-stage-meta");
   meta.textContent = formatDirectoryDate(record.updated_at, uiText);
@@ -336,7 +337,7 @@ export const bindListKeyboard = (page: PagesPage) => {
 export const visibleRecords = (page: PagesPage) => {
   const needle = page.query.trim().toLowerCase();
   if (!needle) return page.records;
-  return page.records.filter((record) => String(record.title || "").toLowerCase().includes(needle));
+  return page.records.filter((record) => rowTitle(record).toLowerCase().includes(needle));
 };
 
 /** A row, or a folder in the open menu, drawn again under a press takes the click with it: the drawing waits for the press to end. */

@@ -71,6 +71,10 @@ Keep the main view usable with the directory closed. Use `renderSelectionBar` fo
 
 The workbench has one directory on its left. It lists only the plugins whose pages are in front and draws every plugin's rows the same way, so a plugin never renders it. Declare a read-only query with `defineDirectoryListAction` and answer it with `bindDirectoryListHandler`: sections of rows in your own order, each row with the object's ID and title. Mark a row `state: "waiting"` or `"running"` only when you know it. Use `opens: "collection"` for a row that opens a collection. Declare nothing when there is nothing useful to list.
 
+Use `renderDirectoryPage` from `@molis-ai/molis-work-plugin-sdk/ui` for a full list that gives way to one open record. For the group name and remaining count to open this list with the current search and filters, set `tools.page` to the list view ID and apply `detail.directory` on `molis-work:select-item`. The page owns its full results and paging.
+
+For a complete set of titled rows, `bindTitleDirectoryHandler` handles search and optional state choices before paging. Pass the same capability ID to `host.bindDirectoryPage?.({ capability_id, title })` in the page client and use `renderPageHead({ title, directory: true })` or `renderDirectoryButton()`. Bind once per page. Set `nativeList: true` when the unfiltered group should open the existing full list. With a search term or filter, the frame shows matching rows in batches. Keep a store's own search if it knows more than the title.
+
 To add controls to your directory group, return `{ sections, tools }` from the same read handler. Use any of `tools.search`, `tools.filters` and `tools.add`. The first choice in each filter is the default. Apply `input.search` and `input.filters` before limiting, and keep the controls available with zero results. Set `partial: true` on the result if some sources could not be read. The directory keeps readable rows and offers retry without reporting a total. Add opens your own view or intake. A page can keep its own navigation or adapt it with `html[data-directory-beside]`.
 
 For a collection, pass the main surface ID and `intent: "open"` to `host.openView`. To open an independent item owned by this plugin, call `host.openItem(host.pluginId, item.id, item.title)`. The plugin ID and the surface ID serve different purposes. Let the host choose the pane. Set optional `kind` on each publishable `DirectoryListRow` (matching `push.kinds`) so the personal-space directory offers the pick-for-publish control alongside navigation; an artifact can stay private, and publishing authority still requires `artifacts.produces`, `push.kinds`, and grants. For JSON objects, [definePublishedKind](elements.md#example-a-note-with-an-editable-copy) supplies both declarations and the actions.
@@ -84,6 +88,31 @@ Use this only when another surface needs to show a plugin-owned object.
 3. A receiving contribution declares `slots[].accepts_forms` in order from simple to rich. Check `validatePresentationDeclaration` and `presentationFormFields` from the SDK's `/presentation` export. Inspect the fallback when a requested representation is unavailable. Check the actual host slot and action path, including loss of access. In developer mode, compare against `/__ui/catalog?section=presentation-forms`.
 4. The list behind the input's status circle shows the `card` form of an event's object under its row, without its title, state and 「Open」, which the row already says. Put in `card` what the person needs to judge or act there: progress, a picture, the reason, one or two actions. Nothing extra needs to be registered for the circle itself: the row comes from the event or background task and the card comes from `presentation.objects`.
 5. If the object should be able to be one of the person's matters, declare its `item` actions in `presentation.objects[].item` (`defineItemCreateAction`, `defineItemCompleteAction`, `defineItemRelatedAction`, `defineItemNextAction`, plus optional `defineItemBelongingAction`) so the workbench can list, read and open it as a matter. Being put into a matter needs no declaration.
+
+## Figures, charts and pictures on other pages
+
+Declare `presentation.blocks` when people would want one of your figures, a chart or your pictures outside your own page. Say only what you give. The platform lists the looks it can take, the person picks one, and the platform draws it.
+
+| `gives` | What the read returns | Looks |
+| --- | --- | --- |
+| `value` | One figure, or `null`. Optional unit, `max`, and `previous` with a label such as "last week" | figure; progress when there is a `max` |
+| `series` | Named `points`, each a number or `null`. Optional day (`at`), `total`, unit, `reference` | columns, list; a line when every point has a day; shares and a total when you give the `total` |
+| `media` | `items`, each a `path` under your own GET routes and an `alt` | a wall, or one picture |
+
+```js
+const daily = definePresentationBlockAction("com.example.notes.presentation.daily", "series", "Notes made each day", ["storage:private"]);
+// Manifest: the action goes in `actions`, and
+// "presentation": { "objects": [], "blocks": [{ "id": "daily", "title": { "key": "notes.presentation.daily" }, "gives": "series", "capability_id": "com.example.notes.presentation.daily" }] }
+bindActionHandler(daily, () => ({ as_of: new Date().toISOString(), points: [{ name: { literal: "2026-12-27" }, at: "2026-12-27", value: 3 }] }));
+```
+
+- The read is free: a page asks for it each time it opens. Install refuses one that calls a model, sends anything out, charges or writes.
+- Give `null` for what you do not have. It is shown as missing, never as 0. Give `total` only when the points are parts of it and do not overlap.
+- `of: "<object kind>"` makes the block about one object the person picks (a table). The read then gets `subject`. Throw your `not_found` error when it is gone.
+- When one block has variants (which column to count by), return `choices` and the `choice` you answered. The person picks, and the next read gets `choice`.
+- Point `subject` at the object behind a point or picture, so a click opens it on your page.
+- Keep the block `id`. Where a person put the block is kept by it.
+- Check answers in your tests with `presentationBlockProblems` and `presentationBlockLooks` from `/presentation`. See the drawings at `/__ui/catalog?section=charts`. `examples/plugin-sample` declares one.
 
 ## Actions and Skills on composed surfaces
 
@@ -99,6 +128,7 @@ A model chooses by `title`, `description`, `effect` and `subject_kinds`. Say wha
 - Refresh in place and protect the edit as the Interaction section of the design guide (Skill `design-system`) requires. Use the page draft store and `formDraft` for submit-only fields, or `saveOnDraftFlush` for an editor's pending save through `@molis-ai/molis-work-plugin-sdk/page-drafts`. Scope drafts to the right object and test reload and language changes.
 - Where the Interaction section of the design guide (Skill `design-system`) keeps a confirmation (irreversible or external effects), use `await host.confirm({ title, body, confirmLabel, cancelLabel, tone: "danger" })` for a destructive action; cancel means no write. For a reversible change with real undo use `host.showToast(message, { undo })` (`action.undo` is auto-wired only by host surfaces; a custom plugin view that removes a confirmation modal must pass its own `undo` callback to `host.showToast`). Use host UI for dialogs, never `window.confirm`, `alert` or `prompt`. For voice dictation on a custom text field, call `window.molisDictate(field)` (the host attaches the mic control and writes confirmed speech back into the field).
 - Follow live Agent turn progress for your plugin's own sessions via `host.runs.follow` instead of polling `agent.run.wait` (subscribe with `host.scope.own`, and reconcile from the latest run snapshot on reconnect).
+- For a long document or multi-turn reading outline (design guide: "Find a place in a long read"), mount the shared outline with `mountReadingIndex(scroll, options)` from `@molis-ai/molis-work-plugin-sdk/ui` (`mode: "headings"` with optional `pane`/`go`, or `mode: "turns"` with `go` and `preview`), call `update(items)` when content changes, and register `destroy` with `host.scope.own`.
 
 ## Objects and host controls in your page
 

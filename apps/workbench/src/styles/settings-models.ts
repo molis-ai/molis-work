@@ -178,7 +178,8 @@ const MODEL_SETTINGS_BODY = `
 .model-settings-document .mw-settings-section.model-managed-track,
 .model-settings-document .model-custom-track,
 .model-settings-document .mw-settings-section.model-provider-list { padding:18px 20px; border:1px solid var(--line-strong); border-radius:var(--r-card,12px); background:color-mix(in srgb,var(--rail) 45%,var(--paper)); }
-.model-settings-document .mw-settings-section.model-managed-track { margin:0 0 20px; }
+.model-tracks { display:grid; grid-template-columns:minmax(0,1fr); gap:20px; }
+.model-settings-document .mw-settings-section.model-managed-track { margin:0; }
 .model-settings-document .model-managed-track .mw-settings-section__rows::after,
 .model-settings-document .model-custom-track .mw-settings-section__rows::after,
 .model-settings-document .model-provider-list .mw-settings-section__rows::after { display:none; }

@@ -1,6 +1,6 @@
 # IM 项目讨论 · 看懂变化、回复和留下结论
 
-状态：本地联验中（2026-12-25）。Codex 维护需求与样稿，Claude 实现 132-2～5，Codex 负责 132-6。一骏已确认[第 132 批](../post-anticorruption-roadmap/reference/batches/132.md)独立成批，纳入 1.0 前的本地体验验收，排在团队协作之前。2026-12-21 本人确认 132-1 的[交互定样](#im-01-sample)。132-2 的[阅读与未读](#im-reading)、132-3 的[草稿与发送](#im-sending)已落到产品。132-4 的[话题、查找与来源定位](#im-topics)分三块落到产品。132-5 的[人工结论](#im-conclusion-sample)于 2026-12-23 由本人确认定样，已落到产品，AI 整理仍另定。[132-6 联验](#im-local-review)已修复通知定位，本地服务、工作台逻辑和页面联验见下文，本人验收待完成。
+状态：本地联验与右栏单入口已合入 main（2026-12-26，#4095 / #4134），待本人验收。Codex 维护需求与样稿，Claude 实现 132-2～5，Codex 负责 132-6。一骏已确认[第 132 批](../post-anticorruption-roadmap/reference/batches/132.md)独立成批，纳入 1.0 前的本地体验验收，排在团队协作之前。2026-12-21 本人确认 132-1 的[交互定样](#im-01-sample)。132-2 的[阅读与未读](#im-reading)、132-3 的[草稿与发送](#im-sending)已落到产品。132-4 的[话题、查找与来源定位](#im-topics)分三块落到产品。132-5 的[人工结论](#im-conclusion-sample)于 2026-12-23 由本人确认定样，已落到产品，AI 整理仍另定。[132-6 联验](#im-local-review)（#4095）与右栏单入口（#4134）已合入，本地服务、工作台逻辑和页面联验见下文，本人验收待完成。
 
 <a id="im-one-place"></a>
 **2026-12-24 改定（本人确认）。** 1.0 会有群聊，讨论只留右边一处。底部「发给」里不再有讨论，也不再有「停靠到右侧、移回底部」。下文凡写「底部」「两种打开方式」的都由这一条取代：
@@ -51,7 +51,7 @@
 
 **布局定样**　同一份长标题、长消息、对象和未读内容走两条路径。宽处正文和讨论并读，窄处话题选择和搜索在讨论区域内逐层进退。常用动作键盘和触屏均可达，次要动作按需显露。避免多行常驻标签挤掉正文、每句都画卡片、重复标题和重复发送入口。出现待本人审批时让出主色。
 
-**焦点和阅读**　Esc 先退出候选、菜单、查找或抽屉并归还焦点。软键盘弹出后仍看得到目标、输入和发送。缩放、主题、减弱动态效果和语言切换不重置会话。连续消息按作者和时间组织，保留换行与代码空白，长链接、文件名可读可复制。读屏能辨认未读和操作，只播必要增量。
+**焦点和阅读**　Esc 先退出候选、菜单、查找或抽屉并归还焦点。软键盘弹出后仍看得到目标、输入和发送。手机横屏新建话题，右栏跟随工具组收窄时，焦点在标题和第一条消息之间切换，正在写的框要滚进可见区域，能直接触摸和输入，保留两处原文。用 `tests/discussion-reading.e2e.test.ts` 的 IM-13 验证。缩放、主题、减弱动态效果和语言切换不重置会话。连续消息按作者和时间组织，保留换行与代码空白，长链接、文件名可读可复制。读屏能辨认未读和操作，只播必要增量。
 
 ### 3.2 主讨论、话题、阅读和查找
 
@@ -298,7 +298,7 @@ AI 只准备供人核对的内容。发布、指派、发起确认、覆盖业�
 | 两处同时修订同一版 | 都保存，后保存的排成下一版，并说明两版都在。不因版本冲突拒绝保存 |
 | 发到主讨论 | 点了才发。发之前的预览写明第几版、是否待确认。以后再修订，已发的内容不变，只多一条去最新一版的链接 |
 | 找回来 | 话题列表下面列每条结论的最新一版，待确认的也在。一条都没有时不显示这一段 |
-| 窗口矮 | 已选依据收成一行「依据 N 条」，点开可看。底部写结论时，面板盖住输入框原来的位置，把那块高度让给消息。手机横放时，写字的框总是整个露出，上面留一截消息，可以滚动看。底部的表单改成并排，写完就能保存，没保存成的原因写在它下面，也看得见；话题的出处往上滚就能勾。右栏窄，保存可能要滚一下 |
+| 窗口矮 | 已选依据收成一行「依据 N 条」，点开可看。底部写结论时，面板盖住输入框原来的位置，把那块高度让给消息。手机横放时，写字的框总是整个露出，上面留一截消息，可以滚动看。在 852 × 393 的右栏，从保存按钮滚回输入框，仍能读到选中消息的第一行正文。底部的表单改成并排，写完就能保存，没保存成的原因写在它下面，也看得见。话题的出处往上滚就能勾。右栏窄，保存可能要滚一下 |
 | 服务端不记结论 | 不显示旗子，也不显示结论列表。团队空间目前如此 |
 
 **做法。**
@@ -343,12 +343,12 @@ AI 只准备供人核对的内容。发布、指派、发起确认、覆盖业�
 
 - `tests/im-domain.test.ts`、`tests/im-local-project.test.ts`、`tests/notifications.test.ts`
 - `tests/im-excerpt-sources.test.ts`、`tests/security-invariants-im-excerpt-sources.test.ts`、`tests/security-invariants-im-discussion-surfaces.test.ts`
-- `tests/discussion-unified.test.ts`、`tests/notification-sources.test.ts`、`tests/notifications-page.test.ts`、`tests/assistant-island-script.test.ts`、`tests/workbench-context-whole-characters.test.ts`
+- `tests/discussion.test.ts`（原 `discussion-unified.test.ts`，随 #4134 重命名）、`tests/notification-sources.test.ts`、`tests/notifications-page.test.ts`、`tests/assistant-island-script.test.ts`、`tests/workbench-context-whole-characters.test.ts`
 - `tests/cloud-im-search.test.ts`、`tests/security-invariants-team-discussion.test.ts`
 
-**页面证据。** [修复前的指定文件任务](https://github.com/molis-ai/molis-work/actions/runs/51888707374/job/160426715519)在 `bcfea5f140` 上通过 119 项。[修复后的首轮](https://github.com/molis-ai/molis-work/actions/runs/51901153475/job/160466372546)在 `70f41baae8` 上通过 120 项，1 项失败。阅读、发送、统一讨论和事项文件全部通过，覆盖选区入稿后撤销、丢回执后核对、结论查证和解除关联。[语言切换](../../tests/discussion-unified.e2e.test.ts)覆盖中英日各自的 1440／1024／390 宽度和深浅主题，核对原文、草稿、发送按钮及输入框可操作。
+**页面证据。** [修复前的指定文件任务](https://github.com/molis-ai/molis-work/actions/runs/51888707374/job/160426715519)在 `bcfea5f140` 上通过 119 项。[修复后的首轮](https://github.com/molis-ai/molis-work/actions/runs/51901153475/job/160466372546)在 `70f41baae8` 上通过 120 项，1 项失败。阅读、发送、统一讨论和事项文件全部通过，覆盖选区入稿后撤销、丢回执后核对、结论查证和解除关联。[语言切换](../../tests/discussion.e2e.test.ts)覆盖中英日各自的 1440／1024／390 宽度和深浅主题，核对原文、草稿、发送按钮及输入框可操作。
 
-- [通知用例](../../tests/notifications-page.e2e.test.ts)第一次点入已找到原句，未标记被收起的主讨论。第二次打开「你」时连续两次被挡住。[底栏](../../apps/workbench/src/styles/workbench-frame.ts)在讨论展开时会隐藏两侧按钮。已按实际路径先点收起，确认话题草稿还在，再点「你」里的通知。后续仍须核对主讨论草稿、另一项目同名话题的原句和服务端已读位置。复验以 [#4095 对应分支的定向运行](https://github.com/molis-ai/molis-work/actions/workflows/full-suite.yml?query=branch%3Alane%2F132-6-discussion-acceptance)为准。
+- [通知用例](../../tests/notifications-page.e2e.test.ts)第一次点入已找到原句，未标记被收起的主讨论；后续按实际路径先收起再点「你」里的通知，话题草稿保持完整（#4095 合入后，底部讨论入口已随 #4134 按[2026-12-24 改定](#im-one-place)移除，讨论统一在右栏打开）。后续仍须核对主讨论草稿、另一项目同名话题的原句和服务端已读位置。
 - 另在隔离的本机项目创建可编辑的「周五发布说明」。从新的工作台页面会话经 HTTP 读取通知原句、开题、带置物架引文回复、记录和分享结论，再从事项查回两条依据并解除关联。开题、回复、记结论和分享各重放一次，均未重复。讨论期间文档内容和版本不变。主动编辑后重新打开，版本递增、正文正确。这里未测真实光标与窗口焦点。
 
 **交接和未验项。**

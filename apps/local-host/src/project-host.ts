@@ -263,7 +263,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
         }),
       });
       if (home) {
-        this.observation = createHostObservation(home, hostObservationPorts(home, this, this.host, () => this.catalog.runner));
+        this.observation = createHostObservation(home, hostObservationPorts(home, this, this.host, () => this.catalog.runner, () => this.permissions?.service));
         this.sessions = createHostSessions(home, () => this.catalog.runner, () => this.search?.clearProvider(SESSIONS_PROVIDER_ID, null), { clock: options.clock, ...options.sessions,
           ports: { board: createHostSessionBoardPort(this, home, () => this.agents?.service, () => this.catalog.runner), asks: createHostSessionAsksPort(() => this.agents?.service), ...options.sessions?.ports } });
       }
@@ -314,7 +314,7 @@ export class MolisWorkLocalHost implements HostActionClients, HostActionDirector
         this.connectorMcp = createConnectorMcpDirectory({ localHost: this, homeDirectory: home, permissions: this.permissions?.service });
         try { this.connectorMcp.sync(); } catch (error) { hostLog.warn("connections", "mcp_sync_failed", error); }
         const ownerContext = (ref: LocalHostProjectReference) => localWebActionContext(this, ref, LOCAL_OWNER_PERMISSIONS);
-        ensureSystemAgentService(this, home, undefined, { workspaceFor: options.workspaceFor, workspacesFor: options.workspacesFor, directoriesFor: options.directoriesFor, prepareDirectory: options.prepareDirectory });
+        ensureSystemAgentService(this, home, undefined, { workspaceFor: options.workspaceFor, workspacesFor: options.workspacesFor, directoriesFor: options.directoriesFor, prepareDirectory: options.prepareDirectory, recallModel: options.recallModel });
         bindHomeSide(this, home, options, () => ensureSystemAgentService(this, home));
         const services = { home, host: () => this.host, local: this, catalog: this.catalog, agents: () => this.agents, plugins: () => this.plugins, woken: this.dueWokenPartitions, ownerContext };
         this.search = homeSearchHost(services);

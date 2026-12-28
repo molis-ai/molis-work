@@ -204,10 +204,10 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
       if (!saved.owner) throw agentErrors.session_unknown("Session index has no verifiable owner", { key: "common.error.invalid" });
       return { ...saved.owner };
     },
-    observeWrites(refs) {
+    observeWrites(refs, options) {
       if (refs.some(ref => ref.runtime_id !== PROLOGUE_RUNTIME_ID || typeof ref.session_id !== "string" || !ref.session_id))
         throw agentErrors.session_unknown("Source session reference belongs to another runtime", { key: "common.error.invalid" });
-      return deps.effects.observeSessionWrites([...new Set(refs.map(ref => ref.session_id))]);
+      return deps.effects.observeSessionWrites([...new Set(refs.map(ref => ref.session_id))], options);
     },
     read,
     async archive(ref) {
@@ -243,7 +243,7 @@ function sessionsLifecyclePort(deps: SessionsPortDeps): NonNullable<PrologueRunt
         await end(ref);
         if (!index.continued_by) await deps.conversationBoards.remove(index.ref.id);
       }
-      for (const id of await purgeConversations(deps, owned)) deps.state.sessions.delete(id);
+      for (const id of await purgeConversations(deps, owned)) { deps.state.sessions.delete(id); deps.state.sourceLinks.delete(id); }
       await deps.conversationBoards.removeProject(projectId);
       await deps.mcpLibrary.removeProject(projectId);
     },

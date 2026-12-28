@@ -14,6 +14,8 @@ export interface DispatchSlotsPorts {
   readonly failures: { failed(key: string, error: unknown): void; worked(key: string): void };
 }
 
+/** In one of these a round gave its turn up and waits, for the person or whoever paused it. */
+const PARKED: ReadonlySet<AgentRunPhase> = new Set(["paused", "awaiting-input", "awaiting-review"]);
 type Wake = { grant(): void; withdraw?(): void; sealedByRuntime?: boolean; owner?: object; accepted?: number };
 const stopped = () => agentErrors.handout_withdrawn("Hand-out withdrawn", { key: "workbench.agent-host.error.handout-ended" });
 
@@ -132,13 +134,11 @@ export class DispatchSlots {
     if (old && (old.id !== run || old.phase === phase)) return;
     // It waits for its turn, and this round never had one: the person's own there, in a conversation another plugin took. That neither takes the turn nor ends it.
     if (!old && this.#waiting.has(id)) return;
-    if (isTerminalOrReconcilingAgentPhase(phase)) { this.forget(id); return; }
-    this.#runs.set(id, { id: run, phase });
-    if (phase === "paused" || phase === "awaiting-input" || phase === "awaiting-review") {
-      this.suspend(id);
-      // A parked run keeps its board step open. Wake status readers on the actual phase transition.
-      this.ports.changed(id);
-    }
+    if (isTerminalOrReconcilingAgentPhase(phase)) this.forget(id);
+    else this.#runs.set(id, { id: run, phase });
+    if (PARKED.has(phase)) this.suspend(id);
+    // A parked run keeps its board step open. Wake status readers on the actual phase transition: as it comes to wait, and as it waits no more, wherever it was answered.
+    if (PARKED.has(phase) || old && PARKED.has(old.phase)) this.ports.changed(id);
   }
 
   forget(id: string) {

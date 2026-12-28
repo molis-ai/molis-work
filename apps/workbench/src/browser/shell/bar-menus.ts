@@ -5,19 +5,25 @@ import type { PluginPanelHost } from "./ports.js";
 export { createImmersiveNavigation } from "./immersive-navigation.js";
 export { trackWindowActive } from "./window-focus.js";
 
+interface MenuHooks {
+  opened?(): void;
+  closed?(): void;
+  keepOpenOnPlaceChange?(): boolean;
+}
+
 /**
  * The panels the bottom bar's circles open (decision 101), drawn closed by the server (immersive-shell.ts `renderWorkbenchBar`): one
  * at a time, each rising from its own circle, or the one it names (`data-bar-from`: 「记一句」 is opened from inside the 项目 panel).
  */
 export interface BarMenus {
-  on(id: string, hooks: { opened?(): void; closed?(): void }): void;
+  on(id: string, hooks: MenuHooks): void;
   open(id: string): void;
   close(focus?: boolean): void;
   isOpen(id: string): boolean;
 }
 
 export function createBarMenus(bar: HTMLElement): BarMenus {
-  const hooks = new Map<string, { opened?(): void; closed?(): void }>();
+  const hooks = new Map<string, MenuHooks>();
   const panel = (id: string) => bar.querySelector<HTMLElement>(`[data-bar-panel="${id}"]`);
   const circle = (id: string) =>
     bar.querySelector<HTMLElement>(`[data-bar-menu="${panel(id)?.dataset.barFrom ?? id}"]`);
@@ -108,7 +114,9 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     event.preventDefault();
     next?.focus();
   });
-  document.addEventListener("molis-work:place-changed", () => close());
+  document.addEventListener("molis-work:place-changed", () => {
+    if (!hooks.get(shown)?.keepOpenOnPlaceChange?.()) close();
+  });
   addEventListener("molis:surface-interaction", () => close(false));
   addEventListener("blur", () => close(false));
   addEventListener("resize", place);
@@ -123,10 +131,9 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
 /** Six stand in the bar, as drawn; what plugins add after them is in the menu beside them, with its name. */
 const SHOWN = 6;
 /** The tools at the right end of the bar, as many as there is room for (docs/design/whole-product). */
-export function createBarTools() {
-  const tools = document.querySelector<HTMLElement>("[data-side-tools]"),
-    more = tools?.querySelector<HTMLElement>("[data-side-more]");
-  if (!tools || !more) return;
+export function createBarTools(tools: HTMLElement, onFit: (width: number) => void) {
+  const more = tools.querySelector<HTMLElement>("[data-side-more]");
+  if (!more) return;
   const phone = matchMedia("(max-width: 760px)");
   const menu = document.createElement("div");
   menu.className = "mw-menu side-tools-menu";
@@ -150,15 +157,19 @@ export function createBarTools() {
   const fit = () => {
     const all = offered();
     for (const tool of all) tool.removeAttribute("data-tucked");
-    const { paddingLeft, paddingRight } = getComputedStyle(tools),
-      room = tools.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) + 1,
-      each = (all[0]?.offsetWidth ?? 34) + 1;
+    const { paddingLeft, paddingRight, columnGap } = getComputedStyle(tools),
+      gap = parseFloat(columnGap),
+      room = tools.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) + gap,
+      each = (all[0]?.offsetWidth ?? 34) + gap;
     const n = phone.matches ? 0 : all.length <= SHOWN && all.length * each <= room ? all.length : Math.min(SHOWN, Math.max(0, Math.floor(room / each) - 1));
     all.forEach((tool, index) => tool.toggleAttribute("data-tucked", index >= n));
     const tucked = all.slice(n);
     more.toggleAttribute("hidden", !tucked.length);
     more.setAttribute("aria-pressed", String(tucked.some((tool) => tool.getAttribute("aria-pressed") === "true")));
     more.innerHTML = icon(phone.matches ? "panel" : "more");
+    // The grid cell includes spare room. Only the buttons left in it, including More, set the column's width.
+    const visible = n + Number(tucked.length > 0);
+    if (!phone.matches && visible && each > gap) onFit(visible * each - gap);
   };
   more.addEventListener("click", () => {
     if (menu.matches(":popover-open")) {
@@ -198,6 +209,7 @@ export function createBarTools() {
     closeMenu(true);
   });
   fit();
+  matchMedia("(pointer: coarse)").addEventListener("change", fit);
   let fitting = 0;
   new ResizeObserver(() => {
     cancelAnimationFrame(fitting);
@@ -245,11 +257,30 @@ export const mountPluginPanel = (menus: BarMenus, host: PluginPanelHost) => {
   const t = globalThis.t;
   const tiles = () => [...panel.querySelectorAll<HTMLElement>("[data-plugin-tile]")];
   const entry = (tile: HTMLElement) => tile.querySelector<HTMLElement>(".plugin-rail-item")!;
+  // An unadded plugin has a disabled title. Navigate to its Add button without changing membership.
+  const targetOf = (tile: HTMLElement) => tile.querySelector<HTMLElement>("[data-plugin-toggle][data-state=available]:enabled") ?? entry(tile);
   const shown = () => tiles().filter((tile) => !tile.hidden);
+  // Keep Tab, arrows and Enter in the same order. The rail may be replaced while the menu is open.
+  let promoted: { tile: HTMLElement; next: Element | null } | undefined;
   const filter = () => {
     const needle = find.value.trim().toLocaleLowerCase();
     panel.toggleAttribute("data-finding", Boolean(needle));
-    for (const tile of tiles()) {
+    if (promoted) {
+      const { tile, next } = promoted;
+      if (panel.contains(tile) && (!next || next.parentElement === tile.parentElement))
+        tile.parentElement!.insertBefore(tile, next);
+      promoted = undefined;
+    }
+    const all = tiles();
+    const named = needle ? all.filter((tile) =>
+      tile.querySelector(".plugin-rail-ops")?.getAttribute("aria-label")?.trim().toLocaleLowerCase() === needle,
+    ) : [];
+    const exact = named.find((tile) => !tile.classList.contains("is-available")) ?? named[0];
+    if (exact && exact !== all[0]) {
+      promoted = { tile: exact, next: exact.nextElementSibling };
+      exact.parentElement!.prepend(exact);
+    }
+    for (const tile of all) {
       tile.hidden = needle
         ? !(entry(tile).textContent || "").toLocaleLowerCase().includes(needle)
         : tile.classList.contains("is-available");
@@ -264,7 +295,7 @@ export const mountPluginPanel = (menus: BarMenus, host: PluginPanelHost) => {
   const take = (tile: HTMLElement | undefined, beside = false) => {
     if (!tile) return;
     const open = tile.querySelector<HTMLElement>("[data-work-surface-open]");
-    if (!open) return tile.querySelector<HTMLButtonElement>("[data-plugin-toggle]")?.click();
+    if (!open) return targetOf(tile).focus();
     if (!beside) return open.click();
     menus.close();
     host.openBeside(open.dataset.workSurfaceOpen!);
@@ -363,7 +394,7 @@ export const mountPluginPanel = (menus: BarMenus, host: PluginPanelHost) => {
     if (!row.length) return;
     event.preventDefault();
     if (to < 0) find.focus();
-    else if (row[to]) entry(row[to]).focus();
+    else if (row[to]) targetOf(row[to]).focus();
     else if (event.key === "ArrowDown") panel.querySelector<HTMLElement>("[data-global-menu] button")?.focus();
   });
   menus.on("plugins", {
@@ -375,6 +406,7 @@ export const mountPluginPanel = (menus: BarMenus, host: PluginPanelHost) => {
     },
     closed: () => {
       stopAsking();
+      if (find.value) { find.value = ""; filter(); }
       host.startEntries()?.close();
     },
   });

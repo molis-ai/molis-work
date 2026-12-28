@@ -82,7 +82,7 @@ export interface RuntimeIntegrationServiceOptions {
 
 export interface InstalledArtifacts { launcherPath: string }
 export interface DesiredConnection { runtimeId: SupportedRuntimeId; launcherPath: string; molisWorkHome: string }
-export interface ConfigInspection { state: "absent" | "current" | "outdated" | "conflict"; summary: string; entryFingerprint: string | null }
+export interface ConfigInspection { state: "absent" | "current" | "outdated" | "conflict" | "invalid"; summary: string; entryFingerprint: string | null }
 
 export interface RuntimeSnapshot {
   adapter: RuntimeAdapter;
@@ -123,6 +123,7 @@ export interface PreparedPlan {
   adapter: RuntimeAdapter;
   beforeConfigText: string | null;
   beforeConfigHash: string | null;
+  credentialPresent: boolean;
   nextConfigText: string | null;
   artifacts: InstalledArtifacts | null;
   receipt: IntegrationReceipt | null;

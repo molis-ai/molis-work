@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
-import { platformErrorKind, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, type ActionDefinition, type ActionSubject, changedObjects, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_CONTEXT_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { EVALUATION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/evaluation";
 import {
@@ -98,6 +98,8 @@ export interface ObservationEnvironment {
     subject: { readonly kind: string; readonly id: string; readonly version?: string | number },
     caller?: ActionCallContext,
   ): Promise<ObservationSubjectResolutionStatus> | ObservationSubjectResolutionStatus;
+  /** Whether this plugin may read the whole project's work records now (`WORK_RECORDS_READ_PERMISSION`); absent: none may. */
+  readsProjectRecords?(pluginUuid: string, projectId: string): boolean;
   /**
    * The person's model prices as they stand now (75-A): a lookup from one read of the Host's one price table, by a request's protocol and
    * model name. Absent: every model's billing is `unknown` in a summary.
@@ -290,6 +292,7 @@ export interface ExitAction {
   readonly plugin?: { readonly uuid: string };
   readonly draft?: true;
   readonly source_class?: "trial";
+  readonly definition?: Pick<ActionDefinition, "operation" | "action">;
 }
 
 /** What the kernel's exit was told of one call (the kernel's `CallObservation`). */
@@ -303,6 +306,7 @@ export interface ExitObservation {
   readonly result?: unknown;
   readonly outcome: { readonly ok: true } | { readonly ok: false; readonly code?: string; readonly refused?: true; readonly uncertain?: true };
   readonly aborted: boolean;
+  readonly noted_objects?: readonly ActionSubject[];
 }
 
 /** Calls answered by observation or evaluation itself are never recorded (OCL-17). */
@@ -332,9 +336,26 @@ const content = (role: string, value: unknown, digestOnly = false): PendingEvide
 };
 
 /**
+ * What a finished command changed, each object once: what its declaration and answer say, with the new version, then what its plugin noted while
+ * it wrote (a command over several objects).
+ */
+function objectsOf(action: ExitAction, observation: ExitObservation): ObservationSubject[] {
+  if (action.operation !== "command") return [];
+  const objects = new Map<string, ObservationSubject>();
+  const add = ({ kind, id }: ActionSubject, version?: string) => {
+    const key = JSON.stringify([kind, id]);
+    if (!objects.has(key)) objects.set(key, { kind, id, ...(version === undefined ? {} : { version }) });
+  };
+  if (action.definition) for (const { subject, revision } of changedObjects(action.definition, observation.input, observation.result)) add(subject, revision);
+  for (const subject of observation.noted_objects ?? []) add(subject);
+  return [...objects.values()];
+}
+
+/**
  * One `action.call` record from the kernel's exit (contract-design §7, S-12, S-18).
  * Refusals before handler start keep the minimal row; failures after start keep no content;
  * person page reads keep only result digests; unsent drafts from the person omit content.
+ * A command that ended well names the objects it changed beside the action (122-3); a refusal, a failure, a read and an unsent draft name none.
  */
 export function exitRecord(env: ObservationEnvironment, context: ActionCallContext, action: ExitAction, observation: ExitObservation): PendingRecord {
   const outcome = outcomeOf(observation), reference = action.capability_id;
@@ -357,7 +378,8 @@ export function exitRecord(env: ObservationEnvironment, context: ActionCallConte
     : outcome === "succeeded" ? [content("input", observation.input), content("result", observation.result, pageRead || contextRead)]
     : outcome === "refused" ? [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }]
       : [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }, { role: "result", ref: { kind: "missing", reason: "by_rule" } }];
-  const fact: ObservationFactInput = { fact: "action.call", outcome, subjects: [{ kind: "action", id: reference }, ...(reader ? [{ kind: "plugin", id: reader }] : [])], detail, occurred_at: new Date(observation.started_at).toISOString(),
+  const objects = outcome === "succeeded" && !unsentDraft ? objectsOf(action, observation) : [];
+  const fact: ObservationFactInput = { fact: "action.call", outcome, subjects: [{ kind: "action", id: reference }, ...(reader ? [{ kind: "plugin", id: reader }] : []), ...objects], detail, occurred_at: new Date(observation.started_at).toISOString(),
     ...(action.plugin ? { conditions: { plugin: { id: action.plugin.uuid } } } : {}) };
   const attempt = currentToolAttempt(observation.started_at);
   const coalesce = outcome === "succeeded" && action.operation === "query"

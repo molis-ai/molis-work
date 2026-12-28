@@ -221,9 +221,9 @@ async function nativeSubagentsBack(runtime: Runtime, index: Pick<SessionIndexSto
 }
 
 /**
- * A round ended without its last words. The runtime registers a wait for the helpers at work only as a round ends well, or as nothing but the reply of the one
- * that sent them off is stopped; after any other end nothing would tell the conversation of them. A stop ends the reply and not them (S-continuation-start), and
- * neither does a failure: the Host registers the same wait then. With all of them stopped as well, that wait brings nothing and is held for the person.
+ * A round ended without its last words. The runtime registers a wait for the helpers at work as a round ends well or fails, or as nothing but its reply is
+ * stopped; after any other end nothing would tell the conversation of them. A stop ends the reply and not them (S-continuation-start): the Host registers
+ * the same wait then, and after a failure where the runtime could not. With all of them stopped as well, that wait brings nothing and is held for the person.
  */
 async function armHelpersWait(runtime: Runtime, index: Pick<SessionIndexStore, "read">, graph: string, step: Node, session: ExactRef<"session">): Promise<void> {
   const over = step.attempts.at(-1), code = over?.state === "settled" ? over.reason?.code : undefined;
@@ -244,14 +244,15 @@ async function armHelpersWait(runtime: Runtime, index: Pick<SessionIndexStore, "
 
 /**
  * Whether the runtime ends a wait for helpers itself with what is there now: it does once none is at work, and as one asks. It looks at the last question of each,
- * and not again at one it went on for. What else is a reason to go on before all is back it does not know (`waitsForOthers`).
+ * and not again at one it went on for, nor at one from before the time the wait names (one left for the person as the round failed or was stopped). What else is a reason to go on before all is back it does not know (`waitsForOthers`).
  */
 function stepWaitEndsItself(runtime: Runtime, graph: string, wait: StepWait): boolean {
   const back = backIn(wait), heard = heardOf(runtime, graph, wait.scope.node, wait.session.id), out = partsOf(graph, wait).filter(id => !back.includes(id));
   const left = helpersOf(runtime, graph, wait.session.id).filter(child => out.includes(child.authority!.node) && (child.state === "running" || child.queued));
   return !left.length || left.some(child => {
     const last = runtime.effects.pendings.openOf(child.session.id).filter(one => one.kind !== "effect-approval").sort((a, b) => b.preparedAtMs - a.preparedAtMs)[0];
-    return last !== undefined && !heard.includes(last.ref.id);
+    const on = wait.on.find(one => one.kind === "node" && one.node === child.authority!.node), since = on?.kind === "node" ? on.asks?.since ?? 0 : 0;
+    return last !== undefined && last.preparedAtMs >= since && !heard.includes(last.ref.id);
   });
 }
 

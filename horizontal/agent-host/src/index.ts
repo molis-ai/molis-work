@@ -139,6 +139,8 @@ export interface AgentRoundCalls {
   memory?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "current_scene" | "spaces"> | null;
   /** Whose work the round is, and what set that off (`ActionCallContext.pieces_of_work`): all of it, none when empty, whatever call happens to have the round made. */
   pieces_of_work?: AgentStartAuthority["pieces_of_work"];
+  /** For a child: the conversation of the round that sent it off, which the runtime may not keep yet. */
+  sent_from?: string;
   /** How a plugin reads what the turn knows of the person's work (`ActionCallContext.context_reader`); a child started in the turn is given the same. */
   context?: import("@molis-ai/molis-work-contracts/platform/plugin-context").PluginContextReader;
 }
@@ -256,6 +258,8 @@ export interface AgentStartAuthority {
    * read-write folders (batch 113 D-10, SSC-15). A folder the person set read-only is never among them; the Host's worktrees are read by `worktrees`.
    */
   authorizedDirectories: readonly string[];
+  /** Why there are none, where that is the plugin's own doing: it does not declare that it reads the project's files (decision 127). Thrown for a round that asks for a folder. */
+  noFolderFor?(): ActionError;
   /** A single Host-checked read root for this start only. Never counts as an execution or stdio directory. */
   readFolder?: { canonical_path: string; workspace_id: string };
   /** The project's folders as the Host read them for this call: what a round freezes as `RunDirectories`, and which folders are read-only. */
@@ -510,12 +514,14 @@ export class AgentHost implements AgentHostApi {
     const compaction = frozenCompaction(adapter, { manifest: authority.manifest,
       prompts: own ? [{ prompt_id: definition.prompt_id, body: own.body, hash: own.use.hash }] : [] });
     if (!compaction || !adapter.conversation) throw agentErrors.capability_unavailable("Runtime does not compact conversations", { key: "common.error.invalid" });
+    const projectId = this.#keptFromAi ? (await adapter.readSession(session)).owner.project_id : undefined;
     await authority.beforeStart?.();
     requireSynchronous(authority.assertBeforeStart?.(), "Final authorization check must be synchronous");
     const dispatch = promptDispatch(this.#prompts, pluginId, authority.call_id);
     if (own) dispatch.add(own.use);
     return adapter.conversation.compact(session, { ...compaction, prompt: compaction.prompt.body }, { ...(signal && { signal }),
       ...(authority.revocationSignal && { revocationSignal: authority.revocationSignal }), assertBeforeDispatch: () => authority.assertBeforeDispatch?.(), goneSources: goneFor(authority, session.runtime_id),
+      ...(projectId !== undefined ? { keptFromAi: subject => this.#keptFromAi!(projectId, subject) } : {}),
       beforeDispatch: modelDispatch(async () => (await authority.beforeDispatch?.()) ?? (() => undefined), dispatch.sent, dispatch.select) });
   }
 

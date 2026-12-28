@@ -131,7 +131,7 @@ export function lifecycleGuarded(repository: PluginRuntimeRepository, changed?: 
   };
   return {
     get: installId => repository.get(installId),
-    list: () => repository.list(),
+    list: pluginId => repository.list(pluginId),
     saveFrom,
     save(record: PluginInstanceRecord, manifest?: PluginManifest) {
       saveFrom(repository.get(record.install_id), record, manifest);

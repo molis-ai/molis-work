@@ -49,6 +49,56 @@ async function group(t: TestContext, turns: Record<"TOP" | "A" | "B" | "HELP" | 
 const PAUSED = "EFFECT_PAUSED_FOR_RECONCILE";
 const signal = () => Promise.withResolvers<void>();
 
+test("S-agent-handout C-08 a helper that ended on an unknown write shows the same hold before and after restart until the person answers", { timeout: 120_000 }, async t => {
+  const letter = "WAIT LOST of helper";
+  const { w, allow, sent, out, again, went, says, cards } = await group(t, {
+    TOP: [() => step, () => help("send"), () => "Handed out."], A: [], B: [], HELP: [() => send(letter)], OTHER: [],
+  });
+  const { ref } = await w.start("WRITE_THE_REPORT");
+  const review = await allow(letter);
+  const helper = async () => (await w.adapter.subagents!.list(ref))[0]!;
+  // Batch lookup collects the handles before checking their parents. Pause that check without changing its result.
+  const across = async (change: () => Promise<void>) => {
+    const adapter = w.adapter, read = adapter.read.bind(adapter);
+    const entered = signal(), release = signal();
+    adapter.read = async run => {
+      adapter.read = read;
+      entered.resolve();
+      await release.promise;
+      return read(run);
+    };
+    const batch = adapter.subagents!.listForRuns!([ref]);
+    try { await entered.promise; await change(); }
+    finally { adapter.read = read; release.resolve(); }
+    return (await batch)[0]!.state;
+  };
+  await until(() => out.has(letter));
+  assert.equal((await helper()).state, "running");
+  const losing = await across(async () => {
+    out.get(letter)!();
+    await until(async () => (await helper()).state !== "running");
+  });
+  const original = (await helper()).child_run!;
+  const read = async () => {
+    const child = await helper();
+    assert.deepEqual(child.child_run, original);
+    const run = await w.adapter.readSession({ runtime_id: "prologue", session_id: original.session_id });
+    const chat = await w.adapter.subagents!.conversation!(ref, child.subagent_id);
+    return [run.latest_run?.phase, child.state, chat.child.state, chat.phase, !!chat.input_unavailable];
+  };
+  const before = await read();
+  await w.restart(true);
+  const reopened = await read();
+  const retry = await w.adapter.subagents!.command!(ref, (await helper()).subagent_id, {
+    kind: "retry", source: "user-requested", child_run: original, request_id: "before-check",
+  }, { actor_id: OWNER.actor_id, execution: {} });
+  assert.deepEqual([retry.state, await went(await again("Too early")), cards(), sent], ["not-applied", [PAUSED], [], [letter]]);
+  const checked = await across(async () => { await says(review, "not-happened"); });
+  const held = ["reconcile-required", "reconcile-required", "reconcile-required", "reconcile-required", true];
+  assert.deepEqual([before, reopened, await read()], [held, held, ["failed", "failed", "failed", "failed", false]]);
+  assert.deepEqual([losing, checked, sent], ["reconcile-required", "failed", [letter]]);
+});
+
 for (const who of ["a part", "a helper of a part"] as const) test(`S-agent-handout C-08 a letter of ${who} that nobody knows was sent holds what stands beside it, its helpers and the conversation above, until the person says; all of them read on, also after a restart`, { timeout: 120_000 }, async t => {
   const lost = signal(), helped = signal(), letter = () => send("LOST of A");
   let top = "";

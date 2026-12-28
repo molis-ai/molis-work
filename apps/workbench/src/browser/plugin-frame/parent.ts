@@ -252,7 +252,7 @@ function createFrameMessageRouter(d: MessageRouterDeps, slot: ReturnType<typeof 
     if (message.type === "presentation") { h.presentation(message); return; }
     if (message.type.startsWith("transfer-")) { h.transfer(message); return; }
     if (message.type === "modal") { h.modal.report(message.open); return; }
-    if (message.type === "interaction") { if (scope.visible) { focusPaneOf(host, root); window.dispatchEvent(new CustomEvent("molis:surface-interaction")); } return; }
+    if (message.type === "interaction") { if (scope.visible) { focusPaneOf(host, root); window.dispatchEvent(new CustomEvent("molis:surface-interaction", { detail: message.at })); } return; }
     if (message.type === "shortcut" || message.type === "close-side") { if (scope.visible && message.type === "shortcut") focusPaneOf(host, root); h.navigation.receive(message); return; }
     if (message.type === "terminal") { void h.terminal(message); return; }
     if (message.type === "character-run-target") { h.characterRun(message.active); return; }

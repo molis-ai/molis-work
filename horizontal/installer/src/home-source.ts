@@ -5,7 +5,7 @@ import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { lstatOrNull } from "@molis-ai/molis-work-host-base";
 import { installerErrors } from "./errors.js";
-import { readJsonIfPresent, readText as readSourceFile, REQUIRED_RELEASE_SKILL_FILES, type InspectedSource, type RuntimeDependencyPackage } from "./home-contract.js";
+import { readJsonIfPresent, readText as readSourceFile, REQUIRED_RELEASE_FILES, type InspectedSource, type RuntimeDependencyPackage } from "./home-contract.js";
 
 // ── Build fingerprinting ─────────────────────────────────────────────────────
 
@@ -310,9 +310,9 @@ export async function inspectSource(sourceDirectory: string, requestedVersion: s
   const version = (requestedVersion ?? String(packageMetadata.version ?? "").trim()).trim();
   safeReleaseName(version);
 
-  for (const asset of ["dist/cli/main.js", "dist/mcp/server.js", "dist/web/server.js", ...REQUIRED_RELEASE_SKILL_FILES]) {
-    if (!(await lstatOrNull(path.join(sourceDirectory, asset)))) {
-      throw installerErrors["installer.source.asset_missing"](`Missing installation asset ${asset}`, { key: "workbench.installer.error.source-incomplete" });
+  for (const asset of REQUIRED_RELEASE_FILES) {
+    if (!(await lstatOrNull(path.join(sourceDirectory, asset)))?.isFile()) {
+      throw installerErrors["installer.source.asset_missing"](`Missing or invalid installation file ${asset}`, { key: "workbench.installer.error.source-incomplete" });
     }
   }
   await assertFreshRepositoryBuild(sourceDirectory);

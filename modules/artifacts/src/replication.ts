@@ -40,7 +40,7 @@ export interface FixedVersionExtras {
   readonly versions?: Record<string, Record<string, unknown>>;
 }
 
-const fixedVersionErrors = defineErrorCodes("artifacts", { sync_invalid: "invalid" });
+const fixedVersionErrors = defineErrorCodes("artifacts", { sync_invalid: "invalid", sync_local_versions: "conflict" });
 function fail(message: string): never { throw fixedVersionErrors.sync_invalid(message, { key: "common.error.invalid" }); }
 const BUNDLE_FIELDS = ["format", "spaceId", "projectId", "identity", "versions"] as const;
 const IDENTITY_FIELDS = ["artifact_id", "owner_actor_id", "producer_plugin_id", "created_at"] as const;
@@ -269,6 +269,11 @@ function createFixedVersionReplication<R extends FixedVersionRecord>(db: Artifac
         if (existing) {
           if (existing.project_id !== context.projectId) fail("Conflicting fixed version identities");
           const localVersions = repository.listVersions(context.projectId, snapshot.identity.artifact_id);
+          // A remote choice covers only the versions that were compared and retained. Check again under
+          // the write lock, including any plugin-held versions or placeholders added since the review.
+          if (tables.library && portableLibraryVersions(localVersions).length !== localVersions.length) {
+            throw fixedVersionErrors.sync_local_versions("Library versions outside the sync history cannot be replaced", { key: "workbench.artifacts.error.sync-local-versions" });
+          }
           for (const version of [...localVersions].sort((a, b) => b.version - a.version)) {
             db.prepare(`DELETE FROM ${tables.versions} WHERE artifact_id=? AND visibility=? AND version=?`).run(version.artifact_id, tables.visibility, version.version);
           }

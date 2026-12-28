@@ -1,6 +1,6 @@
 {
-  "revision": "0c32a1b7d9b86d74da7e4b08aad940fe6de43b09",
-  "generatedAt": "2026-12-28T11:32:40Z",
+  "revision": "ab7f2f8ab45c42c62afde2dccbd0ee5ae83c5744",
+  "generatedAt": "2026-12-28T11:55:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8978,7 +8978,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/0c32a1b7d9b86d74da7e4b08aad940fe6de43b09/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/ab7f2f8ab45c42c62afde2dccbd0ee5ae83c5744/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10196,10 +10196,6 @@
       "title": "等待者和 Coding 按待答问题及修订识别同数量换题"
     },
     {
-      "number": 4275,
-      "title": "fix(backup): 将团队密钥留在本机，拒绝缺少项目库的快照并保护恢复原件"
-    },
-    {
       "number": 4277,
       "title": "统一编写代码场景的首条任务和可选连接说明"
     },
@@ -10230,10 +10226,6 @@
     {
       "number": 4289,
       "title": "修复 Web 启动参数漏填时误用默认目录或端口，并按界面语言提示 SQLite 版本"
-    },
-    {
-      "number": 4290,
-      "title": "拒绝覆盖编码损坏的数据，区分格式不明和版本不兼容的提示"
     },
     {
       "number": 4292,
@@ -10822,6 +10814,14 @@
     {
       "number": 4511,
       "title": "助理读旧附件时，过程行写出是哪一份"
+    },
+    {
+      "number": 4512,
+      "title": "修好 main 完整测试的红，开合目录时插件页正文不再横跳"
+    },
+    {
+      "number": 4513,
+      "title": "合并插件目录和页头的重复样式，恢复共用资源预算"
     }
   ]
 }

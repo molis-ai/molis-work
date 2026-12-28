@@ -1,4 +1,4 @@
-import { goalOf } from "./prologue-goal.js";
+import { boardGoal, goalOf, measuredFromHere } from "./prologue-goal.js";
 import type { Runtime } from "@prologue/sdk";
 import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -149,6 +149,7 @@ async function endConversationSession(deps: SessionsPortDeps, ref: AgentSessionR
   if (index.continued_by) return { cancelled: [] };
   const chain = await conversationChain(deps, index);
   const chainIds = chain.map(entry => entry.ref.id);
+  let wanted: readonly string[] = [];
   const ended = await deps.conversationBoards.end(ref.session_id, async () => {
     for (const entry of chain) {
       const run = deps.state.liveSessions.get(entry.ref.id), active = run ? deps.state.activeRuns.get(run) : undefined;
@@ -156,10 +157,14 @@ async function endConversationSession(deps: SessionsPortDeps, ref: AgentSessionR
     }
     await cancelSessionWaits(deps, chainIds);
     await stopConversationSubagents(deps, chain);
+    wanted = (await boardGoal(await session.objective(), await deps.conversationBoards.read(ref.session_id), ref.session_id, deps.index))?.open ?? [];
   });
   await cancelSessionWaits(deps, chainIds);
+  if (session.state !== "active") return ended;
   // What the person wrote down as done stays theirs: the conversation goes on with it when it is taken up again.
-  if (session.state === "active" && !goalOf(await session.objective())?.with_open_steps) await session.closeObjective();
+  const objective = await session.objective();
+  if (!goalOf(objective)?.with_open_steps) await session.closeObjective();
+  else if ((await deps.conversationBoards.read(ref.session_id)).nodes.some(node => node.state === "cancelled" && wanted.includes(node.id))) await session.setObjective(measuredFromHere(objective!));
   return ended;
 }
 

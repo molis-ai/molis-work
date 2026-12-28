@@ -326,6 +326,11 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.ok(sampleSection, "MolisWorkServer context_resolve includes third-party sample resume.summary section");
   assert.equal(sampleSection.focus?.subject.id, made.note.id);
 
+  const linkRequest = { subject: doc, name: "Linked note", request_id: "linked:1" };
+  const createLinked = (request_id: string) => call<{ targets: typeof note[] }>("attach.create", { ...linkRequest, request_id });
+  const linked = (await createLinked(linkRequest.request_id)).targets[0]!;
+  assert.notEqual(linked.id, note.id);
+
   // P1-4: full trusted decision flow (the management MCP reads the request, the person reads and decides it in the workbench) redeems notes.clear
   // atomically in SQLite.
   const management = new MolisWorkServer("management", { databasePath: project.database_path, projectId: project.project_id, webBaseUrl: home.origin }, undefined, home.host);
@@ -347,7 +352,15 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.equal(decided.replayed, false);
   const afterClear = await call<{ focus: unknown }>("resume.summary", {});
   assert.equal(afterClear.focus, null, "notes.clear atomically emptied sample notes under trusted decision");
-  assert.deepEqual(removed, [note, { kind: note.kind, id: fromFile.note.id }], "every removed note is reported once");
+  assert.deepEqual(removed, [note, { kind: note.kind, id: fromFile.note.id }, linked], "every removed note is reported once");
+  const cleared = { code: "notes.attachment_changed", text_key: "notes.error.attachment-cleared" };
+  await assert.rejects(createLinked(linkRequest.request_id), cleared);
+  assert.deepEqual(await call("attach.list", { subject: doc }), { targets: [] }, "a late retry must not recreate a cleared note");
+  const next = await createLinked("linked:2");
+  assert.equal(next.targets.length, 1);
+  assert.notEqual(next.targets[0]?.id, linked.id);
+  await assert.rejects(createLinked(linkRequest.request_id), cleared);
+  assert.deepEqual(await createLinked("linked:2"), next);
 
   // P1-1: dynamic Workbench settings discovery exposes the sample plugin without hardcoding PAGE_REGISTRATIONS,
   // and the person can write its setting and redeem its trusted decision via Workbench HTTP (PEQ-05).

@@ -56,6 +56,7 @@
     "notes.attach.noun": "Sample note",
     "notes.clear.choice": "Clear all",
     "notes.error.result-missing": "This sample result is no longer available. Save a new one and try again.",
+    "notes.error.attachment-cleared": "The original note was cleared. Create a new note to link the object again.",
     "notes.error.attachment-changed": "The original link no longer matches this request. Refresh the list and select the note to link.",
     "notes.error.note-missing": "This sample note couldn’t be found.",
     "notes.error.greeting-invalid": "Enter a greeting of up to {limit} characters.",

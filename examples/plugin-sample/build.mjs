@@ -449,7 +449,7 @@ const manifest = parsePluginManifest({
   databases: {
     partition: {
       version: 1,
-      schema: "CREATE TABLE sample_notes_state (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL DEFAULT 0, notes_json TEXT NOT NULL DEFAULT '[]');",
+      schema: "CREATE TABLE sample_notes_state (id INTEGER PRIMARY KEY CHECK (id = 1), state_json TEXT NOT NULL);",
       read_permission: "storage:private",
       write_permission: "storage:private",
     },

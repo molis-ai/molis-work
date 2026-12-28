@@ -1,4 +1,4 @@
-import { ObjectChanges, blobFromBytes, pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindPluginActionRoute, bindArtifactPreview, directoryList } from "@molis-ai/molis-work-plugin-sdk";
+import { ObjectChanges, sha256Json, blobFromBytes, pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindPluginActionRoute, bindArtifactPreview, directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
@@ -147,37 +147,27 @@ const NOTE = "sample_note";
 
 /** The sample's notes, kept in its project database (or private KV fallback): `{ id, title, bindings }`, with a revision that moves on every write. */
 function sampleNotes(storage, projectDatabase, pluginId, materials, due, ui) {
-  const read = () => {
-    if (projectDatabase) {
-      const row = projectDatabase.get("SELECT revision, notes_json FROM sample_notes_state WHERE id = 1");
-      if (!row) return { revision: 0, notes: [] };
-      return { revision: Number(row.revision ?? 0), notes: JSON.parse(String(row.notes_json ?? "[]")) };
-    }
-    return JSON.parse(storage.get("notes") ?? '{"revision":0,"notes":[]}');
+  const read = (database = projectDatabase) => {
+    const stored = database ? database.get("SELECT state_json FROM sample_notes_state WHERE id = 1")?.state_json : storage.get("notes");
+    return stored == null ? { revision: 0, notes: [], cleared_requests: [] } : JSON.parse(stored);
   };
   const write = async (context, mutate) => {
-    if (projectDatabase) {
-      return await projectDatabase.transaction(tx => {
-        const row = tx.get("SELECT revision, notes_json FROM sample_notes_state WHERE id = 1");
-        const state = row ? { revision: Number(row.revision ?? 0), notes: JSON.parse(String(row.notes_json ?? "[]")) } : { revision: 0, notes: [] };
-        const outcome = mutate(state);
-        const notes = JSON.stringify(state.notes);
-        if (notes === row?.notes_json) return outcome;
-        state.revision += 1;
-        tx.run(
-          "INSERT INTO sample_notes_state (id, revision, notes_json) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, notes_json = excluded.notes_json",
-          [state.revision, notes],
-        );
-        return outcome;
-      });
-    }
+    const apply = database => {
+      const state = read(database), before = JSON.stringify(state);
+      const outcome = mutate(state);
+      if (JSON.stringify(state) === before) return outcome;
+      state.revision += 1;
+      const next = JSON.stringify(state);
+      if (database) database.run(
+        "INSERT INTO sample_notes_state (id, state_json) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET state_json = excluded.state_json",
+        [next],
+      );
+      else storage.set("notes", next);
+      return outcome;
+    };
+    if (projectDatabase) return projectDatabase.transaction(apply);
     await context?.beforeEffect?.();
-    const state = read();
-    const outcome = mutate(state);
-    if (JSON.stringify(state) === storage.get("notes")) return outcome;
-    state.revision += 1;
-    storage.set("notes", JSON.stringify(state));
-    return outcome;
+    return apply();
   };
   const add = async (context, titleOf, text) => {
     const note = await write(context, state => {
@@ -264,16 +254,20 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, due, ui) {
     // A new note named so, with the object on it; the same request makes the same note. The new one is named first.
     "attach.create": async (context, input) => {
       const key = attachmentKey(input.subject);
-      const request = JSON.stringify(input.request_id === undefined ? [key, input.name] : [input.request_id]);
+      const request = input.request_id === undefined ? undefined : sha256Json(input.request_id);
+      const implicit = JSON.stringify([key, input.name]);
       return write(context, state => {
-        let note = state.notes.find(entry => entry.source_key === request);
+        if (request && state.cleared_requests.includes(request)) {
+          throw noteErrors.attachment_changed("The note made by this request was cleared", { key: "notes.error.attachment-cleared" });
+        }
+        let note = state.notes.find(entry => request ? entry.request_digest === request : entry.source_key === implicit);
         if (note) {
           if (note.source_subject !== key || note.title !== input.name || !note.bindings.some(binding => binding.key === key)) {
             throw noteErrors.attachment_changed("The original note or its link no longer matches this request", { key: "notes.error.attachment-changed" });
           }
         } else {
           note = { id: "note-" + (state.revision + 1), title: input.name, made_at: new Date().toISOString(),
-            source_key: request, source_subject: key, bindings: [{ key, title: input.read?.title ?? "" }] };
+            ...(request ? { request_digest: request } : { source_key: implicit }), source_subject: key, bindings: [{ key, title: input.read?.title ?? "" }] };
           state.notes.push(note);
         }
         const after = attachedTo(state, key).targets.filter(target => target.id !== note.id);
@@ -292,7 +286,11 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, due, ui) {
         target: { subject: { kind: NOTE, id: "all" }, version: String(state.revision) }, commands: { clear: {} } };
     },
     "notes.clear": async context => {
-      const cleared = await write(context, state => state.notes.splice(0).map(note => note.id));
+      const cleared = await write(context, state => {
+        // Keep only a digest of explicit request IDs so a late retry cannot recreate what the person cleared.
+        for (const note of state.notes) if (note.request_digest) state.cleared_requests.push(note.request_digest);
+        return state.notes.splice(0).map(note => note.id);
+      });
       const changes = new ObjectChanges();
       for (const id of cleared) changes.gone(NOTE, id);
       changes.tell(ui);

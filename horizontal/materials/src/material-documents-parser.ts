@@ -18,7 +18,7 @@ export type DocumentWorkerWarning =
   | { kind: "nested-archive"; name: string }
   | { kind: "unsupported-file"; name: string }
   | { kind: "docx-images"; count: number }
-  | { kind: "word-note"; message: string }
+  | { kind: "word-note" }
   | { kind: "empty-body" }
   | { kind: "ignored-metadata"; name: string; count: number };
 
@@ -210,7 +210,7 @@ export async function parseMaterialDocuments(sources: readonly MaterialBytes[]):
         const html = await mammoth.convertToHtml({ buffer: Buffer.from(zipSync(safeEntries, { level: 0 })) }, {
           externalFileAccess: false,
           styleMap: ["u => u"],
-          // A picture a page can show comes along in the HTML itself; any other kind, or one past the budget, leaves its description.
+          // A picture a page can show comes along in the HTML itself; any other kind, or one past the budget, leaves its description if there is one.
           convertImage: mammoth.images.imgElement(async image => {
             const type = image.contentType.toLowerCase();
             // One kept outside the file is never fetched: reading it fails.
@@ -221,7 +221,8 @@ export async function parseMaterialDocuments(sources: readonly MaterialBytes[]):
           }),
         });
         if (imageCount) warnings.push({ kind: "docx-images", count: imageCount });
-        for (const message of html.messages) warnings.push({ kind: "word-note", message: message.message });
+        // Converter diagnostics can include document-internal identifiers and are not written in the reader's language.
+        if (html.messages.length) warnings.push({ kind: "word-note" });
         content = html.value; documentFormat = "html";
         archivePictureChars += pictureChars;
         archiveOutputBytes -= pictureChars;

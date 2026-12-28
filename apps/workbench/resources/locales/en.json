@@ -14506,7 +14506,7 @@
     "workbench.immersive-shell.dependent-with-reason": "{name} ({reason})",
     "workbench.material-native.page-marker": "[Page {page}]",
     "workbench.material-native.issue.first-frame-only": "Only the first frame or first image was extracted.",
-    "workbench.material-native.issue.no-readable-text": "No readable text was recognized in this image; visual-only content was not read.",
+    "workbench.material-native.issue.no-readable-text": "No text was recognized. Only text in the image can be extracted here.",
     "workbench.material-native.issue.pdf-page-limit": "Only the first {limit} pages were extracted.",
     "workbench.material-native.issue.pdf-page-unreadable": "Page {page} could not be read.",
     "workbench.material-native.issue.pdf-page-ocr-failed": "Text recognition did not complete on page {page}.",
@@ -14515,7 +14515,7 @@
     "workbench.material-native.issue.character-limit": "Text reached the {limit}-character limit.",
     "workbench.material-native.issue.unknown": "Some content could not be fully extracted.",
     "workbench.material-native.error.invalid-file": "The material must be a regular file.",
-    "workbench.material-native.error.file-too-large": "The file size must be between 1 byte and 32 MB.",
+    "workbench.material-native.error.file-too-large": "The file must be between 1 byte and 32 MiB.",
     "workbench.material-native.error.image-too-large": "The image dimensions exceed the supported limit.",
     "workbench.material-native.error.unsupported-language": "This device does not support the selected recognition language.",
     "workbench.material-native.error.invalid-image": "Could not read this image, or its dimensions are too large.",
@@ -14524,9 +14524,9 @@
     "workbench.material-native.error.empty-pdf": "This PDF has no pages.",
     "workbench.material-native.error.extraction-failed": "Couldn’t extract this material. Please try again.",
     "workbench.material-native.error.timeout": "Material extraction timed out. Please try again.",
-    "workbench.material-native.error.output-too-large": "The extracted text exceeds the capacity limit. Split the file and try again.",
+    "workbench.material-native.error.output-too-large": "The file exceeds the page or text limit. Split it into smaller files and try again.",
     "workbench.material-native.error.macos-required": "Image and scanned PDF text extraction requires macOS.",
-    "workbench.material-native.error.helper-not-built": "The local material extractor isn’t ready yet. Reinstall the app and try again.",
+    "workbench.material-native.error.helper-not-built": "The text recognition tool is unavailable on this device. Reinstall the app and try again.",
     "workbench.plugin-notification.error.target-missing": "The plugin this notification opens isn’t installed in this project.",
     "workbench.plugin-owner-files.error.busy": "This file is already downloading. Please wait.",
     "workbench.plugin-owner-files.error.exists": "A file with this name already exists here.",
@@ -16061,16 +16061,16 @@
     "workbench.directory-picker.open-failed": "Couldn’t open the folder picker on this computer.",
     "workbench.directory-picker.not-a-directory": "The selected path isn’t a folder on this computer.",
     "workbench.directory-picker.timed-out": "Folder selection timed out. Please try again.",
-    "workbench.material.warning.nested-archive": "Skipped nested archive {name}; extract it and import its files separately.",
+    "workbench.material.warning.nested-archive": "Skipped the nested archive {name}. Extract it and import the files separately.",
     "workbench.material.warning.unsupported-file": "Skipped unsupported file or attachment {name}.",
     "workbench.material.warning.docx-images": {
       "plural_arg": "count",
       "forms": {
-        "one": "{count} image couldn’t be imported. Its text description was kept in place.",
-        "other": "{count} images couldn’t be imported. Their text descriptions were kept in place."
+        "one": "{count} image couldn’t be imported. View it in the original document.",
+        "other": "{count} images couldn’t be imported. View them in the original document."
       }
     },
-    "workbench.material.warning.word-note": "Word conversion note: {message}",
+    "workbench.material.warning.word-note": "Some content or formatting may have changed during import. Compare the result with the original Word document.",
     "workbench.material.warning.empty-body": "No readable text could be extracted.",
     "workbench.material.warning.ignored-metadata": {
       "plural_arg": "count",
@@ -16079,10 +16079,10 @@
         "other": "{name}: Ignored {count} system metadata files."
       }
     },
-    "workbench.material.issue.pdf-page-no-text": "Page {page} has no readable text layer; scanned pages must be converted to text first.",
+    "workbench.material.issue.pdf-page-no-text": "Page {page} has no readable text layer.",
     "workbench.material.issue.pdf-text-limit": "Only part of the PDF text was extracted because the text limit was reached.",
-    "workbench.material.issue.pdf-page-limit": "Only some PDF pages were extracted (page limit: {max}).",
-    "workbench.material.issue.text-limit": "Text extraction limit reached.",
+    "workbench.material.issue.pdf-page-limit": "This batch is limited to {max} pages. The remaining pages haven’t been read.",
+    "workbench.material.issue.text-limit": "The text exceeds the limit. Only the beginning was kept.",
     "workbench.material.issue.html-visible-only": "Extracted visible HTML text only; images, styles, scripts, and external resources were not read.",
     "workbench.material.issue.no-readable-text": "No readable text was extracted.",
     "workbench.materials.origin.directory": "Project folder",
@@ -17028,6 +17028,6 @@
     "workbench.materials-stage.error.no-words": "No text could be read from this file: {reason}",
     "workbench.capability-library.platform--agent-conversation-undo.title": "Take back a change made in a conversation",
     "common.error.request-reused": "This request id was already used for something else. Try again with a new one.",
-    "workbench.material-native.issue.recognized": "Text on scanned pages was recognized and may contain mistakes"
+    "workbench.material-native.issue.recognized": "Check the text recognized on scanned pages against the original."
   }
 }

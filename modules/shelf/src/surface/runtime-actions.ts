@@ -139,7 +139,17 @@ export function shelfRuntimeActionHandlers(
       if (input.expected_fingerprint !== value.fingerprint) throw shelfErrors.conflict("Artifact changed since preview", { key: "shelf.error.artifact-changed" });
       await beforeWrite();
       const shelf = store(), item = await shelf.admit({ filename: `${value.title}.md`, bytes: Buffer.from(value.text), mime: "text/markdown", artifact_source: value.source },
-        undefined, { signal: caller.signal, assertCurrent: () => caller.assert_authority_current?.() });
+        undefined, { signal: caller.signal, assertCurrent() {
+          caller.assert_authority_current?.();
+          // A queued Shelf write can outlive the producer's permission to copy this version.
+          const source = value.source, latest = services?.artifacts?.read(source.reference);
+          if (!latest || latest.availability !== "available" || latest.lifecycle_state !== "active" || latest.version_uuid !== source.reference.version_uuid) {
+            throw shelfErrors.unavailable("Artifact is archived, unavailable or missing", { key: "shelf.error.artifact-unavailable" });
+          }
+          if (latest.producer_plugin_id !== source.producer_plugin_id || sha256(latest.content_digest) !== source.content_hash) {
+            throw shelfErrors.conflict("Artifact changed since preview", { key: "shelf.error.artifact-changed" });
+          }
+        } });
       return { item, snapshot: await shelf.snapshot() };
     }),
   ];

@@ -7,7 +7,7 @@ import type { PluginFixedVersion, PluginFixedVersionsClient } from "@molis-ai/mo
 import type { PluginActionClient, PluginArtifactClient, PluginConsumableFilter, PluginHostServices, PluginProcessItemClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingResultDocumentHandler } from "@molis-ai/molis-work-plugin-coding";
 import { codingResultDocument } from "@molis-ai/molis-work-plugin-coding/contract";
-import { shelfRuntimeActionHandlers } from "@molis-ai/molis-work-module-shelf/surface";
+import { shelfRuntimeActionHandlers, shelfRuntimeActions } from "@molis-ai/molis-work-module-shelf/surface";
 import type { ShelfService } from "@molis-ai/molis-work-module-shelf";
 
 import { UNNAMED_TEST_PLUGIN } from "./principals.js";
@@ -171,9 +171,9 @@ export function codingDocumentHandler(platform: FakePlatform): ActionHandlerBind
 /**
  * Shelf's result actions over the fake platform, as its Home instance binds them for a caller in the project. Its
  * `services.actions.dependencies.invoke` runs Coding's real handler, as the platform does for a consumed action, and records what it
- * was asked; what it would put on the shelf is recorded and refused.
+ * was asked. Without an injected Shelf, a receive is recorded and refused.
  */
-export async function startShelf(platform: FakePlatform) {
+export async function startShelf(platform: FakePlatform, shelf?: Pick<ShelfService, "admit" | "snapshot">) {
   const coding = codingDocumentHandler(platform), asked: string[] = [];
   const codingView = {
     capability_id: codingResultDocument.capability_id, operation: codingResultDocument.operation,
@@ -182,7 +182,10 @@ export async function startShelf(platform: FakePlatform) {
   };
   const actions: PluginActionClient = {
     discover: async () => [],
-    discoverOne: async () => undefined,
+    discoverOne: async ref => shelf && ref.provider_id === SHELF_PLUGIN && ref.capability_id === shelfRuntimeActions.receive.capability_id
+      ? { ...shelfRuntimeActions.receive, provider: { provider_id: SHELF_PLUGIN, plugin_id: SHELF_PLUGIN, plugin_install_id: SHELF_PLUGIN + "-install",
+        kind: "plugin", title: "Shelf", project_id: PROJECT_ID }, availability: { available: true } }
+      : undefined,
     availability: () => ({ available: false, code: "actions.missing", reason: "not under test" }),
     invokeQuery: async () => { throw new Error("a plugin-only action is reached by invoke"); },
     invoke: async () => { throw new Error("Shelf discovers document providers via actions.dependencies"); },
@@ -199,7 +202,7 @@ export async function startShelf(platform: FakePlatform) {
   };
   const written: unknown[] = [];
   const refuse = async (input?: unknown): Promise<never> => { written.push(input); throw new Error("receiving is not under test"); };
-  const store = (): Pick<ShelfService, "admit" | "snapshot"> => ({ admit: refuse, snapshot: () => { throw new Error("receiving is not under test"); } });
+  const store = (): Pick<ShelfService, "admit" | "snapshot"> => shelf ?? ({ admit: refuse, snapshot: () => { throw new Error("receiving is not under test"); } });
   const context = startContext(SHELF_PLUGIN, { artifacts: platform.artifacts(SHELF_PLUGIN), actions }, { project_id: undefined });
   return { handlers: shelfRuntimeActionHandlers(context, store), asked, written };
 }

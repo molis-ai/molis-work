@@ -222,7 +222,7 @@ const link = {
 export const projectGuidanceActions = {
   read: {
     capability_id: "projects.guidance.read", operation: "query",
-    action: { title: "Read project guidance", description: "Read active and disabled project guidance, full revisions, pending proposals awaiting the person and the current runtime prompt prefix.", kind: "query", scope: "project", effect: "read",
+    action: { title: "Read project guidance", description: "Read active and disabled project guidance, its revision history, and proposals awaiting the person’s decision.", kind: "query", scope: "project", effect: "read",
       audiences: ["user", "agent", "mcp", "workflow", "plugin"], permissions: [PROJECT_GUIDANCE_READ_PERMISSION], subject_kinds: ["project"], result_items: { list: "entries", id: "guidance_id" },
       input_schema: inputSchemaFor<Record<string, never>>()(object({})), output_schema: object({ entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA },
         inactive_entries: { type: "array", items: PROJECT_GUIDANCE_ENTRY_SCHEMA }, revisions: { type: "array", items: PROJECT_GUIDANCE_REVISION_SCHEMA },
@@ -230,7 +230,7 @@ export const projectGuidanceActions = {
   } as ActionDefinition<Record<string, never>, ProjectGuidanceView>,
   add: {
     capability_id: "projects.guidance.add", operation: "command",
-    action: { title: "Add project guidance", description: "Add guidance as the person, optionally with a reason. An existing entry of the same kind and text is returned, back in force if it was disabled. Keep the same idempotency_key on retries.",
+    action: { title: "Add project guidance", description: "Add guidance as the person, optionally with a reason. Reuse an active entry of the same kind and text. If all matches are disabled, restore one. Keep the same idempotency_key on retries.",
       kind: "operation", scope: "project", effect: "local_write", audiences: ["user"], authorship: "session", permissions: [PROJECT_GUIDANCE_WRITE_PERMISSION],
       subject_kinds: ["project"],
       input_schema: inputSchemaFor<AddProjectGuidanceInput>()(object({ ...write, kind, content: identifier, source_refs: strings }, [...writeRequired, "kind", "content"])),

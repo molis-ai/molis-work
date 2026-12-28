@@ -200,8 +200,8 @@ function runIdempotentWrite<T>(
   requestPayload: unknown,
   execute: (at: string) => T,
 ): { outcome: T; replayed: boolean } {
-  const { db, journal, requestHash } = ctx.ports;
-  const hash = requestHash(requestPayload);
+  const { db, journal } = ctx.ports;
+  const hash = ctx.ports.requestHash(requestPayload);
   return withTransaction(db, () => {
     const existing = journal.getIdempotency(projectId, actorId, operation, key);
     if (existing) {
@@ -291,7 +291,9 @@ function addGuidance(ctx: GuidanceContext, projectId: string, actorId: string, i
     { project_id: projectId, kind, content, source_refs: sourceRefs, reason, confirmation_summary },
     (at) => {
       const all = listEntries(db, projectId);
-      const existing = all.find(entry => entry.kind === kind && entry.content_hash === contentHash);
+      // Two devices can add the same text independently. A disabled twin stays disabled while one is still active.
+      const matches = all.filter(entry => entry.kind === kind && entry.content_hash === contentHash);
+      const existing = matches.find(entry => entry.active) ?? matches[0];
       if (existing) {
         if (existing.active) return { entry: existing, created: false, changed: false, observed_event_cursor: journal.eventCursor(projectId) };
         const { entry, changed, observed_event_cursor } = changeGuidance(ctx, projectId, actorId, existing, at,
@@ -466,6 +468,27 @@ function parseReplicaRows(
   return { rows: parsed, extras };
 }
 
+// A sync value carries the entire project's history. Check it before a merge or replacement:
+// a missing revision cannot be reconstructed from a different device's local copy.
+function requireCompleteHistory(entries: readonly GuidanceRow[], revisions: readonly GuidanceRow[]): void {
+  const byId = new Map(entries.map(entry => [entry.guidance_id, { entry, seen: new Set<number>() }]));
+  for (const revision of revisions) {
+    const rule = byId.get(revision.guidance_id);
+    const number = Number(revision.revision);
+    if (!rule || rule.seen.has(number) || number > Number(rule.entry.revision)) throw invalidReplica();
+    rule.seen.add(number);
+    const { entry } = rule;
+    if (number === 1 && (entry.created_by !== revision.changed_by || entry.created_at !== revision.created_at)) throw invalidReplica();
+    if (number !== entry.revision) continue;
+    if (entry.updated_by !== revision.changed_by || entry.updated_at !== revision.created_at
+      || entry.content !== revision.content || entry.kind !== revision.kind || entry.active !== revision.active
+      || entry.source_refs_json !== revision.source_refs_json || entry.reason !== revision.reason
+      || entry.confirmation_summary !== revision.confirmation_summary) throw invalidReplica();
+  }
+  // Positive, distinct numbers bounded by the final revision cover 1..N exactly when there are N of them.
+  for (const { entry, seen } of byId.values()) if (entry.revision !== seen.size) throw invalidReplica();
+}
+
 /**
  * Reads one project's guidance and merges another device's without rewriting a revision or stepping an entry back. Rules each device added
  * by itself all stay, even at one position or with the same words; only one rule changed on both devices is a conflict.
@@ -521,6 +544,7 @@ export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, s
       nonEmptyText(row.revision_id) && nonEmptyText(row.guidance_id) && nonEmptyText(row.changed_by) && CHANGE_KINDS.includes(String(row.change_kind)) && nonEmptyText(row.created_at));
     if (new Set(parsedEntries.rows.map(row => row.guidance_id)).size !== parsedEntries.rows.length
       || new Set(parsedRevisions.rows.map(row => row.revision_id)).size !== parsedRevisions.rows.length) throw invalidReplica();
+    requireCompleteHistory(parsedEntries.rows, parsedRevisions.rows);
     if (replace) {
       db.prepare("DELETE FROM guidance_revisions WHERE project_id=?").run(projectId);
       db.prepare("DELETE FROM guidance_entries WHERE project_id=?").run(projectId);

@@ -17,7 +17,8 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   // The way in is one fixed frame: titlebar, stage, bar. The page never scrolls; the names and the sheets do.
   assert.match(arrival, /html:has\(> body\.arrival-page\), body\.arrival-page \{[^}]*overflow: hidden;/);
   assert.match(arrival, /\.arrival-stage \{[^}]*min-height: 0;[^}]*overflow: hidden;/);
-  assert.match(arrival, /\.credits \{ min-width: 0; min-height: 0; overflow: auto;/);
+  assert.match(arrival, /\.credits, \.credits-line \{[^}]*overflow: auto;/);
+  assert.match(arrival, /\.credits \{ min-height: 0;/);
   assert.match(arrival, /\.stage-sheet \{[^}]*min-height: 0;[^}]*overflow: auto;/);
   assert.match(arrival, /@media \(prefers-reduced-motion: reduce\)/);
   assert.doesNotMatch(arrival, /project-index-page|\.project-card\b|\.project-index-body/);

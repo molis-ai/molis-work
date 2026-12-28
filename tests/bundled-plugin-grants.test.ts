@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -128,6 +129,25 @@ test("129-6 a record that lost a declared permission is not topped up at the nex
   }));
 
 const listedBuild = (permissions: PluginManifest["permissions"], digest: string) => listedPackage(build(digest, permissions), digest.repeat(64));
+
+test("concurrent in-memory libraries do not share installations or create a file beside the test", t => {
+  const open = () => {
+    const db = openTestSqlite(":memory:");
+    t.after(() => db.close());
+    const installs = homelessInstallDatabase(db) as SqliteDatabase;
+    t.after(() => installs.close());
+    return { db, installs };
+  };
+  const left = open(), right = open();
+  const pkg = listedBuild([CORE, EXTRA], "a");
+  const first = new PluginRuntime(new SqlitePluginRuntimeRepository(left.installs), undefined, { owners: ownersOf([pkg]) });
+  const { install } = first.installPreinstalled(pkg);
+  assert.equal(new SqlitePluginRuntimeRepository(homelessInstallDatabase(left.db)).get(install.install_id)?.plugin_id, PLUGIN_ID);
+  assert.deepEqual(new SqlitePluginRuntimeRepository(right.installs).list(), []);
+  for (const { installs } of [left, right]) {
+    assert.equal(installs.prepare<[], { file: string }>("PRAGMA database_list").get()?.file, "");
+  }
+});
 
 test("129-6 a newer release's package holds every permission it declares, new ones in, dropped ones out, and the install stays the same one", () => {
   const repository = new MemoryPluginRuntimeRepository();

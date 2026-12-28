@@ -181,6 +181,7 @@ export const codingManifest: PluginManifest = {
     { permission: KNOWLEDGE_READ_PERMISSION, reason: "读取你为下一轮选择的项目资料", reason_text: { key: "coding.permission.knowledge-read.reason" } },
     { permission: PROMPT_COMMANDS_READ_PERMISSION, reason: "可选：读取主目录下 .molis/commands 和 .claude/commands 中的自定义命令；命令仅为提示词文本，不附带任何权限", reason_text: { key: "coding.permission.prompt-commands-read.reason" } },
     { permission: SKILLS_READ_PERMISSION, reason: "列出能力库里供 Coding 使用的技能，并按本轮选择读取正文", reason_text: { key: "coding.permission.skills-read.reason" } },
+    { permission: "agent:run", reason: "让 AI 在项目里读写代码、运行任务，用你设置的模型", reason_text: { key: "coding.permission.agent-run.reason" } },
     // Web search and connected MCP servers name this service; a round reaches them through the platform, and what sends out asks first.
     { permission: "connections:use", reason: "通过你连接的账号和 MCP 服务发起请求，例如网页搜索。已授权的请求可能自动发出，需要你批准时会先询问。", reason_text: { key: "coding.permission.connections-use.reason" } },
     { permission: "storage:private", reason: "保存 Coding 对话的未发送草稿与对话设置", reason_text: { key: "coding.permission.storage-private.reason" } },
@@ -194,6 +195,7 @@ export const codingManifest: PluginManifest = {
       reason_text: { key: "coding.permission.artifact-write.reason" },
     },
     { permission: "workspace:read", reason: "读取已关联项目目录里的目录与文本，用于任务中 @ 提到的文件与目录", reason_text: { key: "coding.permission.workspace-read.reason" } },
+    { permission: "sessions:history", reason: "执行任务时，参考归入这个项目的其他 AI 工具对话", reason_text: { key: "coding.permission.sessions-history.reason" } },
     { permission: "materials:read", reason: "将添加或粘贴的图片保存为会话附件。带图发送时，图片会交给模型。", reason_text: { key: "coding.permission.materials-read.reason" } },
     { permission: "model:read", reason: "读取全局模型设置里可用的模型，供每一轮选用；不发起模型请求", reason_text: { key: "coding.permission.model-read.reason" } },
     // The round's model call is the Agent runtime's; `model:invoke` covers only Coding's two drafts (`coding.drafts.write`): the

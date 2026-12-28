@@ -9,7 +9,6 @@ export function renderDiscussionTools(glyph: Glyph): string {
   return `<button type="button" class="mw-btn mw-btn--ghost mw-btn--sm mw-disc-now" data-discussion-topics-toggle aria-expanded="false" aria-controls="discussion-drawer"><span data-discussion-title>${uiText("workbench.discussion.main-title")}</span>${glyph("chevron-down")}</button>
     <span id="discussion-unread-elsewhere" hidden>${uiText("workbench.discussion.unread-elsewhere")}</span>
     <button type="button" class="mw-btn mw-btn--ghost mw-btn--sm mw-disc-people-key" data-discussion-people-toggle aria-expanded="false" aria-controls="discussion-people" hidden></button>
-    ${renderButton({ variant: "ghost", size: "sm", icon: "link", iconOnly: true, label: uiText.text("workbench.link.tools"), attrs: { "data-link-kit-open": "", "aria-haspopup": "dialog" } })}
     ${renderButton({ variant: "ghost", size: "sm", icon: "search", iconOnly: true, label: uiText.text("workbench.discussion.search-placeholder"), attrs: { "data-discussion-find": "", "aria-expanded": "false", "aria-controls": "discussion-drawer" } })}`;
 }
 
@@ -84,6 +83,13 @@ export const DISCUSSION_STYLES = String.raw`
 .mw-disc-people-key{padding-inline:4px}
 .mw-disc-people-key>.mw-avatar+.mw-avatar{margin-inline-start:-6px}
 .mw-disc-people-key>.mw-avatar{width:22px;height:22px;font-size:11px;box-shadow:0 0 0 2px var(--paper)}
+.mw-side-block[data-side-block=discussion]{container:discussion/inline-size}
+@container discussion (width < 288px){
+  .mw-side-block[data-side-block=discussion]>header{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:46px;gap:0 4px;height:auto;padding-inline:8px}
+  .mw-side-block[data-side-block=discussion]>header>.mw-side-block__tools{grid-area:2/1/3/-1;margin:0;padding-bottom:4px}
+  .mw-side-block[data-side-block=discussion][data-folded]>header>.mw-side-block__tools{display:none}
+  .mw-side-block .mw-btn.mw-disc-now{flex:1;min-width:0;padding-inline:4px}
+}
 .mw-disc-drawer{display:flex;flex:none;max-height:50%;overflow:auto;flex-direction:column;gap:8px;margin:2px 12px 8px;padding:8px;border-radius:var(--r-card,12px);background:var(--control-fill);animation:mw-disc-late var(--dur-move) var(--ease-quint)}
 .mw-disc-finding,.mw-disc-choosing{display:flex;flex-direction:column;gap:6px}
 .mw-disc-choosing>.mw-btn{align-self:flex-start}
@@ -177,6 +183,11 @@ export const DISCUSSION_STYLES = String.raw`
 .mw-disc-write:focus-within{outline:var(--focus-stroke);outline-offset:-1px}
 .mw-disc-write>.mw-btn{width:34px;height:34px;border-radius:50%}
 .mw-disc-write>.mw-disc-input{flex:1 1 auto;min-width:0;min-height:34px;max-height:120px;padding:7px 8px;border:0;background:none;box-shadow:none;outline:0;resize:none;font-size:var(--type-body-size,14px);line-height:20px}
+@container discussion (width < 200px){
+  .mw-disc-people-key>.mw-avatar:not(:first-child){display:none}
+  .mw-disc-write{flex-wrap:wrap;justify-content:flex-end;border-radius:14px}
+  .mw-disc-write>.mw-disc-input{flex-basis:100%}
+}
 .mw-disc:has(.mw-disc-input:placeholder-shown):has([data-im-draft-objects][hidden]):has([data-discussion-excerpts][hidden]) [data-discussion-send]{border-color:transparent;background:var(--control-fill);box-shadow:none;color:var(--muted)}
 .mw-disc-status,.mw-disc-step-status{margin:0;font-size:var(--type-note-size,12px);color:var(--muted);overflow-wrap:anywhere}
 .mw-disc-status:empty,.mw-disc-step-status:empty{display:none}
@@ -240,11 +251,11 @@ p.mw-disc-status[data-im-object-error],div.mw-disc-status[data-im-object-error]{
 /* Lower still (a phone turned sideways, or its keyboard up), the whole step scrolls to the field being written in. */
 @media(max-height:560px){
   .mw-disc-step{overflow:auto}.mw-disc-step-form,.mw-disc-step-fields{flex:none;width:100%}.mw-disc-step-fields{width:auto;overflow:visible}
-  /* Leave a line of messages above the conclusion. Its own scroller takes a wrapped footer or a refusal. */
-  [data-recording]{overflow:auto}
-  [data-recording]>.mw-disc-scroll{min-height:32px}
+  /* Leave room for the source's checkbox, author and first line. Let the form scroll to its footer. */
+  [data-recording]{--mw-disc-context: min(92px, 24vh);overflow:auto}
+  [data-recording]>.mw-disc-scroll{min-height:var(--mw-disc-context)}
   [data-recording]>.mw-disc-latest{display:none}
-  .mw-disc-note-host{max-height:calc(100% - 32px);padding-block:4px}
+  [data-recording]>.mw-disc-note-host{max-height:calc(100% - var(--mw-disc-context));padding-block:4px}
   .mw-disc-note{gap:4px}
 }
 /* A notice passes over the foot of the page. One with a button takes the clicks under it: over the box it stands above instead. */

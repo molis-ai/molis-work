@@ -55,9 +55,9 @@ export function pluginInstallRecords(library: PluginRuntimeDatabase): PluginRunt
   };
 }
 
-/** Resolve only real library paths. Resolving SQLite's in-memory marker would give every trial in this directory the same file. */
+// SQLite's in-memory name must be recognized before path.resolve turns it into a file in the current directory.
 function libraryPath(db: PluginRuntimeDatabase): string | undefined {
-  const file = (db as { readonly name?: unknown }).name;
+  const file = "name" in db ? db.name : undefined;
   return typeof file === "string" && file !== "" && file !== ":memory:" ? path.resolve(file) : undefined;
 }
 

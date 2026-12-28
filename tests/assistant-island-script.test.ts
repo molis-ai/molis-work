@@ -821,7 +821,7 @@ test("91-3: render cleans up stale data-withdrawn cards when withdrawn_reviews c
     conversation: {
       releaseQuestions: noop, pageCard: () => false, placeCard: noop, renderRound: () => new MiniElement("section"),
       refreshSources: noop, forgetQuestions: noop, removeReview: (card: MiniElement) => card.remove(), renderReview: noop,
-      putReviews: noop, putUnsettled: noop, pending: { draw: noop }, nearBottom: () => false, scrollOwner: () => null,
+      putReviews: noop, putBelow: noop, putUnsettled: noop, pending: { draw: noop }, nearBottom: () => false, scrollOwner: () => null,
     },
     thread, session,
     heading: { paintEmpty: noop, eventSurface: noop, eventOf: () => null, placedRows: noop, waitingRows: noop, drawHead: noop, paintJump: noop },
@@ -1575,7 +1575,7 @@ test("in a team space a draft keeps what the person typed over, also when a clos
   assert.deepEqual(entries(), [["Team text: mine too!!", "Team text: "]]);
 });
 
-test("P1-14 / LKT-04: ordinary handoffs detach the bound page, personal drafts require the selected assistant", async () => {
+test("P1-14: Edge Wheel handoff and molis:assistant-open with files or materials detach a bound page receiver cleanly", async () => {
   const doc = Object.assign(new EventTarget(), {
     activeElement: null,
     body: new MiniElement("body"),
@@ -1599,10 +1599,7 @@ test("P1-14 / LKT-04: ordinary handoffs detach the bound page, personal drafts r
   const toasts: string[] = [];
   const requests: string[] = [];
   let panelOpen = false;
-  const session = { signal: new AbortController().signal, works: [], curId: null as string | null, project: null };
-  const targeting = { nextScope: "personal", nextExec: "assistant", nextMode: "" };
-  let priorSend = false, pageObject = false, picked = false;
-  const input = Object.assign(new MiniElement("textarea"), { value: "", readOnly: false, placeholder: "" });
+  const session = { signal: new AbortController().signal, works: [], curId: null, project: null };
   const editorState: { boundPage: typeof boundPage | null; declined: typeof boundPage | null; sending: number; mountedEditor: string | null; draftRestoredMount: string | null } = {
     boundPage: null, declined: null, sending: 0, mountedEditor: null, draftRestoredMount: null,
   };
@@ -1625,19 +1622,19 @@ test("P1-14 / LKT-04: ordinary handoffs detach the bound page, personal drafts r
   };
   const composer = assistantModule("composer", globals).createComposer({
     api: async () => ({}), permissions: { needsPermission: () => false, requirement: () => "" },
-    switchTo: async () => {}, scopeLabel: () => "", info: { paintSum: noop }, targeting,
-    choices: { executorChoices: () => [], modeOffer: () => null, allowsCharacter: () => false, selectedPartition: () => targeting.nextScope, ensureExecutors: async () => {} },
+    switchTo: async () => {}, scopeLabel: () => "", info: { paintSum: noop }, targeting: { nextScope: "personal", nextExec: "assistant", nextMode: "" },
+    choices: { executorChoices: () => [], modeOffer: () => null, allowsCharacter: () => false, selectedPartition: () => "personal" },
     openSendTo: noop, newDraftKey: () => "new-draft", heading: { drawHead: noop, eventOf: () => null, startNew: async () => {} },
     paintAim: noop, drafts: { draftFor: () => ({ read: async () => "", write: async () => {} }), draftAdapters: new Map(), noteLeft: noop, going: new Map(), later: new Map(), sending: () => noop },
     catalog: { commands: () => [] }, control: async () => {}, closeSendTo: noop, isLive: () => false, paintItemPill: noop,
-    sender: { hasPriorSend: () => priorSend, checkingReceipt: () => false, previousReceipt: () => undefined, sendContext: () => "", post: async () => ({ consumed: true }) },
+    sender: { checkingReceipt: () => false, previousReceipt: () => undefined, sendContext: () => "", post: async () => ({ consumed: true }) },
     starters: { setWords: noop }, showError: noop, host: { showToast: (text: string) => toasts.push(text) },
     readText: t.text, getWork: () => null, reload: async () => {}, poll: noop, session, editorState,
     compose: new MiniElement("div"), workNav: null, setWorks: noop, worksToggle: null,
-    materials: { paintMats: noop, bindDraft: noop, pageToAdd: () => null, pageObject: () => ({ included: pageObject }), includedSelection: () => null, sendMaterials: () => [], hasPicks: () => picked, visible: () => false },
+    materials: { paintMats: noop, bindDraft: noop, pageToAdd: () => null, pageObject: () => null, includedSelection: () => null, sendMaterials: () => [], hasPicks: () => false, visible: () => false },
     attention: { pop: null, close: noop, trigger: null }, layout: { spacious: () => true, setSide: noop }, sideToggle: null,
     panel: null, display: {}, island: new MiniElement("div"), setPanel: (open: boolean) => { panelOpen = open; },
-    input,
+    input: Object.assign(new MiniElement("textarea"), { value: "", readOnly: false, placeholder: "" }),
   });
   assistantModule("page-messages", globals).createPageMessages({
     threadReply: { tidyThread: () => null }, display: {}, editorState, getWork: () => null, choices: { ensureExecutors: async () => {} },
@@ -1656,13 +1653,7 @@ test("P1-14 / LKT-04: ordinary handoffs detach the bound page, personal drafts r
     composer.syncComposer();
     assert.equal(editorState.boundPage, boundPage, "page receiver must be bound before handoff");
   };
-  const offer = () => !doc.dispatchEvent(new CustomEvent("molis:assistant-open", {
-    cancelable: true, detail: { personalDraft: true, ask: true, materials: [{ title: "Board", text: "chosen words" }] },
-  }));
   rebindPage();
-  assert.equal(offer(), false);
-  assert.equal(editorState.boundPage, boundPage, "a personal handoff cannot modify another receiver's draft");
-  assert.equal(tray.files.length, 0);
   const directFileEvent = new CustomEvent("molis:assistant-open", { cancelable: true, detail: { files: [new File(["a"], "direct.txt")] } });
   doc.dispatchEvent(directFileEvent);
   assert.equal(directFileEvent.defaultPrevented, true);
@@ -1700,36 +1691,6 @@ test("P1-14 / LKT-04: ordinary handoffs detach the bound page, personal drafts r
   assert.deepEqual(requests, ["", "items/f1/file", "items/f1/delete"], "transit file leaves Shelf once attached");
   assert.deepEqual(toasts, [], "no contradictory error toast on bound page handoff");
   activeReceiver = null;
-
-  // LKT-04. Even an unanswered, loading or plugin-owned work cannot take a private selection.
-  const count = tray.files.length;
-  input.value = "already typed";
-  targeting.nextScope = "project";
-  session.curId = "existing";
-  assert.equal(offer(), false);
-  session.curId = null;
-  targeting.nextExec = "plugin";
-  assert.equal(offer(), false);
-  targeting.nextExec = "assistant";
-  editorState.sending = 1;
-  assert.equal(offer(), false);
-  editorState.sending = 0;
-  priorSend = true;
-  assert.equal(offer(), false);
-  priorSend = false;
-  pageObject = true;
-  assert.equal(offer(), false, "an object already in the project context stays there");
-  pageObject = false;
-  picked = true;
-  assert.equal(offer(), false, "another tab's project object stays attached to its own target");
-  picked = false;
-  assert.equal(tray.files.length, count);
-  assert.equal(targeting.nextScope, "project");
-  assert.equal(offer(), true);
-  assert.equal(targeting.nextScope, "personal");
-  assert.equal(input.value, "already typed");
-  assert.equal(tray.files.length, count + 1);
-  assert.equal(tray.files.at(-1)?.text, "chosen words");
 });
 
 test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act finally, not when settled to line", async () => {

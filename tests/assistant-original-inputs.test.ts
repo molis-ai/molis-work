@@ -14,6 +14,7 @@ import { assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-w
 import { LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, type AssistantFolder, type AssistantHandoffPreview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { testProjectReference, openTestHome, serveTestHost } from "./fixtures/test-home.js";
+import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { roundMaterial } from "./fixtures/round-parts.js";
 
@@ -162,8 +163,10 @@ test("a round the person starts without naming a folder works in the project's d
 });
 
 test("what is due or handed over in a new project or the personal space is done in its default folder; a schedule only reads there", { timeout: 90_000 }, async t => {
-  const home = await openTestHome(t), project = await home.createProject("Cinema"), { service } = await owner(home);
-  const model = await connectorAssistantModel(t, home.home, () => "Done.", home.withCatalog), PLUGIN = "4bf2ba62-9fbf-4992-afb8-a439d8224336";
+  // Schedule, which declares that it reads the project's files: what is done for a plugin that does not is done in no folder (S-15).
+  const PLUGIN = "4bf2ba62-9fbf-4992-afb8-a439d8224336", home = await openTestHome(t), project = await home.createProject("Cinema", [PLUGIN]), { service } = await owner(home);
+  const model = await connectorAssistantModel(t, home.home, () => "Done.", home.withCatalog);
+  await addProjectPlugin(home.web, PERSONAL_SPACE_PROJECT_ID, PLUGIN);
   const { defaultFolder } = service["ports"], files = ["read", "list", "search", "write", "edit", "run-command"];
   const personal = await testProjectReference(home.host, home.home)(PERSONAL_SPACE_PROJECT_ID);
   for (const reference of [project.reference, personal]) {

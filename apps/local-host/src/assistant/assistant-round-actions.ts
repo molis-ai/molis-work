@@ -14,6 +14,8 @@ import { actionKey, directEligible } from "../change-undos.js";
 import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
+import { declaredAndHeld } from "../permission-host.js";
+import { handedOver } from "../plugin-callers.js";
 import { type WebLocale, dateTimeLocale } from "../web-locale.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
@@ -48,6 +50,12 @@ function observeUnsettledCommand(view: ActionView | undefined, call: Promise<unk
 
 export const actionReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
+/** What comes of a conversation a plugin opened goes to it, so what that plugin may not read itself is not read for it (decision 127). */
+export function mayBeGiven(permissions: Pick<UnifiedPermissionService, "check"> | undefined, plugin: string, space: string | null, view: Pick<ActionView, "action">): boolean {
+  const given = handedOver(view.action.permissions);
+  return given.length === 0 || permissions !== undefined && declaredAndHeld(permissions, plugin, space, given);
+}
+
 function upsRefusesAssistantAction(
   permissions: Pick<UnifiedPermissionService, "check">,
   view: Omit<ActionView, "availability">,
@@ -63,7 +71,7 @@ function upsRefusesAssistantAction(
     capability: capability.action(view.capability_id),
     effect: view.action.effect,
   });
-  return decision.verdict === "deny";
+  return decision.verdict === "deny" || caller.answers_plugins?.some(plugin => !mayBeGiven(permissions, plugin, caller.project_id || null, view)) === true;
 }
 
 export function assistantActionRows<View extends Omit<ActionView, "availability">>(
@@ -85,6 +93,7 @@ export const assistantActionContext = (work: StoredWork, options: { call_id?: st
   ...(work.session_id ? { runtime_session_id: work.session_id } : {}), project_id: workPartition(work),
   audience: "agent", principal: { kind: "assistant" }, permissions: [], locale: options.locale, signal: options.signal,
   ...(work.handed_for ? { pieces_of_work: work.handed_for } : {}),
+  ...(work.opened_by ? { answers_plugins: [work.opened_by] } : {}),
   // An arranging conversation sees the arranging actions and no others; any other conversation never sees them.
   ...(work.arrangement ? { agent_session: ARRANGEMENT_SESSION } : {}),
   // The work speaks for itself in the platform's requirements and acceptance (S-acceptance-subject-owner, S-assistant-delivery-own-object).

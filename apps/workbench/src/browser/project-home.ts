@@ -304,7 +304,9 @@ function createHomeSliceApplier(
     if (display && !display.slice_partitions?.[owner]?.includes(frame.partition_id)) return;
     const key = JSON.stringify([owner, frame.partition_id]);
     pendingSlices.set(key, frame);
-    if (sliceKey === key) sliceRead?.abort();
+    // A late card or Recent result is ready for pickup. It does not invalidate the read already
+    // collecting this source. Cancelling it on each completion can keep both parts loading forever.
+    if (sliceKey === key && frame.kind === "invalidate" && frame.reader_partition_id === undefined) sliceRead?.abort();
     void apply();
   } });
   return [

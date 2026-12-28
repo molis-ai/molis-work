@@ -1,4 +1,5 @@
 import {
+  type ModelChoiceSetting,
   isModelPrice,
   PRICED_MODEL_API_FORMATS,
   type ModelPrice,
@@ -14,13 +15,54 @@ export interface ReleasedKey {
   revision: string;
 }
 
+export type Choice = { key: string; revision: string; value: ModelChoiceSetting };
+export type ChoiceBinding = {
+  recheck(): void;
+  resume(): void;
+  observe(choice: Choice, related: boolean): void;
+  invalidateAfter(revision: number): void;
+  sync(receipt?: Choice, origin?: HTMLSelectElement, snapshot?: Promise<Choice>): Promise<boolean>;
+  redraw(): void;
+  editing(): boolean;
+  resetEditor(): void;
+  cancelUndo(): void;
+};
+
 export interface ModelViewHooks {
+  current(view: ModelView): boolean;
   readPage(query?: string): Promise<HTMLElement | null>;
   afterRefresh(root: HTMLElement): void;
+  applyManagedPage(root: HTMLElement, replacement: HTMLElement): void;
+  judgmentKey(root: HTMLElement): HTMLInputElement | null;
+  resumeCredits(view: ModelView, fresh?: boolean): Promise<void>;
+  reconcileList(view: ModelView): Promise<void>;
+}
+
+interface CreditRead {
+  card: HTMLElement;
+  acceptedAt?: number;
+  loading: boolean;
+}
+
+export interface PendingWrite {
+  query: string;
+  mode?: "managed";
+  applied(): void;
 }
 
 export interface ModelView {
+  choices: Partial<Record<"default" | "image", ChoiceBinding>>;
   root: HTMLElement;
+  session: string | null;
+  watching?: boolean;
+  generation: number;
+  reading: boolean;
+  credits?: CreditRead;
+  pendingWrite?: PendingWrite;
+  needsChoices?: boolean;
+  listLoading?: number;
+  listWrites: number;
+  listRead: number;
   fields: ReturnType<typeof modelFields>;
   options: ModelOptions;
   otherTabs: BroadcastChannel | null;
@@ -44,9 +86,9 @@ export interface ModelView {
   choose(show: boolean, group?: string): void;
   markListed(): void;
   pick(id: string): void;
-  refresh(query?: string): Promise<void>;
+  refresh(query?: string, mode?: "manual" | "discard" | "managed"): Promise<boolean>;
   released(key?: ReleasedKey): void;
-  begin(): void;
+  begin(managed?: boolean): void;
   unlock(): void;
 }
 
@@ -163,16 +205,18 @@ export function modelFields(root: HTMLElement) {
   return { find, noKey, canPrice, credential, snapshotProvider, invalidField };
 }
 
-export function createModelView(
-  root: HTMLElement,
-  options: ModelOptions,
-  otherTabs: BroadcastChannel | null,
-  hooks: ModelViewHooks,
-): ModelView {
+export function createModelView(root: HTMLElement, options: ModelOptions, otherTabs: BroadcastChannel | null, hooks: ModelViewHooks): ModelView {
+  const { current, readPage, judgmentKey, applyManagedPage, resumeCredits, reconcileList } = hooks;
   const fields = modelFields(root);
   const { find, noKey, canPrice } = fields;
   const view: ModelView = {
+    choices: {},
     root,
+    session: molisWorkRequest.token() || null,
+    generation: 0,
+    listWrites: 0,
+    listRead: 0,
+    reading: false,
     fields,
     options,
     otherTabs,
@@ -268,19 +312,55 @@ export function createModelView(
       view.markListed();
       view.status(globalThis.t.text("workbench.settings-models.added-model-save-use", { model: id }));
     },
-    async refresh(query = "") {
+    async refresh(query = "", mode) {
+      if (!current(view) || (view.dirty && mode !== "discard")) return false;
+      // The inline judgment key has its own submit path and never marks the provider dirty.
+      const editingKey = () => mode !== "managed" && judgmentKey(root)?.value;
+      if (editingKey()) {
+        view.status(globalThis.t.text("workbench.settings-models.save-discard-changes-before-switching"), true);
+        return false;
+      }
+      const { edits, dirty } = view;
+      const card = find("[data-managed-track]");
+      const detail = find("[data-model-detail]");
+      const generation = ++view.generation;
+      const covered = view.listWrites;
+      view.reading = true;
+      if (card && view.credits?.loading) view.credits = { card, loading: false };
       clearTimeout(view.recheck);
       view.recheck = undefined;
-      view.edits += 1;
-      const replacement = await hooks.readPage(query);
+      let replacement: HTMLElement | null = null;
+      try {
+        replacement = await readPage(query);
+      } finally {
+        if (generation === view.generation) {
+          view.reading = false;
+          // A failed page read leaves the original card in place. Its older read can no longer commit.
+          if (!replacement && card && card === find("[data-managed-track]") && edits === view.edits && dirty === view.dirty) {
+            void resumeCredits(view, mode === "manual");
+          }
+        }
+      }
+      if (!current(view) || view.generation !== generation || edits !== view.edits || dirty !== view.dirty ||
+          card !== find("[data-managed-track]") || detail !== find("[data-model-detail]") || editingKey()) return false;
       if (!replacement) throw new Error(globalThis.t.text("workbench.settings-models.model-settings-page-incomplete"));
       clearTimeout(view.recheck);
       view.recheck = undefined;
       view.edits += 1;
-      root.replaceChildren(...replacement.childNodes);
-      view.showPrices();
-      hooks.afterRefresh(root);
+      if (mode === "managed") applyManagedPage(root, replacement);
+      else {
+        for (const binding of Object.values(view.choices)) binding.resetEditor();
+        root.replaceChildren(...replacement.childNodes);
+        view.showPrices();
+        hooks.afterRefresh(root);
+      }
       view.dirty = false;
+      view.credits = undefined;
+      if (!query && root.querySelector("[data-model-uses]")) view.listRead = covered;
+      for (const binding of Object.values(view.choices)) binding.recheck();
+      if (view.listWrites > covered) queueMicrotask(() => void reconcileList(view));
+      void resumeCredits(view, mode === "manual");
+      return true;
     },
     released(key) {
       const box = find("[data-model-released]");
@@ -292,16 +372,19 @@ export function createModelView(
         "workbench.settings-models.previous-key-no-longer-used-any-model-still",
       );
     },
-    begin() {
+    begin(managed) {
       view.busy = true;
       root.setAttribute("aria-busy", "true");
-      view.locked = [...root.querySelectorAll<Control>("button,input,select")].filter((control) => !control.disabled);
+      const key = managed && judgmentKey(root);
+      view.locked = [...root.querySelectorAll<Control>("button,input,select")].filter((control) => !control.disabled && control !== key);
       view.locked.forEach((control) => { control.disabled = true; });
     },
     unlock() {
       view.busy = false;
       root.removeAttribute("aria-busy");
-      view.locked.forEach((control) => { if (control.isConnected) control.disabled = false; });
+      view.locked.forEach((control) => { if (root.contains(control)) control.disabled = false; });
+      view.locked = [];
+      if (!view.pendingWrite) void reconcileList(view);
     },
   };
   return view;

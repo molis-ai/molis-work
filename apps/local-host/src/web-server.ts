@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import { createLinkKitHttp } from "./link-kit/http.js";
 import type http from "node:http";
 import path from "node:path";
 import { renderAccountSameOriginEntry, renderPersonalAccountEntry } from "@molis-ai/molis-work-app-workbench";
@@ -118,7 +117,6 @@ function buildWebActionAvailability(
 }
 
 interface CoreRequestEnv {
-  readonly linkKit: ReturnType<typeof createLinkKitHttp>;
   readonly storageHome: string;
   readonly serverOptions: WebServerOptions;
   readonly fixture: ResolvedWebBoardOptions | null;
@@ -179,7 +177,6 @@ function createCoreRequestHandler(env: CoreRequestEnv): (request: http.IncomingM
         if (!authorizeLocalWebRequest(request, response, url, controlToken, mutationKeys)) return;
         if (localHost.lifecycle() !== "running") throw new Error("Local Host is closing");
         await pluginPagesFor(storageHome).bind(request, url, response, fixture?.projectId);
-        if (await env.linkKit.handle(request, response, url)) return;
         if (await handleLanguagePreference(request, response, url, controlToken, appearance.locale.remember, serverOptions.assertAccountCurrent)) return;
         if (await appearanceHttp.handle(request, response, url)) return;
         if (await handleAccountHttp(request, response, url, account, serverOptions.isNativeAccountRequest)) return;
@@ -279,10 +276,7 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     };
     const closed = new AbortController(), upgrades: UpgradeHandler[] = [];
     const attachments: WebCoreAttachments = { onUpgrade: handler => { upgrades.push(handler); }, closed: closed.signal };
-    const linkKit = createLinkKitHttp(serverOptions.assertAccountCurrent, serverOptions.localBoardOwner);
-    resources.push(["link-kit", () => linkKit.close()]);
     const handleRequest = createCoreRequestHandler({
-      linkKit,
       storageHome, serverOptions, fixture, localHost, withCatalog, catalogAccess, appearance, appearanceHttp, account,
       runtimeIntegrations, webService, agents, composition, controlToken, sessions, mutationKeys, webViewCache, pty,
       storageResources, activeWorkCount, listening, origin,
@@ -312,7 +306,6 @@ function createMolisWorkWebCore(platform: LocalWebPlatform, options: WebServerOp
     if (!fixture && catalogAccess) finishLeftOverDeletions(closed.signal, storageHome, catalogAccess, periodic, serverOptions.deletionSweepMs);
     const core: SpaceWebSurface = {
       handleRequest,
-      serveLinkBoardAsset: linkKit.serveLinkBoardAsset,
       handleUpgrade(request, socket, head) {
         sessions.bind(request, controlToken);
         return upgrades.some(handler => handler(request, socket, head));

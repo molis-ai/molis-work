@@ -136,7 +136,7 @@ const pick: ActionDefinition<{ session: AgentSessionRef; character: PluginCharac
 function plainPlugin(agent: AgentManifest) {
   const prompts = [agentPrompt("helper", "Help with the notes."), agentPrompt("child-worker", "Look things up."), agentPrompt("reviewer", "Check every claim against its source.")];
   const definition: PluginDefinition = { manifest: { plugin_uuid: PLUGIN, name: "Plain notes", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "agent:run", reason: "Have the helper do one thing" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    permissions: [{ permission: "agent:run", reason: "Have the helper do one thing" }, { permission: "workspace:read", reason: "Work in the project's folder" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [talk, press, pick, errand, stands], prompts: declarationsOf(prompts), agent }, prompt_bodies: bodiesOf(prompts),
     async start(context) {
       return { actions: [{ ...talk, async handle(_caller, input) {

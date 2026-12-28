@@ -74,7 +74,10 @@ async function wentOn(f: ParkedHome, project: string, session_id: string, reques
   // Told how to go on and where that stands; the task it is for is said once, where the person said it.
   assert.deepEqual([requests[4]!.split(CONTINUATION_RESUME.body).length, requests[4]!.split("PARK_ON_COMMAND").length], [2, requests[3]!.split("PARK_ON_COMMAND").length]);
   await until("the round that went on did not take the wait up", async () => (await f.adapter.collaboration!.read(project))[0]?.wait === undefined);
-  assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id })).runs.length, 2);
+  // The model can be asked before the session's own record has the round that asks it.
+  const rounds = async () => (await f.adapter.readSession({ runtime_id: "prologue", session_id })).runs.length;
+  await until("the round that went on is not on the session's record", async () => await rounds() >= 2);
+  assert.equal(await rounds(), 2);
 }
 
 // W2-18-CODING-WAKE-01: a session goes on by itself whether or not Coding runs when its wait ends (S-continuation-start). The runtime asks,

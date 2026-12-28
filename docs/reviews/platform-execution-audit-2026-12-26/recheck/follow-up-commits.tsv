@@ -1,0 +1,16 @@
+提交	PR	标题	地址	触及上次定位文件的事项
+3b601c23744bae17c52a50853fa9fc851e77d65f	4162	115-2A · 等的时候本人改的目标，自己接着做的那一轮就用新的 (#4162)	https://github.com/molis-ai/molis-work/pull/4162	W02,X04,X05,X06,X07
+b2cc3f5c6406dac66b18fbdf467d2d1a13f36a13	4171	test(workbench): 侧栏按钮等两层页面都能命中再移动指针，保留原按下时间 (#4171)	https://github.com/molis-ai/molis-work/pull/4171	—
+202a92f9a1eac7cac5796f976e7e807d402139f0	4172	在设置中管理订阅与积分，按任务对账并优化模型设置 (#4172)	https://github.com/molis-ai/molis-work/pull/4172	W06,X03,X05,X07
+8b19e47d2835b1836ece020ffc0e1c4b6ed6dc31	4138	refactor(structure): clear anti-fragmentation barrels/thin classes/micro-files and sync guardrails/docs (#4138)	https://github.com/molis-ai/molis-work/pull/4138	W01,W03,W06,W07,W10,X05
+8f5c82ebe0c9379a3476e649da20ebb0896b62c0	4147	124-7 · 按请求计算评测用量缺报数，补报后重新汇总 (#4147)	https://github.com/molis-ai/molis-work/pull/4147	—
+c05cff102960a9651124d2e621392f9010a9b1f2	4146	124-7 · 逐题核对评测次数，避免删掉失败试次后获得准入 (#4146)	https://github.com/molis-ai/molis-work/pull/4146	—
+ed5fb95961bea4ff7566c889d26239508d276549	4168	115-2A · 换上新的 Prologue：说过的话下一轮不再重新付钱，截图给看得懂图的模型 (#4168)	https://github.com/molis-ai/molis-work/pull/4168	P01,W06,X06,X07
+c1e1a0c27f816e7e1ebfb1fe06a81a73f06f4a7d	4129	Feed 转目标中断后，切换语言重试仍保留原目标和来源 (#4129)	https://github.com/molis-ai/molis-work/pull/4129	—
+fc6e8204ef451c40abda670132e803fbd3903374	4134	12-24 全仓审查整改：Coding 说一句就改，讨论只在右边，设置 11 行，「自动」一页，Git 点了就做 (#4134)	https://github.com/molis-ai/molis-work/pull/4134	P01,W01,W02,W03,W05,W06,W07,W08,W10,W11,X01,X02,X03,X04,X05,X06,X07
+882083ffe94a48f15163a2c3a66dcd06eacb4d77	4139	refactor: split 9 P1 giant units into cohesive 200-600L modules (#4139)	https://github.com/molis-ai/molis-work/pull/4139	W06,W10,X01,X06
+e3970b159db1523bf28899a7b062fa48287175cc	4148	124-7 · 评测缓存命中率按成对数据计算，区分缺报与零命中 (#4148)	https://github.com/molis-ai/molis-work/pull/4148	—
+9559afc7c27dd44ef797e36b2abcfc984b0bc68f	4160	feat(workbench): 在对话左侧按轮预览和跳转，助理与原件可并排阅读 (#4160)	https://github.com/molis-ai/molis-work/pull/4160	—
+0720f026bd08984a440422d5a55e0a42993afe21	4149	124-7 · 评测的耗时和用量统一按每题显示 (#4149)	https://github.com/molis-ai/molis-work/pull/4149	—
+9dcb9e6f82a4173a776314d59dd75bc81e9958f7	4176	包归位：「等你处理」独立成包，几处规则回到主人那里，宿主给测试单开入口 (#4176)	https://github.com/molis-ai/molis-work/pull/4176	W03,W04,W06,W07,W10,X01,X03,X07
+9cf9ba958bb1eae208dc9bff301520e92dce2592	4166	feat(ui): Pages、Cognia、Work Brief 与对话共用阅读目录 (#4166)	https://github.com/molis-ai/molis-work/pull/4166	—

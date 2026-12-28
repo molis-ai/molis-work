@@ -397,9 +397,14 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
     await browser.surfaceReady(builtinPluginUuid("todo"));
     await web.post(api("switch"), { item_id: null });
     // The page can restore its layout after the person has already opened the menu.
+    // Switching out can leave a response from the old page in flight. Its interception id expires on reload.
+    let reloaded = false;
+    const navigated = browser.on("Page.frameNavigated", ({ frame }, session) => {
+      if (session === sessionId && !(frame as { parentId?: string }).parentId) reloaded = true;
+    });
     const firstRead = Promise.withResolvers<string>();
     const off = browser.on("Fetch.requestPaused", (event, session) => {
-      if (session === sessionId) firstRead.resolve(String(event.requestId));
+      if (session === sessionId && reloaded && event.responseStatusCode === 200) firstRead.resolve(String(event.requestId));
     });
     await command("Fetch.enable", { patterns: [{ urlPattern: "*" + api("items/view"), requestStage: "Response" }] }, sessionId);
     try {
@@ -409,7 +414,7 @@ test("the line of matters is worked one thing at a time, comes along to a plugin
       await click("[data-bar-menu=projects]");
       await waitFor("document.querySelector('[data-mainline-all]')?.checkVisibility()");
       await command("Fetch.continueRequest", { requestId }, sessionId);
-    } finally { off(); await command("Fetch.disable", {}, sessionId); }
+    } finally { navigated(); off(); await command("Fetch.disable", {}, sessionId); }
     await waitFor(`document.querySelector('[data-ml-pick="${guide.item_id}"]') && ${inHand(false)}`);
     assert.equal(await evaluate("document.querySelector('[data-mainline-all]').checkVisibility()"), true, "restoring the workspace keeps the open menu");
     await click("[data-mainline-all]");

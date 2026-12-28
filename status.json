@@ -1,6 +1,6 @@
 {
-  "revision": "2630f2773b408c569ae55d4d2f152d840ebc4463",
-  "generatedAt": "2026-12-28T12:15:19Z",
+  "revision": "06daf30862e219a7b6ee24556c6583046c7e2cf8",
+  "generatedAt": "2026-12-28T12:25:04Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8978,7 +8978,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/2630f2773b408c569ae55d4d2f152d840ebc4463/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/06daf30862e219a7b6ee24556c6583046c7e2cf8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10148,10 +10148,6 @@
       "title": "数据表｜保留切表时的输入，修复版本恢复并说明导入和保存结果"
     },
     {
-      "number": 4245,
-      "title": "问卷切换保留各自草稿，区分提交回执和读取失败"
-    },
-    {
       "number": 4249,
       "title": "本地构建队列降容后仍计入高编号任务，保持工作树互斥"
     },
@@ -10392,10 +10388,6 @@
       "title": "按实际负责人和操作显示 Coding 步骤回报，保留用户原文"
     },
     {
-      "number": 4351,
-      "title": "fix(knowledge): 整理资料发送前复核 AI 读取权限，拒绝过期建议和来源"
-    },
-    {
       "number": 4355,
       "title": "插件首次选账号时保留其他页面已保存的选择，明确账号可用范围"
     },
@@ -10438,10 +10430,6 @@
     {
       "number": 4366,
       "title": "听写前核准转写服务，保护草稿并澄清接收地址"
-    },
-    {
-      "number": 4367,
-      "title": "原件取消登记后停止交付正文，按本次选择和读取上限加载文件"
     },
     {
       "number": 4368,
@@ -10526,10 +10514,6 @@
     {
       "number": 4428,
       "title": "让待办统计与筛选结果一致，补齐规格索引和查询示例"
-    },
-    {
-      "number": 4429,
-      "title": "设置 · 模型检查限流后只重试一次，明确保存结果和密钥来源"
     },
     {
       "number": 4430,

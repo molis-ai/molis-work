@@ -603,12 +603,17 @@ export class AssistantStore extends AssistantStoreEntries {
     return rows.map(row => JSON.parse(String(row.body)) as StoredRound);
   }
 
-  /** The latest round of a work with a step that made this object or acted on it, as the round itself recorded it (`made`). */
-  actedIn(workId: string, subject: { kind: string; id: string }): string | undefined {
+  /** Newest first. Read the receipts only, without loading the conversation or attachments. */
+  *changesIn(workId: string) {
     const rows = this.db.prepare("SELECT run_id, json_extract(body,'$.made') AS made FROM assistant_rounds WHERE work_id=? AND json_extract(body,'$.made') IS NOT NULL ORDER BY position DESC").iterate(workId);
     for (const row of rows) {
-      if ((JSON.parse(String(row.made)) as StoredRoundResult[]).some(item => item.subject.kind === subject.kind && item.subject.id === subject.id)) return String(row.run_id);
+      for (const { subject, change } of JSON.parse(String(row.made)) as StoredRoundResult[]) yield { run: String(row.run_id), subject, change };
     }
+  }
+
+  /** The latest round in which a step acted on the object. */
+  actedIn(workId: string, subject: { kind: string; id: string }): string | undefined {
+    for (const one of this.changesIn(workId)) if (one.subject.kind === subject.kind && one.subject.id === subject.id) return one.run;
     return undefined;
   }
 

@@ -33,12 +33,12 @@ export interface PathNowView {
   /** The subject to manage may be a whole matter, even when the title names just one step. */
   readonly matter?: { readonly id: string; readonly title: string; readonly detail: string };
 }
-export interface PathRowView { readonly key: string; readonly title: string; readonly when?: string; readonly note?: string; readonly running?: boolean; readonly open?: boolean; readonly inside?: string }
+export interface PathRowView { readonly itemId?: string; readonly key: string; readonly title: string; readonly when?: string; readonly note?: string; readonly running?: boolean; readonly open?: boolean; readonly inside?: string }
 export interface PathView {
   /** What happened, the latest last, so it stands right above what is before the person; `earlierMore`: there is more before it. */
-  readonly earlier: readonly { readonly key: string; readonly when: string; readonly title: string }[];
+  readonly earlier: readonly { readonly itemId?: string; readonly key: string; readonly when: string; readonly title: string }[];
   readonly earlierMore: boolean;
-  readonly settled: readonly { readonly key: string; readonly title: string; readonly undo: boolean }[];
+  readonly settled: readonly { readonly itemId?: string; readonly key: string; readonly title: string; readonly undo: boolean }[];
   readonly now?: PathNowView;
   readonly next: readonly PathRowView[];
   /** Said when nothing is left for the person: what comes to them next. */
@@ -52,33 +52,47 @@ export interface PathView {
 const matterMenu = (id: string, title: string) => renderButton({ variant: "ghost", size: "sm", icon: "more", iconOnly: true,
   label: t.text("workbench.matters.more-named", { name: title }), attrs: { "data-mt-menu": id, "aria-haspopup": "menu", "aria-expanded": "false" } });
 
-function renderNow(view: PathNowView): string {
+function renderNow(view: PathNowView, preview: boolean): string {
   const just = view.state === "just";
+  const title = preview && view.matter && !just
+    ? `<button type="button" ${refAttrs(view.matter.id)}><span>${e(view.title)}</span>${paperclip()}</button>`
+    : e(view.title);
   return stop(just ? "just" : "now", view.key, just ? icon("check") : "",
     (view.lead || view.why || view.when || view.canPutOff ? `<div class="mt-lead"><b>${e(view.lead)}</b><span>${e(view.why)}</span>${view.when ? `<time>${e(view.when)}</time>` : ""}${view.canPutOff && !just ? button(t.text("workbench.matters.put-off"), { "data-mt-off": view.key, "aria-label": t.text("workbench.matters.put-off"), title: t.text("workbench.matters.put-off"), "aria-haspopup": "menu", "aria-expanded": "false" }, "ghost", "clock") : ""}</div>` : "")
-    + `<div class="mt-heading"><h2 class="mt-title" data-mt-text tabindex="-1">${e(view.title)}</h2>${view.matter ? matterMenu(view.matter.id, view.matter.title) : ""}</div>${view.body ? `<div class="mt-body">${view.body}</div>` : ""}`
+    + `<div class="mt-heading"><h2 class="mt-title" data-mt-text tabindex="-1">${title}</h2>${view.matter ? matterMenu(view.matter.id, view.matter.title) : ""}</div>${view.body ? `<div class="mt-body">${view.body}</div>` : ""}`
     + (view.source && !just ? `<button class="mt-source" type="button" data-mt-go="${e(view.key)}">${icon(view.source.icon)}<b>${e(view.source.plugin)}</b><span>${e(view.source.title)}</span>${icon("chevron-right")}</button>` : "")
     + (view.actions ? `<div class="mt-acts">${view.actions}</div>` : "")
     + (view.after?.rows.length ? `<div class="mt-after"><small>${e(view.after.lead)}</small><ul>${view.after.rows.map((row, at) => `<li style="--at:${at}">${e(row)}</li>`).join("")}</ul></div>` : "") + (view.matter?.detail ?? ""));
 }
 
-const rowBody = (row: PathRowView, attrs: string, hint = "") => `<button class="mt-row" type="button" ${attrs}>${row.when === undefined ? "" : `<time>${e(row.when)}</time>`}`
-  + `<span data-mt-text>${e(row.title)}</span><small>${e(row.note ?? hint)}</small></button>${row.inside ?? ""}`;
+const refAttrs = (id: string) => `data-mt-refs="${e(id)}" aria-expanded="false" aria-controls="mt-contents" aria-description="${e(t.text("workbench.mainline.view-contents"))}"`;
+const paperclip = () => `<span class="mt-clip" aria-hidden="true">${icon("paperclip")}</span>`;
+
+function rowBody(row: PathRowView, attrs: string, hint = "", line = false) {
+  const when = row.when === undefined ? "" : `<time>${e(row.when)}</time>`;
+  const title = `<span data-mt-text>${e(row.title)}</span>`;
+  if (!line || !row.itemId) return `<button class="mt-row" type="button" ${attrs}>${when}${title}<small>${e(row.note ?? hint)}</small></button>${row.inside ?? ""}`;
+  const action = hint || t.text("workbench.matters.go-look");
+  return `<div class="mt-ref-line"><button class="mt-row" type="button" ${refAttrs(row.itemId)}>${when}${title}${row.note ? `<small>${e(row.note)}</small>` : ""}${paperclip()}</button>`
+    + `<button type="button" class="mt-step-action" ${attrs} aria-label="${e(action)} · ${e(row.title)}" title="${e(action)}">${hint ? e(hint) : icon("chevron-right")}</button></div>${row.inside ?? ""}`;
+}
 
 const QUIET = { resting: "workbench.matters.resting", idle: "workbench.matters.idle" } as const;
 /** The line as a page: what is behind, the one thing before the person, what follows, where it ends, and what comes by itself. */
-export function renderPath(view: PathView): string {
+export function renderPath(view: PathView, surface: "page" | "menu" = "page"): string {
+  const preview = surface === "page";
+  const past = (row: PathRowView) => preview && row.itemId ? `<button class="mt-row mt-past" type="button" ${refAttrs(row.itemId)}><span data-mt-text>${e(row.title)}</span>${paperclip()}</button>` : `<span data-mt-text>${e(row.title)}</span>`;
   const head = (key: string, words: string) => stop("head", key, "", `<small data-mt-text>${e(words)}</small>`);
   // Both hold nothing for anyone to do now; which of them was ever begun is what the person wants to tell apart.
-  const quiet = (key: keyof typeof QUIET, rows: readonly PathRowView[], hint: string) => rows.length ? head(key, t.text(QUIET[key])) + rows.map(row => stop("idle", "idle:" + row.key, "", rowBody(row, `data-mt-start="${e(row.key)}"`, hint))).join("") : "";
+  const quiet = (key: keyof typeof QUIET, rows: readonly PathRowView[], hint: string) => rows.length ? head(key, t.text(QUIET[key])) + rows.map(row => stop("idle", "idle:" + row.key, "", rowBody(row, `data-mt-start="${e(row.key)}"`, hint, preview))).join("") : "";
   return `<div class="mt-line">`
     + (view.earlierMore ? stop("old", "old", "", button(t.text("workbench.matters.earlier"), { "data-mt-earlier": "" }, "ghost")) : "")
-    + view.earlier.map(row => stop("old", "old:" + row.key, "", `<time>${e(row.when)}</time><span>${e(row.title)}</span>`)).join("")
-    + view.settled.map(row => stop("done", row.key, icon("check"), `<span data-mt-text>${e(row.title)}</span>${row.undo ? button(t.text("workbench.mainline.undo"), { "data-mt-undo": row.key }, "ghost") : ""}`)).join("")
-    + (view.now ? renderNow(view.now) : stop("clear", "clear", icon("check"), `<h2 class="mt-title" data-mt-text tabindex="-1">${e(t.text("workbench.matters.clear"))}</h2>${view.clear ? `<p class="mt-clear">${e(view.clear)}</p>` : ""}`))
-    + view.next.map((row, at) => stop(at ? "far" : "next", row.key, "", rowBody(row, `data-mt-first="${e(row.key)}"`, t.text("workbench.matters.do-first")))).join("")
+    + view.earlier.map(row => stop("old", "old:" + row.key, "", `<time>${e(row.when)}</time>${past(row)}`)).join("")
+    + view.settled.map(row => stop("done", row.key, icon("check"), `${past(row)}${row.undo ? button(t.text("workbench.mainline.undo"), { "data-mt-undo": row.key }, "ghost") : ""}`)).join("")
+    + (view.now ? renderNow(view.now, preview) : stop("clear", "clear", icon("check"), `<h2 class="mt-title" data-mt-text tabindex="-1">${e(t.text("workbench.matters.clear"))}</h2>${view.clear ? `<p class="mt-clear">${e(view.clear)}</p>` : ""}`))
+    + view.next.map((row, at) => stop(at ? "far" : "next", row.key, "", rowBody(row, `data-mt-first="${e(row.key)}"`, t.text("workbench.matters.do-first"), preview))).join("")
     + (view.now ? stop("end", "end", icon("flag"), `<span data-mt-text>${e(t.text("workbench.matters.end"))}</span>`) : "")
-    + (view.ahead.length ? head("ahead", t.text("workbench.matters.ahead")) + view.ahead.map(row => stop(row.running ? "running" : "ahead", "ahead:" + row.key, "", rowBody(row, `data-mt-ahead="${e(row.key)}" aria-expanded="${row.open === true}"`))).join("") : "")
+    + (view.ahead.length ? head("ahead", t.text("workbench.matters.ahead")) + view.ahead.map(row => stop(row.running ? "running" : "ahead", "ahead:" + row.key, "", rowBody(row, `data-mt-ahead="${e(row.key)}" aria-expanded="${row.open === true}"`, "", preview))).join("") : "")
     + quiet("resting", view.resting, t.text("workbench.matters.carry-on")) + quiet("idle", view.idle, t.text("workbench.matters.start-this"))
     + `</div>`;
 }
@@ -156,6 +170,7 @@ function renderMatterRow(row: MatterRowView, movable: boolean): string {
     : `<label class="mt-tick"><input type="checkbox" data-mt-select="${e(row.id)}"${row.selected ? " checked" : ""} aria-label="${e(t.text("workbench.mainline.select-item", { name: row.title }))}"></label>`;
   return `<div class="mt-item" role="listitem" data-mt-item="${e(row.id)}" data-mt-key="${e(row.id)}"${row.open ? " data-open" : ""}${row.gone ? " data-gone" : ""}${movable ? ` draggable="true"` : ""}><div class="mt-item-head">${mark}`
     + `<button class="mt-item-name" type="button" data-mt-open="${e(row.id)}" aria-expanded="${row.open}"><span title="${e(row.title)}">${e(row.title)}</span>${row.pinned ? icon("pin") : ""}<small>${e(row.note)}</small><em>${e([row.kind, row.meta].filter(Boolean).join(" · "))}</em></button>`
+    + (row.gone || row.selected !== undefined ? "" : `<button class="mt-list-ref" type="button" ${refAttrs(row.id)} aria-label="${e(t.text("workbench.mainline.contents-title"))}">${paperclip()}</button>`)
     + matterMenu(row.id, row.title) + `</div>${row.under ?? ""}</div>`;
 }
 

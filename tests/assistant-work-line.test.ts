@@ -6,7 +6,7 @@ import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, answeredNotes, assistantWorkLineRegistration, keepMade, readPersonPath, workItemOf, type AssistantWorkLineSource } from "../apps/local-host/dist/assistant/assistant-work-line.js";
+import { ASSISTANT_CONVERSATION_ACTIONS, ASSISTANT_WORK_LINE_ACTIONS, answeredNotes, assistantWorkLineRegistration, keepMade, matterEvidence, readPersonPath, workItemOf, type AssistantWorkLineSource } from "../apps/local-host/dist/assistant/assistant-work-line.js";
 import { AssistantOutcomes } from "../apps/local-host/dist/assistant/assistant-outcomes.js";
 import { directEligible } from "../apps/local-host/dist/assistant/change-undos.js";
 import { BACKGROUND_PLUGIN_ID, backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
@@ -150,6 +150,36 @@ test("a round's own record puts what it made into the work item once; an object 
   outcomes.recordResult(work, create, { title: "made" }, answer("made", 2), false, step("c3"));
   assert.deepEqual(await put(2), ["made"]);
   assert.deepEqual((await f.held(item_id)).held, [conversation(work)], "taken out by the person, it is not put back");
+});
+
+test("matter links keep creations distinct from suggested edits and inputs across rounds and scopes", async t => {
+  const f = await rigged(t), item = (await f.person.invoke(mainlineItemActions.create, { name: "Launch" }) as { item: { item_id: string } }).item;
+  const { work_id } = f.work("Draft", { work_item_id: item.item_id });
+  const add = (run_id: string, id: string, change: "created" | "updated") => {
+    f.store.addRound(work_id, { run_id, text: "private", materials: [], context: null, started_at: "2026-12-24T01:59:00.000Z" } as never);
+    f.store.madeInRound(work_id, run_id, { subject: { kind: "note", id }, revision: run_id, change, call_ids: [run_id] });
+  };
+  add("r1", "new", "created");
+  add("r2", "new", "updated");
+  add("r3", "existing", "updated");
+  for (const id of ["new", "existing", "source"]) {
+    f.store.relations.link({ project_id: f.project, work_id }, "material", { kind: "note", id, revision: null }, "Reference");
+  }
+  const owner = { store: f.store, actorId: PERSON };
+  const noLookup = async () => assert.fail("a known owner never uses a second link");
+  const evidence = await matterEvidence(owner, f.project, item.item_id, [work_id], noLookup);
+  assert.equal(evidence.get("note:new")?.reason, "created");
+  assert.equal(evidence.get("note:existing")?.reason, "updated");
+  assert.equal(evidence.get("note:source")?.reason, "material");
+  assert.equal((await matterEvidence(owner, f.project, "other", [work_id], noLookup)).size, 0);
+  assert.equal((await matterEvidence(owner, f.elsewhere, item.item_id, [work_id], noLookup)).size, 0);
+  assert.equal((await matterEvidence({ store: f.store, actorId: "another" }, f.project, item.item_id, [work_id], noLookup)).size, 0);
+  const joined = f.work("Invite");
+  f.store.relations.link({ project_id: f.project, work_id: joined.work_id }, "material", { kind: "note", id: "guest-list", revision: null }, "List");
+  const readJoined = (heldBy: (subject: ActionSubject) => Promise<string | undefined>) => matterEvidence(owner, f.project, item.item_id, [joined.work_id], heldBy);
+  assert.equal((await readJoined(async subject => subject.id === joined.work_id ? item.item_id : undefined)).get("note:guest-list")?.reason, "material");
+  assert.equal((await readJoined(async () => undefined)).size, 0, "a conversation in several open items has no single owner");
+  assert.deepEqual((await f.held(item.item_id)).held, [], "reading evidence creates no links");
 });
 
 test("MLN-16 a conversation opened in a work item is listed there by the Assistant's own relation; to the person it has a name and a place, to anyone else it is not there", { timeout: 90_000 }, async t => {

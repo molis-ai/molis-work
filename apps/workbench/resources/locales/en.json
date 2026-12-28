@@ -12224,11 +12224,13 @@
       }
     },
     "workbench.materials-reader.add-task": "Add to task",
+    "workbench.materials-reader.add-file": "Add entire file to task",
+    "workbench.materials-reader.choose-file": "Select entire file",
     "workbench.materials-reader.after": "After",
     "workbench.materials-reader.as-after": "Use as the “after” version",
     "workbench.materials-reader.as-before": "Use as the “before” version",
     "workbench.materials-reader.before": "Before",
-    "workbench.materials-reader.choose": "Choose a passage",
+    "workbench.materials-reader.choose": "Choose a passage to quote",
     "workbench.materials-reader.excerpt": {
       "plural_arg": "n",
       "forms": {
@@ -12237,11 +12239,11 @@
       }
     },
     "workbench.materials-reader.lines-b": "Lines {a}–{b}",
-    "workbench.materials-reader.pin-one": "Pin this fixed version",
+    "workbench.materials-reader.pin-one": "Save a fixed version only",
     "workbench.materials-reader.read": "Read on",
-    "workbench.materials-reader.remove-item": "Remove this item",
+    "workbench.materials-reader.remove-item": "Remove this passage or version from the selection",
     "workbench.materials-reader.selection": "Selection",
-    "workbench.materials-reader.split-selection": "The selection spans multiple segments. Select within a single segment.",
+    "workbench.materials-reader.split-selection": "The selection spans separately loaded sections. Select text within one section.",
     "workbench.materials-stage.no-preview": "This kind of file ({type}) can’t be previewed here.",
     "workbench.materials-stage.outside": "This file isn’t in the project’s folders",
     "workbench.materials-stage.error.path-unreadable": "This file can’t be read. Check access to its folder.",

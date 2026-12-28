@@ -63,6 +63,7 @@ interface ReaderOptions {
 function selected(body: HTMLElement, name: string, state: { windows: TextWindow[]; text: string }): Passage | "split" | null {
   const selection = getSelection();
   if (!selection || selection.isCollapsed || !body.contains(selection.anchorNode)) return null;
+  if (!body.contains(selection.focusNode)) return "split";
   const block = (node: Node | null) =>
     (node?.nodeType === 1 ? (node as Element) : node?.parentElement)?.closest("[data-" + name + "-window]");
   const first = block(selection.anchorNode);
@@ -90,7 +91,7 @@ function selected(body: HTMLElement, name: string, state: { windows: TextWindow[
 function passages(windows: TextWindow[]): Array<Passage & { text: string }> {
   const list: Array<Passage & { text: string }> = [];
   for (const part of windows) {
-    const re = /[^\n]+(?:\n[^\n]+)*/g;
+    const re = /[^\r\n]+(?:(?:\r\n?|\n)[^\r\n]+)*/g;
     let match: RegExpExecArray | null;
     while ((match = re.exec(part.text))) {
       if (match[0].trim()) {
@@ -106,7 +107,7 @@ function passages(windows: TextWindow[]): Array<Passage & { text: string }> {
   return list;
 }
 
-const lineOf = (text: string, at: number) => text.slice(0, at).split("\n").length;
+const lineOf = (text: string, at: number) => text.slice(0, at).split(/\r\n?|\n/u).length;
 
 // Where a quote is in the file, in the words the person reads: lines when the whole file is here, else how long it is.
 function labelOfRange(state: Reading, start: number, end: number): string {
@@ -163,7 +164,7 @@ function openPassageListbox(
     const row = document.createElement("li");
     row.setAttribute("role", "option");
     row.id = name + "-passage-" + index;
-    row.textContent = item.text.slice(0, 120);
+    row.textContent = item.text;
     row.dataset.index = String(index);
     box.append(row);
   });
@@ -284,11 +285,16 @@ function paintReaderText(
   state: Reading,
 ): void {
   const markdown = state.whole && /markdown/.test(state.media_type);
-  if (markdown) renderFile({ ...state.file, truncated: false });
+  if (markdown) renderFile({ ...state.file, data: state.text, revision: state.revision, truncated: false });
   else {
-    body.innerHTML = state.windows
-      .map((part, index) => '<pre class="side-materials-text" data-' + name + '-window="' + index + '">' + escape(part.text) + "</pre>")
-      .join("");
+    // HTML parsing normalizes carriage returns and drops the newline after <pre>. Ranges must index the exact source.
+    body.replaceChildren(...state.windows.map((part, index) => {
+      const block = document.createElement("pre");
+      block.className = "side-materials-text";
+      block.setAttribute("data-" + name + "-window", String(index));
+      block.textContent = part.text;
+      return block;
+    }));
   }
   if (state.next) {
     body.insertAdjacentHTML(
@@ -325,7 +331,6 @@ async function readMaterialWindow(
 async function captureMaterialPassage(
   post: ReaderOptions["post"],
   range: Partial<Passage>,
-  button: HTMLButtonElement,
   port: Port | undefined,
   target: Reading,
   isCurrent: () => boolean,
@@ -337,16 +342,12 @@ async function captureMaterialPassage(
     ...(range.end !== undefined ? { start: range.start, end: range.end } : {}),
     ...(port ? { port } : {}),
   };
-  // Native disabled would blur the trigger just focused by the passage list. Block activation in act instead.
-  button.setAttribute("aria-disabled", "true");
   try {
     const result = await post<MaterialsCaptureResult>("/api/materials/capture", input);
     return isCurrent() ? result : null;
   } catch (error) {
     if (isCurrent()) say(error);
     return null;
-  } finally {
-    button.removeAttribute("aria-disabled");
   }
 }
 
@@ -389,9 +390,26 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
     problem.replaceChildren();
     if (error) molisWorkRequest.show(problem, error);
   };
-  const paintHeld = () => paintHeldItem(name, escape, tools, held, state);
+  const paintHeld = () => {
+    paintHeldItem(name, escape, tools, held, state);
+    const add = tools.querySelector<HTMLButtonElement>(sel("add"));
+    if (add) add.textContent = state?.pinned || state?.quote
+      ? readText(take ? "workbench.picker.add-choice" : "workbench.materials-reader.add-task")
+      : readText(take ? "workbench.materials-reader.choose-file" : "workbench.materials-reader.add-file");
+  };
+  // Keep focus on the trigger. A pending quote or snapshot must never turn into adding the entire file.
+  let saving = false;
+  const setSaving = (busy: boolean) => {
+    saving = busy;
+    for (const action of ["quote", "pin", "add", "drop"]) {
+      const button = tools.querySelector<HTMLButtonElement>(sel(action));
+      if (busy) button?.setAttribute("aria-disabled", "true");
+      else button?.removeAttribute("aria-disabled");
+    }
+  };
   const close = () => {
     state = null;
+    setSaving(false);
     say(null);
     tools.hidden = true;
     held.hidden = true;
@@ -399,6 +417,7 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
     tools.querySelector("[data-" + name + "-passages]")?.remove();
   };
   const open = async ({ item, file, isCurrent }: { item?: { subject?: ActionSubject; title?: string } | null; file: FileContent; isCurrent(): boolean }) => {
+    close();
     const subject = item?.subject || file?.subject;
     const where = subject?.kind === "workspace_file" ? subjectParts(subject.id) : null;
     if (!where || file.encoding !== "utf8" || file.revision === "unreadable") { close(); return false; }
@@ -433,21 +452,27 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
     paintHeld();
     return true;
   };
-  const quote = async (range: Passage, button: HTMLButtonElement) => {
+  const quote = async (range: Passage) => {
     const target = state;
     if (!target) return;
     const label = labelOfRange(target, range.start, range.end);
-    const fixed = await captureMaterialPassage(post, range, button, undefined, target, () => state === target, say);
+    if (saving) return;
+    setSaving(true);
+    const fixed = await captureMaterialPassage(post, range, undefined, target, () => state === target, say);
+    if (state === target) setSaving(false);
     if (fixed && state === target) {
       target.quote = { ref: fixed.ref, label: readText("workbench.materials-reader.selection") + " · " + label, title: target.title + " · " + label };
       paintHeld();
     }
   };
   // A whole file fixed as it is now; handed to Diff as the version before or after when the person says so (one commit with the port).
-  const pin = async (button: HTMLButtonElement, port?: Port) => {
+  const pin = async (port?: Port) => {
     const target = state;
     if (!target) return;
-    const fixed = await captureMaterialPassage(post, { start: 0 }, button, port, target, () => state === target, say);
+    if (saving || !target.whole) return;
+    setSaving(true);
+    const fixed = await captureMaterialPassage(post, { start: 0 }, port, target, () => state === target, say);
+    if (state === target) setSaving(false);
     if (fixed && state === target) {
       target.pinned = {
         ref: fixed.ref,
@@ -461,7 +486,8 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
     }
   };
   const act = async (action: string | null, button: HTMLButtonElement) => {
-    if (!state || button.getAttribute("aria-disabled") === "true") return;
+    if (!state || saving || button.getAttribute("aria-disabled") === "true") return;
+    if (action !== "quote" && tools.querySelector("[data-" + name + "-passages]")) return;
     say(null);
     if (action === "next") {
       const target = state;
@@ -482,15 +508,15 @@ export function materialsReader({ name, esc: escape, body, tools, held, problem,
     if (action === "quote") {
       const range = selected(body, name, state);
       if (range === "split") { say(new Error(readText("workbench.materials-reader.split-selection"))); return; }
-      if (range) await quote(range, button);
-      else openPassageListbox(name, tools, button, state.windows, (item) => { void quote(item, button); });
+      if (range) await quote(range);
+      else openPassageListbox(name, tools, button, state.windows, (item) => { void quote(item); });
       return;
     }
     if (action === "pin") {
       if (ports) {
-        menu ??= createPinPopoverMenu(name, button, (port) => { void pin(button, port); });
+        menu ??= createPinPopoverMenu(name, button, (port) => { void pin(port); });
         showPinPopover(menu, button);
-      } else await pin(button);
+      } else await pin();
       return;
     }
     if (action === "add") addMaterialItem(state, take);
@@ -562,9 +588,10 @@ export function mountMaterialsStage(host: { route(path: string): string; kit: Ma
       tools: $("[data-stage-materials-tools]")!, held: $("[data-stage-materials-held]")!, problem: $("[data-stage-materials-problem]")!,
       post, renderFile: render,
     });
-    let current = "", disposed = false;
+    let current = "", sequence = 0, disposed = false;
     const show = async (id: string) => {
-      const at = id.indexOf(":"), request = (current = id);
+      const at = id.indexOf(":"), request = ++sequence;
+      current = id;
       delete root.dataset.assistantContext;
       if (at < 1) {
         reader.close();
@@ -582,16 +609,16 @@ export function mountMaterialsStage(host: { route(path: string): string; kit: Ma
         const file = await molisWorkRequest<FileContent>(host.route("/api/materials/content?id=" + encodeURIComponent(id)), {
           fallback: readText("workbench.side-panel-files.file-could-not-be-read"),
         });
-        if (disposed || current !== request || !root.isConnected) return;
+        if (disposed || sequence !== request || !root.isConnected) return;
         // What the person is looking at, for the Assistant and for the tab workspace's check that the file is shown.
         root.dataset.assistantContext = JSON.stringify({
           plugin_id: "system.materials",
           object: { kind: subject.kind, id, title: file.title || title.textContent },
         });
-        if (await reader.open({ item: { subject, title: file.title }, file, isCurrent: () => !disposed && current === request && root.isConnected })) return;
-        if (!disposed && current === request && root.isConnected) render(file);
+        if (await reader.open({ item: { subject, title: file.title }, file, isCurrent: () => !disposed && sequence === request && root.isConnected })) return;
+        if (!disposed && sequence === request && root.isConnected) render(file);
       } catch (error) {
-        if (disposed || current !== request || !root.isConnected) return;
+        if (disposed || sequence !== request || !root.isConnected) return;
         current = "";
         delete root.dataset.assistantContext;
         body.innerHTML = '<p class="side-files-problem"></p>';

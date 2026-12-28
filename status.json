@@ -1,6 +1,6 @@
 {
-  "revision": "afb55a33d3cf365fae874f373a0dbf77170b5d97",
-  "generatedAt": "2026-12-28T16:54:01Z",
+  "revision": "9732153a69a947d3302fd88637cf93232e7551cb",
+  "generatedAt": "2026-12-28T17:18:26Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -8984,7 +8984,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/afb55a33d3cf365fae874f373a0dbf77170b5d97/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/9732153a69a947d3302fd88637cf93232e7551cb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10170,10 +10170,6 @@
       "title": "docs: 2026-12-26 日评文档、SSOT 与 Skill 收口"
     },
     {
-      "number": 4433,
-      "title": "在全局和本空间之间切换时保留对应设置页"
-    },
-    {
       "number": 4446,
       "title": "搜索个人内容时排除项目事项，按插件全名回车定位"
     },
@@ -10214,28 +10210,12 @@
       "title": "说明开始代码任务前需要的模型与文件夹"
     },
     {
-      "number": 4500,
-      "title": "记忆 · 接着说下一句，不再作废上一句的学习"
-    },
-    {
       "number": 4501,
       "title": "事项页把有关联的两件事连起来，点开定先后（122-3 ④）"
     },
     {
       "number": 4502,
       "title": "问卷先添加题目再开始收集，支持放弃刚新建的问卷"
-    },
-    {
-      "number": 4503,
-      "title": "本人按下、插件只转交的资讯操作算本人的，和用账号、跑命令同一条规则（决定 127 补 ⑦）"
-    },
-    {
-      "number": 4505,
-      "title": "订阅 · 在正文切换完整消息列表和阅读页，移除重复的内栏"
-    },
-    {
-      "number": 4506,
-      "title": "Jelly · 统一随手记目录，列表与编辑器在正文互换"
     },
     {
       "number": 4508,
@@ -10324,6 +10304,10 @@
     {
       "number": 4535,
       "title": "编辑重复时间时保留截止日期和次数两个限制"
+    },
+    {
+      "number": 4536,
+      "title": "图片生成的 C3-4 测试只数自己那张表的查询，不再被后台刷新索引误伤"
     }
   ]
 }

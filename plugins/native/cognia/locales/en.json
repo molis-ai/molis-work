@@ -122,7 +122,7 @@
     "cognia.list.more": "Load more",
     "cognia.list.clear-filters": "Show all materials",
     "cognia.list.empty-hint": "Drop a folder onto this page or click Import folder. Supports Markdown exported from Obsidian, Notion, Logseq, and more.",
-    "cognia.list.empty-title": "Import your existing notes",
+    "cognia.list.empty-title": "Create a document or import notes",
     "cognia.list.loading": "Loading materials…",
     "cognia.list.no-match": "No matching materials",
     "cognia.list.no-match-hint": "Try another keyword or ask AI to find related materials (only the domain filter applies to questions).",

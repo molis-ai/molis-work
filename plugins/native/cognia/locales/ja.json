@@ -122,7 +122,7 @@
     "cognia.list.more": "さらに読み込む",
     "cognia.list.clear-filters": "すべての資料を表示",
     "cognia.list.empty-hint": "このページにフォルダーをドロップするか、「フォルダーを取り込む」をクリックしてください。Obsidian・Notion・Logseq などから書き出した Markdown に対応しています。",
-    "cognia.list.empty-title": "手元のノートや資料を取り込む",
+    "cognia.list.empty-title": "資料を作成するか、ノートを読み込む",
     "cognia.list.loading": "資料を読み込んでいます…",
     "cognia.list.no-match": "条件に合う資料がありません",
     "cognia.list.no-match-hint": "別のキーワードで検索するか、AI に質問して関連資料を探せます（質問には分野のフィルターのみ適用されます）。",

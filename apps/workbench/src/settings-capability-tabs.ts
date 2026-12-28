@@ -213,7 +213,7 @@ export function renderMolisWorkKnowledgeClientScript(): string {
 }
 
 /**
- * 能力包 › 提示词: the prompts the system and each Plugin give the AI that a person may edit, with their edits. One textarea edits
+ * 设置 › 提示词: the prompts the system and each Plugin give the AI that a person may edit, with their edits. One textarea edits
  * the whole prompt; saving takes effect from the next turn and 恢复默认 brings the default back. The Host does not hand protected
  * prompts to this page at all. Editing changes the words a model reads; it never changes what a role may do.
  */

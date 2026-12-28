@@ -264,6 +264,51 @@ test("the directory and the page beside it stand on one ground with nothing draw
   await check("project-settings");
 });
 
+// SDIR-03
+test("global settings open each record, AI and diagnostics page from its own row", sandboxTimeout, async t => {
+  const b = await open(t, 1600, 760);
+  if (!b) return;
+  await b.click("[data-bar-you]");
+  await b.click('#mw-account-menu [data-directory-open="settings"]');
+  const nav = "[data-directory-panel=settings]";
+  const panel = "[data-work-surface=settings] [data-settings-stage-body] > [data-settings-panel]:not([hidden])";
+  const expectPage = async (id: string, control: string) => {
+    await b.waitFor(`document.querySelector('${panel}[data-settings-panel="${id}"] ${control}')?.checkVisibility()`);
+    assert.deepEqual(await b.evaluate(`[...document.querySelectorAll('${nav} [aria-current=page]')].map(row => row.dataset.settingsSection)`), [id]);
+    assert.equal(await b.evaluate(`document.querySelectorAll('${panel} .settings-breadcrumb').length`), 0);
+  };
+  for (const [id, control] of [
+    ["work-records", "[data-wr-tab=scope]"], ["prompts", "[data-prompt-search]"],
+    ["library", ".capability-rules-link"], ["judgment-rules", "[data-functions-new]"],
+    ["evaluation", "#ev-title"], ["diagnostics", "[data-call-history-link]"], ["history", 'a[href^="/settings/diagnostics"]'],
+  ] as const) {
+    await b.click(`${nav} [data-settings-section="${id}"]`);
+    await expectPage(id, control);
+    if (id === "library" || id === "judgment-rules") {
+      await b.settle();
+      const area = await b.box(panel);
+      assert.ok(area.width > 760 && area.height > 300, `${id} has room for its list and editor`);
+    }
+  }
+  await b.click(`${panel} a[href^="/settings/diagnostics"]`);
+  await expectPage("diagnostics", "[data-call-history-link]");
+  await b.click(`${panel} [data-call-history-link]`);
+  await expectPage("history", 'a[href^="/settings/diagnostics"]');
+  const filter = "[data-plugin-section=settings] [data-settings-nav-filter]";
+  await b.click(filter);
+  const text = await b.evaluate<string>(`document.querySelector('${nav} [data-settings-section=judgment-rules]').textContent.trim()`);
+  await b.command("Input.insertText", { text }, b.sessionId);
+  await b.waitFor(`document.querySelectorAll('${nav} [data-settings-section]:not([hidden])').length === 1`);
+  await b.click(`${nav} [data-settings-section=judgment-rules]`);
+  await expectPage("judgment-rules", "[data-functions-new]");
+  for (const width of [600, 390]) {
+    await b.setViewport(width, 740);
+    await b.settle();
+    const button = await b.box(`${panel} [data-functions-new]`);
+    assert.ok(button.width > 0 && button.left >= 0 && button.right <= width, `new rule fits at ${width}px`);
+  }
+});
+
 test("switching settings scope follows permissions in both directions, even from a different previous page", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;

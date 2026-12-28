@@ -46,7 +46,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, t
 };
 
 /**
- * The prompt editor inside a Capability Pack entry: one textarea edits the whole prompt, as on 能力包 › 提示词. Saving takes
+ * The prompt editor inside a Capability Pack entry: one textarea edits the whole prompt, as on 设置 › 提示词. Saving takes
  * effect from the next turn; 恢复默认 brings the default back. Only an empty text is held back, with the way to the default.
  */
 export function mountKitPromptEditor(

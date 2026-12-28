@@ -11,7 +11,7 @@ import type { MolisWorkSettingsView } from "./settings-view.js";
 import type { createWorkbenchSettingsNavigation } from "./settings-navigation.js";
 import { renderAppearanceNotice, renderAppearanceSettingsDocument, renderRuntimePlanDialog, appearanceClientTag, appearanceHead, type WorkbenchAppearancePorts } from "./settings-appearance.js";
 import { findPluginSettingsNavItem } from "./plugin-settings-catalog.js";
-import { renderDeveloperSettings, renderPagesUnder, renderSettingsSurface, groupedGlobalSettingsSections } from "./settings-navigation.js";
+import { renderPagesUnder, renderSettingsSurface, groupedGlobalSettingsSections } from "./settings-navigation.js";
 import { renderCharacters } from "./characters/ui.js";
 import type { ProjectSettingsPagePorts } from "./project-settings-pages.js";
 import { renderConnectorsSettings } from "./settings-connectors.js";
@@ -88,7 +88,6 @@ const PLATFORM_SETTINGS_PAGES: Readonly<Record<PlatformSettingsPage, (page: Sett
   history: ({ capabilities }) => capabilities?.history() ?? "",
   projects: ({ view, primitives }) => renderProjectSettings(view, primitives),
   update: ({ view, primitives: { settingsContextHref }, contextProject }) => renderUpdateSettings(view, renderPagesUnder("update", path => settingsContextHref(path, contextProject))),
-  developer: ({ primitives: { settingsContextHref }, contextProject }) => renderDeveloperSettings(path => settingsContextHref(path, contextProject)),
   diagnostics: ({ view, primitives }) => renderDiagnosticsSettings(view, primitives),
 };
 
@@ -107,10 +106,10 @@ function renderMolisWorkSettings(view: MolisWorkSettingsView, controlToken = "")
   const settingsPath = settingsContextHref(`/settings/${encodeURIComponent(view.section)}`, contextProject);
   const returnHref = contextProject ? `/projects/${encodeURIComponent(contextProject.project_id)}/` : "/";
   const projectManager = view.section === "projects";
-  // The row lit in the directory: a page's own, or the row a page without one opens under (全部能力 under 能力包, 服务连接 by its id).
+  // The row lit in the directory: a page's own, or the row a page without one opens under (storage under update, connections by its id).
   const navRow = declared && "under" in declared ? declared.under : declared?.id ?? view.section;
   const drawn = declared ? PLATFORM_SETTINGS_PAGES[settingsSectionPage(declared)]({ view, primitives, capabilities, contextProject, settingsPath }) : renderSettingsSurface(view);
-  // A page without a row of its own says where it sits: 能力包 › 提示词, 诊断 › 调用记录.
+  // A page without a row of its own says where it sits: 助理 › 用量.
   const parent = declared && "under" in declared ? platformSettingsPage(declared.under) : undefined;
   const content = parent && "row" in parent ? renderBreadcrumb({ className: "settings-breadcrumb", items: [
     { label: settingsRowLabel(parent.id), href: settingsContextHref(`/settings/${encodeURIComponent(parent.id)}`, contextProject) }, { label: title }] }) + drawn : drawn;

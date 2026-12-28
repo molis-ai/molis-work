@@ -7,7 +7,7 @@ import type { WebProjectNavigation } from "./settings-navigation.js";
 import { renderCallRow, type CallRowView } from "./settings-call-diagnostics.js";
 
 /**
- * The two settings pages drawn from the action directory: 设置 › 能力包 › 全部能力 (`library`) and 设置 › 诊断 › 调用记录 (`history`).
+ * The two settings pages drawn from the action directory: 设置 › 全部能力 (`library`) and 设置 › 调用记录 (`history`).
  * Both live under /settings like every other platform page; `project` in their address is the scope they show.
  */
 export type CapabilitySection = "library" | "history";

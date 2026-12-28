@@ -357,16 +357,12 @@ export const CONNECTOR_EXPERIENCE_STYLES = /* @__PURE__ */ (() => CONNECTOR_EXPE
 
 export const CAPABILITIES_STYLES = `
   /* The standalone section and the cover's current panel put scrolling inside the editor. */
-  .settings-page:is([data-settings-section="judgment-rules"], [data-settings-section="library"]) .settings-content,
-  .settings-stage .settings-content[data-capabilities] { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
-  .settings-stage .settings-content[data-capabilities] > [data-settings-panel] {
+  :is(.settings-page, .settings-stage) .settings-content:has(> :is(.capabilities-system-editor, .capability-library):not([hidden])) {
+    display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden;
+  }
+  :is(.settings-page, .settings-stage) .settings-content > :is(.capabilities-system-editor, .capability-library):not([hidden]) {
     display: flex; flex-direction: column; flex: 1; width: 100%; max-width: none; min-height: 0; margin: 0; overflow: hidden;
   }
-  :is(.settings-page, .settings-stage) :is(.settings-content, [data-settings-panel]) > :is(.capabilities-system-editor, .capability-library) {
-    max-width: none; flex: 1; min-height: 0; margin: 0; overflow: hidden;
-  }
-  .settings-page:is([data-settings-section="judgment-rules"], [data-settings-section="library"]) .settings-content > .settings-breadcrumb,
-  .settings-stage .settings-content[data-capabilities] > [data-settings-panel] > .settings-breadcrumb { margin: 0; padding: 16px 32px 0; }
   .capabilities-system-editor { position: relative; background: var(--paper); }
   .capabilities-system-editor[data-expanded="true"] > .plugin-stage-list { display: none; }
   .capabilities-system-editor > .plugin-stage-workspace { position: absolute; inset: 0; overflow: hidden; }
@@ -381,7 +377,6 @@ export const CAPABILITIES_STYLES = `
   .capability-library { height: 100%; min-height: 0; display: flex; flex-direction: column; }
   .capability-heading { padding: 32px 32px 16px; border-bottom: 1px solid var(--line); }
   .capability-heading h1 { margin: 0; font-size: 24px; letter-spacing: -.025em; }
-  .settings-breadcrumb + .capability-library .capability-heading { padding-top: 16px; }
   .capability-heading p { color: var(--muted); margin: 8px 0 0; }
   .capability-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 24px; }
   .capability-filters label { display: grid; gap: 8px; font-size: 12px; color: var(--muted); min-width: 0; }

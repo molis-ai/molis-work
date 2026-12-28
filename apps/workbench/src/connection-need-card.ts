@@ -10,7 +10,7 @@ import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
  */
 
 /** `key` is a service's pasted key, after preparing (§13.5 三第 3 条). */
-export type ConnectionNeedStage = "ask" | "key" | "choose" | "expired" | "disabled" | "running" | "unsupported" | "other" | "line";
+export type ConnectionNeedStage = "ask" | "key" | "saved" | "choose" | "expired" | "disabled" | "running" | "unsupported" | "other" | "line";
 type Say = (text: string, values?: Record<string, string | number>) => string;
 /** What the markup reads. */
 export interface ConnectionNeedView {
@@ -48,6 +48,7 @@ export function connectionNeedHtml(t: Say, owner: string, entry: ConnectionNeedV
     const [id, word = id] = act.replace("*", "").split("="), labels: Record<string, string> = { cancel: t("common.control.cancel"), connect: t("workbench.connection-need-card.connect-name", name),
       save: t("workbench.connection-need-card.save-check"), add: t("workbench.connection-need-card.add-another-account"), other: t("workbench.connection-need-card.use-another"), relogin: t("workbench.connection-need-card.sign-again-account", { account }),
       enable: t("workbench.connection-need-card.enable-account"), reopen: t("workbench.connection-need-card.open-sign-page-again"), retry: t("workbench.connection-need-card.connect-again"), settings: t("workbench.connection-need-card.open-service-connections"), switch: t("workbench.connection-need-card.use-here") };
+    if (entry.stage === "saved") labels.retry = t("workbench.connection-need-card.check-status");
     return `<button type="button" class="mw-btn mw-btn--sm mw-btn--${act.endsWith("*") ? "primary" : "secondary"}" data-framed-control="${escape(id!)}">${escape(labels[word!] ?? word)}</button>`;
   };
   const buttons = (acts: string) => acts.split(" ").filter(Boolean).map(button).join("");
@@ -64,6 +65,7 @@ export function connectionNeedHtml(t: Say, owner: string, entry: ConnectionNeedV
     running: ["", entry.auth?.url ? "reopen" : ""],
     unsupported: [t("workbench.connection-need-card.name-can-t-be-connected-here-one-step", name), "settings"],
     other: [t("workbench.connection-need-card.signed-account-use-here-instead-nothing-else-changes", { account: entry.other?.label ?? "" }), "switch*"],
+    saved: [t("workbench.connection-need-card.saved-unconfirmed"), "retry*"],
   };
   const [text, acts, more = ""] = rows[entry.stage], keyed = entry.stage === "key";
   // Every step that hands over a key or an account says in the fixed header what will use it.

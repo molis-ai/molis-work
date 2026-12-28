@@ -284,7 +284,7 @@ export function mount(box: HTMLElement, page: SettingsPage) {
       if (select.disabled || !choice || choice.value === select.dataset.saved || choice.disabled) return;
       const account = choice.value || null;
       result.hidden = true;
-      perform(
+      void perform(
         select,
         result,
         async () => {
@@ -332,6 +332,7 @@ export function mount(box: HTMLElement, page: SettingsPage) {
       if (!offered) requestAnimationFrame(() => { reveal(feedback); feedback.focus?.({ preventScroll: true }); });
     } else {
       // Back on the page: the line says how things stand now, so the result is only announced and the line shown.
+      context.leaveService();
       window.molisToast?.(notice.message);
       const line = box.querySelector<HTMLElement>(notice.id ? '[data-connection-line="' + CSS.escape(notice.id) + '"]' : '[data-line-service="' + CSS.escape(notice.service) + '"]');
       reveal(line);

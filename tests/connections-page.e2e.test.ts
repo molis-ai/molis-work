@@ -421,6 +421,9 @@ test("workbench settings show the Host directory and remember which account the 
   await ui.click("[data-plugin-slot] [data-mw-select-trigger]");
   await ui.click('[data-plugin-slot] [data-mw-select-option="1"]');
   await ui.waitFor("document.querySelector('[data-plugin-slot-result][data-tone=success]')?.checkVisibility()");
+  // Restore the project while the detail is open. A modal in a hidden settings tab would block the account menu.
+  await ui.click("[data-box-pick=github]");
+  await ui.waitFor("document.querySelector('dialog[data-connector-item=github]')?.checkVisibility()");
   await visit();
   assert.equal(await ui.evaluate(`${picker}.value`), account.connection_id);
 });
@@ -945,6 +948,7 @@ test("OAuth 返回后显示新账号，断开它只移除该账号", { timeout: 
   await page.command("Page.bringToFront");
   await page.wait(`document.querySelector('${row(KEY)}')?.textContent.includes('third-account')`);
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${line(KEY)}'))`), true);
+  assert.equal(await page.evaluate("location.pathname + location.search"), "/settings/connections", "returning to the list must not reopen the login dialog on refresh");
   await page.click(`${line(KEY)} .connection-line__more`);
   await page.click(`${line(KEY)} [data-line-act="detail"]`);
   await page.click(`[data-connection-disconnect="${KEY}"]`);

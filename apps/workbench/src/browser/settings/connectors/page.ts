@@ -231,8 +231,12 @@ export function createConnectionPage(
   const { usagesOf, loadUsages, rereadUsages } = createUsageLoader();
   // A connected service is a dialog over the page; one with no account yet has its way to connect under the box.
   const openItem = (item: HTMLElement) => {
-    if (item instanceof HTMLDialogElement) { if (!item.open) item.showModal(); }
-    else {
+    if (item instanceof HTMLDialogElement) {
+      // The workbench can finish restoring a settings tab after the project has taken focus.
+      // Even an invisible modal would prevent clicks on the project.
+      if (box.closest("[hidden]")) return;
+      if (!item.open) item.showModal();
+    } else {
       box.querySelectorAll<HTMLElement>("[data-box-flows] > [data-connector-item]").forEach((flow) => { flow.hidden = flow !== item; });
       box.dispatchEvent(new CustomEvent("connection-flow", { detail: item.dataset.connectorItem }));
     }

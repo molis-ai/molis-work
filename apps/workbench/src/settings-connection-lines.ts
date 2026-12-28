@@ -233,13 +233,19 @@ function serviceDirectory(cards: readonly ConnectorSettingsCardView[], connected
     }));
     groups.set(group, entries);
   }
-  const sections = [...CONNECTOR_DISPLAY_GROUPS, { id: "custom", title: "workbench.connection-lines.custom" }].filter(group => groups.has(group.id));
+  const sections: { id: string; title: string }[] = [];
+  for (const group of CONNECTOR_DISPLAY_GROUPS) {
+    if (!groups.has(group.id)) continue;
+    const key: (typeof CONNECTOR_DISPLAY_GROUPS)[number]["title"] = group.title;
+    sections.push({ id: group.id, title: uiText(key) });
+  }
+  if (groups.has("custom")) sections.push({ id: "custom", title: uiText("workbench.connection-lines.custom") });
   const filter = sections.length > 1 ? renderSelect({
     attrs: { "data-box-category": true, "aria-label": uiText.text("workbench.connection-lines.category") },
     optionsHtml: `<option value="">${uiText("workbench.connection-lines.all-categories")}</option>`
-      + sections.map(group => `<option value="${group.id}">${uiText(group.title)}</option>`).join(""),
+      + sections.map(group => `<option value="${group.id}">${group.title}</option>`).join(""),
   }) : "";
-  const body = sections.map(group => `<section class="connection-category" data-box-group="${group.id}"><h3>${uiText(group.title)}</h3>${groups.get(group.id)!.join("")}</section>`).join("");
+  const body = sections.map(group => `<section class="connection-category" data-box-group="${group.id}"><h3>${group.title}</h3>${groups.get(group.id)!.join("")}</section>`).join("");
   return { filter, body };
 }
 

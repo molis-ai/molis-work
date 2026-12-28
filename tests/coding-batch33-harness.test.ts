@@ -128,6 +128,20 @@ test("Coding explains a runtime failure from structured error_code and stop_cate
   });
 });
 
+test("116-4: Coding's line counts the memories a round was given, and the look-up that brought them is not a second step", () => {
+  const packs = chinesePagePacks("coding");
+  withPagePacks("zh", packs, () => {
+    const reading = createRoundReading(codingTimelineWords(pageTextForPacks("zh", packs)));
+    const look = { call_id: "look", name: "list-memories", state: "completed", target: "" }, context = { goesOn: false, planOpen: false, commits: false, writing: false, children: new Map(), answers: new Map(), lines: null };
+    const line = (injected: readonly { memory_id: string }[] | undefined, memory_carried?: readonly string[]) => reading.draw({ ref: { run_id: "run" }, phase: "completed", started_at: "2026-12-28T00:00:00.000Z", ended_at: "2026-12-28T00:00:03.000Z", activity: [look], ...(injected ? { memory_recalled: { injected } } : {}), ...(memory_carried ? { memory_carried } : {}) } as never, context as never).process;
+    const given = line([{ memory_id: "a" }, { memory_id: "b" }, { memory_id: "c" }], ["c"]);
+    assert.equal(given.split("已查看 2 条记忆").length - 1, 2, "the line, and its one step");
+    assert.match(given, /data-coding-memory-round/);
+    assert.doesNotMatch(given, />查看记忆</);
+    assert.match(line(undefined), /查看记忆/, "looked, and nothing came of it");
+  });
+});
+
 test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress formatting, open env checklist, and live round materials continuation", () => {
   const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };
   const pinnedMap = pinnedMaterialRevisions([

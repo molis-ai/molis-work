@@ -97,6 +97,12 @@ export function assertMemories(localHost: Parameters<typeof memoryHostFor>[0], r
   memoryHostFor(localHost)?.service.assertStands({ actor_id: LOCAL_PERSON_ACTOR_ID, ...reader }, memoryIds);
 }
 
+/** A round of this conversation was handed these when it looked them up. Not kept, its next rounds only look them up again. */
+export function openedMemories(localHost: Parameters<typeof memoryHostFor>[0], sessionId: string, memoryIds: readonly string[]): void {
+  try { memoryHostFor(localHost)?.service.noteOpened(LOCAL_PERSON_ACTOR_ID, sessionId, memoryIds); }
+  catch (error) { hostLog.warn("memory", "opened_unrecorded", error); }
+}
+
 /** Only the Runtime's persisted session owner may report usage; deleted projects stay forgotten. */
 export async function recordMemoryUsage(localHost: HostActionClients & HostActionDirectory & HostAuthorizationAccess & HostHomeParts & HostPluginReach & HostProjects, receipt: AgentMemoryUseReceipt): Promise<void> {
   const held = hosts.get(localHost);

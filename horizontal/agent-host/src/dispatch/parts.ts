@@ -85,7 +85,9 @@ export async function inHandoutEffect<T>(adapter: AgentRuntimeAdapter, control: 
 export const checked = (check: () => void) => ({ beforeEffect: async () => check(), assertCurrent: () => check() });
 
 /** The plugin that has a part is off, gone or takes no work now: the part is started, told and gone on from by nobody until it is back, and what others brought still is. */
-const away = (error: unknown) => error instanceof ActionError && ["forbidden", "not_found", "unavailable"].includes(actionErrorKind(error)) ? handoutChanged("The plugin that has it takes no work now") : error;
+const away = (error: unknown) => error instanceof ActionError
+  && (error.code === "assistant.executor_unavailable" || ["forbidden", "not_found", "unavailable"].includes(actionErrorKind(error)))
+  ? handoutChanged("The plugin that has it takes no work now") : error;
 
 /** What a conversation may do now: by its scene, or for a part in another plugin by the installation there that has it. */
 export async function permissionOf(scene: Pick<DispatchScene, "permission" | "takers">, of: DispatchConversation, accepting?: () => void): Promise<DispatchPermission> {

@@ -9,7 +9,7 @@ import { boardsOf, calledBack, checked, endedAs, followUps, handoutChanged, hand
 import type { DispatchConversation, DispatchScene } from "./port.js";
 import { assertLooks, holdPermit, openThere, permitAgain, permitAhead, permitFor, placeOf, roleNamed } from "./hand-over.js";
 import { DispatchReturns, partReply } from "./returns.js";
-import { toldOf, writesOf } from "./part-writes.js";
+import { writesOf } from "./part-writes.js";
 import { DispatchStarts } from "./starts.js";
 
 /** `check-delegated-work` waits at most this long: waiting for a result must never hold the very caller that can unblock the part. */
@@ -232,7 +232,7 @@ export class Dispatches {
       const state = await scene.state(part), question = state === "waiting-input" || state === "needs-check" ? await returns.question(now(), part) : undefined;
       const steps = partSteps(nodes, handout.node_id), [active] = openSteps(steps), unstarted = unstartedOf(handout, steps), step = active ?? unstarted?.before ?? lastEnded(steps);
       // The run may settle during this read. The text and receipt must describe the same attempt.
-      const reply = await partReply(scene, part, step?.attempt_run), facts = await scene.facts?.(part), writes = reply?.over ? toldOf(await writesOf(scene, part)) : [];
+      const reply = await partReply(scene, part, step?.attempt_run), facts = await scene.facts?.(part), writes = reply?.over ? await writesOf(scene, part) : [];
       return { work_id: part.id, title: part.title, state: (unstarted?.before ? undefined : unstarted?.state) ?? (!active && step?.attempt_run && !reply ? "needs-check" : standsAs(state, handout, steps)),
         ...(reply?.over ? { result_run_id: reply.run_id } : {}),
         ...(question ? { information: question.information } : {}), ...(reply?.text ? { reply: reply.text } : {}), ...(writes.length ? { writes } : {}),

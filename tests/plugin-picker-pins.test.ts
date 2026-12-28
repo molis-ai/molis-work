@@ -105,9 +105,7 @@ test("Ruling A5: an installed external plugin opens beside and carries the exact
   assert.match(own.entry, new RegExp(`data-work-surface-open="${testPluginUuid("app-notes")}"`));
   assert.match(own.beside, new RegExp(`data-rail-beside="${testPluginUuid("app-notes")}"`));
   assert.match(own.toggle, new RegExp(`data-plugin-toggle="${testPluginUuid("app-notes")}"[^>]*data-state="added"`));
-  // Platform surfaces (Artifacts, Sessions) remain non-plugin entries without a membership toggle.
-  assert.equal(tileOf(html, "artifacts").toggle, "");
-  assert.equal(tileOf(html, "sessions").toggle, "");
+  assert.deepEqual([...html.matchAll(/data-plugin-tile="([^"]+)"/g)].map(match => match[1]), [testPluginUuid("app-notes")]);
 });
 
 test("names and glyphs come out escaped", () => {

@@ -16,7 +16,7 @@ import { assistantErrors, controlRefused, delegationError, reaskBusy } from "./a
 import type { ExecutorSessions } from "./assistant-executor.js";
 import { carriesPrivateSessionInput, chosenFile, sourceMaterials, stripExternalSessionPersistence, type MethodHandoff } from "./assistant-external-sessions.js";
 import { asHanded } from "./assistant-hosted.js";
-import { addressesRound, assertRoundToAddress, composeAssistantInput, deliverAssistantInput, inputEvent, inputsOf, pageEventOf, type SendIntent } from "./assistant-inputs.js";
+import { addressesRound, assertRoundToAddress, composeAssistantInput, deliverAssistantInput, inputEvent, inputsOf, pageEventOf, relaysWords, type SendIntent } from "./assistant-inputs.js";
 import { assertSendCurrent, assertStoredCharacter, conversationOf, ownerOf, recoveryAction, roundGetsSidePanel, roundStartInput, RUNTIME, sessionRef, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
@@ -152,8 +152,8 @@ export async function dispatchToExecutor(deps: DispatchBaseDeps & {
   // A part goes there with the person's words beside the brief, told apart: the brief is the Assistant's.
   const handed = intent?.event?.source === "delegation" && intent.event.person_said?.length ? { source: intent.event.source, person_said: intent.event.person_said } : undefined;
   const openingTask = () => initial ??= composeAssistantInput(resume ? "" : text, told, context, { event: resume ?? handed, roles: intent?.roles });
-  // Words a page wrote for the person, with nothing else for this executor to be given once: its round shows them as written.
-  const relayed = intent?.byHost && intent.id && (!intent.event || page) && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
+  // Words a page wrote for the person, or theirs passed on, with nothing else for this executor to be given once: its round shows them as written.
+  const relayed = intent?.byHost && intent.id && (!intent.event || relaysWords(intent)) && !intent.schedule_label && !intent.roles?.length && !skills.length && text.trim() ? { key: `send.${intent.id}`, text } : undefined;
   // A part another plugin took begins and is called back in the Assistant's words. An answer to a question there goes on from the round that asked.
   const own_words = work.delegated_by?.taken && intent?.byHost && !resume && text.trim() ? text : undefined;
   const executor = await deps.executorOf(work, undefined, { pageInstruction: page?.prompt ?? (handed && PERSON_SAID), original: !intent?.byHost ? intent?.original_input : undefined, own_words, relayed, skills,

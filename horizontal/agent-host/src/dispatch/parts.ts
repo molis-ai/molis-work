@@ -30,6 +30,9 @@ export const openSteps = (steps: readonly AgentBoardCell[]) => steps.filter(step
 
 export const followUps = (steps: readonly AgentBoardCell[]) => steps.filter(step => /\.f\d+$/.test(step.node_id)).length;
 
+/** How often it was called back with nothing new of the person's to go by: what may be done only so often. */
+export const calledBack = (steps: readonly AgentBoardCell[], { asked_for = [] }: Pick<AgentHandout, "asked_for">) => followUps(steps.filter(step => !asked_for.includes(step.node_id)));
+
 /** Its input is nobody's to send any more. */
 export const unsent = ({ pending: _over, ...rest }: AgentHandout): AgentHandout => rest;
 

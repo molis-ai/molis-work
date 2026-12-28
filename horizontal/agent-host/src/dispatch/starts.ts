@@ -172,7 +172,9 @@ export class DispatchStarts {
     if (!part || !parent?.board || parent.session_id !== parent_session) { this.slots.forget(id); return; }
     const { adapter, boards } = await this.boards(parent), handout = handoutOf(boards, parent, part);
     if (this.slots.closed) return;
-    if (handout?.pending?.node_id !== node_id) { this.slots.forget(id); return; }
+    // As it is now that its turn has come: what the person said meanwhile went into it (`pass_on`).
+    const input = handout?.pending;
+    if (!handout || input?.node_id !== node_id) { this.slots.forget(id); return; }
     const read = async () => (await boards.read(parent.board!)).find(node => node.node_id === node_id);
     const step = await read(), held = await scene.holdParent(parent), guard = await this.permits(parent, part, held, undefined, part.taken !== undefined);
     const check = () => {
@@ -197,15 +199,15 @@ export class DispatchStarts {
       if (part.taken) {
         // It has not gone while it waited for its turn: the person's yes, whether that plugin still takes it, and for a round that may change nothing whether it only
         // looks there, are looked at now. A no ends it here.
-        if (pending.looks) await assertLooks(scene, parent, { part });
+        if (input.looks) await assertLooks(scene, parent, { part });
         const may = await holdPermit(scene, parent, { plugin_id: part.taken.plugin_id, once: handout.let_once === true }), there = await this.permits(parent, part, held);
-        await scene.start(part, pending, request, () => { check(); may(); there(); });
+        await scene.start(part, input, request, () => { check(); may(); there(); });
       } else {
         if (part.role) {
           const catalog = await scene.roles?.(parent) ?? null;
           dispatchRole(catalog, part.role.id); assertAssignedRole(catalog, part.role);
         }
-        await scene.start(part, pending, request, check);
+        await scene.start(part, input, request, check);
       }
     } catch (error) {
       // A revoked authority cannot close the step or send a fresh notice. An uncertain dispatch cannot be repeated.

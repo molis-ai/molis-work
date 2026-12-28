@@ -145,6 +145,8 @@ export interface DispatchScene {
   session(part: DispatchConversation, assertCurrent: () => void): Promise<DispatchConversation>;
   /** Start its next round, once per `request`. */
   start(part: DispatchConversation, input: DispatchInput, request: string, assertCurrent: () => void): Promise<unknown>;
+  /** Words of the person's own for the round of the part that is under way, `run`, once per `request`; a round that ended takes none. Absent, this scene has none to pass on. */
+  tell?(part: DispatchConversation, original: AgentHandoutOriginal, run: AgentRunRef, request: string, assertCurrent: () => void): Promise<void>;
   /** What became of that start: none was sent, `run` is the round it began, or something else happened (it cannot be told, or another run did). */
   startOf(part: DispatchConversation, request: string, run?: string): "none" | "this" | "other";
   stop(part: DispatchConversation, assertCurrent: () => void): Promise<void>;

@@ -5,8 +5,9 @@
 import { ActionError, type BoundActionClient, type WorkExecutorSession, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import { heldForPerson, openWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { AgentInputSend } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { isTerminalAgentPhase, planTextMaterial, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { DispatchSlots, goOn, type AgentHost, type AgentStartAuthority, type DispatchPlace, type DispatchTakers, type PartKeeper } from "@molis-ai/molis-work-service-agent-host";
+import { DispatchSlots, goOn, hostSupplement, type AgentHost, type AgentStartAuthority, type DispatchPlace, type DispatchTakers, type PartKeeper } from "@molis-ai/molis-work-service-agent-host";
 import { agentPrompt } from "./agent-prompts.js";
 import { roleOfCapability, roleViews } from "./work-executor-fake.js";
 
@@ -53,6 +54,10 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
   const control = async (id: string, run_id: string, { continue_after_answer, ...given }: { kind?: string; pending_id?: string; continue_after_answer?: false }, check: () => void) => {
     check(); standing();
     const { adapter } = at(), { session_id } = runtimeOf(id), run = { session_id, run_id };
+    if (given.kind === "steer") {
+      const { relayed, ...send } = given as typeof given & AgentInputSend & { relayed?: { key: string; text: string } };
+      return { receipt: await adapter.inputs!.send(run, hostSupplement({ ...send, source: "host" }, [], [], undefined, undefined, relayed?.key === send.key ? relayed?.text : undefined), () => { check(); standing(); }) };
+    }
     const parked = given.kind === "answer" && (await adapter.read(run)).awaiting_input.some(question => question.pending_id === given.pending_id && question.parked);
     await adapter.control(run, given as never);
     // An answer to a question its turn no longer waits on starts the next one, unless the caller does that.
@@ -66,7 +71,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
     open: async (_space, { role_id, workspace_id }, given, check) => open({ role_id, workspace_id }, given, check),
     start: async (_space, { session_id }, given, check) => start(session_id, given, check),
     read: async (_space, { session_id }) => read(session_id),
-    control: async (_space, { session_id }, run_id, given, check) => control(session_id, run_id, given, check),
+    control: async (_space, { session_id }, run_id, given, check) => { await control(session_id, run_id, given, check); },
   };
   const views = roleViews(TAKER, "Workshop", "made_thing");
   const client = { discover: async () => !taker.on ? [] : taker.begins ? views : views.map(view => ["session.read", "run.control"].includes(roleOfCapability(TAKER, view.capability_id)) ? view
@@ -78,7 +83,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
       case "session.open": return open({ role_id: "maker", workspace_id: null }, { title: input.title, done_when: "" }, check);
       case "session.read": return read(input.session_id);
       case "run.start": return start(input.session_id, input as never, check);
-      case "run.control": { const { session_id, run_id, ...given } = input; await control(session_id, run_id, given, check); return { accepted: true }; }
+      case "run.control": { const { session_id, run_id, ...given } = input; return { accepted: true, ...await control(session_id, run_id, given, check) }; }
       default: throw new Error(capability_id);
     }
   } } as unknown as BoundActionClient;

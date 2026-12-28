@@ -302,6 +302,8 @@ export interface AgentHandout {
   called_by?: AgentRunRef;
   /** The model's calls that handed it out and called it back since, each with its round and the step it made: what became of a call is what became of that step. */
   calls?: ReadonlyArray<{ readonly run_id?: string; readonly call_id: string; readonly node_id: string }>;
+  /** The steps of it that carried words of the person's it had not been given: those were asked for by them, and do not count against how often it may be called back. */
+  asked_for?: readonly string[];
   /** The two permissions it was handed out under. A later grant of either never takes it up. */
   parent_version: string;
   child_version: string;

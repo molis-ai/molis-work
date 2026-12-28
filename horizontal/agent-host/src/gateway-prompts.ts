@@ -136,6 +136,9 @@ export const GATEWAY_GUIDES = {
   [DELEGATION_TOOLS.follow]: {
     description: internalPrompt("system:agent-host", "tool.follow",
       "Go on with a sub-task you handed out. Once it has ended, a correction or a next step on what it made goes to it with work_id and text, not to a new one: the same worker goes on and knows what it did. While it asks for information, answer with work_id, pending_id and facts. Copy one exact passage per field from the original instruction or assigned text. Match a choice label exactly or, if allow_other is true, give the verbatim fact as free text. Leave unsupported questions for the person."),
+    /** Where what the person says can go to one that is at work (`AgentDelegation.pass_on`). */
+    passesOn: internalPrompt("system:agent-host", "tool.follow.passes-on",
+      "Go on with a sub-task you handed out. While it is at work or waits for its turn and the person has just said something about it, send work_id alone: what they said goes to it at once, as they wrote it. Nothing of yours goes with it: what you want changed yourself waits until it has ended. Once it has ended, a correction or a next step on what it made goes to it with work_id and text, not to a new one: the same worker goes on and knows what it did. While it asks for information, answer with work_id, pending_id and facts. Copy one exact passage per field from the original instruction or assigned text. Match a choice label exactly or, if allow_other is true, give the verbatim fact as free text. Leave unsupported questions for the person."),
     text: internalPrompt("system:agent-host", "tool.follow.text", "The correction or next step, once the sub-task has ended. A role goes on in its conversation, a helper by the id its dispatch returned."),
   },
   [DELEGATION_TOOLS.stop]: {
@@ -446,6 +449,14 @@ const DELEGATION_REFUSALS = {
     "This sub-task can no longer be sent on: the permission or the step it worked under has changed. Do the rest here, or hand it out anew."),
   delegateRunning: internalPrompt("system:agent-host", "tool.feedback.delegate-running",
     "This task is still running. Wait for its result with check-delegated-work before requesting further changes against the acceptance criteria."),
+  delegateRunningSaid: internalPrompt("system:agent-host", "tool.feedback.delegate-running-said",
+    "This task is still running, so nothing of yours goes to it now. To pass on what the person just said, call this again with work_id alone: it goes there as they wrote it. What you want changed yourself waits for its result."),
+  delegateNothingSaid: internalPrompt("system:agent-host", "tool.feedback.delegate-nothing-said",
+    "The person has said nothing it was not given already. While it is at work only their words go to it. Once it has ended, send what to change with text."),
+  delegateNoRound: internalPrompt("system:agent-host", "tool.feedback.delegate-no-round",
+    "It is just starting, or waits for something of its own, so it can take nothing in at this moment. Nothing was sent. Its result comes back by itself: send what to change with text then, and tell the person it will be passed on."),
+  delegateOver: internalPrompt("system:agent-host", "tool.feedback.delegate-over",
+    "It has ended, so nothing is under way to add to. Send what to change with work_id and text: what the person said goes along by itself."),
   delegateFollowUps: internalPrompt("system:agent-host", "tool.feedback.delegate-follow-ups",
     "The limit of {{limit}} follow-ups has been reached. If the work still falls short, stop it and tell the person what is missing."),
   delegateEnded: internalPrompt("system:agent-host", "tool.feedback.delegate-ended",
@@ -611,6 +622,8 @@ export const GATEWAY_FEEDBACK = {
     "\"{{at}}.artifacts[{{place}}].version_uuid\" must be the exact version UUID."),
   artifacts: internalPrompt("system:agent-host", "tool.feedback.artifacts",
     "\"{{at}}.artifacts\" must be a list."),
+  passedOn: internalPrompt("system:agent-host", "tool.feedback.passed-on",
+    "What the person said is with it now, as they wrote it. Do not send it again. Tell the person, then end this turn: its result comes back by itself."),
   delegated: internalPrompt("system:agent-host", "tool.feedback.delegated",
     "The Host accepted the assignment and will return questions and results. Report its actual state, including queued if waiting for capacity, then end this turn. Do not wait, repeat, or redo it."),
   ownTools: internalPrompt("system:agent-host", "tool.feedback.own-tools",

@@ -10,7 +10,6 @@ import { ChromeHarness, type ChromeContext } from "@molis-ai/molis-work-test-kit
 import { COMPOSER_AI_LABELS, COMPOSER_PLAIN_LABELS } from "./fixtures/composer-labels.js";
 import { NOTE_KIND, composerMountPlugin, composerSourcePlugin, mountScript } from "./fixtures/composer-plugins.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 
 const sharedGoal = sharedGoalChrome();
 let sharedComposerChrome: Promise<{ dir: string; harness: ChromeHarness | null }> | undefined;

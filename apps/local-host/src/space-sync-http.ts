@@ -273,7 +273,9 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
     if(!service&&permanentCleanup){sendLocalWebRefusal(response, new ActionError("actions.conflict", "Sync purge unavailable", { text_key: "common.error.sync-purge-disabled" }));return;}
     if(!service){
       // An expired login pauses sync until the same person signs in again; the page says so instead of hiding sync.
-      sendLocalWebJson(response,200,unavailableSyncResponse(input));
+      const unavailable = unavailableSyncResponse(input);
+      sendLocalWebJson(response, 200, request.method === "GET" && input.local && !unavailable.expired && url.pathname === "/api/sync"
+        ? { ...unavailable, local: true } : unavailable);
       return;
     }
     if(request.method==='GET'){

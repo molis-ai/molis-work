@@ -61,6 +61,8 @@ export interface Available extends Indicator {
 export interface Unavailable {
   available: false;
   reason: string;
+  local?: true;
+  expired?: true;
   copyAvailable?: boolean;
   policy?: never;
 }

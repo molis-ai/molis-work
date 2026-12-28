@@ -17,17 +17,30 @@ import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-s
 import { syncActionError, syncError as syncJournalError } from '@molis-ai/molis-work-sync-journal';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 
-async function serve(t: TestContext, service: LocalPersonalSync, spaceId: string) {
+async function serve(t: TestContext, service: LocalPersonalSync | null, spaceId: string, local = false, expired = false) {
   const server = createServer((request, response) => {
     const url = new URL(request.url!, 'http://localhost');
     const locale = request.headers['accept-language'];
     assert.ok(locale === 'zh' || locale === 'en' || locale === 'ja');
-    void runWithLocale(locale, () => serveSpaceSync({request, response, url, spaceId, local:false, service:async () => service}));
+    void runWithLocale(locale, () => serveSpaceSync({request, response, url, spaceId, local, expired: () => expired, service:async () => service}));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   return 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
 }
+
+test('local sync leads to a space switch, expired sessions to sign-in, outages to neither', async t => {
+  for (const [local, expired] of [[true, false], [true, true], [false, true], [false, false]] as const) {
+    const origin = await serve(t, null, 'space', local, expired);
+    const response = await fetch(origin + '/api/sync', { headers: { 'accept-language': 'ja' } });
+    assert.equal(response.status, 200);
+    const status = await response.json() as { available: boolean; local?: boolean; expired?: boolean; reason: string };
+    assert.equal(status.available, false);
+    assert.ok(status.reason);
+    assert.equal(status.local, local && !expired ? true : undefined);
+    assert.equal(status.expired, expired ? true : undefined);
+  }
+});
 
 test('the sync Host translates a saved round and a live refusal in each request language', async t => {
   const home = mkdtempSync(join(tmpdir(), 'sync-words-'));

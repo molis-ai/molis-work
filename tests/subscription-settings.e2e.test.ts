@@ -175,6 +175,7 @@ test("subscription settings with independently delayed Billing replies", { timeo
     await reply(1, ok(balance));
     await reply(0, { error: "login" });
     await reply(2, ok(batch([plan])));
+    assert.equal(await evaluate("get('[data-unified-account-link]')?.checkVisibility()"), true);
     assert.equal(await evaluate("get('[role=alert]').textContent === t.text('workbench.subscription.login') && !get('.sub-hero')"), true);
     await action("refresh");
     assert.deepEqual(await paths(4), fresh());

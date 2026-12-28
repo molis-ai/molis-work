@@ -146,6 +146,7 @@ function yieldPrimary(root: Element) {
 
 function watchHome(root: Element, visibility: () => void, reload: () => void, leave: () => void) {
   const observer = new MutationObserver(visibility);
+  observer.observe(document.body, { attributes: true, attributeFilter: ["data-account-registering"] });
   for (let current: Element | null = root; current && current !== document.body; current = current.parentElement) {
     observer.observe(current, { attributes: true, attributeFilter: ["hidden"] });
   }
@@ -391,7 +392,8 @@ export function mountHome(host: HomeHost) {
   const shared: HomeShared = [null, null, undefined, null];
   let clicking: AbortController | null = null;
   let shown = false, needsRead = true, receipt: HomeControl | null = null, showAll = false, adjusting = false;
-  const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden]") && host.shown();
+  // Let the first account check reach the Host before the overview starts reading every source.
+  const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden], [data-account-registering]") && host.shown();
   const primary = yieldPrimary(root);
   const [peekControls, closePeek, openPeek, onPeekClose, checkPeekChanged, refreshPeekOffers] = createHomePeek(root, groups, peek, peekContent, host, visible, () => sync());
   const placement = createPositionPeek(groups, (body, signal) => host.read(body.click ? "/click" : "", body.click ?? body, signal), host,

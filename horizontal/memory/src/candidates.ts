@@ -63,7 +63,7 @@ export function createMemoryCandidates(ports: {
   isForgotten(kind: "memory" | "memory-candidate", id: string): boolean;
   recordChange(caller: MemoryCaller, input: { kind: MemoryChangeKind; spaces: MemorySpaces; memory_id: string | null; text: string;
     by: "person"; rule: string | null; policy?: undefined; trigger_evidence?: MemoryEvidence[]; reason: string | null; undo: null; applied_version?: number;
-    content?: MemoryChangeRecord["content"]; memory_kind: MemoryChangeRecord["memory_kind"]; character_id?: string | null }): MemoryChangeRecord;
+    content?: MemoryChangeRecord["content"]; memory_kind: MemoryChangeRecord["memory_kind"]; character_id: string | null }): MemoryChangeRecord;
 }): MemoryCandidatesApi {
   const records = async (caller: MemoryCaller, canonical?: Map<string, MemoryBackendCandidate>,
     listed?: readonly MemoryBackendCandidate[]): Promise<MemoryCandidateRecord[]> => {

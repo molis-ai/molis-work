@@ -241,12 +241,12 @@ function listMessages(db: ImDatabase, roomId: string, threadId: string | null, b
 /** A quote or share resolves to the original row. Neither carries a copy of its references. */
 function objectReferences(db: ImDatabase, roomId: string, views: readonly DiscussionMessagePart[]) {
   const input = JSON.stringify(views);
-  const query = db.prepare<[string, string], { message_id: string | null; original_id: string | null; subjects_json: string | null; source: ImExcerptSource["kind"] | null }>(`
-    SELECT m.id AS message_id, original.id AS original_id, e.source,
+  const query = db.prepare<[string, string], { message_id: string | null; original_id: string | null; subjects_json: string | null; source: ImExcerptSource["kind"] | null; edited_at: string | null; original_edit: string | null }>(`
+    SELECT m.id AS message_id, original.id AS original_id, m.edited_at, original.edited_at AS original_edit, e.source,
       CASE WHEN json_extract(requested.value,'$.excerpt') IS NULL THEN original.subjects_json
         WHEN e.source='object' THEN json_array(json_object('kind',e.subject_kind,'id',e.subject_id)) END AS subjects_json
     FROM json_each(?) requested
-    LEFT JOIN im_messages m ON m.room_id=? AND m.id=json_extract(requested.value,'$.message_id')
+    LEFT JOIN im_messages m ON m.room_id=? AND m.id=json_extract(requested.value,'$.message_id') AND m.deleted_at IS NULL
     LEFT JOIN im_messages original ON original.room_id=m.room_id AND original.deleted_at IS NULL
       AND original.id=CASE json_extract(requested.value,'$.part') WHEN 'quote' THEN m.quote_id WHEN 'share' THEN m.shared_message_id ELSE m.id END
     LEFT JOIN im_message_excerpts e ON e.message_id=original.id AND e.position=json_extract(requested.value,'$.excerpt')
@@ -260,7 +260,8 @@ function objectReferences(db: ImDatabase, roomId: string, views: readonly Discus
     assertCurrent() {
       if (read().some((row, index) => {
         const before = sampled[index]!;
-        return row.message_id !== before.message_id || row.original_id !== before.original_id || row.subjects_json !== before.subjects_json || row.source !== before.source;
+        return row.message_id !== before.message_id || row.original_id !== before.original_id || row.subjects_json !== before.subjects_json || row.source !== before.source
+          || row.edited_at !== before.edited_at || row.original_edit !== before.original_edit;
       })) throw unavailable();
     },
   };
@@ -287,8 +288,9 @@ function rotateInvite(db: ImDatabase, events: ImEvents, roomId: string, tokenHas
 }
 
 /** Project access is the sole membership authority of a project's room; rooms members create stay unbound. */
-function ensureProjectRoom(db: ImDatabase, projectId: string, memberId: string) {
+function ensureProjectRoom(db: ImDatabase, projectId: string, authorize: () => ImMember) {
   return db.transaction(() => {
+    const memberId = authorize().id;
     const project = db.prepare(`SELECT p.id,p.title,p.owner_id FROM mw_projects p
       JOIN mw_access a ON a.project_id=p.id WHERE p.id=? AND a.member_id=?`).get(projectId, memberId) as { id: string; title: string; owner_id: string } | undefined;
     if (!project) throw new ImError("im.project_forbidden", "Missing project member identity", 403, { text_key: "workbench.local-collab.error.membership-required" });
@@ -371,6 +373,46 @@ function changeMessage(db: ImDatabase, events: ImEvents, roomId: string, message
   return { message: readMessage(db, roomId, messageId) };
 }
 
+/** A join answers with the latest words but not their message id. Keep their provenance only in the receipt. */
+function receiptJson(db: ImDatabase, result: unknown): string {
+  const room = (result as { room?: ImRoom }).room;
+  if (!room?.latest_message) return JSON.stringify(result);
+  const latest = db.prepare<[string], { id: string; shared: string | null }>(`SELECT m.id,
+    CASE WHEN ${saidIn("m")} IS NULL THEN m.shared_message_id END AS shared FROM im_messages m
+    WHERE room_id=? AND thread_id IS NULL AND deleted_at IS NULL ORDER BY sequence DESC LIMIT 1`).get(room.id)!;
+  const preview = [{ message_id: latest.id }];
+  if (latest.shared) preview.push({ message_id: latest.shared });
+  return JSON.stringify({ room, preview });
+}
+
+/** Replays keep the original result, except for what people took back. A restore may still bring it back before restart. */
+function visibleReceipt(json: string, removed: ReadonlySet<string>) {
+  const receipt = JSON.parse(json, (_, value) => {
+    if (typeof value?.body !== "string" || !removed.has(value.id ?? value.message_id)) return value;
+    if (value.room_id) return {
+      id: value.id, room_id: value.room_id, thread_id: value.thread_id, sequence: value.sequence,
+      author: value.author, created_at: value.created_at, body: "", deleted: true, quoted_message: null, shared_reply: null,
+    };
+    return { ...value, body: "", deleted: true, excerpts: undefined, conclusion: undefined };
+  });
+  if (receipt.preview?.some((ref: { message_id: string }) => removed.has(ref.message_id))) {
+    receipt.room.latest_message = null;
+    delete receipt.preview;
+  }
+  return receipt;
+}
+
+// Read only the message references on the receipt. Keep the indexed message-id lookup inside the JSON walk.
+const REMOVED_REFERENCE = "part.type='text' AND part.key IN ('id','message_id') AND m.deleted_at IS NOT NULL";
+function replayReceipt(db: ImDatabase, json: string, member: string | null) {
+  const removed = db.prepare<[string], { id: string }>(`SELECT m.id FROM json_tree(?) part
+    CROSS JOIN im_messages m ON m.id=part.atom WHERE ${REMOVED_REFERENCE}`).all(json);
+  const result = visibleReceipt(json, new Set(removed.map(row => row.id)));
+  if (result.room) assertRoomMember(db, result.room.id, member ?? "");
+  delete result.preview;
+  return result;
+}
+
 function mutate<T>(
   db: ImDatabase,
   events: ImEvents,
@@ -378,7 +420,7 @@ function mutate<T>(
   pathname: string,
   body: Record<string, unknown>,
   operation: (unchanged: () => void) => T,
-  authorize?: () => void,
+  authorize: () => void,
 ): T {
   const key = clientId(body.client_id);
   const fingerprint = sha256Hex(`${pathname}\n${JSON.stringify(Object.fromEntries(Object.entries(body).sort(([a], [b]) => compareCodeUnits(a, b))))}`);
@@ -386,21 +428,22 @@ function mutate<T>(
   try {
     const committed = db.transaction(() => {
       // A receipt proves a past commit, never permission to read it now.
-      authorize?.();
+      authorize();
       // Recovery issues a new session for the same member; its pending sends
-      // must reuse the original receipt. Anonymous naming remains session-scoped.
-      const prior = (session.member_id
-        ? db.prepare("SELECT r.fingerprint,r.result_json FROM im_receipts r JOIN mw_sessions s ON s.id=r.session_id WHERE s.member_id=? AND r.client_id=?").get(session.member_id, key)
-        : db.prepare("SELECT fingerprint,result_json FROM im_receipts WHERE session_id=? AND client_id=?").get(session.id, key)) as { fingerprint: string; result_json: string } | undefined;
+      // must reuse the original receipt. First naming binds the session before
+      // a receipt exists. A still-anonymous request must go through identity.name.
+      const prior = session.member_id && db.prepare<[string, string], { fingerprint: string; result_json: string }>(
+        "SELECT r.fingerprint,r.result_json FROM im_receipts r JOIN mw_sessions s ON s.id=r.session_id WHERE s.member_id=? AND r.client_id=?"
+      ).get(session.member_id, key);
       if (prior) {
         if (prior.fingerprint !== fingerprint) throw new ImError("im.client_id_conflict", "IM client request ID reused for a different operation", 409, { text_key: "workbench.local-collab.error.request-conflict" });
-        return { result: JSON.parse(prior.result_json) as T, replayed: true };
+        return { result: replayReceipt(db, prior.result_json, session.member_id) as T, replayed: true };
       }
       let unchanged = false;
       const result = operation(() => { unchanged = true; });
       if (unchanged) return { result, replayed: true };
       db.prepare("INSERT INTO im_receipts(session_id, client_id, fingerprint, result_json) VALUES (?, ?, ?, ?)")
-        .run(session.id, key, fingerprint, JSON.stringify(result));
+        .run(session.id, key, fingerprint, receiptJson(db, result));
       return { result, replayed: false };
     }).immediate();
     // Notifications are hints; a failed notification must never undo a committed message.
@@ -459,7 +502,7 @@ function createThread(db: ImDatabase, events: ImEvents, roomId: string, memberId
 export function createImDomain({ db, identity, events }: ImDomainOptions) {
   createImSchema(db);
   const requireSession = (session: ImSession | null): ImSession => {
-    if (!session || session.expires_at <= Date.now()) throw new ImError("im.unauthenticated", "IM session missing or expired", 401, { text_key: "workbench.discussion.name-prompt" });
+    if (!session || session.expires_at <= Date.now()) throw new ImError("im.unauthenticated", "IM session missing or expired", 401, { text_key: "workbench.local-collab.error.session-unavailable" });
     return session;
   };
   const readImBody = (request: IncomingMessage) => readJsonBody(request, {
@@ -487,30 +530,31 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
       // Body reading yields. Recheck expiration before any domain operation.
       requireSession(current);
       const get = request.method === "GET";
-      const runMutation = <T>(operation: (unchanged: () => void) => T, authorize?: () => void): T =>
+      const currentMember = () => identity.requireMember(current);
+      const runMutation = <T>(operation: (unchanged: () => void) => T, authorize: () => void): T =>
         mutate(db, events, current, parts.join("/"), body, operation, authorize);
       let result: unknown;
       if (parts.length === 1 && parts[0] === "session") {
-        if (current.member_id) identity.requireMember(current);
+        if (current.member_id) currentMember();
         result = get ? { member: identity.member(current) } : runMutation(() => {
           const named = identity.name(current, body.display_name);
           const memberRooms = db.prepare(`SELECT r.id AS room_id FROM im_rooms r WHERE ${ROOM_MEMBER_FILTER}`).all(named.member.id, named.member.id) as Array<{ room_id: string }>;
           for (const room of memberRooms) roomEvent(events, room.room_id, "member", named.member.id);
           return named;
-        });
+        }, () => { if (current.member_id) currentMember(); });
       } else {
-        const member = identity.requireMember(current);
+        const member = currentMember();
         if (parts.length === 3 && parts[0] === "projects" && parts[2] === "room" && !get) {
-          result = ensureProjectRoom(db, parts[1]!, member.id);
+          result = ensureProjectRoom(db, parts[1]!, currentMember);
         } else if (parts.length === 1 && parts[0] === "rooms") {
-          result = get ? { rooms: listRooms(db, member.id) } : runMutation(() => createRoom(db, events, member.id, body.title));
+          result = get ? { rooms: listRooms(db, member.id) } : runMutation(() => createRoom(db, events, member.id, body.title), currentMember);
         } else if (parts.length === 1 && parts[0] === "join" && !get) {
-          result = runMutation(() => joinRoom(db, events, member.id, body.token));
+          result = runMutation(() => joinRoom(db, events, member.id, body.token), currentMember);
         } else if (parts[0] === "rooms" && parts[1]) {
           const roomId = parts[1];
           assertRoomMember(db, roomId, member.id);
           // Asked again inside the write: it can wait for the database while another process withdraws the access (C-09).
-          const stillMember = () => { identity.requireMember(current); assertRoomMember(db, roomId, member.id); };
+          const stillMember = () => { currentMember(); assertRoomMember(db, roomId, member.id); };
           const threadId = parts[2] === "threads" && parts[3] ? parts[3] : null;
           const createsThread = parts.length === 3 && parts[2] === "threads" && !get;
           const isMessages = (parts.length === 3 && parts[2] === "messages") || (parts.length === 5 && threadId && parts[4] === "messages");
@@ -523,7 +567,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
             if (!authorizeSubjects) throw new ImError("im.subjects_forbidden", "Subject authorization unavailable outside the local project discussion", 403, { text_key: "workbench.local-collab.error.subjects-project-only" });
             const projectId = roomProject(db, roomId, member.id);
             const assertRoom = () => {
-              identity.requireMember(current);
+              currentMember();
               if (roomProject(db, roomId, member.id) !== projectId) throw new ImError("im.forbidden", "Discussion no longer belongs to the current project", 403, { text_key: "workbench.local-collab.error.discussion-moved" });
               if (threadId) readThread(db, roomId, threadId);
             };
@@ -552,7 +596,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
           } else if (parts.length === 4 && parts[2] === "invite" && parts[3] === "rotate" && !get) {
             inviteState(db, roomId, member.id);
             const tokenHash = invitationTokenHash(body.token);
-            runMutation(() => rotateInvite(db, events, roomId, tokenHash), () => { identity.requireMember(current); inviteState(db, roomId, member.id); });
+            runMutation(() => rotateInvite(db, events, roomId, tokenHash), () => { currentMember(); inviteState(db, roomId, member.id); });
             // A successful old receipt must never present its superseded link as current.
             result = inviteState(db, roomId, member.id);
           } else if (createsThread) {
@@ -607,14 +651,25 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
     /** What was deleted before the service started: only the place of each message is kept from now on. */
     forgetDeleted(): void {
       db.transaction(() => {
-        const gone = db.prepare("SELECT id FROM im_messages WHERE deleted_at IS NOT NULL AND (body<>'' OR subjects_json<>'[]' OR EXISTS (SELECT 1 FROM im_message_excerpts e WHERE e.message_id=im_messages.id))").all() as { id: string }[];
-        // An answer kept for a repeated request says it again word for word.
-        for (const { id } of gone) for (const row of db.prepare("SELECT rowid,result_json FROM im_receipts WHERE instr(result_json,?)").all(id) as { rowid: number; result_json: string }[]) {
-          db.prepare("UPDATE im_receipts SET result_json=? WHERE rowid=?").run(JSON.stringify(JSON.parse(row.result_json, (_, value) => (value?.id === id || value?.message_id === id) && typeof value.body === "string"
-            ? { ...value, body: "", deleted: true, excerpts: undefined, ...(value.subjects ? { subjects: [] } : {}) } : value)), row.rowid);
+        const gone = db.prepare("SELECT id FROM im_messages WHERE deleted_at IS NOT NULL AND (body<>'' OR subjects_json<>'[]' OR shared_message_id IS NOT NULL OR quote_id IS NOT NULL OR EXISTS (SELECT 1 FROM im_message_excerpts e WHERE e.message_id=im_messages.id))").all() as { id: string }[];
+        if (!gone.length) return;
+        const ids = new Set(gone.map(row => row.id));
+        const update = db.prepare("UPDATE im_receipts SET result_json=? WHERE rowid=?");
+        const affected = db.prepare<[number], { rowid: number; result_json: string }>(`SELECT rowid,result_json FROM im_receipts WHERE rowid>? AND EXISTS (
+          SELECT 1 FROM json_tree(result_json) part CROSS JOIN im_messages m ON m.id=part.atom WHERE ${REMOVED_REFERENCE}
+        ) ORDER BY rowid LIMIT 16`);
+        let after = 0;
+        for (;;) {
+          const batch = affected.all(after);
+          if (!batch.length) break;
+          for (const row of batch) {
+            const clean = JSON.stringify(visibleReceipt(row.result_json, ids));
+            if (clean !== row.result_json) update.run(clean, row.rowid);
+            after = row.rowid;
+          }
         }
         db.prepare("DELETE FROM im_message_excerpts WHERE message_id IN (SELECT id FROM im_messages WHERE deleted_at IS NOT NULL)").run();
-        db.prepare("UPDATE im_messages SET body='',subjects_json='[]',shared_message_id=NULL WHERE deleted_at IS NOT NULL").run();
+        db.prepare("UPDATE im_messages SET body='',subjects_json='[]',shared_message_id=NULL,quote_id=NULL WHERE deleted_at IS NOT NULL").run();
       }).immediate();
     },
     /** For the owner of each project here: in its main discussion and in each topic, the newest message of someone else they have not read. */

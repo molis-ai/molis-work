@@ -19,7 +19,9 @@ export function conclusionInput(value: Record<string, unknown>): ConclusionInput
   const body = textInput(value.body, "conclusion");
   const rawSourceIds = (value.source_ids as unknown[] | undefined) ?? [];
   if (rawSourceIds.length > MAX_CONCLUSION_SOURCES) {
-    throw new ImError("im.invalid_input", `Conclusion cannot exceed ${MAX_CONCLUSION_SOURCES} source messages`, 400, { text_key: "common.error.invalid" });
+    throw new ImError("im.invalid_input", `Conclusion cannot exceed ${MAX_CONCLUSION_SOURCES} source messages`, 400, {
+      text_key: "workbench.local-collab.error.conclusion-too-many-sources", text_args: { max: MAX_CONCLUSION_SOURCES },
+    });
   }
   const sourceIds = [...new Set(rawSourceIds.map(id => textInput(id, "id", 100)))];
   if (!sourceIds.length) throw new ImError("im.conclusion_source_required", "Conclusion lacks a source message", 400, { text_key: "workbench.local-collab.error.conclusion-source-required" });

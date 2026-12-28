@@ -288,8 +288,9 @@ function rotateInvite(db: ImDatabase, events: ImEvents, roomId: string, tokenHas
 }
 
 /** Project access is the sole membership authority of a project's room; rooms members create stay unbound. */
-function ensureProjectRoom(db: ImDatabase, projectId: string, memberId: string) {
+function ensureProjectRoom(db: ImDatabase, projectId: string, authorize: () => ImMember) {
   return db.transaction(() => {
+    const memberId = authorize().id;
     const project = db.prepare(`SELECT p.id,p.title,p.owner_id FROM mw_projects p
       JOIN mw_access a ON a.project_id=p.id WHERE p.id=? AND a.member_id=?`).get(projectId, memberId) as { id: string; title: string; owner_id: string } | undefined;
     if (!project) throw new ImError("im.project_forbidden", "Missing project member identity", 403, { text_key: "workbench.local-collab.error.membership-required" });
@@ -419,7 +420,7 @@ function mutate<T>(
   pathname: string,
   body: Record<string, unknown>,
   operation: (unchanged: () => void) => T,
-  authorize?: () => void,
+  authorize: () => void,
 ): T {
   const key = clientId(body.client_id);
   const fingerprint = sha256Hex(`${pathname}\n${JSON.stringify(Object.fromEntries(Object.entries(body).sort(([a], [b]) => compareCodeUnits(a, b))))}`);
@@ -427,12 +428,13 @@ function mutate<T>(
   try {
     const committed = db.transaction(() => {
       // A receipt proves a past commit, never permission to read it now.
-      authorize?.();
+      authorize();
       // Recovery issues a new session for the same member; its pending sends
-      // must reuse the original receipt. Anonymous naming remains session-scoped.
-      const prior = (session.member_id
-        ? db.prepare("SELECT r.fingerprint,r.result_json FROM im_receipts r JOIN mw_sessions s ON s.id=r.session_id WHERE s.member_id=? AND r.client_id=?").get(session.member_id, key)
-        : db.prepare("SELECT fingerprint,result_json FROM im_receipts WHERE session_id=? AND client_id=?").get(session.id, key)) as { fingerprint: string; result_json: string } | undefined;
+      // must reuse the original receipt. First naming binds the session before
+      // a receipt exists. A still-anonymous request must go through identity.name.
+      const prior = session.member_id && db.prepare<[string, string], { fingerprint: string; result_json: string }>(
+        "SELECT r.fingerprint,r.result_json FROM im_receipts r JOIN mw_sessions s ON s.id=r.session_id WHERE s.member_id=? AND r.client_id=?"
+      ).get(session.member_id, key);
       if (prior) {
         if (prior.fingerprint !== fingerprint) throw new ImError("im.client_id_conflict", "IM client request ID reused for a different operation", 409, { text_key: "workbench.local-collab.error.request-conflict" });
         return { result: replayReceipt(db, prior.result_json, session.member_id) as T, replayed: true };
@@ -528,30 +530,31 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
       // Body reading yields. Recheck expiration before any domain operation.
       requireSession(current);
       const get = request.method === "GET";
-      const runMutation = <T>(operation: (unchanged: () => void) => T, authorize?: () => void): T =>
+      const currentMember = () => identity.requireMember(current);
+      const runMutation = <T>(operation: (unchanged: () => void) => T, authorize: () => void): T =>
         mutate(db, events, current, parts.join("/"), body, operation, authorize);
       let result: unknown;
       if (parts.length === 1 && parts[0] === "session") {
-        if (current.member_id) identity.requireMember(current);
+        if (current.member_id) currentMember();
         result = get ? { member: identity.member(current) } : runMutation(() => {
           const named = identity.name(current, body.display_name);
           const memberRooms = db.prepare(`SELECT r.id AS room_id FROM im_rooms r WHERE ${ROOM_MEMBER_FILTER}`).all(named.member.id, named.member.id) as Array<{ room_id: string }>;
           for (const room of memberRooms) roomEvent(events, room.room_id, "member", named.member.id);
           return named;
-        });
+        }, () => { if (current.member_id) currentMember(); });
       } else {
-        const member = identity.requireMember(current);
+        const member = currentMember();
         if (parts.length === 3 && parts[0] === "projects" && parts[2] === "room" && !get) {
-          result = ensureProjectRoom(db, parts[1]!, member.id);
+          result = ensureProjectRoom(db, parts[1]!, currentMember);
         } else if (parts.length === 1 && parts[0] === "rooms") {
-          result = get ? { rooms: listRooms(db, member.id) } : runMutation(() => createRoom(db, events, member.id, body.title));
+          result = get ? { rooms: listRooms(db, member.id) } : runMutation(() => createRoom(db, events, member.id, body.title), currentMember);
         } else if (parts.length === 1 && parts[0] === "join" && !get) {
-          result = runMutation(() => joinRoom(db, events, member.id, body.token));
+          result = runMutation(() => joinRoom(db, events, member.id, body.token), currentMember);
         } else if (parts[0] === "rooms" && parts[1]) {
           const roomId = parts[1];
           assertRoomMember(db, roomId, member.id);
           // Asked again inside the write: it can wait for the database while another process withdraws the access (C-09).
-          const stillMember = () => { identity.requireMember(current); assertRoomMember(db, roomId, member.id); };
+          const stillMember = () => { currentMember(); assertRoomMember(db, roomId, member.id); };
           const threadId = parts[2] === "threads" && parts[3] ? parts[3] : null;
           const createsThread = parts.length === 3 && parts[2] === "threads" && !get;
           const isMessages = (parts.length === 3 && parts[2] === "messages") || (parts.length === 5 && threadId && parts[4] === "messages");
@@ -564,7 +567,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
             if (!authorizeSubjects) throw new ImError("im.subjects_forbidden", "Subject authorization unavailable outside the local project discussion", 403, { text_key: "workbench.local-collab.error.subjects-project-only" });
             const projectId = roomProject(db, roomId, member.id);
             const assertRoom = () => {
-              identity.requireMember(current);
+              currentMember();
               if (roomProject(db, roomId, member.id) !== projectId) throw new ImError("im.forbidden", "Discussion no longer belongs to the current project", 403, { text_key: "workbench.local-collab.error.discussion-moved" });
               if (threadId) readThread(db, roomId, threadId);
             };
@@ -593,7 +596,7 @@ export function createImDomain({ db, identity, events }: ImDomainOptions) {
           } else if (parts.length === 4 && parts[2] === "invite" && parts[3] === "rotate" && !get) {
             inviteState(db, roomId, member.id);
             const tokenHash = invitationTokenHash(body.token);
-            runMutation(() => rotateInvite(db, events, roomId, tokenHash), () => { identity.requireMember(current); inviteState(db, roomId, member.id); });
+            runMutation(() => rotateInvite(db, events, roomId, tokenHash), () => { currentMember(); inviteState(db, roomId, member.id); });
             // A successful old receipt must never present its superseded link as current.
             result = inviteState(db, roomId, member.id);
           } else if (createsThread) {

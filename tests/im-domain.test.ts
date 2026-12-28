@@ -958,3 +958,53 @@ test("C-09 a write that waits for the database while the access is withdrawn els
     }
   } finally { await f.close(); }
 });
+
+test("IM-14 a device revoked while waiting for the write cannot join, open a project room or replay a receipt", async t => {
+  const f = await fixture();
+  try {
+    const alice = await f.person("Alice"), bob = await f.person("Bob"), guest = await f.person("Guest");
+    const create = { title: "Release", client_id: randomUUID() };
+    const room = (await f.post(alice.session, "/rooms", create)).body.room as ImRoom;
+    const join = { token: randomBytes(32).toString("hex"), client_id: randomUUID() };
+    const base = "/rooms/" + room.id;
+    const words = "For current members only";
+    assert.equal((await f.post(alice.session, base + "/invite/rotate", { token: join.token })).status, 200);
+    assert.equal((await f.post(alice.session, base + "/messages", { body: words })).status, 200);
+    const receipt = await f.post(bob.session, "/join", join);
+    assert.equal(receipt.body.room.latest_message, words);
+    const name = { display_name: "Bob", client_id: randomUUID() };
+    assert.equal((await f.post(bob.session, "/session", name)).status, 200);
+    f.db.prepare("INSERT INTO mw_projects VALUES ('shared','Shared',?,'{}')").run(alice.member.id);
+    f.db.prepare("INSERT INTO mw_access VALUES ('shared',?,'editor')").run(bob.member.id);
+
+    const otherDevice = f.anonymous();
+    f.db.prepare("UPDATE mw_sessions SET member_id=? WHERE id=?").run(bob.member.id, otherDevice);
+    const writes = () => [f.notifications, ...["im_rooms", "im_members", "im_receipts", "mw_events"].map(table =>
+      (f.db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n)];
+    const before = writes(), transaction = f.db.transaction.bind(f.db);
+    let revoke = "";
+    t.mock.method(f.db, "transaction", ((run: () => unknown) => {
+      if (revoke) f.db.prepare("UPDATE mw_sessions SET revoked=1 WHERE id=?").run(revoke);
+      return transaction(run);
+    }) as typeof f.db.transaction);
+    const replies = [];
+    for (const [session, path, intent] of [
+      [bob.session, "/join", join],
+      [guest.session, "/join", { token: join.token }],
+      [alice.session, "/rooms", create],
+      [bob.session, "/rooms", { title: "Another room" }],
+      [bob.session, "/projects/shared/room", {}],
+      [bob.session, "/session", name],
+    ] as const) {
+      f.db.prepare("UPDATE mw_sessions SET revoked=0 WHERE id=?").run(session);
+      revoke = session;
+      const response = await f.post(session, path, intent);
+      replies.push([response.status, response.body.code, response.body.room?.latest_message, response.body.member]);
+    }
+    assert.deepEqual(replies, Array(6).fill([401, "im.identity.unauthenticated", undefined, undefined]));
+    assert.deepEqual(writes(), before);
+    revoke = "";
+    assert.deepEqual((await f.post(otherDevice, "/join", join)).body, receipt.body);
+    assert.deepEqual(writes(), before, "a different active device can still recover its own receipt");
+  } finally { await f.close(); }
+});

@@ -1,5 +1,5 @@
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
-import { DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { DraftChanged, DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { eventFormKey, planReason, responseFailure } from "./dom.js";
 import { type Cited, citedIn, editedTicks, syncConcernForm, type Tick, typeFieldRow } from "./event-forms.js";
 
@@ -85,12 +85,13 @@ export function formDrafts(host: FormDraftsHost) {
   const mark = () => { for (const form of root.querySelectorAll(FORMS)) form.toggleAttribute("data-draft-kept", kept()); };
   /** The person may save again: over what another window wrote, when that is why, and they are told so. */
   const failure = (reason: unknown) => {
-    const elsewhere = globalThis.t.text("common.form-draft.changed-elsewhere");
-    const said = reason instanceof Error && reason.message === elsewhere ? elsewhere : globalThis.t.text("goals.form-drafts.not-kept");
+    const said = reason instanceof DraftChanged
+      ? globalThis.t.text("common.form-draft.changed-elsewhere")
+      : globalThis.t.text("goals.form-drafts.not-kept");
     return responseFailure({ error: said, recovery: "retry_save" }, 0, said);
   };
   /** Said once for a stretch of failures, not for every key pressed in it, and again when the person's own retry fails too. */
-  const say = (reason: unknown) => { host.failed(failure(reason), () => { void store.retry().catch(say); }); };
+  const say = (reason: unknown) => { host.failed(failure(reason), () => { void store.retry(reason).catch(say); }); };
   let failing = false;
   const store: DraftStore = new DraftStore(host.drafts, { changed: (state, reason) => {
     if (failing !== (state === "failed")) { failing = !failing; mark(); if (failing) say(reason); }

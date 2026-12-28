@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
-import { DraftStore, formDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
+import { DraftChanged, DraftStore, formDraft, saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { installTextForTest, t as sdkText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
 
@@ -598,4 +598,143 @@ test("formDraft keeps same-name text controls separately and follows stable ids 
   assert.equal(await back.restore(), true);
   assert.deepEqual(again.fields.map(field => field.value), ["B", "赵一", "A", "周二"]);
   back.stop();
+});
+
+test("a failed read of the same key cannot turn a failed write into a saved draft", async () => {
+  const storage = drafts(), read = storage.read, store = new DraftStore(storage);
+  storage.refuse = true;
+  await assert.rejects(store.write("note", "  未完成\n正文  "), /Draft refused/);
+  storage.read = async () => { throw new Error("read unavailable"); };
+  await assert.rejects(store.read("note"), /read unavailable/);
+  assert.equal(store.unsaved, true);
+  storage.read = read;
+  storage.refuse = false;
+  await store.retry();
+  assert.equal(storage.saved.get("note"), JSON.stringify("  未完成\n正文  "));
+  assert.equal(store.unsaved, false);
+  assert.equal(store.state, "ready");
+});
+
+test("a retry that is still reading cannot overwrite another window with a later edit", async t => {
+  t.after(installTextForTest({ locale: "ja", packs: [shippedPack("apps/workbench/resources/locales/ja.json")] }));
+  const storage = drafts(), store = new DraftStore(storage), read = storage.read;
+  storage.saved.set("note", JSON.stringify("other window"));
+  const conflict = { message: sdkText.text("common.form-draft.changed-elsewhere") };
+  await assert.rejects(store.write("note", "first edit"), conflict);
+  const held = Promise.withResolvers<string | null>();
+  storage.read = () => held.promise;
+  const retry = store.retry();
+  await assert.rejects(store.write("note", "new edit"), conflict);
+  held.resolve(storage.saved.get("note")!);
+  await retry;
+  assert.equal(storage.saved.get("note"), JSON.stringify("other window"));
+  assert.equal(store.entry("note").value, "new edit");
+  assert.equal(store.unsaved, true);
+  storage.read = read;
+  await store.retry();
+  assert.equal(storage.saved.get("note"), JSON.stringify("new edit"));
+});
+
+test("an earlier list update must not restore the old selection over a newer edit during a conflict", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: [shippedPack("apps/workbench/resources/locales/zh.json")] }));
+  const storage = drafts(), store = new DraftStore(storage);
+  await store.read("shots");
+  storage.saved.set("shots", JSON.stringify(["another.png"]));
+  const start = Promise.withResolvers<void>(), held = Promise.withResolvers<string | null>();
+  storage.read = () => { start.resolve(); return held.promise; };
+  const entry = await store.update<string[]>("shots", items => [...items ?? [], "old.png"], { undoOnFailure: true });
+  const writing = entry.saved!;
+  await start.promise;
+  const conflict = { message: sdkText.text("common.form-draft.changed-elsewhere") };
+  await assert.rejects(store.write("shots", ["latest.png"]), conflict);
+  held.resolve(storage.saved.get("shots")!);
+  await assert.rejects(writing, conflict);
+  assert.deepEqual(entry.value, ["latest.png"]);
+  assert.equal(storage.saved.get("shots"), JSON.stringify(["another.png"]));
+  assert.equal(store.unsaved, true);
+});
+
+test("retry after a storage error must report a new conflict before replacing the other window's draft", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPack("apps/workbench/resources/locales/en.json")] }));
+  const storage = drafts(), store = new DraftStore(storage);
+  await store.write("note", "original");
+  storage.refuse = true;
+  await assert.rejects(store.write("note", "my change"), /Draft refused/);
+  storage.refuse = false;
+  storage.saved.set("note", JSON.stringify("new in another window"));
+  await assert.rejects(store.retry(), { message: sdkText.text("common.form-draft.changed-elsewhere") });
+  assert.equal(storage.saved.get("note"), JSON.stringify("new in another window"));
+  assert.equal(store.unsaved, true);
+  await store.retry();
+  assert.equal(storage.saved.get("note"), JSON.stringify("my change"));
+  assert.equal(store.state, "ready");
+});
+
+test("an update undone on failure leaves no edit for retry to write over someone else's work", async () => {
+  const storage = drafts(), store = new DraftStore(storage);
+  await store.write("shots", ["first.png"]);
+  storage.refuse = true;
+  const update = await store.update<string[]>("shots", items => [...items ?? [], "second.png"], { undoOnFailure: true });
+  await assert.rejects(update.saved!, /Draft refused/);
+  storage.refuse = false;
+  storage.saved.set("shots", JSON.stringify(["other.png"]));
+  await store.retry();
+  assert.deepEqual(update.value, ["first.png"]);
+  assert.equal(storage.saved.get("shots"), JSON.stringify(["other.png"]));
+  assert.equal(store.unsaved, false);
+});
+
+test("retry resolves only the draft conflict that the person was shown", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: [shippedPack("apps/workbench/resources/locales/zh.json")] }));
+  const storage = drafts();
+  let shown: unknown;
+  const store = new DraftStore(storage, { changed: (_state, reason) => { shown = reason; } });
+  for (const key of ["first", "second"]) {
+    storage.saved.set(key, JSON.stringify("another window"));
+    await assert.rejects(store.write(key, "my change"), DraftChanged);
+  }
+  const first = shown;
+  await assert.rejects(store.retry(), error => error === shown && shown !== first);
+  assert.equal(storage.saved.get("first"), JSON.stringify("my change"));
+  assert.equal(storage.saved.get("second"), JSON.stringify("another window"));
+  assert.equal(store.unsaved, true);
+  await assert.rejects(store.retry(first), error => error === shown);
+  assert.equal(storage.saved.get("second"), JSON.stringify("another window"));
+  await store.retry();
+  assert.equal(storage.saved.get("second"), JSON.stringify("my change"));
+  assert.equal(store.unsaved, false);
+});
+
+test("undoing a second failed change leaves the first unsaved draft available for retry", async () => {
+  const storage = drafts(), store = new DraftStore(storage);
+  await store.read("shots");
+  storage.refuse = true;
+  await assert.rejects(store.write("shots", ["first.png"]), /Draft refused/);
+  const update = await store.update<string[]>("shots", items => [...items ?? [], "second.png"], { undoOnFailure: true });
+  await assert.rejects(update.saved!, /Draft refused/);
+  assert.deepEqual(update.value, ["first.png"]);
+  assert.deepEqual([store.state, store.unsaved], ["failed", true]);
+  storage.refuse = false;
+  await store.retry();
+  assert.equal(storage.saved.get("shots"), JSON.stringify(["first.png"]));
+  assert.deepEqual([store.state, store.unsaved], ["ready", false]);
+});
+
+test("an update cannot consume an earlier unsaved edit by redoing only its own change on another window", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: [shippedPack("apps/workbench/resources/locales/zh.json")] }));
+  const storage = drafts(), store = new DraftStore(storage);
+  await store.read("shots");
+  storage.refuse = true;
+  await assert.rejects(store.write("shots", ["first.png"]), /Draft refused/);
+  storage.refuse = false;
+  storage.saved.set("shots", JSON.stringify(["other.png"]));
+  const update = await store.update<string[]>("shots", items => [...items ?? [], "second.png"], { undoOnFailure: true });
+  await assert.rejects(update.saved!, DraftChanged);
+  assert.deepEqual(update.value, ["first.png"]);
+  await assert.rejects(store.retry(), DraftChanged);
+  assert.equal(storage.saved.get("shots"), JSON.stringify(["other.png"]));
+  assert.deepEqual([store.state, store.unsaved], ["failed", true]);
+  await store.retry();
+  assert.equal(storage.saved.get("shots"), JSON.stringify(["first.png"]));
+  assert.deepEqual([store.state, store.unsaved], ["ready", false]);
 });

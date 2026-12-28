@@ -249,4 +249,27 @@ test("P2-12: Goals closure draft clears rejected proposal ticks from DraftStore 
       assert.equal(status.hidden, true, "restored banner dismissed when no edits remain");
     }
   }
+
+  // Only a real conflict can offer to replace another window's draft. The wording alone cannot identify one.
+  for (const conflict of [true, false]) {
+    const { root, form, reason } = makeClosureForm();
+    const ac = new AbortController();
+    t.after(() => ac.abort());
+    const failures: unknown[] = [];
+    const drafts = formDrafts({ root: root as never, signal: ac.signal, failed: error => failures.push(error),
+      drafts: { ...draftStorage, async compareAndSwap() {
+        if (conflict) return false;
+        throw new Error(globalThis.t.text("common.form-draft.changed-elsewhere"));
+      } },
+    });
+    reason.value = "Keep my edits";
+    drafts.save(form as never);
+    await settled();
+    assert.equal(failures.length, 1);
+    const error = failures[0];
+    assert.ok(error instanceof Error);
+    assert.equal(error.message, conflict ? globalThis.t.text("common.form-draft.changed-elsewhere") : globalThis.t.text("goals.form-drafts.not-kept"));
+    assert.equal(Reflect.get(error, "recovery"), "retry_save");
+    assert.equal(form.attributes.has("data-draft-kept"), false);
+  }
 });

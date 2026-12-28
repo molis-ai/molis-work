@@ -1,4 +1,4 @@
-import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
+import { isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { undoReader } from "./plugin-changes.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { renderMcpAccessRows, type CapabilitiesView, type CapabilitySection, type McpAccessEntry, type McpAccessModel, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
@@ -117,7 +117,7 @@ export async function capabilitiesView(options: {
     const candidates = actions.filter(item => item.capability_id === selectedId && (provider === null || item.provider.provider_id === provider));
     const selected = candidates.length === 1 ? candidates[0] : undefined;
     const client = reference ? host.actionClient(reference) : host.homeActionClient();
-    const reported = selected ? await client.invoke(caller, actionUsageActions.read, { action: { capability_id: selected.capability_id, provider_id: selected.provider.provider_id } })
+    const reported = selected ? await client.invoke(caller, actionUsageActions.read, { action: actionReferenceOf(selected) })
       .catch((error: unknown) => ({ usages: [], issues: [localizeWebErrorMessage(error, "common.error.unavailable")] })) as ActionUsagesResult : undefined;
     const projectReaders = await projectActionLocaleReaders(host, reference);
     const locale = activeLocale() ?? currentLocale();
@@ -128,7 +128,7 @@ export async function capabilitiesView(options: {
       ...model, actions, selected, library_names: otherNames, library_titles: words.titles, library_descriptions: words.descriptions, library_providers: words.providers,
       ...(selectedId && !selected ? { selection_error: readWorkbenchText("workbench.capabilities.capability-selection-unavailable") } : {}),
       ...(selected ? { offered_in: offeredIn(actions, selected, words.providers), reported_usages: reported!.usages, usage_issues: reported!.issues } : {}),
-      ...(selected?.action.kind === "judgment" ? { places: await host.judgments(reference).places(caller, host.judgmentUses(reference), { capability_id: selected.capability_id, provider_id: selected.provider.provider_id }) } : {}),
+      ...(selected?.action.kind === "judgment" ? { places: await host.judgments(reference).places(caller, host.judgmentUses(reference), actionReferenceOf(selected)) } : {}),
     };
   }
   if (section === "history") {

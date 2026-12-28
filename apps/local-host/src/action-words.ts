@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { HostHomeParts } from "./project-host-ports.js";
 import { fragmentCandidateKey } from "./contextual/ranking.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -284,7 +285,7 @@ export function actionUsagesProvider(clientFor: (caller: ActionCallContext) => A
       textArgs({ reporter, reason: localizeWebErrorMessage(error, "common.error.unavailable", caller.locale) })));
     for (const reporter of reporters) {
       if (!reporter.availability.available) { report(reporter.provider.title, actionErrorFromAvailability(reporter.availability)); continue; }
-      const source = { capability_id: reporter.capability_id, provider_id: reporter.provider.provider_id };
+      const source = actionReferenceOf(reporter);
       try {
         const result = await client.invoke(caller, source, { action: input.action }) as { usages: ActionUsage[] };
         const ids = new Set<string>();

@@ -1,9 +1,10 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { savedFailure, type SavedFailure, assistantErrors } from "./assistant-errors.js";
 import { textArgs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchRef, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { workPartition, type StartThreadReply } from "./assistant-service-shared.js";
 import { randomUUID } from "node:crypto";
-import { ActionError, requireSynchronous, type RetainedActionAuthority, type ActionClient, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type RetainedActionAuthority, type ActionClient, type ActionCallContext, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectPerson } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AssistantThreadContext } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -21,7 +22,6 @@ interface ThreadPorts {
   alive(): boolean;
 }
 
-const reference = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 const identity = (input: StartThreadReply["target"]): string => JSON.stringify([input.provider_id, input.subject_kind, input.subject_id, input.thread_id]);
 
@@ -46,7 +46,7 @@ export class AssistantThreads {
       && view.action.thread_source?.role === role && view.action.thread_source.subject_kind === input.target.subject_kind && view.availability.available);
     const readers = find("context"), writers = find("reply");
     if (readers.length !== 1 || writers.length !== 1) throw assistantErrors.scope("Comment context or reply action unavailable", { key: "workbench.assistant.error.reply-unavailable" });
-    const reader = reference(readers[0]!), writer = reference(writers[0]!);
+    const reader = actionReferenceOf(readers[0]!), writer = actionReferenceOf(writers[0]!);
     const context = this.context(await client.invoke({ ...caller, for_model: true }, reader, { subject_id: input.target.subject_id, thread_id: input.target.thread_id, message_id: input.message_id,
       ...(input.draft ? { draft: input.draft } : {}) }));
     await caller.beforeEffect();

@@ -3,7 +3,7 @@ import { ACTION_ERROR_TEXT_KEYS, isSharedRefusalTextKey, presentActionResult, ty
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type OwnedTextRef, type TextArg, type TextDateStyle, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import { isExactAction } from "./actions.js";
+import { isExactAction, actionReferenceOf } from "./actions.js";
 import { actionErrorBody, actionErrorKind, isAbortError, type ActionErrorBody } from "./errors.js";
 import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "./ui/text-lookup.js";
 import { textArgs, tryOwnedTextRef, type TextOwner } from "./ui/text-lookup.js";
@@ -163,7 +163,7 @@ export async function draftActionCard(cardId: string, offer: AgentActionOffer & 
   const input = checked === undefined ? offer.input : checked;
   const at = ports.now().toISOString(), owner = providerTextOwner(view.provider);
   const card: ActionCard = { card_id: cardId, revision: 1, title: offer.title, summary: offer.summary, provider: view.provider.title, capability_title: view.action.title,
-    effect: view.action.effect, reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id },
+    effect: view.action.effect, reference: actionReferenceOf(view),
     input: structuredClone(input), input_schema: view.action.input_schema as Record<string, unknown>,
     ...(owner ? { text_owner: owner } : {}), editable: [...new Set(offer.editable ?? [])], missing,
     status: missing.length ? "needs-input" : "ready", ...(choices ? { choices } : {}), created_at: at, updated_at: at };

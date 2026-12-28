@@ -1,8 +1,8 @@
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { ActionError, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentRoundOver, type AgentActionReviewControl, type AgentReportRange, type AgentRunRef, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { holdAssistantWorkLifetime, assistantEndControl, assistantWorkEnding } from "./assistant-work-permissions.js";
-import { createHash } from "node:crypto";
 import { type AssistantControl, type AssistantSendResult, type AssistantSubtaskAnswer, type AssistantSubtaskBinding, type AssistantSubtaskResumeAnswer, type AssistantSubtaskReview, type AssistantWorkView, ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
@@ -209,7 +209,7 @@ export class AssistantWorkSubtasks {
     if (input.subtask?.work_id !== workId || !input.pending_id || operation === "answer" && (!Number.isSafeInteger(input.pending_revision) || input.pending_revision < 1)) throw assistantErrors.invalid("Incomplete question run reference", { key: "common.error.invalid" });
     this.store.get(this.actor, workId);
     const question: NonNullable<AssistantSendResult["question_request"]> = { operation, binding: input.subtask, pending_id: input.pending_id,
-      fingerprint: createHash("sha256").update(JSON.stringify(canonical(input))).digest("hex") };
+      fingerprint: sha256Json(canonical(input)) };
     const claim = this.store.requests.claimQuestion(this.actor, input.request_id, workId, question);
     let handed = false, accepted = false, scope: Awaited<ReturnType<AssistantWorkSubtasks["scope"]>> | undefined;
     try {
@@ -242,7 +242,7 @@ interface Ports {
   result(parent: StoredWork, title: string, key: string): void;
 }
 
-const keyOf = (...values: string[]) => `work-notice.${createHash("sha256").update(JSON.stringify(values)).digest("hex")}`;
+const keyOf = (...values: string[]) => `work-notice.${sha256Json(values)}`;
 
 function lastReport(view: AgentRunView): string {
   return [...view.turns].reverse().find(turn => turn.kind === "assistant" && turn.text.trim())?.text ?? "";

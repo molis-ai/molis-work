@@ -15,7 +15,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/contextual";
 import { assertActionInput, subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import { contextualCandidates } from "./ranking.js";
-import { createActionDefinition, objectSchema, isExactAction, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import { createActionDefinition, objectSchema, isExactAction, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 
@@ -91,7 +91,7 @@ export async function prepareSubjectOffers(actions: ContextualDirectory, input: 
   const issue = (action: string, error: unknown) => readWorkbenchText("workbench.contextual.error.offer-issue", undefined,
     textArgs({ action, reason: resolveActionErrorText(error) ?? readErrorWord("common.error.unavailable") }));
   for (const provider of providers) {
-    const providerReference = { capability_id: provider.capability_id, provider_id: provider.provider.provider_id };
+    const providerReference = actionReferenceOf(provider);
     if (!provider.availability.available) { issues.push(issue(provider.action.title, actionErrorFromAvailability(provider.availability))); continue; }
     try {
       const result = await actions.invoke(providerReference, input) as { offers: SubjectActionOffer[] };
@@ -312,7 +312,7 @@ export function prepareQuery(view: ActionView, views: readonly ActionView[], mat
 export async function offerFor(view: ActionView, views: readonly ActionView[], actions: ContextualDirectory, input: FragmentOffersInput): Promise<FragmentActionOffer | undefined> {
   const query = prepareQuery(view, views, input.fragment.file ? "file" : "text");
   if (!query) return undefined;
-  const { offers } = await actions.invoke({ capability_id: query.capability_id, provider_id: query.provider.provider_id }, input) as { offers: readonly FragmentActionOffer[] };
+  const { offers } = await actions.invoke(actionReferenceOf(query), input) as { offers: readonly FragmentActionOffer[] };
   return offers.find(item => item.offer_id === view.action.intake!.intake_id && item.action.capability_id === view.capability_id
     && (!item.action.provider_id || item.action.provider_id === view.provider.provider_id));
 }

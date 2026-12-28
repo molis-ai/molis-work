@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { ToolRunner } from "@prologue/sdk";
 import { ActionError, actionSchemaForModel, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -11,7 +12,7 @@ import { findCapabilityPage, fitsContract, guardGatewayTool, inputRefusal, notOf
 import { actionClientFailure, actionDescription, actionReads, assertPinnedMaterialResult, CAPABILITY_PARAMETERS, declaredCapabilities, gatewayInput, mayRunDirect, maySuggest, offeredKey, openParameters, parseCapability, resolveSkillHandleInput, ROUND_REPORT_TOOL, suggestParameters, toolFeedback, unavailableAction, withPinnedKnowledgeRevision, type ActionToolExecution, type CapabilityArgs, type RoundReadResults } from "./prologue-action-invocation.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { RoundTool } from "./prologue-action-tools.js";
-import { actionRefOf, repeatableRead } from "./prologue-common.js";
+import { repeatableRead } from "./prologue-common.js";
 import { offerWords, roundOfferRecord } from "./prologue-gateway-review.js";
 
 export { childAnswerTool } from "./prologue-action-delegations.js";
@@ -47,7 +48,7 @@ const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !
 async function invokeGatewayAction(feedback: GatewayFeedback, client: AgentActionClient, args: CapabilityArgs, view: ActionView, execution: ActionToolExecution,
   review?: ReturnType<PrologueActionReviews["forCall"]>, pinnedRevisions?: ReadonlyMap<string, string>, results?: RoundReadResults): Promise<string> {
   try {
-    const reference = actionRefOf(view);
+    const reference = actionReferenceOf(view);
     const input = withPinnedKnowledgeRevision(reference, gatewayInput(view, args), pinnedRevisions, feedback);
     const { value: result, assertReadCurrent } = await execution.invoke(client, view, input, review);
     assertPinnedMaterialResult(reference, input, result, pinnedRevisions, feedback);
@@ -176,7 +177,7 @@ export function prologueActionGateway(
       }
       await gateway.note?.(view, callId, parsed.input);
       try {
-        const words = offerWords(args, feedback), reference = actionRefOf(view), input = gatewayInput(view, parsed);
+        const words = offerWords(args, feedback), reference = actionReferenceOf(view), input = gatewayInput(view, parsed);
         if (!keep) {
           await gateway.client.check?.(reference, input);
           signal.throwIfAborted();

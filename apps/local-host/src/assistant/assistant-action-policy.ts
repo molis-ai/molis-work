@@ -1,4 +1,4 @@
-import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
+import { isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPersonEntry, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
@@ -45,7 +45,7 @@ const metadataCaller = (reference: LocalHostProjectReference): ActionCallContext
 type Metadata = Omit<ActionView, "availability">;
 
 function policyOf(view: Metadata, policies: ReturnType<AssistantStore["policies"]["read"]>, words: ReturnType<typeof resolveActionLibraryWords<Metadata>>) {
-  const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+  const action = actionReferenceOf(view);
   const key = actionKey(action), reversible = Boolean(view.action.undo && view.operation === "command");
   return { ...action, ...policies.forAction(key), reversible,
     provider: words.providers.get(view) ?? view.provider.title, title: words.titles.get(view) ?? view.action.title,

@@ -1,5 +1,4 @@
-import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
-import { createHash } from "node:crypto";
+import { workflowStartPage, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { bindWorkflowContentHandlers, defineWorkflowContentActions } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { WorkflowPicture } from "@molis-ai/molis-work-contracts/platform/actions";
 import { safeExternalHref } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -58,7 +57,7 @@ export function createPagesContentHandlers({ read, write }: Pick<PagesStores, "r
         : markdown.split(/\n\n+/).map(text => ({ type: "paragraph", content: [{ type: "text", text }] })) };
       // One delivery is one document: a retried handoff returns the original page and keeps later edits.
       const documents = [{ title: input.title.trim(), body }];
-      const request_hash = createHash("sha256").update(JSON.stringify(documents)).digest("hex");
+      const request_hash = sha256Json(documents);
       return ref((await write(store => store.importDocuments({ request_id: input.request_id, request_hash, documents })))[0]!);
     },
   });

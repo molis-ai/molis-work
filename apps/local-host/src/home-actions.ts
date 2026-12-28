@@ -6,7 +6,7 @@ import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, ActionError, assertWork
 import { judgmentRecommendationKeys, subjectOfferChoices, subjectOfferMismatch, type SubjectOfferChoiceView } from "@molis-ai/molis-work-kernel";
 import { ruleFunctionKey, ruleFunctionReference, type FunctionsActionPorts } from "@molis-ai/molis-work-module-judgment-rules";
 import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
-import { canonicalJsonText, compareCodeUnits, createActionDefinition, judgmentNotAnswered, resolveActionSubject, type ActionShape, isExactAction } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, compareCodeUnits, createActionDefinition, judgmentNotAnswered, resolveActionSubject, type ActionShape, isExactAction, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { gatherWorkEvents, type WorkEventSliceReader } from "@molis-ai/molis-work-service-mainline";
 import { callerDirectory, confirmSubjectOffer, draftReferenceActions, prepareSubjectOffers, type DraftReferences, type PreparedSubjectOffer, type PreparedSubjectOffers } from "./contextual/contextual-service.js";
@@ -481,9 +481,9 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     const { context, reader } = await resolveActionSubject(services.actions, caller, subject);
     // Pin both original reader identity and the actual content. The owner revision
     // can include related objects and must not stand in for provider identity.
-    const revision = createHash("sha256").update(JSON.stringify([reader.capability_id, reader.provider_id,
+    const revision = sha256Json([reader.capability_id, reader.provider_id,
       context.subject.kind, context.subject.id, context.revision, context.title, context.content, context.truncated,
-      (context.attached_to ?? []).map(item => JSON.stringify([item.kind, item.id])).sort()])).digest("hex");
+      (context.attached_to ?? []).map(item => JSON.stringify([item.kind, item.id])).sort()]);
     return { ...subject, content: [context.title, context.content].filter(Boolean).join("\n"), revision, reader };
   };
   const assertSubjectFits = async (subject: HomeSubject, caller: ActionCallContext) => {

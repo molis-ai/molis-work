@@ -1,9 +1,8 @@
-import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
+import { isExactAction, actionReferenceOf, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { characterIdOf, type CharacterChoiceRef, type CharacterRoleCatalog, type PluginCharacterRef } from "@molis-ai/molis-work-contracts/modules/characters";
-import { type ActionCallContext, ActionError, type ActionReference, type ActionView, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext, ActionError, type ActionReference, type ExactActionReference, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { roleDisplayKeys } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { type AgentActionClient, type AgentFrozenCharacter, type AgentRunControl, type AgentSessionOwner, type AgentSessionRef, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -331,7 +330,7 @@ export class PluginStudioRounds implements StudioAgentPort {
       startedBy: opened.person ? "person" : "job", revocationSignal: revoked.signal,
       ...(opened.person && opened.words !== undefined ? { original_input: { input_id: call_id, text: opened.words, written_by: "person", occurred_at: new Date().toISOString(), install_id: owner.install_id } } : {}),
       sessionInstallation: { generation: "platform", childSlot: async (session, subject, grant) => {
-        const reservation = createHash("sha256").update(JSON.stringify([subject, session, grant.version])).digest("hex");
+        const reservation = sha256Json([subject, session, grant.version]);
         return hands.slots().slot(session, reservation, () => { this.#assertActive(bound); grant.assertCurrent(); }, null);
       } },
       // The original call's checks, run again right before the round is handed to the runtime: a cancelled or revoked send starts nothing.
@@ -375,7 +374,6 @@ export class PluginStudioRounds implements StudioAgentPort {
     const own = (reference: ActionReference) => reference.provider_id === PLUGIN_STUDIO_AGENT_OWNER && (reference.capability_id === done?.done_action || reference.capability_id === materials_action);
     const calling = (reference: ActionReference, signal?: AbortSignal): ActionCallContext => ({ ...context, ...(signal ? { signal } : {}),
       ...(skill(reference) || lists(reference) ? { permissions: [...PLUGIN_STUDIO_PERMISSIONS, SKILLS_READ_PERMISSION], skill_round: { ...structuredClone(skillRound ?? { consumer: "agent", named: [] }), assembled: structuredClone([...skills]), ...(auto_chars === undefined ? {} : { auto_chars }) } } : {}) });
-    const viewed = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
     const current = async () => { await validate?.(); this.#assertActive(bound); };
     const discoverOne = async (reference: ActionReference) => {
       await current();
@@ -398,10 +396,10 @@ export class PluginStudioRounds implements StudioAgentPort {
     };
     return {
       budgetSkills: chars => { auto_chars = chars; },
-      discover: async () => { await current(); return (await client.discover(calling({ capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID }))).filter(view => studio(viewed(view)) || skill(viewed(view))); },
+      discover: async () => { await current(); return (await client.discover(calling({ capability_id: skillCatalogActions.list.capability_id, provider_id: SKILLS_PROVIDER_ID }))).filter(view => studio(actionReferenceOf(view)) || skill(actionReferenceOf(view))); },
       discoverOne,
       check: permitted,
-      direct: view => studio(viewed(view)),
+      direct: view => studio(actionReferenceOf(view)),
       invoke: async (reference: ExactActionReference, input, signal) => {
         await permitted(reference, input);
         const call = () => client.invoke(calling(reference, signal), own(reference) ? { ...reference, provider_id: PLUGIN_STUDIO_PROVIDER_ID } : reference, input);

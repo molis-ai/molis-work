@@ -1,5 +1,5 @@
 import type { SupplementContext } from "../material-instructions.js";
-import { isIsoTimestamp } from "@molis-ai/molis-work-plugin-sdk";
+import { isIsoTimestamp, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash, randomUUID } from "node:crypto";
 import type { ExactRef, PurgePreview, ModelEvent, SessionOpeningReader } from "@prologue/sdk";
 import type { AgentHandedBack, AgentHandout, AgentHandoutPending, AgentHandoutsPort } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
@@ -180,7 +180,7 @@ export const latestPlan = (index: Pick<SessionIndex, "attempts" | "earlier_plan"
 
 /** Whose a record is, as its open half says it: compared, never read back. */
 const ownerMark = ({ project_id, plugin_id, install_id, actor_id }: SessionIndex["owner"]): string =>
-  createHash("sha256").update(JSON.stringify([project_id, plugin_id, install_id, actor_id])).digest("hex").slice(0, 32);
+  sha256Json([project_id, plugin_id, install_id, actor_id]).slice(0, 32);
 
 // Match without opening the histories of other conversations. The relationship itself stays in the sealed index.
 const boardMark = (board: string) => createHash("sha256").update(board).digest("hex");

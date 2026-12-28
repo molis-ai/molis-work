@@ -4,7 +4,7 @@ import { PRESENTATION_FORM_KINDS, type PresentationValues, type PresentationValu
 import type { UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceDescription, SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay, SurfaceHomeText } from "@molis-ai/molis-work-design-system";
-import { actionErrorKind, canonicalJsonText, isRecord, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, canonicalJsonText, isRecord, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader, isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { presentationFormWords } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readSurfaceSubject, readSurfaceValues, type SurfaceSubjectSummary } from "@molis-ai/molis-work-service-surfaces";
@@ -16,7 +16,6 @@ import { objectStageLocation, type HomeDirectoryEntry, type withSurfaceSample } 
 export type HomeReadSample = Awaited<ReturnType<typeof withSurfaceSample<SurfaceDescription>>>;
 type ReadValues = (view: ActionView, input: PresentationValuesInput, signal: AbortSignal) => Promise<PresentationValues>;
 const key = ({ kind, id }: ActionSubject) => JSON.stringify([kind, id]);
-export const homeReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 export const homeChanged = () => new ActionError("actions.provider_changed", "Home content changed", { text_key: "workbench.surfaces.error.home-changed" });
 
 /** Dispatch asks once at admission; the original command asks again at beforeEffect. An allowed effect can outlive its reply. */
@@ -58,7 +57,7 @@ export async function invokeObservedSurfaceAction(
     },
   }, () => ({ ...caller, user_action: { source: "web", conversation_ref: `web:${caller.project_id}`, message_ref: messageRef } }));
   try {
-    const result = await click.invoke({ ...action, ...homeReference(action) }, input, control);
+    const result = await click.invoke({ ...action, ...actionReferenceOf(action) }, input, control);
     returned = true;
     afterReturn();
     return result;
@@ -290,7 +289,7 @@ export async function openHomeObject(sample: Pick<HomeReadSample, "catalog" | "r
   const current = () => { requireSynchronous(transport.assert_authority_current?.()); sample.assertCurrent(); };
   current();
   const read = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
-  const result = await read.invoke<{ subject_id: string }, ActionSubjectContext>({ ...reader, ...homeReference(reader) }, { subject_id: subject.id },
+  const result = await read.invoke<{ subject_id: string }, ActionSubjectContext>({ ...reader, ...actionReferenceOf(reader) }, { subject_id: subject.id },
     { ...transport, assert_authority_current: current });
   current();
   if (result.subject.kind !== subject.kind || result.subject.id !== subject.id) throw homeChanged();
@@ -314,7 +313,7 @@ export async function rereadSurfaceFallback(reader: ActionView, subject: ActionS
   current();
   try {
     proof = await readSurfaceSubject(reader, subject, (view, input, signal, assertCurrent) =>
-      read.invoke({ ...view, ...homeReference(view) }, input, { ...control, signal, assert_authority_current: assertCurrent }), control.signal ?? new AbortController().signal, current);
+      read.invoke({ ...view, ...actionReferenceOf(view) }, input, { ...control, signal, assert_authority_current: assertCurrent }), control.signal ?? new AbortController().signal, current);
   } catch (error) {
     current();
     if (control.signal?.aborted || actionErrorKind(error) === "cancelled") throw new ActionError("actions.cancelled", "Read cancelled", { text_key: "common.error.cancelled" });

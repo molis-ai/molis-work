@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { feedbackFor, GATEWAY_FEEDBACK, GATEWAY_TOOLS, type GatewayFeedback } from "../gateway-prompts.js";
@@ -6,7 +7,6 @@ import { listArg, providerTextOwner, recurrenceValueText, textArgs, tryOwnedText
 import { FRAGMENT_OFFERS_INPUT_SCHEMA, type FragmentGranularity, isIrreversible, ActionError, type ServiceSelection, type ActionFieldWords, COMMON_ACTION_FIELD_KEYS, actionFieldChild, actionFieldChoiceTextRef, actionFieldChoiceWords, actionFieldItemsSchema, actionFieldLabelSource, actionFieldOptions, actionFieldValue, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionDigest, reviewField, reviewText } from "../review-decisions.js";
-import { actionRefOf } from "./prologue-common.js";
 import type { AgentActionOffer, AgentRunOffer, AgentReviewWords, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { asksEachTime, toolFeedback } from "./prologue-action-invocation.js";
 import { parseCapability, gatewayInput } from "./prologue-action-invocation.js";
@@ -31,7 +31,7 @@ const OFFER_RECORD_BYTES = 32 * 1024;
  */
 export function roundOfferRecord(view: ActionView, words: ReturnType<typeof offerWords>, input: unknown, feedback: GatewayFeedback): string {
   if (asksEachTime(view)) throw toolFeedback(new ActionError("actions.gateway_mismatch", feedback("offerAsks"), { text_key: "common.error.invalid" }));
-  const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...words, reference: actionRefOf(view), input, action_digest: actionDigest(view) };
+  const offer: AgentRunOffer = { offer_id: randomUUID(), offered_at: new Date().toISOString(), ...words, reference: actionReferenceOf(view), input, action_digest: actionDigest(view) };
   const record = JSON.stringify({ offered: offer.offer_id, offer, note: GATEWAY_FEEDBACK.offered.body });
   if (Buffer.byteLength(record) > OFFER_RECORD_BYTES) throw toolFeedback(new ActionError("actions.input_too_large", feedback("offerLimit", { limit: OFFER_RECORD_BYTES / 1024 }), { text_key: "common.error.too-large" }));
   feedback("offered");

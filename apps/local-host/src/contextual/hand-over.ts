@@ -2,7 +2,7 @@ import {
   intakeMaterial, isDeliveredIntake, isFileContentSource, takesSelectedText,
   type ActionSubject, type ActionView, type FileContent, type FragmentOffersInput, type PersonIntake,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isRecord, isExactAction } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { directEligible } from "../change-undos.js";
 import { contextualErrors, invalid, offerFor, prepareQuery, readEntry, readString, unavailableChoice, type ContextualDirectory } from "./contextual-service.js";
 
@@ -34,7 +34,7 @@ function takesFile(view: ActionView, views: readonly ActionView[]): view is Plac
 /** `GET /api/contextual/places`, in the order the directory lists them. `nameOf` is the entry's name in the reader's language. */
 export const handOverPlaces = (views: readonly ActionView[], nameOf: (view: ActionView) => string | undefined): HandOverPlace[] => views.filter(view => takesFile(view, views)).map(view => {
   const { intake } = view.action as { intake: PersonIntake }, file = intakeMaterial(intake, "file")!;
-  return { action: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, intake_id: intake.intake_id,
+  return { action: actionReferenceOf(view), intake_id: intake.intake_id,
     title: nameOf(view) ?? intake.title, hint: file.hint, ...(file.name_only ? { name_only: true } : {}), ...(takesSelectedText(intake) && prepareQuery(view, views, "text") ? { text_hint: intake.verb } : {}) };
 });
 
@@ -51,7 +51,7 @@ const words = (text: string, space: string): Fragment => ({ object: { kind: "pro
 async function fileOf(subject: ActionSubject, nameOnly: boolean, views: readonly ActionView[], actions: ContextualDirectory): Promise<Fragment> {
   const source = views.find(view => isFileContentSource(view.action) && view.availability.available && view.action.file_source?.kinds.some(entry => entry.kind === subject.kind));
   if (!source) throw contextualErrors.reference_unavailable("No owner reads this file", { key: "workbench.contextual.error.reference-unavailable" });
-  const file = await actions.invoke({ capability_id: source.capability_id, provider_id: source.provider.provider_id }, { subject, ...(nameOnly ? { name_only: true } : {}) }) as FileContent;
+  const file = await actions.invoke(actionReferenceOf(source), { subject, ...(nameOnly ? { name_only: true } : {}) }) as FileContent;
   if (file.sensitive !== false) throw contextualErrors.forbidden("Sensitive file is not handed to a plugin", { key: "workbench.contextual.error.file-kept", args: { name: file.title } }, { floor: "C-03" });
   if (nameOnly) {
     return { object: { ...subject, version: file.revision, title: file.title }, granularity: "object", targets: [{ kind: "object", text: "" }], file: { media_type: file.media_type } };

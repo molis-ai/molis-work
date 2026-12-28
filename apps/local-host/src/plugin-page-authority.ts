@@ -1,3 +1,4 @@
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { stageObjectAction } from "@molis-ai/molis-work-app-workbench";
 import { PLUGIN_PAGE_PRESS_HEADER, type UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { runRefreshAction } from "./shell-events.js";
@@ -10,7 +11,7 @@ import {
   webSurfaceSession,
 } from "@molis-ai/molis-work-host-base";
 import { PLUGIN_MANAGEMENT_OPERATIONS } from "./plugin-route-operations.js";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -295,7 +296,7 @@ export function homeLayoutChanged(home: string, projectId: string): void {
 function openPluginPages(home: string): { readonly pages: PluginPageAuthority; readonly stopRevocations: () => void } {
   const key = homeTablesKey(home);
   const space = readStorageSpace(key);
-  const storageScope = createHash("sha256").update(JSON.stringify([key, space?.spaceId ?? null])).digest("hex");
+  const storageScope = sha256Json([key, space?.spaceId ?? null]);
   const pages = new PluginPageAuthority(storageScope, space?.kind === 'team');
   // A plugin's grant to refresh its pages in a scope ends with any of its grants there (X1, C-09). It listens from the moment it is made, so
   // there is no page registry that a revocation does not reach.

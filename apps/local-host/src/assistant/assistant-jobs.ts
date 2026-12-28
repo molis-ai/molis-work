@@ -1,6 +1,5 @@
-import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
+import { isExactAction, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantWords, assistantErrors, whenThere } from "./assistant-errors.js";
-import { createHash } from "node:crypto";
 import { ActionError, actionDotPathValue, type ActionView, type BackgroundJobStep } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type { AgentActionClient, AgentActionReviewControl, AgentBoardTask, AgentConversationBoardView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -31,7 +30,7 @@ const STATE: Record<Ended, AssistantBackgroundJob["state"]> = { done: "completed
 
 /** Stable 16-hex ownership key binding a followed background job to its exact `(provider_id, job_id)`. */
 export function followedJobKey(providerId: string, jobId: string): string {
-  return createHash("sha256").update(JSON.stringify([providerId, jobId])).digest("hex").slice(0, 16);
+  return sha256Json([providerId, jobId]).slice(0, 16);
 }
 
 /** An object with one value placed at a dot path. */

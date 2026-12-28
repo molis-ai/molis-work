@@ -13,7 +13,7 @@ import { searchActions, type SearchReferencesResponse } from "@molis-ai/molis-wo
 import { activeLocale, dropHomeTable, homeSlot, homeTable, homeTablesKey, readErrorWord, readWorkbenchText, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { contextualCandidates, judgmentFraming, PLACE, UNSURE_KEY, UNSURE_OPTION, type JudgmentWording } from "./ranking.js";
-import { isRecord, isExactAction, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, isExactAction, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
@@ -106,7 +106,7 @@ async function draftFor(view: ActionView & { action: { intake: PersonIntake } },
   const { intake } = view.action, prepare = (at: SurfaceFocus) => preparedBy(view, views, context.actions, at, requestId);
   const named = { ...(key ? { key } : {}), intake_id: intake.intake_id, title: intake.verb, provider_title: view.provider.title,
     ...(intake.multiple ? { multiple: true as const } : {}),
-    action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } };
+    action: actionReferenceOf(view) };
   // A sentence with no page around it is drafted by the model from the words alone; the provider's own reading serves when no model is asked.
   const prepared = material.source || ask.as_written ? await prepare(focus) : undefined;
   const input: DraftInput = { target: targetOf(view), material, request_id: requestId, ...(prepared ? { prepared } : {}), ...(ask.as_written ? { as_written: true } : {}), ...(ask.complete ? { complete: true } : {}) };
@@ -254,7 +254,7 @@ export async function createChosen(owner: UndoOwner, views: readonly ActionView[
 /** Runs the owner's action with the person's authority, and keeps how to take back what it made when the owner declared that. */
 async function runMade(owner: UndoOwner, view: ActionView, views: readonly ActionView[], input: unknown, actions: DraftRequestContext["actions"], signal: AbortSignal, lifetime: AbortSignal):
   Promise<Pick<ContextualCreated, "subject" | "undo_token">> {
-  const output = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
+  const output = await actions.invoke(actionReferenceOf(view), input);
   const subject = actionResultSubject(view.action, input, output)?.subject;
   const undo = declaredUndo(view, output), install = undo && installOf(views, undo.reference);
   return { ...(subject ? { subject } : {}), ...(undo && install && !signal.aborted && !lifetime.aborted ? { undo_token: keepUndo(owner, views, install, undo, lifetime) } : {}) };
@@ -299,12 +299,12 @@ export async function findTargets(body: Record<string, unknown>, views: readonly
   const search = views.find(view => view.capability_id === searchActions.references.capability_id && view.availability.available);
   if (!takers.length || !search) return { targets: [] };
   const kinds = [...new Set(takers.map(view => view.action.attach!.item_kind))];
-  const { candidates, status } = await actions.invoke({ capability_id: search.capability_id, provider_id: search.provider.provider_id },
+  const { candidates, status } = await actions.invoke(actionReferenceOf(search),
     { kinds, query: readString(body.query, "query") }) as SearchReferencesResponse;
   // Not found and not looked through yet are different answers.
   return { ...(status === "indexing" ? { indexing: true as const } : {}), targets: candidates.flatMap(item => takers.filter(view => view.action.attach!.item_kind === item.kind && item.id !== focus.object.id).map(view => ({
     subject: { kind: item.kind, id: item.id }, title: item.label, plugin_title: item.plugin_title, verb: view.action.attach!.verb,
-    action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } }))) };
+    action: actionReferenceOf(view) }))) };
 }
 
 /** `POST /api/contextual/put`: adds the words in hand to the object the person picked, read again from its owner right before (H3). */
@@ -486,7 +486,7 @@ export async function recallForJudgment(
   if (!view) return { state: "ok", items: [] };
   signal?.throwIfAborted();
   const query = [focus.surroundings?.heading_path.at(-1), ...focus.targets.map(target => target.text)].filter(Boolean).join(" ");
-  const out = await invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {
+  const out = await invoke(actionReferenceOf(view), {
     query, situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind,
       objects: [{ plugin_id: focus.plugin_id, kind: focus.object.kind, id: focus.object.id },
         ...(focus.belongs_to ? [{ plugin_id: focus.belongs_to.plugin_id, kind: focus.belongs_to.kind, id: focus.belongs_to.id }] : [])] },
@@ -521,7 +521,7 @@ async function reportSignal(focus: SurfaceFocus, landing: SurfaceLanding | undef
     : focus.activity === "editing" ? "workbench.contextual.where.editing"
       : WHERE[focus.granularity] ?? "workbench.contextual.where.default");
   const situationLabel = surface ? readWorkbenchText("workbench.contextual.situation-in-surface", undefined, textArgs({ surface, where })) : where;
-  return caller.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {
+  return caller.actions.invoke(actionReferenceOf(view), {
     event_id: eventId, signal, subject: { capability_id: candidate.action.capability_id, label: cutHead(candidate.title, 40) },
     situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind, label: cutHead(situationLabel, 40) },
     occurrence: cutHead(focus.context_id, 120) });

@@ -43,7 +43,8 @@ import {
   publishedCopyId,
   subjectContextPage,
   type ActionShape,
-  type InferActionInput, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
+  type InferActionInput, withResultItems, actionReferenceOf
+} from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { IMAGE_JOB_TOPICS } from "./constants.js";
 import { IMAGE_JOB_FAILURES, IMAGES_PLUGIN_ID, type GeneratedImage, type ImageJob, type ImageModel } from "./contract.js";
@@ -343,7 +344,7 @@ export function createImagesActionHandlers(ports: ImagesActionPorts): ActionHand
       if (!target) throw new ActionError("actions.unavailable", "No available action accepts an image copy", { text_key: "images.error.file-intake-unavailable" });
       const filename = input.filename?.trim() ? input.filename.trim() : img.filename;
       const saved = await ports.directory.invoke<{ item: Record<string, unknown> }>(
-        { capability_id: target.capability_id, provider_id: target.provider.provider_id },
+        actionReferenceOf(target),
         { filename, mime: img.mime, bytes_base64: img.bytes.toString("base64") },
       );
       const href = target.action.result_view?.link?.href_template;

@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
+import { SECRET_TOKEN_PATTERNS, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { listArg, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
@@ -18,7 +17,7 @@ function isRecognizedByContent(filename: string): boolean {
 
 /** Stable approval key bound to `(kind, path, sha256)` so a modified file never inherits an old raw-send approval (S-onboarding-secret-hold). */
 function secretMaterialKey(kind: ContextSourceKind, filePath: string, sha256: string): string {
-  return createHash("sha256").update(JSON.stringify(["secret-hold", kind, filePath, sha256])).digest("hex");
+  return sha256Json(["secret-hold", kind, filePath, sha256]);
 }
 
 const SECRET_FILENAME_RE = /^(?:\.env(?:\.(?!(?:example|sample|template)$).+)?|.*\.(?:pem|key|p12|pfx|keystore|jks)|id_(?:rsa|ed25519|ecdsa|dsa)(?:\.pub)?|credentials.*\.json|service[-_]account.*\.json|client_secret.*\.json|secrets?\..+|(?:.*\b)?(?:tokens?|apikeys?|credentials)(?:[._-][a-z0-9_-]+)*\.(?:json|ya?ml|toml|ini|conf|cfg|properties|txt|env)|.*\.tfstate(?:\..+)?|.*\.tfvars|\.(?:npmrc|netrc|pypirc|pgpass)|auth\.json)$/iu;
@@ -206,7 +205,7 @@ async function stageContextReference(
   const session = draft.kind === "sessions" ? sessionKeyOf(draft.path) : null;
   return {
     reference: {
-      source_id: createHash("sha256").update(JSON.stringify(draft.secretMode ? [draft.kind, draft.path, draft.sha256, draft.secretMode] : [draft.kind, draft.path, draft.sha256])).digest("hex"),
+      source_id: sha256Json(draft.secretMode ? [draft.kind, draft.path, draft.sha256, draft.secretMode] : [draft.kind, draft.path, draft.sha256]),
       version: 1,
       label: "",
       title: draft.title,

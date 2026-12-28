@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, actionErrorFromAvailability, defineErrorCodes, platformActionUnavailable, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProvider, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -369,7 +370,7 @@ export async function sampleRetainedActionDirectoryAsync(
   const active = new Set<Check>();
   const views = await discover((view, assertRegistration) => {
     if (!view.availability.available) return;
-    const exact = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
+    const exact = actionReferenceOf(view);
     try {
       assertRegistration();
       const authority = retain([exact]);

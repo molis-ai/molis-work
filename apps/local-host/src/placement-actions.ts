@@ -15,7 +15,7 @@ import {
 } from "@molis-ai/molis-work-contracts/services/placement";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { CONTEXT_LEDGER_HOME_TABLES, createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { isRecord, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   CarrySettling, PLACEMENT_HOME_TABLES, PLACEMENT_LEDGER_ACCESS, PlacementService,
@@ -42,7 +42,7 @@ import type { HostHomeParts } from "./project-host-ports.js";
 import { keptVersionsChanged } from "./plugin-route-operations.js";
 import { createPublishing, publishingHandlers, type PublishingHostPorts } from "./publishing-host.js";
 import { hasPersonalLibrary, onPublishingArrived, withPartitionLibrary } from "./publishing-record.js";
-import { homeChanged, homeReference as ref, observeSurfaceCommand, type SurfaceReceiver } from "./surface-home-display.js";
+import { homeChanged, observeSurfaceCommand, type SurfaceReceiver } from "./surface-home-display.js";
 import { readLocalWebBody as readBody, requestAbortSignal, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 
 export { PLACEMENT_HOME_TABLES };
@@ -138,7 +138,7 @@ export function surfacePlacementCallPorts(ports: PlacementPorts, origin: ActionE
   const { source, reader, receiver, client } = bound;
   let created: PlacedObject | undefined;
   const sourceRead = async (caller: ActionExecutionContext) => {
-    const read = await client.invoke({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }, ref(reader), { subject_id: source.id }) as ActionSubjectContext;
+    const read = await client.invoke({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }, actionReferenceOf(reader), { subject_id: source.id }) as ActionSubjectContext;
     if (!sameItem(read.subject, source) || bound.revision !== undefined && read.revision !== bound.revision) throw homeChanged();
     bound.checkedRevision = read.revision;
     return read;
@@ -151,10 +151,10 @@ export function surfacePlacementCallPorts(ports: PlacementPorts, origin: ActionE
       discover: views,
       discoverOne: (_caller, reference) => actionViewFor(views(), reference),
       async invoke(caller, reference, input) {
-        if (forSource && sameActionReference(reference, ref(reader)) && isRecord(input) && input.subject_id === source.id)
+        if (forSource && sameActionReference(reference, actionReferenceOf(reader)) && isRecord(input) && input.subject_id === source.id)
           return sourceRead({ ...origin, ...caller });
-        if (forReceiver && sameActionReference(reference, ref(receiver.action))) {
-          const target = ref(receiver.action);
+        if (forReceiver && sameActionReference(reference, actionReferenceOf(receiver.action))) {
+          const target = actionReferenceOf(receiver.action);
           const observed = observeSurfaceCommand({ ...caller, async validate_authority(t) {
             await caller.validate_authority?.(t);
             await sourceRead(origin);
@@ -174,8 +174,8 @@ export function surfacePlacementCallPorts(ports: PlacementPorts, origin: ActionE
           created = { kind: receiver.kind, id: item.subject.id, project_id: bound.project };
           return item;
         }
-        if (forReceiver && created && sameActionReference(reference, ref(receiver.reader)) && isRecord(input) && input.subject_id === created.id) {
-          const result = await client.invoke({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }, ref(receiver.reader), input) as ActionSubjectContext;
+        if (forReceiver && created && sameActionReference(reference, actionReferenceOf(receiver.reader)) && isRecord(input) && input.subject_id === created.id) {
+          const result = await client.invoke({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }, actionReferenceOf(receiver.reader), input) as ActionSubjectContext;
           if (!sameItem(result.subject, created)) throw homeChanged();
           return result;
         }

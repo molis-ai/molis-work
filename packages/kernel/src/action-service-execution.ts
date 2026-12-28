@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { isDeepStrictEqual } from "node:util";
 import {
   ActionError, requireSynchronous,
@@ -103,7 +104,7 @@ export function prepareActionReview(
   },
 ) {
   const saved = captureActionRegistration(state.registry, ref => state.registry.descriptor(ref, context.project_id, callerSees(context)),
-    { capability_id: offered.capability_id, provider_id: offered.provider.provider_id }, context);
+    actionReferenceOf(offered), context);
   if (saved.definition.operation !== offered.operation || !isDeepStrictEqual(saved.definition.action, offered.action)) throw new ActionError("actions.definition_changed", "Reviewed action definition changed", { text_key: "workbench.kernel.error.review-changed" });
   assertAllowedEffects(context, offered); assertCallerProvenance(offered.action, context);
   validateActionValue(createActionSchemaCompiler()(offered.action.input_schema), input, "input");

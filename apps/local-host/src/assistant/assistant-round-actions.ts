@@ -23,7 +23,7 @@ import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { assistantWorkConnections } from "./assistant-work-connections.js";
 import { isPresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { extractActionDelegation, isExactAction } from "@molis-ai/molis-work-plugin-sdk";
+import { extractActionDelegation, isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import { runningHomePluginText } from "../running-plugin-text.js";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantContribution } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -49,7 +49,6 @@ function observeUnsettledCommand(view: ActionView | undefined, call: Promise<unk
 }
 
 
-export const actionReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 /**
  * What comes of a conversation a plugin opened goes to it, so what is the person's own is read there only while that plugin declares and holds
@@ -91,7 +90,7 @@ export function assistantActionRows<View extends Omit<ActionView, "availability"
   return catalog.filter(view => view.action.audiences.includes("agent") && (!view.provider.project_id || view.provider.project_id === caller.project_id)
     // Memory reaches the Assistant through its own tools and owner checks.
     && view.provider.provider_id !== MEMORY_PROVIDER_ID
-    && !disabled.has(actionKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))
+    && !disabled.has(actionKey(actionReferenceOf(view)))
     && !upsRefusesAssistantAction(permissions, view, caller));
 }
 
@@ -317,7 +316,7 @@ function createRoundActionCatalog(
   // What this round was last shown, with availability: a change runs directly only if its undo is available now.
   let discovered: readonly ActionView[] = [];
   const knownViews = new Map<string, ActionView>();
-  const remember = (view: ActionView) => { knownViews.set(actionKey(actionReference(view)), view); };
+  const remember = (view: ActionView) => { knownViews.set(actionKey(actionReferenceOf(view)), view); };
   const discover = async (validate?: () => void | Promise<void>, sessionId?: string) => {
     discovered = await service().discover(await context(validate, undefined, sessionId));
     knownViews.clear();
@@ -371,13 +370,13 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
   const { localHost, work, reference, base, sessionId, validate, catalog, currentContext, holdActionPolicy, confirmAlways, accountChoice, supplemented } = deps;
   const { accepted, knownViews, lookupOne, discover } = catalog;
   await validate?.();
-  const caller = base(sessionId), action = actionReference(view);
+  const caller = base(sessionId), action = actionReferenceOf(view);
   const undo = automaticPolicy && view.action.undo;
   const undoRef = undo ? { capability_id: undo.capability_id, provider_id: action.provider_id } : undefined;
   const related = undoRef ? (knownViews.get(actionKey(undoRef)) ?? await lookupOne(undoRef, validate, sessionId)) : undefined;
   const policy = holdActionPolicy?.(actionKey(action), automaticPolicy === "reversible");
   const confirmation = holdActionPolicy?.(actionKey(action), true);
-  const undoPolicy = related && holdActionPolicy?.(actionKey(actionReference(related)));
+  const undoPolicy = related && holdActionPolicy?.(actionKey(actionReferenceOf(related)));
   const assertEnabled = () => {
     policy?.(); undoPolicy?.();
     if (accepted([view], caller).length !== 1 || related && accepted([related], caller).length !== 1)
@@ -389,7 +388,7 @@ async function prepareRoundActionReview(deps: RoundActionCallBase & {
   const permissions = view.action.account?.send?.upload ? (await currentContext()).permissions
     : [...view.action.permissions, ...related?.action.permissions ?? []];
   const held = localHost.prepareActionReview({ ...caller, account_visible, permissions,
-    allowed_actions: related ? [action, actionReference(related)] : [action], assert_authority_current: assertEnabled }, view, input, reference, related && actionReference(related));
+    allowed_actions: related ? [action, actionReferenceOf(related)] : [action], assert_authority_current: assertEnabled }, view, input, reference, related && actionReferenceOf(related));
   const mcp = await localHost.holdMcpTool?.(view);
   const assertCurrent = () => { held.assertCurrent(); mcp?.assertCurrent(); };
   const confirmationRequired = () => { confirmation?.(); return confirmAlways?.().has(actionKey(action)) === true; };
@@ -443,7 +442,7 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
     throw error;
   }
   const meta = catalog.offered().find(row => isExactAction(row, action));
-  const view = knownViews.get(actionKey(meta ? actionReference(meta) : action)) ?? knownViews.get(actionKey(action)) ?? (meta ? { ...meta, availability: { available: true as const } } : undefined);
+  const view = knownViews.get(actionKey(meta ? actionReferenceOf(meta) : action)) ?? knownViews.get(actionKey(action)) ?? (meta ? { ...meta, availability: { available: true as const } } : undefined);
   if (signal?.aborted && view && view.operation === "command") {
     return await stoppedBeforeDispatch(view);
   }

@@ -1,4 +1,4 @@
-import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
+import { isExactAction, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import {
   type ActionCallContext,
   type ActionClient,
@@ -80,7 +80,7 @@ export function connectorUsagesSwitchHandler(home: string, clientFor?: (caller: 
     const report: ConnectorUsagesSwitchReport = { results: [], failed: [] };
     let stopped: string | undefined;
     for (const consumer of consumers) {
-      const at: Source = { capability_id: consumer.capability_id, provider_id: consumer.provider.provider_id };
+      const at: Source = actionReferenceOf(consumer);
       if (!stopped) try { switchTarget(home, input.from_connection_id, input.to_connection_id); } catch (error) { stopped = refusalCode(error, connectionSwitchErrors.target_unavailable); }
       if (stopped) { report.failed.push({ ...at, code: stopped }); continue; }
       // Only the Host's own consumers for now: one a plugin declares cannot yet tell this nested call from a direct one, and B is not
@@ -117,7 +117,7 @@ export function connectorUsagesHandler(home: string, clientFor?: (caller: Action
     const reports: Array<{ usage: ConnectorUsage; source: { capability_id: string; provider_id: string }; reporter: string }> = [], issues: string[] = [];
     for (const reporter of reporters) {
       if (!reporter.availability.available) { issues.push(issue(reporter.provider.title, resolveActionErrorText(reporter.availability) ?? readWorkbenchText("workbench.connectors.error.usages-unavailable"))); continue; }
-      const source = { capability_id: reporter.capability_id, provider_id: reporter.provider.provider_id };
+      const source = actionReferenceOf(reporter);
       try {
         const { usages } = await client.invoke(nested, source, value) as { usages: ConnectorUsage[] };
         if (new Set(usages.map(usage => usage.usage_id)).size !== usages.length) throw new ActionError("actions.output_invalid", "Duplicate connector usage ID", { text_key: "common.error.internal" });

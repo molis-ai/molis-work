@@ -1,3 +1,4 @@
+import { actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import {
   MCP_SERVER_INFO as SERVER_INFO,
   changesRuntimeConnection, createActionMcpPorts, isRuntimeContextMcpTool, MOLIS_WORK_ACTION_TOOL_PREFIX, molisWorkActionToolName,
@@ -431,7 +432,7 @@ async function loadMcpCatalog(
   }
   const catalog = assembleMcpCatalog({
     audience: state.audience, actions: discovered, actionToolName: molisWorkActionToolName,
-    authorized_actions: state.actionServiceUrl ? discovered.map(view => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id })) : localGrants,
+    authorized_actions: state.actionServiceUrl ? discovered.map(view => actionReferenceOf(view)) : localGrants,
   });
   if (actionServiceError) {
     state.catalogCache = undefined;
@@ -543,7 +544,7 @@ async function invokeAssembledAction(
   if (state.runtimeConnection !== connection) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" });
   const runtimeCall = state.runtimeContextHost ? callContext : undefined;
   const actions = await buildAuthorizedActions(state, runtimeCall, wanted => wanted === name && listed
-    ? { capability_id: listed.capability_id, provider_id: listed.provider.provider_id } : undefined, instanceId);
+    ? actionReferenceOf(listed) : undefined, instanceId);
   try {
     return await actions.ports.callTool(name, arguments_, callContext);
   } catch (error) {
@@ -556,7 +557,7 @@ async function invokeAssembledAction(
       if (state.runtimeConnection !== connection) throw mcpErrors.context_changed("MCP caller or project connection changed", { key: "workbench.mcp-access.error.rediscover" });
       const fresh = await loadMcpCatalog(state, callContext);
       if (fresh.actionServiceError) throw fresh.actionServiceError;
-      await checkTool(fresh, listed && { capability_id: listed.capability_id, provider_id: listed.provider.provider_id });
+      await checkTool(fresh, listed && actionReferenceOf(listed));
       throw error;
     }
     throw error;

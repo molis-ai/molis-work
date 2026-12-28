@@ -1,5 +1,4 @@
-import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
-import { createHash } from "node:crypto";
+import { isExactAction, sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import {
   ActionError,
   actionErrorFromAvailability,
@@ -211,7 +210,7 @@ export async function startAuthority(
       generation: record.installation_generation,
       ...(localHost.assistantStore ? {
         async childSlot(session, subject, grant) {
-          const reservation = createHash("sha256").update(JSON.stringify([subject, session, grant.version])).digest("hex");
+          const reservation = sha256Json([subject, session, grant.version]);
           return localHost.assistantStore!().dispatchSlots(LOCAL_PERSON_ACTOR_ID).slot(session, reservation, () => {
             caller.assertActive();
             grant.assertCurrent();

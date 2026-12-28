@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Json } from "@molis-ai/molis-work-plugin-sdk";
 import { requireSynchronous, type ActionCallContext, type ActionExecutionContext, type WorkExecutorTelling } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -57,7 +57,7 @@ export async function openHostedWork(ports: HostedPorts, request: HostedRequest,
   const { store, actorId } = ports, { project, surface, title } = request;
   await caller.beforeEffect();
   // The plugin's own words for this request, within its project, as an identifier the Assistant keeps.
-  const key = `${request.kind}-${createHash("sha256").update(JSON.stringify([surface, project.project_id, request.request_id])).digest("hex")}`;
+  const key = `${request.kind}-${sha256Json([surface, project.project_id, request.request_id])}`;
   const claim = store.requests.claimRequest(actorId, key);
   if (!claim.claimed) return { work_id: claim.result.work.work_id };
   let handed = false, opened: string | undefined;

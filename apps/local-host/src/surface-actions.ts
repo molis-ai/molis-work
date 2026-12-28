@@ -7,7 +7,7 @@ import { PLUGIN_ATTENTION_READ_PERMISSION } from "@molis-ai/molis-work-contracts
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { type PresentationOverviewPage, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
+import { readPresentationOverview, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
@@ -33,7 +33,6 @@ interface SurfaceHostPorts {
   now(): Date;
 }
 
-const exact = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 function surfacePlugin(record: PluginInstanceRecord, scope: SurfacePlugin["scope"], manifest: PluginManifest | undefined, slots: readonly UiSlotDescriptor[]): SurfacePlugin {
   // Without its Manifest in hand a plugin's words are bound by its UUID, the prefix of a plugin that declares no other (its declarations are not read either).
@@ -79,12 +78,12 @@ export function surfaceActionProvider(ports: SurfaceHostPorts): ActionProviderRe
     };
     const reader = bindActionClient(client, () => ({ ...caller, query_only: true, allowed_effects: narrowAllowedEffects(caller.allowed_effects, READ_ONLY_EFFECTS) }));
     const read = <Input, Output>(view: ActionView, input: Input, signal: AbortSignal, assertCurrent: () => void) => {
-      const invoke = (work: AbortSignal) => reader.invoke<Input, Output>({ ...view, ...exact(view) }, input, { ...caller, signal: work, assert_authority_current: assertCurrent });
+      const invoke = (work: AbortSignal) => reader.invoke<Input, Output>({ ...view, ...actionReferenceOf(view) }, input, { ...caller, signal: work, assert_authority_current: assertCurrent });
       const session = webSurfaceSession(), id = view.provider.plugin_id, deadline = sample?.deadline;
       if (!ports.homeDirectory || !id || !deadline?.progressive || !session) return invoke(signal);
       const pages = pluginPagesFor(ports.homeDirectory), live = pages.refreshOwner(id, view.provider.project_id ?? null);
       if (!live) return invoke(signal);
-      const check = () => { signal.throwIfAborted(); assertCurrent(); requireSynchronous(caller.assert_authority_current?.(exact(view), view.action.permissions)); };
+      const check = () => { signal.throwIfAborted(); assertCurrent(); requireSynchronous(caller.assert_authority_current?.(actionReferenceOf(view), view.action.permissions)); };
       const query = JSON.stringify(input);
       return pages.events.slices.read(live.owner, "home", session, JSON.stringify([projectId, caller.actor_id, caller.locale, view.capability_id, query]), query,
         check, () => invoke(AbortSignal.any([signal, session, live.owner.lifetime.signal])), () => !deadline.active,

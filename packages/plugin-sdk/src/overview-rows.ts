@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assertAttentionTransition, attentionErrors, isAttentionId, isAttentionName, type AttentionOwnedEntry, type AttentionStatus, type AttentionSubjectType } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
-import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, type PluginAttentionDeclaration, type PluginAttentionEntriesWriter, type PluginAttentionEntryInput, type PluginDatabaseTransaction, type PluginSqlValue, OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_TABLE, OVERVIEW_TASK_STATUSES, type OverviewKind, type OverviewRowByKind, type PluginOverviewProjectionDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ATTENTION_ENTRIES_TABLE, ATTENTION_ENTRY_COLUMNS, type PluginAttentionDeclaration, type PluginAttentionEntriesWriter, type PluginAttentionEntryInput, type PluginDatabaseTransaction, type PluginSqlValue, OVERVIEW_KINDS, OVERVIEW_NOTIFICATION_LEVELS, OVERVIEW_TABLE, OVERVIEW_TASK_STATUSES, type OverviewKind, type OverviewRowByKind } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_RING_FAMILIES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isTimeZone } from "./card-values.js";
 import { isCalendarDate } from "./local-date.js";
@@ -227,13 +227,6 @@ export function overviewRows(tx: OverviewRowsWriter | PluginDatabaseTransaction)
       tx.run(`DELETE FROM ${OVERVIEW_TABLE} WHERE kind = ? AND instr(row_id, ?) = 1`, [kind, prefix]);
     },
   };
-}
-
-/** Exclusive end of the owner's declared projection window. Without a declaration the owner can publish events at any time. */
-export function overviewEventWindowEnd(now: Date, projection: Pick<PluginOverviewProjectionDeclaration, "event_window_days">): Date | null {
-  if (projection.event_window_days === undefined) return null;
-  const end = new Date(now.getTime() + projection.event_window_days * 86_400_000);
-  return Number.isNaN(end.getTime()) ? null : end;
 }
 
 function overviewInvalid(message: string): ActionError {

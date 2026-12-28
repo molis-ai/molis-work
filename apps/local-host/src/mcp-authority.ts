@@ -1,4 +1,4 @@
-import { sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
+import { sameActionReference, actionReferenceOf } from "@molis-ai/molis-work-plugin-sdk";
 import path from "node:path";
 import {
   actionMcpToolDefinition,
@@ -127,7 +127,7 @@ export function assembleMcpCatalog(input: AssembleMcpCatalogInput): AssembledMcp
   for (const [name, { view: action, qualified }] of named) {
     const definition = actionMcpToolDefinition(action, name, { qualified });
     known.add(name);
-    const reference = { capability_id: action.capability_id, provider_id: action.provider.provider_id };
+    const reference = actionReferenceOf(action);
     if (!(input.authorized_actions ?? []).some(granted => sameActionReference(granted, reference))) continue;
     entries.push({ definition, source: "action", scope: action.action.scope, action });
   }

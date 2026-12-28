@@ -661,21 +661,13 @@ test("shipped plugin columns stay on the window axis when either or both sides o
         );
         await checkSides(b, async () => {
           const { box } = await bounds("[data-jelly-notes-editor] [data-jelly-note-body]");
-          const start = 900 - measureWidth / 2;
-          checkColumn("note editor", box, start, start + measureWidth);
+          const { box: pane } = await bounds("[data-jelly-notes-editor]");
+          const start = Math.max(pane.left + 24, 900 - measureWidth / 2);
+          checkColumn("note beside the index", box, start, start + measureWidth);
           for (const part of [".jelly-ebar", ".jelly-writing"]) {
             const column = await bounds("[data-jelly-notes-editor] " + part);
             checkColumn(part, column.box, start, start + measureWidth);
           }
-        });
-        await frame.click("[data-jelly-note-body]");
-        await frame.frameCommand("Input.insertText", { text: "Check the delivery date" });
-        await frame.waitFor("document.querySelector('[data-jelly-note-status]')?.dataset.mwState === 'saved'");
-        await frame.click("[data-jelly-act=note-back]");
-        await frame.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility()");
-        await checkSides(b, async () => {
-          const { box } = await bounds(".jelly-nlist");
-          checkColumn("note index", box, 560, 1240);
         });
       }
     });

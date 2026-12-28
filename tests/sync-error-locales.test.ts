@@ -12,7 +12,7 @@ import { parseSpaceSyncPolicy, parseSyncRound, PersonalSync, syncNamespace, type
 import { pagesSyncSelection } from './fixtures/personal-sync-coordinator.js';
 import { syncOwnerPair } from './fixtures/runtime-personal-sync.js';
 import { LocalPersonalSync, serveSpaceSync } from '@molis-ai/molis-work-app-local-host/testing';
-import { runWithLocale, syncErrorKey } from '@molis-ai/molis-work-host-base';
+import { readWorkbenchText, runWithLocale, syncErrorKey } from '@molis-ai/molis-work-host-base';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { syncActionError, syncError as syncJournalError } from '@molis-ai/molis-work-sync-journal';
 import { syncRoundResponse } from './fixtures/sync-round.js';
@@ -40,7 +40,7 @@ test('the sync Host translates a saved round and a live refusal in each request 
   const service = new LocalPersonalSync({
     home, spaceId:space.spaceId, endpoint:'https://sync.example.test', registrations:[],
     authority:{signal:new AbortController().signal, assertCurrent(){}, accessToken:async () => 'test'},
-    fetch:async () => failure ? Response.json({error:failure}, {status:503}) : syncRoundResponse(policy, 0),
+    fetch:async () => failure ? Response.json({error:failure}, {status:failure === 'SYNC_RATE_LIMITED' ? 429 : 503}) : syncRoundResponse(policy, 0),
   }, {home, check(){}, available:() => '', projectJournals:new Set()});
   t.after(() => service.close());
   await service.run();
@@ -94,11 +94,20 @@ test('the sync Host translates a saved round and a live refusal in each request 
   const send = (route: string, locale: string) => fetch(origin + '/api/sync/' + route, {
     method:'POST', headers:{'accept-language':locale}, body:JSON.stringify(payload),
   });
-  const restored = await send('restore-recovery', 'zh');
-  assert.equal(restored.status, 409);
-  const unknown = await restored.json();
-  assert.equal(unknown.code, 'fixture.sync_invalid');
-  assert.equal(unknown.error, '同步暂时不可用，本地更改已保留，请稍后重试。');
+  failure = 'SYNC_RATE_LIMITED';
+  await service.run();
+  for (const locale of ['zh', 'en', 'ja'] as const) {
+    const response = await fetch(origin + '/api/sync', {headers:{'accept-language':locale}});
+    const status = await response.json();
+    assert.deepEqual(status.problems, [{code:'sync.rate_limited', details:{status:429, server_code:failure}}]);
+    assert.equal(status.error, readWorkbenchText('common.error.sync-rate-limited', locale));
+
+    const restored = await send('restore-recovery', locale);
+    assert.equal(restored.status, 409);
+    const unknown = await restored.json();
+    assert.equal(unknown.code, 'fixture.sync_invalid');
+    assert.equal(unknown.error, readWorkbenchText('common.error.sync-unavailable', locale));
+  }
   const resolved = await send('resolve', 'en');
   assert.equal(resolved.status, 409);
   const declaration = await resolved.json();

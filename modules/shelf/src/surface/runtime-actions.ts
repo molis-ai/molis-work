@@ -153,9 +153,6 @@ export function shelfRuntimeActionHandlers(
       const value = await read(input.reference, caller.project_id, { ...caller, beforeEffect: beforeWrite });
       if (input.expected_fingerprint !== value.fingerprint) throw shelfErrors.conflict("Artifact changed since preview", { key: "shelf.error.artifact-changed" });
       await beforeWrite();
-      const latest = readableVersion(value.source.reference);
-      if (latest.producer_plugin_id !== value.source.producer_plugin_id || sha256(latest.content_digest) !== value.source.content_hash)
-        throw shelfErrors.conflict("Artifact changed since preview", { key: "shelf.error.artifact-changed" });
       const shelf = store(), item = await shelf.admit({ filename: `${value.title}.md`, bytes: Buffer.from(value.text), mime: "text/markdown", artifact_source: value.source });
       return { item, snapshot: await shelf.snapshot() };
     }),

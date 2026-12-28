@@ -214,6 +214,7 @@ test("S-agent-works S-15 what a plugin has an AI do is done without the project'
   const accounts = (opened_by?: string) => assistantActionRows(every, assistantActionContext({ ...work, ...(opened_by ? { opened_by } : {}) }), new Set(), w.host.permissions!.service).filter(row => row.action.permissions.includes("connections:use")).map(row => row.capability_id);
   const every = await w.client.discover({ ...w.by, permissions: [...LOCAL_OWNER_PERMISSIONS] });
   assert.ok(accounts().includes("connectors.web_search.query"), "the person's own conversation has them");
+  assert.ok(accounts().includes("artifacts.import.external"), "saving a document out of one among them");
   assert.deepEqual([accounts(DESK), accounts(SHOP)], [[], []]);
   assert.deepEqual(accounts(OTHER), [], "declared, and nobody agreed to it");
   await setServiceSwitch(w.host.permissions!.service, OTHER, w.project.project_id, "connections:use", true);

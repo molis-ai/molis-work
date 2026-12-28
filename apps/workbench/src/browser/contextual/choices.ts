@@ -16,6 +16,7 @@ import {
   type Source,
 } from "./api.js";
 import { tell, type Bar, type Bus, type Landing } from "./bus.js";
+import type { IntakeReceipt } from "../plugin-frame/intake-receipts.js";
 import { cardTarget } from "./card-target.js";
 import { loadMake, type MadeReport, type MakeRect } from "./make-loader.js";
 
@@ -45,7 +46,15 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
     openAssistant({ work_id: placed.work_id });
   }
 
-  async function create(focus: SurfaceFocus, candidate: Entry, requestId?: string) {
+  async function openCreated(subject: ActionSubject) {
+    const place = (globalThis as typeof globalThis & { molisPlacement: Placement }).molisPlacement;
+    const view = await place.describe({ ...subject, project_id: document.body.dataset.projectId }, true);
+    if (!view.open) throw new Error(globalThis.t.text("common.error.subject-unavailable"));
+    place.openObject(view.open, view.title);
+  }
+
+  async function create(focus: SurfaceFocus, candidate: Entry, requestId?: string, receipt?: IntakeReceipt) {
+    if (receipt?.previous) return openCreated(receipt.previous).catch(error);
     const id = focus.context_id + "\n" + candidate.key;
     const held = made.get(id) ?? { request_id: requestId || newRequestId(), busy: false };
     if (held.busy) return;
@@ -61,8 +70,9 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
         await suggest(focus, candidate, out.draft);
         return;
       }
+      const forget = out.subject && receipt?.remember(out.subject);
       finished({ title: globalThis.t.text("workbench.context-bus.done-verb", { verb: candidate.title || out.draft.title }),
-        detail: out.draft.summary || "", made: [{ subject: out.subject, undo_token: out.undo_token }] }, () => made.delete(id));
+        detail: out.draft.summary || "", made: [{ subject: out.subject, undo_token: out.undo_token }] }, () => { made.delete(id); forget?.(); });
     } catch (reason) {
       made.delete(id);
       error(reason);
@@ -78,10 +88,7 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
     const subject = report.made.length === 1 ? report.made[0]!.subject : undefined;
     if (subject) actions.push({
       label: globalThis.t.text("common.control.open"), primary: true,
-      async run() {
-        const view = await place.describe({ ...subject, project_id: document.body.dataset.projectId }, true);
-        if (view.open) place.openObject(view.open, view.title);
-      },
+      run: () => openCreated(subject),
     });
     let tokens = report.made.flatMap(one => one.undo_token ?? []);
     if (tokens.length && tokens.length === report.made.length) actions.push({
@@ -93,7 +100,7 @@ export function createCards(api: ContextApi, landing: Landing, error: ShowError)
         // Each is taken back by itself: one that has been changed since stays, and the card says it could not be.
         const kept: unknown[] = [];
         for (const token of held) await api.undo(token).catch(reason => { kept.push(reason); });
-        undone?.();
+        if (!kept.length) undone?.();
         if (kept.length) place.card(globalThis.t.text("workbench.context-bus.could-not-undo"), kept[0], [], "error");
         else place.card(globalThis.t.text("workbench.context-bus.undone"), detail, [], "done");
       },
@@ -300,7 +307,7 @@ export function listenToNew(api: ContextApi, cards: Cards, error: ShowError) {
 /** The plugin control names an entry. The surface's declaration supplies the owner and object kind. */
 export function listenToIntake(known: KnownSurfaces, cards: Cards, error: ShowError) {
   document.addEventListener("molis:context-intake", event => {
-    const detail = (event as CustomEvent<{ intake_id: string; id: string; title?: string; text?: string }>).detail;
+    const detail = (event as CustomEvent<{ intake_id: string; id: string; title?: string; text?: string; receipt?: IntakeReceipt }>).detail;
     const surface = event.target instanceof Element ? event.target.closest("[data-work-surface]") : null;
     const intake = typeof detail?.intake_id === "string" ? detail.intake_id : "", id = typeof detail?.id === "string" ? detail.id : "";
     if (!surface || !intake || !id) return;
@@ -310,7 +317,7 @@ export function listenToIntake(known: KnownSurfaces, cards: Cards, error: ShowEr
       if (!entry) throw new Error(globalThis.t.text("workbench.context-bus.page-has-not-declared-its-objects-so-cannot"));
       const focus = focusFor({ plugin_id: entry.plugin_id, object: { kind: entry.kind, id, ...(title ? { title } : {}) }, draft_text: text || title });
       if (!focus) throw new Error(globalThis.t.text("workbench.context-bus.there-nothing-put"));
-      void cards.create(focus, { key: "intake:" + intake, intake_id: intake, title: "" }, ("intake:" + intake + ":" + entry.kind + ":" + id).slice(0, 120));
+      void cards.create(focus, { key: "intake:" + intake, intake_id: intake, title: "" }, ("intake:" + intake + ":" + entry.kind + ":" + id).slice(0, 120), detail.receipt);
     }).catch(error);
   });
   document.addEventListener("click", event => {

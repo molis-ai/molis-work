@@ -239,7 +239,7 @@ export function renderInboxDetail(entry: InboxUiEntry, p: InboxUiPrimitives): st
  * not handle the entry.
  */
 function todoButton(entry: InboxUiEntry, p: InboxUiPrimitives): string {
-  return `<button class="mw-btn mw-btn--secondary" type="button" data-context-intake="todo" data-context-id="${p.escape(entry.entry_key)}" data-context-title="${p.escape(entry.title)}">${p.icon("clipboard")}<span>${uiText("inbox.ui.make-todo")}</span></button>`;
+  return `<button class="mw-btn mw-btn--secondary" type="button" data-context-intake="todo" data-context-id="${p.escape(entry.entry_key)}" data-context-title="${p.escape(entry.title)}">${p.icon("clipboard")}<span data-context-create>${uiText("inbox.ui.make-todo")}</span><span data-context-created hidden>${uiText("inbox.ui.open-todo")}</span></button>`;
 }
 
 function renderMaterialActions(entry: InboxUiEntry, p: InboxUiPrimitives): string {

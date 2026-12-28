@@ -1,5 +1,5 @@
 import { CONTEXT_TOOLBAR_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
-import { browserExport } from "./fixtures/workbench-browser-module.js";
+import { browserExport, browserModule } from "./fixtures/workbench-browser-module.js";
 
 // RAC-1869–1871 (决定 91): what a "put it in" control (data-context-intake) carries goes on whole, however long: the frame bridge
 // (browser/plugin-frame/pickers.ts, bundled here from its source), and the context bus's intake handler and starters (the shipped
@@ -122,6 +122,81 @@ test("RAC-1870 the intake handler asks the Host to make it with the title and te
     assert.equal(made[0]!.body.intake_id, "todo");
     assert.equal(field === "title" ? made[0]!.body.focus.object.title : made[0]!.body.focus.targets[0]!.text, given, `${field}: nothing is lost`);
   });
+});
+
+
+test("a confirmed intake opens the same target across a reload, without sharing the target or undo with the page", async () => {
+  const values = new Map<string, string>(), frames: unknown[] = [], closed: (() => void)[] = [];
+  const sessionStorage = { getItem: (k: string) => values.get(k), setItem: (k: string, v: string) => values.set(k, v), removeItem: (k: string) => values.delete(k) };
+  const registry = browserModule("plugin-frame/intake-receipts", { sessionStorage });
+  const groups = new Map<string, Set<unknown>>();
+  const attach = (scope: string) => {
+    const peers = groups.get(scope) ?? new Set();
+    groups.set(scope, peers);
+    const peer = { port: { postMessage: (message: unknown) => frames.push(JSON.parse(JSON.stringify(message))) } };
+    peers.add(peer);
+    closed.push(() => { peers.delete(peer); if (!peers.size) groups.delete(scope); });
+    return registry.intakeReceipts(scope, peer, () => groups.get(scope));
+  };
+  const target = { kind: "task", id: "target-1" }, opens: string[] = [], errors: unknown[] = [];
+  let made = 0, undo: (() => Promise<void>) | undefined, refused = false, readable = true;
+  const place = {
+    card(_title: string, _detail: unknown, actions: { run: () => Promise<void> }[]) {
+      if (actions[1]) undo = actions[1].run;
+      return {};
+    },
+    async describe(subject: { kind: string; id: string; project_id: string }, fresh: boolean) {
+      assert.equal(subject.project_id, "p");
+      assert.equal(fresh, true);
+      if (!readable) return {};
+      return { open: subject.id, title: "New task" };
+    },
+    openObject(id: string) { opens.push(id); },
+  };
+  const { createCards } = browserModule("contextual/choices", {
+    t: { text: pageText("zh") }, document: { body: { dataset: { projectId: "p" } } }, molisPlacement: place,
+  });
+  const cards = createCards({
+    async create() { made++; return { created: true, subject: target, draft: { title: "New task" }, undo_token: "once" }; },
+    async undo(token: string) { assert.equal(token, "once"); if (refused) throw new Error("already edited"); },
+  }, { forFocus: () => ({}) }, (error: unknown) => errors.push(error));
+  let current = attach("p");
+  const press = (id: string) => cards.create({ context_id: id }, { key: "task", intake_id: "task", title: "Create" }, id, current("task", id));
+  await press("a");
+  assert.deepEqual(errors, []);
+  assert.equal(made, 1);
+  const sent = { type: "context-receipts", rows: [{ intake: "task", source: "a" }] };
+  assert.deepEqual(frames.at(-1), sent);
+  closed.pop()!();
+  assert.equal(attach("other")("task", "a").previous, undefined);
+  current = attach("p");
+  assert.deepEqual(frames.at(-1), sent);
+  await press("a");
+  assert.deepEqual(opens, ["target-1"]);
+  readable = false;
+  await press("a");
+  assert.equal(errors.length, 1);
+  assert.equal(made, 1, "an unavailable object cannot turn a read into a create");
+  assert.deepEqual(opens, ["target-1"]);
+  readable = true;
+  assert.ok(undo);
+  await undo();
+  assert.equal(current("task", "a").previous, undefined);
+  await press("a");
+  assert.equal(made, 2);
+  refused = true;
+  await undo();
+  await press("a");
+  assert.equal(made, 2);
+  assert.deepEqual(opens, ["target-1", "target-1"]);
+
+  const sibling = attach("p");
+  const remove = sibling("task", "b").remember({ kind: "task", id: "old" });
+  assert.equal(current("task", "b").previous.id, "old");
+  closed.pop()!();
+  current("task", "b").remember({ kind: "task", id: "new" });
+  remove();
+  assert.equal(current("task", "b").previous.id, "new", "a late undo belongs only to the object it undid");
 });
 
 test("RAC-1871 the starters ask the Host for the candidates with the whole text of the object in hand", async t => {

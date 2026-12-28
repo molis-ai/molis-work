@@ -1,6 +1,6 @@
 {
-  "revision": "ab7f2f8ab45c42c62afde2dccbd0ee5ae83c5744",
-  "generatedAt": "2026-12-28T11:55:12Z",
+  "revision": "2266f1a3619c2b7323bf25e6a94c8eee2d4c2e12",
+  "generatedAt": "2026-12-28T12:02:24Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8978,7 +8978,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/ab7f2f8ab45c42c62afde2dccbd0ee5ae83c5744/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2266f1a3619c2b7323bf25e6a94c8eee2d4c2e12/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10396,10 +10396,6 @@
       "title": "fix(knowledge): 整理资料发送前复核 AI 读取权限，拒绝过期建议和来源"
     },
     {
-      "number": 4354,
-      "title": "外部连接在改名和暂停后保留重新授权提示，隐藏其他服务的账号名"
-    },
-    {
       "number": 4355,
       "title": "插件首次选账号时保留其他页面已保存的选择，明确账号可用范围"
     },
@@ -10480,10 +10476,6 @@
       "title": "修复部分权限名导致连接服务无法登记、账号列表无法显示"
     },
     {
-      "number": 4385,
-      "title": "同步历史区分本机快照和云端删除，拒绝用不存在的版本覆盖本机"
-    },
-    {
       "number": 4390,
       "title": "修正成果引用的项目范围，部分来源读取失败时保留结果并可重试"
     },
@@ -10498,10 +10490,6 @@
     {
       "number": 4414,
       "title": "对照服务声明修正接入前提、Feed 来源与默认搜索说明"
-    },
-    {
-      "number": 4416,
-      "title": "复制项目结构时保留插件的启停状态，预览明确原件去向"
     },
     {
       "number": 4418,
@@ -10578,6 +10566,10 @@
     {
       "number": 4439,
       "title": "按服务要求说明 MCP 连接方式，缺少凭据时引导本人填写"
+    },
+    {
+      "number": 4440,
+      "title": "修正同步设置中的重试范围、版本对比和清理确认"
     },
     {
       "number": 4441,
@@ -10757,7 +10749,7 @@
     },
     {
       "number": 4493,
-      "title": "创作台先预览草稿，收起重置和删除操作"
+      "title": "创作台先构建再突出预览，收起重置和删除操作"
     },
     {
       "number": 4496,

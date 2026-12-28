@@ -75,7 +75,7 @@ export function registerAgentSessionsProjectDeletion(ports: {
 }
 
 const owners = new WeakMap<object, { withCatalog?: LocalWebCatalogRunner; home: string; release?: () => void }>();
-type WorkspacePorts = Pick<AgentHostCompositionOptions, "workspacesFor" | "directoriesFor" | "prepareDirectory"> & Partial<Pick<AgentHostCompositionOptions, "workspaceFor">> & Pick<MolisWorkLocalHostOptions, "recallText">;
+type WorkspacePorts = Pick<AgentHostCompositionOptions, "workspacesFor" | "directoriesFor" | "prepareDirectory"> & Partial<Pick<AgentHostCompositionOptions, "workspaceFor">> & Pick<MolisWorkLocalHostOptions, "recallModel">;
 
 /** Bind once without opening runtime storage or resolving credentials. Web/MCP may supply their Catalog owner later. */
 export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDirectory: string, withCatalog?: LocalWebCatalogRunner, workspaces: WorkspacePorts = {}) {
@@ -118,7 +118,7 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
       prologue: {
         storageRoot: agentRuntimeDirectory(storageHome),
         memory: memoryRuntime(localHost, storageHome, () => service.agentHost.adapter("prologue"), async projectId => owner.withCatalog
-          ? owner.withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.database_path) : undefined, workspaces.recallText),
+          ? owner.withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.database_path) : undefined, workspaces.recallModel),
         memoryUsage: receipt => recordMemoryUsage(localHost, receipt),
         // Each round's work records, bound to its session's owner and the call that started it (observation-collection contract-design §4).
         // Every session is owned by a partition; the Assistant's personal work by the personal space.

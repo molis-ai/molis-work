@@ -10,7 +10,7 @@ import { EvaluationBenchFailure, collectTaskWork, externalEffectOf, memoriesGive
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { assistantServiceFor } from "../assistant/assistant-http.js";
-import { ModelProviderStore, createModelProviderTables, hostTextGeneration, type ModelProviderStore as Models } from "@molis-ai/molis-work-service-models";
+import { ModelProviderStore, createModelProviderTables, type ModelProviderStore as Models } from "@molis-ai/molis-work-service-models";
 import { molisWorkHostProjectReference } from "../host-project-reference.js";
 import { MolisWorkLocalHost } from "../project-host.js";
 import type { MolisWorkLocalHostOptions } from "../project-host-options.js";
@@ -123,12 +123,6 @@ function oneModel({ provider, model, api_key }: RoomModel): Models {
   return store;
 }
 
-/**
- * What a round's recall asks the room's model with. It looks for a model in the Home, where this one is not: without it every recall would fail,
- * and the questions about memory would say nothing of how well it chooses. Goes with the recall that asks a model (116-4).
- */
-const recallText = (home: string, given: RoomModel): typeof hostTextGeneration => () => hostTextGeneration({ homeDirectory: home, given });
-
 const withModel = (withCatalog: LocalWebCatalogRunner, models: Models): LocalWebCatalogRunner => (options, operation) => withCatalog(options, catalog =>
   operation(new Proxy(catalog, { get: (target, name) => {
     if (name === "models") return models;
@@ -219,7 +213,8 @@ export async function answerInRoom(home: string, sample: EvaluationSampleView, m
     };
   };
   const host = new RoomHost({
-    homeDirectory: home, recordedAnswer, recallText: recallText(home, model),
+    // Without the room's model every recall would fail, and the questions about memory would say nothing of how well it chooses. Goes with the recall that asks a model (116-4).
+    homeDirectory: home, recordedAnswer, recallModel: model,
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     actionAvailability: projectActionAvailability((settings, operation) => withCatalog(settings, operation), home),
   }, answered);

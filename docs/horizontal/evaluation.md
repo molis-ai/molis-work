@@ -46,7 +46,7 @@ Both files hold `questions` (right only when right every time), `by_purpose` (ri
 - **Improve on `tuning` only.** Change a card's guide, a tool's words or the recall by what the tuning questions show. Decide the switch on `validation` and `holdout_ood`. The three are never counted together, so read `by_purpose` and not `round.tally` or a set's own tally, which add them up.
 - **Time depends on the machine.** `took_ms` holds everything this computer does for the answer. Run on a quiet machine and take turns, old, new, old, new, instead of all of one and then all of the other.
 
-Compare a question only when `sample_version` is the same in both. Count the misses, the answers of `small-talk`, `translation` and `geometry` that brought something in, and the tokens and time of all runs. A model call made to choose memories before the round is in `usage` like any other, so a recall that needs none is credited for it. While the recall asks a model, a question's room gives it the question's own, with all its settings (`recallText` in `room.ts`).
+Compare a question only when `sample_version` is the same in both. Count the misses, the answers of `small-talk`, `translation` and `geometry` that brought something in, and the tokens and time of all runs. A model call made to choose memories before the round is in `usage` like any other, so a recall that needs none is credited for it. While the recall asks a model, a question's room gives it the question's own, with all its settings (`recallModel` in `room.ts`).
 
 ## Reproducible evaluation commands in an isolated Home
 

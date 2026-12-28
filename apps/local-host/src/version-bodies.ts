@@ -23,12 +23,13 @@ export interface AssetReaderPorts {
 }
 
 export function openAssetBlob(ports: AssetReaderPorts, caller: ActionCallContext, assetUuid: AssetUuid): BlobHandle {
-  const { store, assertReadable, admitted } = admission(ports, caller, assetUuid);
+  const { store, admitted } = admission(ports, caller, assetUuid);
   const { asset_uuid, sha256, size, media_type, local } = admitted();
   async function* stream(): AsyncIterable<Uint8Array> {
-    const { partition_id } = admitted();
+    admitted();
     for await (const chunk of store.stream(assetUuid, caller.signal)) {
-      assertReadable(partition_id);
+      // A move can change the permission decision while a read is in flight (C-09, C-11).
+      admitted();
       yield chunk;
     }
   }
@@ -38,6 +39,9 @@ export function openAssetBlob(ports: AssetReaderPorts, caller: ActionCallContext
     async bytes() {
       const chunks: Uint8Array[] = [];
       for await (const chunk of stream()) chunks.push(chunk);
+      // Finishing and closing the stream can yield after the final chunk, even for a one-chunk file.
+      caller.signal?.throwIfAborted();
+      admitted();
       return Buffer.concat(chunks);
     },
   };
@@ -58,7 +62,7 @@ function admission(ports: AssetReaderPorts, caller: ActionCallContext, assetUuid
       scope: here === null ? { kind: "home" } : { kind: "partition", partitionId: here }, subject: permissionSubjectOf(caller.principal), caller,
       capability: capability.assetRead(assetUuid), assetPartition, effect: "read",
     });
-    if (decision.verdict !== "allow") throw new ActionError("actions.forbidden", "Asset not published in this space", { text_key: "workbench.assets.error.unpublished", kind: "forbidden" });
+    if (decision.verdict !== "allow") throw new ActionError("actions.forbidden", "Caller cannot read this asset in the current space", { text_key: "workbench.assets.error.read-denied", kind: "forbidden" });
   };
   const admitted = () => {
     const record = store.record(assetUuid);
@@ -66,7 +70,7 @@ function admission(ports: AssetReaderPorts, caller: ActionCallContext, assetUuid
     assertReadable(record.partition_id);
     return record;
   };
-  return { store, assertReadable, admitted };
+  return { store, admitted };
 }
 
 // ---- Artifact version body & original readers ----

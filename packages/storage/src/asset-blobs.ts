@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, rmSync } from "node:fs";
-import { open, readdir, rm, stat } from "node:fs/promises";
+import { lstat, open, readdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isAssetUuid, type AssetBlobInfo, type AssetOwner, type AssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
+import { realPathThroughExisting } from "./path-containment.js";
 import { syncPath } from "./adapters/local-security-paths.js";
 import { withHomeDatabase, withHomeTransaction, type HomeTables } from "./home-database.js";
 
@@ -123,8 +124,13 @@ function removeFile(home: string, assetUuid: string): void {
 /** Makes a directory of the store and refuses one that a link leads elsewhere (C-03). */
 function ownDirectory(home: string, ...parts: string[]): string {
   const directory = join(home, ASSET_BLOBS_DIRECTORY, ...parts);
+  const expected = join(realPathThroughExisting(home), ASSET_BLOBS_DIRECTORY, ...parts);
+  const check = (resolved: string) => {
+    if (resolved !== expected) throw assetBlobErrors.foreign("Asset directory resolves outside its expected location", { key: "workbench.storage.error.linked-file" });
+  };
+  check(realPathThroughExisting(directory));
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  if (realpathSync(directory) !== join(realpathSync(home), ASSET_BLOBS_DIRECTORY, ...parts)) throw assetBlobErrors.foreign("Asset directory resolves outside its expected location", { key: "workbench.storage.error.linked-file" });
+  check(realpathSync(directory));
   return directory;
 }
 
@@ -139,8 +145,9 @@ async function sweepStaging(directory: string): Promise<void> {
   if (swept.has(directory)) return;
   swept.add(directory);
   for (const name of await readdir(directory)) {
-    const file = join(directory, name), found = await stat(file).catch(() => null);
-    if (found && Date.now() - found.mtimeMs > STAGING_LEFTOVER_MS) await rm(file, { force: true });
+    if (!isAssetUuid(name)) continue;
+    const file = join(directory, name), found = await lstat(file).catch(() => null);
+    if (found?.isFile() && Date.now() - found.mtimeMs > STAGING_LEFTOVER_MS) await rm(file, { force: true });
   }
 }
 
@@ -191,34 +198,36 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
     throw error;
   };
   return {
-    async put(input, write = {}) {
-      const target = blobPath(home, input.asset_uuid);
-      const staged = await stage(home, input.content, write.signal);
+    async put({ asset_uuid, owner, object_id, partition_id, media_type, content }, { signal, beforeEffect } = {}) {
+      // Use the same identity and write fence before and after staging, even if the caller reuses its options.
+      const target = blobPath(home, asset_uuid);
+      const staged = await stage(home, content, signal);
       try {
-        await write.beforeEffect?.();
-        write.signal?.throwIfAborted();
-        ownDirectory(home, input.asset_uuid.slice(0, 2));
+        await beforeEffect?.();
+        signal?.throwIfAborted();
+        ownDirectory(home, asset_uuid.slice(0, 2));
         // From here to the end nothing waits, so no other write of this process sees the row without its file.
         const { row, added } = withHomeTransaction(home, ASSET_BLOBS_HOME_TABLES, db => {
-          const known = db.prepare("SELECT * FROM asset_blobs WHERE asset_uuid = ?").get(input.asset_uuid) as Row | undefined;
+          const known = db.prepare("SELECT * FROM asset_blobs WHERE asset_uuid = ?").get(asset_uuid) as Row | undefined;
           if (known) {
-            if (known.owner !== input.owner || known.object_id !== input.object_id || known.partition_id !== input.partition_id) throw assetBlobErrors.foreign("Asset belongs to another object or partition", { key: "common.error.forbidden" });
-            if (known.sha256 !== staged.sha256 || known.media_type !== input.media_type) throw assetBlobErrors.immutable("Cannot overwrite a fixed version", { key: "workbench.storage.error.fixed-version" });
+            if (known.owner !== owner || known.object_id !== object_id || known.partition_id !== partition_id) throw assetBlobErrors.foreign("Asset belongs to another object or partition", { key: "common.error.forbidden" });
+            if (known.sha256 !== staged.sha256 || known.media_type !== media_type) throw assetBlobErrors.immutable("Cannot overwrite a fixed version", { key: "workbench.storage.error.fixed-version" });
             return { row: known, added: false };
           }
-          const row: Row = { asset_uuid: input.asset_uuid, owner: input.owner, object_id: input.object_id, partition_id: input.partition_id,
-            sha256: staged.sha256, size: staged.size, media_type: input.media_type, kept_at: now().toISOString() };
+          const row: Row = { asset_uuid, owner, object_id, partition_id,
+            sha256: staged.sha256, size: staged.size, media_type, kept_at: now().toISOString() };
           db.prepare(`INSERT INTO asset_blobs (asset_uuid, owner, object_id, partition_id, sha256, size, media_type, kept_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
             .run(row.asset_uuid, row.owner, row.object_id, row.partition_id, row.sha256, row.size, row.media_type, row.kept_at);
           return { row, added: true };
         });
         try {
           renameSync(staged.file, target);
-          syncPath(dirname(target));
         } catch (error) {
           if (added) withHomeTransaction(home, ASSET_BLOBS_HOME_TABLES, db => { db.prepare("DELETE FROM asset_blobs WHERE asset_uuid = ?").run(row.asset_uuid); });
           throw error;
         }
+        // The file is now in place. A directory sync error must not orphan it by removing its row.
+        syncPath(dirname(target));
         return recordOf(row);
       } finally { await rm(staged.file, { force: true }); }
     },

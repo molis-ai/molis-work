@@ -445,6 +445,7 @@ function assembleGoalControllers(state: GoalsRuntimeState) {
  * iframe with the standard `UiPluginClientHost` ports and zero shell DOM privilege (SLIM-06 / C-05 / C-10).
  */
 export default function goalsClient(host: GoalsHost): void {
+  host.bindDirectoryPage?.({ capability_id: "goals.directory.list", title: globalThis.t.text("goals.directory.name") });
   // Mount the initial stage DOM before querying `#molis-work-data` and `[data-document-pane]`.
   const readGoalView = mountGoals(host);
   const root = host.root;

@@ -69,7 +69,7 @@ export interface TodoPage {
   loadBatches(signal?: AbortSignal): Promise<void>; renderReview(): void;
   openDetail(id: string, keepEdits?: boolean): Promise<void>; reloadDetail(id: string): Promise<boolean>;
   refreshDetail(signal: AbortSignal): Promise<void>; refreshLinkPool(signal?: AbortSignal): Promise<void>;
-  moreHistory(): Promise<void>; closeDetail(): Promise<void>; flush(): Promise<void>; setStatus(id: string, status: string): Promise<void>;
+  moreHistory(): Promise<void>; closeDetail(): Promise<boolean>; flush(): Promise<void>; setStatus(id: string, status: string): Promise<void>;
   /** The column at the right (`side.ts`). `back` finds what opened it, to take the focus back. */
   openSide(name: string, options: { readonly title: string; readonly back: string }, draw: SideDraw): void; closeSide(focusBack?: boolean): void;
   openRepeat(item: TodoItem, back: string): Promise<void>; openNudge(person: TodoWaitingPerson): Promise<void>;

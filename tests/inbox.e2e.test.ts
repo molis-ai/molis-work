@@ -306,6 +306,8 @@ test("Directory tools find a handled Inbox entry and open the existing new-entry
   await b.setViewport(1440, 900);
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/?openPlugin=${inboxId}` }, b.sessionId));
   await view.waitFor("document.querySelectorAll('[data-inbox-row]').length === 6");
+  // DGT-05. The full Inbox page shares its directory and search head with Feed.
+  await view.waitFor("document.querySelector('[data-slot=directory-page] [data-inbox-search]')?.checkVisibility()");
   const searchPage = (value: string) => view.evaluate(`(() => {
     const field = document.querySelector('[data-inbox-search]');
     field.value = ${JSON.stringify(value)};
@@ -335,6 +337,13 @@ test("Directory tools find a handled Inbox entry and open the existing new-entry
   const receipts = await b.web.get<{ items: unknown[] }>(`/projects/${b.projectId}/api/plugins/${inboxId}/pages?entry_key=${encodeURIComponent(key)}`);
   assert.deepEqual(receipts.items, []);
   assert.equal(await view.evaluate(`document.querySelector('[data-inbox-entry-results="${key}"]')?.textContent.trim()`), "");
+  // DGT-06. Open the full page with the exact terms that found this handled entry.
+  await b.click(`.mw-text-dir__group[data-directory-place="${inboxId}"]`);
+  await view.waitFor(`document.querySelector('[data-inbox-search]')?.value === '发票'
+    && document.querySelector('[data-inbox-view="done"]')?.ariaPressed === 'true'
+    && document.querySelector('[data-inbox-row][data-inbox-entry-key="${key}"]')?.checkVisibility()
+    && !document.querySelector('[data-inbox-detail="${key}"]').checkVisibility()`);
+  assert.equal(await view.evaluate("[...document.querySelectorAll('[data-inbox-row]')].filter(row => row.checkVisibility()).length"), 1);
   await b.click(group + " [data-dir-add]");
   await b.waitFor("document.querySelector('.mw-make [data-make-say]')?.checkVisibility()");
   assert.equal(await view.evaluate("document.querySelectorAll('[data-inbox-row]').length"), 6);

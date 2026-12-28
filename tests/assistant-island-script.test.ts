@@ -347,6 +347,28 @@ test("the recipient uses a clone of the named page glyph from its own sprite", (
   assert.deepEqual(children, [{ deep: true }]);
 });
 
+test("UIC-14: clearing the input while its draft is being read leaves nothing to carry to another space", async () => {
+  const input = Object.assign(new EventTarget(), { value: "", setAttribute: noop, getAttribute: () => null });
+  let finish!: (text: string) => void;
+  const draft = { read: () => new Promise<string>(resolve => { finish = resolve; }) };
+  const composer = assistantModule("composer", { document: listener, navigator: { platform: "Mac" },
+    window: { molisComposer: () => ({ setRunning: noop }) },
+  }).createComposer({
+    session: { signal: new AbortController().signal, curId: null }, editorState: {}, input,
+    island: new MiniElement(), compose: new MiniElement(), readText: t.text, host: {}, getWork: () => null,
+    newDraftKey: () => "project", drafts: { draftFor: () => draft }, closeSendTo: noop, paintAim: noop, paintItemPill: noop,
+    heading: { drawHead: noop, eventOf: () => null }, targeting: { nextExec: "assistant" },
+    choices: { modeOffer: () => null, allowsCharacter: () => false }, permissions: { needsPermission: () => false },
+    materials: { bindDraft: noop, pageToAdd: () => null }, sender: { previousReceipt: noop },
+  });
+  composer.syncComposer();
+  const pending = composer.unsent();
+  input.value = "A new draft"; input.dispatchEvent(new Event("input"));
+  input.value = ""; input.dispatchEvent(new Event("input"));
+  finish("An older project draft");
+  assert.equal(await pending, "");
+});
+
 test("files from the side pane explain why a page receiver cannot accept them", () => {
   const notes: string[] = [];
   const composer = assistantModule("composer", { document: listener, navigator: { platform: "Mac" } }).createComposer({

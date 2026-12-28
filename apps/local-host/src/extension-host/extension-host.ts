@@ -14,6 +14,7 @@ import { dropHomeTable, existingHomeTable, homeSlot, homeTable, hostLog } from "
 import { platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { catalogWorkspaceRoots } from "../catalog-lookup.js";
+import { hostTimeZone } from "../host-endpoint.js";
 import {
   EXTENSION_HOST_SILENCE_MS, hostUiTextBridge, PluginChannel, pluginStopped, restoredPlatformRefusal,
   type ExtensionHostPlugin,
@@ -103,11 +104,12 @@ export class ExtensionHost {
       silenceMs: () => this.#silenceMs,
       onSyncTimeout: id => { this.#notAnswering(id); },
     }, options.onEnd);
+    channel.zone = hostTimeZone();
     this.#plugins.set(worker, channel);
     this.#updateKeepAlive();
     const loaded = new Promise<PluginDefinition>((resolve, reject) => { channel.loading = { resolve, reject }; });
     const textProvider = encode(hostUiTextBridge, channel.peer.table, channel.activation);
-    this.#send({ t: "load", plugin: worker, entry, textProvider, proxy: options.proxy });
+    this.#send({ t: "load", plugin: worker, entry, zone: channel.zone, textProvider, proxy: options.proxy });
     return loaded;
   }
 
@@ -126,23 +128,40 @@ export class ExtensionHost {
   /** Whether the instance's worker is running (loaded, or loading). */
   running(instance: string): boolean { return this.#instances.has(instance); }
 
-  /** Only a fully started worker can be idle. Its definition owns unloading and releasing local access. */
-  unloadWhenIdle(instance: string, unload: () => Promise<void>): void {
+  /**
+   * What a fully started worker's definition does with it once it is idle; the definition owns stopping it and releasing local access. `unload`
+   * lets it go until its next use. One that must stay up has none, and is only ever started afresh (`renew`).
+   */
+  whenIdle(instance: string, does: { unload?(): Promise<void>; renew(): Promise<void> }): void {
     const worker = this.#instances.get(instance);
     const channel = worker === undefined ? undefined : this.#plugins.get(worker);
     if (!channel) return;
-    channel.idle = { lastUsed: Date.now(), hasResults: channel.peer.trackCallResults(), unload };
+    channel.idle = { lastUsed: Date.now(), hasResults: channel.peer.trackCallResults(), ...does };
   }
 
-  async sweepIdle(cutoff: number): Promise<void> {
-    const ending: Promise<void>[] = [];
+  /**
+   * Unload the workers not used since `cutoff`. A worker tells local time in the zone it started in, so one from before the computer changed
+   * zones goes too, or is started afresh where it must stay up; one in use waits for a later sweep. Answers how many the change of zone took.
+   */
+  async sweepIdle(cutoff: number): Promise<number> {
+    const zone = hostTimeZone(), ending: Promise<void>[] = [], behind: PluginChannel[] = [];
+    let moved = 0;
     for (const channel of this.#plugins.values()) {
-      const { idle } = channel;
-      if (idle && idle.lastUsed <= cutoff && channel.calls.size === 1 && !channel.kept.size && !idle.hasResults()) {
-        ending.push(idle.unload());
-      }
+      const old = channel.zone !== zone;
+      if (!channel.quiet()) continue;
+      if (channel.idle!.unload && (old || channel.idle!.lastUsed <= cutoff)) {
+        ending.push(channel.idle!.unload());
+        if (old) moved += 1;
+      } else if (old) behind.push(channel);
     }
     await Promise.all(ending);
+    // One after another: a change of zone takes every plugin of every open project at once.
+    for (const channel of behind) {
+      if (this.#plugins.get(channel.plugin) !== channel || !channel.quiet()) continue;
+      await channel.idle!.renew();
+      moved += 1;
+    }
+    return moved;
   }
 
   /** Drop a worker that ended: its channel, and its instance's name for it when it is still the current one. */
@@ -438,10 +457,12 @@ export function standaloneExtensionHost(scopeKey: string): Promise<ExtensionHost
   return started;
 }
 
-/** Sweep only this Home's existing tiers, without starting a process for a dormant plugin. */
-export async function sweepHomeExtensionHosts(homeDirectory: string, cutoff: number): Promise<void> {
+/** Sweep only this Home's existing tiers, without starting a process for a dormant plugin. Answers how many workers a change of time zone took. */
+export async function sweepHomeExtensionHosts(homeDirectory: string, cutoff: number): Promise<number> {
   const pool = existingHomeTable(homeDirectory, hosts);
-  if (pool && !pool.closing) await Promise.all([...pool.tiers.values()].map(async host => (await host).sweepIdle(cutoff)));
+  if (!pool || pool.closing) return 0;
+  const moved = await Promise.all([...pool.tiers.values()].map(async host => (await host).sweepIdle(cutoff)));
+  return moved.reduce((sum, count) => sum + count, 0);
 }
 
 /** End the Home's ExtensionHost processes (confined and any approved `local_access` tiers): all plugin workers end with them. */

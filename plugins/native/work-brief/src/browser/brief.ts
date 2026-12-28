@@ -1,6 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { UiClientScope, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
-import { escapeHtml as esc, icon, listArg, renderAlert, renderBadge, renderButton, renderCard, renderEmpty, renderFrame, renderPopover, renderPreviewCard,
+import { escapeHtml as esc, icon, listArg, renderAlert, renderBadge, renderButton, renderDirectoryButton, renderCard, renderEmpty, renderFrame, renderPopover, renderPreviewCard,
   renderStatusMark, renderTextarea, renderToggle, type MwButtonOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { READ_WORD } from "../model.js";
 import type { BriefChange, BriefProposal, BriefVersion, BriefVersionHead, Cite, Claim, NextMark, NextOption, SourceRow } from "../model.js";
@@ -15,7 +15,7 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the brief page's client. */
 export type WorkBriefHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh" | "showToast">
+  "bindDirectoryPage" | "root" | "mount" | "invokeAction" | "view" | "readRefusal" | "projectTitle" | "projectId" | "onRefresh" | "showToast">
   & Partial<Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onOpenRecord">> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
@@ -178,7 +178,7 @@ function versionControl(page: BriefPage, view: BriefView): string {
 
 function headerActions(page: BriefPage, view: BriefView | null): string {
   const refreshing = page.state.busy === "refresh";
-  return `<div class="wb-head-actions">${view?.version ? versionControl(page, view) : ""}${
+  return `<div class="wb-head-actions">${renderDirectoryButton()}${view?.version ? versionControl(page, view) : ""}${
     act(refreshing ? uiText.text("work-brief.page.refreshing") : uiText.text("work-brief.page.refresh"), "refresh", { icon: "refresh", loading: refreshing, disabled: Boolean(page.state.busy) })}<span class="wb-help" data-help-slot></span></div>`;
 }
 

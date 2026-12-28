@@ -18,10 +18,12 @@ import {
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { mergeLine, mergeLines } from "@molis-ai/molis-work-plugin-sdk";
 import type { SqliteBaselineDatabase } from "@molis-ai/molis-work-storage";
 import { AcceptanceStore, acceptanceView, attachedTo, currentRequirements, standsOn, type DecisionVoucher, type DeliveryRow } from "./store.js";
 
 export { ACCEPTANCE_JOURNAL, ACCEPTANCE_SCHEMA_SQL, acceptanceReplica, acceptanceSyncKey } from "./replica.js";
+export { acceptanceRequirementTarget, projectDecisionVoucher } from "./voucher.js";
 export { acceptanceView, type DecisionVoucher } from "./store.js";
 
 // ── service.ts ──
@@ -41,6 +43,14 @@ export interface AcceptanceEvidencePorts {
   beforeCommit?(): Promise<void>;
   /** Synchronous authority fence checked inside the SQLite transaction and when a lookup throws due to caller revocation. */
   assertCurrent?(): void;
+}
+
+/** The rest of a competing edit stays available in the append-only requirement history (decision 88 D6). */
+function mergeStatement(base: string, mine: string, theirs: string): string {
+  const line = mergeLine({ base, mine, theirs });
+  if (line.other === null) return line.text;
+  const merged = mergeLines({ base, mine, theirs });
+  return merged.coarse || merged.marks.length ? mine : merged.text.trim() || mine;
 }
 
 const clean = (value: string | undefined) => { const text = value?.trim(); return text ? text : null; };
@@ -73,10 +83,11 @@ async function checkCitedEvidence(report: AcceptanceReportInput, delivery: Deliv
   if (!receipts.length) return null;
   if (!caller.session) return "evidence_missing";
   if (!delivery.made_in_run || delivery.made_in_session !== caller.session || receipts.some(reference => reference.run_id !== delivery.made_in_run)) return "wrong_object";
-  const run = await lookup(() => ports.checkRun(delivery.made_in_run!, [...new Set(receipts.map(reference => reference.call_id))].sort()));
+  const pending = new Set(receipts.map(reference => reference.call_id));
+  const run = await lookup(() => ports.checkRun(delivery.made_in_run!, [...pending].sort()));
   if (run === "unreadable") return "evidence_unreadable";
   if (run === "none") return "wrong_object";
-  if (run.commands.some(command => !command.recorded)) return "evidence_missing";
+  if (run.commands.some(command => !command.recorded || !pending.delete(command.call_id)) || pending.size) return "evidence_missing";
   if (run.commands.some(command => command.exit_code !== 0 || command.timed_out || command.cancelled)) return "check_failed";
   if (run.commands.some(command => command.changed_after)) return "wrong_object";
   return null;
@@ -132,8 +143,23 @@ class AcceptanceService {
       if (rows.deliveries.length && !caller.person) throw acceptanceErrors.requirements_fixed("Only the person may edit requirements after delivery", { key: "workbench.acceptance.error.requirements-fixed" });
       const latest = new Map(rows.requirements.map(row => [row.requirement_id, row]));
       let nextPosition = rows.requirements.reduce((n, row) => Math.max(n, row.position + 1), 0);
-      listed.forEach((item, offset) => {
-        const last = latest.get(item.requirement_id);
+      listed.forEach((incoming, offset) => {
+        const last = latest.get(incoming.requirement_id), observed = request.requirements[offset]!.base_version;
+        let item = incoming;
+        if (observed !== undefined) {
+          if (!last || last.withdrawn) throw acceptanceErrors.selection_changed("Requirement removed while editing", { key: "workbench.acceptance.error.edit-withdrawn" });
+          if (observed !== last.version) {
+            const base = rows.requirements.find(row => row.requirement_id === incoming.requirement_id && row.version === observed && !row.withdrawn);
+            if (!base) throw acceptanceErrors.invalid("Unknown requirement edit baseline", { key: "workbench.acceptance.error.edit-base" });
+            item = {
+              ...incoming,
+              statement: mergeStatement(base.statement, incoming.statement, last.statement),
+              expected: incoming.expected === base.expected ? last.expected : incoming.expected,
+              part: incoming.part === base.part ? last.part : incoming.part,
+              requires_person: incoming.requires_person === base.requires_person ? last.requires_person : incoming.requires_person,
+            };
+          }
+        }
         const position = request.merge ? last?.position ?? nextPosition++ : offset;
         const same = last && !last.withdrawn && last.statement === item.statement && last.expected === item.expected && last.part === item.part && last.requires_person === item.requires_person;
         if (!same) this.store.addRequirement(subjectNo, { ...item, version: (last?.version ?? 0) + 1, withdrawn: false, position, by_person: caller.person, created_at: at }, caller.actor_id);
@@ -252,7 +278,7 @@ class AcceptanceService {
       const requirement = currentRequirements(rows.requirements).find(row => row.requirement_id === request.requirement.id);
       if (!requirement || requirement.version !== request.requirement.version) throw acceptanceErrors.selection_changed("Requirement changed since it was shown", { key: "workbench.acceptance.error.requirement-changed" }, { requirement_id: request.requirement.id });
       const used = rows.evidence.find(row => row.evidence_id === request.evidence_id);
-      if (used && (used.requirement_id !== requirement.requirement_id || used.version_uuid !== request.version_uuid)) throw acceptanceErrors.invalid("Evidence id already in use", { key: "common.error.invalid" });
+      if (used && (used.requirement_id !== requirement.requirement_id || used.requirement_version !== requirement.version || used.version_uuid !== request.version_uuid)) throw acceptanceErrors.invalid("Evidence id already in use", { key: "common.error.invalid" });
       if (!used && !attachedTo(rows.evidence, requirement).some(row => row.version_uuid === request.version_uuid)) {
         this.store.addEvidence(subjectNo, { evidence_id: request.evidence_id, requirement_id: requirement.requirement_id, requirement_version: requirement.version, round: rows.deliveries.at(-1)?.round ?? 0,
           version_uuid: request.version_uuid, title, withdrawn: false, recorded_at: at }, caller.actor_id);

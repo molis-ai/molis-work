@@ -13,7 +13,7 @@ import {
 } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { ARTIFACT_SUBJECT_KIND, parseArtifactSubjectId } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { ProjectTrustedDecision, TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { openAcceptance, type AcceptanceCaller, type AcceptanceEvidencePorts, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
+import { acceptanceRequirementTarget, openAcceptance, projectDecisionVoucher, type AcceptanceCaller, type AcceptanceEvidencePorts, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { ARTIFACTS_PROVIDER_ID } from "@molis-ai/molis-work-module-artifacts";
 import { canonicalJsonText, hostBoundSession, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -40,6 +40,7 @@ export const ACCEPTANCE_DECIDE_ACTION = {
 } as const;
 
 const missing = () => new ActionError("actions.missing", "No pending delivery review in this project", { text_key: "workbench.agent-review.review-missing" });
+const reviewChanged = () => new ActionError("actions.conflict", "Review subject, scope or options changed", { text_key: "workbench.acceptance.error.review-changed" });
 const same = (a: unknown, b: unknown) => canonicalJsonText(a) === canonicalJsonText(b);
 const digest = (value: unknown) => createHash("sha256").update(canonicalJsonText(value, "null")).digest("hex");
 
@@ -51,7 +52,7 @@ export function withProjectAcceptance<T>(host: HostProjects, project: LocalHostP
   work: (service: AcceptanceService, store: MolisWorkProjectRuntime["store"]) => T | Promise<T>): Promise<T> {
   return host.withProject(project, ({ store }) => {
     const decisions = projectReviewDecisions(store.db, project.project_id);
-    return work(openAcceptance(store.db, project.project_id, { vouched: id => decisions.findCommitted(id) !== null }), store);
+    return work(openAcceptance(store.db, project.project_id, { vouched: projectDecisionVoucher(project.project_id, decisions.findCommitted) }), store);
   });
 }
 
@@ -164,11 +165,7 @@ export function buildAcceptanceReviewOffer(
   const stateVersion = acceptanceStateDigest(view);
   const target = { subject: { kind: "acceptance_subject", id: requestId }, version: stateVersion };
   const requirements: ReviewRequirement[] = view.requirements.map(item => {
-    const reqTarget: ReviewTarget = {
-      owner,
-      subject: { kind: "acceptance_requirement", id: `${requestId}:${item.id}` },
-      version: `r${item.version}@${item.stands_on ?? "none"}`,
-    };
+    const reqTarget = acceptanceRequirementTarget(projectId, requestId, item.id, item.version, item.stands_on);
     const evidence: ReviewEvidence[] = [];
     if (item.check) evidence.push(checkEvidence(requestId, item.id, item.check, owner));
     if (item.hands_on) evidence.push(checkEvidence(requestId, item.id, item.hands_on, owner));
@@ -187,7 +184,10 @@ export function buildAcceptanceReviewOffer(
   }
 
   const open = view.requirements.filter(item => item.stands_on !== null && item.person === "pending" && item.recheck !== "returned");
-  const summary = readWorkbenchText("workbench.acceptance.review.summary", undefined, textArgs({
+  // The shared review card allows 30 choices, with IDs of up to 240 characters. The column offers every item through its own draft.
+  const shortcuts = open.filter(item => `accept:${item.id}`.length <= 240).slice(0, 29);
+  const limited = shortcuts.length !== open.length;
+  const summary = readWorkbenchText(limited ? "workbench.acceptance.review.more-items" : "workbench.acceptance.review.summary", undefined, textArgs({
     version: String(view.version),
     open: String(open.length),
     total: String(view.counts.needs_person),
@@ -195,14 +195,15 @@ export function buildAcceptanceReviewOffer(
   const choices: TrustedReviewOffer["request"]["choices"][number][] = [
     {
       id: "accept_all",
-      label: { key: "workbench.acceptance.review.accept-all" },
+      label: limited ? { key: "workbench.acceptance.review.accept-count", args: textArgs({ open: open.length }) }
+        : { key: "workbench.acceptance.review.accept-all" },
       accepts: open.map(item => item.id),
       returns: [],
       availability: open.length > 0
         ? { available: true }
         : { available: false, code: "actions.conflict", reason: { key: "workbench.acceptance.error.nothing-to-accept" } },
     },
-    ...open.map(item => ({
+    ...shortcuts.map(item => ({
       id: `accept:${item.id}`,
       label: { key: "workbench.acceptance.review.accept-item", args: textArgs({ item: item.part ?? item.statement }) },
       accepts: [item.id],
@@ -213,7 +214,7 @@ export function buildAcceptanceReviewOffer(
   const commands: Record<string, AcceptanceDecideRequest> = open.length > 0
     ? {
         accept_all: { subject: view.subject, version: view.version, accepts: open.map(item => ({ id: item.id, version: item.version })), returns: [] },
-        ...Object.fromEntries(open.map(item => [`accept:${item.id}`, { subject: view.subject, version: view.version!, accepts: [{ id: item.id, version: item.version }], returns: [] }])),
+        ...Object.fromEntries(shortcuts.map(item => [`accept:${item.id}`, { subject: view.subject, version: view.version!, accepts: [{ id: item.id, version: item.version }], returns: [] }])),
       }
     : {};
   return {
@@ -260,11 +261,19 @@ function buildDraftAcceptanceOffer(
     if (!current) throw acceptanceErrors.requirement_unknown("Requirement missing from delivery", { key: "workbench.acceptance.error.requirement-missing" }, { requirement_id: selected.id });
     if (current.version !== selected.version) throw acceptanceErrors.selection_changed("Requirement version changed", { key: "workbench.acceptance.error.requirement-changed" }, { requirement_id: selected.id });
   }
+  // The item column asks for one decision. Its presentation and coverage name only that item, even when the full
+  // delivery is too large for one card. The target above still binds the exact full delivery and all of its evidence.
+  const single = ids.length === 1;
+  const shown = single ? requirements.filter(item => item.id === ids[0]) : requirements;
+  // Same L5 bound as readRequirements in service-permissions. Refuse without shortening anyone's statement.
+  if (shown.some(item => item.statement.length > 2000)) {
+    throw acceptanceErrors.invalid("Requirement statement exceeds the project review limit", { key: "workbench.acceptance.error.statement-limit" });
+  }
   const command: AcceptanceDecideRequest = { subject: view.subject, version, accepts, returns };
-  const label = returns.length
+  const label = single ? readWorkbenchText(returns.length ? "workbench.acceptance.return" : "workbench.acceptance.accept") : returns.length
     ? (accepts.length ? readWorkbenchText("workbench.acceptance.review.apply-both") : readWorkbenchText("workbench.acceptance.review.apply-return"))
     : readWorkbenchText("workbench.acceptance.review.apply-accept");
-  const choiceLabel = returns.length
+  const choiceLabel = single ? { key: returns.length ? "workbench.acceptance.return" : "workbench.acceptance.accept" } : returns.length
     ? (accepts.length ? { key: "workbench.acceptance.review.apply-both" } : { key: "workbench.acceptance.review.apply-return" })
     : { key: "workbench.acceptance.review.apply-accept" };
   return {
@@ -272,7 +281,7 @@ function buildDraftAcceptanceOffer(
     round_id: digest([target.version, command, expiresAt]).slice(0, 32),
     request: {
       summary: readWorkbenchText("workbench.acceptance.review.draft-summary", undefined, textArgs({ version: String(view.version), action: label })),
-      requirements,
+      requirements: shown,
       approver: { kind: "person" },
       choices: [{ id: "apply", label: choiceLabel, availability: { available: true }, accepts: accepts.map(item => item.id), returns: returns.map(item => item.id) }],
       expires_at: expiresAt,
@@ -335,7 +344,7 @@ export function assistantLineAcceptance(ports: {
       const entry: ProtectedReviewEntry = { caller: personCaller, action: userAction, assertCurrent };
       const subject = acceptanceSubjectOf(work), requestId = acceptanceRequestId(subject);
       const standing = await readProjectReview(ports.localHost, project, { action: ACCEPTANCE_DECIDE_ACTION, request_id: requestId }, entry);
-      if (standing.reference.version !== input.version) throw new ActionError("actions.conflict", "Review subject, scope or options changed", { text_key: "workbench.acceptance.error.review-changed" });
+      if (standing.reference.version !== input.version) throw reviewChanged();
       if (input.decision === "approve") {
         await decideProjectReview(ports.localHost, project, { reference: standing.reference, choice_id: "accept_all", request_key: userAction.message_ref }, entry);
         return true;
@@ -343,6 +352,7 @@ export function assistantLineAcceptance(ports: {
       const note = input.note?.trim() ?? "";
       const view: AcceptanceView = await withProjectAcceptance(ports.localHost, project, service =>
         service.read({ project_id: project.project_id, actor_id: personCaller.actor_id, person: true, session: null }, { subjects: [subject] }).views[0]!);
+      if (standing.target.version !== acceptanceStateDigest(view)) throw reviewChanged();
       const openItems = view.requirements.filter(req => req.stands_on !== null && req.person === "pending" && req.recheck !== "returned");
       if (!view.version || !openItems.length) throw new ActionError("actions.conflict", "No pending requirements to return", { text_key: "workbench.acceptance.error.nothing-to-return" });
       const prepared = await readProjectReview(ports.localHost, project, {
@@ -350,6 +360,7 @@ export function assistantLineAcceptance(ports: {
         request_id: requestId,
         draft: { version: view.version, accepts: [], returns: openItems.map(item => ({ id: item.id, version: item.version, ...(note ? { note } : {}) })) },
       }, entry);
+      if (!same(prepared.target, standing.target)) throw reviewChanged();
       await decideProjectReview(ports.localHost, project, { reference: prepared.reference, choice_id: "apply", request_key: userAction.message_ref }, entry);
       return true;
     },

@@ -20,7 +20,11 @@ The person can also attach evidence of their own to a requirement (user decision
 
 When the assistant hands a task to background execution, it attaches the item-by-item requirements through `acceptance.requirements.set` (items that need the person's acceptance can be marked). When the task comes back as version 3, `acceptance.deliveries.record` records the delivered version and the source turn. Then `acceptance.reports.submit` records, as they are, each requirement's check report, the checks that were run and the evidence references.
 
+The requirements column shows each requirement and its expected result. When editing a requirement, the page sets `merge: true` and sends the `base_version` from the start of the edit. Independent changes are combined. The latest save wins conflicting edits, and the previous wording can be restored from history as a new revision. A withdrawn item stays withdrawn, and the draft remains available to copy. Adding a requirement and setting the initial list do not depend on an existing item.
+
 The person accepts or returns each item in the requirements column (a reason may be added). The page hands this choice, together with the requirement version and delivery version it showed, to `acceptance.decide`. If any item changed after it was shown, the whole decision does not take effect. When rework comes back as version 4 and marks the items that changed, untouched items keep their earlier checks and acceptance, and changed items go back to “to check, undecided”.
+
+A single decision presents only the selected requirement with its evidence. The target still binds the state of the entire delivery. A whole-delivery choice must list every open item, and fits alongside at most 29 individual shortcuts. The column works one item at a time even when no whole-delivery card fits.
 
 ## How plugins and pages use it
 
@@ -34,18 +38,19 @@ The person accepts or returns each item in the requirements column (a reason may
 | --- | --- |
 | [src/index.ts](src/index.ts) | Public entry, operation rules, evidence fact records, and `openAcceptance` (`AcceptanceCaller` is injected by the Host) |
 | [src/store.ts](src/store.ts) | Append and read implementation (not exported) and `acceptanceView`, which computes each requirement's state, turn facts and progress (a pure function) |
+| [src/voucher.ts](src/voucher.ts) | Checks the trusted journal for the exact actor, subject, requirement, delivery revision and disposition supporting each decision |
 | [src/replica.ts](src/replica.ts) | The six platform acceptance tables in the project database, append-only except the object table, and cross-device sync (requirements and deliveries move forward; reports, decisions and the person's evidence take the union) |
 
 The contract is in `@molis-ai/molis-work-contracts/modules/acceptance`; the Host assembly is in `apps/local-host/src/acceptance-review.ts`. In the same transaction of the project database, the Host writes the per-item decisions first and then the `ProjectTrustedDecision` (`apps/local-host/src/acceptance-review.ts`). The view counts only a decision that has a trusted decision record in this database as the person's acceptance.
 
 ## Local development
 
-Run in the repository root (Node.js 24+ and pnpm):
+Run in the repository root with Node.js 24.15.x and pnpm 11.9.0.
 
 ```bash
 pnpm --filter @molis-ai/molis-work-module-acceptance typecheck
 pnpm --filter @molis-ai/molis-work-module-acceptance build
-node scripts/run-tests.mjs tests/acceptance-requirements.test.ts tests/security-invariants-acceptance.test.ts
+node scripts/run-tests.mjs tests/acceptance-requirements.test.ts tests/security-invariants-acceptance.test.ts tests/acceptance-many-requirements.e2e.test.ts
 ```
 
 ## Development requirements
@@ -60,5 +65,5 @@ node scripts/run-tests.mjs tests/acceptance-requirements.test.ts tests/security-
   - Atomic commit in the same database: the per-item decisions and the `ProjectTrustedDecision` commit in the same transaction of the project database. If either fails, neither is saved, and a retry with the same idempotency key returns the original decision.
   - Object owner and project isolation (`S-acceptance-subject-owner`, `C-11`): `set` is limited to the object's provider, the proxy Host or the person. `deliver`, `report` and `read` must be able to read the object through the object owner's read action. Nothing is visible across projects.
   - Changes after delivery and append-only history: after delivery only the person can change the requirements, which produces a new version. Old checks and acceptance do not carry over automatically to the new requirements or to changed items. Except for the object table, records are append-only and are never rewritten or deleted. Execution done, check reports and the person's acceptance are counted separately and do not replace each other.
-- Run after a change: `node scripts/run-tests.mjs tests/acceptance-requirements.test.ts tests/security-invariants-acceptance.test.ts`
+- Run after a change: `node scripts/run-tests.mjs tests/acceptance-requirements.test.ts tests/security-invariants-acceptance.test.ts tests/acceptance-many-requirements.e2e.test.ts`
 - Related handbooks: [specs/proactive-assistant/spec.md](../../specs/proactive-assistant/spec.md) §7.3.1, [specs/agent-approval/spec.md](../../specs/agent-approval/spec.md) §3.5, [docs/system/SECURITY-INVARIANTS.md](../../docs/system/SECURITY-INVARIANTS.md); for the general requirements see [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md).

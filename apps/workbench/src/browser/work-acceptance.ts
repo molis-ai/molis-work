@@ -2,7 +2,7 @@
  * Requirements & acceptance column (PWA-144～147) and event information cards/pages (WLN-08, WLN-09, WLN-11, WLN-14).
  * Both paint from the work bar's read and live in its bundle.
  */
-import type { AcceptanceReadResult, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import type { AcceptanceReadResult, AcceptanceRequirementState, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { ARTIFACT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -23,7 +23,10 @@ import type { WorkTasks } from "./work-tasks.js";
 export interface AcceptanceTarget { provider_id: string; subject: ActionSubject }
 export interface AcceptanceOverview { update(): void; destroy(): void }
 type KnownAcceptance = { target: AcceptanceTarget; view: AcceptanceView };
-type AcceptanceUi = RequirementColumnUi & { failure?: unknown };
+type AcceptanceUi = RequirementColumnUi & {
+  failure?: unknown;
+  writingAt?: { version: number; delivery: string | null; requirement?: AcceptanceRequirementState };
+};
 
 const acceptanceKey = (target: AcceptanceTarget) => `${target.provider_id}\u001f${target.subject.kind}\u001f${target.subject.id}`;
 
@@ -57,7 +60,7 @@ function drawAcceptanceColumn(
   if (now?.view.review_reference) { column.dataset.reviewReference = now.view.review_reference.id; column.dataset.reviewVersion = now.view.review_reference.version; }
   else { delete column.dataset.reviewReference; delete column.dataset.reviewVersion; }
   const html = now ? renderRequirementColumn(now.view, ui) : "";
-  if (html === prevDrawn) return [prevDrawn, prevForm];
+  if (html === prevDrawn && prevForm === nextForm) return [prevDrawn, prevForm];
   const prevField = nextForm && nextForm === prevForm ? column.querySelector<HTMLTextAreaElement>("textarea") : null;
   const draft = prevField ? { value: prevField.value, focus: document.activeElement === prevField, start: prevField.selectionStart, end: prevField.selectionEnd } : null;
   const view = column.closest<HTMLElement>(".mw-side-block__body"), at = view?.scrollTop ?? 0;
@@ -79,7 +82,7 @@ type Act = (work: (now: KnownAcceptance) => Promise<AcceptanceView>, after?: (ui
 
 function bindAcceptanceColumnInputs(
   column: HTMLElement, getUi: () => AcceptanceUi, setUi: (next: AcceptanceUi) => void, draw: () => void,
-  act: Act,
+  act: Act, current: () => AcceptanceView | undefined,
   post: (path: string, body: unknown) => Promise<AcceptanceView>, open: (subject: ActionSubject) => void,
 ): void {
   const item = (from: Element) => { const card = from.closest<HTMLElement>("[data-requirement]"); return card ? { id: card.dataset.requirement!, version: Number(card.dataset.requirementVersion) } : null; };
@@ -89,13 +92,24 @@ function bindAcceptanceColumnInputs(
     const id = `req-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
     void act(now => post("requirements", { subject: now.target, merge: true, requirements: [{ id, statement: words, requires_person: false }] }));
   };
+  const revise = (base: AcceptanceRequirementState, statement: string) => {
+    void act(now => post("requirements", { subject: now.target, merge: true, requirements: [{
+      id: base.id, base_version: base.version, statement, requires_person: base.requires_person,
+      ...(base.expected ? { expected: base.expected } : {}), ...(base.part ? { part: base.part } : {}),
+    }] }));
+  };
   const send = (from: Element) => {
     const one = item(from), field = from.closest("[data-requirement]")?.querySelector<HTMLTextAreaElement>("textarea"), words = field?.value.trim() ?? "";
     if (!one || !field) return;
-    if (getUi().returning) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [], returns: [{ ...one, ...(words ? { note: words } : {}) }] }));
+    const ui = getUi();
+    if (ui.returning && ui.writingAt && (ui.writingAt.version !== one.version || ui.writingAt.delivery !== current()?.version)) {
+      setUi({ ...ui, failure: undefined, error: uiText.text("workbench.acceptance.error.review-changed") });
+      draw();
+      return;
+    }
+    if (ui.returning) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [], returns: [{ ...one, ...(words ? { note: words } : {}) }] }));
     else if (!words) field.focus();
-    else void act(now => post("requirements", { subject: now.target, merge: true, requirements: now.view.requirements.filter(each => each.id === one.id).map(each =>
-      ({ id: each.id, statement: words, ...(each.expected ? { expected: each.expected } : {}), ...(each.part ? { part: each.part } : {}), requires_person: each.requires_person })) }));
+    else if (ui.writingAt?.requirement?.id === one.id) revise(ui.writingAt.requirement, words);
   };
   column.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>("button") : null, one = target ? item(target) : null;
@@ -110,8 +124,17 @@ function bindAcceptanceColumnInputs(
     else if (target.matches("[data-acceptance-accept]")) void act(now => post("decide", { subject: now.target, version: now.view.version, accepts: [one], returns: [] }));
     else if (target.matches("[data-acceptance-evidence]")) open({ kind: ARTIFACT_SUBJECT_KIND, id: target.dataset.acceptanceEvidence! });
     else if (target.matches("[data-acceptance-detach]")) void act(now => post("withdraw", { subject: now.target, evidence_id: target.dataset.acceptanceDetach! }), now => now);
-    else if (target.matches("[data-acceptance-return]")) { setUi({ ...ui, returning: one.id, editing: null, adding: false, attaching: null, error: "" }); draw(); }
-    else if (target.matches("[data-acceptance-edit]")) { setUi({ ...ui, editing: one.id, returning: null, adding: false, attaching: null, error: "" }); draw(); }
+    else if (target.matches("[data-acceptance-return]")) { setUi({ ...ui, writingAt: { version: one.version, delivery: current()?.version ?? null }, returning: one.id, editing: null, adding: false, attaching: null, error: "" }); draw(); }
+    else if (target.matches("[data-acceptance-edit], [data-acceptance-restore]")) {
+      const view = current(), requirement = view?.requirements.find(each => each.id === one.id);
+      if (!view || !requirement) return;
+      if (target.matches("[data-acceptance-restore]")) {
+        const entry = requirement.history.find(row => row.type === "requirement" && row.requirement_version === Number(target.dataset.acceptanceRestore));
+        if (entry?.type === "requirement") revise(requirement, entry.statement);
+      } else {
+        setUi({ ...ui, writingAt: { version: one.version, delivery: view.version, requirement }, editing: one.id, returning: null, adding: false, attaching: null, error: "" }); draw();
+      }
+    }
   });
   const imeTail = createImeGuard();
   imeTail.bind(column);
@@ -133,14 +156,21 @@ function bindAcceptanceColumnInputs(
  */
 function bindEvidence(column: HTMLElement, getUi: () => AcceptanceUi, setUi: (next: AcceptanceUi) => void, draw: () => void,
   act: Act, post: (path: string, body: unknown) => Promise<AcceptanceView>, keep: (file: File) => Promise<ActionSubject>): void {
-  let given: Array<{ evidence_id: string; subject(): ActionSubject | Promise<ActionSubject> }> = [];
+  let given: Array<{ evidence_id: string; subject(): ActionSubject | Promise<ActionSubject> }> = [], version = 0;
   column.addEventListener(OWN_PLACE_EVENT, event => {
     const { what, answer } = (event as CustomEvent<OwnPlaceAsked>).detail, id = (event.target as HTMLElement).dataset.requirement, ui = getUi();
     if (!id || ui.busy) return;
+    const card = event.target as HTMLElement;
     const put: OwnPlace["put"] = now => {
+      if (!column.contains(card) || getUi().busy) return;
+      version = Number(card.dataset.requirementVersion);
       const files = "files" in now ? now.files : [], secret = files.find(file => isCredentialPath(file.name));
       const error = secret ? uiText.text("workbench.acceptance.attach-sensitive", { name: secret.name }) : "";
-      given = "object" in now ? [{ evidence_id: crypto.randomUUID(), subject: () => ({ kind: now.object.kind, id: now.object.id }) }] : files.map(file => ({ evidence_id: crypto.randomUUID(), subject: () => keep(file) }));
+      given = "object" in now ? [{ evidence_id: crypto.randomUUID(), subject: () => ({ kind: now.object.kind, id: now.object.id }) }] : files.map(file => {
+        // If a later attachment fails, retry against the same saved version, without importing it a second time.
+        let saved: ActionSubject | undefined;
+        return { evidence_id: crypto.randomUUID(), subject: async () => saved ??= await keep(file) };
+      });
       // Whatever the person is writing in the column stays as it is.
       setUi({ ...getUi(), error, failure: undefined,
         attaching: error ? null : { id, items: "object" in now ? [now.object.title || now.object.id] : files.map(file => file.name), files: "files" in now } });
@@ -153,10 +183,10 @@ function bindEvidence(column: HTMLElement, getUi: () => AcceptanceUi, setUi: (ne
   column.addEventListener("click", event => {
     const button = event.target instanceof Element ? event.target.closest("[data-acceptance-attach]") : null, id = getUi().attaching?.id;
     if (!button || !id) return;
+    const picked = given, requirement = { id, version };
     void act(async now => {
-      const requirement = now.view.requirements.find(each => each.id === id)!;
       let view = now.view;
-      for (const one of given) view = await post("attach", { subject: now.target, requirement: { id, version: requirement.version }, evidence_id: one.evidence_id, object: await one.subject() });
+      for (const one of picked) view = await post("attach", { subject: now.target, requirement, evidence_id: one.evidence_id, object: await one.subject() });
       return view;
     }, now => ({ ...now, attaching: null }));
   });
@@ -197,7 +227,8 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     } else draw();
     reviewSeq++; side({ target: known.get(key)!.target });
     column.querySelector("[data-lead]")?.scrollIntoView({ block: "nearest" });
-    (column.querySelector<HTMLElement>("[data-lead] [data-acceptance-accept]") ?? column.closest("[data-side-block]")?.querySelector<HTMLElement>("[data-side-fold]"))?.focus();
+    // Opening the column should focus what needs reading, never a button that immediately approves it.
+    (column.querySelector<HTMLElement>("[data-lead]") ?? column.closest("[data-side-block]")?.querySelector<HTMLElement>("[data-side-fold]"))?.focus();
   };
   /** The block came into sight. After a reload it goes back to the deliverable it was on; only which one is kept, never its words. */
   const shown = (asked?: AcceptanceTarget | null) => {
@@ -234,7 +265,7 @@ export function installAcceptance(route: (path: string) => string, request: UiRe
     if (open === targetKey) draw();
     paintSlots();
   };
-  bindAcceptanceColumnInputs(column, () => uiOf(open), setUi, draw, act, post, openObject);
+  bindAcceptanceColumnInputs(column, () => uiOf(open), setUi, draw, act, () => open ? known.get(open)?.view : undefined, post, openObject);
   bindEvidence(column, () => uiOf(open), setUi, draw, act, post, async file => {
     const saved = await (request(route("/api/artifacts/import/original"), { file, headers: { "x-molis-work-filename": encodeURIComponent(file.name) } }) as Promise<{ version_uuid: string }>);
     return { kind: ARTIFACT_SUBJECT_KIND, id: saved.version_uuid };

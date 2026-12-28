@@ -170,12 +170,26 @@ const bitFlag = (value: unknown): boolean => value === 0 || value === 1;
 /** Taken off on two devices is taken off, at two times: both are kept, as they were written. */
 const evidenceKey = (row: Row) => `${row.evidence_id}\u0000${row.withdrawn}${row.withdrawn === 1 ? `\u0000${row.recorded_at}` : ""}`;
 const requirementKey = (row: Row) => `${row.requirement_id}\u0000${row.version}`;
-const refExists = (requirements: Set<string>, rounds: Set<number>, row: Row, table: "checks" | "decisions" | "evidence") =>
+const deliveryVersions = (rows: readonly Row[]) => new Map(rows.map(row => [Number(row.round), String(row.version)]));
+const refExists = (requirements: Set<string>, rounds: Map<number, string>, row: Row, table: "checks" | "decisions" | "evidence") =>
   requirements.has(`${row.requirement_id}\u0000${row.requirement_version}`)
   // Evidence may be put beside a requirement before anything is delivered against it (round 0).
-  && (table === "evidence" && row.round === 0 || rounds.has(Number(table === "decisions" ? row.stands_round : row.round)));
-/** What was there comes before what took it off. */
-const paired = (rows: readonly Row[]) => rows.every(row => row.withdrawn === 0 || rows.some(one => one.withdrawn === 0 && one.evidence_id === row.evidence_id));
+  && (table === "decisions" ? rounds.get(Number(row.stands_round)) === row.version : table === "evidence" && row.round === 0 || rounds.has(Number(row.round)));
+/** A withdrawal names exactly the original attachment. Two devices may take that same attachment off at different times. */
+function paired(rows: readonly Row[]): boolean {
+  const attached = new Map<string, Row>();
+  for (const row of rows) if (row.withdrawn === 0) {
+    const id = String(row.evidence_id);
+    if (attached.has(id)) return false;
+    attached.set(id, row);
+  }
+  return rows.every(row => {
+    if (row.withdrawn === 0) return true;
+    const one = attached.get(String(row.evidence_id));
+    return one && one.requirement_id === row.requirement_id && one.requirement_version === row.requirement_version
+      && one.round === row.round && one.version_uuid === row.version_uuid && one.title === row.title;
+  });
+}
 
 function parseJson(raw: unknown): unknown {
   if (typeof raw !== "string") throw invalid();
@@ -238,7 +252,7 @@ function validateRow(table: Table, row: Row): void {
     || !positiveInt(row.requirement_version) || !positiveInt(row.stands_round) || !nonEmptyText(row.version)
     || typeof row.decision !== "string" || !DECISIONS.has(row.decision)
     || !(row.note === null || typeof row.note === "string")
-    || row.origin !== "trusted_decision" || !nonEmptyText(row.origin_ref) || !nonEmptyText(row.actor_id) || !nonEmptyText(row.decided_at)) throw invalid();
+    || row.origin !== "trusted_decision" || row.origin_ref !== row.decision_id || !nonEmptyText(row.actor_id) || !nonEmptyText(row.decided_at)) throw invalid();
 }
 
 interface StoredAcceptanceExtras {
@@ -383,7 +397,7 @@ export function acceptanceReplica(db: ReplicaDatabase, projectId: string, spaceI
   const union = (no: number, table: "checks" | "decisions" | "evidence", incoming: Row[], identity: (row: Row) => string) => {
     const mine = new Map(local(no, table).map(row => [identity(row), row]));
     const requirements = new Set(local(no, "requirements").map(requirementKey));
-    const rounds = new Set(local(no, "deliveries").map(row => Number(row.round)));
+    const rounds = deliveryVersions(local(no, "deliveries"));
     for (const row of incoming) {
       const existing = mine.get(identity(row));
       if (existing) { if (!same(existing, row)) throw collision(); continue; }
@@ -420,7 +434,7 @@ export function acceptanceReplica(db: ReplicaDatabase, projectId: string, spaceI
       scoped(key);
       const value = parse(input), no = subjectNo(key, value.created_at)!;
       const requirements = new Set(value.requirements.map(requirementKey));
-      const rounds = new Set(value.deliveries.map(row => Number(row.round)));
+      const rounds = deliveryVersions(value.deliveries);
       for (const row of value.checks) if (!refExists(requirements, rounds, row, "checks")) throw invalid();
       for (const row of value.decisions) if (!refExists(requirements, rounds, row, "decisions")) throw invalid();
       for (const row of value.evidence) if (!refExists(requirements, rounds, row, "evidence")) throw invalid();

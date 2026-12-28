@@ -696,7 +696,7 @@ test("a child waits for the person until the last thing it asked is decided, and
     const runtime = { subagents: { list: () => [child] }, sessions: { inspectRecovery: async () => {}, open: async () => ({ ref: child.session, terminalRuns: async () => [], readRunProgress: async () => events, inputQueue: async () => ({ queued: [] }) }) },
       effects: { pendings: { readByOrigin: async () => asked.map(([id, kind]) => ({ ref: ref("pending", id), kind, state: open.includes(id) ? "open" : "settled" })) } } };
     const role = { role_id: HELPER_ROLE_ID, name: "Helper", execution: "operate", host_tools: [], prompts: [] };
-    const port = createPrologueSubagents(runtime as never, async () => ({ path: null, roles: [[HELPER_ROLE_ID, role as never]] }),
+    const port = createPrologueSubagents(() => runtime as never, async () => ({ path: null, roles: [[HELPER_ROLE_ID, role as never]] }),
       { inputs: { supplement: () => undefined }, unconfirmedQueues: new WeakSet(unconfirmed ? [child as never] : []) });
     return (await port.conversation!(parentRef, "child")).phase;
   };

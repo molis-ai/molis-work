@@ -316,7 +316,7 @@ export function createPrologueNodeAdapter(
     }
     release = acquirePrologueStorageOwner(options.storageRoot, options.storageOwner);
     try {
-      const adapter = await initializePrologueNodeAdapter(options, keep);
+      const adapter = await initializePrologueNodeAdapter(options, keep, () => closeAdapter !== undefined && closing !== undefined);
       closeAdapter = adapter.close.bind(adapter);
       adapter.close = close;
       return adapter;
@@ -339,7 +339,7 @@ export function createPrologueNodeAdapter(
   return Object.assign(initialized, { close });
 }
 
-async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions, onFailureClose: (close: () => unknown, nodeStorage?: boolean) => () => Promise<void>) {
+async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions, onFailureClose: (close: () => unknown, nodeStorage?: boolean) => () => Promise<void>, isClosing: () => boolean) {
   // Async context holds only a trusted denial guard, never serializes it in a Run.
   const dispatchGuards: DispatchGuards = new AsyncLocalStorage();
   // Bound once the session records exist; until then no command has a network.
@@ -560,6 +560,11 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const readQuestion = questionReader(runtime);
   const port = createNodePort({ runtime, starts, effects, memoryAuthority, host, options, state, index, dispatchGuards, surfaces, network: roundNetwork, heldByGroup: held, mcpLibrary, platformMemory, credentials, changeBoard, stepBoards, conversationBoards, workGraphs, delegations,
     messages, waitsPort, checkpoints, approvals, schedule, recovery, readQuestion, roundResources, trackTextRun,
+    // Adapter close starts before the SDK cancels a child. A parent read can return during either step.
+    openRuntime() {
+      if (isClosing() || runtime.state === "stopped") throw agentErrors.runtime_closed("The runtime is closing", { key: "common.error.service-stopping" });
+      return runtime;
+    },
     shutdown: async () => {
       await closeMemoryPolicy?.();
       for (const controller of state.actionControllers.values()) controller.abort();

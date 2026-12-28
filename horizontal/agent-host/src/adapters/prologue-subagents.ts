@@ -449,11 +449,11 @@ function childView(
 
 /** SDK owns parent/child identity and the event ledger. This projects and governs subagent attempts and budgets (BL-051). */
 export function createPrologueSubagents(
-  runtime: Runtime,
+  openRuntime: () => Runtime,
   provenanceOf: (run: AgentRunRef) => Promise<PrologueSubagentProvenance>,
   hooks: PrologueSubagentHooks,
 ): NonNullable<PrologueRuntimePort["subagents"]> {
-  const owned = (run: AgentRunRef) => runtime.subagents.list().filter(child => child.parentSession.id === run.session_id && child.parentRun.id === run.run_id);
+  const owned = (run: AgentRunRef) => openRuntime().subagents.list().filter(child => child.parentSession.id === run.session_id && child.parentRun.id === run.run_id);
   const defaultMaxTurns = hooks.defaultMaxTurns ?? DEFAULT_ASSISTANT_BUDGETS.childTurns;
 
   const childOf = (run: AgentRunRef, id: string) => {
@@ -470,7 +470,7 @@ export function createPrologueSubagents(
     return facts;
   };
   const project = async (run: AgentRunRef, child: SubagentHandle): Promise<PrologueSubagentProjection> => {
-    const provenance = await provenanceOf(run), { session, attempts } = await readChildLedger(runtime, child);
+    const provenance = await provenanceOf(run), { session, attempts } = await readChildLedger(openRuntime(), child);
     const view = childView(run, child, provenance, new Map(provenance.roles), defaultMaxTurns, remember(child, childLedgerFacts(attempts)), hooks);
     return { session, attempts, view, personOpenings: provenance.person_openings, retryOpenings: provenance.retry_openings };
   };
@@ -480,7 +480,7 @@ export function createPrologueSubagents(
     const provenance = await provenanceOf(run), roles = new Map(provenance.roles);
     const result: AgentSubagentView[] = [];
     for (const child of children) {
-      const facts = settled.get(child) ?? remember(child, childLedgerFacts((await readChildLedger(runtime, child)).attempts));
+      const facts = settled.get(child) ?? remember(child, childLedgerFacts((await readChildLedger(openRuntime(), child)).attempts));
       result.push(childView(run, child, provenance, roles, defaultMaxTurns, facts, hooks));
     }
     return result;
@@ -491,7 +491,7 @@ export function createPrologueSubagents(
     async listForRuns(parents, readParent) {
       const key = (sessionId: string, runId: string) => JSON.stringify([sessionId, runId]);
       const groups = new Map(parents.map(parent => [key(parent.session_id, parent.run_id), { parent, children: [] as SubagentHandle[] }]));
-      for (const child of runtime.subagents.list()) {
+      for (const child of openRuntime().subagents.list()) {
         groups.get(key(child.parentSession.id, child.parentRun.id))?.children.push(child);
       }
       const views: AgentSubagentView[] = [];
@@ -503,8 +503,8 @@ export function createPrologueSubagents(
       return views;
     },
     sessionOf: (run, id) => childOf(run, id).session.id,
-    parentSession: child => runtime.subagents.list().find(one => one.session.id === child)?.parentSession.id,
-    resultCandidates: parentSessionIds => runtime.subagents.list().flatMap(child => {
+    parentSession: child => openRuntime().subagents.list().find(one => one.session.id === child)?.parentSession.id,
+    resultCandidates: parentSessionIds => openRuntime().subagents.list().flatMap(child => {
       if (child.queued || !parentSessionIds.has(child.parentSession.id)) return [];
       const parent_run = { session_id: child.parentSession.id, run_id: child.parentRun.id };
       const settled = ["completed", "failed", "cancelled"].includes(child.state);
@@ -512,7 +512,7 @@ export function createPrologueSubagents(
         .filter(attempt => attempt.id !== child.unstartedRun)
         .map(attempt => ({ parent_run, subagent_id: child.ref.id, attempt_run_id: attempt.id }));
     }),
-    ...subagentConversation(runtime, childOf, project, hooks),
+    ...subagentConversation(openRuntime(), childOf, project, hooks),
   };
 }
 

@@ -6,7 +6,6 @@ import { createPrologueCompactor } from "./prologue-round-lifecycle.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 import { fencedMaterialText, joinMaterialText, MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { appliedSupplements, steerNotice } from "./prologue-subagents.js";
 import { CHILD_RETRY, PARKED_ANSWER, ROLE_POINTER } from "../run-prompts.js";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { DEFAULT_MODEL_IDLE_MINUTES } from "@molis-ai/molis-work-contracts/services/models";
@@ -19,14 +18,14 @@ import { rolePromptReader } from "./prologue-model-switch.js";
 import { stopSdkRun } from "./prologue-common.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { bindExistingWorkDelegation } from "./prologue-delegations.js";
-import { SUBTASK_AUTHORITY_KEYS, subagentAuthorityProblem } from "./prologue-subagents.js";
 import { answerPending, readPendingQuestion, childQuestionScope } from "./prologue-questions.js";
 import { realpath } from "node:fs/promises";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { watchReplyIds } from "./prologue-reply-ids.js";
 import { watchSourceLinks } from "./prologue-source-links.js";
 import { runModelParams } from "./prologue-common.js";
-import { createPrologueSubagents, childGrant, SUBAGENT_DEFAULT_MAX_ATTEMPTS, type PrologueSubagentHooks } from "./prologue-subagents.js";
+import { appliedSupplements, childGrant, createPrologueSubagents, steerNotice, subagentAuthorityProblem,
+  SUBAGENT_DEFAULT_MAX_ATTEMPTS, SUBTASK_AUTHORITY_KEYS, type PrologueSubagentHooks } from "./prologue-subagents.js";
 import type { PrologueRuntimePort } from "./prologue.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import { agentErrors } from "../errors.js";
@@ -401,7 +400,7 @@ async function continueSubagentAttempt(
 
 export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["subagents"]> {
   const restoreRole = childRoleRestorer(deps.runtime, deps.options.budgets);
-  const port = createPrologueSubagents(deps.runtime, async run => {
+  const port = createPrologueSubagents(deps.openRuntime, async run => {
       const index = await deps.index.read(run.session_id), attempts = index?.attempts.filter(attempt => attempt.run_id === run.run_id) ?? [], attempt = attempts[0];
       if (!attempt || !attempt.frozen.directory && !attempt.frozen.action_gateway) throw agentErrors.directory_unauthorized("Parent lacks a directory or action gateway", { key: "common.error.invalid" });
       return {
@@ -485,16 +484,17 @@ export function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePo
       }, restoreRole));
     },
     async subscribe(run, changed) {
+      const { effects: { pendings }, subagents } = deps.openRuntime();
+      // A decision is no event of the child's: what it allowed may run for long before the next one.
+      const asked = () => subagents.list().filter(child => child.parentSession.id === run.session_id && child.parentRun.id === run.run_id)
+        .flatMap(child => pendings.openOf(child.session.id).map(one => one.ref.id)).sort().join();
+      let before = asked();
       const listen = (parentRunId: string, kind?: "delta") => { if (parentRunId === run.run_id) changed(kind); };
       deps.state.subagentListeners.add(listen);
-      const stopSdk = deps.runtime.subagents.subscribe(event => {
+      const stopSdk = subagents.subscribe(event => {
         if (event.handle.parentRun.id === run.run_id) changed();
       });
-      // A decision is no event of the child's: what it allowed may run for long before the next one.
-      const asked = () => deps.runtime.subagents.list().filter(child => child.parentSession.id === run.session_id && child.parentRun.id === run.run_id)
-        .flatMap(child => deps.runtime.effects.pendings.openOf(child.session.id).map(one => one.ref.id)).sort().join();
-      let before = asked();
-      const stopPendings = deps.runtime.effects.pendings.subscribe(() => { const now = asked(); if (now !== before) { before = now; changed(); } });
+      const stopPendings = pendings.subscribe(() => { const now = asked(); if (now !== before) { before = now; changed(); } });
       return () => { deps.state.subagentListeners.delete(listen); stopSdk(); stopPendings(); };
     },
     command: async (run, id, input, control) => {

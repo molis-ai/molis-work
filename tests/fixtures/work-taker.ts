@@ -83,7 +83,7 @@ export function workTaker(at: () => { readonly host: AgentHost; readonly adapter
   } } as unknown as BoundActionClient;
   return { taker, takers, client, owner, authority, slots,
     /** What the Host needs up for a round there (`dispatch/kept.ts`): this one, unless it is off, and whoever handed the part out as `giver` has it. */
-    parts: (failed: (error: unknown) => void, giver: () => Promise<{ release(): void } | null> = async () => ({ release() {} })): PartKeeper => ({ failed: (_session, error) => failed(error),
+    parts: (closing: AbortSignal, failed: (error: unknown) => void, giver: () => Promise<{ release(): void } | null> = async () => ({ release() {} })): PartKeeper => ({ closing, failed: (_session, error) => failed(error),
       keepUp: async (_space, plugin, as) => { if (as === "giver") return giver(); if (plugin === TAKER && !taker.on) return null; let held = true; const count = (by: number) => { taker.kept.set(plugin, (taker.kept.get(plugin) ?? 0) + by); }; count(1); return { release() { if (held) { held = false; count(-1); } } }; } }),
     /** One of its conversations goes on by itself: the runtime asks, and it starts the round like the last. */
     goOn: async (request: Parameters<typeof goOn>[1]) => taker.refuses ? { refused: { code: taker.refuses } } : goOn(at().host, request, owner, { ...authority(), startedBy: "job" }) };

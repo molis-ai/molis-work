@@ -47,8 +47,10 @@ async function bench(t: TestContext, script: { assistant: Reply[]; maker: Reply[
   let host!: AgentHost;
   const at = () => ({ host, adapter: opened.at(-1)!.adapter }), { takers, client, taker, goOn, parts: kept } = workTaker(at, home, { project_id: PROJECT.project_id, actor_id: "web-user" });
   const roles = { in_project: false, members: [], defaults: { personal: null, project: null }, effective: { kind: "assistant" }, originals: [], plugin_roles: [] } as unknown as CharacterRoleCatalog;
+  let closing: AbortController;
   const open = async () => {
-    host = new AgentHost({ prompts: declaredPrompts, reviews: queue, parts: kept(error => { throw error; }) });
+    closing = new AbortController();
+    host = new AgentHost({ prompts: declaredPrompts, reviews: queue, parts: kept(closing.signal, error => { throw error; }) });
     const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.assistant-handover", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
       checks: { directoryAuthorized: async (_project, path) => path === home, holdWorkspaceDirectory: async (_project, path) => path === home ? { identity: "folder", beforeEffect: async () => {}, assertCurrent: () => {} } : undefined },
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
@@ -62,7 +64,7 @@ async function bench(t: TestContext, script: { assistant: Reply[]; maker: Reply[
     opened.push({ service, adapter });
     return service;
   };
-  const close = async () => { const { service, adapter } = opened.at(-1)!; service.close(); await adapter.close(); };
+  const close = async () => { closing.abort(); const { service, adapter } = opened.at(-1)!; service.close(); await adapter.close(); };
   let service = await open();
   t.after(async () => { await close(); await local.close(); await rm(home, { recursive: true, force: true }); });
   const say = async (text: string, work_id?: string) => (await service.send({ text, request_id: randomUUID(), ...(work_id ? { work_id } : {}) }, { project_ref: PROJECT })).work.work_id;

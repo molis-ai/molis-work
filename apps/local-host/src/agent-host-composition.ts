@@ -166,7 +166,8 @@ export function composeAgentHost(given: AgentHostCompositionOptions): AgentHostC
   const home = options.homeDirectory ?? resolveConfiguredHome();
   /** Whether a plugin's AI may work there now, up or asleep: one answer for who is started for a part, and for what of theirs ends. */
   const worksNow = (plugin: { readonly plugin_id: string; readonly project_id: string }) => mayWork(home, () => permissions, plugin);
-  const agentHost = createAgentHostInstance(options, permissions, worksNow, () => works);
+  const closing = new AbortController();
+  const agentHost = createAgentHostInstance(options, permissions, worksNow, () => works, closing.signal);
 
   let prologue: PrologueNodeAdapter | undefined;
   let initialization: ReturnType<typeof createPrologueNodeAdapter> | undefined;
@@ -174,7 +175,6 @@ export function composeAgentHost(given: AgentHostCompositionOptions): AgentHostC
   let markStarted!: () => void;
   const started = new Promise<void>(resolve => { markStarted = resolve; });
   let disposed = false, disposal: Promise<void> | undefined;
-  const closing = new AbortController();
   // The runtime is the Host's, not the first caller's: it starts in the context the Host was composed in, so the timers and
   // listeners it keeps for its whole life hold no call's async context (and no plugin's caller after that plugin stops, BL-359).
   const inHostContext = AsyncLocalStorage.snapshot();
@@ -296,6 +296,7 @@ function createAgentHostInstance(
   permissions: UnifiedPermissionService,
   worksNow: (plugin: { readonly plugin_id: string; readonly project_id: string }) => boolean | undefined,
   works: () => AgentWorks,
+  closing: AbortSignal,
 ): AgentHost {
   // A round starts in its open project, so its reference is the open one; the catalog finds a project that is not open.
   const roundProject = async (projectId: string): Promise<LocalHostProjectReference | undefined> => {
@@ -314,6 +315,7 @@ function createAgentHostInstance(
       return reference ? projectGuidanceEntries(options.localHost, reference) : [];
     },
     parts: {
+      closing,
       async keepUp(space, plugin_id, as) {
         // An Agent of the platform's own is always there.
         if (isPlatformAgent(plugin_id)) return { release() {} };

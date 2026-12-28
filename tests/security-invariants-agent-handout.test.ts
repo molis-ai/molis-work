@@ -756,6 +756,81 @@ test("S-agent-handout a plugin is kept up for as long as a helper of a round of 
   assert.deepEqual(w.failures, []);
 });
 
+function withWorkingHelper(t: import("node:test").TestContext, work: Promise<void>) {
+  return world(t, {
+    parent: [() => step, () => ({ name: "delegate-work", input: { subagent: { instruction: "CHECK_THE_FIGURES of March.", idempotencyKey: "March", background: true } } }), () => "Handed out."],
+    part: [async () => { await work; return "March is right."; }],
+  });
+}
+
+for (const when of ["watching", "still subscribing", "read fails"] as const)
+  test(`S-agent-handout a helper holds the plugin until the Host closes or its observation fails: ${when}`, { timeout: 60_000 }, async t => {
+    const work = Promise.withResolvers<void>(), listen = Promise.withResolvers<void>(), watching = Promise.withResolvers<void>();
+    t.after(() => { work.resolve(); listen.resolve(); });
+    const w = await withWorkingHelper(t, work.promise);
+    const kept = () => w.taker.kept.get(OWNER.plugin_id) ?? 0;
+    const port = w.adapter.subagents!, subscribe = port.subscribe!.bind(port);
+    const failure = new Error("Cannot read the child session");
+    let removed = 0, reads = 0, notify: () => void;
+    const list = port.list.bind(port);
+    port.list = run => { reads++; return list(run); };
+    port.subscribe = async (run, changed) => {
+      notify = changed;
+      const off = await subscribe(run, changed);
+      watching.resolve();
+      if (when === "still subscribing") await listen.promise;
+      if (when === "read fails") {
+        const list = port.list;
+        port.list = async () => { port.list = list; throw failure; };
+      }
+      return () => { removed++; off(); };
+    };
+    await w.ended((await w.start("WRITE_THE_REPORT")).ref);
+    await until(() => w.seen.part.length);
+    await watching.promise;
+    if (when !== "read fails") {
+      assert.equal(kept(), 1);
+      await w.restart();
+      assert.equal(kept(), 0);
+      const before = reads;
+      notify!();
+      assert.equal(reads, before, "a late event must not start a read on the closed Host");
+      listen.resolve();
+    }
+    await until(() => removed === 1 && kept() === 0);
+    assert.deepEqual(w.failures, when === "read fails" ? [failure] : []);
+  });
+
+for (const when of ["at the start of", "during", "after"] as const)
+  test(`S-agent-handout a parent read returning ${when} close cannot open the helper ledger or subscribe to it`, { timeout: 60_000 }, async t => {
+    const resume = Promise.withResolvers<void>(), work = Promise.withResolvers<void>();
+    t.after(() => { resume.resolve(); work.resolve(); });
+    const w = await withWorkingHelper(t, work.promise);
+    const { ref } = await w.start("WRITE_THE_REPORT");
+    await w.ended(ref);
+    await until(() => w.seen.part.length);
+    const old = w.adapter, read = old.read.bind(old), port = old.subagents!;
+    const off = await port.subscribe!(ref, () => { if (when === "during") resume.resolve(); });
+    let waiting = 0;
+    old.read = async run => {
+      const value = await read(run);
+      waiting++;
+      await resume.promise;
+      return value;
+    };
+    const checks = Promise.allSettled([port.list(ref), port.subscribe!(ref, () => assert.fail("no subscription on a closed Host"))]);
+    old.read = read;
+    await until(() => waiting === 2);
+    const closing = w.restart();
+    if (when === "at the start of") resume.resolve();
+    if (when === "after") { await closing; resume.resolve(); }
+    const results = await checks;
+    off();
+    await closing;
+    assert.deepEqual(results.map(one => one.status === "rejected" ? one.reason.code : "attached"), ["agent.runtime_closed", "agent.runtime_closed"]);
+    assert.deepEqual(w.failures, []);
+  });
+
 test("a place in line is not lost to a round that never had one", () => {
   const granted: string[] = [], slots = new DispatchSlots({ apart: run => run(), limit: () => 1, onLimit: () => () => {}, changed: () => {}, failures: { failed: (_key, error) => { throw error; }, worked: () => {} } });
   slots.reserve("first");

@@ -89,10 +89,12 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
     clear: async build_uuid => { for (const key of [...sandboxes.keys()]) if (key.startsWith(build_uuid)) { cleared.push(key); sandboxes.delete(key); } },
   };
   let host!: AgentHost, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, rounds!: PluginStudioRounds, slots!: DispatchSlots, service!: ActionService, running = true;
+  let closing: AbortController;
   const open = async () => {
+    closing = new AbortController();
     running = true;
     slots = new DispatchSlots({ apart: outsidePluginAction, limit: () => limit, onLimit: changed => { limitChanged = changed; return () => {}; }, changed: () => {}, failures: { failed: (_key, error) => failures.push(error), worked: () => {} } });
-    host = new AgentHost({ prompts: homePrompts(home), permissions, reviews: queue, parts: { keepUp: async () => ({ release() {} }), failed: (_id, error) => { failures.push(error); } } });
+    host = new AgentHost({ prompts: homePrompts(home), permissions, reviews: queue, parts: { closing: closing.signal, keepUp: async () => ({ release() {} }), failed: (_id, error) => { failures.push(error); } } });
     adapter = await createPrologueNodeAdapter({ permissions, boardPermission: hostBoardPermission(permissions), app: { appId: "io.molis.studio-team", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
       checks: { directoryAuthorized: async (_project, path) => rounds.holdFolder(path) !== undefined, holdWorkspaceDirectory: async (_project, path) => rounds.holdFolder(path) },
       modelConfiguration: async chosen => ({ protocol: "anthropic-compatible", endpoint, model: chosen?.model_id ?? "default-model", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
@@ -106,7 +108,7 @@ export async function studioWorld(t: TestContext, script: Partial<Record<string,
     service.registerProvider(pluginStudioActionProvider(home, partition, { agent: () => made, sandbox: () => sandbox }));
     registerEmptySkillCatalog(service);
   };
-  const close = async () => { running = false; await adapter.close(); slots.close(); };
+  const close = async () => { closing.abort(); running = false; await adapter.close(); slots.close(); };
   await open();
   t.after(async () => { await close().catch(() => {}); await rm(home, { recursive: true, force: true }); });
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [...PLUGIN_STUDIO_PERMISSIONS], locale: "en" };

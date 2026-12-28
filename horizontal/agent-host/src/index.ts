@@ -460,7 +460,7 @@ export class AgentHost implements AgentHostApi {
   async heldThere({ project_id: space, plugin_id }: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionOwner, "project_id" | "plugin_id">, session: AgentSessionRef): Promise<void> {
     const boards = this.adapter(session.runtime_id).collaboration?.boards;
     if (!boards || !this.#parts || !(await takenFor(boards, session.session_id))?.round) return;
-    (await keptFor(boards, this.#parts.keepUp, session.session_id, { space, plugin_id, part: true }))?.release();
+    (await keptFor(boards, this.#parts, session.session_id, { space, plugin_id, part: true }))?.release();
   }
 
   /** Host composition only. The same runtime owner serves both decisions and management. */

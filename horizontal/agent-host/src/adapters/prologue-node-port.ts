@@ -106,6 +106,7 @@ export interface PortDeps extends RunDeps {
   readonly recovery: ReturnType<typeof createPrologueRecovery>;
   readonly checkpoints: ReturnType<typeof createPrologueCheckpoints> | undefined;
   readonly readQuestion: (run: AgentRunRef, id: string, revision: number) => ReturnType<Runtime["effects"]["pendings"]["read"]> extends Promise<infer P> ? Promise<NonNullable<P>> : never;
+  openRuntime(): Runtime;
   readonly shutdown: PrologueRuntimePort["shutdown"];
 }
 

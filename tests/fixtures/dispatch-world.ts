@@ -81,11 +81,13 @@ export async function world(t: TestContext, script: { parent: Array<(body: Body)
   };
   // The Host closes both.
   let there: PluginDispatches | undefined;
-  const closeScenes = () => { dispatches.close(); there?.close(); };
+  let closing: AbortController;
+  const closeScenes = () => { closing.abort(); dispatches.close(); there?.close(); };
   let turnedOff!: () => Promise<void>;
   const startPlugin = () => { active = true; asleep = false; stop = new AbortController(); dispatches = bind(); };
   const open = async () => {
-    host = new AgentHost({ prompts: declaredPrompts, reviews: queue, parts: theirs.parts(error => { failures.push(error); }, async () => {
+    closing = new AbortController();
+    host = new AgentHost({ prompts: declaredPrompts, reviews: queue, parts: theirs.parts(closing.signal, error => { failures.push(error); }, async () => {
       if (!leave || !active && !asleep) return null;
       if (!active) { giver.woken++; startPlugin(); }
       let held = true;

@@ -415,7 +415,7 @@ export async function launchAgentRun(
     const images = await attachedImages(request, authority);
     const checkGoal = ownAction<AgentGoalCheckInput, AgentGoalCheckResult>(source, request, rules.done.done_action);
     // Whoever the round needs is up until it is over, and one that is off lets no round of its part begin (C-09).
-    if (ctx.parts) kept = await keptFor(adapter.collaboration?.boards, ctx.parts.keepUp, session_id, { space: request.project_id, plugin_id: request.plugin_id, part });
+    if (ctx.parts) kept = await keptFor(adapter.collaboration?.boards, ctx.parts, session_id, { space: request.project_id, plugin_id: request.plugin_id, part });
     await beforeStart();
     // Everything was checked: a default location not made yet is made now, before the Runtime is asked to run in it.
     if (place?.kind === "folder" && request.directory) await authority.prepareFolder?.(request.directory.canonical_path);
@@ -472,7 +472,7 @@ export async function launchAgentRun(
       await adapter.control(handle.ref, { kind: "cancel" });
       throw agentErrors.role_execution_exceeded("Runtime widened the frozen role, run cancelled", { key: "common.error.invalid" });
     }
-    kept?.follow(adapter, handle.ref, error => { ctx.parts!.failed(handle.ref.session_id, error); });
+    kept?.follow(adapter, handle.ref);
     // Not kept, it is told once more: nothing is lost by it.
     await handing?.started().catch(() => undefined);
     ctx.host.dispatches(session.owner)?.began(handle);

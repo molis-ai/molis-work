@@ -36,7 +36,7 @@ type WorkspacePathPlace =
 const PERSON_BOUND_BY = LOCAL_PERSON_ACTOR_ID;
 const isPersonBoundBy = (boundBy: string) => boundBy === PERSON_BOUND_BY;
 const toolBoundBy = (actorId: string) => `binding:${actorId}`;
-const inside = (relative: string) => relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+const inside = (relative: string) => relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 const WORKSPACE_SELECT = "SELECT workspace_id, canonical_path, realpath_verified, display_name FROM workspaces";
 
 function resolveThroughExistingParent(absolute: string): string {

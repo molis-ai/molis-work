@@ -143,7 +143,7 @@ export function partitionEnablementOwner(db: ProjectsSqliteDatabase, options: Pa
   db.prepare("SELECT partition_id,plugin_id,enabled,changed_at FROM partition_enablement LIMIT 0").all();
   db.prepare("SELECT partition_id,plugin_id,disabled_at FROM partition_plugins LIMIT 0").all();
   return {
-    authorize: options.authorize,
+    authorize: () => options.authorize(),
     belongsToProject: (key: string, projectId: string) => parsePartitionEnablementKey(key, options).partition_id === projectId,
     canUpload: (key: string) => {
       const partitionId = parsePartitionEnablementKey(key, options).partition_id;
@@ -225,10 +225,11 @@ export function validatePortableProject(key: string, value: unknown, options: Pr
 
 /** Projects owns the portable projection; Storage supplies only its ordinary journal/transaction machinery. */
 export function projectReplicationOwner(db: ProjectsSqliteDatabase, options: ProjectReplicationOptions) {
-  options.authorize();
+  const authorize = () => options.authorize();
+  authorize();
   db.prepare("SELECT project_id,display_name,created_at,updated_at FROM projects LIMIT 0").all();
   return {
-    authorize: options.authorize,
+    authorize,
     ...(options.team ? { authorizeKey(key: string, value?: unknown) { validateProjectSyncKey(key, options); if (value != null) validatePortableProject(key, value, options); } } : {}),
     readTeamMembership(key: string): readonly string[] { validateProjectSyncKey(key, options); return teamPartitionMembers(db, key); },
     belongsToProject: (key: string, projectId: string) => { options.authorize(); return key === projectId; },
@@ -257,7 +258,7 @@ export function projectReplicationOwner(db: ProjectsSqliteDatabase, options: Pro
         validateProjectSyncKey(key, options);
         if (!options.authorizeLifecycle) throw catalogErrors.sync_project_lifecycle("Project deletion requires lifecycle authorization", { key: "common.error.conflict" });
         options.authorizeLifecycle(key, true);
-        applySyncedProjectRecycle(db, key, true, options.authorize);
+        applySyncedProjectRecycle(db, key, true, authorize);
         if (options.extrasDb) writeReplicaExtras(options.extrasDb, key, undefined);
         return;
       }
@@ -266,11 +267,11 @@ export function projectReplicationOwner(db: ProjectsSqliteDatabase, options: Pro
       if (isProjectRecycled(db, key)) {
         if (!options.authorizeLifecycle) throw catalogErrors.sync_project_scope("Project restoration requires lifecycle authorization", { key: "common.error.forbidden" });
         options.authorizeLifecycle(key, false);
-        applySyncedProjectRecycle(db, key, false, options.authorize);
+        applySyncedProjectRecycle(db, key, false, authorize);
       }
       options.authorize();
       db.prepare("UPDATE projects SET display_name=?,created_at=?,updated_at=? WHERE project_id=?").run(next.project.title, next.project.created_at, next.project.updated_at, key);
-      if ("plugins" in next) applyTeamPartitionMembers(db, key, next.plugins, next.project.updated_at, options.authorize);
+      if ("plugins" in next) applyTeamPartitionMembers(db, key, next.plugins, next.project.updated_at, authorize);
       if (options.extrasDb) writeReplicaExtras(options.extrasDb, key, extras as Record<string, unknown> | undefined);
     },
   };

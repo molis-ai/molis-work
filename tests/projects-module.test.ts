@@ -378,3 +378,44 @@ test("113-B1 D-01 / Q5 default initial project plugins come from the UUID list t
   assert.deepEqual(projectsExports.defaultInitialProjectPluginIds(catalog, []), [], "no list means no defaults");
   assert.deepEqual(projectsExports.defaultInitialProjectPluginIds(catalog, ["00000000-0000-4000-8000-0000000000ff"]), [], "an unknown UUID is skipped");
 });
+
+test("catalog sync keeps its authority on forwarded checks, team membership changes and recycling", () => {
+  withTwoProjects(({ db, projects, first }) => {
+    const denied = new Error("project access was withdrawn");
+    class CatalogAccess {
+      readonly spaceId = "team:example";
+      readonly actorId = "alice";
+      readonly excludedProjectIds: readonly string[] = [];
+      readonly team = true;
+      readonly decisions: boolean[] = [];
+      #current = true;
+      revoke() { this.#current = false; }
+      authorize() { if (!this.#current) throw denied; }
+      authorizeLifecycle(id: string, recycled: boolean) {
+        this.authorize();
+        assert.equal(id, first);
+        this.decisions.push(recycled);
+      }
+    }
+    const access = new CatalogAccess();
+    const owner = projectsExports.projectReplicationOwner(db, access);
+    const enablement = projectsExports.partitionEnablementOwner(db, access);
+    owner.authorize();
+    enablement.authorize();
+    const initial = owner.read(first)!;
+    const pages = builtinPluginUuid("pages");
+    projects.lifecycle.transaction(() => owner.apply(first, { ...initial, plugins: [pages] }));
+    assert.deepEqual(owner.readTeamMembership(first), [pages]);
+    projects.lifecycle.transaction(() => owner.apply(first, null));
+    assert.equal(owner.read(first), null);
+    projects.lifecycle.transaction(() => owner.apply(first, initial));
+    assert.deepEqual(access.decisions, [true, false]);
+    assert.deepEqual(owner.readTeamMembership(first), []);
+    access.revoke();
+    assert.throws(() => owner.authorize(), error => error === denied);
+    assert.throws(() => enablement.authorize(), error => error === denied);
+    assert.throws(() => projects.lifecycle.transaction(() => owner.apply(first, null)), error => error === denied);
+    assert.equal(projects.query.getProject(first).display_name, initial.project.title);
+    assert.deepEqual(access.decisions, [true, false]);
+  });
+});

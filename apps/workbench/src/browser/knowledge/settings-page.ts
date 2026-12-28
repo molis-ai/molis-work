@@ -68,6 +68,8 @@ const suggested = (card: KnowledgeCardRecord, field: KnowledgeEditableField): st
  */
 type Draft = Partial<Pick<KnowledgeCardRecord, KnowledgeEditableField>>;
 const drafts = /* @__PURE__ */ new Map<string, Draft>();
+// The detail may be redrawn while a save is pending. Its old card is no longer a baseline for the submitted fields.
+const savingFields = /* @__PURE__ */ new Map<string, ReadonlySet<KnowledgeEditableField>>();
 
 function renderDetailBanners(box: HTMLElement, card: KnowledgeCardRecord, host: KnowledgeDetailHost): void {
   const uiText = globalThis.t;
@@ -147,7 +149,7 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
     const changed = () => {
       const value = inputs.get(field)!();
       ownDraft = { ...drafts.get(key), [field]: value };
-      if (JSON.stringify(value) === JSON.stringify(card[field])) delete ownDraft[field];
+      if (!savingFields.get(key)?.has(field) && JSON.stringify(value) === JSON.stringify(card[field])) delete ownDraft[field];
       if (Object.keys(ownDraft).length) drafts.set(key, ownDraft); else drafts.delete(key);
       dirty();
     };
@@ -213,27 +215,33 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
   }
 
   async function save(change: Record<string, unknown>, done: string, allowUndo = true) {
-    if (submitting) return;
+    if (submitting || savingFields.has(key)) return;
     setSubmitting(true);
+    const changed = new Set<KnowledgeEditableField>(change.adopt as KnowledgeEditableField[] | undefined);
     const previous: Record<string, unknown> = {};
     for (const k of ["title", "brief", "keywords"] as const) {
-      if (Object.hasOwn(change, k)) previous[k] = k === "keywords" ? [...card.keywords] : card[k];
+      if (!Object.hasOwn(change, k)) continue;
+      changed.add(k);
+      previous[k] = k === "keywords" ? [...card.keywords] : card[k];
     }
+    savingFields.set(key, changed);
     // Undo belongs to the editor that submitted the save. A later editor owns its own drafts.
     const submitted = allowUndo ? drafts.get(key) : ownDraft;
     try {
       const saved = await host.api<KnowledgeCardRecord>("/edit", { subject: card.subject, ...change });
       // What was saved, or given back to organizing, is no longer a draft; what else the person typed stays one.
       const left = { ...drafts.get(key) };
-      for (const k of [...Object.keys(change), ...(change.adopt as KnowledgeEditableField[] | undefined) ?? []]) {
-        const field = k as KnowledgeEditableField;
-        if ((allowUndo || submitted === drafts.get(key)) && left[field] === submitted?.[field]) delete left[field];
+      for (const field of changed) {
+        const unchanged = (allowUndo || submitted === drafts.get(key)) && left[field] === submitted?.[field];
+        if (unchanged || JSON.stringify(left[field]) === JSON.stringify(saved[field])) delete left[field];
       }
       if (Object.keys(left).length) drafts.set(key, left); else drafts.delete(key);
       host.replaced(saved);
-      host.toast(done, allowUndo && Object.keys(previous).length ? () => save(previous, uiText.text("common.reading.undone"), false) : undefined);
+      const canUndo = allowUndo && Object.keys(previous).length > 0;
+      host.toast(canUndo && drafts.has(key) ? uiText.text("workbench.knowledge-detail.saved-with-draft") : done,
+        canUndo ? () => save(previous, uiText.text("common.reading.undone"), false) : undefined);
     } catch (error) { host.fail(error); }
-    finally { setSubmitting(false); }
+    finally { savingFields.delete(key); setSubmitting(false); }
   }
   async function exclude(excluded: boolean, allowUndo = true) {
     if (submitting) return;

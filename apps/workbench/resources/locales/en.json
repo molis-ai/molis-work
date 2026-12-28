@@ -8721,6 +8721,7 @@
     "workbench.knowledge-detail.reads-cannot-be-loaded-right-now": "Access history is temporarily unavailable.",
     "workbench.knowledge-detail.save-card": "Save card",
     "workbench.knowledge-detail.saved": "Saved",
+    "workbench.knowledge-detail.saved-with-draft": "Your changes were saved. Edits made since then are still unsaved.",
     "workbench.knowledge-detail.section-notes-count": "Section summaries ({count})",
     "workbench.knowledge-detail.suggestion-adopted": "Suggestion accepted. AI can update this field the next time it organizes the material.",
     "workbench.knowledge-detail.title": "Title",

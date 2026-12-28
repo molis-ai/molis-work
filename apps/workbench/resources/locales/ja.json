@@ -7905,6 +7905,7 @@
     "workbench.knowledge-detail.reads-cannot-be-loaded-right-now": "現在、参照履歴を読み込めません。",
     "workbench.knowledge-detail.save-card": "カードを保存",
     "workbench.knowledge-detail.saved": "保存しました",
+    "workbench.knowledge-detail.saved-with-draft": "送信した内容を保存しました。その後の変更はまだ保存されていません。",
     "workbench.knowledge-detail.section-notes-count": "セクション要約（{count} 件）",
     "workbench.knowledge-detail.suggestion-adopted": "提案を採用しました。次の整理から、この項目は AI が更新できます。",
     "workbench.knowledge-detail.title": "タイトル",

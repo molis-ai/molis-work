@@ -73,6 +73,39 @@ test("undo on a saved card restores the server value and keeps a newer draft in 
   }
 });
 
+test("editing back to the previous title during a save keeps that choice, even after reopening the card", { timeout: 90_000 }, async t => {
+  const b = await openKnowledge(t); if (!b) return;
+  await b.evaluate(`(() => {
+    window.toggleCard = () => [...document.querySelectorAll(".knowledge-title")].find(node => node.textContent.startsWith("Atlas")).click();
+    window.typeTitle = value => {
+      const el = document.querySelector("[data-knowledge-field=title]");
+      el.value = value; el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+    const original = molisWorkRequest;
+    window.edits = [];
+    window.molisToast = message => { window.feedback = message; };
+    window.molisWorkRequest = Object.assign(async (path, init) => {
+      if (path.endsWith("/knowledge/edit")) { edits.push(init.body.title); await pendingTitle.promise; }
+      return original(path, init);
+    }, original);
+    toggleCard();
+  })()`);
+  for (const reopen of [false, true]) {
+    await b.evaluate('window.pendingTitle = Promise.withResolvers(); typeTitle("Atlas saved"); document.querySelector(".knowledge-fields").requestSubmit()');
+    if (reopen) await b.evaluate("toggleCard(); toggleCard()");
+    await b.evaluate('typeTitle("Atlas"); pendingTitle.resolve()');
+    await b.waitFor('[...document.querySelectorAll(".knowledge-title")].some(n => n.textContent === "Atlas saved")');
+    assert.equal(await b.evaluate("document.querySelector('[data-knowledge-field=title]').value"), "Atlas");
+    assert.equal(await b.evaluate("document.querySelector('[data-knowledge-detail]').hasAttribute('data-knowledge-dirty')"), true);
+    assert.equal(await b.evaluate("window.feedback"), pageText("zh")("workbench.knowledge-detail.saved-with-draft"));
+    await b.evaluate("toggleCard(); toggleCard(); document.querySelector('.knowledge-fields').requestSubmit()");
+    await b.waitFor('[...document.querySelectorAll(".knowledge-title")].some(n => n.textContent === "Atlas")');
+    assert.equal(await b.evaluate("document.querySelector('[data-knowledge-detail]').hasAttribute('data-knowledge-dirty')"), false);
+  }
+  assert.deepEqual(await b.evaluate("edits"), ["Atlas saved", "Atlas", "Atlas saved", "Atlas"]);
+  assert.ok((await b.list()).cards.some(card => card.title === "Atlas"));
+});
+
 test("editing the brief keeps the original multiline title and issues only one save", { timeout: 90_000 }, async t => {
   const b = await openKnowledge(t); if (!b) return;
   const subject = (await b.list()).cards.find(card => card.title === "Atlas")!.subject;

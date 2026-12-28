@@ -3,7 +3,7 @@ import { format, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { afterPress } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { WorkPath, WorkPathNow } from "@molis-ai/molis-work-contracts/services/mainline";
 import {
-  renderMatterJot, renderMatterList, renderMatterRename, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading,
+  renderAwayFoot, renderAwayGroups, renderMatterJot, renderMatterList, renderMatterRename, renderMattersEmpty, renderMattersFailed, renderMattersHead, renderMattersLoading,
   renderPath, renderPathRail, renderPathStrip,
 } from "../../matters-parts.js";
 import { MATTERS_STYLES } from "../../styles/matters.js";
@@ -19,6 +19,8 @@ import {
   type Just, type SettledStep,
 } from "./model.js";
 import type { MattersHost } from "./ports.js";
+import { createAway, isAway } from "./away.js";
+import { createAwayScene, type AwayScene } from "./away-scene.js";
 import { createLinkScene, type LinkScene } from "./link-scene.js";
 import { boardWait, createRelationReader, type Linked, linkedNow, matterKin, otherOf, sceneView } from "./relations.js";
 
@@ -124,6 +126,9 @@ interface MattersControls {
   finish(step: WorkPathNow, completed?: boolean): Promise<void>;
   note(name: string, again: () => void): Promise<void>;
   change(to: string, body: Record<string, unknown>, focus?: string): Promise<boolean>;
+  /** The matters of other projects, in the personal space. */
+  readonly away: ReturnType<typeof createAway>;
+  chooseProjects(): void;
   /** Both matters of a relation come to the front of the page. */
   link(id: string): void;
   /** Takes back what was settled about two matters. */
@@ -141,6 +146,8 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   const menu = state.menu?.contains(target) ? state.menu : null, surface = menu ?? state.page;
   if (Date.now() < state.calm && target.closest('[data-stop="now"]')) { event.preventDefault(); event.stopImmediatePropagation(); return; }
   const read = path(), at = (key: string | undefined) => read.now.find(step => step.key === key), data = target.dataset;
+  // One of another project stands first here and nowhere else: its project is not told.
+  const lookAt = (step: WorkPathNow) => { state.stood = step; draw(); holdCalm(250); surface?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true }); };
   const chooseFirst = (step: Omit<WorkPathNow, "reason">) => void change("/api/mainline/first", { subject: step.subject }).then(done => {
     if (!done) return;
     state.stood = { ...step, reason: { code: "chosen" } }; draw(); holdCalm(250); surface?.querySelector<HTMLElement>(".mt-title")?.focus({ preventScroll: true });
@@ -163,11 +170,14 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   else if ("mtJot" in data) openJot(target);
   else if ("mtArrange" in data) openArrange(ports(), target);
   else if (data.mtOff) { const step = at(data.mtOff); if (step) host.line.putOff(step, target, menu ?? document.body); }
+  else if ("mtAway" in data) ctrl.chooseProjects();
+  else if (data.mtGo && ctrl.away.go(data.mtGo)) { /* it opens in its own project */ }
   else if (data.mtGo || data.mtBack) { const step = at(data.mtGo || data.mtBack); if (step) goTo(step); }
   else if (data.mtFinish) { const step = at(data.mtFinish); if (step) void finish(step); }
-  else if (data.mtPass) { const step = at(data.mtPass); if (step) { if (isMatter(step)) host.line.passOver(step, nextMorning().toISOString()); else host.line.passOver(step); state.stood = undefined; } }
+  else if (data.mtPass) { const step = at(data.mtPass); if (step && isAway(step)) { ctrl.away.pass(step); state.stood = undefined; lookAt(path().now[0]!); } else if (step) { if (isMatter(step)) host.line.passOver(step, nextMorning().toISOString()); else host.line.passOver(step); state.stood = undefined; } }
   else if (data.mtUndo) { const one = state.just?.step.key === data.mtUndo ? state.just : settled.find(row => row.key === data.mtUndo); one?.undo?.(); }
-  else if (data.mtFirst) { const step = at(data.mtFirst); state.starting = ""; if (step) chooseFirst(step); }
+  else if (data.mtFirst) { const step = at(data.mtFirst); state.starting = ""; if (step && isAway(step)) lookAt(step); else if (step) chooseFirst(step); }
+  else if (data.mtAhead && ctrl.away.go(data.mtAhead)) { /* it opens in its own project */ }
   else if (data.mtAhead) { const step = read.ahead.find(one => one.key === data.mtAhead); if (step?.way.code === "put_off") { state.stood = { ...step, reason: { code: "chosen" } }; host.line.takeBack(step.subject.id); } else if (step?.item_id) void unfold("ahead:" + step.key, step.item_id, true); else if (step) { const place = placeOf(step); if (place) host.openPlace(place); } }
   else if (data.mtStart) { state.starting = data.mtStart; draw(); void load(state.starting); park(); surface?.querySelector<HTMLElement>('[data-stop="now"] .mw-btn--primary')?.focus({ preventScroll: true }); }
   else if (data.mtWay) void begin(data.mtOf!, data.mtWay);
@@ -289,6 +299,8 @@ function paintMatters(
   relations: ReturnType<typeof createRelationReader>,
   front: () => LinkScene,
   linked: () => Linked | undefined,
+  away: ReturnType<typeof createAway>,
+  chooser: () => AwayScene,
   focus?: string,
 ): void {
   const { page, list, menu } = state;
@@ -313,21 +325,23 @@ function paintMatters(
     if (focus && !menu.hidden) { focusOn(menu, focus); focus = undefined; }
   }
   if (!page) return;
+  /** Whose matters are here, at the end of either face; with nothing on it yet, too. */
+  const foot = () => away.any() ? renderAwayFoot(away.joinedWords(), state.face === "line" ? away.notes() : []) : "";
   const faceHtml = () => {
     if (loadState === "error" && !all.mainline.revision) return renderMattersFailed();
     if (!ready) return renderMattersLoading();
-    if (!all.mainline.items.length && !read.now.length && !read.ahead.length && !read.done.length && !state.just && !state.settled.length) return renderMattersEmpty();
-    if (state.face === "line") return `<div class="mt-face">${line()}</div>`;
+    if (!all.mainline.items.length && !read.now.length && !read.ahead.length && !read.done.length && !state.just && !state.settled.length && !away.joinedWords()) return renderMattersEmpty(foot());
+    if (state.face === "line") return `<div class="mt-face">${line()}${foot()}</div>`;
     const under = (id: string) => (list.renaming === id ? renderMatterRename(id, itemName(all, id)) : renderDayAsk(all, list.asking, id)) || (state.open === id ? matterInside(all, state.things, host.pluginTitle, id, kinOf(relations, id)) : undefined);
     const { found } = relations.read();
     return `<div class="mt-face">${renderMatterList(listGroups(all, read, list.by, { open: state.open, plugin: host.pluginTitle, editing: list.editing, ...(list.selected ? { selected: list.selected } : {}), under, waits: id => boardWait(found, id),
       linked: list.selected || list.editing || list.renaming ? undefined : linked() }),
-      { count: all.mainline.completed_total, open: list.doneOpen, rows: all.mainline.completed.map(id => ({ id, title: itemName(all, id) })) }, { movable: list.by === "group" && !list.selected, adding: list.adding, ...(list.selected ? { selected: list.selected.size } : {}) })}</div>`;
+      { count: all.mainline.completed_total, open: list.doneOpen, rows: all.mainline.completed.map(id => ({ id, title: itemName(all, id) })) }, { movable: list.by === "group" && !list.selected, adding: list.adding, ...(list.selected ? { selected: list.selected.size } : {}) })}${renderAwayGroups(away.groups())}${foot()}</div>`;
   };
   const loaded = Boolean(all.mainline.revision), empty = !all.mainline.items.length && !read.now.length;
   const html = renderMattersHead(state.face, format.date(new Date().toISOString(), "date"), state.face === "all" && loaded && !empty ? arrangedWords(list.by) : null) + `<div class="mt-scroll">${faceHtml()}</div>`;
-  const links = front(), comes = () => { if (state.opens && linked()?.relation.relation_id === state.wanted) { state.opens = false; links.open(); } };
-  if (html === state.drawn && !focus) { if (links.isOpen()) links.painted(page); comes(); return; }
+  const links = front(), projects = chooser(), comes = () => { if (state.opens && linked()?.relation.relation_id === state.wanted) { state.opens = false; links.open(); } };
+  if (html === state.drawn && !focus) { if (links.isOpen()) links.painted(page); if (projects.isOpen()) projects.painted(page); comes(); return; }
   // What is being typed is the person's: a read that lands meanwhile waits for them.
   if (!focus && holds()) return;
   const box = scroller(), top = box?.scrollTop ?? 0, at = document.activeElement instanceof HTMLElement && page.contains(document.activeElement) ? focusKey(document.activeElement) : "", from = marksOf(page), first = !state.drawn;
@@ -335,9 +349,9 @@ function paintMatters(
   window.molisEnhanceDateInputs?.(page);
   const now = scroller(); if (now) now.scrollTop = top;
   // With two of them at the front the rest is out of sight, and goes where it belongs with them.
-  if (state.face === "line" && !first && !links.isOpen()) { park(); fly(from, page, 380); }
+  if (state.face === "line" && !first && !links.isOpen() && !projects.isOpen()) { park(); fly(from, page, 380); }
   const wanted = focus ?? at; if (wanted) focusOn(page, wanted);
-  links.painted(page); comes();
+  links.painted(page); projects.painted(page); comes();
 }
 
 async function beginMatterWay(
@@ -417,6 +431,7 @@ export function createMatters(host: MattersHost) {
     page: null, menu: null, menuDrawn: "", just: undefined, calm: 0, calmTimer: 0, beat: 0, stood: undefined, answered: "", drawn: "",
     shown: false, beside: null, rail: null, strip: null, forgetting: "", wanted: "", opens: false, passed: undefined,
   };
+  let projects: AwayScene | undefined;
   const relations = createRelationReader(host, () => state.shown || state.menu !== null, () => unpressed(() => draw()));
   const active = () => state.menu ?? state.page;
   const viewing = () => Boolean(state.shown || state.beside || state.menu);
@@ -428,21 +443,28 @@ export function createMatters(host: MattersHost) {
   };
   const holdCalm = (ms: number) => { state.calm = Math.max(state.calm, Date.now() + ms); syncCalm(); };
   const view = () => host.view.read(), asksOf = (step: WorkPathNow) => JSON.stringify(step.asks.map(task => task.decisions.map(one => one.id)));
-  /** The line as it is worked: what stands before the person stays there for as long as it waits, and whatever has come since is behind it. */
+  const away = createAway(host, () => viewing() && !state.beside, () => projects?.isOpen() ?? false, () => unpressed(() => draw()));
+  /**
+   * The line as it is worked: what stands before the person stays there for as long as it waits, and whatever has come since is behind it. In the
+   * personal space the joined projects' matters are on it, but for the line beside another page: that one leads on from step to step within its space.
+   */
   const path = () => {
-    const read = readPath(view(), host.line.read()), at = read.now.findIndex(step => step.key === state.stood?.key);
+    const own = readPath(view(), host.line.read()), read = state.beside ? own : away.into(own), at = read.now.findIndex(step => step.key === state.stood?.key);
     return at > 0 ? { ...read, now: [read.now[at]!, ...read.now.filter((_, other) => other !== at)] } : read;
   };
   const isHere = (step: WorkPathNow | undefined) => { const at = step && placeOf(step), front = host.front(); return Boolean(at && front && at.surface === front.surface && (!at.id || at.id === front.id)); };
   const pathView = (read: WorkPath) => buildPathView({ view: view(), path: read, just: state.just, starting: state.starting, askingDay: state.askingDay, earlierOpen: state.earlierOpen, open: state.open, settled: state.settled, things: state.things, pluginTitle: host.pluginTitle, questions: asks => host.line.questions(asks),
-    linked: linked(), kin: id => kinOf(relations, id) });
+    linked: linked(), kin: id => kinOf(relations, id), ...(away.personal ? { away } : {}) });
   const linked = () => linkedNow(relations.read().found, view(), state.wanted, state.passed);
   const answers = relationAnswers(host, state, relations, path, () => draw());
-  /** Only the page has it, from when it is first drawn. */
+  /** Only the page has them, from when it is first drawn. */
   let links: LinkScene | undefined;
   const front = () => links ??= createLinkScene({ linked, view: (one, on) => sceneView(one, on, id => itemName(view(), id)), order: answers.order, unset: answers.unset, pass: answers.pass, thing: answers.thing,
     asked: () => state.opens, over: () => host.toast(t.text("workbench.matters.link-over")),
     gone: was => { if (state.wanted && state.wanted === was?.relation.relation_id) { state.wanted = ""; draw(); } } });
+
+  const chooser = () => projects ??= createAwayScene({ view: on => away.scene(on), join: away.join,
+    settings: () => document.dispatchEvent(new CustomEvent("molis-work:open-settings-path", { cancelable: true, detail: { href: `/projects/${host.projectId}/settings` } })) });
 
   const holds = () => { const at = document.activeElement; return at instanceof HTMLElement && Boolean(state.page?.contains(at)) && at.matches("input:not([type=checkbox]),textarea"); };
   const scroller = () => state.page?.querySelector<HTMLElement>(".mt-scroll") ?? null;
@@ -451,7 +473,7 @@ export function createMatters(host: MattersHost) {
     if (state.face === "line") parkLine(scroller(), 96);
     parkLine(state.menu, 68);
   };
-  const drawPage = (focus?: string) => paintMatters(host, state, path, pathView, holds, scroller, park, relations, front, linked, focus);
+  const drawPage = (focus?: string) => paintMatters(host, state, path, pathView, holds, scroller, park, relations, front, linked, away, chooser, focus);
   const press = (event: MouseEvent) => handleMatterPress(ctrl, event);
   const drawBeside = () => paintMattersBeside(host, state, path, pathView, isHere, press, syncCalm);
   const draw = (focus?: string) => { drawPage(focus); drawBeside(); };
@@ -545,12 +567,14 @@ export function createMatters(host: MattersHost) {
       // Seen from the project's panel, they come to the front of the page.
       if (state.menu || !state.shown) wide(); else draw();
     },
-    unlink: id => void answers.undo(id), readRelations: () => void relations.now() };
+    unlink: id => void answers.undo(id), readRelations: () => void relations.now(), away,
+    // The names are on the page the moment it steps back, so they are read first.
+    chooseProjects: () => void away.now(true, true).then(read => { if (read && state.shown) chooser().open(); }) };
 
   host.line.changed(() => unpressed(changed)); host.view.changed(() => unpressed(changed));
   // Any plugin's object may have changed for two matters at once: the page that is looked at asks again.
   host.heard(relations.later);
-  document.addEventListener("visibilitychange", relations.later);
+  document.addEventListener("visibilitychange", relations.later); document.addEventListener("visibilitychange", away.again);
   document.addEventListener("molis-work:place-changed", () => { if (state.beside) requestAnimationFrame(drawBeside); });
   addEventListener("resize", () => { if (state.beside) drawBeside(); });
   host.column.changed(() => { if (state.beside) drawBeside(); });
@@ -577,19 +601,19 @@ export function createMatters(host: MattersHost) {
       host.line.whole(viewing());
       if (!root) return;
       if (!root.dataset.mattersBound) bind(root);
-      state.passed = undefined; void relations.now();
+      state.passed = undefined; void relations.now(); void away.now();
       state.stood = path().now[0]; draw(); syncCalm();
     },
     /** The page's own tab is open: `root` is where it is drawn, null once it is closed; `inView`: it is in one of the panes now. */
     show(root: HTMLElement | null, inView = false): void {
       const came = inView && !state.shown;
-      state.shown = inView; host.line.whole(viewing());
+      state.shown = inView; host.line.whole(viewing()); away.watch(inView);
       // Coming back to it is a new look: what stands first now stands before the person.
       if (came && !state.beside && !state.menu) state.stood = undefined;
-      if (came) { state.passed = undefined; void relations.now(); }
+      if (came) { state.passed = undefined; void relations.now(); void away.now(); }
       if (root === state.page) { if (came) state.stood = path().now[0]; draw(); return; }
       state.page = root; state.drawn = "";
-      if (!root) { links?.left(); return; }
+      if (!root) { links?.left(); projects?.left(); return; }
       if (!root.dataset.mattersBound) {
         bind(root); root.addEventListener("submit", event => handleMatterSubmit(ctrl, event)); bindDragging(ports, root);
       }

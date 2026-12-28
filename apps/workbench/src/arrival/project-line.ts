@@ -1,5 +1,5 @@
-import type { OpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { WorkPathAhead, WorkPathReason } from "@molis-ai/molis-work-contracts/services/work-line";
+import type { ProjectLine, ProjectLineOpen, ProjectLineRow } from "@molis-ai/molis-work-contracts/services/project-line";
+import type { WorkPathReason } from "@molis-ai/molis-work-contracts/services/work-line";
 import { escapeHtml, format, icon, localDate, renderButton, renderSkeleton, t, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { stop } from "../matters-parts.js";
 import { dayWords, leadOf, ownReason, whyWords } from "../matters-words.js";
@@ -7,25 +7,9 @@ import { dayWords, leadOf, ownReason, whyWords } from "../matters-words.js";
 /**
  * A project's line of matters as the project list shows it (docs/design/whole-product, 项目入口): the last thing done, the one before the
  * person and why, and a few of what follows. The Host keeps it while the project is open and the list reads what was kept, so looking at a
- * name opens nothing. Kept as facts, never as sentences: "tomorrow" is worked out when it is read. It is only looked at here; answering is in the project.
+ * name opens nothing. It is only looked at here; answering is in the project.
  */
 
-type LineOpen = Pick<OpenTarget, "surface" | "id" | "title"> | null;
-/** What follows: one more that waits for the person, one that comes by itself, or a matter nobody is on. */
-export type ProjectLineWay = { code: "waiting"; reason: WorkPathReason } | WorkPathAhead["way"] | { code: "resting" };
-export interface ProjectLineRow { title: string; way: ProjectLineWay; open: LineOpen }
-export interface ProjectLine {
-  read_at: string;
-  /** How many things wait for the person there. */
-  waiting: number;
-  past: { title: string; at: string } | null;
-  now: { title: string; reason: WorkPathReason; said?: string; matter?: string; /** The matter it follows, or that waits for it, by an order the person gave. */ other?: string; open: LineOpen; source?: { icon: string; title: string } } | null;
-  rows: ProjectLineRow[];
-  /** A source did not answer, so there may be more than this. Kept all the same: one that never answers must not hold the line where it was. */
-  partial?: true;
-  /** With nothing on the line: what its long-term notes say it is. */
-  about?: string;
-}
 /** What follows the one before the person, at most: the list is for telling projects apart, the whole line is in the project. */
 export const PROJECT_LINE_ROWS = 4;
 
@@ -39,7 +23,7 @@ export interface ProjectLineView {
 }
 
 /** A project's link into its own page: its Home, or one plugin's page and the item on it. */
-function hrefFor(projectId: string, open: LineOpen): string {
+export function hrefFor(projectId: string, open: ProjectLineOpen): string {
   const base = `/projects/${encodeURIComponent(projectId)}/`;
   if (!open) return base;
   const params = new URLSearchParams({ openPlugin: open.surface });
@@ -60,7 +44,7 @@ export function agoWords(iso: string, now = new Date()): string {
 }
 
 /** What was due the day it was kept is overdue once that day has gone by, whether or not the project was opened since. */
-function reasonNow(reason: WorkPathReason): WorkPathReason {
+export function reasonNow(reason: WorkPathReason): WorkPathReason {
   if (reason.code === "turn") return reason.of ? { ...reason, of: reasonNow(reason.of) as typeof reason.of } : reason;
   return reason.code === "due" && localDate(new Date(reason.at)) < localDate(new Date()) ? { ...reason, code: "overdue" } : reason;
 }
@@ -78,7 +62,7 @@ export const projectLineRunning = ({ line, live }: Pick<ProjectLineView, "line" 
 /** What stands at a name's right. `read`: this is what reading it again came to, not the page that is about to. */
 export function renderProjectLine({ project_id, personal, line, live, description }: ProjectLineView, read = false): string {
   if (!line) return live ? read ? renderProjectLineFailed() : renderReading() : say(t.text(personal ? "workbench.project-line.begin-personal" : "workbench.project-line.not-kept"));
-  const { past, now, rows } = line, href = (open: LineOpen) => `href="${escapeHtml(hrefFor(project_id, open))}" data-act="enter-item"`;
+  const { past, now, rows } = line, href = (open: ProjectLineOpen) => `href="${escapeHtml(hrefFor(project_id, open))}" data-act="enter-item"`;
   if (!past && !now && !rows.length) return line.partial ? renderProjectLineFailed() : say(description ?? line.about ?? t.text(personal ? "workbench.project-line.begin-personal" : "workbench.project-line.begin"));
   const before = past ? stop("done", "past", icon("check"), `<time>${escapeHtml(dayWords(past.at))}</time><span>${escapeHtml(past.title)}</span>`) : `<div class="mt-stop" data-stop="none" aria-hidden="true"></div>`;
   const front = now ? stop("now", "now", "", `<a class="credits-now" ${href(now.open)}><span class="mt-lead"><b>${escapeHtml(leadOf(reasonNow(now.reason)))}</b></span><strong class="mt-title">${escapeHtml(now.title)}</strong>`

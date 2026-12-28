@@ -79,7 +79,7 @@ function endOf(words: Element, box: (node: Range | Element) => DOMRect): Point {
   return { x: Math.min(last.right, whole.right) - whole.left + origin.left, y: last.top + last.height / 2 - whole.top + origin.top };
 }
 /** Where a name is written in a row, whatever says it there. */
-function written(root: Element, name: string): Range | undefined {
+export function written(root: Element, name: string): Range | undefined {
   const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walk.nextNode(); node; node = walk.nextNode()) {
     const at = node.textContent!.indexOf(name);

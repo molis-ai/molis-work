@@ -174,6 +174,15 @@ export function ordersNow({ groups, orders }: Pick<Mainline, "groups" | "orders"
   return { waits, turns };
 }
 
+const RANK = { chosen: 0, turn: 1, asked: 2, stuck: 3, overdue: 4, due: 4, arrived: 5, waited: 6 } as const;
+const apart = (a: number, b: number) => a === b ? 0 : a < b ? -1 : 1;
+const since = (reason: WorkPathReason): number => reason.code === "turn" ? reason.of ? since(reason.of) : 0 : reason.code === "chosen" || reason.code === "waited" ? 0 : Date.parse("at" in reason ? reason.at : reason.since);
+const comes = (way: WorkPathAhead["way"]): number => !("at" in way) || way.at === null ? Infinity : Date.parse(way.at);
+/** Which of two things for the person comes first by why each stands there, whichever project it is in; 0 where that does not tell. */
+export const reasonOrder = (a: WorkPathReason, b: WorkPathReason): number => RANK[a.code] - RANK[b.code] || apart(since(a), since(b));
+/** Which of two things that come by themselves comes first: by its day, then what has none. */
+export const wayOrder = (a: WorkPathAhead["way"], b: WorkPathAhead["way"]): number => apart(comes(a), comes(b));
+
 /**
  * The order of the line of matters (specs/work-mainline §4.1). Facts alone put one step before another: what the person chose, whose turn it is by
  * an order they gave, who stopped for them and since when, the day it is due, then the order they gave their matters. Nothing here weighs which
@@ -244,14 +253,10 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
   for (const id of [...waits.keys(), ...turns.keys()]) byName(id);
   for (const [first, then] of waited) byName(first, { code: "waited", by: then });
 
-  const RANK = { chosen: 0, turn: 1, asked: 2, stuck: 3, overdue: 4, due: 4, arrived: 5, waited: 6 } as const;
-  const when = (reason: WorkPathReason): number => reason.code === "turn" ? reason.of ? when(reason.of) : 0 : reason.code === "chosen" || reason.code === "waited" ? 0 : Date.parse("at" in reason ? reason.at : reason.since);
   const place = (step: WorkPathStep) => step.item_id === undefined ? Infinity : order.get(step.item_id) ?? Infinity;
-  const apart = (a: number, b: number) => a === b ? 0 : a < b ? -1 : 1;
-  path.now.sort((a, b) => RANK[a.reason.code] - RANK[b.reason.code] || (a.reason.code === "arrived" ? apart(place(a), place(b)) : 0)
-    || apart(when(a.reason), when(b.reason)) || apart(place(a), place(b)) || (a.key < b.key ? -1 : 1));
-  const comes = ({ way }: WorkPathAhead) => !("at" in way) || way.at === null ? Infinity : Date.parse(way.at);
-  path.ahead.sort((a, b) => apart(comes(a), comes(b)) || apart(place(a), place(b)) || (a.key < b.key ? -1 : 1));
+  // What only came is in the order they gave their matters before the day it came.
+  path.now.sort((a, b) => (a.reason.code === "arrived" && b.reason.code === "arrived" ? apart(place(a), place(b)) : 0) || reasonOrder(a.reason, b.reason) || apart(place(a), place(b)) || (a.key < b.key ? -1 : 1));
+  path.ahead.sort((a, b) => wayOrder(a.way, b.way) || apart(place(a), place(b)) || (a.key < b.key ? -1 : 1));
   const met = new Set([...path.now, ...path.ahead].map(step => step.item_id));
   path.idle = [...order.keys()].filter(id => !met.has(id));
   return path;

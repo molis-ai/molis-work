@@ -169,8 +169,7 @@ function renderProjectPanel(
       // A sentence for oneself goes there without leaving this project (R14).
       return project.project_id === "personal" ? `<div class="project-panel-personal">${link}${renderJotOpener()}</div>` : link;
     }
-    // The space being worked in: a press goes to its home, out of any one matter. The personal space has no matters to leave.
-    if (project.project_id === "personal") return `<button class="mw-menu__item" type="button" data-work-surface-open="home" aria-current="true">${words}</button>`;
+    // The space being worked in, the personal one too: a press goes to its home, out of any one matter.
     return `<div class="project-panel-heading"><button class="mw-menu__item" type="button" data-project-home aria-current="true">${words}<small class="project-panel-waiting" data-project-waiting hidden></small></button>`
       + renderButton({ variant: "ghost", size: "sm", icon: "maximize", iconOnly: true, label: uiText.text("workbench.matters.whole-line"), attrs: { "data-mainline-all": "" } }) + `</div>`
       + `<div class="project-panel-matters" data-project-matters data-settings-href="${path}settings"></div>`;

@@ -8,6 +8,7 @@ import {
 import { dayWords, leadOf, otherMatter, ownReason, placeOf, titleOf, whyWords } from "../../matters-words.js";
 import { groupDisplayName, itemDisplayTitle } from "../mainline-names.js";
 import { type MainlineContentEntryView, type MainlineViewResponse } from "../mainline-ui.js";
+import type { AwayMatters } from "./away.js";
 import type { MattersLine } from "./ports.js";
 import { type Linked, linkView } from "./relations.js";
 
@@ -188,6 +189,8 @@ export interface PathProjectionInput {
   readonly linked: Linked | undefined;
   /** What a matter has to do with the others, for the end of what is in it. */
   kin(id: string): string;
+  /** Another project's, on the personal space's line. */
+  readonly away?: Pick<AwayMatters, "stage" | "row">;
 }
 
 function projectNowView(step: WorkPathNow, input: PathProjectionInput): PathNowView {
@@ -247,7 +250,7 @@ function projectStartView(id: string, { view, askingDay, things, pluginTitle, ki
 
 export function buildPathView(input: PathProjectionInput): PathView {
   const { view, path: read, just, starting, earlierOpen, open, settled, things, pluginTitle, kin } = input;
-  const now = just ? projectJustView(just, read) : starting ? projectStartView(starting, input) : read.now[0] ? projectNowView(read.now[0], input) : undefined;
+  const now = just ? projectJustView(just, read) : starting ? projectStartView(starting, input) : read.now[0] ? input.away?.stage(read.now[0]) ?? projectNowView(read.now[0], input) : undefined;
   const rest = just || starting ? read.now : read.now.slice(1), stage = just || starting ? undefined : read.now[0];
   const quiet = read.idle.filter(id => id !== starting), still = [true, false].map(begun => quiet.filter(id => begunBefore(view, id) === begun));
   // A matter behind another one is one row, whatever is asked in it: it comes up as a whole.
@@ -256,11 +259,11 @@ export function buildPathView(input: PathProjectionInput): PathView {
   const paired = (id: string | undefined, title: string): Linkable & Pick<PathRowView, "of"> => { const it = pair(id), name = it.matter === undefined ? "" : itemName(view, it.matter); return { ...it, ...(name && name !== title ? { of: name } : {}) }; };
   const nowPaired = now && stage ? pair(stage.item_id) : {};
   // One whose turn has come says so where it stands, though something else is before the person.
-  const next = rest.map(step => ({ key: step.key, title: titleOf(step), ...paired(step.item_id, titleOf(step)), ...(step.reason.code === "turn" ? { of: leadOf(step.reason) } : {}) }));
+  const next = rest.map(step => ({ key: step.key, title: titleOf(step), ...paired(step.item_id, titleOf(step)), ...(step.reason.code === "turn" ? { of: leadOf(step.reason) } : {}), ...input.away?.row(step.key) }));
   const ahead = coming.map(step => {
     const { note, ...row } = aheadRow(step, view), its = paired(step.item_id, row.title);
     // The words at its end say what it waits for.
-    return { ...row, ...its, note: saysOrder(view, its) ? "" : note ?? "", ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: matterInside(view, things, pluginTitle, step.item_id, kin(step.item_id)) } : {}) };
+    return { ...row, ...its, note: saysOrder(view, its) ? "" : note ?? "", ...input.away?.row(step.key), ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: matterInside(view, things, pluginTitle, step.item_id, kin(step.item_id)) } : {}) };
   });
   const resting = (ids: readonly string[]) => ids.map(id => ({ key: id, title: itemName(view, id), ...paired(id, itemName(view, id)) }));
   return {

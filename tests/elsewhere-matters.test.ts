@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MAINLINE_READ_PERMISSION, mainlineItemActions } from "@molis-ai/molis-work-contracts/services/mainline";
+import { elsewhereActions, type ElsewhereReadResult } from "@molis-ai/molis-work-contracts/services/project-line";
+import { reasonOrder, wayOrder } from "@molis-ai/molis-work-contracts/services/work-line";
+import { KNOWLEDGE_MANAGE_PERMISSION, knowledgeManageActions } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { untilPasses } from "./fixtures/until-passes.js";
+
+// The matters of other projects in the personal space (122-3 ⑤, specs/work-mainline/contract-design.md §12): which ones is the person's cross-space
+// switch, what is said is the line kept of each, and nothing opens a project for it.
+
+const SWITCH = "/api/settings/personal/cross-space", READ = "/projects/personal/api/mainline/elsewhere/read";
+
+async function spaces(t: TestContext) {
+  const home = await serveHomeRuntime(t), todo = builtinPluginUuid("todo"), personal = await home.personal([todo]);
+  const open = await home.project("河岸开放日", [todo]), asleep = await home.project("船库改建", [todo]);
+  const as = (reference: typeof open.reference, change: Partial<ActionCallContext> = {}) => bindActionClient(home.host.actionClient(reference), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+    permissions: [MAINLINE_READ_PERMISSION, "mainline:arrange", "todo:read", "todo:write", KNOWLEDGE_MANAGE_PERMISSION], ...change }));
+  const add = (reference: typeof open.reference, title: string, due_date: string) => as(reference).invoke({ capability_id: "todo.items.create" } as never, { title, due_date, request_id: title } as never) as Promise<{ item: { id: string } }>;
+  const read = (body: object = {}) => home.web.post<ElsewhereReadResult>(READ, body), use = (body: object) => home.web.post(SWITCH, body);
+  /** As their own Assistant in the personal space. */
+  const assistant = (change: Partial<ActionCallContext> = {}) => as(personal.reference, { audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:work-1", permissions: [MAINLINE_READ_PERMISSION], ...change });
+  return { home, personal, open, asleep, as, add, read, use, assistant };
+}
+
+test("only what the person joined is there, as its line was kept; joining and taking out hold at once, and no project is opened for it", { timeout: 90_000 }, async t => {
+  const { home, open, asleep, add, read, use, assistant } = await spaces(t);
+  await add(open.reference, "更新入场指引", "2020-01-02"); await add(asleep.reference, "确认屋顶报价", "2020-02-03");
+  await read({ all: true, fresh: true });
+  await home.host.closeProject(asleep.reference);
+
+  const before = await read();
+  assert.deepEqual([before.everything, before.projects, before.others], [false, [], 2], "nothing is joined at first, and the person is told that there is more to choose");
+  assert.deepEqual((await assistant().invoke(elsewhereActions.read, { fresh: true })), { everything: false, projects: [] }, "the Assistant is not told that there is");
+  const all = await read({ all: true });
+  assert.deepEqual(all.projects.map(({ title, joined, live }) => [title, joined, live]).sort(), [["河岸开放日", false, true], ["船库改建", false, false]].sort());
+
+  await use({ enabled: true, project_id: asleep.project_id, project_enabled: true });
+  const { projects: [boat, ...rest], others } = await read({ fresh: true });
+  assert.deepEqual([rest.length, others], [0, 1]);
+  assert.deepEqual([boat!.title, boat!.live, boat!.line!.now!.title, boat!.line!.now!.reason.code, boat!.line!.yours], ["船库改建", false, "确认屋顶报价", "overdue", 1]);
+  assert.ok(!home.host.projects().some(project => project.project_id === asleep.project_id), "it sleeps on");
+  const told = await assistant().invoke(elsewhereActions.read, { fresh: true });
+  assert.deepEqual(told.projects.map(({ title, line }) => [title, line!.now!.title]), [["船库改建", "确认屋顶报价"]]);
+
+  await use({ project_id: asleep.project_id, project_enabled: false });
+  assert.deepEqual((await read()).projects, []);
+  assert.deepEqual((await assistant().invoke(elsewhereActions.read, {})).projects, []);
+  await use({ all_projects: true });
+  assert.deepEqual([(await read()).everything, (await read()).projects.length, (await read()).others], [true, 2, 0]);
+  await use({ enabled: false });
+  assert.deepEqual([(await read()).everything, (await read()).projects], [false, []], "the switch itself off, none is");
+});
+
+test("what the person keeps from the AI in a joined project is not told to their Assistant, nor that there is something", { timeout: 90_000 }, async t => {
+  const { open, as, add, read, use, assistant } = await spaces(t);
+  const { item } = await add(open.reference, "谈赞助底价", "2020-01-02"); await add(open.reference, "更新入场指引", "2020-02-03");
+  await use({ enabled: true, project_id: open.project_id, project_enabled: true });
+  assert.equal((await read({ fresh: true })).projects[0]!.line!.now!.title, "谈赞助底价");
+  await untilPasses(async () => assert.ok((await as(open.reference).invoke(knowledgeManageActions.cards, {})).cards.some(card => card.subject.id === item.id)), { timeout: 20_000 });
+  await as(open.reference).invoke(knowledgeManageActions.exclude, { subject: { kind: "todo_item", id: item.id }, excluded: true });
+  const [project] = (await assistant().invoke(elsewhereActions.read, { fresh: true })).projects;
+  assert.deepEqual([project!.line!.now, project!.line!.yours, project!.line!.rows.map(row => row.title)], [null, 1, ["更新入场指引"]]);
+  assert.doesNotMatch(JSON.stringify(project), /谈赞助底价/);
+  assert.equal((await read()).projects[0]!.line!.now!.title, "谈赞助底价", "the person sees it");
+});
+
+test("nothing of a project is changed from outside it, whatever the switch says", { timeout: 90_000 }, async t => {
+  const { open, personal, as, use } = await spaces(t);
+  const { item } = await as(open.reference).invoke(mainlineItemActions.create, { name: "排练" });
+  await use({ enabled: true, project_id: open.project_id, project_enabled: true });
+  await assert.rejects(as(personal.reference).invoke(mainlineItemActions.rename, { item_id: item.item_id, name: "改掉" }), { code: "mainline.item_missing" });
+  await as(personal.reference).invoke(mainlineItemActions.complete, { item_id: item.item_id, completed: true }).catch(() => undefined);
+  const { mainline } = await as(open.reference).invoke(mainlineItemActions.read, {});
+  assert.deepEqual([mainline.items.map(one => one.name), mainline.completed], [["排练"], []]);
+});
+
+test("the one rule puts things of different projects in order: why each waits, then since when; what comes by itself by its day", () => {
+  const asked = { code: "asked", who: "助理", since: "2026-12-28T10:00:00Z" } as const, overdue = { code: "overdue", at: "2026-12-20" } as const, due = { code: "due", at: "2026-12-28" } as const;
+  assert.deepEqual([due, overdue, { ...asked, since: "2026-12-28T12:00:00Z" }, asked, { code: "chosen" } as const].sort(reasonOrder).map(reason => "since" in reason ? reason.since : reason.code), ["chosen", asked.since, "2026-12-28T12:00:00Z", "overdue", "due"]);
+  assert.deepEqual([{ code: "running", who: "助理" } as const, { code: "dated", at: "2027-01-06" } as const, { code: "dated", at: "2027-01-01" } as const].sort(wayOrder).map(way => "at" in way ? way.at : way.code), ["2027-01-01", "2027-01-06", "running"]);
+});

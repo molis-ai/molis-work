@@ -343,7 +343,7 @@ function mountMainlineWidgets(
 ) {
   const { route, project, editing, navigation, tabWorkspace: tw } = page;
   const { showToast } = editing;
-  if (!project.project_id || project.project_id === "personal") return;
+  if (!project.project_id) return;
   let mainlineSwitcherHandle: ReturnType<typeof globalThis.molisWorkMainline.mountMainlineSwitcher> | null = null;
   const workItemContentsHandle = globalThis.molisWorkMainline?.mountWorkItemContents?.({
     route,

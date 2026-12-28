@@ -26,7 +26,8 @@ import type { WebProjectNavigation } from "../settings-navigation.js";
 import { renderPluginDirectoryData, type PluginDirectory } from "../plugin-directory.js";
 import { pluginDirectoryFor } from "../plugin-catalog.js";
 import { LOGIN_ENTRY_STYLES } from "../styles/arrival.js";
-import { agoWords, projectLineRunning, renderProjectLine, renderProjectLineFailed, type ProjectLine, type ProjectLineView } from "./project-line.js";
+import { agoWords, projectLineRunning, renderProjectLine, renderProjectLineFailed, type ProjectLineView } from "./project-line.js";
+import type { ProjectLine } from "@molis-ai/molis-work-contracts/services/project-line";
 
 
 /** Provider marks are part of the sign-in choices, independent of installed integrations. */

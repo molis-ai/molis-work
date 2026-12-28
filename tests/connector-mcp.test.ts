@@ -2065,6 +2065,49 @@ function controlledConnectorEnvironment(read: (key: string) => string | undefine
   return () => { process.env = original; };
 }
 
+test("preparing MCP rejects unsupported choices and routes local app credentials to the protected form", async t => {
+  const local = await openTestHome(t), client = local.host.homeActionClient();
+  const caller: ActionCallContext = { actor_id: "assistant:request", runtime_session_id: "setup", audience: "agent", principal: { kind: "assistant" }, project_id: null,
+    permissions: [CONNECTOR_MANAGEMENT_WRITE, CONNECTOR_MANAGEMENT_READ] };
+  const service = "token-only-mcp", registry = await homeIntegrationRegistry(local.home);
+  await startFixture(registry, declaredMcpPlugin(service, { kind: "mcp", endpoint: "https://token-mcp.example.test/mcp", auth: "bearer" }));
+  const prepare = (service_id: string, authentication: "none" | "oauth" | "bearer") => client.invoke(caller, connectorSetupAction,
+    { service_id, method: "mcp", display_name: "Service", authentication });
+  for (const [id, mode] of [[service, "none"], [service, "oauth"], ["github", "none"]] as const) {
+    await assert.rejects(prepare(id, mode), { code: "connector.setup.invalid", text_key: "workbench.connectors.error.auth-unsupported" });
+  }
+  for (const [id, mode] of [[service, "bearer"], ["feishu", "none"]] as const) {
+    const { authorization_id } = await prepare(id, mode) as { authorization_id: string };
+    assert.deepEqual(await client.invoke(caller, connectorSetupExecuteAction, { authorization_id }),
+      { status: "needs_person", authorization_id, url: `/settings/connections?setup=${authorization_id}` });
+  }
+  assert.deepEqual(withConnectorConnections(local.home, store => store.list()), []);
+});
+
+test("a Bearer-only MCP service neither offers nor starts OAuth when the token is missing", async t => {
+  const temp = await home(), restore = controlledConnectorEnvironment(), serviceId = "token-mcp";
+  const remote = await fixture({ publicOrigin: "https://token-mcp.example.test", token: "fixture-token" });
+  const destinations = routeDeclaredMcp(t, remote), host = createConnectorMcpHost();
+  try {
+    const registry = await homeIntegrationRegistry(temp);
+    await startFixture(registry, declaredMcpPlugin(serviceId, { kind: "mcp", endpoint: remote.endpoint, auth: "bearer" }));
+    const input = { serviceId, displayName: "Token", origin: callbackOrigin };
+    await assert.rejects(host.startMcpConnection(temp, input),
+      { code: "connector.mcp.configuration", text_key: "workbench.connectors.error.mcp-token-required" });
+    await assert.rejects(host.startMcpConnection(temp, { ...input, authentication: "oauth" }),
+      { code: "connector.mcp.configuration", text_key: "workbench.connectors.error.auth-unsupported" });
+    assert.deepEqual(destinations, []);
+    assert.deepEqual(withConnectorConnections(temp, store => store.list()), []);
+    const option = connectorDirectory(registry).find(card => card.connector_id === serviceId)!.method_options!.find(method => method.kind === "mcp")!;
+    assert.equal(option.login_ready, false);
+    assert.equal(option.mcp?.note, uiText.text("workbench.connector-methods.mcp-token"));
+    const connected = asConnected(await host.startMcpConnection(temp, { ...input, token: "fixture-token" }));
+    assert.equal(connected.tools?.[0]?.name, "echo");
+    assert.equal(remote.stats().tokenRequestCount, 0);
+    assert.ok(destinations.length > 0 && destinations.every(raw => raw === remote.endpoint));
+  } finally { await host.closeMcpConnections(temp); restore(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
+});
+
 test("RAC2884 RAC2886 Sentry's scheme remains unavailable to Agent direct transport", async t => {
   const restore = controlledConnectorEnvironment(), temp = await home();
   const remote = await fixture({ publicOrigin: "https://mcp.sentry.dev", token: "fixture-sentry-token", tokenScheme: "Sentry-Bearer" });

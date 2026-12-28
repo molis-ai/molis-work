@@ -30,7 +30,7 @@ const OFFICIAL_CONNECTOR_METHODS = Object.fromEntries(registration.flatMap(({ ma
   }))] as const);
 }));
 const officialMethodsFor = (id: string) => OFFICIAL_CONNECTOR_METHODS[id] ?? [];
-type DirectoryView = Pick<MolisWorkSettingsView, "connectors" | "connector_connections">;
+type DirectoryView = Pick<MolisWorkSettingsView, "connectors" | "connector_connections" | "connector_setup">;
 const renderDirectory = (view: DirectoryView, locale = "zh") => runWithLocale(locale, () => renderMolisWorkSettings({
   section: "connectors", projects: [], runtimes: [],
   web_service: { provider: "macos-launchagent", state: "absent", supported: true, owned: false, running: false,
@@ -141,6 +141,39 @@ test("ASC-28: the directory distinguishes default MCP authentication from client
       { label: uiText.text("workbench.connector-methods.api-keys", { provider: "Anthropic" }), url: "https://console.anthropic.com/settings/keys" },
     ]);
   });
+});
+
+test("remote MCP offers a localized bearer credential and states when a token is required", async () => {
+  for (const locale of ["zh", "en", "ja"]) await runWithLocale(locale, async () => {
+    const cards = await listConnectorSettingsCards();
+    const remote = cards.find(row => row.connector_id === "mcp-bearer")!;
+    const token = uiText.text("workbench.connection-service.mcp-bearer.token");
+    assert.equal(remote.token_label, token);
+    const page = serviceBody(renderDirectory({ connectors: [remote] }, locale), remote.connector_id);
+    assert.ok(page.includes(`<option value="bearer">${token}</option>`));
+    assert.ok(page.includes(uiText.text("workbench.settings-connector-guide.mcp-bearer-input")));
+    assert.ok(page.includes(uiText.text("workbench.settings-connector-guide.mcp-address")));
+  });
+});
+
+test("a prepared MCP form keeps the requested address and exposes the selected credential even if OAuth is ready", () => {
+  const request = (id: string, authentication: "oauth" | "bearer", address?: string) => {
+    const card = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === id)!;
+    const method = card.method_options!.find(option => option.mcp)!;
+    return renderDirectory({ connectors: [card], connector_setup: {
+      id: "setup", connection_id: "", expires_at: Date.now() + 60_000, status: "prepared",
+      setup: { service_id: id, method: "mcp", display_name: "Prepared", authentication, endpoint: address ?? method.mcp!.endpoint },
+    } });
+  };
+  const token = request("linear", "bearer");
+  assert.match(token, /data-protocol-field="token" type="password"/);
+  assert.match(token, /data-protocol-field="authentication" value="bearer"/);
+  assert.doesNotMatch(request("linear", "oauth"), /data-protocol-field="token"/);
+  const remote = request("figma", "oauth", "https://mcp.figma.com/mcp");
+  assert.match(remote, /data-protocol-field="endpoint" type="text"[^>]*value="https:\/\/mcp\.figma\.com\/mcp"/);
+  assert.match(remote, /data-protocol-field="client_id"/);
+  const local = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "figma")!.method_options!.find(option => option.mcp)!.mcp!;
+  assert.ok(local.note && !remote.includes(local.note));
 });
 
 test("onboarding prefers ready account login and keeps developer configuration optional", () => {

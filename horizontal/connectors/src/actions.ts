@@ -227,7 +227,8 @@ async function selectedPlan(home: string, input: InferActionInput<typeof setupIn
   const server = input.method === "mcp" ? mcpServerFor(registry?.mcpOwner(input.service_id)?.method, input.endpoint) : undefined;
   const endpoint = input.method === "mcp" ? mcpEndpointFor(server ? { [input.service_id]: server } : {}, input.service_id, input.endpoint) : undefined;
   const authentication = server?.auth;
-  if (input.authentication && server && (authentication === "none" && input.authentication !== "none" || authentication === "oauth" && input.authentication !== "oauth" || server.stdio && input.authentication === "oauth")) {
+  if (input.authentication && server && (server.stdio ? input.authentication === "oauth"
+    : authentication === "either" ? input.authentication === "none" : authentication !== input.authentication)) {
     throw setupErrors.invalid("Unsupported authentication for this endpoint", { key: "workbench.connectors.error.auth-unsupported" });
   }
   if (input.connection_id) {
@@ -273,7 +274,14 @@ export function connectorSetupExecuteHandler(home: string, remember: ConnectorMc
     const request = connectorAuthorizationStatus(home, id), setup = request?.setup;
     if (!setup || !request) throw setupExecuteErrors.invalid("Setup request not found", { key: "workbench.connectors.error.setup-missing" });
     if (request.status !== "prepared") return request;
-    if (setup.method !== "mcp" || setup.authentication !== "none" || setup.transport !== "http") return { status: "needs_person", authorization_id: id, url: `/settings/connections?setup=${id}` };
+    const needsPerson = { status: "needs_person", authorization_id: id, url: `/settings/connections?setup=${id}` };
+    if (setup.method !== "mcp" || setup.authentication !== "none" || setup.transport !== "http") return needsPerson;
+    if (setup.service_id !== CUSTOM_MCP_SERVICE) {
+      // A bundled stdio program still needs app credentials when no user token was requested.
+      const method = (await connectorHost().integrations.running(home)).mcpOwner(setup.service_id)?.method;
+      assertCurrent();
+      if (method && "stdio" in method) return needsPerson;
+    }
     return withConnectorRequest(home, id, caller.signal, async signal => {
       const result = await startMcpConnection(home, { serviceId: setup.service_id, displayName: setup.display_name, endpoint: setup.endpoint,
         authentication: "none", setupId: id }, { signal, beforeDispatch: () => caller.beforeEffect(), assertCurrent });

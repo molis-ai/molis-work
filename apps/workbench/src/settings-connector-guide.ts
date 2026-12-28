@@ -47,7 +47,7 @@ type Translate = (text: string, values?: Record<string, string | number>) => str
 /** How a method connects, in the page's language. */
 export function methodLabel(method: ConnectorMethodOption, _L: Translate): string {
   if (method.kind === "oauth") return loginReady(method) ? uiText.text("workbench.settings-connector-guide.sign-account") : uiText.text("workbench.settings-connector-guide.authorize-own-app");
-  if (method.kind === "mcp") return uiText.text("workbench.settings-connector-guide.connect-official-tools");
+  if (method.kind === "mcp") return uiText.text("workbench.settings-connector-guide.connect-mcp");
   if (method.kind === "cli") return uiText.text("workbench.settings-connector-guide.use-client-mac");
   return uiText.text("workbench.settings-connector-guide.connect-key");
 }
@@ -121,7 +121,8 @@ export function renderMethodGuide(card: ConnectorSettingsCardView, option: Conne
       ${start(uiText.text("workbench.settings-connector-guide.sign-app"))}${manualReturn}`;
   } else if (option.mcp) {
     const custom = card.declared_by === null && card.ui_kind === "mcp";
-    const manual = custom || !option.login_ready && (option.mcp.client_registration === "manual" || card.card?.own_app);
+    const manual = custom || setup?.authentication === "bearer"
+      || !option.login_ready && (option.mcp.client_registration === "manual" || card.card?.own_app || setup && setup.authentication !== "none");
     const select = (key: string, label: string, values: Array<[string, string]>, selected?: string) => `<label class="settings-connector-field"><span>${e(uiText.text(label))}</span><select class="mw-input" data-protocol-field="${key}">${values.map(([value, text]) => `<option value="${value}"${value === selected ? " selected" : ""}>${e(text)}</option>`).join("")}</select></label>`;
     const fixed = ["authentication"].map(key => { const value = setup?.[key as "authentication"]; return value ? `<input type="hidden" data-protocol-field="${key}" value="${e(value)}">` : ""; }).join("");
     const start = primary('data-protocol-start="mcp"', uiText.text("workbench.settings-connector-guide.connect-name-tools", { name: connectorName(card) }));
@@ -129,7 +130,7 @@ export function renderMethodGuide(card: ConnectorSettingsCardView, option: Conne
     if (variant === "main" && !manual) body = `<p>${uiText("workbench.settings-connector-guide.after-connecting-can-view-use-tools-provider-offers")}</p><input type="hidden" data-protocol-field="endpoint" value="${e(option.mcp.endpoint)}">${fixed}${start}${manualReturn}`;
     else body = `<p>${e(option.note)}</p>${officialLinks(option.links, p)}
       ${option.mcp.note ? `<p>${e(option.mcp.note)}</p>` : ""}
-      ${field("endpoint", uiText.text("workbench.settings-connector-guide.official-tool-service-address"), option.mcp.endpoint)}${custom ? select("authentication", "workbench.settings-connector-guide.authentication", [["oauth", "OAuth"], ["none", uiText.text("workbench.settings-connector-guide.no-authentication")], ["bearer", "Bearer Token"]], setup?.authentication) : fixed}${field("client_id", uiText.text("workbench.settings-connector-guide.app-client-id-app-id-enter-if-service"))}${field("client_secret", uiText.text("workbench.settings-connector-guide.client-secret-app-secret-enter-if-service-requires"), "", true)}${field("token", uiText.text("workbench.settings-connector-guide.access-token-optional-if-service-supports"), "", true)}<div class="settings-connector-copy"><code data-mcp-callback></code><button type="button" class="mw-btn mw-btn--ghost" data-copy-code>${uiText("workbench.settings-connector-guide.copy-callback")}</button></div>${field("redirect_uri", uiText.text("workbench.settings-connector-guide.registered-https-callback-optional"))}
+      ${field("endpoint", uiText.text("workbench.settings-connector-guide.mcp-address"), option.mcp.endpoint)}${custom ? select("authentication", "workbench.settings-connector-guide.authentication", [["oauth", "OAuth"], ["none", uiText.text("workbench.settings-connector-guide.no-authentication")], ["bearer", uiText.text("workbench.connection-service.mcp-bearer.token")]], setup?.authentication) : fixed}${field("client_id", uiText.text("workbench.settings-connector-guide.app-client-id-app-id-enter-if-service"))}${field("client_secret", uiText.text("workbench.settings-connector-guide.client-secret-app-secret-enter-if-service-requires"), "", true)}${field("token", uiText.text("workbench.settings-connector-guide.mcp-bearer-input"), "", true)}<div class="settings-connector-copy"><code data-mcp-callback></code><button type="button" class="mw-btn mw-btn--ghost" data-copy-code>${uiText("workbench.settings-connector-guide.copy-callback")}</button></div>${field("redirect_uri", uiText.text("workbench.settings-connector-guide.registered-https-callback-optional"))}
       ${variant === "own" ? primary('data-protocol-start="mcp"', uiText.text("workbench.settings-connector-guide.connect-these-settings")) : start}${manualReturn}`;
   } else if (option.cli) {
     const cli = option.cli, ready = cli.state === "ready";
@@ -243,7 +244,9 @@ export function renderConnectorRequest(request: ConnectorSetupView | null, cards
   const option = card?.method_options?.find(row => row.kind === plan?.method);
   if (!request || !plan || !card || (!option && !plan.local_setup)) return `<section class="settings-document"><h1>${uiText("workbench.settings-connector-request.connection-request-no-longer-active")}</h1><p>${uiText("workbench.settings-connector-request.return-conversation-prepare-new-request-existing-connections-una")}</p></section>`;
   const retry = request.status === "failed" && plan.method === "cli", prepared = request.status === "prepared" || retry, pending = request.status === "pending";
-  const selected = option?.mcp && plan.endpoint ? { ...option, mcp: { ...option.mcp, endpoint: plan.endpoint } } : option;
+  // A different address can require different credentials. Never describe it as the default or assume one-click login.
+  const selected = option?.mcp && plan.endpoint && plan.endpoint !== option.mcp.endpoint
+    ? { ...option, login_ready: false, mcp: { endpoint: plan.endpoint, client_registration: option.mcp.client_registration } } : option;
   const message = uiText.text(retry ? "workbench.settings-connector-request.client-not-connected-check-sign-in-retry" : prepared ? "workbench.settings-connector-request.complete-step-here-credentials-kept-out-assistant-conversation" : pending ? plan.local_setup ? "workbench.settings-connector-request.checking-local-program-closing-page-does-not" : "workbench.settings-connector-request.waiting-authorization-closing-page-does-not-cancel-connection"
     : request.status === "connected" ? "workbench.settings-connector-request.connection-saved-check-use-its-capabilities-verify-what" : "workbench.settings-connector-request.connection-request-did-not-complete-return-conversation-check");
   return `<section class="settings-document" data-connectors-settings data-setup-id="${e(request.id)}" data-open-connector="${e(card.connector_id)}" data-setup-connection="${e(plan.connection_id ?? "")}">

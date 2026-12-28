@@ -164,7 +164,7 @@ function mcpOption(connectorId: string, links: readonly ConnectorSetupLink[], no
     : mcp.auth === "bearer" ? t.text("workbench.connector-methods.mcp-token")
     : t.text("workbench.connector-methods.mcp-either");
   return { kind: "mcp", support: "in_app", links,
-    login_ready: !mcp.stdio && mcp.auth !== "none" && !mcp.endpoint.includes("{") &&
+    login_ready: !mcp.stdio && (mcp.auth === "oauth" || mcp.auth === "either") && !mcp.endpoint.includes("{") &&
       (mcp.registration !== "manual" || productMcpClientEligible(connectorId, owner) && Boolean(connectorProductAuth(connectorId, "mcp"))),
     mcp: { endpoint: mcp.endpoint, client_registration: mcp.registration ?? "dynamic", note: auth },
     note: note ? t.text("workbench.connector-methods.mcp-connected-with-note", { note }) : t.text("workbench.connector-methods.mcp-connected") };

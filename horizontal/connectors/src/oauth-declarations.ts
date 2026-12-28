@@ -576,10 +576,11 @@ export function mcpEndpointFor(servers: Readonly<Record<string, McpServerConfigu
 export function mcpAuthentication(input: StartMcpConnectionInput, server: McpServerConfiguration): "none" | "bearer" | "oauth" {
   const token = input.token?.trim();
   if (input.authentication !== undefined && !["none", "bearer", "oauth"].includes(input.authentication)) throw connectorErrors["connector.mcp.configuration"]("Unsupported MCP authentication mode", { key: "workbench.connectors.error.auth-unsupported" });
-  const expected = server.stdio ? (token ? "bearer" : "none") : server.auth === "none" ? "none" : token ? "bearer" : "oauth";
+  const expected = server.stdio ? (token ? "bearer" : "none") : server.auth === "none" ? "none"
+    : token || server.auth === "bearer" || (server.auth === "either" && input.authentication === "bearer") ? "bearer" : "oauth";
   const mode = input.serviceId === CUSTOM_MCP_SERVICE ? input.authentication ?? expected : expected;
   if (input.authentication !== undefined && input.authentication !== mode) throw connectorErrors["connector.mcp.configuration"]("Unsupported MCP authentication mode", { key: "workbench.connectors.error.auth-unsupported" });
   if (token && (mode !== "bearer" || server.auth === "oauth" || server.auth === "none")) throw connectorErrors["connector.mcp.configuration"]("Bearer token supplied for an incompatible method", { key: "workbench.connectors.error.token-unsupported" });
-  if (mode === "bearer" && !token) throw connectorErrors["connector.mcp.configuration"]("Missing MCP bearer token", { key: "workbench.connectors.error.token-required" });
+  if (mode === "bearer" && !token) throw connectorErrors["connector.mcp.configuration"]("Missing MCP bearer token", { key: "workbench.connectors.error.mcp-token-required" });
   return mode;
 }

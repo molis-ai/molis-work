@@ -277,9 +277,16 @@ test("115-2A the packed sample's page has its helper work, answers what it asks 
     const stage = await pluginFrameBrowser(t, driver, plugin_id), open = "[data-conversation]:not([hidden])";
     await stage.waitFor("document.querySelector('[data-said]')?.textContent.trim()");
     assert.equal(await stage.evaluate("document.querySelectorAll('[data-conversation-id]').length"), 0);
-    await stage.evaluate("document.querySelector('[data-ask] input').value = 'Note when the form is due'");
-    await stage.click("[data-ask] button");
+    const draft = "Next  note · あとで確認";
+    await stage.evaluate(`(() => {
+      const form = document.querySelector('[data-ask]'), input = form.elements.request;
+      input.value = "Note when the form is due";
+      form.requestSubmit();
+      input.value = ${JSON.stringify(draft)};
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
     await stage.waitFor(`document.querySelector('${open} [data-ix-option="1"]')`);
+    assert.equal(await stage.evaluate("document.querySelector('[data-ask] input').value"), draft);
     await shots("question");
     await stage.click(`${open} [data-ix-option="1"]`);
     await stage.click(`${open} [data-ix-action=answer]`);
@@ -795,11 +802,14 @@ test("clean developer projects use the packed public SDK from the CLI scaffold t
 
     const repositorySample = join(directory, "repository-sample");
     mkdirSync(repositorySample);
-    for (const file of ["index.mjs", "client.mjs", "manifest.json", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json", "prompts/notes-helper.md", "conversations.mjs", "skills/short-note/SKILL.md"]) {
+    for (const file of ["build.mjs", "index.mjs", "client.mjs", "manifest.json", "package.json", "README.md", "locales/en.json", "locales/zh.json", "locales/ja.json", "prompts/notes-helper.md", "conversations.mjs", "skills/short-note/SKILL.md"]) {
       mkdirSync(dirname(join(repositorySample, file)), { recursive: true });
       writeFileSync(join(repositorySample, file), readFileSync(join(root, "examples/plugin-sample", file)));
     }
     installPublicPackages(repositorySample);
+    execFileSync(process.execPath, ["build.mjs"], { cwd: repositorySample });
+    assert.deepEqual(JSON.parse(readFileSync(join(repositorySample, "manifest.json"), "utf8")), sampleManifest,
+      "rebuilding with only the public SDK keeps every action declaration");
     // RAC-553 (PG-055): an author who installed only the contracts and the SDK draws with the SDK's public UI parts.
     const drawing = spawnSync(process.execPath, ["--input-type=module", "-e", `
       import { icon, renderButton, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";

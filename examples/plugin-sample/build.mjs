@@ -123,6 +123,7 @@ const actions = localizeManifestActions([
     audiences: ["user"],
     permissions: ["storage:private"],
     subject_kinds: [NOTE_KIND],
+    result_subject: { id: "note.id" },
     input_schema: emptyInput,
     output_schema: objectSchema({ note: noteRowSchema }),
     intake: {
@@ -151,6 +152,7 @@ const actions = localizeManifestActions([
     audiences: ["user"],
     permissions: ["storage:private", "materials:read"],
     subject_kinds: [NOTE_KIND],
+    result_subject: { id: "note.id" },
     input_schema: objectSchema({ file_name: nonEmptyText, data_base64: { ...nonEmptyText, contentEncoding: "base64" } }),
     output_schema: objectSchema({ note: noteRowSchema, partial: { type: "boolean" } }),
   }),
@@ -161,6 +163,7 @@ const actions = localizeManifestActions([
     audiences: ["user", "agent"],
     permissions: ["storage:private"],
     subject_kinds: [NOTE_KIND],
+    input_subject: { id: "subject_id" },
     input_schema: objectSchema({ subject_id: nonEmptyText, at: { type: "string", format: "date-time", description: "When, as an ISO 8601 time with its offset." } }),
     output_schema: objectSchema({ due_at: text }),
   }),
@@ -218,6 +221,7 @@ const actions = localizeManifestActions([
     audiences: ["user"],
     permissions: ["storage:private"],
     subject_kinds: [NOTE_KIND],
+    result_subject: false,
     requires_trusted_decision: true,
     trusted_decision_request: { capability_id: id("notes.clear.review") },
     input_schema: emptyInput,
@@ -231,6 +235,7 @@ const actions = localizeManifestActions([
     // Whoever calls it has the plugin's own role work for them, so it lists `agent:run`; and it runs beside other calls.
     permissions: ["agent:run"],
     subject_kinds: [NOTE_KIND],
+    result_subject: false, // The id is the work to follow. The helper has not written a note yet.
     input_schema: objectSchema({ request_id: { ...nonEmptyText, maxLength: 200 }, request: nonEmptyText }),
     output_schema: objectSchema({ id: text }),
   }),
@@ -284,6 +289,7 @@ const actions = localizeManifestActions([
     audiences: ["user", "agent", "mcp"],
     permissions: ["storage:private"],
     subject_kinds: [NOTE_KIND],
+    result_subject: { id: "note.id" },
     input_schema: objectSchema({ title: nonEmptyText, text }, ["title"]),
     output_schema: objectSchema({ note: noteRowSchema }),
   }),
@@ -327,12 +333,12 @@ const manifest = parsePluginManifest({
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   connection_services: [{
     service_id: "sample-notes",
-    title: "Notes",
+    title: { key: "notes.source.title" },
     group_id: "work",
-    summary: "Local notes",
+    summary: { key: "notes.source.summary" },
     auth_kind: "none",
     auth: { methods: [] },
-    capabilities: [{ label: "Read saved notes", fulfillment: "live" }],
+    capabilities: [{ label: { key: "notes.source.read" }, fulfillment: "live" }],
   }],
   integrations: [{ integration_id: "sample-results", kind: "source", service_id: "sample-notes" }],
   permissions: localizeManifestPermissions([
@@ -396,7 +402,7 @@ const manifest = parsePluginManifest({
     produces: [{
       artifact_type_id: RESULT_TYPE,
       schema_version: 1,
-      title: "Sample result",
+      title: "Sample result", title_text: { key: "notes.result.title" },
       preview: { capability_id: id("results.preview") },
     }],
     consumes: [{ artifact_type_id: RESULT_TYPE, schema_version: 1 }],
@@ -443,7 +449,7 @@ const manifest = parsePluginManifest({
   databases: {
     partition: {
       version: 1,
-      schema: "CREATE TABLE sample_notes_state (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL DEFAULT 0, notes_json TEXT NOT NULL DEFAULT '[]');",
+      schema: "CREATE TABLE sample_notes_state (id INTEGER PRIMARY KEY CHECK (id = 1), state_json TEXT NOT NULL);",
       read_permission: "storage:private",
       write_permission: "storage:private",
     },

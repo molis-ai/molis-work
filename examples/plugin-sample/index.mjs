@@ -1,10 +1,11 @@
-import { blobFromBytes, pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindPluginActionRoute, bindArtifactPreview, directoryList } from "@molis-ai/molis-work-plugin-sdk";
+import { ObjectChanges, sha256Json, blobFromBytes, pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindPluginActionRoute, bindArtifactPreview, directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
 
 const GREETING_LIMIT = 80;
 const noteErrors = defineErrorCodes("notes", {
+  attachment_changed: "conflict",
   file_empty: "invalid",
   file_unsupported: "invalid",
   not_found: "not_found",
@@ -33,11 +34,15 @@ export default definePlugin({
     // Action names are the sample's own words, not derived from its UUID.
     const definition = name => manifest.actions.find(action => action.capability_id === "com.example.notes." + name);
     const healthAction = definition("health"), readAction = definition("results.read"), publishAction = definition("results.publish"), previewAction = definition("results.preview");
-    function savedCount() {
-      const value = storage.get("saved-count");
-      const count = value === null ? 0 : Number(value);
-      if (!Number.isSafeInteger(count) || count < 0) throw new Error("Invalid saved counter");
-      return count;
+    // Publish the count, fixed version and its title in a single write. A background poll has no page language.
+    function savedResult() {
+      const value = storage.get("saved-result");
+      if (value === null) return null;
+      const saved = JSON.parse(value);
+      if (!Number.isSafeInteger(saved?.count) || saved.count < 1 || typeof saved.version_uuid !== "string" || typeof saved.title !== "string") {
+        throw new Error("Invalid saved result");
+      }
+      return saved;
     }
     // A version is named by its UUID; its ordinal is the number the sample shows.
     async function resultAt(version_uuid) {
@@ -46,22 +51,30 @@ export default definePlugin({
       if (!result) throw noteErrors.result_missing("Published result could not be read", { key: "notes.error.result-missing" });
       return { version_uuid, version: result.ordinal, payload: await fixed.readJson(version_uuid, RESULT_TYPE) };
     }
+    // Keep the read, fix and count together for this activation. Identical content is one version, even across overlapping calls.
+    let publishing = Promise.resolve();
+    function publishInOrder(caller) {
+      const result = publishing.then(() => publishResult(caller));
+      publishing = result.then(() => undefined, () => undefined);
+      return result;
+    }
     async function publishResult(caller) {
-      const count = savedCount();
+      caller.signal?.throwIfAborted();
+      const count = savedResult()?.count ?? 0;
       resultMachine.assert(count === 0 ? "empty" : "saved", "save");
-      const sequence = count + 1, payload = { title: "Local sample result", sequence };
+      const sequence = count + 1, payload = { title: t.text("notes.result.title"), sequence };
       // The platform keeps the bytes first and the record second; the same content fixed again answers the version it already has.
       const { version } = await fixedVersions().fix({ ...COUNTER, artifact_type_id: RESULT_TYPE, schema_version: 1, title: payload.title,
         content: { json: payload }, source_revision: String(sequence) });
       // Recheck cancel/revocation before updating the private counter after the async fix() call.
       await caller.beforeEffect();
-      storage.set("saved-count", String(sequence));
+      storage.set("saved-result", JSON.stringify({ count: sequence, version_uuid: version.version_uuid, title: payload.title }));
       return { version_uuid: version.version_uuid, version: version.ordinal, payload };
     }
-    const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });
+    const health = message => ({ ok: true, status: "connected", message });
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
-    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid, services.materials, services.due);
+    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid, services.materials, services.due, services.ui);
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
     return {
       views: [{
@@ -77,26 +90,28 @@ export default definePlugin({
       }],
       sources: {
         "sample-results": pollingSource({ manifest, createProvider: () => ({
-          type: "notes", health,
+          type: "notes",
+          // The driver returns diagnostics to the CLI. The public action below answers in the caller's language.
+          async health() { return health("Local sample is ready"); },
           async sync() {
-            const count = savedCount();
-            return { ok: true, mode: "live", cursor: count, items: count ? [
-              { externalId: String(count), kind: "update", title: "Latest saved result", summary: String(count) },
+            const saved = savedResult();
+            return { ok: true, mode: "live", cursor: saved?.count ?? 0, items: saved ? [
+              { externalId: String(saved.count), kind: "update", title: saved.title, summary: String(saved.count) },
             ] : [] };
           },
         }) }),
       },
       state_machines: [resultMachine.describe()],
       actions: [
-        defineAction(healthAction, () => health()).handler,
+        defineAction(healthAction, () => health(t.text("notes.health.ready"))).handler,
         bindOwnerPluginAction(context, readAction, async () => {
-          const count = savedCount(), latest = count ? fixedVersions().latest(COUNTER.object_kind, [COUNTER.object_id]).get(COUNTER.object_id) : undefined;
-          return { count, latest: latest ? await resultAt(latest.version_uuid) : null };
+          const saved = savedResult();
+          return { count: saved?.count ?? 0, latest: saved ? await resultAt(saved.version_uuid) : null };
         }),
-        bindOwnerPluginAction(context, publishAction, (_input, _beforeWrite, caller) => publishResult(caller)),
+        bindOwnerPluginAction(context, publishAction, (_input, _beforeWrite, caller) => publishInOrder(caller)),
         // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text, read from the version it keeps.
         bindArtifactPreview(previewAction, RESULT_TYPE, (_artifact, result) => ({
-          media_type: "text/markdown", text: "# " + result.title + "\n\nResult " + result.sequence + "\n",
+          media_type: "text/markdown", text: "# " + result.title + "\n\n" + t.text("notes.result.version", { number: result.sequence }) + "\n",
         }), version_uuid => fixedVersions().readJson(version_uuid, RESULT_TYPE)),
         // The Manifest was checked whole when the plugin was parsed: the 「挂到…」 parts name each other, so each is bound as declared.
         ...Object.entries(notes.actions).map(([name, handle]) => bindActionHandler(definition(name), (input, context) => handle(context, input))),
@@ -131,35 +146,28 @@ export default definePlugin({
 const NOTE = "sample_note";
 
 /** The sample's notes, kept in its project database (or private KV fallback): `{ id, title, bindings }`, with a revision that moves on every write. */
-function sampleNotes(storage, projectDatabase, pluginId, materials, due) {
-  const read = () => {
-    if (projectDatabase) {
-      const row = projectDatabase.get("SELECT revision, notes_json FROM sample_notes_state WHERE id = 1");
-      if (!row) return { revision: 0, notes: [] };
-      return { revision: Number(row.revision ?? 0), notes: JSON.parse(String(row.notes_json ?? "[]")) };
-    }
-    return JSON.parse(storage.get("notes") ?? '{"revision":0,"notes":[]}');
+function sampleNotes(storage, projectDatabase, pluginId, materials, due, ui) {
+  const read = (database = projectDatabase) => {
+    const stored = database ? database.get("SELECT state_json FROM sample_notes_state WHERE id = 1")?.state_json : storage.get("notes");
+    return stored == null ? { revision: 0, notes: [], cleared_requests: [] } : JSON.parse(stored);
   };
   const write = async (context, mutate) => {
-    if (projectDatabase) {
-      return await projectDatabase.transaction(tx => {
-        const row = tx.get("SELECT revision, notes_json FROM sample_notes_state WHERE id = 1");
-        const state = row ? { revision: Number(row.revision ?? 0), notes: JSON.parse(String(row.notes_json ?? "[]")) } : { revision: 0, notes: [] };
-        const outcome = mutate(state);
-        state.revision += 1;
-        tx.run(
-          "INSERT INTO sample_notes_state (id, revision, notes_json) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, notes_json = excluded.notes_json",
-          [state.revision, JSON.stringify(state.notes)],
-        );
-        return outcome;
-      });
-    }
+    const apply = database => {
+      const state = read(database), before = JSON.stringify(state);
+      const outcome = mutate(state);
+      if (JSON.stringify(state) === before) return outcome;
+      state.revision += 1;
+      const next = JSON.stringify(state);
+      if (database) database.run(
+        "INSERT INTO sample_notes_state (id, state_json) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET state_json = excluded.state_json",
+        [next],
+      );
+      else storage.set("notes", next);
+      return outcome;
+    };
+    if (projectDatabase) return projectDatabase.transaction(apply);
     await context?.beforeEffect?.();
-    const state = read();
-    const outcome = mutate(state);
-    state.revision += 1;
-    storage.set("notes", JSON.stringify(state));
-    return outcome;
+    return apply();
   };
   const add = async (context, titleOf, text) => {
     const note = await write(context, state => {
@@ -174,8 +182,13 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, due) {
     if (!note) throw noteErrors.not_found("Sample note not found", { key: "notes.error.note-missing" });
     return note;
   };
-  const item = note => ({ subject: { kind: NOTE, id: note.id }, title: note.title, next_hint: "", status_label: t.text(note.bindings.length ? "notes.status.attached" : "notes.status.blank"),
+  const item = note => ({ subject: { kind: NOTE, id: note.id }, title: note.title, next_hint: "", status_label: t.text(note.bindings.length ? "notes.status.attached" : "notes.status.unattached"),
     open: { surface: pluginId, id: note.id } });
+  const attachmentKey = ({ kind, id }) => JSON.stringify([kind, id]);
+  const targetNote = (state, target) => {
+    if (target.kind !== NOTE) throw noteErrors.not_found("Not a sample note", { key: "notes.error.note-missing" });
+    return find(state, target.id);
+  };
   const attachedTo = (state, key) => ({ targets: state.notes.filter(note => note.bindings.some(binding => binding.key === key)).map(note => ({ kind: NOTE, id: note.id })) });
   const setting = layer => storage.get("setting:greeting:" + layer);
   const values = () => {
@@ -217,40 +230,49 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, due) {
     // 「挂到…」: another object hung on one of the sample's notes, in the platform's relation shape (`definePlacementRelationAction`):
     // both ends are subjects, and each part answers what the object is attached to after the call. Nothing of that object is copied.
     "attach.bind": async (context, input) => {
-      const key = input.subject.kind + ":" + input.subject.id;
-      await write(context, state => {
-        const note = find(state, input.target.id);
+      const key = attachmentKey(input.subject);
+      return write(context, state => {
+        const note = targetNote(state, input.target);
         if (!note.bindings.some(binding => binding.key === key)) note.bindings.push({ key, title: input.read?.title ?? "" });
+        return attachedTo(state, key);
       });
-      return attachedTo(read(), key);
     },
-    "attach.list": (_context, input) => attachedTo(read(), input.subject.kind + ":" + input.subject.id),
+    "attach.list": (_context, input) => attachedTo(read(), attachmentKey(input.subject)),
     "attach.release": async (context, input) => {
-      const key = input.subject.kind + ":" + input.subject.id;
-      await write(context, state => {
-        const note = find(state, input.target.id);
+      const key = attachmentKey(input.subject);
+      return write(context, state => {
+        const note = targetNote(state, input.target);
         note.bindings = note.bindings.filter(binding => binding.key !== key);
+        return attachedTo(state, key);
       });
-      return attachedTo(read(), key);
     },
     "attach.candidates": (caller, input) => {
-      const key = input.subject.kind + ":" + input.subject.id, notes = read().notes, on = note => note.bindings.some(binding => binding.key === key);
+      const key = attachmentKey(input.subject), notes = read().notes, on = note => note.bindings.some(binding => binding.key === key);
       return pageByKey(notes.map(note => ({ subject: { kind: NOTE, id: note.id }, current: on(note) })), input, 50,
         target => (target.current ? "0" : "1") + target.subject.id, pageCaller(caller), ["placement.candidates", input.subject.kind, input.subject.id]);
     },
     // A new note named so, with the object on it; the same request makes the same note. The new one is named first.
     "attach.create": async (context, input) => {
-      const key = input.subject.kind + ":" + input.subject.id, request = input.request_id ?? key + ":" + input.name;
-      const note = await write(context, state => {
-        let existing = state.notes.find(entry => entry.source_key === request);
-        if (!existing) {
-          existing = { id: "note-" + (state.revision + 1), title: input.name, source_key: request, bindings: [{ key, title: input.read?.title ?? "" }] };
-          state.notes.push(existing);
+      const key = attachmentKey(input.subject);
+      const request = input.request_id === undefined ? undefined : sha256Json(input.request_id);
+      const implicit = JSON.stringify([key, input.name]);
+      return write(context, state => {
+        if (request && state.cleared_requests.includes(request)) {
+          throw noteErrors.attachment_changed("The note made by this request was cleared", { key: "notes.error.attachment-cleared" });
         }
-        return existing;
+        let note = state.notes.find(entry => request ? entry.request_digest === request : entry.source_key === implicit);
+        if (note) {
+          if (note.source_subject !== key || note.title !== input.name || !note.bindings.some(binding => binding.key === key)) {
+            throw noteErrors.attachment_changed("The original note or its link no longer matches this request", { key: "notes.error.attachment-changed" });
+          }
+        } else {
+          note = { id: "note-" + (state.revision + 1), title: input.name, made_at: new Date().toISOString(),
+            ...(request ? { request_digest: request } : { source_key: implicit }), source_subject: key, bindings: [{ key, title: input.read?.title ?? "" }] };
+          state.notes.push(note);
+        }
+        const after = attachedTo(state, key).targets.filter(target => target.id !== note.id);
+        return { targets: [{ kind: NOTE, id: note.id }, ...after] };
       });
-      const after = attachedTo(read(), key).targets.filter(target => target.id !== note.id);
-      return { targets: [{ kind: NOTE, id: note.id }, ...after] };
     },
     "resume.summary": () => {
       const all = read().notes, first = all[0];
@@ -264,7 +286,14 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, due) {
         target: { subject: { kind: NOTE, id: "all" }, version: String(state.revision) }, commands: { clear: {} } };
     },
     "notes.clear": async context => {
-      const cleared = await write(context, state => state.notes.splice(0).map(note => note.id));
+      const cleared = await write(context, state => {
+        // Keep only a digest of explicit request IDs so a late retry cannot recreate what the person cleared.
+        for (const note of state.notes) if (note.request_digest) state.cleared_requests.push(note.request_digest);
+        return state.notes.splice(0).map(note => note.id);
+      });
+      const changes = new ObjectChanges();
+      for (const id of cleared) changes.gone(NOTE, id);
+      changes.tell(ui);
       // Nothing is left to open, so the times set for these notes are over too.
       for (const id of cleared) due.cancel(id);
       return { cleared: cleared.length };

@@ -30,6 +30,7 @@
     "images.compose.size-placeholder": "空欄で提供元の既定値（例：1024x1024、2K）",
     "images.compose.submitting": "送信中…",
     "images.compose.unconfirmed": "送信結果を確認できませんでした（自動再試行しません）。生成履歴を更新してタスクが作成されたか確認してください。未作成の場合、もう一度「画像を生成」を押しても直前のリクエストが再利用され、重複は作成されません。",
+    "images.compose.describe": "説明を先に書く",
     "images.directory.name": "画像",
     "images.directory.summary": "説明文から画像を生成・管理・ダウンロードできます。",
     "images.directory.view-directory": "画像",

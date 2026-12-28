@@ -60,8 +60,8 @@ export interface MolisWorkRuntimeContextUnbindResult {
   resolution: MolisWorkRuntimeContextResolution;
   unbound_project: MolisWorkProjectSelection | null;
   changed: boolean;
-  /** Only when nothing was unlinked because the person made this directory relation: a tool cannot undo it, the person does so in the project's settings. */
-  kept?: { code: typeof WORK_CONTEXT_PERSON_RELATION_KEPT_CODE; message: string };
+  /** The person's folder link remains, even if the tool removed a separate default (changed = true). */
+  kept?: { code: typeof WORK_CONTEXT_PERSON_RELATION_KEPT_CODE; message: string; text_key: string };
 }
 
 export interface RejectRuntimeContextSuggestionInput {

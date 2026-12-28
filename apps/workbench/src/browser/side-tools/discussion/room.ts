@@ -155,6 +155,7 @@ export function createRoom(
   drafts: Drafts,
   view: DiscussionView,
   reading: Reading,
+  leaveConversation?: () => void,
 ) {
   const { setError, paintAll } = view;
   let events: { close(): void } | null = null,
@@ -192,6 +193,7 @@ export function createRoom(
     // Access ended: what it let the person see goes with it, and the next try connects again.
     if (accessEnded(error)) {
       forgetRoom(state);
+      leaveConversation?.();
       reading.reset();
     }
     const key = conversationKey(state);
@@ -211,6 +213,7 @@ export function createRoom(
     clearWanted: () => {
       wanted = null;
     },
+    ...(leaveConversation ? { leaveConversation } : {}),
   });
   const refreshRoom = async () => {
     if (!state.room) return;
@@ -280,7 +283,10 @@ export function createRoom(
       closeEvents,
       refreshRoom,
       subscribe,
-      left: reading.reset,
+      left: () => {
+        leaveConversation?.();
+        reading.reset();
+      },
       readFailed,
     });
 

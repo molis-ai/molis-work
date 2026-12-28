@@ -50,6 +50,7 @@ export interface View {
   readonly upstream: Upstream | null;
   readonly message: string;
   readonly reason?: "directory_not_created";
+  readonly recovery?: string;
 }
 
 /** A diff that was read and kept (a fixed version in the diff plugin). */
@@ -104,6 +105,8 @@ export interface WorkspaceForm {
   prBase: string;
   prDraft: boolean;
   prepared: PreparedEdit[];
+  readonly fields?: Readonly<Record<string, string>>;
+  readonly original?: Readonly<Record<string, string>>;
 }
 export const emptyForm = (): WorkspaceForm => ({ message: "", prTitle: "", prBody: "", prBase: "", prDraft: false, prepared: [] });
 /** A conflict's draft, or the file as read from disk while the person has not changed it. */

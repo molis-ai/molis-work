@@ -484,10 +484,16 @@ function importAnswerFiles(store: FormStore, id: string, files: readonly { reado
         if (!answerId) throw formErrors.invalid("Response file has no valid answer ID", { key: "form.error.file-incomplete" });
         const requestId = "file:" + answerId;
         if (h.db.get("SELECT 1 FROM submissions WHERE form_id = ? AND request_id = ?", [id, requestId])) { skipped += 1; continue; }
-        const questions = normalizeQuestions(Array.isArray(parsed.questions) ? parsed.questions as FormQuestionInput[] : []);
-        const answers = normalizeAnswers(questions, (parsed.answers && typeof parsed.answers === "object" ? parsed.answers : {}) as Record<string, string>);
-        const at = isIsoTimestamp(parsed.submitted_at) ? new Date(parsed.submitted_at).toISOString() : new Date().toISOString();
-        if (!Number.isSafeInteger(parsed.form_version) || Number(parsed.form_version) < 1) throw formErrors.invalid("Response file has no valid form version", { key: "form.error.file-incomplete" });
+        // The offline page includes every question, even when an optional answer is empty. Never invent a snapshot or an answer.
+        const { questions: snapshot, answers: values } = parsed;
+        if (!Number.isSafeInteger(parsed.form_version) || Number(parsed.form_version) < 1 || !isIsoTimestamp(parsed.submitted_at)
+          || !Array.isArray(snapshot) || !snapshot.length || !isRecord(values)
+          || !snapshot.every(q => isSnapshotQuestion(q) && Object.hasOwn(values, q.id) && typeof values[q.id] === "string")) {
+          throw formErrors.invalid("Incomplete response file", { key: "form.error.file-incomplete" });
+        }
+        const questions = normalizeQuestions(snapshot);
+        const answers = normalizeAnswers(questions, values as Record<string, string>);
+        const at = new Date(parsed.submitted_at).toISOString();
         h.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'file')",
           [crypto.randomUUID(), id, JSON.stringify(answers), at, Number(parsed.form_version), JSON.stringify(questions.map(questionContent)), requestId]);
         imported += 1;
@@ -576,18 +582,24 @@ function mergeQuestions(current: readonly FormQuestion[], input: readonly FormQu
   return stampItems(current, merged.map((question, index) => ({ ...question, order: index + 1 })), version, sameQuestion);
 }
 
+function isQuestionContent(q: unknown): q is FixedForm["questions"][number] {
+  if (!isRecord(q) || typeof q.title !== "string" || !q.title.trim() || typeof q.required !== "boolean") return false;
+  const type = QUESTION_TYPES.find(item => item === q.type);
+  if (!type) return false;
+  return usesOptions(type)
+    ? Array.isArray(q.options) && q.options.every(option => isRecord(option) && typeof option.label === "string" && option.label.trim())
+    : q.options === undefined;
+}
+
+function isSnapshotQuestion(q: unknown): q is FormQuestionInput & { id: string } {
+  return isRecord(q) && typeof q.id === "string" && q.id.length > 0 && isQuestionContent(q)
+    && (!q.options || q.options.every(option => "id" in option && typeof option.id === "string" && option.id.length > 0));
+}
+
 /** Validate the whole questionnaire before either preview or save. Never copy undeclared fields from a version. */
 export function readFixedForm(value: unknown): FixedForm {
-  const question = (q: unknown): q is FixedForm["questions"][number] => {
-    if (!isRecord(q) || typeof q.title !== "string" || !q.title.trim() || typeof q.required !== "boolean") return false;
-    const type = QUESTION_TYPES.find(item => item === q.type);
-    if (!type) return false;
-    return usesOptions(type)
-      ? Array.isArray(q.options) && q.options.every(option => isRecord(option) && typeof option.label === "string" && option.label.trim())
-      : q.options === undefined;
-  };
   if (!isRecord(value) || typeof value.title !== "string" || typeof value.description !== "string" ||
-    !Array.isArray(value.questions) || !value.questions.every(question)) throw formErrors.invalid("Invalid fixed form content", { key: "common.error.invalid" });
+    !Array.isArray(value.questions) || !value.questions.every(isQuestionContent)) throw formErrors.invalid("Invalid fixed form content", { key: "common.error.invalid" });
   return formContent({ title: value.title, description: value.description, questions: value.questions });
 }
 

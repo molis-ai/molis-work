@@ -145,6 +145,6 @@ node scripts/run-tests.mjs --fail-on-all-skipped tests/context-carry.e2e.test.ts
 | 63 | [BL-b124-2-acceptance](../../../specs/backlog/BL-b124-2-acceptance.md) · 真实服务账号连接与撤权 | 待实测 | 连接授权恢复 8 项通过，另看了连接设置。未接入个人账号，没有实际撤销七家服务的权限，也未读取真实带附件邮件。 |
 | 64 | [BL-b37-generated-home-mainline-acceptance](../../../specs/backlog/BL-b37-generated-home-mainline-acceptance.md) · 生成首页与事项工作台 | 待实测 | 有项目首页与事项工作台基础回归，现有截图来自普通项目。未获得按原单生成的真实首页与同一组事项，不能签认生成页面的多语言和多宽度体验。 |
 | 65 | [BL-b44c-acceptance](../../../specs/backlog/BL-b44c-acceptance.md) · 桌面热键、剪贴板和拖入 | 部分通过 | 桌面应用中通过系统文件框选取、预览、使用资料。未测试全局热键、跨应用剪贴板、Finder 拖入及系统权限变化。 |
-| 66 | [BL-b99-acceptance](../../../specs/backlog/BL-b99-acceptance.md) · Coding 并行修改与删除 | 部分通过 | Coding 变更集 2 项与任务板 34 项通过。尚未由多个实际写手在同一轮增改删三个文件并完成整合、批准、删除清单回看和恢复。 |
+| 66 | [BL-b99-acceptance](../../backlog-removed.md) · Coding 并行修改与删除 | 部分通过 | Coding 变更集 2 项与任务板 34 项通过。尚未由多个实际写手在同一轮增改删三个文件并完成整合、批准、删除清单回看和恢复。 |
 | 67 | [BL-memory-own-app-walkthrough](../../../specs/backlog/BL-memory-own-app-walkthrough.md) · 本人在日常应用中的体验 | 待实测 | 原单需要本人在正式应用里比较两个真实项目的准确度、便利性和用量。没有读取日常 Home 或替本人回答。 |
 | 68 | [BL-resident-runtime-acceptance](../../../specs/backlog/BL-resident-runtime-acceptance.md) · 休眠后处理错过的任务 | 待实测 | 定时任务运行 5 项、常驻管理 9 项通过。没有令设备睡眠或改登录启动和常驻设置。仍缺睡过真实定时任务后从菜单栏补做与跳过。 |

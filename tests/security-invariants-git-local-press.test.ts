@@ -1,14 +1,24 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_PAGE_PRESS_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createInteractionCredentialIssuer, createInteractionCredentialWallet } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { gitActions, type GitLocalOperation } from "@molis-ai/molis-work-plugin-git";
 import { notePageCommand } from "../apps/local-host/dist/plugin-callers.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { gitHomeHost } from "./fixtures/git-home-host.js";
+import { pageTextScript } from "./fixtures/page-text.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
+import { setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 test("S-50 staging and a commit the person presses for on Git's page are done at once and can be taken back; asked for by anyone else, and every push, they wait on a card", { timeout: 120_000 }, async t => {
   const f = await gitHomeHost(t), { host, reference, workspaceId: workspace_id } = f, reviews = () => f.agent.agentHost.reviews;
@@ -63,4 +73,253 @@ test("S-50 staging and a commit the person presses for on Git's page are done at
   await page.invoke(gitActions.withdrawOperation, { review_id: push.review_id });
   f.git("push", "-q", "-u", "origin", "main");
   await assert.rejects(ask(page, { action: "commit-undo", commit: head() }), { text_key: "git.error.undo.pushed" });
+});
+
+test("postChunkedJson passes final=true only on the executing POST and preserves 1-arg callers", async () => {
+  const smallSeen: Array<{ body: unknown; final: boolean }> = [];
+  const smallReply = await postChunkedJson({ message: "short" }, async (body, final) => {
+    smallSeen.push({ body, final });
+    return { ok: true };
+  });
+  assert.deepEqual(smallReply, { ok: true });
+  assert.deepEqual(smallSeen, [{ body: { message: "short" }, final: true }]);
+
+  const largePayload = { message: "x".repeat(70_000) };
+  const chunkSeen: Array<{ finalArg: boolean; payloadFinal: boolean }> = [];
+  const largeReply = await postChunkedJson(largePayload, async (body, final) => {
+    const chunk = (body as { chunked_json: { final: boolean } }).chunked_json;
+    chunkSeen.push({ finalArg: final, payloadFinal: chunk.final });
+    return final ? { done: true } : ({ accepted: true } as unknown as { done: true });
+  });
+  assert.deepEqual(largeReply, { done: true });
+  assert.ok(chunkSeen.length >= 3, `expected >=3 chunks, got ${chunkSeen.length}`);
+  for (let i = 0; i < chunkSeen.length; i++) {
+    const expected = i === chunkSeen.length - 1;
+    assert.deepEqual(chunkSeen[i], { finalArg: expected, payloadFinal: expected }, `chunk ${i}`);
+  }
+
+  // Backward compatibility: existing 1-arg callbacks compile and receive the final reply.
+  let oneArgCalls = 0;
+  const oneArgReply = await postChunkedJson(largePayload, async _body => {
+    oneArgCalls += 1;
+    return oneArgCalls;
+  });
+  assert.equal(oneArgReply, chunkSeen.length);
+});
+
+test("P1-14 >32k chunked local_press commit spends the single-use press credential only on the final chunk and commits immediately", { timeout: 120_000 }, async t => {
+  const homeDir = await mkdtemp(join(tmpdir(), "git-chunked-press-"));
+  const s = await openTestHome(t, { homeDirectory: homeDir });
+  t.after(async () => {
+    await s.close();
+    await s.host.close();
+    await rm(homeDir, { recursive: true, force: true });
+  });
+
+  const GIT = builtinPluginUuid("git");
+  const project = await s.createProject("ChunkedPress", [GIT]);
+  const repo = join(homeDir, "repo");
+  const git = (...args: string[]) => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  execFileSync("git", ["init", "-q", "-b", "main", repo]);
+  for (const [key, value] of [["user.name", "Lin"], ["user.email", "lin@example.test"], ["commit.gpgsign", "false"]] as const) git("config", key, value);
+  await writeFile(join(repo, "README.md"), "initial\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "init");
+  const first = git("rev-parse", "HEAD").trim();
+
+  const { workspace_id } = await setProjectDefaultFolder(s.web, project.project_id, repo);
+  await writeFile(join(repo, "README.md"), "changed\n");
+  git("add", "README.md");
+
+  const apiBase = `${s.origin}/projects/${encodeURIComponent(project.project_id)}/api`;
+  const openPage = await fetch(`${apiBase}/host/plugin-pages`, {
+    method: "POST",
+    headers: { origin: s.origin, "content-type": "application/json", "x-molis-work-control-token": s.controlToken, "x-molis-work-idempotency-key": randomUUID() },
+    body: JSON.stringify({ plugin_id: GIT }),
+  });
+  assert.equal(openPage.status, 200);
+  const { page_id } = await openPage.json() as { page_id: string };
+
+  const sourceBundle = buildSync({
+    stdin: { contents: 'export { ask } from "./plugins/native/git/src/browser/source.ts";', resolveDir: process.cwd() },
+    platform: "browser", format: "iife", globalName: "gitSource", conditions: ["molis-work-frame"], bundle: true, write: false,
+  }).outputFiles[0]!.text;
+  const makeEl = (): Record<string, unknown> => {
+    const node: Record<string, unknown> = {
+      hidden: false, disabled: false, readOnly: false, title: "", value: "", checked: false,
+      textContent: "", innerHTML: "", dataset: {},
+      classList: { toggle() {} },
+      querySelector: () => makeEl(),
+      querySelectorAll: () => [],
+      replaceChildren() {}, append() {}, setAttribute() {}, removeAttribute() {}, toggleAttribute() {},
+      hasAttribute: () => false, contains: () => false, focus() {},
+      checkVisibility: () => false,
+    };
+    return node;
+  };
+  const vmContext: Record<string, unknown> = {
+    document: { documentElement: {}, hasFocus: () => false, activeElement: null, createElement: () => makeEl() },
+    window: {},
+    crypto,
+    AbortSignal,
+    DOMException,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    molisWorkRequest: { show() {}, toast() {} },
+  };
+  runInNewContext(pageTextScript("zh", "git") + "\n" + sourceBundle, vmContext);
+  const askFromBrowser = (vmContext.gitSource as { ask: (...args: unknown[]) => Promise<{ error: unknown } | null> }).ask;
+
+  const issuer = createInteractionCredentialIssuer({ now: () => 1_000 });
+  const wallet = createInteractionCredentialWallet({ now: () => 1_000 });
+  const operationPosts: Array<{ pressedFlag: boolean; spent: boolean; chunkFinal: boolean | undefined }> = [];
+  const hostRequest = async (path: string, method: "GET" | "POST" = "GET", body?: unknown, _signal?: AbortSignal, pressed?: boolean) => {
+    let spent = false;
+    const headers: Record<string, string> = {
+      origin: s.origin,
+      "x-molis-work-control-token": s.controlToken,
+      "x-molis-plugin-page": page_id,
+    };
+    if (method === "POST") {
+      headers["content-type"] = "application/json";
+      headers["x-molis-work-idempotency-key"] = randomUUID();
+      if (pressed) {
+        const credential = wallet.take();
+        if (credential !== undefined && issuer.consume(credential)) {
+          spent = true;
+          headers[PLUGIN_PAGE_PRESS_HEADER] = "1";
+        }
+      }
+      if (path === "/operations") {
+        const chunk = body && typeof body === "object" && "chunked_json" in body
+          ? (body as { chunked_json: { final: boolean } }).chunked_json
+          : undefined;
+        operationPosts.push({ pressedFlag: Boolean(pressed), spent, chunkFinal: chunk?.final });
+      }
+    }
+    const response = await fetch(`${apiBase}/plugins/${GIT}${path}`, {
+      method,
+      headers,
+      ...(method === "POST" ? { body: JSON.stringify(body ?? {}) } : {}),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw Object.assign(new Error(String((payload as { error?: string }).error ?? "Request failed")), { status: response.status, ...payload });
+    return payload;
+  };
+
+  const elements = new Map<string, Record<string, unknown>>();
+  const q = (selector: string) => {
+    let found = elements.get(selector);
+    if (!found) {
+      found = makeEl();
+      if (selector === "[data-git-branches]") found.hidden = true;
+      elements.set(selector, found);
+    }
+    return found;
+  };
+
+  const summaryRes = await hostRequest(`/summary?workspace_id=${encodeURIComponent(workspace_id)}`, "GET") as { summary: Record<string, unknown> };
+  assert.ok(summaryRes.summary);
+
+  const longMessage = "feat: chunked local_press commit\n\n" + "保留完整提交说明 ".repeat(5_000) + "EXACT-TAIL";
+  assert.ok(longMessage.length > 32_000);
+
+  const abort = new AbortController();
+  const formEntry = { key: `form:${workspace_id}`, value: { message: longMessage, prTitle: "", prBody: "", prBase: "", prDraft: false, prepared: [] as unknown[] } };
+  const page: Record<string, unknown> = {
+    host: { root: makeEl(), pluginId: GIT, request: hostRequest, showReviews: async () => {} },
+    lifetime: { alive: true, visible: true, signal: abort.signal, assertCurrent() {} },
+    q,
+    hooks: {
+      paintPager() {}, paintFoot() {}, paintSource() {}, refresh: async () => {}, loadSource: async () => true,
+      openDiff: async () => {}, openConflict: async () => ({ kind: "list" }), openPullRequest: async () => {},
+      paintPullRequest() {}, openReview: async () => {}, refreshPrepared: async () => {},
+      stageFiles: async () => {}, prepare: async () => {}, clearOutcome() {}, refusedElsewhere() {},
+      remember: () => false, settleFocus() {}, readPulls() {},
+    },
+    drafts: { write: async (_key: string, value: typeof formEntry.value) => { formEntry.value = value; }, edit() {} },
+    formDraft: { workspace: workspace_id, entry: formEntry },
+    conflictDraft: null,
+    viewSignal: abort.signal,
+    workspace: workspace_id,
+    workspaceName: "repo",
+    generation: 1,
+    resultSelection: { kind: "list" },
+    reopen: null,
+    view: null,
+    changeRows: [],
+    changesCursor: null,
+    rowsSettled: (draw: () => void) => draw(),
+    picks: { staged: new Set(), changes: new Set() },
+    landed: new Set(),
+    unshown: new Set(),
+    nextStep: null,
+    committing: null,
+    committed: null,
+    records: [],
+    operationsCursor: null,
+    operationsTicket: 0,
+    summary: summaryRes.summary,
+    draft: "",
+    handedMessage: "",
+    busy: false,
+    lastPrepared: null,
+    afterRead: null,
+    asked: null,
+    waiting: null,
+    inPlace: null,
+    working: 0,
+    whenIdle() {},
+    refreshButton: makeEl(),
+    status: makeEl(),
+    scStatus: makeEl(),
+    heard: makeEl(),
+    notice: makeEl(),
+    message: Object.assign(makeEl(), { value: longMessage }),
+    action: makeEl(),
+    conflictText: makeEl(),
+    detail: makeEl(),
+    home: makeEl(),
+    body: makeEl(),
+    operations: makeEl(),
+    reviews: makeEl(),
+  };
+
+  // Issue one single-use credential for the Commit button press.
+  wallet.receive(issuer.issue());
+  const commitError = await askFromBrowser(page, { action: "commit", message: longMessage }, "提交", null, summaryRes.summary.revision, true);
+  assert.equal(commitError, null, "chunked local_press commit should succeed without refusal");
+  assert.ok(operationPosts.length >= 2, `expected multi-chunk POSTs for >32k commit, got ${operationPosts.length}`);
+  for (let i = 0; i < operationPosts.length; i++) {
+    const isFinal = i === operationPosts.length - 1;
+    assert.deepEqual(
+      operationPosts[i],
+      { pressedFlag: isFinal, spent: isFinal, chunkFinal: isFinal },
+      `POST chunk ${i}: press credential must be spent only on the final chunk`,
+    );
+  }
+  const pendingAfterCommit = await s.web.get<{ reviews: unknown[] }>(`/projects/${encodeURIComponent(project.project_id)}/api/agent/reviews?status=pending`);
+  assert.equal(pendingAfterCommit.reviews.length, 0, "chunked local_press commit must run immediately without creating a pending review card");
+  assert.notEqual(git("rev-parse", "HEAD").trim(), first, "HEAD must advance immediately");
+  assert.equal(git("log", "-1", "--format=%B"), `${longMessage}\n`, "full >32k commit message must be preserved intact");
+
+  // Non-pressed chunked commit (`byPress = false`) never spends the wallet credential on any chunk and waits on a review card.
+  await writeFile(join(repo, "README.md"), "changed-again\n");
+  git("add", "README.md");
+  const nextSummary = await hostRequest(`/summary?workspace_id=${encodeURIComponent(workspace_id)}`, "GET") as { summary: Record<string, unknown> };
+  page.workspace = workspace_id;
+  page.summary = nextSummary.summary;
+  page.formDraft = { workspace: workspace_id, entry: formEntry };
+  page.waiting = null;
+  page.lastPrepared = null;
+  operationPosts.length = 0;
+  wallet.receive(issuer.issue());
+  const nonPressedError = await askFromBrowser(page, { action: "commit", message: longMessage }, "提交", null, nextSummary.summary.revision, false);
+  assert.equal(nonPressedError, null);
+  assert.ok(operationPosts.length >= 2);
+  assert.ok(operationPosts.every(post => !post.pressedFlag && !post.spent), "byPress=false must never spend the press credential");
+  assert.notEqual(wallet.take(), undefined, "unused press credential remains intact in wallet");
+  const pendingAfterNonPressed = await s.web.get<{ reviews: unknown[] }>(`/projects/${encodeURIComponent(project.project_id)}/api/agent/reviews?status=pending`);
+  assert.equal(pendingAfterNonPressed.reviews.length, 1, "non-pressed commit waits on a review card");
 });

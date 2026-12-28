@@ -104,7 +104,7 @@
     "jelly.directory.name": "Jelly",
     "jelly.reminder.starts": "{at} 開始",
     "jelly.reminder.all-day": "{date}、終日",
-    "jelly.directory.summary": "カレンダーとメモ：月・週・リスト表示で予定や繰り返しスケジュール、日々のメモを管理します。",
+    "jelly.directory.summary": "予定や事前通知を設定し、カレンダーと日々のメモを月・週・一覧で確認できます。",
     "jelly.empty.hint": "日付をクリックして予定を追加できます。アシスタントに予定の登録を依頼することもでき、同じカレンダーに反映されます。",
     "jelly.error.action-failed": "操作を完了できませんでした。もう一度お試しください。",
     "jelly.error.calendar-range": "カレンダーの指定期間が無効か、400 日を超えています。",

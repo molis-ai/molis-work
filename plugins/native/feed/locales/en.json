@@ -484,7 +484,7 @@
     "feed.permission.functions-manage.reason": "Optional: create, edit, and test judgment rules, including rules created elsewhere. Saved changes take effect immediately. Disable Feed to prevent further edits by Feed.",
     "feed.permission.functions-invoke.reason": "Use your permissions to run Inbox’s next-step judgment rule when a Feed message enters Inbox",
     "feed.permission.actions-delegate.reason": "Ask Inbox and Home to evaluate next steps and read judgment rules with your access",
-    "feed.connection.slot-reason": "Read the account connection chosen for this source",
+    "feed.connection.slot-reason": "Read updates from this source with the selected account",
     "feed.permission.connections-use.reason": "Check whether the account selected for each account source is still active",
     "feed.permission.sources-pull-connector.reason": "Fetch new messages using the account chosen for each source",
     "feed.permission.connections-observe.reason": "Keep account source status up to date when your connected accounts change",

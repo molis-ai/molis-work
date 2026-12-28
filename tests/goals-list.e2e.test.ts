@@ -53,6 +53,33 @@ test("the narrow Goals list keeps nested titles clear of their status and opens 
   await goals.waitFor(`document.activeElement.matches('[data-goal-stage-list] :focus-visible:not(${child})')`);
 });
 
+test("the current Goals tree keeps its title and status columns when opened from archive or trash", { timeout: 120_000 }, async t => {
+  const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"] });
+  if (!b) return;
+  const { goals } = b;
+  await b.setViewport(320, 800);
+  for (const collection of ["archive", "trash"]) {
+    const url = b.origin + "/projects/" + b.projectId + "/" + collection;
+    await b.navigate(() => b.command("Page.navigate", { url }, b.sessionId));
+    const current = '[data-goal-collection-fold="current"]';
+    await goals.waitFor(`document.body.dataset.boardView === "${collection}" && document.querySelector('${current} > summary')?.checkVisibility()`);
+    if (!await goals.evaluate(`document.querySelector('${current}').open`)) await goals.click(current + " > summary");
+    const leaf = '.tree-node[data-select-goal="WEB-SCAN-NEST"]';
+    await goals.waitFor(`document.querySelector('${leaf}')?.checkVisibility()`);
+    const rows = await goals.evaluate<{ width: number; status: number; left: number }[]>(`
+      ['WEB', 'WEB-SCAN-NEST'].map(id => {
+        const row = document.querySelector('[data-tree-root] .tree-node[data-select-goal="' + id + '"]').closest('.tree-entry');
+        const label = row.querySelector('.mw-presentation__tag strong, .tree-title-line strong').getBoundingClientRect();
+        const state = row.querySelector('.directory-row-state').getBoundingClientRect();
+        return { width: label.width, status: state.right, left: label.left };
+      })`);
+    const [parent, child] = rows;
+    assert.ok(parent && child && child.left > parent.left, collection + " still shows the hierarchy");
+    assert.ok(child.width >= parent.width / 2, collection + " leaves space to read the nested title " + JSON.stringify(rows));
+    assert.ok(Math.abs(parent.status - child.status) < 1, collection + " keeps statuses aligned");
+  }
+});
+
 test("the Goals canvas keeps the keyboard target in view when entering and leaving a Goal", { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"] });
   if (!b) return;

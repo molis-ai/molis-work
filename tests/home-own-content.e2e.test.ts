@@ -46,6 +46,10 @@ test("a person draws on the home and drops a picture onto it: both are there aft
     cell.dispatchEvent(new DragEvent("dragover", at)); cell.dispatchEvent(new DragEvent("drop", at)); })()`);
   await b.waitFor(`document.querySelector('.home-picture img')?.naturalWidth === 1`, 15_000);
   await b.waitFor(`document.querySelector('.home-add__said[role="alert"]')?.textContent.includes("plan.svg")`);
+  // On a phone everything the person takes hold of is on the page.
+  await b.setViewport(390, 844, true);
+  await b.waitFor(`[...document.querySelectorAll('[data-home-grip]')].every(grip => { const { left, right, width } = grip.querySelector("svg").getBoundingClientRect(); return left >= 0 && right <= innerWidth && width > 0 && grip.offsetWidth >= 44; })`, 5_000);
+  await b.setViewport(1440, 900);
   // It keeps its own shape until the person gives it a height, which it then fills, or stands in whole.
   await b.click('[data-home-control$=":height:tall"]');
   await b.waitFor(`document.querySelector('.home-picture img').offsetHeight === 360 && getComputedStyle(document.querySelector('.home-picture img')).objectFit === "cover"`);

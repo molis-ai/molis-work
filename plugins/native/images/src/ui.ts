@@ -8,7 +8,7 @@ export const IMAGES_STYLES = `
   [data-images=workbench] { --plugin-tint: var(--ink); }
   [data-images-workspace] > .plugin-stage-detail-bar { position: relative; min-width: 0; max-width: 100%; flex-wrap: wrap; }
   .images-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); overflow-wrap: anywhere; &.is-error { color: var(--red); } }
-  .images-status-note { flex: none; inline-size: min(100% - 48px, var(--measure-form)); margin: 4px auto 8px; }
+  .images-status-note { flex: none; margin-block: 4px 8px; margin-inline: var(--mw-form-insets, max(24px, (100% - var(--measure-form)) / 2)); }
 
   /* The history: a picture is known by looking at it, so it is large enough to look at. */
   body.immersive-workbench [data-images=workbench] .images-history-row.mw-stage-entry { display: flex; width: 100%; height: auto; gap: 12px; min-height: 64px; padding: 8px; align-items: center; text-align: start; }
@@ -22,7 +22,7 @@ export const IMAGES_STYLES = `
   }
   .images-history-failed:not(.mw-empty) { padding: 8px; .mw-empty__mark { display: none; } }
 
-  .images-workspace-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 24px max(24px, calc((100% - var(--measure-form)) / 2)) 48px; }
+  .images-workspace-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-block: 24px 48px; padding-inline: var(--mw-form-insets, max(24px, (100% - var(--measure-form)) / 2)); }
   .images-compose { display: grid; gap: 24px; > * { min-width: 0; } }
   .images-field { display: grid; gap: 8px; min-width: 0; font-size: 12px; color: var(--ink-soft); small { color: var(--muted); font-size: 12px; line-height: 1.5; } }
   .images-prompt.mw-textarea { width: 100%; min-height: 168px; max-height: 360px; font-size: 13px; line-height: 1.7; }

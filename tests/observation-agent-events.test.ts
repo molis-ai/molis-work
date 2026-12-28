@@ -82,6 +82,21 @@ test("OCL-01 OCL-05 OCL-06 OCL-08: a round's main event path becomes its work re
   assert.ok(facts.every(fact => fact.work?.run_id === "run-1" && fact.subjects?.[0]?.id === "session-1"), "every record belongs to the round");
 });
 
+test("122-3 the files a turn wrote are named as the project's files, also from a worktree, and a round outside the project's folders names none", () => {
+  const directories = { directories_revision: "r", default: "main", read_write: ["main", "docs"], read: [] };
+  const named = (more: Partial<AgentRunView["frozen"]>) => {
+    const facts: ObservationFactInput[] = [];
+    observeRun({ record: fact => { facts.push(fact); } }, ref, { ...frozen, ...more }, start, model)
+      .event({ type: "turn-changes", turn: 1, changes: ["guide/notes.md", "./plan.md", "../elsewhere.md"].map((path, at) => ({ path, byteLength: 1, digest: `d${at}`, checkpointId: "c" })) });
+    const { subjects, detail } = facts.find(fact => fact.fact === "agent.changes")!;
+    return [subjects!.slice(1), detail];
+  };
+  const files = (folder: string) => [{ kind: "workspace_file", id: `${folder}:guide/notes.md`, version: "d0" }, { kind: "workspace_file", id: `${folder}:plan.md`, version: "d1" }];
+  assert.deepEqual(named({ directories: { ...directories, execution: { kind: "folder", workspace_id: "docs" } } }), [files("docs"), { files: 3 }]);
+  assert.deepEqual(named({ directories: { ...directories, execution: { kind: "worktree", worktree_id: "w1" } } }), [files("main"), { files: 3, worktree_id: "w1" }]);
+  assert.deepEqual(named({}), [[], { files: 3 }]);
+});
+
 test("OCL-08: a round's failures, cancellation, action tools and compaction variants keep their outcomes", () => {
   const facts: ObservationFactInput[] = [];
   // An action tool is known by the reference the round froze, never by its name alone: its record names the provider and capability.

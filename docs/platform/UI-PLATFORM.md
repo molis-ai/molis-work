@@ -29,7 +29,9 @@ See [workbench surfaces](../design/DESIGN.md#surfaces) for global navigation and
 
 The unified input program (`/assets/molis-work-composer.js`, `window.molisComposer`) and the bottom bar hand off to each other inside one document only, through two page globals. The workbench's own scripts set and call them; they are not a contract for plugins (a frame page gets only its own recipient's information, through `postMessage`). The two globals are described under [In this repository](#workbench-and-design-system-code).
 
-The composer's position is fixed and set by styles. When it belongs to a page, the frame bridge writes its position into three CSS variables of that page, and the page uses them as it needs: `--mw-bar-left` and `--mw-bar-column` are its left edge and width, and the dialog column aligns with them; `--mw-bar-over` is how much of the page's bottom it covers when it grows upward, and content that sits against the bottom moves clear by that much.
+Main pages follow the [reading column](../design/DESIGN.md#composition) even when another page owns the composer. The workbench supplies horizontal layout through the page's existing frame port. The shared list uses `--mw-page-insets` for its inline padding. Forms, documents and wide sheets can use `--mw-form-insets`, `--mw-document-insets` and `--mw-wide-insets` at their own widths. A nested card or a side tool uses its own space.
+
+The page that owns the composer also gets its actual left edge and width in `--mw-bar-left` and `--mw-bar-column`. The reading column follows the slot so a temporary return control inside it does not move the text. `--mw-bar-over` tells the page how far the composer has grown over its bottom edge.
 
 ## 3. Embedding
 

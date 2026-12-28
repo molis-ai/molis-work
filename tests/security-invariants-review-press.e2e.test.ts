@@ -13,7 +13,7 @@ import { askUnpressed, gitEditor } from "./fixtures/git-edit-drafts.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { cardBroke, cardStands } from "./fixtures/review-card.js";
-import { pressWhileSettling } from "./fixtures/steady-press.js";
+import { pressWhileSettling, STEADY_MS } from "./fixtures/steady-press.js";
 
 installHostUiText();
 const chrome = sharedGoalChrome();
@@ -66,7 +66,30 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
     },
   });
   const place = () => browser.evaluate<{ x: number; y: number }>(`(() => { const box = document.querySelector('${APPROVE}').getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
-  const mouse = async () => { const at = await place(); for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, sessionId); };
+  const mouse = async (timestamp?: number) => {
+    const at = await place();
+    for (const type of ["mousePressed", "mouseReleased"]) await command("Input.dispatchMouseEvent", {
+      type, ...at, button: "left", clickCount: 1, ...(type === "mousePressed" && timestamp !== undefined ? { timestamp } : {}),
+    }, sessionId);
+  };
+  // Uncovering the card and changing its words need not change the slot's box. Date the change
+  // in the page itself and deliver one early press late, when a newly made press would decide.
+  const justAfter = async (change: string) => {
+    const epoch = await browser.evaluate<number>(`(() => {
+      const control = ${button};
+      ${change};
+      const changed = performance.now();
+      window.pressAfterChange = null;
+      control.addEventListener("pointerdown", event => {
+        if (event.isTrusted) window.pressAfterChange = event.timeStamp - changed;
+      }, { capture: true, once: true });
+      return performance.timeOrigin + changed;
+    })()`);
+    await still();
+    await mouse((epoch + STEADY_MS / 5) / 1000);
+    const elapsed = await browser.evaluate<number | null>("window.pressAfterChange");
+    assert.ok(elapsed !== null && elapsed >= 0 && elapsed < STEADY_MS, `expected an early press on the same button, got ${elapsed} ms`);
+  };
   const enter = async () => { for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) }, sessionId); };
   /** What one press came to: it decided, or the Host asked. Then everything is as it was. */
   const pressed = async (press: () => Promise<void> = mouse): Promise<"decided" | "asked"> => {
@@ -84,7 +107,8 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   /** Something of the workbench's own over the card, at `top` pixels from its head. */
   const over = (css: string, into = "document.body") => browser.evaluate(`(() => { const card = document.querySelector('${APPROVE}').closest('[data-agent-review-item]').getBoundingClientRect(), over = ${into}.appendChild(document.createElement("div"));
     over.id = "over-the-card"; over.style.cssText = ${JSON.stringify(css)}.replaceAll("CARD_X", card.left + "px").replaceAll("CARD_Y", card.top + "px"); })()`);
-  const bare = () => browser.evaluate("document.getElementById('over-the-card').remove()");
+  const uncover = "document.getElementById('over-the-card').remove()";
+  const bare = () => browser.evaluate(uncover);
 
   await still();
   assert.equal(await pressed(), "decided", "a card that stands there whole");
@@ -104,12 +128,21 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
 
   // One line's height over the middle of the card, between its corners.
   const line = "position:fixed;z-index:2147483000;left:calc(CARD_X + 60px);top:calc(CARD_Y + 74px);width:120px;height:12px";
-  await over(line); await still();
+  const coverLine = async () => {
+    await over(line); await still();
+    assert.equal(await browser.evaluate(`(() => {
+      const cover = document.getElementById("over-the-card"), rect = cover.getBoundingClientRect();
+      const card = ${button}.closest("[data-agent-review-item]").getBoundingClientRect();
+      return rect.left > card.left && rect.right < card.right && rect.top > card.top && rect.bottom < card.bottom
+        && document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2) === cover;
+    })()`), true, "the line actually lies over the card");
+  };
+  await coverLine();
   assert.equal(await pressed(), "asked", "a line of it is covered");
-  await bare(); await over(line); await wait(700); await bare(); await wait(100);
-  assert.equal(await pressed(), "asked", "covered until just before");
-  await over(line); await wait(700); await bare(); await still();
-  assert.equal(await pressed(), "decided");
+  await bare(); await coverLine();
+  assert.equal(await pressed(() => justAfter(uncover)), "asked", "covered until just before");
+  await coverLine(); await bare(); await still();
+  assert.equal(await pressed(), "decided", "uncovered long enough to be read");
   // The platform's own blocks over the same page, where the page can put them; this one lets the pointer through.
   await over("position:fixed;pointer-events:none;left:calc(CARD_X + 60px);top:calc(CARD_Y + 40px);width:200px;height:60px", "document.querySelector('[data-host-review-slot]').parentElement"); await still();
   assert.equal(await pressed(), "asked", "another block of the platform's lies across it");
@@ -150,8 +183,8 @@ test("S-47 one press approves only a card that has been whole, uncovered and sti
   await browser.evaluate("void (window.reread = 0, window.answer())"); await browser.waitFor("window.reread > 0");
   assert.equal(await pressed(), "decided", "read again, with nothing new in it");
 
-  await browser.evaluate(`void (document.querySelector('${APPROVE}').closest('[data-agent-review-item]').querySelector('.agent-review-doc p').append(" and more"))`); await wait(100);
-  assert.equal(await pressed(), "asked", "it says something else than a moment ago");
+  const changeWords = `control.closest('[data-agent-review-item]').querySelector('.agent-review-doc p').append(" and more")`;
+  assert.equal(await pressed(() => justAfter(changeWords)), "asked", "it says something else than a moment ago");
   assert.equal(await pressed(), "decided");
 
   // An answer that also allows what comes later reaches past the words on the card.

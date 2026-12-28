@@ -50,7 +50,7 @@ const STYLES = `
     > header { display: flex; flex: none; align-items: center; gap: 4px; min-height: 46px; padding: 0 12px 0 20px; color: var(--muted); font-size: 12px; > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mw-btn svg { width: 13px; height: 13px; } }
   }
   .publish-page__body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain;
-    > article { box-sizing: border-box; width: min(760px, 100%); margin: 0 auto; padding: 20px 40px 120px; > h1:empty { display: none; } }
+    > article { box-sizing: border-box; padding-block: 20px 120px; padding-inline: var(--mw-page-insets, max(20px, 50% - 340px)); > h1:empty { display: none; } }
     h1 { margin: 10px 0 18px; font-size: 26px; font-weight: 650; line-height: 1.35; letter-spacing: -.02em; overflow-wrap: anywhere; }
   }
   .publish-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 22px; padding: 10px 12px 10px 16px; border-radius: 12px; background: var(--rail); font-size: 13.5px; > p { flex: 1 1 160px; min-width: 0; margin: 0; } small { color: var(--muted); font-size: inherit; } .mw-check-row { color: var(--muted); font-size: 13px; } }
@@ -62,7 +62,7 @@ const STYLES = `
   }
   .publish-gone { margin-top: 6px; padding: 16px 18px; border-radius: 12px; background: var(--rail); line-height: 1.7; h2 { margin: 0; font-size: 14px; font-weight: 600; } p { margin: 2px 0 12px; color: var(--muted); } p:last-child { margin-bottom: 0; } }
   .publish-related { margin-top: 32px; h2 { margin: 0 0 6px; color: var(--muted); font-size: 12px; font-weight: 400; } button { cursor: pointer; border-radius: 6px; &:hover { text-decoration: underline; text-underline-offset: 3px; } &:focus-visible { outline: var(--focus-stroke); } } }
-  @container publish-page (max-width: 560px) { .publish-page__body > article { padding-inline: 20px; } .publish-page__body h1 { font-size: 22px; } .publish-copy [data-slot="button-label"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+  @container publish-page (max-width: 560px) { .publish-page__body h1 { font-size: 22px; } .publish-copy [data-slot="button-label"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 `;
 
 const client = { mountPublishWindow, openSent, mountReferencePages };

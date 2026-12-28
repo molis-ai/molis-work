@@ -112,3 +112,20 @@ test("the MCP manual tells a Runtime to send no actor to the connection tools", 
   assert.match(manual, /连接工具[^\n]*不收 `actor_id`/);
   assert.match(manualEnglish, /connection tools[^\n]*take no `actor_id`/);
 });
+
+test("deleting a project invalidates its cached connection even if another session made the deletion", async t => {
+  const { home, withCatalog, call, server } = await fixture(t);
+  const create = (name: string) => withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: name, actor_id: "user" }));
+  const current = await create("当前项目"), other = await create("另一个项目");
+  const binding = await call("molis_work_v1_context_bind", { project_id: current.project_id, binding_scope: "session" });
+  assert.equal(binding.isError, false, binding.content[0]?.text);
+  const remove = async (project_id: string) => {
+    const reply = await call("molis_work_v1_project_delete", { project_id, delete_confirmed: true, idempotency_key: "delete-" + project_id }, { sessionId: "separate-session" });
+    assert.equal(reply.isError, false, reply.content[0]?.text);
+  };
+  await remove(other.project_id);
+  assert.equal(server.runtimeConnection?.projectId, current.project_id);
+  await remove(current.project_id);
+  assert.equal(existsSync(current.database_path), false);
+  assert.equal(server.runtimeConnection, null);
+});

@@ -7,11 +7,12 @@ import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules
 import { ActionError, bindActionClient, isResumeSummaryAction, type ActionCallContext, type ActionReference, type ActionView, type BoundActionClient, type ResumeSummary, type ResumeSummaryInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkRuntimeConnection, MolisWorkRuntimeContextHost, RuntimeProjectApplicationApi, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "@molis-ai/molis-work-host-base";
+import { gatewayActionErrorResponse, readWorkbenchText, type GatewayActionErrorOptions } from "@molis-ai/molis-work-host-base";
 import { currentCallId, markCallRecorded, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { actionErrorFromResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { projectGuidancePrompt } from "@molis-ai/molis-work-service-prompts";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
+import { recordedCallIdField } from "./native-plugin-http.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { molisWorkHostProjectReference } from "./host-project-reference.js";
 import { authorizeMcpActions, requirePersonalConfirmation } from "./mcp-action-client.js";
@@ -27,6 +28,7 @@ import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson, writeLoca
 import { recordMcpProjectDeletionCall, type LocalWebCatalogRunner } from "./web-project-settings.js";
 
 export type ContextCacheUpdate = { kind: "none" } | { kind: "clear"; clearRefresh: boolean }
+  | { kind: "deleted"; deleted_project_id: string }
   | { kind: "accept"; connection: MolisWorkRuntimeConnection | null };
 export type RuntimeHostMetadata = Omit<MolisWorkRuntimeContextHost, "homeDirectory">;
 
@@ -132,7 +134,10 @@ export async function forwardMcpContext(options: {
 }
 
 function readCache(value: unknown): ContextCacheUpdate {
-  const cache = closedRecord(value, ["kind", "connection", "clearRefresh"]);
+  const cache = closedRecord(value, ["kind", "connection", "clearRefresh", "deleted_project_id"]);
+  if (cache.kind === "deleted" && nonEmptyText(cache.deleted_project_id)) {
+    return { kind: "deleted", deleted_project_id: cache.deleted_project_id };
+  }
   if (cache.kind === "none") return { kind: "none" };
   if (cache.kind === "clear" && typeof cache.clearRefresh === "boolean") return { kind: "clear", clearRefresh: cache.clearRefresh };
   if (cache.kind === "accept") {
@@ -153,6 +158,7 @@ export function localMcpContextTools(host: Pick<HostAuthorizationAccess, "permis
   return createMcpRuntimeContextHandlers({
     ...ports,
     createError: createPresentationError,
+    readText: (key, runtime) => readWorkbenchText(key, lastUsedLocale(runtime.homeDirectory ?? resolveConfiguredHome())),
     actorFor: (runtime, call) => runtimeConnectionIdentity(runtime, call).actor_id,
     authorizeBinding(projectId, runtime, call) {
       const identity = runtimeConnectionIdentity(runtime, call);
@@ -237,7 +243,7 @@ export async function serveRuntimeContext(request: IncomingMessage, response: Se
       try {
         const result = await executeContext(owner, body, host, protocol, disconnected.signal, check, update => { cache = update; }, options => { invokedErrorOptions = options; });
         check();
-        sendLocalWebJson(response, 200, { instance_id: instance, result, cache });
+        sendLocalWebJson(response, 200, { instance_id: instance, result, cache, ...recordedCallIdField() });
       } catch (error) {
         const failed = gatewayActionErrorResponse(error, lastUsedLocale(owner.home), invokedErrorOptions);
         if (!response.destroyed) writeLocalJson(response, failed.status, { ...failed.body, instance_id: instance, cache });
@@ -349,7 +355,10 @@ function recordedConnection(state: RuntimeProjectConnection, update: (cache: Con
   return {
     get connection() { return state.connection; }, set connection(value) { state.connection = value; },
     get explicit() { return state.explicit; }, observe: context => state.observe(context),
-    clear: (context, clearRefresh = true) => { state.clear(context, clearRefresh); update({ kind: "clear", clearRefresh }); },
+    clear(target, clearRefresh = true) {
+      state.clear(target, clearRefresh);
+      update("deleted_project_id" in target ? { kind: "deleted", deleted_project_id: target.deleted_project_id } : { kind: "clear", clearRefresh });
+    },
     accept: (connection, context) => { state.accept(connection, context); update({ kind: "accept", connection }); },
   };
 }

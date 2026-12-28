@@ -8413,7 +8413,7 @@
         "other": "{n} prompt edits applied; they take effect from the next turn."
       }
     },
-    "workbench.kit.import-file": "Import a file",
+    "workbench.kit.import-file": "Import JSON file",
     "workbench.kit.import-incomplete": "Some edits weren’t applied",
     "workbench.kit.import-missing": "Skipped “{n}” because the prompt is no longer available.",
     "workbench.kit.import-skipped": "Couldn’t save “{n}”.",
@@ -16929,6 +16929,7 @@
     "workbench.kit.tool-description.surface-observe": "Read visible content and identify controls on the current web page or in a desktop app.",
     "workbench.kit.tool-title.surface-act": "Interact with a web page or desktop app",
     "workbench.kit.tool-description.surface-act": "Click, type, or perform other actions on a web page or in a desktop app.",
+    "workbench.kit.find-local-skills": "Find local skills",
     "workbench.capability-library.system-browser--browser-settings-read.title": "View browser settings",
     "workbench.capability-library.system-browser--browser-search_engine-set.title": "Set browser search engine",
     "workbench.capability-library.system-browser--browser-ai-set.title": "Manage AI access to the browser",

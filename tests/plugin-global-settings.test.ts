@@ -448,7 +448,7 @@ test("workbench settings directory and standalone settings list the same grouped
   const directory = renderSettingsDirectorySection(directoryPrimitives, []);
   assert.match(directory, /data-settings-section="appearance"/);
   assert.match(directory, /data-settings-section="runtimes"/);
-  assert.doesNotMatch(directory, /data-settings-section="mcp"/);
+  assert.match(directory, /data-settings-section="mcp"/);
   assert.doesNotMatch(directory, /data-settings-section="connectors"/);
   assert.doesNotMatch(directory, /data-settings-section="planning"/);
   assert.doesNotMatch(directory, /data-settings-section="developer"/);
@@ -457,7 +457,7 @@ test("workbench settings directory and standalone settings list the same grouped
   const withGoals = renderSettingsDirectorySection(directoryPrimitives, [builtinPluginUuid("goals")]);
   const expected = {
     个人: ["models", "subscription", "notifications", "appearance", "work-records"],
-    AI: ["assistant", "characters", "kit", "memory", "prompts", "library", "judgment-rules", "evaluation"],
+    AI: ["assistant", "characters", "scenes", "kit", "prompts", "tools", "mcp", "memory", "library", "judgment-rules", "evaluation"],
     连接与权限: ["connections", "runtimes", "authorizations"],
     本机: ["update", "history", "diagnostics"],
     插件: [SHELF_PLUGIN_ID],

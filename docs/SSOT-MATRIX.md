@@ -231,7 +231,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 
 技能目录是 Agent 定义登记的扩展，不是新建的 `horizontal/` 服务包：技能和角色装配同属插件声明给 Agent 的东西，开关与用量也落在它的库里；另起一个服务包就要再读一遍安装状态、再存一份状态，成了第二份事实。提示词与角色指令正文归独立横向包 `horizontal/prompts`（[决定 74](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74)），系统自带技能包在 `plugins/content`；技能目录不在那里。
 
-## 能力包
+## AI 能力目录
 
 | 责任 | Owner | 唯一事实源 |
 | --- | --- | --- |
@@ -244,10 +244,10 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 | 打开的页面上「什么在等你」 | `apps/workbench/src/browser/attention-store.ts` | 每次 `/api/attention` 的回答留一份，底栏、事项页、通知清单和右侧的批准卡都从这里读 |
 | 任务为哪个事件办 | 任务的主人（用 `defineTaskServesAction` 写的部分，`placement_relation` 关联 `serves`） | 主人自己的记录。带 `to` 时 `mainline.place` 只按声明找到主人并让它记下，自己不记；带 `item` 时主线库写自己的装进关系 |
 | 后台任务总表怎样读：按类型发现项目里的任务提供方、逐个现问、核对每一行；命令执行前重读提供方、只认它仍给出的那一条 | `horizontal/mainline` | 不存任何东西，每次由 `background.tasks.read` 现读；任务的事实在各提供方 |
-| 能力包怎样拼：三种包（插件安装、Molis Work 自带、你的角色）、给条目盖来源与所属的包、算包的状态 | `apps/local-host`（`src/kit-catalog.ts`） | 不存任何东西，每次由 `kit.catalog.list` 现算；不建注册表 |
+| 按安装来源、内置项和自建角色归集，计算条目归属与导出范围 | `apps/local-host`（`src/kit-catalog.ts`） | 不存任何东西，每次由 `kit.catalog.list` 现算；不建注册表 |
 | 技能、插件角色条目，提示词条目 | apps/local-host 的 Agent definitions；提示词在 `horizontal/prompts` | 上报动作读同一份登记 |
 | Character 条目 | `modules/characters` | 它自己的上报动作 |
-| 工具条目（全部 Agent 工具） | `horizontal/agent-host` | Agent Host 的工具全集，几个包声明同一个工具时各自列出；谁真能用由角色的工具名单决定 |
+| 工具条目（全部 Agent 工具） | `horizontal/agent-host` | Agent Host 的工具全集，多个来源共用一个工具时，工具目录只列一次；谁真能用由角色的工具名单决定 |
 | MCP 条目 | 项目 MCP：`horizontal/agent-host` 的 MCP 库；连接带的：连接器；对外的：对外接入 | 各自的上报动作 |
 | 包头（已安装、停用、已卸载、上次升级） | Plugin Runtime / Host 包存储 | 当前安装记录 |
 | 提示词改写的导出与导回 | `horizontal/prompts`（文件与逐条确认由 apps/local-host 装配） | 本人的改写；导出成 `molis.prompt-overrides` 文件，只给本人，逐条确认后写回同一份改写；本人可选同步该格式的改写 |

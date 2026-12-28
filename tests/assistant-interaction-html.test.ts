@@ -176,9 +176,9 @@ test("ASC-08 ASC-36: a completed operation exposes its protected result as navig
     },
   };
   const localizedEn = withPageText("en", [], () => assistantCardHtml(localizedCard, pageText("en")));
-  assert.match(localizedEn, /<a[^>]*><span data-slot="button-label">View in AI kits<\/span><\/a>/, "allowlisted link.label_text resolves in EN");
+  assert.match(localizedEn, /<a[^>]*><span data-slot="button-label">View in Settings<\/span><\/a>/, "allowlisted link.label_text resolves in EN");
   const localizedZh = withPageText("zh", [], () => assistantCardHtml(localizedCard, say));
-  assert.match(localizedZh, /<a[^>]*><span data-slot="button-label">在能力包中查看<\/span><\/a>/, "allowlisted link.label_text resolves in ZH");
+  assert.match(localizedZh, /<a[^>]*><span data-slot="button-label">在设置中查看<\/span><\/a>/, "allowlisted link.label_text resolves in ZH");
   for (const status of ["failed", "unknown", "running", "stale"] as const) {
     assert.doesNotMatch(assistantCardHtml({ ...card(status), presentation }, say), /<a\b[^>]*href=|继续接入/);
   }

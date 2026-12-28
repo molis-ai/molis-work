@@ -6,10 +6,7 @@ declare global {
   var molisWorkBindKit: (scope: ParentNode, page?: KitSettingsPage) => void;
 }
 
-// The 「能力包」 page's own placement, on tokens only (docs/design/capability-pack/pack.css, the decided prototype), after the board's
-// eight parts. It comes with the page's program and is added once, so no other page carries it.
-// The list beside a pack needs more than a settings page's 760px column.
-// 08's Skill detail and import from this computer, as they sit on this page.
+// Directories share the settings column and the Skill editor. Only pages using this client load its styles.
 // An icon and its words stay on one line; the words wrap under themselves (an upgrade's line in English).
 const PAGE_STYLES = `
 :is(body.project-preferences-page, .settings-stage) .settings-content > .settings-document.kit-settings, body.immersive-workbench .settings-stage .settings-document.kit-settings, .settings-document.kit-settings { width: 100%; max-width: 1100px; }
@@ -50,8 +47,33 @@ const PAGE_STYLES = `
 .kit-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; margin: 12px 0 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .kit-summary .mw-btn--link, .kit-inline-empty .mw-btn--link { min-height: 0; padding: 0; }
 .kit-settings [data-kit-notice], .kit-settings [data-kit-local-import] { margin-top: 12px; }
-.kit-settings .mw-list-detail { margin-top: 12px; }
-.kit-settings .mw-list-detail__list { display: grid; gap: 6px; align-content: start; }
+.kit-settings { container: kit / inline-size; }
+.kit-settings.kit-reading > .kit-toolbar, .kit-settings.kit-reading > .settings-page-heading { display: none; }
+.kit-settings .kit-detail { display: grid; min-width: 0; gap: 22px; max-width: 820px; }
+.kit-detail h3 { font-size: 22px; overflow-wrap: anywhere; margin: 0; }
+.kit-detail > header p { margin: 0; color: var(--muted); line-height: 1.65; overflow-wrap: anywhere; }
+.kit-rows { padding: 0; list-style: none; margin: 16px 0; }
+.kit-rows li { border-bottom: 1px solid var(--line); }
+.kit-row { box-sizing: border-box; width: 100%; border: 0; background: transparent; display: flex; gap: 18px; align-items: center; font: inherit; color: var(--ink); padding: 14px 8px; cursor: pointer; text-align: left; }
+.kit-row:hover, .kit-row:focus-visible { background: var(--nav-hover); }
+.kit-row > svg { width: 14px; height: 14px; color: var(--muted); flex: none; }
+.kit-caption { min-width: 0; flex: 1; overflow-wrap: anywhere; line-height: 1.6; }
+.kit-caption strong { font-size: 14px; font-weight: var(--weight-title, 600); }
+.kit-caption small, .kit-category, .kit-origin { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.kit-caption small { display: block; }
+.kit-caption .kit-code { margin-left: 8px; }
+.kit-category { flex: 0 0 70px; }
+.kit-origin { flex: 0 0 18%; }
+.kit-status { max-width: 26%; min-width: 84px; text-align: end; overflow-wrap: anywhere; }
+.kit-manage { display: flex; justify-content: flex-end; }
+@container kit (max-width: 650px) {
+  .kit-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 6px 10px; padding-inline: 0; }
+  .kit-row > svg { display: none; }
+  .kit-category { grid-column: 1 / -1; }
+  .kit-status { grid-column: 2; max-width: 110px; }
+  .kit-caption { grid-column: 1 / -1; }
+  .kit-origin { grid-column: 1; }
+}
 .kit-settings .mw-item__end :is(.mw-status, .mw-badge) { white-space: nowrap; }
 .kit-inline-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--r-card, 12px); background: var(--surface-soft); color: var(--muted); font-size: 12px; }
 .kit-detail > header { display: grid; gap: 6px; }
@@ -148,7 +170,7 @@ export function addKitStyles(): void {
   document.head.append(style);
 }
 
-// The 「能力包」 page's program, loaded only where the page is (settings-kit.ts): binds the page now and each one the settings cover
+// The directory loader binds the page now and each one the settings cover
 // places later (its root may be the page itself).
 const mounted = new WeakSet<HTMLElement>();
 const bind = (scope: ParentNode, page?: KitSettingsPage) => {

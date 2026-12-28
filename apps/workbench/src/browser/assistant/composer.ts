@@ -196,7 +196,12 @@ export function createComposer(options: Options) {
       notice: sender.previousReceipt(() => composer?.refresh("lines"), (edit, id) => { composer?.landed?.(edit); if (session.signal.aborted || editorState.boundPage || draftHere?.savedEdit !== edit || hasMaterials()) return; void draftHere.sent?.(); void switchTo(id); }, id => composer?.landed?.(id)),
       sendContext: () => JSON.stringify([sender.sendContext(), folders.current()?.workspace_id]),
       newDraftOnSend: { checking: readText("workbench.assistant-send.checking"), restore: readText("workbench.assistant-send.recover"), returnToDraft: readText("workbench.assistant-send.return-to-draft") },
-      mentionChoices: folders.choices, sources: true, chip: folders.chip, receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return catalog.commands(); },
+      async mentionChoices(query, signal) {
+        const work = getWork();
+        const assistant = !editorState.boundPage && (work ? work.executor.kind === "assistant" && !work.reply_target && !work.delegated_by && !isLive(work.state) : targeting.nextExec === "assistant");
+        const [skills, directories] = await Promise.all([assistant ? catalog.mentions(query, signal) : [], folders.choices(query, signal)]);
+        return [...skills, ...directories];
+      }, sources: true, chip: folders.chip, receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return catalog.commands(); },
       attachments: upload, onMaterials: () => materials.paintMats(), near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
       required: () => { if (getWork()?.reply_target) return readText("workbench.assistant-island.return-original-comment-continue"); if (permissions.needsPermission()) return permissions.requirement(); return !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null; },
       stop: () => {

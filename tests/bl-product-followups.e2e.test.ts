@@ -145,14 +145,13 @@ test("BL Skills: directory choice, preview and confirmed snapshot in the real se
   await press(" ", "Space", 32);
   await savedChoice("[data-kit-local-import]", "manual");
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + route }, b.sessionId));
-  const pack = ".mw-list-detail__list [data-kit-act=pack]";
-  await b.waitFor(`!!document.querySelector('${pack}')`);
+  const skill = ".kit-rows [data-kit-act=item]";
+  await b.waitFor(`!!document.querySelector('${skill}')`);
   await b.evaluate("document.querySelector('[data-kit-search]').focus()");
   await b.command("Input.insertText", { text: "release-check" }, b.sessionId);
-  await b.waitFor(`document.querySelector('${pack}')?.innerText.includes('release-check')`);
-  await b.click(pack);
-  assert.ok(await b.evaluate(`document.activeElement.matches('${pack}')`), "a visible list keeps focus");
-  await b.click(".kit-detail [data-kit-act=item]");
+  await b.waitFor(`document.querySelector('${skill}')?.innerText.includes('release-check')`);
+  await b.click(skill);
+  assert.ok(await b.evaluate("document.activeElement.matches('.kit-detail h3')"), "opening a skill focuses its heading");
   await b.waitFor("document.querySelector('[data-kit-skill] input[value=manual]')?.checked");
   await b.evaluate("document.querySelector('[data-kit-skill] input:checked').focus()");
   await press("ArrowLeft", "ArrowLeft", 37);
@@ -185,11 +184,11 @@ test("BL Skills: directory choice, preview and confirmed snapshot in the real se
   await screenshot(b, "skills-keyboard");
   await b.setViewport(390, 844);
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + route }, b.sessionId));
-  await b.waitFor(`document.querySelector('${pack}')?.checkVisibility()`);
-  await b.click(pack);
+  await b.waitFor(`document.querySelector('${skill}')?.checkVisibility()`);
+  await b.click(skill);
   assert.ok(await b.evaluate("document.activeElement.matches('.kit-detail h3')"), "enter the detail when it replaces the list");
-  await b.click(".kit-detail [data-kit-act=unsel]");
-  assert.ok(await b.evaluate(`document.activeElement.matches('${pack}')`), "return to the selected pack");
+  await b.click(".kit-detail [data-kit-act=up]");
+  assert.ok(await b.evaluate(`document.activeElement.matches('${skill}')`), "return to the selected skill");
 });
 
 test("BL Coding: create, inspect dirty removal, confirm and refresh an owned worktree", { timeout: 180_000 }, async t => {

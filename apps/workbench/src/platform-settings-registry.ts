@@ -58,7 +58,10 @@ const ROW_LABEL = {
   "work-records": "workbench.settings-sections.work-records",
   assistant: "workbench.settings-sections.assistant",
   characters: "workbench.settings-sections.characters",
+  scenes: "workbench.kit.scenes",
   kit: "workbench.kit.title",
+  tools: "workbench.context-toolbar.tools",
+  mcp: "workbench.kit.mcp",
   memory: "workbench.settings-sections.memory",
   prompts: PAGE_TITLE.prompts,
   library: PAGE_TITLE.library,
@@ -80,7 +83,10 @@ const ROW_GROUP = {
   "work-records": "workbench.settings-sections.personal",
   assistant: "workbench.settings-sections.ai",
   characters: "workbench.settings-sections.ai",
+  scenes: "workbench.settings-sections.ai",
   kit: "workbench.settings-sections.ai",
+  tools: "workbench.settings-sections.ai",
+  mcp: "workbench.settings-sections.ai",
   memory: "workbench.settings-sections.ai",
   prompts: "workbench.settings-sections.ai",
   library: "workbench.settings-sections.ai",
@@ -110,12 +116,15 @@ const SECTIONS = /* @__PURE__ */ (() => [
   // 用量 has no row: the Assistant's page says what it used today and leads there.
   { id: "usage", title: PAGE_TITLE.usage, under: "assistant" },
   { id: "characters", row: { label: ROW_LABEL.characters, icon: "user", group: ROW_GROUP.characters, order: 35 } },
+  { id: "scenes", help: "kit", row: { label: ROW_LABEL.scenes, icon: "list", group: ROW_GROUP.scenes, order: 38 } },
   { id: "kit", row: { label: ROW_LABEL.kit, icon: "sparkles", group: ROW_GROUP.kit, order: 40 } },
+  { id: "tools", help: "kit", row: { label: ROW_LABEL.tools, icon: "wand", group: ROW_GROUP.tools, order: 43 } },
+  { id: "mcp", help: "kit", row: { label: ROW_LABEL.mcp, icon: "network", group: ROW_GROUP.mcp, order: 44 } },
   { id: "memory", title: PAGE_TITLE.memory,
     row: { label: ROW_LABEL.memory, icon: "bookmark", group: ROW_GROUP.memory, order: 45 } },
   // prompts: settings-capability-tabs.ts reads role (and project/desktop from the defaults).
   { id: "prompts", title: PAGE_TITLE.prompts, query: "role",
-    row: { label: ROW_LABEL.prompts, icon: "text", group: ROW_GROUP.prompts, order: 46 } },
+    row: { label: ROW_LABEL.prompts, icon: "text", group: ROW_GROUP.prompts, order: 42 } },
   // library (全部能力): web-mcp-action-settings.ts reads project/q/kind/action/version.
   { id: "library", title: PAGE_TITLE.library, help: "capabilities", query: "q kind action version",
     row: { label: ROW_LABEL.library, icon: "library", group: ROW_GROUP.library, order: 47 } },
@@ -182,7 +191,7 @@ export const MOVED_SETTINGS_ADDRESSES: Readonly<Record<string, { readonly path: 
   /* @__PURE__ */ (() => Object.fromEntries(PLATFORM_SETTINGS_REGISTRY.flatMap(section => Object.entries(section.moved ?? {})
     .map(([from, query]) => [`/settings/${from}`, { path: settingsSectionPath(section.id), query }] as const))))();
 
-/** The page the bar's 能力包 key opens. While it is up, that key (not 设置) is the cover's opener, and 设置 does not reopen on it. */
+/** The page the bar's Skills key opens. While it is up, that key (not 设置) is the cover's opener, and 设置 does not reopen on it. */
 export const KIT_SETTINGS_SECTION = "kit";
 /** The links shown below the running and update controls. */
 export const UPDATE_SETTINGS_PAGES = /* @__PURE__ */ (() => SECTIONS.filter(section => "under" in section && section.under === "update"))();

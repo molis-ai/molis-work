@@ -61,7 +61,7 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
     assert.equal(await page.evaluate("typeof molisWorkBindKit"), "undefined");
     await page.command("Network.setBlockedURLs", { urls: [] });
     await page.click(retryKit);
-    await page.wait("document.querySelector('[data-kit-body] .mw-item__pick')");
+    await page.wait("document.querySelector('[data-kit-body] .kit-row')");
     await page.click("[data-kit-act=import-local]");
     await page.wait(
       "document.querySelector('[data-kit-local-import]:not([hidden]) select option[value=project_directory]')",

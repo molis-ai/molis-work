@@ -383,8 +383,13 @@ export const CAPABILITIES_STYLES = `
   .capability-filters :is(input, select) { width: 100%; min-width: 0; max-width: 260px; min-height: 36px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--paper); color: var(--ink); }
   .capability-search { flex: 1; }
   .capability-filters .capability-search input { max-width: none; }
-  .capability-browser { display: grid; grid-template-columns: minmax(260px, 36%) minmax(0, 1fr); flex: 1; min-height: 0; }
+  .capability-browser { display: flex; flex-direction: column; flex: 1; min-height: 0; }
   .capability-index { overflow: auto; min-width: 0; }
+  .capability-library.has-selection .capability-index { display: none; }
+  .capability-library:not(.has-selection) .capability-empty, .capability-index.kit-only > :not(.kit-library) { display: none; }
+  .capability-index .kit-library { padding: 0 24px; }
+  .capability-index .kit-library .kit-toolbar { margin: 12px 0; }
+  .capability-index .kit-library .kit-detail { padding-bottom: 28px; }
   .capability-count { padding: 0 24px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
   .capability-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--line); text-decoration: none; color: var(--ink); }
   .capability-row > span:first-child { display: grid; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
@@ -415,7 +420,9 @@ export const CAPABILITIES_STYLES = `
   .capability-uses span { color: var(--muted); }
   .capability-empty { align-self: center; padding: 32px; text-align: center; color: var(--muted); }
   .capability-empty h2 { font-size: 15px; color: var(--ink); font-weight: 500; }
-  .capability-back { display: none; }
+  .capability-back { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; margin-bottom: 12px; color: var(--ink-soft); text-decoration: none; }
+  .capability-back:hover { color: var(--ink); }
+  .capability-back svg { width: 16px; height: 16px; }
   .capability-unavailable { padding: 12px; background: var(--rail); border-radius: 6px; }
   .capability-history article { padding: 16px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
   .mw-settings-section__rows > .capability-history > article:last-child { border-bottom: 0; }
@@ -442,10 +449,9 @@ export const CAPABILITIES_STYLES = `
     .capability-browser { display: block; overflow: auto; }
     .capability-empty { display: none; }
     .capability-library.has-selection .capability-empty { display: block; }
-    .capability-library.has-selection :is(.capability-index, .capability-heading) { display: none; }
+    .capability-library.has-selection .capability-heading { display: none; }
     .capability-detail { padding: 24px 16px; }
-    .capability-back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: 12px; color: var(--ink-soft); text-decoration: none; }
-    .capability-back svg { width: 16px; height: 16px; }
+    .capability-back { min-height: 44px; }
     .capability-contract summary { min-height: 44px; }
   }
 `;

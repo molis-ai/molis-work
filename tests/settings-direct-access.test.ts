@@ -171,7 +171,7 @@ test("global settings links open their own pages in the selected project, with n
   const directory = await open(`/settings/appearance${scope}`, {});
   const nav = (page: Answer) => page.text.split('class="settings-nav-body">')[1]?.split("</nav>")[0] ?? "";
   const links = nav(directory);
-  for (const id of ["work-records", "prompts", "library", "judgment-rules", "evaluation", "history", "diagnostics"]) {
+  for (const id of ["work-records", "prompts", "library", "judgment-rules", "evaluation", "history", "diagnostics", "kit", "tools", "mcp", "scenes"]) {
     const path = `/settings/${id}${scope}`;
     assert.ok(links.includes(`href="${path}"`), path);
     // A navigation opens this project's workbench. Only pages that filter their data by project keep it in the inner address.
@@ -183,6 +183,10 @@ test("global settings links open their own pages in the selected project, with n
     assert.equal(selected?.length, 1, path);
     assert.ok(selected![0]!.includes(`href="${path}"`), path);
     assert.ok(!page.text.includes('class="settings-breadcrumb"'), path);
+    if (["kit", "tools", "mcp", "scenes", "library"].includes(id)) {
+      assert.ok(page.text.includes(`data-kit-section="${id}"`), path);
+      assert.equal(page.text.includes('data-kit-act="skill-new"'), id === "kit", path);
+    }
     if (id === "history") assert.ok(page.text.split('class="settings-content">')[1]?.includes(`href="/settings/diagnostics${scope}"`));
   }
   assert.equal((await open("/settings/developer?embed=1", {})).status, 404);

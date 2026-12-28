@@ -12,7 +12,7 @@ import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.j
 import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
-// Batches 41 and 42 and decision 70 (定样 docs/design/skill-authoring scheme B; docs/design/skill-improvement scheme B): on 「能力包」 a
+// Batches 41 and 42 and decision 70 (定样 docs/design/skill-authoring scheme B; docs/design/skill-improvement scheme B): on 「技能」 a
 // Skill is written in a form — a new one from one sentence, a change, a copy of a general one — on the left and tried on the right;
 // it is tried against a known answer and compared, and saving it takes effect at once. Leaving the form leaves what was typed; deleting
 // is taken back from the notice. Through the actual browser and Host.
@@ -28,7 +28,7 @@ const judge = (prompt: string) => {
       : { index, verdict: "match", differences: [] }) });
 };
 
-test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authorship on the 「能力包」 page", { timeout: 300_000 }, async t => {
+test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authorship on the 「技能」 page", { timeout: 300_000 }, async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis42-improve-"));
   let browser: ChromeHarness | undefined;
   t.after(async () => { try { await browser?.close(); } finally { await rm(directory, { recursive: true, force: true }); } });
@@ -75,7 +75,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   const linkTo = (entry: SkillCatalogEntry) => `${kitPath}?install=${entry.ref.install_id}&skill=${entry.ref.skill_id}`;
 
   await page.command("Page.navigate", { url: kitPath });
-  await page.wait("!!document.querySelector('[data-kit-body] .mw-item__pick')");
+  await page.wait("!!document.querySelector('[data-kit-body] .kit-row')");
 
   // 新建 → 先说一句：起草失败留在原处；再起草，表单在左边改、右边试的工作区里打开，列表收起；保存之前它不在列表里。
   await page.click(act("skill-new"));
@@ -93,7 +93,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.click(act("au-scope", "project"));
   await page.click(act("au-draft"));
   await page.wait("document.querySelector('#au-name')?.value === '每周周报' && document.activeElement?.id === 'sk-title'", { describe: state });
-  assert.equal(await page.evaluate("!!document.querySelector('[data-kit-body] .mw-list-detail')"), false, "the list folds away while the form is open");
+  assert.equal(await page.evaluate("!!document.querySelector('[data-kit-body] .kit-rows')"), false, "the list folds away while the form is open");
   assert.ok((await text(".sk-work__live")).includes(zh("workbench.skill-improve.live-new")));
   assert.match(await text("[data-au-count]"), /4 行/);
   assert.match(await text("[data-sk-bar]"), /保存/);
@@ -194,7 +194,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.equal(await page.evaluate("document.querySelector('#au-body').value"), "# 不要了的改动", "staying keeps the draft");
   await page.click(act("sk-close"));
   await answer("submit");
-  await page.wait("!document.querySelector('[data-sk-work]') && !!document.querySelector('.mw-list-detail')", { describe: state });
+  await page.wait("!document.querySelector('[data-sk-work]') && !!document.querySelector('[data-kit-skill]')", { describe: state });
   assert.equal(await bodyOf((await mine())[0]), "# 每周周报\n\n改过的做法。", "leaving the form writes nothing");
 
   // B42-F06 / B42-F07: the receipt of a deletion describes exactly what can be restored.
@@ -228,10 +228,9 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   assert.equal((await api<SkillAuthoredSource>("source", { ref: skill!.ref })).body, "# 页面里保存的做法");
 
   // 复制通用技能，编辑副本的占位符，保存时关闭原技能。
-  const systemSkill = "[...document.querySelectorAll('.kit-detail [data-kit-act=item]')].find(node => node.innerText.includes('分析与决策'))";
+  await page.click(act("up"));
   await page.fill("[data-kit-search]", "分析与决策");
-  await page.wait("document.querySelectorAll('[data-kit-body] .mw-list-detail__list .mw-item__pick').length === 1", { describe: state });
-  await page.click("[data-kit-body] .mw-list-detail__list .mw-item__pick");
+  const systemSkill = "[...document.querySelectorAll('.kit-row')].find(node => node.querySelector('strong').textContent === '分析与决策')";
   await page.wait(`!!${systemSkill}`, { describe: state });
   await page.evaluate(`${systemSkill}.click()`);
   await page.wait("!!document.querySelector('.au-readonly')", { describe: state });

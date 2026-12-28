@@ -408,6 +408,32 @@ test("slash catalogs follow the new work selection or saved work and discard rep
   assert.ok(commands.every((row: { label: string }) => row.label.includes("saved")));
 });
 
+test("@ skills uses the slash attachment identity, preserves multiple picks, and rejects stale menus", async () => {
+  let partition = "personal", painted = 0;
+  const document = { ...listener, querySelectorAll: () => [], documentElement: { dataset: {} } };
+  const files: { method: { ref: { install_id: string; skill_id: string } }; explicit: boolean }[] = [];
+  const skill = (id: string, invocable = true) => ({ kind: "skill", skill: { user_invocable: invocable, name: "Review " + id,
+    description: "Read a report", pack: { title: "Research" }, ref: { install_id: partition, skill_id: id } } });
+  const menu = assistantModule("catalog", { document, crypto }).createCatalog({
+    compose: listener, input: { value: "", focus: noop }, session: {}, readText: t.text,
+    choices: { selectedPartition: () => partition, partitionApi: async () => ({ methods: [skill("first"), skill("second"), skill("hidden", false)] }) },
+    starters: { startersFor: () => [] }, materials: { paintMats: () => painted++ }, tray: { files },
+  });
+  const signal = new AbortController().signal;
+  const rows = await menu.mentions("review", signal);
+  assert.equal(rows.length, 2);
+  rows[0].pick(); rows[1].pick(); menu.commands()[0].run();
+  assert.deepEqual(files.map(file => file.method.ref.skill_id), ["first", "second"]);
+  assert.ok(files.every(file => file.explicit && file.method.ref.install_id === "personal"));
+  files.shift();
+  partition = "other";
+  rows[0].pick();
+  assert.equal(files.length, 1);
+  assert.equal(painted, 3);
+  assert.equal((await menu.mentions("second", signal)).length, 1);
+  assert.equal((await menu.mentions("", AbortSignal.abort())).length, 0);
+});
+
 test("the context pane keeps both previews for identically named files and lists a reused file only once", async () => {
   const create = assistantModule("side-context", { t: { text: pageText("zh") }, window: {} }).createSideContext;
   const previews: string[] = [], node = { dataset: {} };

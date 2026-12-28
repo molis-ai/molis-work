@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { createReadStream, existsSync, renameSync, rmSync } from "node:fs";
 import { mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import {
@@ -129,7 +130,8 @@ const tooLarge = (bytes: number) => attachmentErrors.too_large("Attachment excee
 function decoded(upload: MaterialUpload): Offered {
   const name = checkedName(upload?.file_name), limit = CONVERSATION_ATTACHMENT_LIMITS.inline_bytes;
   const encoded = upload.data_base64;
-  if (typeof encoded !== "string" || !encoded || encoded.length > Math.ceil(limit / 3) * 4) throw tooLarge(limit);
+  if (encoded === "") throw attachmentErrors.invalid_data("Empty attachment", { key: "common.error.empty-upload-data" });
+  if (typeof encoded !== "string" || encoded.length > Math.ceil(limit / 3) * 4) throw tooLarge(limit);
   if (encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(encoded)) throw attachmentErrors.invalid_data("Invalid attachment base64", { key: "common.error.invalid" });
   const bytes = Buffer.from(encoded, "base64");
   if (!bytes.length || bytes.toString("base64") !== encoded) throw attachmentErrors.invalid_data("Empty attachment or invalid base64", { key: "common.error.empty-upload-data" });
@@ -197,7 +199,7 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
   const read = type !== "image"
     ? await readMaterialBytes({ file_name: name, bytes }, max, signal ? { signal } : {})
     : await extractHomeMaterial({ file_name: name, blob: blobFromBytes(bytes) }, { ...(signal ? { signal } : {}), textFormat: "markdown" });
-  return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.coverage.processed_pages ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
+  return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: type === "pdf" && read.coverage.processed_pages ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
 }
 
 /** The text of a document too large to hold: read from disk, and only as much of it kept as a document held in memory could have had. */
@@ -211,7 +213,7 @@ async function largeDocumentText(name: string, file: { path: string; size: numbe
     if (file.size > OFFICE_ARCHIVE_LIMITS.maxExpandedBytes) throw attachmentErrors.too_large("Older Office format exceeds the reader's buffer", { key: "workbench.material.error.split" });
   } else attachedTypeOf(name);
   const read = await readMaterialFile({ file_name: name, ...file }, CONVERSATION_ATTACHMENT_LIMITS.inline_bytes, signal ? { signal } : {});
-  return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.coverage.processed_pages && read.extractor === "pdfjs-text" ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
+  return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.coverage.processed_pages && materialTypeOf(name) === "pdf" ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
 }
 
 async function stillMatches(target: string, file: Offered, signal?: AbortSignal): Promise<boolean> {
@@ -274,13 +276,13 @@ async function inTurn<T>(key: string, step: () => Promise<T>): Promise<T> {
  */
 export async function keepConversationFile(home: string, owner: AttachmentOwner, upload: MaterialUpload,
   options: AttachmentWrite = {}): Promise<KeptAttachment> {
-  return keepOffered(home, owner, decoded(upload), options);
+  return keepOffered(home, { ...owner }, decoded(upload), options);
 }
 
 /** The same for a file the Host received itself (`receivingAttachment`). For the Host's own routes: no plugin, action or request reaches it. */
 export async function keepReceivedFile(home: string, owner: AttachmentOwner, file: ReceivedAttachment, options: AttachmentWrite = {}): Promise<KeptAttachment> {
   if (path.dirname(path.resolve(file.path)) !== path.resolve(blobsOf(home)) || !path.basename(file.path).startsWith(".incoming-")) throw attachmentErrors.invalid_data("Only a file the Host is receiving can be kept by its place", { key: "workbench.material.error.bad-document" });
-  return keepOffered(home, owner, await received(file, options.signal), options);
+  return keepOffered(home, { ...owner }, await received({ ...file }, options.signal), options);
 }
 
 async function keepOffered(home: string, owner: AttachmentOwner, file: Offered, options: AttachmentWrite): Promise<KeptAttachment> {
@@ -323,14 +325,16 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
   const directory = blobsOf(home), target = path.join(directory, sha256);
   const check = async () => { await options.beforeEffect?.(); options.signal?.throwIfAborted(); };
   const saved = ownedRow(home, owner, sha256);
-  if (saved && await stillMatches(target, file, options.signal)) {
+  // A service can have kept the original bytes without ever extracting their text.
+  const needsText = extract && !image && !saved?.text_meta;
+  if (saved && !needsText && await stillMatches(target, file, options.signal)) {
     await check();
     const current = ownedRow(home, owner, sha256);
     if (current && existsSync(target)) return { attachment: attachmentOf(current), created: false };
   }
-  const read = saved || image || !extract ? null : bytes ? await documentText(name, bytes, options.signal)
+  const read = !needsText ? null : bytes ? await documentText(name, bytes, options.signal)
     : await largeDocumentText(name, { path: file.path!, size: file.size }, options.signal);
-  const row: AttachmentRow = saved ?? { sha256, title: name, kind: image ? "image" : "document", media_type: image ?? mediaTypeOf(name), byte_length: file.size,
+  const row: AttachmentRow = saved ? (read ? { ...saved, text: read.text, text_meta: JSON.stringify(read.meta) } : saved) : { sha256, title: name, kind: image ? "image" : "document", media_type: image ?? mediaTypeOf(name), byte_length: file.size,
     text: read?.text ?? null, text_meta: read ? JSON.stringify(read.meta) : null };
   const temporary = path.join(directory, `.${sha256}.${randomUUID()}`);
   await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -342,7 +346,15 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
       const known = ownedRow(home, owner, sha256, db);
       renameSync(bytes ? temporary : file.path!, target);
       try {
-        if (known) return { attachment: attachmentOf(known), created: false };
+        if (known) {
+          if (read && !known.text_meta) {
+            known.text = read.text;
+            known.text_meta = JSON.stringify(read.meta);
+            db.prepare("UPDATE attachments SET text = ?, text_meta = ? WHERE plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 = ?")
+              .run(known.text, known.text_meta, ...ownerKey(owner), sha256);
+          }
+          return { attachment: attachmentOf(known), created: false };
+        }
         db.prepare(`INSERT INTO attachments (plugin_id, install_id, project_id, sha256, title, kind, media_type, byte_length, text, text_meta, attached_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(...ownerKey(owner), sha256, row.title, row.kind, row.media_type, row.byte_length, row.text, row.text_meta, new Date().toISOString());
@@ -358,7 +370,11 @@ async function publishAttachment(home: string, owner: AttachmentOwner,
 /** The digest a well-formed attachment reference names, or null. */
 function digestOf(ref: MaterialRef): string | null {
   const sha256 = ref?.subject?.kind === CONVERSATION_ATTACHMENT_SUBJECT_KIND && typeof ref.subject.id === "string" ? ref.subject.id.slice(3) : "";
-  return SHA256.test(sha256) && ref!.subject.id === subjectId(sha256) && ref!.pin?.mode === "current" && ref!.pin.read_revision === sha256 ? sha256 : null;
+  // A range or another extra field is not the exact reference this store issued. Never widen a part to the entire file.
+  return SHA256.test(sha256) && isDeepStrictEqual(ref, {
+    subject: { kind: CONVERSATION_ATTACHMENT_SUBJECT_KIND, id: subjectId(sha256) },
+    pin: { mode: "current", read_revision: sha256 },
+  }) ? sha256 : null;
 }
 
 function ownedRow(home: string, owner: AttachmentOwner, sha256: string, db?: ReturnType<typeof openHomeBlockDatabase>): AttachmentRow | undefined {
@@ -371,10 +387,13 @@ function ownedRow(home: string, owner: AttachmentOwner, sha256: string, db?: Ret
 
 /** An account read can deliver arbitrary bytes. Keep the original without running a document parser. */
 export async function keepServiceMaterial(home: string, owner: AttachmentOwner, name: string, bytes: Buffer, options: AttachmentWrite) {
-  const sha256 = createHash("sha256").update(bytes).digest("hex");
-  const key = JSON.stringify([home, ...ownerKey(owner), sha256]);
+  const scope = { ...owner }, content = Buffer.from(bytes);
+  const sha256 = createHash("sha256").update(content).digest("hex");
+  const key = JSON.stringify([home, ...ownerKey(scope), sha256]);
   return inTurn(key, async () => {
-    const result = await publishAttachment(home, owner, { name, bytes, size: bytes.length, head: bytes, image: imageTypeOf(bytes), sha256 }, options, false);
+    const result = await publishAttachment(home, scope, { name, bytes: content, size: content.length, head: content, image: imageTypeOf(content), sha256 }, options, false);
+    const pending = unsettled.get(key);
+    if (pending) pending.kept = true;
     return result.attachment.ref;
   });
 }
@@ -393,34 +412,34 @@ export function holdsConversationAttachment(home: string, owner: AttachmentOwner
 /** Another owner's, an unknown one, and a reference that is not an attachment are all `not_found`. */
 export async function readConversationAttachment(home: string, owner: AttachmentOwner, ref: MaterialRef, request: AttachmentRead): Promise<AttachmentReadResult> {
   request.signal?.throwIfAborted();
-  const sha256 = digestOf(ref);
-  const row = sha256 ? ownedRow(home, owner, sha256) : undefined;
+  const scope = { ...owner }, sha256 = digestOf(ref), { as } = request;
+  const row = sha256 ? ownedRow(home, scope, sha256) : undefined;
   if (!sha256 || !row) throw attachmentErrors.not_found("Attachment not found", { key: "workbench.material.error.attachment-missing" });
   const attachment = attachmentOf(row);
   const blob = path.join(blobsOf(home), sha256);
-  if (request.as === "text") {
+  if (as === "text") {
     if (!existsSync(blob)) throw attachmentErrors.unreadable("Cannot read attachment blob", { key: "workbench.material.error.attachment-unreadable", args: { title: row.title } });
     return { attachment, ...(row.text !== null ? { text: row.text } : {}) };
   }
-  if (request.as === "image" && row.kind !== "image") throw attachmentErrors.not_image("Attachment is not an image", { key: "workbench.material.error.not-image", args: { title: row.title } });
+  if (as === "image" && row.kind !== "image") throw attachmentErrors.not_image("Attachment is not an image", { key: "workbench.material.error.not-image", args: { title: row.title } });
   let bytes: Buffer;
   try { bytes = await readFile(blob, { signal: request.signal }); }
   catch { request.signal?.throwIfAborted(); throw attachmentErrors.unreadable("Cannot read attachment blob", { key: "workbench.material.error.attachment-unreadable", args: { title: row.title } }); }
   request.signal?.throwIfAborted();
-  if (!ownedRow(home, owner, sha256)) throw attachmentErrors.not_found("Attachment not found", { key: "workbench.material.error.attachment-missing" });
+  if (!ownedRow(home, scope, sha256)) throw attachmentErrors.not_found("Attachment not found", { key: "workbench.material.error.attachment-missing" });
   if (createHash("sha256").update(bytes).digest("hex") !== sha256) throw attachmentErrors.unreadable("Attachment digest mismatch", { key: "workbench.material.error.attachment-damaged", args: { title: row.title } });
-  return request.as === "original" ? { attachment, original: bytes } : { attachment, image: { media_type: row.media_type as ConversationAttachmentImageType, bytes } };
+  return as === "original" ? { attachment, original: bytes } : { attachment, image: { media_type: row.media_type as ConversationAttachmentImageType, bytes } };
 }
 
 /** Where an owner's document is kept, once its bytes were checked, for a Host answer that sends it as it reads it. The path never leaves the Host. */
 export async function conversationAttachmentFile(home: string, owner: AttachmentOwner, ref: MaterialRef, signal?: AbortSignal): Promise<{ attachment: ConversationAttachment; path: string }> {
   signal?.throwIfAborted();
-  const sha256 = digestOf(ref), row = sha256 ? ownedRow(home, owner, sha256) : undefined;
+  const scope = { ...owner }, sha256 = digestOf(ref), row = sha256 ? ownedRow(home, scope, sha256) : undefined;
   if (!sha256 || !row) throw attachmentErrors.not_found("Attachment not found", { key: "workbench.material.error.attachment-missing" });
   const attachment = attachmentOf(row), file = path.join(blobsOf(home), sha256);
   if (!existsSync(file)) throw attachmentErrors.unreadable("Cannot read attachment blob", { key: "workbench.material.error.attachment-unreadable", args: { title: row.title } });
   if (await digestOfFile(file, signal) !== sha256) throw attachmentErrors.unreadable("Attachment digest mismatch", { key: "workbench.material.error.attachment-damaged", args: { title: attachment.title } });
-  if (!ownedRow(home, owner, sha256)) throw attachmentErrors.not_found("Attachment not found", { key: "workbench.material.error.attachment-missing" });
+  if (!ownedRow(home, scope, sha256)) throw attachmentErrors.not_found("Attachment not found", { key: "workbench.material.error.attachment-missing" });
   return { attachment, path: file };
 }
 
@@ -439,10 +458,11 @@ export async function forgetInstallationAttachments(home: string, pluginId: stri
 
 /** Some of one owner's attachments, by reference, once nothing of the owner names them any more; bytes no other row names go with them. */
 export async function forgetOwnedAttachments(home: string, owner: AttachmentOwner, refs: readonly MaterialRef[]): Promise<void> {
+  const scope = ownerKey(owner);
   const digests = [...new Set(refs.map(digestOf).filter((sha): sha is string => sha !== null))];
   for (let at = 0; at < digests.length; at += 200) {
     const part = digests.slice(at, at + 200);
-    await forget(home, `plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 IN (${part.map(() => "?").join(", ")})`, [...ownerKey(owner), ...part]);
+    await forget(home, `plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 IN (${part.map(() => "?").join(", ")})`, [...scope, ...part]);
   }
 }
 

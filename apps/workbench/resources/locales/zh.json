@@ -8653,7 +8653,7 @@
     "workbench.project-line.label": "事项",
     "workbench.project-line.all-done": "都办完了",
     "workbench.project-line.part-not-read": "部分内容未能读取，可能还有别的事项。",
-    "workbench.project-line.not-kept": "它的事项还没存过，打开一次就有。",
+    "workbench.project-line.not-kept": "打开项目后，这里会显示该项目的事项。",
     "workbench.project-line.begin": "还没有事项。可在下方输入任务开始，或直接进入项目。",
     "workbench.project-line.begin-personal": "存放不属于任何项目的资料与临时工作；还未确定归属时可先放在这里。",
     "workbench.project-deletion-service.close-running-terminals-project-before-deleting": "这个项目里还有终端在运行：{terminals}。请先结束它们，再删除项目。",

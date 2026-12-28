@@ -9374,7 +9374,7 @@
     "workbench.project-line.label": "Work items",
     "workbench.project-line.all-done": "All done",
     "workbench.project-line.part-not-read": "Some details couldn’t be loaded, so there may be more.",
-    "workbench.project-line.not-kept": "Its work items aren’t saved yet. Open it once and they show here.",
+    "workbench.project-line.not-kept": "Open the project to see its work items here.",
     "workbench.project-line.begin": "No work items yet. Describe what you’d like to do below, or open the project directly.",
     "workbench.project-line.begin-personal": "Keep materials and work that don’t belong to a specific project here.",
     "workbench.project-deletion-service.close-running-terminals-project-before-deleting": "Terminals are still running in this project: {terminals}. End them before deleting it.",

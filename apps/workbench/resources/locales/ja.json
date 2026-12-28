@@ -8528,7 +8528,7 @@
     "workbench.project-line.label": "作業項目",
     "workbench.project-line.all-done": "すべて完了しました",
     "workbench.project-line.part-not-read": "一部を読み込めませんでした。ほかにも作業項目がある可能性があります。",
-    "workbench.project-line.not-kept": "作業項目はまだ保存されていません。一度開くと、ここに表示されます。",
+    "workbench.project-line.not-kept": "プロジェクトを開くと、ここに作業項目が表示されます。",
     "workbench.project-line.begin": "まだ作業項目はありません。下の入力欄から作業を始めるか、そのままプロジェクトを開けます。",
     "workbench.project-line.begin-personal": "どのプロジェクトにも属さない資料や作業を置けます。分類前の一時的な作業にも使えます。",
     "workbench.project-deletion-service.close-running-terminals-project-before-deleting": "このプロジェクトでターミナルが実行中です：{terminals}。終了してからプロジェクトを削除してください。",

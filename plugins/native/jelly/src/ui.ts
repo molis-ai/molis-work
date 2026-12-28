@@ -26,14 +26,16 @@ export const noteTopics = ["self", "search"] as const satisfies readonly Invalid
 export type JellyRefreshUi = Pick<PluginUiClient, "invalidate">;
 
 /** A category deletion or an undo can change several kinds, or skip every row. Publish the committed subset. */
-export function invalidateRows(ui: JellyRefreshUi, rows: JellyRestoreRows): void {
+export function invalidateRows(ui: JellyRefreshUi, rows: JellyRestoreRows, reason?: "category-deleted"): void {
   const subjects: ActionSubject[] = [];
   for (const item of rows.items ?? []) subjects.push({ kind: JELLY_ITEM_SUBJECT_KIND, id: item.id });
   for (const series of rows.series ?? []) subjects.push({ kind: JELLY_ITEM_SUBJECT_KIND, id: series.id });
   const topics = subjects.length ? calendarTopics : rows.notes?.length ? noteTopics : ["self"] as const;
   for (const note of rows.notes ?? []) subjects.push({ kind: JELLY_NOTE_SUBJECT_KIND, id: note.id });
   for (const category of rows.categories ?? []) subjects.push({ kind: JELLY_CATEGORY_SUBJECT_KIND, id: category.id });
-  if (subjects.length) ui.invalidate({ topics, subjects });
+  // The store already reported the removed category and the changed entries separately.
+  // Do not replace its "gone" notice with "changed" when refreshing the pages together.
+  if (subjects.length) ui.invalidate({ topics, subjects, ...(reason === "category-deleted" ? { objects: "same" } : {}) });
 }
 
 export const excerpt = (body: string) => [...body.replace(/\s+/gu, " ").trim()].slice(0, 200).join("");

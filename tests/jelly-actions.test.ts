@@ -8,7 +8,8 @@ import { pageClientScript } from "./fixtures/page-client-script.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginInvalidateTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { actionInputSubject, actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
@@ -175,6 +176,45 @@ test("C-08 jelly.item.discard refuses non-creators, cross-item tokens, and repla
   assert.deepEqual(await f.bound.invoke(a.discardItem, { id: note.id, creation_token: appointment.creation_token }), { ok: true });
 });
 
+test("Jelly deletion keeps the request target and leaves no object to open", () => {
+  for (const [definition, kind] of [[a.discardItem, "jelly_item"], [a.discardNote, "jelly_note"],
+    [a.deleteItem, "jelly_item"], [a.deleteNote, "jelly_note"], [a.deleteCategory, "jelly_category"]] as const) {
+    const input = { id: "removed" }, { action } = definition;
+    assert.deepEqual(actionInputSubject(action, input), { kind, id: input.id });
+    assert.equal(actionResultSubject(action, input, definition === a.discardItem || definition === a.discardNote ? { ok: true } : { restore: {} }), null, definition.capability_id);
+    assert.equal(action.removes_subject, true, definition.capability_id);
+  }
+  for (const command of [a.changeEntries, a.restore]) assert.equal(command.action.result_subject, false);
+});
+
+test("Jelly deletes the category but keeps its entries when reporting changes", async t => {
+  const { home, caller, bound } = fixture(t);
+  const categoryInput = { name: "Planning" }, saved = await bound.invoke(a.saveCategory, categoryInput);
+  const category = { kind: "jelly_category", id: saved.category.id };
+  assert.deepEqual(actionResultSubject(a.saveCategory.action, categoryInput, saved), { subject: category, revision: String(saved.category.revision) });
+  const { item } = await bound.invoke(a.createItem, { item: { title: "Review", start_date: "2026-09-07", category_id: category.id } });
+  const db = openJellyStore(home, "a");
+  try {
+    const notices: PluginInvalidateTarget[] = [];
+    const ui = { invalidate(target?: PluginInvalidateTarget) { assert.ok(target); notices.push(target); } };
+    const handlers = createJellyActionHandlers({ read: db.read, write: async work => {
+      const { result, changes } = db.write(store => ({ result: work(store), changes: store.changes }));
+      changes.tell(ui);
+      return result;
+    } }, ui);
+    const deletion = handlers.find(handler => handler.capability_id === a.deleteCategory.capability_id);
+    assert.ok(deletion);
+    await deletion.handle({ ...caller, beforeEffect: async () => {} }, { id: category.id });
+    const latest = new Map<string, string>();
+    for (const notice of notices) if (notice.objects !== "same") {
+      for (const { kind, id } of notice.subjects ?? []) latest.set(kind + "/" + id, notice.objects ?? "changed");
+    }
+    assert.equal(latest.get("jelly_item/" + item.id), "changed");
+    assert.equal(latest.get("jelly_category/" + category.id), "gone");
+    assert.ok(notices.some(n => n.topics?.includes("self") && n.subjects?.some(row => row.id === item.id)));
+  } finally { db.close(); }
+});
+
 test("a weekly series answers each scope at one occurrence, and its occurrences come back with the series id", async t => {
   const f = fixture(t);
   const { series } = await f.bound.invoke(a.createSeries, { series: { title: "站会", start_date: "2026-09-07", start_time: 570, end_time: 585, rule: { unit: "week", every: 1, weekdays: [1, 3] }, time_zone: zone } });
@@ -189,6 +229,8 @@ test("a weekly series answers each scope at one occurrence, and its occurrences 
   assert.deepEqual((await f.month()).items.filter(entry => entry.title === "新站会").map(entry => entry.start_date), ["2026-09-21", "2026-09-23", "2026-09-28", "2026-09-30"]);
   const { series: left, restore } = await f.bound.invoke(a.deleteSeries, { id: series.id, original_date: "2026-09-07", scope: "all" });
   assert.equal(left, null);
+  assert.equal(a.deleteSeries.action.removes_subject, undefined);
+  assert.equal(actionResultSubject(a.deleteSeries.action, { id: series.id }, { series: left, restore }), null);
   assert.equal((await ids()).filter(id => id.startsWith(series.id)).length, 0);
   await f.bound.invoke(a.restore, { rows: restore });
   assert.equal((await ids()).filter(id => id.startsWith(series.id)).length, 4);
@@ -197,6 +239,7 @@ test("a weekly series answers each scope at one occurrence, and its occurrences 
   const future = split.series;
   const partial = await f.bound.invoke(a.deleteSeries, { id: future.id, original_date: future.start_date, scope: "onlyThis" });
   assert.ok(partial.series);
+  assert.deepEqual(actionResultSubject(a.deleteSeries.action, { id: future.id }, partial), { subject: { kind: "jelly_item", id: future.id }, revision: String(partial.series.revision) });
   await f.bound.invoke(a.deleteSeries, { id: future.id, original_date: "2026-09-23", scope: "all" });
   assert.deepEqual((await f.bound.invoke(a.restore, { rows: partial.restore })).skipped, [future.id]);
   // B112-14: a replacement can reach the old receipt's exact revision.

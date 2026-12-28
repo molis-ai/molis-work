@@ -16,7 +16,7 @@ export const jellyWorkEventsAction = defineWorkEventsAction("jelly.events", [JEL
 const itemCreate = (() => {
   const made = defineItemCreateAction("jelly.work-item.create", { kind: JELLY_ITEM_SUBJECT_KIND, title: "添加到日历", date: "required", permissions: WRITE,
     description: "Creates an all-day calendar entry with this title on the given day and binds it to a work item. Retrying the same request creates no second entry." });
-  return { ...made, action: { ...made.action, invalidates: calendarTopics } };
+  return { ...made, action: { ...made.action, result_subject: { id: "subject.id" }, invalidates: calendarTopics } };
 })();
 export const jellyPresentationActions = { values, events: jellyWorkEventsAction, itemCreate };
 

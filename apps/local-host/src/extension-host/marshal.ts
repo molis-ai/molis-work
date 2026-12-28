@@ -49,8 +49,8 @@ export type ToWorker = CallMessage;
 
 /** Host → ExtensionHost process. */
 export type ToExtensionHost =
-  /** Start the plugin's worker and load its code; `entry` is an absolute path under a code root. */
-  | { readonly t: "load"; readonly plugin: string; readonly entry: string; readonly textProvider?: unknown; readonly proxy?: string }
+  /** Start the plugin's worker and load its code; `entry` is an absolute path under a code root, `zone` the time zone it tells local time in. */
+  | { readonly t: "load"; readonly plugin: string; readonly entry: string; readonly zone: string; readonly textProvider?: unknown; readonly proxy?: string }
   | { readonly t: "unload"; readonly plugin: string }
   | { readonly t: "to_worker"; readonly plugin: string; readonly message: ToWorker };
 

@@ -297,6 +297,77 @@ test("managed settings view keeps string balances, price estimates and effective
   }
 });
 
+test("freshness starts at completion, stale revalidation stops at 15s + 5min and failures never renew it", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  bindLease(home, t);
+  let clock = 0, calls = 0;
+  const now = () => clock;
+  const amount = "900719925474099312345";
+  const first = await managedSettingsView(home, { now, fetchImpl: async () => {
+    calls++;
+    clock = 200;
+    return Response.json({ available_credits: amount, monthly_used_credits: amount });
+  } });
+  const failure = async () => { calls++; throw new Error("offline"); };
+  const live = () => managedSettingsView(home, { now, fetchImpl: failure });
+  clock = 200 + 14_999;
+  assert.deepEqual(await live(), first);
+  assert.equal(calls, 1);
+  clock++;
+  const stale = await managedSettingsView(home, { now, mode: "swr", fetchImpl: failure });
+  assert.deepEqual([stale.status_pending, stale.available_credits, stale.monthly_used_credits], [true, amount, amount]);
+  const failed = await live();
+  assert.deepEqual([failed.unavailable_reason, failed.available_credits, Boolean(failed.status_pending)], ["gateway_unavailable", null, false]);
+  assert.equal(calls, 2);
+  clock = 200 + 15_000 + 299_999;
+  const last = await managedSettingsView(home, { now, mode: "nonblocking", fetchImpl: failure });
+  assert.equal(last.available_credits, amount);
+  assert.equal(last.status_pending, true);
+  assert.equal((await live()).unavailable_reason, "gateway_unavailable");
+  assert.equal(calls, 3);
+  clock++;
+  const reply = Promise.withResolvers<Response>();
+  const fetchImpl = async () => { calls++; return reply.promise; };
+  const expired = await managedSettingsView(home, { now, mode: "nonblocking", fetchImpl });
+  assert.deepEqual([expired.available_credits, expired.status_pending, expired.unavailable_reason], [null, true, null]);
+  const swr = managedSettingsView(home, { now, mode: "swr", fetchImpl });
+  reply.resolve(Response.json({ available_credits: "0" }));
+  const renewed = await swr;
+  assert.equal(renewed.balance_insufficient, true);
+  assert.ok(!renewed.status_pending);
+  assert.deepEqual(await live(), renewed);
+  assert.equal(calls, 4);
+});
+
+test("rejected tokens, HTTP errors, malformed payloads and the 8s deadline leave the next live read free to retry", async t => {
+  withCloudOrigin(t);
+  const home = makeHome(t);
+  const { lease } = bindLease(home, t);
+  const badToken = { ...lease, async accessToken(): Promise<string> { throw new Error("expired"); } };
+  assert.equal((await managedSettingsView(home, { lease: badToken })).unavailable_reason, "gateway_unavailable");
+  let calls = 0;
+  for (const response of [new Response(null, { status: 403 }), new Response("{"), Response.json({ available_credits: 123 })]) {
+    const failed = await managedSettingsView(home, { fetchImpl: async () => { calls++; return response; } });
+    assert.equal(failed.unavailable_reason, "gateway_unavailable");
+    assert.ok(!failed.status_pending);
+  }
+  assert.equal(calls, 3);
+  const timeout = new AbortController();
+  const timer = t.mock.method(AbortSignal, "timeout", () => timeout.signal);
+  const started = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<Response>();
+  const pending = managedSettingsView(home, { fetchImpl: async () => { started.resolve(); return late.promise; } });
+  await started.promise;
+  assert.deepEqual(timer.mock.calls[0]?.arguments, [8000]);
+  timeout.abort();
+  timer.mock.restore();
+  assert.equal((await pending).unavailable_reason, "gateway_unavailable");
+  late.resolve(Response.json({ available_credits: "1" }));
+  const retried = await managedSettingsView(home, { fetchImpl: async () => Response.json({ available_credits: "2" }) });
+  assert.equal(retried.available_credits, "2");
+});
+
 test("managed real transport retries explicit pre-header 429 twice with fresh requestIds and no SDK stacking", async t => {
   const outcome = serveManaged({ failFirst: 2, status: 429, code: "UPSTREAM_RATE_LIMITED" });
   const gateway = await startGateway(t, outcome.handler);

@@ -268,7 +268,9 @@ export class PluginChannel {
   readonly activation: HostCall;
   readonly peer: Peer<HostCall>;
   loading?: { resolve(definition: PluginDefinition): void; reject(error: unknown): void };
-  idle?: { lastUsed: number; hasResults(): boolean; unload(): Promise<void> };
+  idle?: { lastUsed: number; hasResults(): boolean; unload?(): Promise<void>; renew(): Promise<void> };
+  /** The time zone its worker was started in, and tells local time in for as long as it runs. */
+  zone = "";
   #activationCalls = 0;
   #syncWatches = 0;
   #syncTimer?: ReturnType<typeof setTimeout>;
@@ -325,6 +327,9 @@ export class PluginChannel {
       return kept;
     };
   }
+
+  /** Started, with no call under way and nothing it answered with still held. */
+  quiet(): boolean { return this.idle !== undefined && this.calls.size === 1 && !this.kept.size && !this.idle.hasResults(); }
 
   issueRefusal(error: ActionError, call: HostCall): string | undefined {
     // Do not mint a lingering `platform_ref` on `this.activation` when no activation call is in flight to clear it.

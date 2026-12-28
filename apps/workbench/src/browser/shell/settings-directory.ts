@@ -422,8 +422,8 @@ interface SettingsNavState {
   secs: string[];
   opened: { kind: string; section: string } | null;
   open(kind: string, section: string, fetchPath?: string): void;
-  openGlobal(): void;
-  openProj(): void;
+  openGlobal(fromProject?: boolean): void;
+  openProj(fromGlobal: boolean): void;
   byProjUrl(href: string, fromPage?: boolean): boolean;
   byGlobUrl(href: string, fromPage?: boolean): boolean;
 }
@@ -508,12 +508,13 @@ function bindSettingsNavigationEvents(s: SettingsNavState) {
     if (projectOpener) {
       if (projectOpener.tagName === "A" && modifiedClick(event)) return;
       if (projectOpener.tagName === "A") event.preventDefault();
-      s.openProj();
+      // The workspace click handler can already have activated the destination. The button belongs to the source.
+      s.openProj(!!projectOpener.closest("[data-plugin-section=settings]"));
       return;
     }
     const globalOpener = (event.target as HTMLElement).closest<HTMLElement>("[data-directory-open=settings]");
     if (globalOpener) {
-      s.openGlobal();
+      s.openGlobal(!!globalOpener.closest("[data-plugin-section=project-settings]"));
       return;
     }
     const link = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[href]");
@@ -746,11 +747,16 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
     secs: projectSections,
     opened: null,
     open: openShell,
-    openGlobal: () => {
+    openGlobal: (fromProject = host.coverKind?.() === "project-settings") => {
+      const peer = fromProject && projectSettings?.getActive();
+      if (peer && settingsRow(peer)) return openShell("settings", peer);
       const active = globalSettings?.getActive() || "";
       openShell("settings", active && !KIT_SETTINGS_SECTIONS.includes(active) ? active : lastSettingsSection);
     },
-    openProj: () => openShell("project-settings", projectSettings?.getActive() || "general"),
+    openProj: (fromGlobal) => {
+      const peer = fromGlobal && globalSettings?.getActive();
+      openShell("project-settings", peer && projectSections.includes(peer) ? peer : projectSettings?.getActive() || "general");
+    },
     byProjUrl: (href, fromPage) => {
       const resolved = resolveProjectSettingsRequest(href, projectPrefix, projectSections, fromPage);
       if (!resolved) return false;

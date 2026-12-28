@@ -211,6 +211,9 @@ export class MemoryService {
   usedInSession(session: { session_id: string }): string[] { return this.ports.ledger.usedIn(sessionWork(session)); }
   async forRun(caller: MemoryCaller, request: MemoryRecallRequest, options: { skip?: boolean; budgetTokens?: number } = {}): Promise<MemoryRunRecipe | null> { return this.scopeCommands.forRun(caller, request, options); }
 
+  /** A round of this conversation was handed these when it looked them up. */
+  noteOpened(actorId: string, sessionId: string, memoryIds: readonly string[]): void { this.conversations.noteOpened(actorId, sessionId, memoryIds); }
+
   /** What a conversation leaves in the person's memory and is given of it (无痕). */
   conversation(actorId: string, sessionId: string): MemoryConversation { return this.conversations.read(actorId, sessionId); }
   /** As it goes along when the work moves to another conversation. */

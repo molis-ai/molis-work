@@ -1859,6 +1859,44 @@ test("stopping a round withdraws its held change: nothing runs and nothing is le
   } finally { await f.close(); }
 });
 
+test("a card dismissed while a round opens is delivered once across a restart", { timeout: 60_000 }, async t => {
+  // The run clock is just behind the card store. Delivery must not depend on which millisecond the click lands in.
+  const f = await fixture(t, [
+    () => reply({ name: "suggest-action", input: { title: "Save the note", summary: "Save the result", capability_id: write.capability_id,
+      provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "After the meeting" } } }),
+    () => reply(undefined, "Ready."), () => reply(undefined, "Continued."), () => reply(undefined, "Done."),
+  ], { now: () => new Date(Date.now() - 1000) });
+  const reading = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  try {
+    const sent = await f.service.send({ text: "Suggest a note", request_id: "note-card-01" }, { project_ref: f.project });
+    const work_id = sent.work.work_id;
+    const completed = (count: number) => until(async () => {
+      const view = await f.service.read(work_id);
+      return view.work.state === "completed" && view.rounds.length === count ? view : undefined;
+    }, "completed round " + count);
+    const [card] = (await completed(1)).cards;
+    assert.ok(card);
+    const next = (request_id: string) => f.service.send({ text: "Follow up", work_id, request_id }, { own_act: true });
+    const title = f.ports.projectTitle!;
+    f.ports.projectTitle = async id => { reading.resolve(); await resume.promise; return title(id); };
+    const second = next("note-card-02");
+    await reading.promise;
+    f.service.offers.dismissCard(work_id, card.card_id);
+    resume.resolve();
+    const received = await second;
+    f.ports.projectTitle = title;
+    await completed(2);
+    const delivered = async (run_id: string) => (await f.adapter.read({ session_id: f.store.get("web-user", work_id).session_id!, run_id }))
+      .frozen.text_materials.filter(item => item.material_id === "cards").length;
+    assert.equal(await delivered(received.run_id!), 1);
+    await f.reopen();
+    const after = await next("note-card-03");
+    await completed(3);
+    assert.equal(await delivered(after.run_id!), 0);
+    assert.equal(f.seen.length, 0);
+  } finally { resume.resolve(); await f.close(); }
+});
+
 test("a suggested action becomes a card that runs exactly what it shows, once, and only when clicked", { timeout: 60_000 }, async t => {
   const suggest = (input: unknown, extra: object = {}) => () => reply({ name: "suggest-action", input: { title: "保存这条笔记", summary: "把“会后发纪要”存进项目笔记", capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input, ...extra } });
   const f = await fixture(t, [

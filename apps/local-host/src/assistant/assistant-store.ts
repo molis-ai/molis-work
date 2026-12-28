@@ -116,6 +116,9 @@ export interface StoredRound {
   no_folder?: { default: true } | { default?: undefined; workspace_id: string; name: string };
   /** Graph node IDs of the endings included when this round started. Providers may reuse the same job ID. */
   delivered_jobs?: string[];
+  /** A card can be revised after an earlier outcome. A sub-task can be taken back only once. */
+  delivered_cards?: Pick<StoredCard, "card_id" | "revision">[];
+  delivered_takebacks?: string[];
   run_id: string;
   /** Set for a round run in the work's plugin session; the others ran in the Assistant's own session. */
   executor?: "plugin";

@@ -829,6 +829,7 @@ function follow(page: WorkflowsPage): void {
 }
 
 export function workflowsClient(host: WorkflowsHost): void {
+  host.bindDirectoryPage?.({ capability_id: "workflows.directory.list", title: t.text("workflows.directory.name"), nativeList: true });
   const { root, scope } = host;
   mountWorkflows(root);
   const page = createPage(host, root);

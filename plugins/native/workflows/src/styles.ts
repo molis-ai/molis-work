@@ -17,9 +17,9 @@ export const WORKFLOWS_STYLES = `
 
   /* The page: the column of the list and of the message box */
   ${W} .wf-space { overflow: auto; container-type: inline-size; }
-  ${W} .wf-yes { flex: none; width: min(100% - 48px, 680px); margin: 0 auto; }
-  ${W} .wf-list .wf-yes { width: 100%; }
-  ${W} .wf-page { box-sizing: border-box; width: 100%; max-width: 728px; margin: 0 auto; padding: 40px 24px 120px; }
+  ${W} .wf-yes { flex: none; margin-inline: var(--mw-page-insets, max(24px, 50% - 340px)); }
+  ${W} .wf-list .wf-yes { margin-inline: 0; }
+  ${W} .wf-page { box-sizing: border-box; padding-block: 40px 120px; padding-inline: var(--mw-page-insets, max(24px, 50% - 340px)); }
   ${W} .wf-head { display: flex; align-items: flex-start; gap: 16px; }
   ${W} .wf-title { flex: 1 1 auto; min-width: 0; margin: 0; outline: none; color: var(--ink); font-size: 24px; font-weight: var(--weight-title, 600); line-height: 1.35; overflow-wrap: anywhere; }
   ${W} .wf-title[contenteditable] { border-bottom: 1px solid var(--line); }
@@ -146,7 +146,8 @@ export const WORKFLOWS_STYLES = `
   ${W} .wf-go > .wf-low { flex: 1 1 160px; font-size: 12px; line-height: 1.5; }
 
   /* Adding, moving, taking away */
-  ${W} .wf-dots { position: absolute; right: -34px; top: -3px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--muted); opacity: 0; cursor: pointer; transition: opacity var(--wf-turn), background-color var(--wf-turn); }
+  ${W} .wf-step:has(> .wf-dots) { padding-right: 34px; }
+  ${W} .wf-dots { position: absolute; right: 0; top: -3px; display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 8px; background: none; color: var(--muted); opacity: 0; cursor: pointer; transition: opacity var(--wf-turn), background-color var(--wf-turn); }
   ${W} .wf-dots:hover { background: var(--nav-hover); color: var(--ink); }
   ${W} .wf-step:is(:hover, :focus-within):not(:has(.wf-step:is(:hover, :focus-within))) > .wf-dots, ${W} .wf-dots[data-open] { opacity: 1; }
   ${W} .wf-between { position: absolute; left: 1px; bottom: 0; z-index: 1; display: grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--paper); box-shadow: 0 0 0 1px var(--line); color: var(--muted); opacity: 0; transform: scale(0.8); cursor: pointer; transition: opacity var(--wf-turn), transform var(--wf-turn); }
@@ -197,7 +198,6 @@ export const WORKFLOWS_STYLES = `
   @keyframes wf-come { from { opacity: 0; transform: translateY(4px); } }
   @keyframes wf-turning { to { transform: rotate(1turn); } }
   @keyframes wf-blink { 50% { opacity: 0; } }
-  @container (max-width: 800px) { ${W} .wf-steps:not([data-locked]) .wf-step { padding-right: 34px; } ${W} .wf-dots { right: 0; } }
   @container (max-width: 640px) {
     ${W} .wf-page { padding: 24px 16px 96px; }
     ${W} .wf-title { font-size: 20px; }

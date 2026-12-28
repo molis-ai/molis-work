@@ -52,6 +52,8 @@ export const DIFF_LABELS: DiffViewLabels = {
  */
 
 /** Which interchangeable set of inputs is selected. */
+export const SOURCE_KEY = { snapshots: "diff.source.snapshots", "change-set": "diff.source.change-set", "git-change-set": "diff.source.git" } as const;
+
 export type DiffInputGroup = "snapshots" | "change-set" | "git-change-set";
 
 /** One of the three kinds of input and whether there is something in it to compare: which of its ports hold a fixed version, and since when. */
@@ -70,6 +72,8 @@ export interface DiffSource {
  * something this view can say.
  */
 export type DiffView = DiffViewOf<DiffInputGroup> & {
+  /** The selected proposal's own receipt, independent of other writes to the same file. */
+  readonly review?: Pick<CodingChangeSet["files"][number]["review"], "decision" | "execution">;
   readonly display?: { message?: OwnedTextRef; recovery?: OwnedTextRef; metadata?: readonly OwnedTextRef[] };
 };
 
@@ -90,7 +94,7 @@ const waiting = {
   none: ["请选择要对比的内容：两份已保存的文件版本、Coding 的本轮改动，或 Git 未提交的改动。", "diff.waiting.choose-input"],
   "git-change-set": ["在 Git 中选择一处改动后，差异会显示在这里。", "diff.waiting.git-change-set"],
   "change-set": ["Coding 生成本轮改动后，差异会显示在这里。", "diff.waiting.change-set"],
-  snapshots: ["在侧栏「项目资料」中分别指定「对比前」和「对比后」的文件版本，即可在此查看差异。", "diff.waiting.snapshots"],
+  snapshots: ["在「项目资料」中打开文件，选择「保存为固定版本」，分别设为修改前版本和修改后版本。", "diff.waiting.snapshots"],
 } satisfies Record<DiffInputGroup | "none", DiffWord>;
 const recovery = {
   none: ["在「项目资料」中选择两个文件版本，或选择 Coding 或 Git 的改动", "diff.recovery.choose-input"],
@@ -221,8 +225,11 @@ export function compareRunChangeSet(
     ? [`本轮改动中没有第 ${indexLabel} 个文件`, "diff.msg.no-change-at", { index: indexLabel }]
     : [`本轮没有改动 ${path}`, "diff.msg.no-change-in", { path }];
   const hint = recovery["change-set"];
-  const view = compareCodingChangeSet(input.content, input, changeIndex ?? path ?? 0, {
+  const index = changeIndex ?? (path === undefined ? 0 : input.content.files.findIndex(file => file.path === path));
+  const view = compareCodingChangeSet(input.content, input, index, {
     empty: empty[0], missing: missing[0], recovery: hint[0],
   });
-  return view.before ? view : withDisplay(view, { message: view.phase === "unavailable" ? missing : empty, recovery: hint });
+  const review = input.content.files[index]?.review;
+  return review ? { ...view, review: { decision: review.decision, execution: review.execution } }
+    : withDisplay(view, { message: view.phase === "unavailable" ? missing : empty, recovery: hint });
 }

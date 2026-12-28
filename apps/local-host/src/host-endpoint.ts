@@ -16,26 +16,35 @@ const HEARTBEAT_MS = 60_000;
 /** A heartbeat that comes more than this after the last means the computer slept. */
 export const SLEEP_AFTER_MS = 3 * 60_000;
 
-/** What looks at once when the computer wakes: each account space's periodic work registers here while it runs (`PeriodicTasks.wake`). */
+/** What looks at once when the computer wakes or changes its time zone: each account space's periodic work registers here while it runs (`PeriodicTasks.wake`). */
 const wakeListeners = new Set<() => void>();
 export function onHostWake(listener: () => void): () => void { wakeListeners.add(listener); return () => { wakeListeners.delete(listener); }; }
 
-/** Notices that the computer slept while the Host ran, and has what is due looked at right away instead of at its next turn. */
+/** The zone this process tells local time in: the one `TZ` names, else the computer's as last read. */
+export const hostTimeZone = (): string => process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** Notices that the computer slept, or was put in another time zone, while the Host ran, and has what is due looked at right away instead of at its next turn. */
 export class HostSleepWatch {
   #last = 0;
+  #zone = "";
   #timer: ReturnType<typeof setInterval> | null = null;
 
   constructor(private readonly now: () => number = Date.now) {}
 
   start(): void {
     this.#last = this.now();
+    this.#zone = hostTimeZone();
     if (!this.#timer) { this.#timer = setInterval(() => this.beat(), HEARTBEAT_MS); this.#timer.unref?.(); }
   }
 
   beat(): void {
     const now = this.now(), slept = now - this.#last > SLEEP_AFTER_MS;
     this.#last = now;
-    if (slept) for (const listener of [...wakeListeners]) listener();
+    // Node reads the computer's zone once. Clearing the variable, unset as it is, has it read again.
+    if (process.env.TZ === undefined) delete process.env.TZ;
+    const zone = hostTimeZone(), moved = zone !== this.#zone;
+    this.#zone = zone;
+    if (slept || moved) for (const listener of [...wakeListeners]) listener();
   }
 
   stop(): void {

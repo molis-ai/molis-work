@@ -1,6 +1,8 @@
 import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ModelEvent, ModelRequestObserved, PrologueErrorCode } from "@prologue/sdk";
-import type { AgentRoundSkill, AgentRunRef, AgentRunView, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { actionOfSource, type AgentRoundSkill, type AgentRunRef, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
+import { WORKSPACE_FILE_SUBJECT_KIND, workspaceFileSubjectId } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { MODEL_PROVIDER_REASONS } from "@molis-ai/molis-work-contracts/services/models";
 import type { ObservationDetail, ObservationEvidenceInput, ObservationFactInput, ObservationFailureClass, ObservationOutcome, ObservationRecorder, ObservationSubject } from "@molis-ai/molis-work-contracts/services/observation";
 import { skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -8,6 +10,7 @@ import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { modelFailureReason, promptIncludesCache, type ModelFailureFacts, type PrologueUsageReceipt } from "../inference.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
 import type { PrologueModelConfiguration } from "./prologue-node-kit.js";
+import { normalizeWritePath } from "./prologue-stream-state.js";
 import type { PrologueEvent } from "./prologue-stream.js";
 
 /** Why a kind of runtime event makes no work record. */
@@ -167,6 +170,20 @@ export interface RoundObserver {
 // Observation subjects use the same owner/skill key as the definitions catalog.
 const skillSubject = ({ ref }: Pick<AgentRoundSkill, "ref">) => ({ id: skillRefKey(ref) });
 
+/**
+ * The files a turn wrote, named as the project's files are everywhere else, each with the digest of what it now holds. A worktree is a checkout of
+ * the default folder, so its file is that folder's file by the same path; the record says beside it which worktree the round wrote in. A round
+ * whose folder is not one of the project's, or a path outside it, names none: the paths are in the evidence.
+ */
+function changedFiles(directories: RunDirectories | undefined, changes: readonly { readonly path: string; readonly digest: string }[]): ObservationSubject[] {
+  if (!directories) return [];
+  const { execution } = directories, folder = execution.kind === "folder" ? execution.workspace_id : directories.default;
+  return changes.flatMap(({ path, digest }) => {
+    const parts = normalizeWritePath(path).split("/");
+    return parts[0] === "" || parts[0] === ".." ? [] : [{ kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(folder, parts), version: digest }];
+  });
+}
+
 /** An error page is an answer too: the request was sent and refused, so what the Host saw is not a success. */
 function requestOutcome(request: ModelRequestObserved): ObservationOutcome {
   if (request.status === "not-dispatched") return "no_action";
@@ -233,6 +250,20 @@ interface RunObservationContext {
   readonly receipts: Set<string>;
 }
 
+/**
+ * What a material is the text of, at the version read. One that names no source but repeats a single thing (what the person gave the Assistant, the object
+ * they had open) is of that; a list only names things, and what an action listed or how a Skill says to work is no object of theirs.
+ */
+function sourcesOf({ material_ref, read_revision, source_version_uuid, lists, quotes = [] }: AgentTextMaterial): ObservationSubject[] {
+  if (material_ref) return [{ kind: material_ref.subject.kind, id: material_ref.subject.id, ...(read_revision !== undefined ? { version: read_revision } : {}) }];
+  if (source_version_uuid !== undefined) return [{ kind: "artifact", id: source_version_uuid }];
+  const [quote, ...others] = lists ? [] : quotes;
+  if (!quote || others.length || quote.pin.mode !== "current" || !quote.pin.read_revision || actionOfSource(quote)) return [];
+  const { subject: { kind, id }, pin } = quote;
+  // Read by its size alone, it has no version to name.
+  return [{ kind, id, ...(pin.read_revision.startsWith("size:") ? {} : { version: pin.read_revision }) }];
+}
+
 function recordRunStartFacts(ctx: RunObservationContext, start: RunObservationStart): void {
   const { frozen, work, subjects, conditions, put, record } = ctx;
   record("agent.run", "succeeded", { stage: "started", conditions: { ...conditions, tools: [...frozen.host_tools] }, evidence: [text("task", start.task)],
@@ -240,8 +271,7 @@ function recordRunStartFacts(ctx: RunObservationContext, start: RunObservationSt
   // The bodies in force are kept here because their owners keep only the current one (D1): what the model was told, not what it says now.
   if (start.prompts.length) record("agent.instructions", "succeeded", { conditions: { prompts: conditions.prompts }, evidence: start.prompts.map(prompt => text(`prompt:${prompt.prompt_id}`, prompt.body)) });
   // The materials the Host put into the round: the very text the model could read, and where each came from at the version read.
-  const sources = start.materials.flatMap((item): ObservationSubject[] => item.material_ref ? [{ kind: item.material_ref.subject.kind, id: item.material_ref.subject.id,
-    ...(item.read_revision !== undefined ? { version: item.read_revision } : {}) }] : item.source_version_uuid !== undefined ? [{ kind: "artifact", id: item.source_version_uuid }] : []);
+  const sources = [...new Map(start.materials.flatMap(sourcesOf).map(source => [JSON.stringify([source.kind, source.id]), source])).values()];
   const materials = [...start.materials.map(item => text(`material:${item.material_id}`, item.text)),
     ...(frozen.image_materials ?? []).map((item): ObservationEvidenceInput => ({ role: `image:${item.material_id}`, ref: { kind: "missing", reason: "not_obtained" } }))];
   // Too long for the window, a material stays whole and is offered by range: the model saw it only if a tool attempt read it.
@@ -304,7 +334,7 @@ function recordMemoryRecalled(ctx: RunObservationContext, event: ModelEvent & { 
 }
 
 function createRunEventHandlers(ctx: RunObservationContext): Handlers {
-  const { work, subjects, put, record } = ctx;
+  const { work, subjects, put, record, frozen: { directories } } = ctx;
   const tools = new Map<string, { name: string; input?: Record<string, unknown> }>();
   const actionTools = actionToolRefs(ctx.frozen.action_tools ?? []);
   let reply = "", reasoning = "";
@@ -384,7 +414,8 @@ function createRunEventHandlers(ctx: RunObservationContext): Handlers {
     // Sent, and its receipt lost, somewhere in this round's tree of sessions: whether it took effect is not known until it is reconciled.
     "effect-unknown": event => put({ fact: "agent.effect", outcome: "unknown", stage: "receipt_lost", work, subjects: [...subjects, { kind: "agent_session", id: event.session.id }],
       detail: { effect_id: event.effectRef.id, effect_kind: event.effectKind, failure_class: "outcome_unknown" } }),
-    "turn-changes": event => record("agent.changes", "succeeded", { detail: { files: event.changes.length },
+    "turn-changes": event => put({ fact: "agent.changes", outcome: "succeeded", work, subjects: [...subjects, ...changedFiles(directories, event.changes)],
+      detail: { files: event.changes.length, ...(directories?.execution.kind === "worktree" ? { worktree_id: directories.execution.worktree_id } : {}) },
       evidence: event.changes.map(change => ({ role: change.path, ref: { kind: "owner", owner: "agent-runtime", id: change.checkpointId, version: change.digest } })) }),
     // A subagent this round dispatched: when it started and how it ended, naming its run and session (its requests carry the same run).
     "subagent-started": event => put({ fact: "agent.subagent", outcome: "succeeded", stage: "started", work, subjects: [...subjects, { kind: "agent_session", id: event.session.id }],

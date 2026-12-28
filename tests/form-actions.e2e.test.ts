@@ -461,8 +461,10 @@ test("91B-3 Form: the results keep the editor's column, the page stays open to t
   assert.equal(await evaluate(left), editorLeft);
   assert.ok(await evaluate<number>("document.querySelector('.mw-share__bar').getBoundingClientRect().width") > 600);
   const rows = (selector: string) => evaluate<string[]>(`[...document.querySelectorAll('${selector}')].map(row => row.innerText.replace(/\\s+/g, ' ').trim())`);
-  assert.deepEqual(await rows(".mw-share__rows li"), ["Morning 3 responses 60%", "Evening 2 responses 40%"]);
-  assert.deepEqual(await rows(".form-bars__rows li"), ["Window 3 responses 60%", "Seats 5 responses 100%"], "each option uses all five submissions as its denominator, even when a response selects both");
+  const words = pageText("en", "form");
+  const tally = (name: string, count: number, percent: number) => `${name} ${words("form.result.people", { count })} ${percent}%`;
+  assert.deepEqual(await rows(".mw-share__rows li"), [tally("Morning", 3, 60), tally("Evening", 2, 40)]);
+  assert.deepEqual(await rows(".form-bars__rows li"), [tally("Window", 3, 60), tally("Seats", 5, 100)], "each option uses all five submissions as its denominator, even when a response selects both");
 
   // A request that is still out holds nothing else up: what is typed meanwhile is stored.
   await click("[data-form-tab=editor]");
@@ -569,11 +571,26 @@ test("91B-3 Form: the form can be left while the model writes; its questions wai
   await click("[data-form-back]");
   await open(other, "Other");
   release();
+  const prompt = "document.querySelector('[data-form-ai-prompt]').value";
+  const context = "JSON.parse(document.querySelector('[data-form=workbench]').dataset.assistantContext)";
+  assert.equal(await evaluate(prompt), "", "requests stay with the form they were written for");
+  assert.equal(await evaluate(context + ".object.title"), "Other");
+  await click("[data-form-ai-prompt]");
+  await frameCommand("Input.insertText", { text: "For another audience" });
   await browser.waitFor("[...document.querySelectorAll('.mw-toast, [data-toast]')].some(toast => toast.textContent.includes('Asked'))");
   assert.equal(await evaluate(card), null, "the questions are not shown on the form now open");
   await click("[data-form-back]");
   await open(asked, "Asked");
   await waitFor(card);
+  assert.equal(await evaluate(prompt), "A short survey");
+  await click("[data-form-draft-ask] [data-ix-option='1']");
+  await click("[data-form-back]");
+  await open(other, "Other");
+  assert.equal(await evaluate(prompt), "For another audience");
+  assert.equal(await evaluate(card), null);
+  await click("[data-form-back]");
+  await open(asked, "Asked");
+  assert.equal(await evaluate("document.querySelector('[data-form-draft-ask] [aria-checked=true]')?.textContent.trim()"), "Members");
 });
 
 test("P0-33 (Dec 91): real browser preserves multiline description and multiline text answer through DOM edit and submit", { timeout: 90_000 }, async t => {
@@ -584,7 +601,10 @@ test("P0-33 (Dec 91): real browser preserves multiline description and multiline
   const store = openFormStore(browser.homeDirectory, project);
   const form = (() => {
     try {
-      const created = store.receive("form-multiline-e2e", "多行问卷", [{ id: "notes", title: "详情", type: "text", required: false }]);
+      const created = store.receive("form-multiline-e2e", "多行\r\n问卷", [
+        { id: "notes", title: "详情", type: "text", required: false },
+        { id: "raw", title: "第一行\r\n  第二行", type: "singleChoice", required: false, options: [{ label: "A\r\n  B" }, { label: "C" }] },
+      ]);
       return store.update(created.id, { description: originalDescription });
     } finally { store.close(); }
   })();
@@ -601,19 +621,37 @@ test("P0-33 (Dec 91): real browser preserves multiline description and multiline
   assert.equal(await child.evaluate<string>("document.querySelector('[data-form-description]').tagName"), "TEXTAREA");
   assert.equal(await child.evaluate<string>("document.querySelector('[data-form-ai-prompt]').tagName"), "TEXTAREA");
   assert.equal(await child.evaluate<string>("document.querySelector('[data-form-description]').value"), normalizedDescription);
+  assert.equal(await child.evaluate("document.querySelector('[data-form-title]').value"), "多行\n问卷");
+  assert.equal(await child.evaluate("document.querySelector('[data-question-id=raw] [data-question-title]').value"), "第一行\n  第二行");
   await child.evaluate("(() => { const n = document.querySelector('[data-form-question] [data-question-title]'); n.value = '改后的题目'; n.dispatchEvent(new Event('input', { bubbles: true })); })()");
   await child.waitFor("['已保存','已发布'].includes(document.querySelector('[data-form-editor-status]').textContent)");
   assert.equal(read().form.description, originalDescription, "editing another field must not strip description newlines");
+  assert.equal(read().form.title, form.title);
+  assert.deepEqual(read().form.questions[1], form.questions[1]);
   assert.equal(read().form.questions[0]!.title, "改后的题目");
 
   await child.click("[data-form-tab=preview]");
   await child.waitFor("document.querySelector('[data-answer-id=\"notes\"]')?.tagName === 'TEXTAREA'");
   const multilineAnswer = "回答第一行\n回答第二行\n  保留缩进";
+  await child.evaluate(`(() => {
+    const original = window.molisWorkRequest;
+    window.molisWorkRequest = Object.assign(async (url, init) => {
+      if (new URL(url, 'http://plugin.invalid').pathname.endsWith('/results')) throw new Error('fixture results unavailable');
+      return original(url, init);
+    }, original);
+    window.restoreResults = () => window.molisWorkRequest = original;
+  })()`);
   await child.evaluate(`(() => { const n = document.querySelector('[data-answer-id="notes"]'); n.value = ${JSON.stringify(multilineAnswer)}; n.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   await child.click("[data-form-submit]");
   await child.waitFor("document.querySelector('[data-form=workbench]').getAttribute('aria-busy') === 'false'");
   assert.equal(read().submissions.length, 1);
   assert.equal(read().submissions[0]!.answers.notes, multilineAnswer, "submitted text answer preserves newlines");
+  assert.equal(await child.evaluate("document.querySelector('[data-form-note]').textContent"), pageText("zh", "form")("form.result.submitted"));
+  assert.equal(await child.evaluate("document.querySelector('[data-form-results-retry]')?.checkVisibility()"), true);
+  await child.evaluate("window.restoreResults()");
+  await child.click("[data-form-results-retry]");
+  await child.waitFor("document.querySelector('[data-form-result-list] .form-result')");
+  assert.equal(read().submissions.length, 1, "refresh repeats only the read");
 });
 
 test("123-2 Form: answers go into a table that is there or a new one, by themselves only once turned on", { timeout: 120_000 }, async t => {
@@ -657,7 +695,7 @@ test("123-2 Form: answers go into a table that is there or a new one, by themsel
   // A new table takes every answer so far and leaves the other one alone.
   await pick(words("form.table.new", { plugin: "数据表" }));
   await click("[data-form-table-new]");
-  await waitFor(`${choice}.selectedOptions[0]?.textContent === "报名表" && ${choice}.options.length === 4`, 20_000);
+  await waitFor(`${choice}.selectedOptions[0]?.textContent === "报名表" && ${choice}.options.length === 4 && !document.querySelector('[data-form=workbench][aria-busy=true]')`, 20_000);
   const { items } = await web.get<{ items: { id: string; title: string; row_count: number }[] }>(tables);
   assert.deepEqual([items.length, items.find(item => item.id !== dataset.id)?.row_count, (await rows()).length], [2, 2, 3]);
   assert.equal((await web.get<{ link: { item_id: string } }>(`${forms}/${form.id}/table`)).link.item_id, dataset.id);
@@ -665,6 +703,10 @@ test("123-2 Form: answers go into a table that is there or a new one, by themsel
   assert.deepEqual(await evaluate(`[...${choice}.options].map(option => option.textContent).sort()`),
     [...items.map(item => item.title), words("form.table.none"), words("form.table.new", { plugin: "数据表" })].sort());
   assert.equal(await evaluate("document.querySelector('[data-form-table-automatic]').checked"), true, "the chosen table still takes new answers");
+  const copy = items.find(item => item.id !== dataset.id)!;
+  await answer("林楠");
+  assert.deepEqual(await rows(), ["青禾小组", "周宁", "何川", "林楠"]);
+  assert.equal((await web.get<{ dataset: { rows: unknown[] } }>(`${tables}/${copy.id}`)).dataset.rows.length, 2, "the new table is a snapshot");
 });
 
 test("a form pressed in the list while the list is read again opens, and what is new is listed after it", { timeout: 90_000 }, async t => {

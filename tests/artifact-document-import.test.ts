@@ -1031,7 +1031,7 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     assert.equal(connected.sources.docimport, true, "its connection and live reader make the source ready");
     assert.deepEqual(connected.connections.filter(row => row.connection_id === connection).map(row => row.service_id), ["docimport-service"],
       "and the action lists the attached service's connection as a candidate");
-    const writeCaller = { ...caller, permissions: ["artifacts:read", "artifacts:write", "connectors:document:read"] };
+    const writeCaller = { ...caller, permissions: ["artifacts:read", "artifacts:write", "connectors:document:read", "connections:use"] };
     const imported = await client.invoke(writeCaller, artifactsActions.importExternal, {
       source: "docimport", url: "https://docs.example.test/fixture-1", connection_id: connection,
     });
@@ -1086,7 +1086,7 @@ test("BL-1003 document import availability requires an actual callable reader an
       project_id: project.project_id,
       audience: "user" as const,
       principal: { kind: "human" as const, entry: "workbench" as const },
-      permissions: ["artifacts:read", "artifacts:write", "connectors:document:read"],
+      permissions: ["artifacts:read", "artifacts:write", "connectors:document:read", "connections:use"],
     };
     return { host, project, client, caller };
   };

@@ -420,7 +420,8 @@ export function bindKnowledgeSettings(root: HTMLElement): void {
     for (const card of cards) if (card.state === "ready" || card.state === "failed" || waiting(card)) counts[card.state as "ready" | "pending" | "failed"] += 1;
     $("[data-knowledge-summary]").textContent = !total && listing ? uiText.text("workbench.settings-page.listing-project-s-pieces")
       : !total ? uiText.text("workbench.settings-page.no-pieces-yet-project-s-documents-pages-goals")
-      : backendState() ? uiText.text("workbench.settings-page.count", { count: total })
+      : backendState() || counts.ready + counts.pending + counts.failed !== total
+        ? uiText.text("workbench.settings-page.count", { count: total })
       : uiText.text("workbench.settings-page.total-total-ready-organized-pending-waiting-failed-failed", { total, ready: counts.ready, pending: counts.pending, failed: counts.failed });
     list.replaceChildren(...(shown.length
       ? shown.map(card => {

@@ -17,7 +17,8 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   // The way in is one fixed frame: titlebar, stage, bar. The page never scrolls; the names and the sheets do.
   assert.match(arrival, /html:has\(> body\.arrival-page\), body\.arrival-page \{[^}]*overflow: hidden;/);
   assert.match(arrival, /\.arrival-stage \{[^}]*min-height: 0;[^}]*overflow: hidden;/);
-  assert.match(arrival, /\.credits \{ flex: 1 1 auto; min-height: 0; overflow: auto;/);
+  assert.match(arrival, /\.credits, \.credits-line \{[^}]*overflow: auto;/);
+  assert.match(arrival, /\.credits \{ min-height: 0;/);
   assert.match(arrival, /\.stage-sheet \{[^}]*min-height: 0;[^}]*overflow: auto;/);
   assert.match(arrival, /@media \(prefers-reduced-motion: reduce\)/);
   assert.doesNotMatch(arrival, /project-index-page|\.project-card\b|\.project-index-body/);
@@ -77,7 +78,7 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   assert.match(workbench, /\.plugin-stage-back \{[\s\S]*margin-left: -8px;/);
   assert.match(withPlugins, /body\.immersive-workbench \.goal-node-toolbar \{ min-height: 32px; padding: 4px 12px; gap: 8px; \}/);
   assert.match(workbench, /body\.immersive-workbench \.plugin-stage-detail-bar \{ min-height: 32px; padding: 4px 12px; gap: 8px; \}/);
-  assert.match(workbench, /plugin-stage-workspace \.artifact-detail,[\s\S]*plugin-stage-workspace \.artifact-empty \{ max-width: none; margin: 0; \}/);
+  assert.match(workbench, /plugin-stage-workspace \.artifact-empty \{ max-width: none; margin: 0; \}/);
   assert.doesNotMatch(workbench, /plugin-stage-workspace \.artifact-empty \{ max-width: 800px; margin: 24px auto; \}/);
   assert.match(workbench, /immersive-plugin-stage > \.plugin-stage-shell[\s\S]*?padding: 0;/);
   // D6-01: the desktop window marks <html> only; nothing keys on a body copy of the mark.

@@ -1,4 +1,4 @@
-import type {} from "@molis-ai/molis-work-plugin-sdk";
+import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { codeOf, collectPages, composing, createElement as makeEl, isAbortError, readStoredJson, writeStoredJson } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -6,7 +6,7 @@ import type { AttentionStatus } from "@molis-ai/molis-work-contracts/modules/att
 import type { InboxPagesResult, InboxStageData } from "../actions.js";
 import { FEED_PLUGIN_ID, INBOX_PLUGIN_ID, INBOX_ORIGIN_SLOT } from "../identity.js";
 import { inboxStatusLabel, isActiveInboxStatus } from "../projection.js";
-import { inboxStageBody, type InboxView } from "./workbench.js";
+import { INBOX_VIEWS, inboxStageBody, type InboxView } from "./workbench.js";
 import { affectedEntryKeys, focusFallback, inView, installSelect, installViews, keyOf, patchInboxEntries, replaceInboxStage, titleOf, type InboxHost, type InboxPage } from "./page.js";
 import { installHandle } from "./handle.js";
 
@@ -477,7 +477,7 @@ export function inboxClient(host: InboxHost): void {
   const off = host.onRefresh?.(({ signal, target }) => stage.refresh({ signal, target }).catch(failure => { if (!signal.aborted) error(failure); }));
   if (off) scope.own(off);
   listen("molis-work:select-item", event => {
-    const detail = (event as CustomEvent<{ itemId?: string | null }>).detail;
+    const detail = (event as CustomEvent<{ itemId?: string | null; directory?: DirectoryPageQuery }>).detail;
     if (typeof detail?.itemId === "string") {
       event.preventDefault();
       itemTab = true;
@@ -485,6 +485,15 @@ export function inboxClient(host: InboxHost): void {
     } else if (detail?.itemId === null) {
       stage.collapse(itemTab);
       itemTab = false;
+      if (detail.directory) {
+        const { search = "", filters } = detail.directory;
+        const view = filters?.find(choice => choice.id === "status")?.value;
+        const field = q<HTMLInputElement>("[data-inbox-search]");
+        if (field) field.value = search;
+        state.query = search.trim();
+        page.setView(INBOX_VIEWS.find(value => value === view) ?? "open");
+        q("[data-inbox-list]")?.scrollTo(0, 0);
+      }
     }
   });
   listen("input", event => { if (event.target instanceof Element && event.target.closest("[data-inbox-compose]")) compose.remember(event.target.matches('textarea[name="instructions"]')); });

@@ -653,6 +653,21 @@ test("B-F2: a form takes any number of questions, long titles and long answers, 
   ], "an unreadable, foreign or misplaced file is listed under its whole name with why, and the others still import");
 });
 
+test("incomplete response files never turn into blank submissions, an intentionally blank optional answer still imports", async t => {
+  const { bound } = await fixture(t);
+  const { form: { id } } = await bound.invoke(actions.create, {});
+  const { form } = await bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Comments" }] });
+  const broken = [{ questions: undefined }, { questions: [] }, { questions: [{}] }, { answers: undefined },
+    { answers: [] }, { answers: {} }, { answers: { q: 42 } }, { submitted_at: undefined }].map((fields, i) => {
+    const file = answerFile(form, "incomplete-" + i, "");
+    return { ...file, content: JSON.stringify({ ...JSON.parse(file.content), ...fields }) };
+  });
+  const blank = answerFile(form, "optional-blank", "");
+  const result = await bound.invoke(actions.importAnswers, { id, files: [...broken, blank, blank] });
+  assert.deepEqual(result, { imported: 1, skipped: 1, rejected: broken.map(({ name }) => ({ name, reason: pageText("zh", "form")("form.error.file-incomplete") })) });
+  assert.deepEqual((await bound.invoke(actions.results, { id })).items.map(row => row.answers), [{ q: "" }]);
+});
+
 test("113-6 Form publishes the committed form or its answers, once per real change", async t => {
   const f = await fixture(t);
   const { bound } = f;

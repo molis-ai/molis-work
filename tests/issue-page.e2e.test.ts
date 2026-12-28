@@ -30,7 +30,36 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   await capture.composerFocused();
   await capture.press("[data-issue-id]");
   await capture.press("[data-issue-edit]");
+  await capture.until("$('[data-issue-editor] [name=title]').checkVisibility()");
+  const editorFits = async () => {
+    assert.deepEqual(await capture.ask(`[...d.querySelectorAll('[data-issue-editor] :is(input,textarea,button), .issues-detail-bar button')]
+      .filter(node => node.checkVisibility()).flatMap(node => {
+        const box = node.getBoundingClientRect();
+        return box.width > 0 && box.left >= 0 && box.right <= innerWidth && (node.tagName !== 'BUTTON' || node.scrollWidth <= node.clientWidth)
+          ? [] : [[node.name || node.textContent, box.left, box.right, innerWidth]];
+      })`), [], "the fields, types and actions stay inside the capture frame");
+    assert.equal(await capture.ask("$('[data-issue-page]').scrollWidth <= $('[data-issue-page]').clientWidth"), true);
+  };
+  await editorFits();
+  const touch = async (enabled: boolean) => {
+    const options = enabled ? { enabled, maxTouchPoints: 1 } : { enabled };
+    await browser.command("Emulation.setTouchEmulationEnabled", options, browser.sessionId);
+    await capture.frame.frameCommand("Emulation.setTouchEmulationEnabled", options);
+  };
+  await touch(true);
+  await capture.until("matchMedia('(pointer: coarse)').matches");
+  await editorFits();
+  const targets = await capture.ask<number[][]>(`[...d.querySelectorAll('[data-issue-editor] [data-type]')].map(node => {
+    const { width, height } = node.getBoundingClientRect();
+    return [width, height];
+  })`);
+  assert.ok(targets.length === 3 && targets.every(([w, h]) => w >= 44 && h >= 44), JSON.stringify(targets));
+  await capture.point("[data-issue-editor] [data-issue-save]");
+  await touch(false);
+  await capture.press("[data-issue-editor] [data-type=feature]");
+  await capture.until("$('[data-issue-editor] [data-type=feature]').ariaPressed === 'true'");
   await capture.press("[data-issue-editor] [name=title]");
+  await editorFits();
   await capture.ask("d.activeElement.select()");
   await capture.type("Saved from capture");
   await capture.send();
@@ -41,6 +70,7 @@ test("129-2 Issues draws in both frames, saves the original text and refreshes t
   const { items } = await capture.list();
   assert.equal(items.length, 1);
   assert.equal(items[0]?.title, "Saved from capture");
+  assert.equal(items[0]?.type, "feature");
   assert.equal((await capture.read(items[0]!.id)).description, raw);
 });
 

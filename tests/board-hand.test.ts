@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import type { AgentBoardChange, AgentBoardTask } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { boardHand, conversationTaskLines, keepHand, installTextForTest, renderBoardFoot, renderStepWork, renderTaskBoard, type BoardHand } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, boardHand, conversationTaskLines, keepHand, installTextForTest, renderBoardFoot, renderStepWork, renderTaskBoard, type BoardHand } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 installTextForTest({ locale: "zh", packs: [JSON.parse(readFileSync("apps/workbench/resources/locales/zh.json", "utf8"))] });
 
@@ -252,7 +252,9 @@ test("the head of a step's record says who did it, what changed with its lines, 
   const html = renderStepWork({ who: "评审者", work, file: path => ({ "data-coding-change-open": "run-1", "data-coding-change-path": path }) });
   assert.match(html, /执行方：评审者/);
   assert.match(html, /修改了 1 个文件[^]*<button type="button"[^>]*data-coding-change-path="src\/&lt;a&gt;\.ts"[^]*\+12[^]*−3/);
-  assert.match(html, /运行了 3 条命令[^]*npm test[^]*data-tone="error">失败（1）[^]*npm run build[^]*>成功<[^]*npm start[^]*>运行中</);
+  assert.ok(html.includes(t.text("common.board.work.commands", { count: 3 })));
+  assert.match(html, /npm test[^]*data-tone="error">[^]*npm run build[^]*>成功<[^]*npm start[^]*>运行中</);
+  assert.ok(html.includes('data-tone="error">' + t.text("common.board.work.exit", { code: 1 }) + '<'));
   assert.match(html, /另有 2 条记录无法读取。/);
   assert.doesNotMatch(renderStepWork({ who: "AI", work }), /<button/, "no way in where the page has no comparison");
   assert.match(renderStepWork({ who: "AI", work: { files: [], commands: [] } }), /未修改文件，也未运行命令。/);

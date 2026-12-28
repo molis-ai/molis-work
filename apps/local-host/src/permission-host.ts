@@ -1,7 +1,7 @@
 import { isPreinstalledRecord } from "./preinstalled-packages.js";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pluginsBehind, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, isHostAgentClient, isAskedEachUse, permissionScopeKey, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -529,28 +529,19 @@ export function actionPermission(service: () => ActionPermissionService | undefi
     const principal = caller.principal;
     const plugin = principal?.kind === "plugin" ? principal.plugin_uuid : undefined;
     const pagePlugin = setOffByPluginPage(caller);
-    // The plugins this call passes through besides its principal: the one whose action directory handed it on (`delegated_by`), the
-    // plugin page that set it off (`setOffByPluginPage`), and the ones whose running actions it is made inside (`enclosing_plugins`).
-    // Each is asked about what the action names (C-11: only narrows).
-    const through = [...new Set([caller.delegated_by, ...(caller.enclosing_plugins ?? [])])]
-      .filter((id): id is string => id !== undefined && id !== plugin && id !== provider.plugin_id);
-    const pageOutsideProvider = pagePlugin !== undefined && pagePlugin !== plugin && pagePlugin !== provider.plugin_id ? pagePlugin : undefined;
-    if (plugin === undefined) {
-      // This port answers a plugin's own call and a call a plugin handed on (`delegated_by`). Any other call (a person's, an Agent's or a
-      // workflow's own, even one that names outer plugins, which the Host never builds) is not one it answers for, so it is refused (PW-7).
-      if (caller.delegated_by === undefined) return false;
-      // Handed on: the original caller's to hold, asked here only of the plugins it passes through. Handed back into the delegating plugin's
-      // own actions (its page through its directory) there is no other plugin to ask: the caller's own permissions decide (C-11).
-      if (through.length === 0 && pageOutsideProvider === undefined) return true;
-    }
-    const own = plugin !== undefined && provider.plugin_id === plugin;
-    if (own && through.length === 0 && pageOutsideProvider === undefined) return true;
+    // Every plugin behind the call but the one it reaches is asked about what the action names (C-11: only narrows).
+    const askedOf = pluginsBehind(caller, pagePlugin).filter(id => id !== provider.plugin_id);
+    // This port answers a plugin's own call and a call a plugin handed on (`delegated_by`). Any other call (a person's, an Agent's or a
+    // workflow's own, even one that names outer plugins, which the Host never builds) is not one it answers for, so it is refused (PW-7).
+    if (plugin === undefined && caller.delegated_by === undefined) return false;
+    // A plugin's call of its own action, or one handed back into the delegating plugin's own actions (its page through its directory): there is
+    // no other plugin to ask, and the caller's own permissions decide (C-11).
+    if (askedOf.length === 0) return true;
     const permissions = service();
     if (!permissions) return false;
     const space = caller.project_id || null;
     // Every platform service the action names is asked of each plugin the call passes through (C-09, C-11; 统筹 12-05 security review).
     // The person's act in a trusted Host entry uses their authority. Any other call needs each intermediary's own live service grants.
-    const askedOf = [...new Set([...(plugin !== undefined && !own ? [plugin] : []), ...(pageOutsideProvider ? [pageOutsideProvider] : []), ...through])];
     const personsOwnAct = principal?.kind === "human" && pagePlugin === undefined && caller.judgment_use === undefined
       && caller.delegated_from_person === true;
     for (const permission of definition.action.permissions) {
@@ -567,15 +558,14 @@ export function actionPermission(service: () => ActionPermissionService | undefi
     // What is the person's own is given only to a plugin that declares it (decision 127): the plugin calling as itself, and the one whose page
     // set the call off, which nothing proves the person pressed. A call the person or their AI makes through a plugin stays theirs (S-43).
     const declared = declaredByCaller(definition.action.permissions, provider);
-    if (declared.length && [plugin !== undefined && !own ? plugin : undefined, pageOutsideProvider]
-      .some(one => one !== undefined && !declaredAndHeld(permissions, one, space, declared, capability.action(definition.capability_id), caller.call_id))) return false;
+    if (declared.length && askedOf.some(one => (one === plugin || one === pagePlugin) && !declaredAndHeld(permissions, one, space, declared, capability.action(definition.capability_id), caller.call_id))) return false;
     // Explicit plugin permissions (Decision 87 A2 / U-01) apply even when the person initiated the call. Every other delegation also
     // needs a live decision on the target's effect under each intermediary's own identity (C-08, C-09, C-11). A plugin's own call (S-43)
     // is a new call of the target: the plugins whose calls it was made inside answer for the services it would spend (above), not for
     // the target, which is judged for the calling plugin and any plugin that handed it on (S-73 PW-4).
     const requiredPermissions = definition.action.explicit_plugin_permissions?.length ? definition.action.explicit_plugin_permissions : undefined;
     if (personsOwnAct && !requiredPermissions) return true;
-    const enclosingOnly = new Set((caller.enclosing_plugins ?? []).filter(id => id !== caller.delegated_by && id !== pageOutsideProvider));
+    const enclosingOnly = new Set((caller.enclosing_plugins ?? []).filter(id => id !== caller.delegated_by && id !== pagePlugin));
     const judged = plugin !== undefined && !requiredPermissions ? askedOf.filter(pluginUuid => !enclosingOnly.has(pluginUuid)) : askedOf;
     if (judged.length === 0) return true;
     // Decision 88 D4 (user 2026-12-08): personal-space assets exempt person and AI (assistant, workflow, MCP) and gate only plugins,

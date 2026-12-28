@@ -29,10 +29,17 @@ export interface SyncContentCodec {
   decode(key:string,value:unknown,read:(reference:SyncBlobReference)=>Promise<Uint8Array>):Promise<unknown>;
 }
 export interface SyncConflictInspection {key:string;revision:number;state:string;reason:string;local:unknown;remote:unknown;
+  /** With no local content, keeping this side sends a deletion only if this device actually made one. */
+  local_deletion?:true;
   /** `local` may be shown and kept here but never leaves this device (C-02): resolving must not preserve a copy of it elsewhere. */
   local_unsendable?:true}
 export interface SyncRecoveryRecord {id:string;key:string;choice:string;revision:number}
-export interface SyncRecoveryInspection extends SyncRecoveryRecord {local:unknown;remote:unknown}
+export interface SyncRecoveryInspection extends SyncRecoveryRecord {
+  local: unknown;
+  /** Only a retained remote event can be chosen. With such an event, null means an explicit deletion. */
+  hasRemote: boolean;
+  remote: unknown;
+}
 export interface SyncConflictPosition { key: string; waiting: boolean }
 /** A partition prefix is only a wire-key encoding. It never selects the owner's authority. */
 export interface SyncConflictQuery {
@@ -167,6 +174,7 @@ export interface ProjectReplicaSection {
  * Shared by `packages/host-base`, `packages/sync-journal`, and `modules/sync-replication` so every exit localizes identically.
  */
 export const SYNC_ERROR_TEXT_KEYS = {
+  "artifacts.sync_local_versions": "workbench.artifacts.error.sync-local-versions",
   "catalog.sync_enablement_invalid": "workbench.sync-error.enablement-invalid",
   "catalog.sync_enablement_scope": "workbench.sync-error.enablement-scope",
   "catalog.sync_enablement_waiting": "workbench.sync-error.enablement-waiting",

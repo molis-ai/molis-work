@@ -55,6 +55,7 @@
     "cognia.confirm.delete-source": "Delete source “{name}” and all its materials?",
     "cognia.confirm.remove-draft": "Discard this draft?",
     "cognia.dialog.cancel": "Cancel",
+    "cognia.directory.search": "Search materials",
     "cognia.directory.name": "Cognia",
     "cognia.directory.summary": "Import local notes and documents, search full text, and ask AI questions with cited sources.",
     "cognia.domain.name": "Domain name",

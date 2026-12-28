@@ -970,7 +970,7 @@ test("explicit effects are the unique decision input and stay inside declared sc
     });
     const goalId = created.goal.goal_id;
     configure(data.app, goalId, "cfg-fx", { new_requirements: [{ requirement_id: "fx-req", statement: "可回读" }] });
-    reportSupport(data.app, goalId, "rep-fx", "fx-req");
+    const report = reportSupport(data.app, goalId, "rep-fx", "fx-req");
     const saved = data.app.goalEvents.recordTrustedDecision({
       project_id: BOARD, goal_id: goalId, idempotency_key: "fx-allow",
       authority: hostEventDecisionAuthority("web", BOARD, "review-user", "fx-allow"),
@@ -984,6 +984,19 @@ test("explicit effects are the unique decision input and stay inside declared sc
     // Accepting a requirement is the person's per-item review on the platform (contract-design §10): a Goals decision that names it
     // as its effect is refused and writes nothing.
     const eventsBefore = data.app.goalEvents.listEvents(BOARD, goalId, { limit: 100 }).events.length;
+    // Citing an existing event does not make a requirement review a Goals decision.
+    const decisionsBefore = data.app.goalEvents.readState(BOARD, goalId).applied_decisions;
+    for (const [index, answer] of [{}, { effects: [] }, { accepts_requirements: true }, { accepts_requirements: false }].entries()) {
+      const key = "fx-note-" + index;
+      assert.throws(() => data.app.goalEvents.recordTrustedDecision({
+        project_id: BOARD, goal_id: goalId, idempotency_key: key,
+        authority: hostEventDecisionAuthority("web", BOARD, "review-user", key),
+        conclusion: "交付情况见记录", scope: { requirement_ids: ["fx-req"], event_ids: [report.events[0]!.event_id] }, ...answer,
+      }), (error: unknown) => error instanceof ActionError && error.code === "goals.event_decision.effect_scope_mismatch");
+      assert.equal(data.app.goalEvents.listEvents(BOARD, goalId, { limit: 100 }).events.length, eventsBefore);
+      assert.deepEqual(data.app.goalEvents.readState(BOARD, goalId).applied_decisions, decisionsBefore);
+      assert.equal(data.app.acceptanceView(BOARD, goalId).requirements[0]?.satisfied, false);
+    }
     assert.throws(() => data.app.goalEvents.recordTrustedDecision({
       project_id: BOARD, goal_id: goalId, idempotency_key: "fx-conflict",
       authority: hostEventDecisionAuthority("web", BOARD, "review-user", "fx-conflict"),

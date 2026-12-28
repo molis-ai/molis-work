@@ -331,7 +331,7 @@ function normalizeTrustedDecision(
     if (scope.concern_ids.length) effects.push({ kind: "reject_concerns" });
     if (scope.action) effects.push({ kind: "deny_action", action: scope.action });
   }
-  if (!effects.length && scope.requirement_ids.length && !scope.action && !scope.concern_ids.length && !scope.event_ids.length) {
+  if (!effects.length && scope.requirement_ids.length && !scope.action && !scope.concern_ids.length) {
     throw goalErrors["goals.event_decision.effect_scope_mismatch"]("Requirement review is outside goal decision scope", { key: "goals.error.review-requirements-separately" });
   }
   return { effects, accepts_requirements: input.accepts_requirements === true };

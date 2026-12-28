@@ -115,6 +115,9 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
       assert.deepEqual(named.objects.map(item => item.id), [goal.goal_id]);
       assert.equal(stateReads, collectionReads, "Naming reads the title and collection membership without reloading event history");
       assert.equal(goalReads, 1, "BL-986: naming a current Goal reads it once, not once to check it and again for its title");
+      assert.deepEqual(namesHandler.handle(execution, { ids: ["missing-stage-goal", goal.goal_id] }), {
+        objects: [{ id: goal.goal_id, title: "Declared stage selection", open: { surface: GOALS_PLUGIN_ID, id: goal.goal_id } }],
+      });
     } finally {
       mock.mock.restore();
     }

@@ -105,9 +105,13 @@ export function untilAborted<T>(
 ): Promise<T> {
   pending.catch(() => undefined);
   const abortRejection = () => {
-    if (typeof reason === "function") return signal.reason ?? reason();
-    if (reason) return reason.mapReason(signal.reason);
-    return signal.reason;
+    try {
+      if (typeof reason === "function") return signal.reason ?? reason();
+      if (reason) return reason.mapReason(signal.reason);
+      return signal.reason;
+    } catch (error) {
+      return error;
+    }
   };
   if (signal.aborted) return Promise.reject(abortRejection());
   let onAbort!: () => void;

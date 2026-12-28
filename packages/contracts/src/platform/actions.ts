@@ -532,8 +532,9 @@ export interface ActionMetadata {
   readonly audiences: readonly ActionAudience[];
   readonly permissions: readonly string[];
   /**
-   * Permissions that another plugin calling this action as itself must explicitly declare in its Manifest and hold (never bypassed by
-   * `scope_default`), e.g. actions exposing content pulled from the person's connected external private accounts (`U-01`).
+   * Permissions every other plugin behind a call of this action must declare in its Manifest and hold, like a service held only by agreement
+   * (never bypassed by `scope_default`), e.g. actions exposing content pulled from the person's connected external private accounts (`U-01`).
+   * What the person starts in the Host's own surface stays theirs where a plugin only hands it on.
    */
   readonly explicit_plugin_permissions?: readonly string[];
   readonly subject_kinds: readonly string[];

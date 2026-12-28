@@ -23,6 +23,8 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
     await click("[data-bar-menu=plugins]");
     await click("[data-bar-panel=plugins] [data-plugin-id=market]");
     await waitFor("document.querySelector('.plugin-market-body')?.checkVisibility() && !document.querySelector('[data-market-project]').disabled");
+    await waitFor("document.querySelector('[data-plugin-events-status]:not(.mw-loading)')?.textContent.trim()");
+    assert.equal(await evaluate("document.querySelector('[data-plugin-events]').checkVisibility()"), false, "a new project has no notification history");
     assert.equal(await evaluate("document.documentElement.lang.split('-')[0]"), lang);
     for (const theme of ["light", "dark"]) {
       await evaluate(`localStorage.setItem("molis-work:theme", "${theme}"); molisWorkPreferences.sync()`);
@@ -101,6 +103,8 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
     await command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, sessionId);
   }
   await waitFor(`document.activeElement.matches('${card} [data-market-open]')`);
+  await evaluate("document.dispatchEvent(new CustomEvent('molis-work:plugin-events-reveal'))");
+  await waitFor("document.activeElement.matches('[data-plugin-events-heading]') && document.activeElement.checkVisibility()");
 });
 
 test("the judgment editor scrolls its fields with the previous and next actions still in view", { timeout: 120_000 }, async t => {

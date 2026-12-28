@@ -1,6 +1,6 @@
 {
-  "revision": "5d8fb88a653d6d2e985def981c3e2ca404c454da",
-  "generatedAt": "2026-12-28T10:47:36Z",
+  "revision": "2fca58b8709838753a6411eb7e5d6f653d23ccd8",
+  "generatedAt": "2026-12-28T10:54:42Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -6806,15 +6806,17 @@
       "group": "active",
       "prs": [
         "4482",
-        "4494"
+        "4494",
+        "4507"
       ],
       "openPrs": [
         "4482",
-        "4494"
+        "4494",
+        "4507"
       ],
       "parts": [],
       "who": "yijunw0212",
-      "note": "开放 PR：#4482 lane/116-4-plan、#4494 lane/116-4-memory-bank",
+      "note": "开放 PR：#4482 lane/116-4-plan、#4494 lane/116-4-memory-bank、#4507 lane/116-4-open-cards",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8976,7 +8978,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/5d8fb88a653d6d2e985def981c3e2ca404c454da/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/2fca58b8709838753a6411eb7e5d6f653d23ccd8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10118,10 +10120,6 @@
       "title": "归档 Work 与 Prologue 平台执行逻辑分叉审查及阶段一证据"
     },
     {
-      "number": 4165,
-      "title": "修复跨空间草稿回填和命令误计，明确助理的操作回执"
-    },
-    {
       "number": 4219,
       "title": "插件动作在同步和异步准入前都保留原取消原因"
     },
@@ -10168,10 +10166,6 @@
     {
       "number": 4260,
       "title": "问题记录保留原文和草稿，说明截图未发送的原因"
-    },
-    {
-      "number": 4266,
-      "title": "修正安装回执中的自动记忆说明，并按命令行语言显示服务状态"
     },
     {
       "number": 4268,
@@ -10620,10 +10614,6 @@
     {
       "number": 4444,
       "title": "工作台 · 修复验收侧栏账号存储隔离、侧栏审批卡接管/可信点击守卫与多卡防误触"
-    },
-    {
-      "number": 4445,
-      "title": "分清目录筛选标签和拒绝提示，核对中英日五个控件的名称"
     },
     {
       "number": 4446,

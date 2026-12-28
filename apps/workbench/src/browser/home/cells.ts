@@ -1,8 +1,8 @@
 import type { PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { HomeBlock, HomePieceContent, HomeViewOffer, SurfaceBlockOffer, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { activeUiLocale, escapeHtml as e, format, icon, renderButton, renderPresentationBlock, renderSwitch, say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiLocale, escapeHtml as e, format, icon, presentationBlockSubject, renderButton, renderPresentationBlock, renderSwitch, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { HOME_WIDTHS, isRemovable, widthOf } from "./layout.js";
-import { pieceTools, type PieceView } from "./pieces.js";
+import { pieceTools, troubleHtml, type PieceView } from "./pieces.js";
 
 // The home's cells: each block stands in one, on a page of six columns. While the person customizes the page every cell carries its own
 // grip, name, look and size in place; the content under them is the same as when they do not.
@@ -23,7 +23,9 @@ export interface CellView extends PieceView {
   drawings: ReadonlyMap<string, HomePieceContent>;
 }
 /** What stands in a cell. `live` takes the person's hand while it is open: it is drawn in. */
-export interface CellContent { title: string; body: string; rows?: number; piece?: HomePieceContent; live?: boolean;
+export interface CellContent { title: string; body: string;
+  /** The title already says why nothing stands in it. */
+  told?: true; rows?: number; piece?: HomePieceContent; live?: boolean;
   /** Said and asked about the block, under it and never inside it: it did not run, or it asks to change something. */
   beside?: string }
 
@@ -38,12 +40,21 @@ const FIGURE_STATES = {
   disabled: "workbench.home.word.disabled", unoffered: "workbench.home.figure.unoffered", reading: "workbench.home.word.reading",
 } as const;
 
+/** Which of its variants the figures are, in their owner's words: without it two sums of one table look the same. */
+export function variantOf(read: SurfaceBlockResult | undefined, plugin: string): string {
+  const chosen = read?.state === "ok" ? read.answer.choices?.find(({ id }) => id === read.answer.choice)?.label : undefined;
+  return chosen ? variantName(chosen, plugin) : "";
+}
+const variantName = (label: object, plugin: string): string => say.text({ ...label, ...("key" in label ? { owner: plugin } : {}) } as Parameters<typeof say.text>[0]);
+
 /** A plugin's figures or pictures. One that cannot be shown says why in its place, so the page keeps its shape. */
 export function figureHtml(block: Extract<HomeBlock, { kind: "figure" }>, title: string, view: CellView): string {
   const read = view.figures.get(block.id);
   if (!read) return `<p class="mw-first-page__quiet">${e(word(FIGURE_STATES.reading))}</p>`;
   return figureBody(read, block.plugin_id, block.look, { title, titled: true, media: path => view.media(block.plugin_id, path) });
 }
+/** The object behind one picture or line of figures, where its owner names one. */
+export const blockSubject = (read: SurfaceBlockResult | undefined, place: number) => read?.state === "ok" ? presentationBlockSubject(read.gives, read.answer, place) : undefined;
 /** The same wherever a block stands; `titled` when its title is already over it. */
 export function figureBody(read: SurfaceBlockResult, plugin: string, look: PresentationBlockLook | undefined, shown: { title: string; titled?: boolean; media(path: string): string }): string {
   const options = { ...shown, locale: activeUiLocale() };
@@ -68,12 +79,14 @@ function options(block: HomeBlock, blocks: readonly HomeBlock[], view: CellView,
   const looks = block.kind === "plugin" ? choice(word("workbench.home.cell.look"), "form", block, [["", word("workbench.home.layout.style.auto")], ["row", word("workbench.home.look.list")], ["card", word("workbench.home.look.card")]], block.form ?? "")
     : answer && answer.looks.length > 1 ? choice(word("workbench.home.cell.look"), "look", block, answer.looks.map(look => [look, lookName(look)] as const), block.kind === "figure" && block.look && answer.looks.includes(block.look) ? block.look : answer.looks[0]!) : "";
   const variants = answer?.answer.choices ? `<label class="home-cell__field"><span>${e(word("workbench.home.cell.variant"))}</span><select class="mw-select" data-home-cell-variant="${e(block.id)}">${answer.answer.choices.map(({ id, label }) =>
-    `<option value="${e(id)}"${id === answer.answer.choice ? " selected" : ""}>${e(say.text({ ...label, ...("key" in label ? { owner: (block as { plugin_id: string }).plugin_id } : {}) } as Parameters<typeof say.text>[0]))}</option>`).join("")}</select></label>` : "";
+    `<option value="${e(id)}"${id === (block.kind === "figure" && block.choice || answer.answer.choice) ? " selected" : ""}>${e(variantName(label, (block as { plugin_id: string }).plugin_id))}</option>`).join("")}</select></label>` : "";
   const count = rows === undefined ? "" : choice(word("workbench.home.cell.count"), "count", block, [...new Set([3, rows, 8])].sort((a, b) => a - b).map(value => [value, String(value)] as const), rows);
+  const framed = block.kind !== "piece" || piece?.kind !== "picture" ? "" : choice(word("workbench.home.picture.height"), "height", block, [["", word("workbench.home.picture.height-own")], ["short", word("workbench.home.picture.height-short")], ["medium", word("workbench.home.picture.height-medium")], ["tall", word("workbench.home.picture.height-tall")]], block.height ?? "")
+    + (block.height ? choice(word("workbench.home.picture.fit"), "whole", block, [["", word("workbench.home.picture.fit-fill")], ["true", word("workbench.home.picture.fit-whole")]], block.whole ? "true" : "") : "");
   const own = block.kind === "piece" ? pieceTools(block, piece, view) : block.kind === "text" ? `<textarea class="mw-input home-cell__text" rows="4" data-home-cell-body="${e(block.id)}" aria-label="${e(word("workbench.home.cell.text"))}" placeholder="${e(word("workbench.home.cell.text-hint"))}">${e(block.body)}</textarea>` : "";
   return `<div class="home-cell__options">
     <input class="mw-input home-cell__name" data-home-cell-name="${e(block.id)}" value="${e(block.name ?? "")}" aria-label="${e(word("workbench.home.layout.text-title"))}" placeholder="${e(word("workbench.home.cell.name-hint"))}">${own}
-    <div class="home-cell__fields">${looks}${variants}${count}${choice(word("workbench.home.cell.width"), "width", block, HOME_WIDTHS.map(width => [width, width === 6 ? word("workbench.home.cell.width-full") : WIDTH_WORDS[width]] as const), widthOf(block))}
+    <div class="home-cell__fields">${looks}${variants}${count}${framed}${choice(word("workbench.home.cell.width"), "width", block, HOME_WIDTHS.map(width => [width, width === 6 ? word("workbench.home.cell.width-full") : WIDTH_WORDS[width]] as const), widthOf(block))}
       ${toggle(word("workbench.home.layout.text-title"), "untitled", block, !block.untitled)}${toggle(word("workbench.home.cell.tint"), "tinted", block, Boolean(block.tinted))}
       ${isRemovable(block, blocks) ? control(word("workbench.home.layout.remove"), key("remove", block.id)) : ""}</div></div>`;
 }
@@ -86,13 +99,15 @@ export function cellHtml(block: HomeBlock, blocks: readonly HomeBlock[], content
       <button type="button" class="home-cell__title" data-home-control="${e(key("open", block.id))}" aria-expanded="${open}">${e(content.title)}${icon("chevron-down")}</button>
       ${control(word("workbench.home.cell.put-away"), key("hide", block.id))}</div>${open ? options(block, blocks, view, content) : ""}` : "";
   const resize = view.editing ? `<button type="button" class="home-cell__resize" data-home-resize="${e(block.id)}" aria-label="${e(word("workbench.home.cell.resize", { name: content.title }))}"></button>` : "";
-  return `<div class="home-cell${state}" data-home-cell="${e(block.id)}" data-home-width="${widthOf(block)}">${head}<div class="home-cell__body"${view.editing && !content.live ? " inert" : ""}>${content.body || (view.editing && !(content.piece?.kind === "page" && open) ? `<p class="mw-first-page__quiet">${e(word("workbench.home.cell.nothing-yet"))}</p>` : "")}</div>${content.beside ?? ""}${resize}</div>`;
+  return `<div class="home-cell${state}" data-home-cell="${e(block.id)}" data-home-width="${widthOf(block)}">${head}<div class="home-cell__body"${view.editing && !content.live ? " inert" : ""}>${content.body || (view.editing && !content.told && !content.beside && !(content.piece?.kind === "page" && open) ? `<p class="mw-first-page__quiet">${e(word("workbench.home.cell.nothing-yet"))}</p>` : "")}</div>${content.beside ?? ""}${resize}</div>`;
 }
 
 export interface EditBarView {
   canUndo: boolean; custom: boolean; hiddenRows: number; unsaved: boolean;
+  /** The last step was taken back, so the way back from here is forward. */
+  undone: boolean;
   /** Asking for an arrangement: what was said while it is thought about, what came of it, and the suggestion that stands on the page. */
-  asking: { request: string; busy: boolean; trouble?: string };
+  asking: { request: string; busy: boolean; trouble?: string; fault?: string };
   proposal?: { why: string; changes: readonly string[] };
 }
 
@@ -102,17 +117,17 @@ const proposalBar = ({ why, changes }: NonNullable<EditBarView["proposal"]>): st
     `<span class="home-ask__change">${e(change)}<button type="button" data-home-control="ask:leave:${index}" aria-label="${e(word("workbench.home.ask.leave-out", { name: change }))}">${icon("x")}</button></span>`).join("")}</div><div class="home-edit__acts">${
     control(word("workbench.home.ask.drop"), "ask:drop")}${renderButton({ label: word("workbench.home.ask.agree"), variant: "primary", size: "sm", attrs: { "data-home-control": "ask:agree" } })}</div></div>`;
 
-const askLine = ({ request, busy, trouble }: EditBarView["asking"]): string => `<div class="home-ask" data-home-cell="ask"><input class="mw-input" data-home-ask value="${e(request)}" aria-label="${e(word("workbench.home.ask.label"))}" placeholder="${e(word("workbench.home.ask.hint"))}"${busy ? " readonly" : ""}>${
+const askLine = ({ request, busy, trouble, fault }: EditBarView["asking"], goesOn = false): string => `<div class="home-ask" data-home-cell="ask"><input class="mw-input" data-home-ask value="${e(request)}" aria-label="${e(word(goesOn ? "workbench.home.ask.more" : "workbench.home.ask.label"))}" placeholder="${e(word(goesOn ? "workbench.home.ask.more-hint" : "workbench.home.ask.hint"))}"${busy ? " readonly" : ""}>${
   busy ? `<span role="status"><span class="mw-spinner" aria-hidden="true"></span>${e(word("workbench.home.ask.busy"))}</span>${control(word("workbench.home.ask.stop"), "ask:stop")}`
-    : renderButton({ label: word("workbench.home.ask.do"), variant: "secondary", size: "sm", icon: "sparkles", attrs: { "data-home-control": "ask:arrange" } })}${trouble ? `<p class="home-ask__trouble" role="alert">${e(trouble)}</p>` : ""}</div>`;
+    : renderButton({ label: word("workbench.home.ask.do"), variant: "secondary", size: "sm", icon: "sparkles", attrs: { "data-home-control": "ask:arrange" } })}${trouble ? troubleHtml(trouble, fault) : ""}</div>`;
 
 /** The line over the page while it is being customized: how to, what went wrong, the ways back, and asking for an arrangement. */
 export function editBar(state: EditBarView): string {
-  if (state.proposal) return proposalBar(state.proposal);
-  const said = state.unsaved ? `<span role="alert">${e(word("workbench.home.edit.unsaved"))}</span>${control(word("workbench.home.edit.save-again"), "layout:save-again")}` : `<span class="home-edit__how">${e(word("workbench.home.edit.how"))}</span>`;
+  if (state.proposal) return proposalBar(state.proposal) + askLine(state.asking, true);
+  const said = state.unsaved ? `<span role="alert">${e(word("workbench.home.edit.unsaved"))}</span>${control(word("workbench.home.edit.save-again"), "layout:save-again")}` : `<span class="home-edit__how">${e(word("workbench.home.edit.how"))}</span><span class="home-edit__how is-narrow">${e(word("workbench.home.edit.how-narrow"))}</span>`;
   return `<div class="home-edit" data-home-cell="edit-bar" role="toolbar" aria-label="${e(word("workbench.home.layout.title"))}"><div class="home-edit__said">${said}</div><div class="home-edit__acts">${
     state.hiddenRows ? control(word("workbench.home.layout.restore-hidden-rows", { count: state.hiddenRows }), "layout:row-reset-hidden") : ""}${
-    state.canUndo ? control(word("workbench.home.layout.undo"), "layout:undo") : ""}${state.custom ? control(word("workbench.home.layout.reset"), "layout:reset") : ""}${
+    state.canUndo ? control(word(state.undone && !state.unsaved ? "workbench.home.layout.redo" : "workbench.home.layout.undo"), "layout:undo") : ""}${state.custom ? control(word("workbench.home.layout.reset"), "layout:reset") : ""}${
     renderButton({ label: word("workbench.home.layout.done"), variant: "primary", size: "sm", attrs: { "data-home-control": "layout:done" } })}</div></div>${askLine(state.asking)}`;
 }
 

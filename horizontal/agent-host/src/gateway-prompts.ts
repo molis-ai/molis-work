@@ -1,5 +1,4 @@
 import { internalPrompt, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { OFFER_CARD_ITEMS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SelectPrompt } from "./model-dispatch.js";
 import { fillPrompt } from "@molis-ai/molis-work-service-prompts";
 
@@ -40,7 +39,7 @@ export const SUGGEST_FIELDS = {
   card: internalPrompt("system:agent-host", "tool.suggest.card",
     "It also makes a card: when the person wants several things put together (objects, figures, actions), send them as items. The card is shown in this conversation at once, and the person can keep it on their home page."),
   items: internalPrompt("system:agent-host", "tool.suggest.items",
-    [`Several things on one card, when the person asks to have what matters or what is left to do in one place. Use it instead of capability_id, provider_id and input, with 2 to ${OFFER_CARD_ITEMS} items in the order worth looking at. Each item is exactly one of:`,
+    [`Several things on one card, when the person asks to have what matters or what is left to do in one place. Use it instead of capability_id, provider_id and input, with at least 2 items, usually no more than 6, in the order worth looking at. Each item is exactly one of:`,
       "- an object: subject_kind and subject_id, as a read gave them. The card shows its current name and state by itself.",
       "- an action: capability_id, provider_id, title, summary and input, as for a single suggestion.",
       "- a figure: plugin_id and block_id from surfaces.blocks.list, with subject_kind and subject_id when that block is about one kind of object.",
@@ -621,7 +620,7 @@ export const GATEWAY_FEEDBACK = {
   ownTools: internalPrompt("system:agent-host", "tool.feedback.own-tools",
     "Only one of this round's own action tools can be suggested; nothing was suggested."),
   offerItems: internalPrompt("system:agent-host", "tool.feedback.offer-items",
-    "No card was made. A card takes 2 to {{most}} items, and each is one object (subject_kind, subject_id), one action (capability_id, provider_id, title, summary, input) or one figure (plugin_id, block_id). Correct it once, or say it in your reply."),
+    "No card was made. A card takes at least 2 items, and each is one object (subject_kind, subject_id), one action (capability_id, provider_id, title, summary, input) or one figure (plugin_id, block_id). Correct it once, or say it in your reply."),
   offeredNone: internalPrompt("system:agent-host", "tool.feedback.offered-none",
     "No card was made: fewer than two of these can be shown here. Not available: {{items}}. They are not there, or the person cannot see or run them. Suggest the one action that is left by itself, or say it in your reply."),
   offeredPart: internalPrompt("system:agent-host", "tool.feedback.offered-part",

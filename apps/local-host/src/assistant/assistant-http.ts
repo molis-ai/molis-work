@@ -644,7 +644,7 @@ export const assistantPanelActions = {
     const control = assistantPermissionCaller(caller, entry.page), card = of(entry).service.offers.homeCard(input.work_id, input.item);
     await control.beforeEffect();
     let kept: string | undefined;
-    await entry.ports.localHost.surfaceHome(await pagePartition(entry), { kind: "keep", name: card.title, content: card.content }, "", caller.signal ?? new AbortController().signal, block => { kept = (block as { block_id: string }).block_id; });
+    await entry.ports.localHost.surfaceHome(await pagePartition(entry), { kind: "keep", block_id: input.item, name: card.title, content: card.content }, "", caller.signal ?? new AbortController().signal, block => { kept = (block as { block_id: string }).block_id; });
     if (!kept) throw assistantErrors.state("Project not open", { key: "workbench.local.error.open-project" });
     return card.kept(kept);
   }),

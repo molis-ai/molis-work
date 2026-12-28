@@ -1,11 +1,9 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { FormKind, HomePlatformBlock, PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
+import type { FormKind, PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { HomeBlock, HomeBlockWidth, HomeLayout, HomeRowOverride } from "@molis-ai/molis-work-contracts/services/surface-composition";
 
 // The arrangement of the person's home as the page holds it: which blocks stand in which order, and every change to it. Nothing here draws.
 
-/** The page's own blocks in the order a home nobody arranged has them. Its type keeps the list whole when the contract's changes. */
-const PLATFORM_BLOCKS = { lede: true, since: true, going: true, outline: true } as const satisfies Record<HomePlatformBlock, true>;
 export const HOME_WIDTHS: readonly HomeBlockWidth[] = [2, 3, 4, 6];
 export const widthOf = (block: Pick<HomeBlock, "width">): HomeBlockWidth => block.width ?? 6;
 
@@ -16,23 +14,10 @@ export function rowOverridesOf(layout: HomeLayout | null | undefined): HomeRowOv
   return layout?.row_overrides?.map(entry => ({ ...entry, subject: { ...entry.subject } })) ?? [];
 }
 
-/**
- * The blocks the page holds, in order: the saved arrangement, then any of the page's own blocks or newly installed plugins it does not name
- * yet (shown by default, User 12-06 #13). A block that stands there by itself keeps the same id, so an arrangement saved later finds it.
- */
-export function homeBlocks(layout: HomeLayout | null | undefined, plugins: readonly string[]): HomeBlock[] {
-  const blocks: HomeBlock[] = layout ? [...layout.blocks] : [];
-  for (const block of Object.keys(PLATFORM_BLOCKS) as HomePlatformBlock[]) {
-    if (!blocks.some(held => held.kind === "platform" && held.block === block)) blocks.push({ id: "platform:" + block, kind: "platform", block });
-  }
-  for (const plugin_id of plugins) if (!blocks.some(held => held.kind === "plugin" && held.plugin_id === plugin_id)) blocks.push({ id: "plugin:" + plugin_id, kind: "plugin", plugin_id });
-  return blocks;
-}
-
 /** What can be set on a block; `null` takes it back to what the block does by itself. */
 export interface BlockChange {
   width?: HomeBlockWidth | null; name?: string | null; untitled?: true | null; tinted?: true | null; hidden?: true | null;
-  form?: "row" | "card" | null; count?: number | null; look?: PresentationBlockLook | null; choice?: string | null; body?: string;
+  form?: "row" | "card" | null; count?: number | null; look?: PresentationBlockLook | null; choice?: string | null; body?: string; height?: "short" | "medium" | "tall" | null; whole?: true | null;
 }
 /** One change the person makes, applied to the arrangement and saved whole. */
 export type LayoutEdit =
@@ -54,7 +39,7 @@ type RowEdit =
 
 /** Which of a block's fields a change may touch, by what is in the block: a chart has no row count and a list no variant. */
 const OWN_FIELDS: Readonly<Record<HomeBlock["kind"], readonly (keyof BlockChange)[]>> = {
-  platform: ["count"], plugin: ["form", "count"], figure: ["look", "choice"], view: [], text: ["body"], piece: [], kept: [],
+  platform: ["count"], plugin: ["form", "count"], figure: ["look", "choice"], view: [], text: ["body"], piece: ["height", "whole"], kept: [],
 };
 const FRAME_FIELDS: readonly (keyof BlockChange)[] = ["width", "name", "untitled", "tinted", "hidden"];
 

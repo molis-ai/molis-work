@@ -344,7 +344,7 @@ export const surfaceCompositionActions = {
       input_schema: inputSchemaFor<SurfaceCorrectionInput>()(CORRECTION_SCHEMA),
       output_schema: { type: "object", required: ["corrections_revision"], properties: { corrections_revision: REVISION } } },
   } as ActionDefinition<SurfaceCorrectionInput, SurfaceCorrectionResult>,
-  /** Read from the caller's own directory and Skill catalog on every call. The person's page asks; the model chooses from the answer (121-3). */
+  /** Read from the caller's own directory and Skill catalog on every call, for a surface that lets a model choose among all of it. The home and its cards ask for less and list their own. */
   candidates: {
     capability_id: "surfaces.candidates",
     operation: "query",
@@ -380,6 +380,7 @@ export const surfaceCompositionActions = {
 export { HOME_PLATFORM_BLOCKS, type HomePlatformBlock };
 /** How a plugin block draws its objects. */
 export const HOME_BLOCK_FORMS = ["row", "card"] as const;
+export const HOME_PICTURE_HEIGHTS = ["short", "medium", "tall"] as const;
 /** How much of the page's six columns a block takes. A narrow page puts every block on its own row. */
 export const HOME_BLOCK_WIDTHS = [2, 3, 4, 6] as const;
 export type HomeBlockWidth = (typeof HOME_BLOCK_WIDTHS)[number];
@@ -399,7 +400,7 @@ export interface HomeBlockFrame {
 /**
  * What stands in a block, in the order the person put them. A `plugin` block shows that plugin's own objects as rows or cards and a `figure` block
  * one of its declared blocks (`presentation.blocks`), a `view` block what the plugin draws itself (`ui.views[].slot: "home"`); a `text` block is plain text, drawn as text and never as markup (C-05); a `piece` is the
- * person's own content, kept beside the layout. `count` is how many rows a block opens with: the rest are one press away. A `kept` block is one
+ * person's own content, kept beside the layout: a picture keeps its shape, or fills the `height` it was given, `whole` when nothing of it may be cut off. `count` is how many rows a block opens with: the rest are one press away. A `kept` block is one
  * this version does not know: it is carried as it came and not drawn, so an older device never loses what a newer one put. Nothing here caps
  * how many there may be.
  */
@@ -409,7 +410,7 @@ export type HomeBlockContent =
   | { kind: "figure"; plugin_id: string; block_id: string; subject?: ActionSubject; choice?: string; look?: PresentationBlockLook }
   | { kind: "view"; plugin_id: string; view_id: string }
   | { kind: "text"; body: string }
-  | { kind: "piece"; piece_id: string }
+  | { kind: "piece"; piece_id: string; height?: (typeof HOME_PICTURE_HEIGHTS)[number]; whole?: true }
   | { kind: "kept"; value: Record<string, unknown> };
 export type HomeBlock = HomeBlockFrame & HomeBlockContent;
 /** What a plugin draws itself and offers for the home. Its title is already in the page's language. */
@@ -434,7 +435,7 @@ const HOME_BLOCK_SCHEMA = { oneOf: [
   homeBlock(["plugin_id", "block_id"], { kind: { const: "figure" }, plugin_id: text, block_id: text, subject: ACTION_SUBJECT_SCHEMA, choice: text, look: BLOCK_LOOK }),
   homeBlock(["plugin_id", "view_id"], { kind: { const: "view" }, plugin_id: text, view_id: text }),
   homeBlock(["body"], { kind: { const: "text" }, body: { type: "string" } }),
-  homeBlock(["piece_id"], { kind: { const: "piece" }, piece_id: text }),
+  homeBlock(["piece_id"], { kind: { const: "piece" }, piece_id: text, height: { enum: HOME_PICTURE_HEIGHTS }, whole: { const: true } }),
   homeBlock(["value"], { kind: { const: "kept" }, value: { type: "object" } }),
 ] } as const;
 const HOME_ROW_OVERRIDE_SCHEMA = { type: "object", required: ["subject"], properties: {
@@ -455,17 +456,17 @@ export type HomePieceContent =
 export const HOME_INK_TONES = ["ink", "accent", "amber", "red"] as const;
 /** `points` run x, y, x, y in the drawing's own measure. */
 export interface HomeInkStroke { tone: (typeof HOME_INK_TONES)[number]; size: number; points: number[] }
-/** One thing on a kept card: an object, a figure, or something to do. Only references are kept; what they show and allow is read again each time. `off`: taken off, and can be put back. */
+/** One thing on a kept card: an object, a figure, or something to do. Only references are kept; what they show and allow is read again each time. `off`: taken off, and can be put back. `done_at`: when the person last had it done from a card. */
 export type HomeCardItem = (
   | { kind: "object"; subject: ActionSubject }
-  | { kind: "figure"; plugin_id: string; block_id: string; subject?: ActionSubject; choice?: string; look?: PresentationBlockLook }
-  | { kind: "action"; title: string; summary: string; reference: ExactActionReference; input: Record<string, unknown> }) & { off?: true };
+  | { kind: "figure"; plugin_id: string; block_id: string; subject?: ActionSubject }
+  | { kind: "action"; title: string; summary: string; reference: ExactActionReference; input: Record<string, unknown>; done_at?: string }) & { off?: true };
 export interface HomePiece { piece_id: string; content: HomePieceContent; created_at: string }
 /** A picture as it was kept, before a piece shows it. */
 export interface HomePictureKept { asset: string; media_type: string }
 
 const measure = { type: "number", exclusiveMinimum: 0 } as const;
-const FIGURE_REF = { plugin_id: text, block_id: text, subject: ACTION_SUBJECT_SCHEMA, choice: text, look: BLOCK_LOOK } as const;
+const FIGURE_REF = { plugin_id: text, block_id: text, subject: ACTION_SUBJECT_SCHEMA } as const;
 const TAKEN_OFF = { const: true } as const;
 export const HOME_PIECE_CONTENT_SCHEMA = { oneOf: [
   { type: "object", required: ["kind", "asset", "media_type", "pixel_width", "pixel_height", "alt"], properties: { kind: { const: "picture" }, asset: text, media_type: text,
@@ -477,7 +478,7 @@ export const HOME_PIECE_CONTENT_SCHEMA = { oneOf: [
   { type: "object", required: ["kind", "items"], properties: { kind: { const: "card" }, items: { type: "array", minItems: 1, items: { oneOf: [
     { type: "object", required: ["kind", "subject"], properties: { kind: { const: "object" }, off: TAKEN_OFF, subject: ACTION_SUBJECT_SCHEMA } },
     { type: "object", required: ["kind", "plugin_id", "block_id"], properties: { kind: { const: "figure" }, off: TAKEN_OFF, ...FIGURE_REF } },
-    { type: "object", required: ["kind", "title", "summary", "reference", "input"], properties: { kind: { const: "action" }, off: TAKEN_OFF, title: text, summary: { type: "string" }, reference: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: text, provider_id: text } }, input: { type: "object" } } },
+    { type: "object", required: ["kind", "title", "summary", "reference", "input"], properties: { kind: { const: "action" }, off: TAKEN_OFF, title: text, summary: { type: "string" }, reference: { type: "object", required: ["capability_id", "provider_id"], properties: { capability_id: text, provider_id: text } }, input: { type: "object" }, done_at: { type: "string", format: "date-time" } } },
   ] } } } },
 ] } as const;
 

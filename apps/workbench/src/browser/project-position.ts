@@ -14,7 +14,7 @@ import {
 // ---- DOM reconciliation for surface rows -------------------------------------------------------------------------------------------
 
 /** Places that draw what is in them themselves: the page only says where they stand. */
-const SELF_DRAWN = ["data-home-custom-slot", "data-home-card-slot"];
+const SELF_DRAWN = ["data-home-custom-slot", "data-home-card-slot", "data-home-fault"];
 
 export function reconcileSurfaceRows(root: HTMLElement, html: string, retainedMarkup: WeakMap<Element, string>) {
   const doc = root.ownerDocument, focus = doc.activeElement;
@@ -798,7 +798,9 @@ export function createPositionViews(host: PositionHost & { shown(): boolean; ope
   }
   const invalidate = () => { for (const entry of mounts) entry.invalidate(); for (const entry of lists) entry.invalidate(); for (const mounted of discussionObjects.values()) mounted.invalidate(); };
   /** A card of several things (decision 132). Its figures' words are read with them, as an object's are. */
-  const workCard = (root: HTMLElement, port: WorkCardPort): WorkCardView => mountWorkCard(root, { ...port,
+  const workCard = (root: HTMLElement, port: WorkCardPort): WorkCardView => mountWorkCard(root, { open: subject => open(subject), ...port,
     figures: async (asked, signal) => (await withAnswerWords(await port.figures(asked, signal), host.words, signal)) });
-  return { mount, objects, workCard, invalidate, discussion };
+  /** An object on its own page. */
+  const open = (subject: ActionSubject): void => { void host.openObject?.(subject); };
+  return { mount, objects, workCard, open, invalidate, discussion };
 }

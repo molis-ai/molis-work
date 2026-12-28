@@ -156,7 +156,7 @@ function isSystemMetaAuthoring({ provider, capability_id }: Pick<ActionView, "pr
  * platform protocol envelope (values read, search source, kit report, file-copy intake, placement/artifact/slot command) rather than a
  * free-standing surface button. Personal-space actions and system meta-authoring tools stay out of project surfaces.
  */
-function canBeProposed(view: ActionView, projectId?: string | null): boolean {
+export function canBeProposed(view: ActionView, projectId?: string | null): boolean {
   const { action, availability } = view;
   if (!availability.available || !actionReachesAudience(action, "user") || !actionReachesAudience(action, "agent")) return false;
   if (action.input_type !== undefined) return false;

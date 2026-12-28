@@ -1319,6 +1319,7 @@
         "execution": {
           "cost": "none"
         },
+        "input_type": "molis.presentation.block.request.v1",
         "output_type": "molis.presentation.block.series.v1",
         "input_schema": {
           "type": "object",

@@ -1,9 +1,9 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { SurfaceBlockRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { SurfaceBlockRequest, SurfaceBlockResult } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeFiguresAnswer } from "@molis-ai/molis-work-design-system";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { escapeHtml as e, icon, renderButton, say } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { figureBody } from "./cells.js";
+import { blockSubject, figureBody, variantOf } from "./cells.js";
 
 // A card of several things (decision 132), the same in the conversation it was made in and on the home it was kept on: what each thing is
 // called and how it stands is read from its owner each time, and what can be done about it is its owner's own action. The person changes what
@@ -20,13 +20,17 @@ export interface WorkCardPort {
   /** An object in one line, as its owner has it now; `null` when it cannot be seen here (any more). */
   row(subject: ActionSubject): Promise<string | null>;
   look(subject: ActionSubject, trigger: HTMLElement): void;
+  /** Opens what a picture or a line of figures stands for, on its own page. */
+  open?(subject: ActionSubject): void;
   figures(asked: { id: string; block: SurfaceBlockRequest }[], signal: AbortSignal): Promise<HomeFiguresAnswer>;
   /** An address of the Host in the space the card is about. */
   address(path: string): string;
-  /** How an action stands: `shown` keeps what it says in view, `note` stands in place of the way in once there is none. */
-  stands(action: Action): { shown: boolean; note?: string };
+  /** How an action stands: `shown` keeps what it says in view, `note` stands in place of the way in once there is none, or beside it when it can be done `again`. */
+  stands(action: Action): { shown: boolean; note?: string; again?: boolean };
   /** Draws what an action would do, or did, where it is open. The same node while the action stays on the card. */
   draw(action: Action, place: HTMLElement): void;
+  /** The person folded it: what could not be read or is not known to be done is looked at anew when it is opened again. */
+  closed?(action: Action): void;
   arrange(order: WorkCardOrder): Promise<void>;
   failed(error: unknown): void;
   /** Keeping it on the home, where it is not there yet; absent on the home itself. */
@@ -55,7 +59,7 @@ export function mountWorkCard(root: HTMLElement, port: WorkCardPort) {
   const part = (name: string) => { const node = doc.createElement("div"); node.className = name; return node; };
   const heading = part("work-card__head"), list = part("work-card__list"), written = part("work-card__text"), foot = part("work-card__foot");
   root.classList.add("work-card"); root.replaceChildren(heading, list, written, foot);
-  const asked = new Set<string>();
+  const asked = new Set<string>(), answers = new Map<string, SurfaceBlockResult>();
   let title = "", said = "", things: Placed[] = [], changing = false, text = false, busy = false, readAt: string | null = null, reading: AbortController | undefined;
 
   /** Only what differs is drawn again: a control under the person's hand keeps the focus. */
@@ -77,9 +81,9 @@ export function mountWorkCard(root: HTMLElement, port: WorkCardPort) {
     const node = itemOf(thing), [body, acts, doing] = node.children as unknown as [HTMLElement, HTMLElement, HTMLElement];
     let way = "";
     if (thing.kind === "action") {
-      const { shown: stays, note } = port.stands(thing), opened = !changing && (stays || !note && open.has(thing.key));
+      const { shown: stays, note, again } = port.stands(thing), wayIn = !stays && (!note || again), opened = !changing && (stays || wayIn && open.has(thing.key));
       put(body, `${icon("sparkles")}<div><b>${e(thing.title)}</b><span>${e(note ?? thing.summary)}</span></div>`);
-      if (!stays && !note) way = act(word(opened ? "workbench.work-card.close" : "workbench.work-card.see"), `see:${thing.key}`, { variant: "secondary", expanded: opened });
+      if (wayIn) way = act(word(opened ? "workbench.work-card.close" : "workbench.work-card.see"), `see:${thing.key}`, { variant: "secondary", expanded: opened });
       doing.hidden = !opened;
       if (opened) port.draw(thing, doing);
     } else {
@@ -129,8 +133,8 @@ export function mountWorkCard(root: HTMLElement, port: WorkCardPort) {
         // Several figures can be of one kind: each says which object it is about, by the name its owner gives it now.
         const about = await Promise.all(figures.map(({ subject }) => subject ? port.row(subject).then(html => nameIn(html ?? ""), () => "") : ""));
         if (until.aborted) return;
-        for (const [index, thing] of figures.entries()) { const found = answer[thing.key] ?? { state: "unreadable" as const }; // The flattest look a set of figures has, so one thing on the card does not push the rest away.
-          take(thing, figureBody(found, thing.plugin_id, "share", { title: [about[index], found.title ? say.text(found.title) : ""].filter(Boolean).join(" · "), media: path => port.address(pluginRouteBase(thing.plugin_id) + path) })); }
+        for (const [index, thing] of figures.entries()) { const found = answer[thing.key] ?? { state: "unreadable" as const }; answers.set(thing.key, found); // The flattest look a set of figures has, so one thing on the card does not push the rest away.
+          take(thing, figureBody(found, thing.plugin_id, "share", { title: [about[index], found.title ? say.text(found.title) : "", variantOf(found, thing.plugin_id)].filter(Boolean).join(" · "), media: path => port.address(pluginRouteBase(thing.plugin_id) + path) })); }
       })] : []),
     ]);
     if (until.aborted) return;
@@ -148,6 +152,7 @@ export function mountWorkCard(root: HTMLElement, port: WorkCardPort) {
     const at = name.indexOf(":"), verb = at < 0 ? name : name.slice(0, at), key = name.slice(at + 1), index = things.findIndex(thing => thing.key === key);
     if (verb === "change" || verb === "text" || verb === "see") {
       if (verb === "change") { changing = !changing; text = false; } else if (verb === "text") text = !text; else if (!open.delete(key)) open.add(key);
+      else { const thing = things[index]; if (thing?.kind === "action") port.closed?.(thing); }
       paint(); control(name)?.focus({ preventScroll: true });
     } else if (verb === "off" || verb === "on") void arrange(things.map(thing => thing.key === key ? { ...thing, off: verb === "off" } : thing), "change");
     else if (verb === "up") {
@@ -160,6 +165,13 @@ export function mountWorkCard(root: HTMLElement, port: WorkCardPort) {
       void port.keep!.keep().catch(error => { if (!life.signal.aborted) port.failed(error); }).finally(() => { busy = false; if (!life.signal.aborted) { paint(); control("go")?.focus({ preventScroll: true }); } });
     } else if (verb === "go") void port.keep!.go().catch(error => { if (!life.signal.aborted) port.failed(error); });
   }
+  /** A picture, or a line of figures, that stands for something of its owner's. */
+  const openFigure = (event: Event): boolean => {
+    const at = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-presentation-open]") : null, node = at?.closest<HTMLElement>(".work-card__item");
+    const thing = node && things.find(one => nodes.get(one.key) === node), subject = at && thing && blockSubject(answers.get(thing.key), Number(at.dataset.presentationOpen));
+    if (subject) port.open?.(subject);
+    return Boolean(at);
+  };
   const look = (event: Event) => {
     const name = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-kind="object"] .mw-presentation__row-title') : null;
     const node = name?.closest<HTMLElement>(".work-card__item"), thing = node && things.find(one => nodes.get(one.key) === node);
@@ -168,7 +180,7 @@ export function mountWorkCard(root: HTMLElement, port: WorkCardPort) {
   };
   root.addEventListener("click", event => {
     const name = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-work-card-act]")?.dataset.workCardAct : undefined;
-    if (name) press(name); else look(event);
+    if (name) press(name); else if (!openFigure(event)) look(event);
   }, { signal: life.signal });
   root.addEventListener("keydown", event => { if ((event.key === "Enter" || event.key === " ") && look(event)) event.preventDefault(); }, { signal: life.signal });
   return {

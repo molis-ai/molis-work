@@ -7,7 +7,7 @@ export {
   type HomeLayouts,
 } from "./home-layouts.js";
 export { listBlocks, readBlocks } from "./blocks.js";
-export { surfaceCandidates } from "./operations.js";
+export { canBeProposed, surfaceCandidates } from "./operations.js";
 export { SurfaceCompositionService } from "./composition.js";
 export type { SurfaceActionDirectory, SurfaceBlockPorts, SurfaceComposePorts, SurfaceCorrectPorts, SurfaceHomePlugin, SurfaceHomePorts, SurfacePlugin, SurfaceRelation } from "./ports.js";
 export { isSurfaceFallbackReader, readSurfaceSubject, readSurfaceValues, startDeadline as startSurfaceRead, type SurfaceFallbackProof, type SurfaceSubjectSummary } from "./values.js";

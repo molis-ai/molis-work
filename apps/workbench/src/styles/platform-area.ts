@@ -244,15 +244,12 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
 .assistant-attention-objects{display:grid;gap:6px;min-width:0}
 .assistant-attention-objects:empty{display:none}
   .immersive-plugin-stage > .immersive-home, .tab-pane-body > .immersive-home { padding: 0; min-block-size: 0; block-size: 100%; overflow: hidden; display: flex; flex-direction: column; position: relative; }
-  /* The first page: one column to read and a margin of sources (the parts and their styles are the SDK's, FIRST_PAGE_STYLES). */
+  /* The first page: one column to read and its sources in a line at the foot (the parts and their styles are the SDK's, FIRST_PAGE_STYLES). */
   .immersive-home .home-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 34px 24px 48px; }
-  /* Leave the right margin available for sources without moving the reading column. */
   .tab-pane-body .immersive-home .home-scroll {
     --home-column: var(--mw-page-width);
     padding-inline: var(--mw-page-start) var(--mw-page-gap);
-    /* The SDK puts sources in column 4 on wide pages and below the text in column 2 otherwise.
-       Only create the gap and the margin when that fourth column is actually used. */
-    & > .mw-first-page__grid { grid-template-columns: 0 minmax(0, var(--home-column)); grid-auto-columns: 56px 216px; }
+    & > .mw-first-page__grid { grid-template-columns: 0 minmax(0, var(--home-column)); }
     @media (max-width: 760px) {
       --home-column: 100%;
       padding-inline: max(0px, var(--phone-input-inset) - (100vw - 100%) / 2);
@@ -329,6 +326,8 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   @container (max-width: 460px) { .work-card .mw-presentation--row .mw-item { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "owner title end" ". fields fields"; } }
   .home-edit__said { flex: 1 1 260px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; line-height: 20px; }
   .home-edit__how { color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; text-wrap: pretty; }
+  .home-edit__how.is-narrow { display: none; }
+  @container home-column (max-width: 559px) { .home-edit__how { display: none; &.is-narrow { display: inline; } } }
   .home-edit__acts, .home-cell__fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
   .home-edit__acts { gap: 6px; }
   .home-cell__head { display: flex; align-items: center; gap: 4px; min-block-size: 32px; margin-block-end: 4px; }
@@ -369,6 +368,7 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
   .home-text-block p { margin: 0 0 .5em; white-space: normal; overflow-wrap: anywhere; }
   /* What the person puts here themself. A tall picture keeps its shape and stops at the height of the window. */
   .home-picture { margin: 0; img { display: block; inline-size: auto; block-size: auto; max-inline-size: 100%; max-block-size: min(70vh, 640px); border-radius: 14px; background: color-mix(in srgb, var(--ink) 4%, var(--paper)); }
+    &[data-height] img { inline-size: 100%; block-size: 220px; max-block-size: none; object-fit: cover; } &[data-height="short"] img { block-size: 140px; } &[data-height="tall"] img { block-size: 360px; } &[data-whole] img { object-fit: contain; }
     figcaption { margin-block-start: 8px; color: var(--muted); font-size: var(--type-note-size, 12px); line-height: 18px; overflow-wrap: anywhere; } }
   .home-ink { display: block; inline-size: 100%; block-size: auto; border-radius: 14px; background: color-mix(in srgb, var(--ink) 4%, var(--paper));
     path { fill: none; stroke: var(--ink); stroke-linecap: round; stroke-linejoin: round; } path[data-tone="accent"] { stroke: var(--accent); } path[data-tone="amber"] { stroke: var(--amber); } path[data-tone="red"] { stroke: var(--red); }
@@ -378,6 +378,12 @@ export const PROJECT_HOME_STYLES = /* @__PURE__ */ (() => {
     &::before { content: ""; inline-size: 16px; block-size: 16px; border-radius: 50%; background: var(--tone); } &[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
     &[data-tone="accent"] { --tone: var(--accent); } &[data-tone="amber"] { --tone: var(--amber); } &[data-tone="red"] { --tone: var(--red); } }
   .home-cell__caption { flex: 1 1 180px; }
+  /* Under a finger each of these is as large as any other control (DESIGN, touch). */
+  @media (max-width: 760px), (pointer: coarse) {
+    .home-cell__grip, .home-ask__change button, .home-pens__tone, .home-cell__resize { min-inline-size: 44px; min-block-size: 44px; }
+    .home-cell__title { min-block-size: 44px; }
+    .home-cell__resize { inset-inline-end: -20px; inset-block-end: -20px; &::after { inset-inline-end: 13px; inset-block-end: 17px; } }
+  }
   .home-add__said { margin: 10px 0 0; font-size: var(--type-note-size, 12px); line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
   .home-custom-block__slot { min-inline-size: 0; }
   .home-custom-block__frame { display: block; inline-size: 100%; min-block-size: 120px; border: 0; background: transparent; }

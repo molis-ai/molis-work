@@ -17,14 +17,14 @@ import { appearanceSyncRevision } from "@molis-ai/molis-work-service-appearance"
 import { blueprintConfigReplica, BLUEPRINTS_HOME_TABLES } from "@molis-ai/molis-work-service-blueprints";
 import { PROJECT_APPROVALS_JOURNAL, projectApprovalReplica } from "@molis-ai/molis-work-service-permissions";
 import { PROMPT_HOME_TABLES, promptEditsReplica } from "@molis-ai/molis-work-service-prompts";
-import { HOME_LAYOUT_JOURNAL, HOME_PIECES_JOURNAL, homeLayoutOwner, homePiecesOwner, SURFACE_CONFIG_JOURNAL, surfaceConfigOwner } from "@molis-ai/molis-work-service-surfaces";
+import { createHomeLayouts, HOME_LAYOUT_JOURNAL, HOME_PIECES_JOURNAL, homeLayoutOwner, homePiecesOwner, SURFACE_CONFIG_JOURNAL, surfaceConfigOwner } from "@molis-ai/molis-work-service-surfaces";
 import { ensureStorageSpace, homeSqlitePath, openAssetBlobStore, openHomeBlockDatabase, readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import {
   assertPortableConfig, createSqliteReplica, forwardConflictPages, namespacedReplicaDatabase,
   personalConfigReplica, queueReplicaChange, readReplicaExtras, stableScopeConflictPages, writeReplicaExtras,
   type ReplicaDatabase, type SqliteReplica,
 } from "@molis-ai/molis-work-sync-journal";
-import { homePieceSyncContent, isHomePieceContent } from "./surface-home-pictures.js";
+import { homePieceSyncContent, isHomePieceContent, releaseHomePictures } from "./surface-home-pictures.js";
 import { homePrompts } from "./agent-definitions/instructions.js";
 import { cachedSyncCatalog, projectSyncCatalog, projectSyncMap, teamProjectSyncMap } from "./catalog-lookup.js";
 import { charactersOwner } from "./character-runs.js";
@@ -104,6 +104,8 @@ export function projectPlatformSyncRegistration(owner: {
   readonly owner: PlatformSyncCollection["owner"]; readonly journal: string; locate(projectId: string): string;
   readonly keyLength?: number; readonly dependencies?: readonly SyncSelection[];
   readonly onMutated?: (projectId: string) => void;
+  /** After a change arrived, while the project's library is still at hand. */
+  readonly settled?: (db: LocalProjectDatabase["db"], projectId: string) => void;
   /** How a value travels when it is more than its JSON: with files beside it. */
   readonly content?: (context: { spaceId: string; authorize(): void }) => SyncContentCodec;
   replica(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void, title: string): SqliteReplica;
@@ -178,6 +180,7 @@ export function projectPlatformSyncRegistration(owner: {
               } : {}),
             }) : base;
             result = operation(tracked);
+            if (mutated) owner.settled?.(store.db, id);
           } finally { release(); }
           if (mutated) owner.onMutated?.(id);
           return result;
@@ -204,6 +207,9 @@ export function personalConfigRegistrations(context: {
     const space = readStorageSpace(home);
     if (space?.kind !== "personal" || space.spaceId !== spaceId || space.ownerUserId !== actor) throw new ActionError("actions.forbidden", "Configuration sync space mismatch", { text_key: "common.error.forbidden" });
   };
+  // A picture the arrangement that arrived no longer shows goes here too; the person may not change their home on this device again.
+  const releasePictures = (db: LocalProjectDatabase["db"], projectId: string) =>
+    releaseHomePictures(home, { actor_id: actor, project_id: projectId }, () => createHomeLayouts(db, { actor_id: actor }).pieces());
   type HomeDatabase = ReturnType<typeof openHomeBlockDatabase>;
   const borrow = syncOwnerConnection<HomeDatabase>();
   const own = <T>(key: string, open: () => HomeDatabase, run: (db: HomeDatabase) => T): T => {
@@ -265,12 +271,12 @@ export function personalConfigRegistrations(context: {
     // The person's home layout: only the person's own row, only to the person's own devices (batch 113 home cut 1).
     projectPlatformSyncRegistration({
       owner: "home-layouts", journal: HOME_LAYOUT_JOURNAL, locate: projectLink,
-      onMutated: projectId => homeLayoutChanged(home, projectId),
+      onMutated: projectId => homeLayoutChanged(home, projectId), settled: releasePictures,
       replica: (db, id, scope, authorize) => personalConfigReplica(db, HOME_LAYOUT_JOURNAL, { spaceId: scope, authorize }, homeLayoutOwner(db, id, actor)),
     }, home, spaceId, check, catalog, readCatalog, selected),
     projectPlatformSyncRegistration({
       owner: "home-pieces", journal: HOME_PIECES_JOURNAL, keyLength: 3, locate: projectLink,
-      onMutated: projectId => homeLayoutChanged(home, projectId),
+      onMutated: projectId => homeLayoutChanged(home, projectId), settled: releasePictures,
       content: transport => homePieceSyncContent(home, actor, transport),
       replica: (db, id, scope, authorize) => personalConfigReplica(db, HOME_PIECES_JOURNAL, { spaceId: scope, authorize }, homePiecesOwner(db, id, actor, {
         accepts: isHomePieceContent, again: key => queueReplicaChange(namespacedReplicaDatabase(db, HOME_PIECES_JOURNAL), key) })),

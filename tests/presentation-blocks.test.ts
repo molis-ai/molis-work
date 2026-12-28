@@ -7,7 +7,7 @@ import { shippedPack } from "./fixtures/shipped-language-file.js";
 import { installTextForTest, pluginTextOwner, presentationBlockSubject, renderPresentationBlock } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { listBlocks, readBlocks, type SurfaceBlockPorts, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 
-// Decision 130: a plugin says which figures, series and pictures it gives, the platform says how they can be drawn and draws them.
+// Decision 132: a plugin says which figures, series and pictures it gives, the platform says how they can be drawn and draws them.
 const WEATHER = "5d0f2b0e-6a51-4a7b-9f0e-2a7f0f1d9c33", locales = { default: "en", available: ["en"], text_prefix: "weather" };
 const days = definePresentationBlockAction("weather.block.days", "series", "Days", ["weather:read"]);
 const now = definePresentationBlockAction("weather.block.now", "value", "Now", ["weather:read"], { of: "city" });

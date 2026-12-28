@@ -9,6 +9,7 @@
 | BL-1057 | 委托验收通过 | 2026-12-26，[创作台样例安装后使用原处连接卡，取消保留草稿，失败重试后重复点击只保存一次](qa/2026-12-26/sixth-pass.md)。用本地测试账号验证。 |
 | BL-005 | 委托验收通过 | 2026-12-26，[项目记忆的更正、跨项目隔离和停用、恢复、删除后的重启回读](qa/2026-12-26/sixth-pass.md)。正式安装版的本人试用仍由 [BL-memory-own-app-walkthrough](../specs/backlog/BL-memory-own-app-walkthrough.md) 跟踪。 |
 | BL-999 | 旧限制已撤销 | 2026-12-26，[五处输入的旧上限已移除，长中文和补充字符完整保存](qa/2026-12-26/sixth-pass.md)。真机组词和读屏留在 [BL-016](../specs/backlog/BL-016.md)。 |
+| BL-home-customization | 已实现 | 2026-12-28，自定义首页随 [121-3](../specs/post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-3) 交付（[决定 132](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-132)）；整项验收归 121-5。 |
 | BL-004 | 委托验收通过 | 2026-12-26，[跨项目关联、移动、拒绝后重试和重启回读](qa/2026-12-26/fourth-pass.md)。 |
 | BL-400 | 委托验收通过 | 2026-12-26，[成果终稿交付、再次引用与撤下](qa/2026-12-26/fourth-pass.md)。 |
 | BL-sqlite-sqld11 | 委托验收通过 | 2026-12-26，[macOS release 包内 Node 与 SQLite 实测](qa/2026-12-26/fourth-pass.md)。 |

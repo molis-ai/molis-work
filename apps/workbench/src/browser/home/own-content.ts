@@ -23,6 +23,8 @@ export interface OwnContentPort {
   /** What went wrong, in the Host's own words. */
   reason(error: unknown): string;
   redraw(): void;
+  /** Said where the person is looking: what they put here may be far from the page's foot. */
+  failed(message: string): void;
 }
 
 /** The size it is seen at; `null` when this browser cannot read it as a picture. */
@@ -70,8 +72,10 @@ export function createOwnContent(groups: HTMLElement, port: OwnContentPort) {
       try { kept.push({ kind: "picture", ...await port.keep(file, life.signal), ...size, alt: "" }); }
       catch (error) { if (life.signal.aborted) return; refused.push(file.name); failure = error; }
     }
-    said = !refused.length ? null : { failed: true, text: failure !== undefined ? port.reason(failure)
-      : say.text({ owner: "workbench", key: "workbench.home.picture.refused", args: [{ name: "names", kind: "text", text: format.list.text(refused) }] }) };
+    const names = { name: "names", kind: "text" as const, text: format.list.text(refused) };
+    said = !refused.length ? null : { failed: true, text: failure !== undefined ? say.text({ owner: "workbench", key: "workbench.home.picture.not-kept", args: [names, { name: "reason", kind: "text", text: port.reason(failure) }] })
+      : say.text({ owner: "workbench", key: "workbench.home.picture.refused", args: [names] }) };
+    if (said) port.failed(said.text);
     const held = instead ? contentOf(instead) : undefined;
     if (instead && kept[0]) port.put(instead, { ...kept[0], alt: held?.kind === "picture" ? held.alt : "" });
     else if (kept.length) port.add(kept.map(content => ({ width: 3 as const, content })), before);

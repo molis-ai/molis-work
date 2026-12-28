@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
-import type { HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomePiece, HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
@@ -88,8 +88,12 @@ test("a round puts an object, a figure and an action on one card; the card shows
   await b.evaluate(`document.querySelector('${kept} .work-card__do [data-ix-action="run"]').click()`);
   assert.equal((await titles()).length, 2, "C-08: a press no person made runs nothing on the home either");
   await b.click(`${kept} .work-card__do [data-ix-action="run"]`);
-  await b.waitFor(`!document.querySelector('${kept} [data-work-card-act^="see:"]')`, 15_000);
+  await b.waitFor(`document.querySelector('${kept} [data-kind="action"]').textContent.includes("已做") && !document.querySelector('${kept} .work-card__do:not([hidden])')`, 15_000);
   assert.equal((await titles()).length, 3);
+  // It was done, and says so on the page the person comes back to; it can still be done again.
+  for (let tries = 0; tries < 50; tries++) { const { pieces, layout } = await b.evaluate(`molisWorkRequest("/projects/${project}/api/host/surface-home", { method: "POST", body: { layout: { change: "read" } } })`) as HomeLayoutState & { pieces: Record<string, HomePiece> }; const last = layout!.blocks.at(-1)!, content = last.kind === "piece" ? pieces[last.piece_id]?.content : undefined; if (content?.kind === "card" && content.items.some(item => item.kind === "action" && item.done_at)) break; await new Promise(resolve => setTimeout(resolve, 100)); }
+  await b.navigate(() => b.command("Page.reload", {}, b.sessionId));
+  await b.waitFor(`document.querySelector('${kept} [data-kind="action"]')?.textContent.includes("已做") && document.querySelector('${kept} [data-work-card-act^="see:"]')`, 25_000);
   await b.click(`${kept} [data-work-card-act="change"]`);
   await b.waitFor(`document.querySelector('${kept} [data-kind="object"] [data-work-card-act^="off:"]')`);
   const before = (await saved()).blocks.at(-1) as { id: string; piece_id: string };

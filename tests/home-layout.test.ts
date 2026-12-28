@@ -5,6 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { LocalProjectDatabase, pluginPagesFor } from "@molis-ai/molis-work-app-local-host/testing";
+import { portableConfigProblem } from "@molis-ai/molis-work-sync-journal";
 import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
 import { SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -87,6 +88,9 @@ test("HOME-L3 the sync of one person's devices reads only that person's row and 
     owner.apply(key, null);
     assert.deepEqual(createHomeLayouts(first.db, { actor_id: "first" }).read(), { layout: null, can_undo: false });
     assert.deepEqual(homeLayoutOwner(db, "project-a", "second").read()?.layout, moved, "the other person's row is untouched");
+    // Words the person wrote travel as they are: a slash in them is no path, and a path into this computer still stays here.
+    const saying = (body: string) => portableConfigProblem({ layout: { blocks: [{ id: "note", kind: "text", body }] } }, undefined, owner.kind);
+    assert.deepEqual(["会议室 A /B 都可以", "输入 /goal 开始", "看 /Users/me/plan"].map(saying), [null, null, "path"]);
     assert.throws(() => owner.apply(key, { layout: { blocks: [{ id: "x", kind: "plugin" }] }, updated_at: now() }), { code: "actions.input_invalid" });
   } finally { close(); }
 });

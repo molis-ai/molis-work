@@ -21,12 +21,12 @@ export function placesOf(standing: readonly Standing[], offered: readonly Offere
     const ref = `b${index + 1}`, looks = block.kind === "plugin" ? ["list", "card"] : block.kind === "figure" ? offered.find(({ offer }) => offer.plugin_id === block.plugin_id && offer.block_id === block.block_id)?.looks : undefined;
     const look = block.kind === "plugin" ? block.form && formLook[block.form] : block.kind === "figure" ? block.look : undefined, count = block.kind === "plugin" || block.kind === "platform" ? block.count : undefined;
     blocks.set(ref, block);
-    places.push({ ref, name: title, kind: block.kind === "platform" ? block.block : block.kind, stands: !block.hidden && !empty, width: widthOf(block), ...(looks ? { looks: [...looks] } : {}), ...(look ? { look } : {}), ...(count ? { count } : {}), ...(holds ? { holds } : {}) });
+    places.push({ ref, name: title, kind: block.kind === "platform" ? block.block : block.kind, stands: !block.hidden && !empty, width: widthOf(block), ...(looks ? { looks: [...looks] } : {}), ...(look ? { look } : {}), ...(count ? { count } : {}), ...(holds ? { holds } : {}), ...(block.kind === "figure" && block.subject ? { about: block.subject } : {}) });
   });
   offered.forEach(({ offer, name, looks, about }, index) => {
     const ref = `o${index + 1}`;
     blocks.set(ref, { id: crypto.randomUUID(), width: 3, kind: "figure", plugin_id: offer.plugin_id, block_id: offer.block_id, ...(about && offer.of ? { subject: { kind: offer.of, id: about.id }, name: about.label } : {}) });
-    places.push({ ref, name, kind: "figure", stands: false, width: 3, looks: [...looks] });
+    places.push({ ref, name, kind: "figure", stands: false, width: 3, looks: [...looks], ...(about && offer.of ? { about: { kind: offer.of, id: about.id } } : {}) });
   });
   const stood = new Set(standing.map(({ block }) => block.id));
   return { places, block: ref => blocks.get(ref), stood: id => stood.has(id) };

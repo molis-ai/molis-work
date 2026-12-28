@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, bindActionClient, type ActionCallContext, type ActionClient, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { HomeBlockWidth } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeActionCard, HomeArrangement, HomeArrangeAsk, HomeDrawAsk, HomeDrawing } from "@molis-ai/molis-work-design-system";
@@ -7,6 +7,7 @@ import { readText } from "@molis-ai/molis-work-host-base";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { actionCardView, assertJsonMatches, draftActionCard, isRecord, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { renderInteractionOperation } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { canBeProposed } from "@molis-ai/molis-work-service-surfaces";
 import { hostTextGeneration, textModelRequired, type HostTextGeneration } from "@molis-ai/molis-work-service-models";
 import { resolveActionLibraryWords } from "./action-words.js";
 import { preparePrompt, promptRequest } from "./agent-definitions/instructions.js";
@@ -52,7 +53,8 @@ export function inputShape(schema: unknown): unknown {
 
 const unusable = () => new ActionError("actions.output_invalid", "The model's answer cannot be used", { text_key: "workbench.home.ask.unusable" });
 
-export function createHomeAssist(home: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory: home })) {
+/** `keptFromAi`: what the person keeps from AI stands on their page like the rest; a model is told neither its name nor its values. */
+export function createHomeAssist(home: string, keptFromAi: (subject: ActionSubject) => boolean, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory: home })) {
   /** One call on the person's default text model: no retry and no other model. */
   async function ask<Answer>(owned: OwnedPrompt, name: string, schema: object, data: Record<string, unknown>, long: Record<string, string>, call: AssistCall): Promise<Answer> {
     const generate = generation();
@@ -69,16 +71,18 @@ export function createHomeAssist(home: string, generation: () => HostTextGenerat
   }
   return {
     /** Every ref in the answer is one the page gave; a place named twice stands once, and one that is put away does not also stand. */
-    async arrange({ request, places }: HomeArrangeAsk, call: AssistCall): Promise<HomeArrangement> {
-      const answer = await ask<Omit<HomeArrangement, "blocks"> & { blocks: (Omit<HomeArrangement["blocks"][number], "width"> & { width?: WidthWord })[] }>(HOME_ARRANGE, "home_arrangement", ARRANGE_SCHEMA, { request }, { places: JSON.stringify(places.map(place => ({ ...place, width: widthWord(place.width) }))) }, call);
+    async arrange({ request, places: standing }: HomeArrangeAsk, call: AssistCall): Promise<HomeArrangement> {
+      const places = standing.filter(({ about }) => !about || !keptFromAi(about));
+      const answer = await ask<Omit<HomeArrangement, "blocks"> & { blocks: (Omit<HomeArrangement["blocks"][number], "width"> & { width?: WidthWord })[] }>(HOME_ARRANGE, "home_arrangement", ARRANGE_SCHEMA, { request }, { places: JSON.stringify(places.map(({ about: _about, ...place }) => ({ ...place, width: widthWord(place.width) }))) }, call);
       const known = new Map(places.map(place => [place.ref, place])), away = new Set(answer.away.filter(ref => known.has(ref))), seen = new Set<string>();
       const blocks = answer.blocks.filter(({ ref }) => known.has(ref) && !away.has(ref) && !seen.has(ref) && seen.add(ref)).map(({ look, width, ...block }) => ({ ...block, ...(width ? { width: WIDTH_WORDS[width] } : {}), ...(look && known.get(block.ref)!.looks?.includes(look) ? { look } : {}) }));
       return { blocks, in_order: answer.in_order, away: [...away], why: answer.why.trim() };
     },
     async draw({ request, current, problem, page_data }: HomeDrawAsk, actions: readonly ActionView[], call: AssistCall): Promise<HomeDrawing> {
+      const items = page_data?.items.filter(({ kind, id }) => !keptFromAi({ kind, id })) ?? [];
       // A piece is about what is on the page, so it is told what the plugins that have something there can do, and nothing else.
-      const here = new Set(page_data?.items.map(item => item.plugin_id));
-      const answer = await ask<HomeDrawing>(HOME_DRAW, "home_piece", DRAW_SCHEMA, { request, ...(problem ? { problem } : {}) }, { ...(current ? { current: JSON.stringify(current) } : {}), page_data: JSON.stringify(page_data ?? { items: [] }),
+      const here = new Set(items.map(item => item.plugin_id));
+      const answer = await ask<HomeDrawing>(HOME_DRAW, "home_piece", DRAW_SCHEMA, { request, ...(problem ? { problem } : {}) }, { ...(current ? { current: JSON.stringify(current) } : {}), page_data: JSON.stringify({ items }),
         actions: JSON.stringify(actions.filter(view => view.provider.plugin_id && here.has(view.provider.plugin_id)).map(view => ({ provider_id: view.provider.provider_id, capability_id: view.capability_id, title: view.action.title, description: view.action.description, input: inputShape(view.action.input_schema) }))) }, call);
       if (!answer.html.trim()) throw unusable();
       return { ...answer, name: answer.name.trim() };
@@ -86,18 +90,19 @@ export function createHomeAssist(home: string, generation: () => HostTextGenerat
   };
 }
 
-/** What a drawn block may ask for: the plugins' own changes that the person may make here. What leaves the machine or cannot be taken back is done on the plugin's page. */
-export const homePageActions = (views: readonly ActionView[]): ActionView[] => views.filter(view => view.availability.available && view.provider.kind !== "system" && view.operation === "command"
-  && view.action.effect === "local_write" && view.action.audiences.includes("user"));
+/** What a drawn block may ask for: of what an AI may propose here, the plugins' own changes on this machine. What leaves it or cannot be taken back is done on the plugin's page. */
+export const homePageActions = (views: readonly ActionView[], projectId: string): ActionView[] => views.filter(view => canBeProposed(view, projectId) && view.provider.kind !== "system" && view.operation === "command"
+  && view.action.effect === "local_write");
 
 const refused = (reason: string) => new ActionError(reason === "invalid" ? "actions.input_invalid" : "actions.forbidden", `Home block action refused: ${reason}`, { text_key: reason === "invalid" ? "common.error.invalid" : "common.error.forbidden" });
 
 /**
  * What a drawn block, or an action on a card the person kept, asks to do, as the person is shown it: the action's own name and owner and every value that would run, read from the
- * directory and the input alone. Nothing the block says about it is shown (C-08): the words on its button may say anything.
+ * directory and the input alone. Nothing the block says about it is shown (C-08): the words on its button may say anything. A kept card offers
+ * only what the assistant may offer in a conversation: it can write one here itself, so what only the person starts stays out of its reach.
  */
 export async function draftHomeAction(home: string, client: ActionClient, caller: ActionCallContext, ask: { reference: Required<ActionReference>; input: unknown }, locale: string | null, { onCard = false, zone }: { onCard?: boolean; zone?: string } = {}): Promise<{ card: HomeActionCard; view: ActionView; input: unknown }> {
-  const views = await bindActionClient(client, () => caller).discover(), view = (onCard ? views.filter(found => found.availability.available && found.action.audiences.includes("user")) : homePageActions(views)).find(found => found.capability_id === ask.reference.capability_id && found.provider.provider_id === ask.reference.provider_id);
+  const views = await bindActionClient(client, () => caller).discover(), view = (onCard ? views.filter(found => canBeProposed(found, caller.project_id)) : homePageActions(views, caller.project_id ?? "")).find(found => found.capability_id === ask.reference.capability_id && found.provider.provider_id === ask.reference.provider_id);
   if (!view) throw refused("revoked");
   const words = resolveActionLibraryWords([view], { homeDirectory: home, locale, fields: true }), title = words.titles.get(view) ?? view.action.title;
   const card = await draftActionCard("home-action", { title, summary: "", reference: { ...ask.reference }, input: ask.input }, [view],

@@ -7,6 +7,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import type { AssetOwner } from "@molis-ai/molis-work-contracts/platform/asset-ref";
 import { HOME_PIECE_CONTENT_SCHEMA, SURFACES_PROVIDER_ID, type HomePiece, type HomePictureKept } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
+import { MATERIAL_FILE_MAX_BYTES } from "@molis-ai/molis-work-contracts/services/materials";
 import { imageTypeOf } from "@molis-ai/molis-work-service-materials";
 import { openAssetBlobStore, type AssetBlobRecord } from "@molis-ai/molis-work-storage";
 import { readRequestBytes } from "./native-plugin-http.js";
@@ -17,7 +18,6 @@ import { readRequestBytes } from "./native-plugin-http.js";
  * names it from a piece; one that no piece names is let go of the next time the arrangement changes.
  */
 export const HOME_PICTURE_PATH = "/api/host/surface-home/picture";
-const PICTURE_BYTES = 32 * 1024 * 1024;
 /** A picture is kept before the arrangement that shows it is saved, so a new one is left alone for this long. */
 const UNPLACED_MS = 60 * 60 * 1000;
 const OWNER: AssetOwner = SURFACES_PROVIDER_ID;
@@ -26,8 +26,8 @@ type Person = Pick<ActionCallContext, "actor_id"> & { project_id: string };
 const objectOf = ({ actor_id }: Person) => `home:${actor_id}`;
 const missing = () => new ActionError("actions.missing", "Home picture not found", { text_key: "common.error.not-found" });
 
-export const readHomePictureBody = (request: IncomingMessage): Promise<Buffer> => readRequestBytes(request, PICTURE_BYTES,
-  () => new ActionError("actions.input_too_large", "Home picture exceeds the byte limit", { details: { max_bytes: PICTURE_BYTES }, text_key: "common.error.request-too-large", text_args: { limit: PICTURE_BYTES } }));
+export const readHomePictureBody = (request: IncomingMessage): Promise<Buffer> => readRequestBytes(request, MATERIAL_FILE_MAX_BYTES,
+  () => new ActionError("actions.input_too_large", "Home picture exceeds the byte limit", { details: { max_bytes: MATERIAL_FILE_MAX_BYTES }, text_key: "common.error.request-too-large", text_args: { limit: MATERIAL_FILE_MAX_BYTES } }));
 
 /** Keeps a picture by what its bytes are; the name and type it was sent with say nothing. A drawing in markup (SVG) is not one: it can carry a program. */
 export async function keepHomePicture(home: string, person: Person, content: Uint8Array, options: { signal: AbortSignal; beforeEffect(): Promise<void> }): Promise<HomePictureKept> {
@@ -54,7 +54,7 @@ export async function sendHomePicture(home: string, record: AssetBlobRecord, res
   await pipeline(async function* () { for (let step = first; !step.done; step = await content.next()) yield step.value; }, response, { signal });
 }
 
-/** Lets go of the pictures neither the arrangement in effect nor the one undo brings back shows. */
+/** Lets go of the pictures neither the arrangement in effect nor the one undo brings back shows. Whoever changed it: the person, the assistant or another device. */
 export function releaseHomePictures(home: string, person: Person, pieces: () => readonly HomePiece[], now = Date.now()): void {
   const store = openAssetBlobStore(home), kept = store.ofObject({ owner: OWNER, partition_id: person.project_id, object_id: objectOf(person) });
   if (!kept.length) return;
@@ -90,7 +90,7 @@ export function homePieceSyncContent(home: string, actor_id: string, transport: 
       if (held?.local) return piece;
       const content = await read({ digest, size });
       // By what its bytes are, as when it was put on the page: what another device says of it is not taken on trust.
-      if (size > PICTURE_BYTES || imageTypeOf(content) !== picture.media_type) throw missing();
+      if (size > MATERIAL_FILE_MAX_BYTES || imageTypeOf(content) !== picture.media_type) throw missing();
       await store.put({ asset_uuid: picture.asset, owner: OWNER, object_id: objectOf(person), partition_id: person.project_id, media_type: picture.media_type, content }, { beforeEffect: async () => transport.authorize() });
       return piece;
     } });

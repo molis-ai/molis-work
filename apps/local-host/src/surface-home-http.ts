@@ -7,7 +7,8 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, READ_ONLY_EFFECTS, actionResultSubj
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PRESENTATION_FORM_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { HOME_PLATFORM_BLOCKS, SURFACES_PROVIDER_ID, homeLayoutActions, type HomeBlock, surfaceCompositionActions, type HomeLayoutSave, type HomeLayoutState, type HomeCardItem, type HomePiece, type HomePieceContent, type SurfaceBlockRequest, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
+import { SURFACES_PROVIDER_ID, homeLayoutActions, surfaceCompositionActions, type HomeLayoutSave, type HomeLayoutState, type HomeCardItem, type HomePiece, type HomePieceContent, type SurfaceBlockRequest, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeArrangeAsk, HomeDrawAsk, HomeFiguresAnswer, HomeLayoutAnswer, HomeOffersAnswer, SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createHomeLayouts, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
@@ -36,7 +37,7 @@ import {
 } from "./surface-position-offers.js";
 import { composeSurface, displayValues, preparePositionPlacement, projectSurfaceContext, slotOperation, surfaceSlotLabels, type RetainedSlotControls, type SlotPreparation } from "./surface-project-read.js";
 import { createHomeAssist, draftHomeAction, homePageActions } from "./surface-home-assist.js";
-import { HOME_PICTURE_PATH, homePicture, keepHomePicture, readHomePictureBody, releaseHomePictures, sendHomePicture } from "./surface-home-pictures.js";
+import { HOME_PICTURE_PATH, homePicture, keepHomePicture, readHomePictureBody, sendHomePicture } from "./surface-home-pictures.js";
 import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { projectRoutePrefix, type ProjectRequestContext } from "./web-project-context.js";
 
@@ -352,7 +353,7 @@ type HomeIntent = { kind: "read"; recent_reader?: string; slice?: string; slice_
   | { kind: "figures"; asked: { id: string; block: SurfaceBlockRequest }[] } | { kind: "available" }
   | ({ kind: "layout"; change: "save" } & HomeLayoutSave) | { kind: "layout"; change: "read" | "undo" | "reset" }
   | { kind: "arrange"; ask: HomeArrangeAsk } | { kind: "draw"; ask: HomeDrawAsk } | { kind: "prepare"; ask: HomeActionAsk } | { kind: "run"; ask: HomeActionAsk }
-  | { kind: "keep"; name: string; content: Extract<HomePieceContent, { kind: "card" }> }
+  | { kind: "keep"; block_id: string; name: string; content: Extract<HomePieceContent, { kind: "card" }> }
   | { kind: "piece"; piece_id: string }
   | { kind: "picture-keep"; content: Uint8Array } | { kind: "picture"; asset: string };
 
@@ -387,8 +388,12 @@ function homeIntent(body: Record<string, unknown>, click: boolean): HomeIntent {
   if (Object.hasOwn(body, "arrange") || Object.hasOwn(body, "draw")) {
     const ask = body.arrange ?? body.draw;
     if (Object.keys(body).length !== 1 || !isRecord(ask) || typeof ask.request !== "string" || !ask.request.trim()) throw invalidHome();
-    if (body.draw) return { kind: "draw", ask: ask as unknown as HomeDrawAsk };
-    if (!Array.isArray(ask.places) || !ask.places.every(place => isRecord(place) && typeof place.ref === "string")) throw invalidHome();
+    if (body.draw) {
+      const page = ask.page_data;
+      if (page !== undefined && !(isRecord(page) && Array.isArray(page.items) && page.items.every(item => isRecord(item) && typeof item.kind === "string" && typeof item.id === "string"))) throw invalidHome();
+      return { kind: "draw", ask: ask as unknown as HomeDrawAsk };
+    }
+    if (!Array.isArray(ask.places) || !ask.places.every(place => isRecord(place) && typeof place.ref === "string" && (place.about === undefined || isRecord(place.about) && typeof place.about.kind === "string" && typeof place.about.id === "string"))) throw invalidHome();
     return { kind: "arrange", ask: ask as unknown as HomeArrangeAsk };
   }
   if (Object.hasOwn(body, "prepare") || Object.hasOwn(body, "run")) {
@@ -588,7 +593,6 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
       if (intent.kind === "layout") {
         const state = await (intent.change === "save" ? layoutCall(homeLayoutActions.save, { layout: intent.layout, ...(intent.pieces ? { pieces: intent.pieces } : {}) }) : layoutCall<Record<string, never>>(homeLayoutActions[intent.change], {}));
         requireSynchronous(transport.assert_authority_current?.());
-        if (intent.change !== "read") releaseHomePictures(context.homeDirectory, { actor_id: caller.actor_id, project_id: reference.project_id }, () => createHomeLayouts(runtime.store.db, caller).pieces());
         // A page that saved has what it sent; one that stepped back may be shown content it never had.
         deliver({ ...state, ...(intent.change === "save" ? {} : shownPieces(state)) } satisfies HomeLayoutAnswer);
         return true;
@@ -597,18 +601,18 @@ export function projectSurfaceHome(host: LocalHost<MolisWorkProjectRuntime>, own
       if (intent.kind === "piece") { deliver(ownPiece(intent.piece_id)); return true; }
       if (intent.kind === "keep") {
         // At the end of the page as the person has it; what stands there by itself stays before it.
-        const read = await layoutCall<Record<string, never>>(homeLayoutActions.read, {}), piece_id = randomUUID(), block_id = randomUUID();
-        const held: HomeBlock[] = [...read.layout?.blocks ?? []], plugins = [...context.catalog.plugins].sort((one, other) => one.home.order - other.home.order);
-        for (const block of HOME_PLATFORM_BLOCKS) if (!held.some(one => one.kind === "platform" && one.block === block)) held.push({ id: "platform:" + block, kind: "platform", block });
-        for (const { plugin_id } of plugins) if (!held.some(one => one.kind === "plugin" && one.plugin_id === plugin_id)) held.push({ id: "plugin:" + plugin_id, kind: "plugin", plugin_id });
+        const read = await layoutCall<Record<string, never>>(homeLayoutActions.read, {}), piece_id = randomUUID(), { block_id } = intent;
+        // A card is on the page once, whichever window it is kept from.
+        if (read.layout?.blocks.some(block => block.id === block_id)) { deliver({ block_id }); return true; }
+        const held = homeBlocks(read.layout, [...context.catalog.plugins].sort((one, other) => one.home.order - other.home.order).map(({ plugin_id }) => plugin_id));
         await layoutCall(homeLayoutActions.save, { layout: { ...(read.layout ?? {}), blocks: [...held, { id: block_id, kind: "piece", piece_id, name: intent.name }] }, pieces: [{ piece_id, content: intent.content }] });
         deliver({ block_id });
         return true;
       }
       if (intent.kind === "arrange" || intent.kind === "draw") {
-        const current = () => requireSynchronous(transport.assert_authority_current?.()), assist = createHomeAssist(context.homeDirectory);
+        const current = () => requireSynchronous(transport.assert_authority_current?.()), assist = createHomeAssist(context.homeDirectory, subject => owner.search?.keptFromAi(reference.project_id, subject) ?? false);
         const call = { signal, async beforeDispatch() { await transport.beforeEffect(); current(); } };
-        const answer = intent.kind === "arrange" ? await assist.arrange(intent.ask, call) : await assist.draw(intent.ask, homePageActions(await bindActionClient(client, () => caller).discover()), call);
+        const answer = intent.kind === "arrange" ? await assist.arrange(intent.ask, call) : await assist.draw(intent.ask, homePageActions(await bindActionClient(client, () => caller).discover(), reference.project_id), call);
         current(); deliver(answer);
         return true;
       }

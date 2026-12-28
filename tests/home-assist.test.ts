@@ -11,10 +11,10 @@ import { createHomeAssist, homePageActions, inputShape } from "../apps/local-hos
 // Asking the assistant about the home (decision 132): it picks from what the page lists and draws one block. The answer is a proposal: an
 // unknown ref, a look a place does not have or an answer of the wrong shape changes nothing (what the page makes of it: home-layout-browser).
 
-function assist(t: { after(fn: () => void): void }, structured: unknown, validateResult: () => void = () => {}) {
+function assist(t: { after(fn: () => void): void }, structured: unknown, validateResult: () => void = () => {}, kept: readonly string[] = []) {
   const home = mkdtempSync(join(tmpdir(), "home-assist-")), asked: string[] = [], dispatched: string[] = [];
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const made = createHomeAssist(home, () => (async (prompt: string, options: { beforeDispatch?(): Promise<void> }) => { await options.beforeDispatch?.(); asked.push(prompt); return { structured, validateResult }; }) as never);
+  const made = createHomeAssist(home, ({ id }) => kept.includes(id), () => (async (prompt: string, options: { beforeDispatch?(): Promise<void> }) => { await options.beforeDispatch?.(); asked.push(prompt); return { structured, validateResult }; }) as never);
   return { ...made, asked, dispatched, call: { signal: new AbortController().signal, beforeDispatch: () => { dispatched.push("asked"); } } };
 }
 const places: HomePlace[] = [{ ref: "b1", name: "最近", kind: "since", stands: true, width: 6 }, { ref: "b2", name: "报名表", kind: "plugin", stands: true, width: 6, looks: ["list", "card"] }, { ref: "o1", name: "分布 · 报名", kind: "figure", stands: false, width: 3, looks: ["columns", "share"] }];
@@ -34,15 +34,29 @@ test("C-09 an answer of the wrong shape, one withdrawn while it was made, and a 
   await assert.rejects(gone.arrange({ request: "x", places }, gone.call), /withdrawn/u);
   const empty = assist(t, { name: "图", html: "  ", css: "", js: "" });
   await assert.rejects(empty.draw({ request: "x" }, [], empty.call), { text_key: "workbench.home.ask.unusable" });
-  const none = createHomeAssist(mkdtempSync(join(tmpdir(), "home-assist-")), () => undefined);
+  const none = createHomeAssist(mkdtempSync(join(tmpdir(), "home-assist-")), () => false, () => undefined);
   await assert.rejects(none.draw({ request: "x" }, [], shape.call), { text_key: "common.error.model-required" });
 });
 
+test("what the person keeps from AI is named to no model: not among the objects of a drawn block, nor as what a figure is about", async t => {
+  const drawn = assist(t, { name: "看板", html: "<p>1</p>", css: "", js: "" }, undefined, ["2"]);
+  const item = (id: string, title: string) => ({ plugin: "待办", plugin_id: "todo", kind: "todo_item", id, title, values: { note: `${title}的备注` } });
+  await drawn.draw({ request: "看板", page_data: { items: [item("1", "买灯泡"), item("2", "体检结果")] } }, [], drawn.call);
+  assert.match(drawn.asked[0]!, /买灯泡/u);
+  assert.doesNotMatch(drawn.asked[0]!, /体检结果/u);
+  const arranged = assist(t, { blocks: [{ ref: "o2" }, { ref: "b1" }], in_order: false, away: [], why: "" }, undefined, ["2"]);
+  const about = (ref: string, name: string, id: string): HomePlace => ({ ref, name, kind: "figure", stands: false, width: 3, about: { kind: "dataset", id } });
+  const answer = await arranged.arrange({ request: "加两张图", places: [...places, about("o2", "分布 · 工资表", "2"), about("o3", "分布 · 场地表", "3")] }, arranged.call);
+  assert.doesNotMatch(arranged.asked[0]!, /工资表/u);
+  assert.match(arranged.asked[0]!, /场地表/u);
+  assert.deepEqual(answer.blocks, [{ ref: "b1" }], "a place it was not told of is no place it can use");
+});
+
 test("a drawn block may ask only for a plugin's own change on this machine", () => {
-  const view = (capability_id: string, more: { kind?: string; operation?: string; effect?: string; audiences?: string[]; available?: boolean } = {}) => ({ capability_id, operation: more.operation ?? "command",
-    provider: { kind: more.kind ?? "plugin", provider_id: "p", title: "p" }, availability: { available: more.available ?? true }, action: { effect: more.effect ?? "local_write", audiences: more.audiences ?? ["user"] } }) as unknown as ActionView;
-  const all = [view("ok"), view("system", { kind: "system" }), view("read", { operation: "query", effect: "read" }), view("send", { effect: "external_write" }), view("wipe", { effect: "destructive" }), view("agent", { audiences: ["agent"] }), view("off", { available: false })];
-  assert.deepEqual(homePageActions(all).map(found => found.capability_id), ["ok"]);
+  const view = (capability_id: string, more: { kind?: string; operation?: string; effect?: string; audiences?: string[]; available?: boolean; input_type?: string } = {}) => ({ capability_id, operation: more.operation ?? "command",
+    provider: { kind: more.kind ?? "plugin", provider_id: "p", title: "p" }, availability: { available: more.available ?? true }, action: { effect: more.effect ?? "local_write", audiences: more.audiences ?? ["user", "agent"], ...(more.input_type ? { input_type: more.input_type } : {}) } }) as unknown as ActionView;
+  const all = [view("ok"), view("kept-from-agents", { audiences: ["user"] }), view("protocol", { input_type: "molis.presentation.values.request.v1" }), view("system", { kind: "system" }), view("read", { operation: "query", effect: "read" }), view("send", { effect: "external_write" }), view("wipe", { effect: "destructive" }), view("agent", { audiences: ["agent"] }), view("off", { available: false })];
+  assert.deepEqual(homePageActions(all, "project-1").map(found => found.capability_id), ["ok"]);
 });
 
 test("a drawn block is told what an action takes in short, and only of plugins that have something on the page", async t => {

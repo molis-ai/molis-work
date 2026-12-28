@@ -1,14 +1,15 @@
 import type { HomeCardItem, HomePieceContent } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { HomeActionCard, HomeFiguresAnswer } from "@molis-ai/molis-work-design-system";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { escapeHtml as e, say } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PositionObjects } from "../project-position.js";
 import type { WorkCardPort, WorkCardThing, WorkCardView } from "./work-card.js";
 
 // A card the person kept from a conversation, on their home. What it can do is asked again each time it is pressed: what would run is shown,
-// and runs on the person's own press.
+// and runs on the person's own press. One that may have been done (`unsure`) is not offered again until the person closes it and looks anew.
 
 type Card = Extract<HomePieceContent, { kind: "card" }>;
-type Pressed = { state: "reading" | "failed" | "asked" | "running" | "done"; card?: HomeActionCard; reason?: string };
+type Pressed = { state: "reading" | "failed" | "asked" | "running" | "unsure"; card?: HomeActionCard; reason?: string };
 export interface KeptCardPort {
   mount(root: HTMLElement, port: WorkCardPort): WorkCardView | undefined;
   /** The card's objects through its own guarded list; `changed` when they may no longer stand as they were read. */
@@ -39,11 +40,18 @@ export function createKeptCards(port: KeptCardPort) {
       if (place < 0) return;
       pressed.set(id, run ? { ...held, state: "running" } : { state: "reading" }); card.view.redraw();
       try {
-        if (run) { await port.read({ run: of }, life.signal); pressed.set(id, { state: "done" }); }
+        if (run) {
+          await port.read({ run: of }, life.signal);
+          pressed.delete(id); card.view.close(id);
+          // Kept with the card, so it says so after the page was left, and on the person's other devices.
+          const done_at = new Date().toISOString();
+          port.put(block, { ...card.content, items: card.content.items.map((item, at) => item.kind === "action" && (at === place || actionId(item) === id) ? { ...item, done_at } : item) });
+        }
         else pressed.set(id, { state: "asked", card: await port.read<HomeActionCard>({ prepare: of }, life.signal) });
       } catch (error) {
         if (life.signal.aborted) return;
-        pressed.set(id, run ? { state: "asked", card: held?.card, reason: port.reason(error) } : { state: "failed", reason: port.reason(error) });
+        const reason = port.reason(error);
+        pressed.set(id, !run ? { state: "failed", reason } : stepOf(error) === "check_result" ? { state: "unsure", reason } : { state: "asked", card: held?.card, reason });
       }
       if (!life.signal.aborted) card.view.redraw();
     };
@@ -52,7 +60,10 @@ export function createKeptCards(port: KeptCardPort) {
       row: subject => card.objects?.row(subject) ?? Promise.reject(new Error("The page cannot read objects")),
       look: (subject, trigger) => { void card.objects?.act("peek", subject, trigger).catch(port.failed); },
       figures: (figures, signal) => port.read<HomeFiguresAnswer>({ figures }, signal), address: port.address,
-      stands: ({ id }) => pressed.get(id)?.state === "done" ? { shown: false, note: word("workbench.home.card.done") } : { shown: false },
+      stands({ id }) {
+        const at = card.content.items.find(item => item.kind === "action" && actionId(item) === id), done = at?.kind === "action" ? at.done_at : undefined;
+        return { shown: false, ...(done ? { again: true, note: say.text({ owner: "workbench", key: "workbench.home.card.done-at", args: [{ name: "at", kind: "date", at: done, style: "datetime" }] }) } : {}) };
+      },
       draw(action, place) {
         const held = pressed.get(action.id), trouble = held?.reason ? `<p class="home-ask__trouble" role="alert">${e(held.reason)}</p>` : "";
         const html = held?.card ? held.card.html + trouble : trouble || `<p class="work-card__quiet" role="status">${e(word("workbench.home.word.reading"))}</p>`;
@@ -60,6 +71,7 @@ export function createKeptCards(port: KeptCardPort) {
         place.dataset.action = action.id; place.inert = held?.state === "running"; place.setAttribute("aria-busy", String(held?.state === "running" || held?.state === "reading"));
         if (!held) queueMicrotask(() => { if (!pressed.has(action.id)) void ask(action.id, false); });
       },
+      closed({ id }) { const state = pressed.get(id)?.state; if (state === "failed" || state === "unsure") pressed.delete(id); },
       async arrange(order) {
         const items = order.map(({ place, off }): HomeCardItem => { const { off: _off, ...item } = card.content.items[place]!; return { ...item, ...(off ? { off: true as const } : {}) }; });
         port.put(block, { ...card.content, items });

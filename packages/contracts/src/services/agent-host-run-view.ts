@@ -35,9 +35,6 @@ export type AgentOfferItem =
   | { kind: "action"; offer: AgentActionOffer };
 /** Several things the person asked to have in one place, in the order they are worth looking at. */
 export interface AgentOfferCard { title: string; summary: string; items: AgentOfferItem[] }
-/** As many as one card holds: past that it is a page, not an answer. */
-export const OFFER_CARD_ITEMS = 6;
-
 /** A suggestion as a Run recorded it: once, under its own id, never changed afterwards. */
 export interface AgentRunOffer extends AgentActionOffer {
   offer_id: string;

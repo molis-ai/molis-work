@@ -7,7 +7,6 @@ import { FRAGMENT_OFFERS_INPUT_SCHEMA, type FragmentGranularity, isIrreversible,
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionDigest, reviewField, reviewText } from "../review-decisions.js";
 import { actionRefOf } from "./prologue-common.js";
-import { OFFER_CARD_ITEMS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentActionOffer, AgentOfferCard, AgentOfferItem, AgentRunOffer, AgentReviewWords, AgentToolOperationReviewDocument, AgentToolReviewField } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { asksEachTime, toolFeedback } from "./prologue-action-invocation.js";
 import { parseCapability, gatewayInput } from "./prologue-action-invocation.js";
@@ -25,9 +24,9 @@ export function offerWords(args: Record<string, unknown>, feedback: GatewayFeedb
 
 /** Several things for one card, each told apart by what it names. A shape that is none of the three is refused whole: half of what was meant would mislead. */
 export function offerCard(args: Record<string, unknown>, feedback: GatewayFeedback): AgentOfferCard {
-  const wrong = () => toolFeedback(new ActionError("actions.input_invalid", feedback("offerItems", { most: OFFER_CARD_ITEMS }), { text_key: "common.error.invalid" }));
+  const wrong = () => toolFeedback(new ActionError("actions.input_invalid", feedback("offerItems"), { text_key: "common.error.invalid" }));
   const { title, summary } = offerWords(args, feedback), items = args.items, named = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
-  if (!Array.isArray(items) || items.length < 2 || items.length > OFFER_CARD_ITEMS || args.capability_id !== undefined) throw wrong();
+  if (!Array.isArray(items) || items.length < 2 || args.capability_id !== undefined) throw wrong();
   return { title, summary, items: items.map((item: unknown): AgentOfferItem => {
     if (!item || typeof item !== "object" || Array.isArray(item)) throw wrong();
     const one = item as Record<string, unknown>, subject = named(one.subject_kind) && named(one.subject_id) ? { kind: one.subject_kind, id: one.subject_id } : undefined;

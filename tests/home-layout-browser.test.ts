@@ -13,7 +13,8 @@ import { createAsking } from "../apps/workbench/src/browser/home/asking.js";
 import { arrangedBlocks, changesBetween, placesOf, withoutChange } from "../apps/workbench/src/browser/home/proposal.js";
 import { goingHtml, goingTasks } from "../apps/workbench/src/browser/home/going.js";
 import { strokePath } from "../apps/workbench/src/browser/home/ink.js";
-import { homeBlocks, editLayout, rowOverridesOf, type LayoutEdit } from "../apps/workbench/src/browser/home/layout.js";
+import { homeBlocks } from "@molis-ai/molis-work-contracts/services/home-blocks";
+import { editLayout, rowOverridesOf, type LayoutEdit } from "../apps/workbench/src/browser/home/layout.js";
 import { buildCustomPageBlockSrcdoc } from "../apps/workbench/src/browser/project-home-custom-block.js";
 
 test("HOME-0B User 12-06 #13: newly installed plugins append to end and show by default, and can be hidden in Adjust", () => {
@@ -501,11 +502,12 @@ test("121-3: a suggested arrangement is listed once however often it is drawn, a
   const blocks: HomeBlock[] = [{ id: "a", kind: "text", body: "" }, { id: "b", kind: "text", body: "" }, { id: "c", kind: "text", body: "" }];
   const said: string[] = [], saves: HomeBlock[][] = [], ids = (items: readonly { id: string }[]) => items.map(item => item.id).join(" ");
   const answer = { blocks: [{ ref: "b1", width: 3 }, { ref: "b2", width: 3 }], in_order: false, away: ["b3"], why: "" };
+  let next = (): unknown => answer;
   const asking = createAsking({
     records: () => ({ subject: (kind, id) => ({ kind, id }), interaction: list => ({ presented: items => said.push(`${list}: ${ids(items)}`), viewed: () => said.push("viewed"),
       chosen: (item, index) => said.push(`took ${index} ${item.id}`), dismissed: () => said.push("dismissed") }) }),
-    read: async <Output>() => answer as Output, blocks: () => blocks, places: () => placesOf(blocks.map(block => ({ block, title: block.id, holds: "", empty: false })), []),
-    content: () => undefined, data: () => ({ items: [], project: "" }) as never, put: () => {}, save: next => { saves.push(next); }, reason: String, redraw: () => { asking?.proposal(); }, pressed: () => false, proposed: () => {},
+    read: async <Output>() => next() as Output, blocks: () => blocks, places: () => placesOf(blocks.map(block => ({ block, title: block.id, holds: "", empty: false })), []),
+    content: () => undefined, data: () => ({ items: [], project: "" }) as never, put: () => {}, save: next => { saves.push(next); }, reason: String, redraw: () => { asking?.proposal(); }, pressed: () => false, proposed: () => {}, fault: () => "1", asks: () => {},
   });
   await asking.arrange("排一下");
   asking.proposal(); asking.proposal();
@@ -516,6 +518,12 @@ test("121-3: a suggested arrangement is listed once however often it is drawn, a
   assert.equal(saves.length, 1);
   await asking.arrange("再排一下"); await asking.arrange("换一种"); asking.drop(); asking.drop();
   assert.deepEqual(said.splice(0).filter(line => !line.startsWith("home-arrange")), ["dismissed", "dismissed"], "asked again, then closed: each suggestion is let go once");
+  // Asked to go on from the one that stands: what it suggested stays, with the new answer on top, and one taking takes both.
+  const answers = [{ blocks: [{ ref: "b1", width: 3 }], in_order: false, away: [], why: "一" }, { blocks: [{ ref: "b2", width: 4 }], in_order: false, away: [], why: "二" }];
+  next = () => answers.shift()!;
+  await asking.arrange("先改一处"); await asking.arrange("再改一处");
+  assert.deepEqual([asking.proposal()!.why, asking.proposal()!.blocks.map(block => block.width)], ["二", [3, 4, undefined]]);
+  asking.drop(); said.length = 0; next = () => answer;
   await asking.arrange("排一下"); for (let left = 0; left < 3; left++) asking.leaveOut(0);
   asking.dispose();
   assert.deepEqual([said.at(-1), said.filter(line => line === "dismissed").length, saves.length], ["dismissed", 1, 1], "every change left out is a suggestion not taken");

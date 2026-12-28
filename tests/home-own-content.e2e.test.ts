@@ -46,6 +46,11 @@ test("a person draws on the home and drops a picture onto it: both are there aft
     cell.dispatchEvent(new DragEvent("dragover", at)); cell.dispatchEvent(new DragEvent("drop", at)); })()`);
   await b.waitFor(`document.querySelector('.home-picture img')?.naturalWidth === 1`, 15_000);
   await b.waitFor(`document.querySelector('.home-add__said[role="alert"]')?.textContent.includes("plan.svg")`);
+  // It keeps its own shape until the person gives it a height, which it then fills, or stands in whole.
+  await b.click('[data-home-control$=":height:tall"]');
+  await b.waitFor(`document.querySelector('.home-picture img').offsetHeight === 360 && getComputedStyle(document.querySelector('.home-picture img')).objectFit === "cover"`);
+  await b.click('[data-home-control$=":whole:true"]');
+  await b.waitFor(`getComputedStyle(document.querySelector('.home-picture img')).objectFit === "contain"`);
   await b.evaluate(`(() => { const caption = document.querySelector('[data-home-cell-caption]'); caption.value = "门口"; caption.dispatchEvent(new Event("change", { bubbles: true })); })()`);
   await b.waitFor(`document.querySelector('.home-picture img')?.alt === "门口"`);
   await b.click('[data-home-control="layout:done"]');

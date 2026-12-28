@@ -58,6 +58,12 @@ function asked(store: DatasetStore, { subject, choice }: PresentationBlockInput,
 }
 
 const named = (columns: readonly DatasetColumn[]) => columns.map(column => ({ id: column.id, label: { literal: column.name } }));
+const DAY_MS = 86_400_000;
+/** Every day of the span that ends with the last one, those without a row too: a line drawn from one day with rows to the next would say there were some between. */
+function everyDay(days: readonly { value: string; row_count: number }[], most: number): { value: string; row_count: number }[] {
+  const rows = new Map(days.map(day => [day.value, day.row_count])), last = Date.parse(days.at(-1)!.value), first = Math.max(Date.parse(days[0]!.value), last - (most - 1) * DAY_MS);
+  return Array.from({ length: Math.round((last - first) / DAY_MS) + 1 }, (_, index) => new Date(first + index * DAY_MS).toISOString().slice(0, 10)).map(value => ({ value, row_count: rows.get(value) ?? 0 }));
+}
 /** Enough parts for a chart to be read. The rest are counted and stay in the total. */
 const SHOWN_GROUPS = 24;
 
@@ -75,7 +81,7 @@ function tallyOf(store: DatasetStore, input: PresentationBlockInput): Presentati
   const days = all.filter(group => group.value !== ""), dated = table.columns.find(column => column.id === chosen)?.type === "date" && days.length > 0 && days.every(group => isCalendarDate(group.value));
   // Days run in time and end with the latest; anything else is read from the most rows to the fewest.
   const ordered = dated ? days.sort((a, b) => a.value < b.value ? -1 : 1) : all.sort((a, b) => b.row_count - a.row_count);
-  const shown = dated ? ordered.slice(-SHOWN_GROUPS) : ordered.slice(0, SHOWN_GROUPS), rest = all.length - shown.length;
+  const shown = dated ? everyDay(ordered, SHOWN_GROUPS) : ordered.slice(0, SHOWN_GROUPS), rest = all.length - shown.filter(group => group.row_count > 0).length;
   return { ...base, unit: { key: "dataset.presentation.rows-unit" }, total: table.row_count, ...(rest ? { rest } : {}),
     points: shown.map((group): PresentationBlockPoint => ({ name: group.value ? { literal: group.value } : { key: "dataset.presentation.blank" }, value: group.row_count, ...(dated ? { at: group.value } : {}) })) };
 }

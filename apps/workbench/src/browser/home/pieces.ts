@@ -18,12 +18,15 @@ export interface PieceView {
 }
 
 /** The caption stands under the picture and is its text for whoever cannot see it, so it is read out once. */
-export function pictureHtml(picture: Extract<HomePieceContent, { kind: "picture" }>, view: PieceView): string {
+export function pictureHtml(block: Extract<HomeBlock, { kind: "piece" }>, picture: Extract<HomePieceContent, { kind: "picture" }>, view: PieceView): string {
   const { pixel_width: width, pixel_height: height, alt } = picture;
-  return `<figure class="home-picture"><img src="${e(view.picture(picture.asset))}" alt="${e(alt)}" width="${Number(width)}" height="${Number(height)}" loading="lazy" decoding="async">${
+  return `<figure class="home-picture"${block.height ? ` data-height="${block.height}"${block.whole ? " data-whole" : ""}` : ""}><img src="${e(view.picture(picture.asset))}" alt="${e(alt)}" width="${Number(width)}" height="${Number(height)}" loading="lazy" decoding="async">${
     alt ? `<figcaption aria-hidden="true">${e(alt)}</figcaption>` : ""}</figure>`;
 }
 export { inkHtml };
+
+/** What went wrong, in the Host's own words. `fault` names it to the page, which puts in the way on from there (`molisWorkRequest.show`). */
+export const troubleHtml = (reason: string, fault?: string): string => `<p class="home-ask__trouble" role="alert"${fault ? ` data-home-fault="${e(fault)}"` : ""}>${e(reason)}</p>`;
 
 const PEN_KEYS = { ink: "workbench.home.pen.ink", accent: "workbench.home.pen.accent", amber: "workbench.home.pen.amber", red: "workbench.home.pen.red" } as const satisfies Record<InkPen["tone"], string>;
 const SIZE_KEYS = { 3: "workbench.home.pen.thin", 7: "workbench.home.pen.thick" } as const;
@@ -46,7 +49,7 @@ export function pieceTools(block: Extract<HomeBlock, { kind: "piece" }>, piece: 
     return `<div class="home-draw"><textarea class="mw-input home-cell__text" rows="2" data-home-draw="${e(block.id)}" aria-label="${e(label)}" placeholder="${e(made ? word("workbench.home.draw.change-hint") : word("workbench.home.draw.what-hint"))}"${making ? " readonly" : ""}>${e(making ? asked.request : view.request(block.id) ?? asked?.request ?? "")}</textarea>${
       making ? `<span role="status"><span class="mw-spinner" aria-hidden="true"></span>${e(word("workbench.home.draw.making"))}</span>${act(word("workbench.home.ask.stop"), "ask:stop:" + of)}`
         : renderButton({ label: made ? word("workbench.home.draw.change-do") : word("workbench.home.draw.do"), variant: "primary", size: "sm", icon: "sparkles", attrs: { "data-home-control": "ask:draw:" + of } })}${
-      asked?.state === "failed" ? `<p class="home-ask__trouble" role="alert">${e(asked.reason ?? "")}</p>` : ""}</div>`;
+      asked?.state === "failed" ? troubleHtml(asked.reason ?? "", asked.fault) : ""}</div>`;
   }
   if (piece?.kind !== "ink") return "";
   const { pen } = view;

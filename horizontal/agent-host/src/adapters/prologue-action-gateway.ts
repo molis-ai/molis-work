@@ -2,7 +2,7 @@ import type { ToolRunner } from "@prologue/sdk";
 import { ActionError, actionSchemaForModel, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGE_REQUEST_PROPERTIES } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { OFFER_CARD_ITEMS, type AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, feedbackFor, GATEWAY_GUIDES, GATEWAY_TOOLS, MEMORY_TOOLS, type GatewayFeedback } from "../gateway-prompts.js";
 import { STEP_PROGRESS_TOOL } from "../tool-catalog.js";
@@ -168,7 +168,7 @@ export function prologueActionGateway(
       if (!maySuggest(gateway)) throw toolFeedback(new ActionError("actions.forbidden", feedback("noOffer"), { text_key: "common.error.forbidden" }));
       if (args.items !== undefined) {
         const keepCard = gateway.client.offerCard;
-        if (!keepCard) throw toolFeedback(new ActionError("actions.input_invalid", feedback("offerItems", { most: OFFER_CARD_ITEMS }), { text_key: "common.error.invalid" }));
+        if (!keepCard) throw toolFeedback(new ActionError("actions.input_invalid", feedback("offerItems"), { text_key: "common.error.invalid" }));
         const card = offerCard(args, feedback);
         // Each action is checked as one suggested by itself is, so a wrong input comes back with its contract. One that is not offered here is the caller's to leave out.
         for (const item of card.items) if (item.kind === "action") {

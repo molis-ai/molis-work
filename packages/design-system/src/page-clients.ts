@@ -146,7 +146,8 @@ export interface SurfaceHomeDisplay extends SurfaceDescription {
 /** The arrangement after a change, with what its shown blocks point at. */
 export type HomeLayoutAnswer = HomeLayoutState & Pick<SurfaceHomeDisplay, "pieces">;
 /** One thing the page can show, as a model is told of it; `ref` is this one question's own. */
-export interface HomePlace { ref: string; name: string; kind: string; stands: boolean; width: number; looks?: string[]; look?: string; count?: number; holds?: string }
+/** `about`: the object whose name is in this place's own, so one the person keeps from AI is not named to a model. */
+export interface HomePlace { ref: string; name: string; kind: string; stands: boolean; width: number; looks?: string[]; look?: string; count?: number; holds?: string; about?: { kind: string; id: string } }
 export interface HomeArrangeAsk { request: string; places: HomePlace[] }
 /** An arrangement as a proposal, in the refs of the question: what is named in neither list stays as it is. */
 export interface HomeArrangement { blocks: { ref: string; width?: HomeBlockWidth; look?: string; count?: number }[]; in_order: boolean; away: string[]; why: string }

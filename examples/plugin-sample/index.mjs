@@ -194,8 +194,13 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, due) {
     "presentation.daily": () => {
       const days = new Map();
       for (const { made_at } of read().notes) if (made_at) { const day = localDate(new Date(made_at)); days.set(day, (days.get(day) ?? 0) + 1); }
-      return { as_of: new Date().toISOString(), unit: { key: "notes.presentation.daily-unit" },
-        points: [...days].sort(([left], [right]) => left < right ? -1 : 1).map(([day, value]) => ({ name: { literal: day }, value, at: day })) };
+      // The last 31 days up to the newest note, days without one too: 0 is a fact here, and a line must not run over a day as if it had some.
+      const last = [...days.keys()].sort().at(-1), points = [];
+      for (let back = 30; last && back >= 0; back--) {
+        const at = new Date(Date.parse(last) - back * 86_400_000).toISOString().slice(0, 10), value = days.get(at) ?? 0;
+        if (value || points.length) points.push({ name: { literal: at }, value, at });
+      }
+      return { as_of: new Date().toISOString(), unit: { key: "notes.presentation.daily-unit" }, points };
     },
     "notes.read": (caller, input) => {
       const state = read(), note = find(state, input.subject_id);

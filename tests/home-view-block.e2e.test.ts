@@ -38,7 +38,7 @@ test("an installed plugin's own block is offered, put on the home, drawn in its 
   const drawn = `(() => { const outer = document.querySelector('${frame}'); return outer?.contentDocument?.querySelector("iframe") && !outer.contentDocument.querySelector("[aria-busy=true]") ? outer.getBoundingClientRect().height : 0; })()`;
   await b.waitFor(drawn, 30_000);
   assert.equal(await b.evaluate(drawn), 140, "as tall as its Manifest says");
-  assert.equal(await b.evaluate(`document.querySelector('${frame}').title`), "便笺一瞥", "by its own words in the page's language");
+  assert.equal(await b.evaluate(`document.querySelector('${frame}').title`), "便笺概览", "by its own words in the page's language");
   await b.evaluate(`document.querySelector('${frame}').contentWindow.stays = true`);
   await b.click('[data-home-control="layout:done"]');
   const { layout } = await b.evaluate(`molisWorkRequest("/projects/${project}/api/host/surface-home", { method: "POST", body: { layout: { change: "read" } } })`) as HomeLayoutState;

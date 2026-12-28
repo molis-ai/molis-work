@@ -179,11 +179,12 @@ export class AssistantOffers {
       if (item.off) return [];
       if (item.kind === "object") return [{ kind: "object", subject: item.subject }];
       if (item.kind === "figure") return [{ kind: "figure", plugin_id: item.plugin_id, block_id: item.block_id, ...(item.subject ? { subject: item.subject } : {}) }];
-      const { title, summary, reference, input } = this.ports.store.card(work.work_id, item.card_id);
-      return [{ kind: "action", title, summary, reference, input: input as Record<string, unknown> }];
+      const { title, summary, reference, input, status, updated_at } = this.ports.store.card(work.work_id, item.card_id);
+      return [{ kind: "action", title, summary, reference, input: input as Record<string, unknown>, ...(status === "done" && updated_at ? { done_at: updated_at } : {}) }];
     });
     if (!items.length) throw assistantErrors.invalid("Nothing left on the card", { key: "common.error.invalid" });
-    return { title: card.title, content: { kind: "card", items }, kept: block => this.ports.store.updateWorkCard(work.work_id, cardId, card.revision, { kept: block }) };
+    return { title: card.title, content: { kind: "card", items }, // It is on the home by now, whatever was moved on the card meanwhile.
+      kept: block => this.ports.store.updateWorkCard(work.work_id, cardId, this.workCard(work.work_id, cardId).revision, { kept: block }) };
   }
 
   /**

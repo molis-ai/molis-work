@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { releaseHomePictures } from "@molis-ai/molis-work-app-local-host/testing";
+import { keepHomePicture, releaseHomePictures } from "@molis-ai/molis-work-app-local-host/testing";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { HomeLayoutSave, HomePiece, HomePictureKept } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { homeLayoutActions, SURFACES_PROVIDER_ID, type HomeLayoutSave, type HomePiece, type HomePictureKept } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
@@ -52,6 +54,22 @@ test("a home picture is kept by its bytes, read by its own person and project on
   releaseHomePictures(f.home, person, () => [], later);
   assert.equal(store.record(kept.asset), null);
   assert.ok(store.record(foreign), "another person's stays");
+});
+
+test("a picture goes with the change that takes it off, made by the assistant too", async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("By the assistant"), person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id };
+  await f.host.withProject(project.reference, () => undefined);
+  const kept = await keepHomePicture(f.home, person, PNG, { signal: new AbortController().signal, beforeEffect: async () => {} });
+  // Kept two hours ago: one just put here is left alone, for it may still be on its way into an arrangement.
+  const db = new DatabaseSync(join(f.home, "home", "home.db"));
+  try { db.prepare("UPDATE asset_blobs SET kept_at = ?").run(new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()); } finally { db.close(); }
+  const client = f.host.actionClient(project.reference), caller = { ...await f.host.localPersonContext(project.reference), audience: "agent" as const };
+  const save = (input: HomeLayoutSave) => client.invoke(caller, { ...homeLayoutActions.save, provider_id: SURFACES_PROVIDER_ID }, input);
+  await save({ layout: { blocks: [{ id: "a", kind: "piece", piece_id: "one" }] }, pieces: [{ piece_id: "one", content: { kind: "picture", ...kept, pixel_width: 1, pixel_height: 1, alt: "" } }] });
+  await save({ layout: { blocks: [] } });
+  assert.ok(openAssetBlobStore(f.home).record(kept.asset), "one step back would bring it back");
+  await save({ layout: { blocks: [{ id: "b", kind: "text", body: "" }] } });
+  assert.equal(openAssetBlobStore(f.home).record(kept.asset), null);
 });
 
 test("a drawing far larger than a click is saved, and a home carries what its hidden blocks hold", async t => {

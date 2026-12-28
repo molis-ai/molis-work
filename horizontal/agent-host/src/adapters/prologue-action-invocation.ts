@@ -11,7 +11,7 @@ import type { OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-
 import { ACTION_EFFECTS, CAPABILITY_FIELDS, SUGGEST_FIELDS, feedbackFor, GATEWAY_FEEDBACK, type GatewayFeedback } from "../gateway-prompts.js";
 import type { RoundParameterBranches, SkillReadPages } from "./prologue-action-tools.js";
 import { actionSchemaForModel, isIrreversible } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OFFER_CARD_ITEMS, type AgentActionClient, type AgentActionReviewControl, type AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentActionReviewControl, AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptReadDelivery } from "../material-instructions.js";
 import type { MaterialDispatch, SelectPrompt } from "../model-dispatch.js";
 import { SKILLS_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/skills";
@@ -114,7 +114,7 @@ export const suggestParameters = (acceptsMissing: boolean, takesCards = false) =
   input: capabilityInputSchema(SUGGEST_FIELDS.input.body),
   editable: { type: "array", items: { type: "string" }, description: SUGGEST_FIELDS.editable.body },
   ...(acceptsMissing ? { missing: { type: "array", items: { type: "object", properties: { field: { type: "string" }, question: { type: "string" } }, required: ["field", "question"] }, description: SUGGEST_FIELDS.missing.body } } : {}),
-  ...(takesCards ? { items: { type: "array", minItems: 2, maxItems: OFFER_CARD_ITEMS, items: CARD_ITEM, description: SUGGEST_FIELDS.items.body } } : {}),
+  ...(takesCards ? { items: { type: "array", minItems: 2, items: CARD_ITEM, description: SUGGEST_FIELDS.items.body } } : {}),
 }, required: takesCards ? ["title", "summary"] : ["title", "summary", "capability_id", "provider_id", "input"], additionalProperties: true });
 
 /**

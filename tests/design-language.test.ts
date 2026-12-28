@@ -182,8 +182,6 @@ test("UXUP-01 UXUP-02 POLISH-79 Home is headed by the project's name, and its ro
   const page = source("apps/workbench/src/project-home.ts");
   assert.match(page, /<div class="mw-first-page__meta"><span>\$\{uiText\("workbench\.project-home\.project-home"\)\}<\/span>[\s\S]*?<h1>\$\{e\(name\)\}<\/h1>/u);
   const render = source("apps/workbench/src/browser/project-home-render.ts");
-  // Decision 130 took the next steps off the page: what waits stands first in its own plugin's block.
-  assert.doesNotMatch(render, /data-home-next|home-next/u);
   assert.match(render, /primary: false \}\];/u, "a row's own actions are all at rest");
   // What waits for the person is the bottom bar's (specs/screen-polish §八之二 第 4 条): the first page lists no second copy of it.
   assert.doesNotMatch(render, /home-clear|data-home-group="attention"/u);

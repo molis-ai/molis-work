@@ -1,7 +1,7 @@
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { PRESENTATION_BLOCK_LOOKS, PRESENTATION_FORM_KINDS, type FormKind, type PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { HOME_BLOCK_FORMS, HOME_BLOCK_WIDTHS, HOME_PLATFORM_BLOCKS, surfaceCompositionActions, type HomeBlock, type HomeBlockContent, type HomeLayout, type HomeLayoutSave, type HomeLayoutState,
+import { HOME_BLOCK_FORMS, HOME_BLOCK_WIDTHS, HOME_PICTURE_HEIGHTS, HOME_PLATFORM_BLOCKS, surfaceCompositionActions, type HomeBlock, type HomeBlockContent, type HomeLayout, type HomeLayoutSave, type HomeLayoutState,
   type HomePiece, type HomePieceContent, type HomePlatformBlock, type HomeRowOverride, type SurfaceCorrectionInput } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { nonEmpty, ownerScope, projectJournal, runWriteTransaction, syncInvalid, type SurfaceCorrectionsDatabase, type WriteControl } from "./person-store.js";
@@ -53,7 +53,7 @@ function contentOf(value: Record<string, unknown>): HomeBlockContent | null | un
   }
   if (kind === "view") return nonEmpty(value.plugin_id) && nonEmpty(value.view_id) ? { kind, plugin_id: value.plugin_id, view_id: value.view_id } : null;
   if (kind === "text") return typeof value.body === "string" ? { kind, body: value.body } : null;
-  if (kind === "piece") return nonEmpty(value.piece_id) ? { kind, piece_id: value.piece_id } : null;
+  if (kind === "piece") return nonEmpty(value.piece_id) && flag(value.whole) ? { kind, piece_id: value.piece_id, ...(one(HOME_PICTURE_HEIGHTS, value.height) ? { height: value.height } : {}), ...(value.whole ? { whole: true as const } : {}) } : null;
   return isRecord(value.value) ? { kind, value: value.value } : null;
 }
 
@@ -230,6 +230,8 @@ function shownPieces(db: ReplicaDatabase, actor: string): string[] {
 export function homeLayoutOwner(db: ReplicaDatabase, projectId: string, actor: string) {
   return {
     ...ownerScope(projectId, HOME_LAYOUT_JOURNAL, 1024 * 1024),
+    // The person's own words stand in it (a text block, a block's name), where a slash is not a path.
+    kind: "authored" as const,
     read() {
       const row = db.prepare("SELECT layout_json, previous_json, updated_at FROM home_layouts WHERE actor_id=?").get(actor) as unknown as LayoutRow | undefined;
       return row ? wireOf(homeLayoutRow({ layout: JSON.parse(row.layout_json), ...(row.previous_json === null ? {} : { previous: { layout: JSON.parse(row.previous_json) } }),

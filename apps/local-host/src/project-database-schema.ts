@@ -119,7 +119,13 @@ export class LocalProjectDatabase extends LocalSqliteStorage {
     const candidateHome = home && partition ? fs.realpathSync(home) : undefined;
     if (candidateHome && partition) path = partitionDatabasePath(candidateHome, partition.partitionId);
     super(inspectDatabase(path, options.existingOnly ?? false, home), { fileMustExist: options.existingOnly });
-    this.replicationDatabase = { exec: sql => this.db.exec(sql), prepare: sql => this.db.prepare<ReplicaInputValue[], Record<string, ReplicaOutputValue>>(sql) };
+    const db = this.db;
+    this.replicationDatabase = {
+      get inTransaction() { return db.inTransaction; },
+      get open() { return db.open; },
+      exec: sql => db.exec(sql),
+      prepare: sql => db.prepare<ReplicaInputValue[], Record<string, ReplicaOutputValue>>(sql),
+    };
     shareReplicaTriggerDefinitions(this.db, this.replicationDatabase);
     try {
       if (!options.existingOnly) applySqliteBaseline(this.db, path, PROJECT_DATABASE_BASELINE);

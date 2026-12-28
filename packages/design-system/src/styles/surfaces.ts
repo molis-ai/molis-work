@@ -166,35 +166,44 @@ export const PRESENTATION_FORM_STYLES = `
  * page has it, so it is part of the sheet each of their frames gets.
  */
 export const PAGE_HEAD_STYLES = `
-  .plugin-stage-list[data-slot="directory-page"] { display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px; }
-  .plugin-stage-list[data-slot="directory-page"] > .mw-page-head { flex: none; margin-block-end: 6px; }
-  @container plugin-stage (max-width: 720px) {
-    .plugin-stage-list[data-slot="directory-page"] { padding-inline: var(--mw-page-insets, 12px); }
+  .plugin-stage-list[data-slot="directory-page"] {
+    display: flex; flex-direction: column; gap: 10px; padding-bottom: 12px;
+    > .mw-page-head { flex: none; margin-block-end: 6px; }
+    @container plugin-stage (max-width: 720px) { padding-inline: var(--mw-page-insets, 12px); }
   }
   [data-mw-open-directory]:not([data-mw-has-directory] *) { display: none; }
-  .mw-page-directory-rows { flex: 1; min-height: 0; overflow: auto; }
-  .mw-page-directory-rows:empty { display: none; }
-  .mw-page-directory-rows:empty + [role="status"] { padding: 16px 8px; color: var(--ink-soft); }
-  .mw-page-directory-rows > h2 { margin: 10px 8px 4px; font-size: 13px; color: var(--ink-soft); }
-  .mw-page-directory-rows > button {
-    width: 100%; min-height: 36px; display: flex; align-items: center; gap: 12px; padding: 6px 8px;
-    border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer;
-    &:hover { background: var(--nav-hover); }
-    > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    > small { color: var(--muted); }
-    @media (pointer: coarse) { min-height: 44px; }
+  .mw-page-directory-rows {
+    flex: 1; min-height: 0; overflow: auto;
+    &:empty { display: none; }
+    &:empty + [role="status"] { padding: 16px 8px; color: var(--ink-soft); }
+    > h2 { margin: 10px 8px 4px; font-size: 13px; color: var(--ink-soft); }
+    > button {
+      width: 100%; min-height: 36px; display: flex; align-items: center; gap: 12px; padding: 6px 8px;
+      border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: start; cursor: pointer;
+      &:hover { background: var(--nav-hover); }
+      > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      > small { color: var(--muted); }
+      @media (pointer: coarse) { min-height: 44px; }
+    }
   }
-  .mw-directory-views { display: flex; flex-wrap: nowrap; gap: 2px; max-width: 100%; overflow-x: auto; }
-  .mw-directory-views .mw-toggle { flex: none; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-  .mw-directory-views .mw-toggle small { font-size: 12px; color: var(--muted); }
-  .mw-directory-views .mw-toggle.is-current small { color: var(--ink-soft); }
+  .mw-directory-views {
+    display: flex; flex-wrap: nowrap; gap: 2px; max-width: 100%; overflow-x: auto;
+    .mw-toggle {
+      flex: none; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+      small { font-size: 12px; color: var(--muted); }
+      &.is-current small { color: var(--ink-soft); }
+    }
+  }
   .mw-page-head {
     container: mw-page-head / inline-size; position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-inline-size: 0;
     h1 { flex: 1 1 auto; min-inline-size: 0; margin: 0; overflow: hidden; color: var(--ink); font-size: 24px; line-height: 32px; font-weight: var(--weight-title, 600); letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }
     h1 small { margin-inline-start: 10px; color: var(--muted); font-size: 13px; font-weight: var(--weight-body, 400); letter-spacing: 0; }
   }
-  .mw-page-head__actions { display: flex; flex: none; align-items: center; gap: 4px; }
-  .mw-page-head__actions > .mw-btn--primary { margin-inline-start: 4px; }
+  .mw-page-head__actions {
+    display: flex; flex: none; align-items: center; gap: 4px;
+    > .mw-btn--primary { margin-inline-start: 4px; }
+    @media (pointer: coarse) { > .mw-btn--icon-only { min-inline-size: 44px; } }
+  }
   .mw-page-head__search { inline-size: 170px; }
   .mw-page-head__views { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-inline-size: 0; }
   @container mw-page-head (max-width: 520px) {
@@ -202,12 +211,13 @@ export const PAGE_HEAD_STYLES = `
     .mw-page-head__search { flex: 1 1 120px; inline-size: auto; }
   }
   .mw-page-head a.mw-menu__item { text-decoration: none; }
-  @media (pointer: coarse) { .mw-page-head__actions > .mw-btn--icon-only { min-inline-size: 44px; } }
   .mw-anchored-menu[popover] { position: fixed; inset: auto; margin: 0; overflow-y: auto; max-inline-size: calc(100vw - 32px); }
   /* The head has the page's one filled button; an empty list under it that repeats it steps down. Asked of the head alone: a rule that begins
      with a bare :has() makes the browser look the whole page over at every change. */
-  .mw-page-head:has(.mw-btn--primary) ~ * .mw-btn--primary:is(.mw-empty *) { border-color: transparent; background: var(--control-fill); color: var(--ink); }
-  .mw-page-head:has(.mw-btn--primary) ~ * .mw-btn--primary:is(.mw-empty *):hover:not(:disabled) { background: var(--nav-hover); }
+  .mw-page-head:has(.mw-btn--primary) ~ * .mw-btn--primary:is(.mw-empty *) {
+    border-color: transparent; background: var(--control-fill); color: var(--ink);
+    &:hover:not(:disabled) { background: var(--nav-hover); }
+  }
 `;
 
 /**

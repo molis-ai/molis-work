@@ -12,6 +12,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { prologueEffects } from "../horizontal/agent-host/dist/adapters/prologue-effects.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService, AssistantStore, composeAgentHost, LocalProjectDatabase, molisWorkHostProjectReference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -379,6 +380,39 @@ test("MEM-V0-A4-L Session observations are precise, sticky across ABA/failure, a
   const closing = lifecycle.observeWrites!([a]); await adapter.close();
   assert.throws(closing.assert_current, { code: "agent.memory_read_changed" });
   assert.throws(() => lifecycle.observeWrites!([a]), { code: "agent.capability_unavailable" }); closing.dispose();
+});
+
+test("an observation that lets the conversation go on stands through its own writes and falls to the first archive, also when that is refused or taken back", async () => {
+  const row = { version: 1, tombstoned: false, metadata: { state: "active", runs: [] as string[] } }, sent: string[] = [];
+  const storage = { get: async () => structuredClone(row), commit: async (input: { metadata: typeof row.metadata }) => { sent.push(input.metadata.state); row.metadata = input.metadata; row.version++; return structuredClone(row); } };
+  const effects = prologueEffects({ storage } as never), { storageGuard: guard } = effects;
+  /** As the SDK sends it: the guard first, then the Host's storage with the scoped kind. */
+  const write = async (operation: "commit" | "purge", metadata?: object) => {
+    const context = { operation, entries: [{ kind: "sessions", id: "a" }] }, settled = guard.onWriteStart?.(context as never);
+    try { await (await guard.beforeWrite?.(context as never) as (() => void) | undefined)?.(); if (operation === "commit") await effects.runtimeHost.storage.commit({ kind: "app~sessions", id: "a", expectedVersion: row.version, metadata } as never); } finally { settled?.(); }
+  };
+  const state = (observation: { assert_current(): void }) => { try { observation.assert_current(); return true; } catch (error) { assert.equal((error as { code: string }).code, "agent.memory_read_changed"); return false; } };
+  const both = () => [effects.observeSessionWrites(["a"], { goes_on: true }), effects.observeSessionWrites(["a"])] as const;
+  const round = both(); await write("commit", { state: "active", runs: ["next"] });
+  assert.deepEqual(round.map(state), [true, false], "the next round ends only an observation of every write");
+  await write("commit", { state: "archived", runs: ["next"] }); await write("commit", { state: "active", runs: ["next"] });
+  assert.deepEqual(round.map(state), [false, false], "restored since, it is not current again");
+  const refused = both();
+  await assert.rejects(effects.guardStorage({ beforeEffect: async () => { throw new Error("refused"); }, assert_current() {} }, () => write("commit", { state: "archived" })), /refused/);
+  assert.deepEqual([refused.map(state), sent], [[false, false], ["active", "archived", "active"]]);
+  const purged = both(); await write("purge"); assert.deepEqual(purged.map(state), [false, false]);
+});
+
+for (const how of ["archived under a caller's checks", "handed over"] as const) test(`a conversation ${how} ends an observation that lets it go on`, async t => {
+  const home = await mkdtemp(join(tmpdir(), "session-goes-on-"));
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.lifecycle", appVersion: "1.0.0" }, storageRoot: home, modelConfiguration: async () => null });
+  t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
+  const session = await adapter.createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project", plugin_id: "fixture", install_id: "install", role_id: "reader", title: "Observed" });
+  const lifecycle = adapter.sessionLifecycle!, observed = lifecycle.observeWrites!([session], { goes_on: true });
+  observed.assert_current();
+  if (how === "handed over") await lifecycle.handoff!(session, "next", "Observed, continued");
+  else await adapter.withEffect!({ beforeEffect: async () => {}, assert_current() {} }, () => lifecycle.archive(session));
+  assert.throws(observed.assert_current, { code: "agent.memory_read_changed" }); observed.dispose();
 });
 
 test("MEM-V0-A4-L nonempty task memory stays current after start returns and the actual tool requests another dispatch", { timeout: 40_000 }, async t => {

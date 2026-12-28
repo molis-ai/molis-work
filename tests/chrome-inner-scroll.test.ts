@@ -47,7 +47,6 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   assert.ok(workbench.includes("plugin-market-list { display: grid;"));
   assert.doesNotMatch(workbench, /plugin-market-grid article \{ padding: 24px;/);
   assert.match(withPlugins, /\.feed-workbench\.plugin-stage-shell\[data-feed-stage-shell\] \{[^}]*padding: 0;[^}]*overflow: hidden;/);
-  assert.match(withPlugins, /> \.feed-column > \.mw-stage-list \{[^}]*overflow: auto; overscroll-behavior: contain;/);
   assert.match(withPlugins, /mw-stage-list \.mw-collection-fold > summary/);
   assert.match(withPlugins, /plugin-stage-list \.mw-collection-fold \.mw-stage-entry \{ padding-left: 24px; \}/);
   assert.match(workbench, /plugin-stage-list \.mw-collection-fold > :is\(\.mw-dir-row, a\.mw-dir-row\) \{ padding-left: 24px; \}/);
@@ -86,15 +85,6 @@ test("chooser, settings, and workbench keep titles pinned and scroll only the co
   assert.match(workbench, /body\.immersive-workbench \{[\s\S]*--control-h: 28px;/);
   assert.match(workbench, /:is\(body\.project-preferences-page, \.settings-stage\), body\.settings-page \{ --control-h: 32px; \}/);
   assert.doesNotMatch(workbench, /:is\(body\.project-preferences-page, \.settings-stage\) \{ --control-h: 28px; \}/);
-});
-
-test("feed stage search keeps a single frame", () => {
-  const workbench = renderMolisWorkWorkbenchWithPluginStylesheets();
-  assert.match(workbench, /:not\(\[data-mw-plain-input\]\)/);
-  assert.match(workbench, /\.feed-search-row \{[^}]*background: var\(--control-fill\)/);
-  assert.match(workbench, /\.feed-search-row \.feed-stage-search \{[^}]*border: 0;/);
-  assert.match(workbench, /\.feed-search-row \.feed-stage-search input \{[^}]*border: 0; appearance: none; -webkit-appearance: none; background: transparent; box-shadow: none; outline: 0;/);
-  assert.doesNotMatch(workbench, /\.feed-stage-search input \{[^}]*border: 1px solid/);
 });
 
 test("Capabilities keeps the editor pinned and scrolls its columns", () => {

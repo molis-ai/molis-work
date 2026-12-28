@@ -196,6 +196,46 @@ test("104-2 SEC an unkeyed plugin refusal reads in its kind's shared words, neve
   }
 });
 
+test("sample note links retry only the same creation and never claim a detached link", { timeout: 60_000 }, async t => {
+  const definition = await loadSample();
+  const sample = { definition, localePacks: () => pluginLocaleReader(definition.manifest, path => readFileSync(new URL(path, SAMPLE), "utf8")) };
+  const home = await openTestHome(t, { host: { pluginFixtures: { project: [sample] } } });
+  const project = await home.createProject("Sample standing");
+  const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["storage:private", "materials:read"] };
+  const views = await home.host.inspectActions(person, project.reference);
+  const own = views.filter(view => view.provider.plugin_id === PLUGIN && view.availability.available);
+  const view = (name: string) => own.find(item => item.capability_id === id(name))!;
+  const call = async <O>(name: string, input: unknown) => await home.host.actionClient(project.reference).invoke(person, { capability_id: view(name).capability_id, provider_id: view(name).provider.provider_id }, input) as O;
+
+  const subject = { kind: "page", id: "doc:1" }, other = { kind: "page", id: "doc" };
+  const request = { subject, name: "Notes", request_id: "saved:1" };
+  const create = (input: unknown) => call<{ targets: { kind: string; id: string }[] }>("attach.create", input);
+  const first = await create(request), target = first.targets[0]!;
+  assert.equal(first.targets.length, 1);
+  assert.deepEqual(await call("attach.list", { subject }), first);
+  const revision = async () => (await call<{ revision: string }>("notes.read", { subject_id: target.id })).revision;
+  const before = await revision();
+  assert.deepEqual(await create(request), first);
+  const changed = { code: "notes.attachment_changed", text_key: "notes.error.attachment-changed" };
+  await assert.rejects(create({ ...request, subject: other }), changed);
+  await assert.rejects(create({ ...request, name: "Other name" }), changed);
+  assert.deepEqual(await call("attach.list", { subject: other }), { targets: [] });
+  assert.equal(await revision(), before, "replaying a request did not invalidate an open review");
+  for (const action of ["attach.release", "attach.bind"]) {
+    await assert.rejects(call(action, { subject, target: { ...target, kind: "page" } }), { code: "notes.not_found" });
+  }
+  assert.deepEqual(await call("attach.list", { subject }), first);
+  await call("attach.release", { subject, target });
+  await assert.rejects(create(request), changed);
+  assert.deepEqual(await call("attach.list", { subject }), { targets: [] });
+
+  const one = await create({ subject, name: "Notes" });
+  const two = await create({ subject: other, name: "1:Notes" });
+  assert.notEqual(one.targets[0]?.id, two.targets[0]?.id, "colons in names and ids do not join unrelated requests");
+  assert.deepEqual(await call("attach.list", { subject: other }), two);
+  assert.deepEqual(await call("attach.list", { subject }), one);
+});
+
 test("PEQ-05: in a project the sample's declarations are the person's to use, and MCP reads its resume summary like any plugin's", { timeout: 60_000 }, async t => {
   const original = await loadSample();
   const removed: { kind: string; id: string }[] = [];

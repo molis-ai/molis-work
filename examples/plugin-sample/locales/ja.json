@@ -50,6 +50,7 @@
     "notes.attach.noun": "サンプルメモ",
     "notes.clear.choice": "すべて削除",
     "notes.error.result-missing": "このサンプル結果は見つかりません。もう一度保存してからお試しください。",
+    "notes.error.attachment-changed": "元の関連付けと今回の指定が一致しません。一覧を更新して、関連付けるメモを選び直してください。",
     "notes.error.note-missing": "このサンプルメモが見つかりません。",
     "notes.error.greeting-invalid": "あいさつは {limit} 文字以内で入力してください。",
     "notes.main.title": "ローカルプラグインサンプル",

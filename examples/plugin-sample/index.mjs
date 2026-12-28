@@ -5,6 +5,7 @@ import manifest from "./manifest.json" with { type: "json" };
 
 const GREETING_LIMIT = 80;
 const noteErrors = defineErrorCodes("notes", {
+  attachment_changed: "conflict",
   file_empty: "invalid",
   file_unsupported: "invalid",
   not_found: "not_found",
@@ -160,10 +161,12 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, due, ui) {
         const row = tx.get("SELECT revision, notes_json FROM sample_notes_state WHERE id = 1");
         const state = row ? { revision: Number(row.revision ?? 0), notes: JSON.parse(String(row.notes_json ?? "[]")) } : { revision: 0, notes: [] };
         const outcome = mutate(state);
+        const notes = JSON.stringify(state.notes);
+        if (notes === row?.notes_json) return outcome;
         state.revision += 1;
         tx.run(
           "INSERT INTO sample_notes_state (id, revision, notes_json) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, notes_json = excluded.notes_json",
-          [state.revision, JSON.stringify(state.notes)],
+          [state.revision, notes],
         );
         return outcome;
       });
@@ -171,6 +174,7 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, due, ui) {
     await context?.beforeEffect?.();
     const state = read();
     const outcome = mutate(state);
+    if (JSON.stringify(state) === storage.get("notes")) return outcome;
     state.revision += 1;
     storage.set("notes", JSON.stringify(state));
     return outcome;
@@ -190,6 +194,11 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, due, ui) {
   };
   const item = note => ({ subject: { kind: NOTE, id: note.id }, title: note.title, next_hint: "", status_label: t.text(note.bindings.length ? "notes.status.attached" : "notes.status.unattached"),
     open: { surface: pluginId, id: note.id } });
+  const attachmentKey = ({ kind, id }) => JSON.stringify([kind, id]);
+  const targetNote = (state, target) => {
+    if (target.kind !== NOTE) throw noteErrors.not_found("Not a sample note", { key: "notes.error.note-missing" });
+    return find(state, target.id);
+  };
   const attachedTo = (state, key) => ({ targets: state.notes.filter(note => note.bindings.some(binding => binding.key === key)).map(note => ({ kind: NOTE, id: note.id })) });
   const setting = layer => storage.get("setting:greeting:" + layer);
   const values = () => {
@@ -231,40 +240,45 @@ function sampleNotes(storage, projectDatabase, pluginId, materials, due, ui) {
     // 「挂到…」: another object hung on one of the sample's notes, in the platform's relation shape (`definePlacementRelationAction`):
     // both ends are subjects, and each part answers what the object is attached to after the call. Nothing of that object is copied.
     "attach.bind": async (context, input) => {
-      const key = input.subject.kind + ":" + input.subject.id;
-      await write(context, state => {
-        const note = find(state, input.target.id);
+      const key = attachmentKey(input.subject);
+      return write(context, state => {
+        const note = targetNote(state, input.target);
         if (!note.bindings.some(binding => binding.key === key)) note.bindings.push({ key, title: input.read?.title ?? "" });
+        return attachedTo(state, key);
       });
-      return attachedTo(read(), key);
     },
-    "attach.list": (_context, input) => attachedTo(read(), input.subject.kind + ":" + input.subject.id),
+    "attach.list": (_context, input) => attachedTo(read(), attachmentKey(input.subject)),
     "attach.release": async (context, input) => {
-      const key = input.subject.kind + ":" + input.subject.id;
-      await write(context, state => {
-        const note = find(state, input.target.id);
+      const key = attachmentKey(input.subject);
+      return write(context, state => {
+        const note = targetNote(state, input.target);
         note.bindings = note.bindings.filter(binding => binding.key !== key);
+        return attachedTo(state, key);
       });
-      return attachedTo(read(), key);
     },
     "attach.candidates": (caller, input) => {
-      const key = input.subject.kind + ":" + input.subject.id, notes = read().notes, on = note => note.bindings.some(binding => binding.key === key);
+      const key = attachmentKey(input.subject), notes = read().notes, on = note => note.bindings.some(binding => binding.key === key);
       return pageByKey(notes.map(note => ({ subject: { kind: NOTE, id: note.id }, current: on(note) })), input, 50,
         target => (target.current ? "0" : "1") + target.subject.id, pageCaller(caller), ["placement.candidates", input.subject.kind, input.subject.id]);
     },
     // A new note named so, with the object on it; the same request makes the same note. The new one is named first.
     "attach.create": async (context, input) => {
-      const key = input.subject.kind + ":" + input.subject.id, request = input.request_id ?? key + ":" + input.name;
-      const note = await write(context, state => {
-        let existing = state.notes.find(entry => entry.source_key === request);
-        if (!existing) {
-          existing = { id: "note-" + (state.revision + 1), title: input.name, source_key: request, bindings: [{ key, title: input.read?.title ?? "" }] };
-          state.notes.push(existing);
+      const key = attachmentKey(input.subject);
+      const request = JSON.stringify(input.request_id === undefined ? [key, input.name] : [input.request_id]);
+      return write(context, state => {
+        let note = state.notes.find(entry => entry.source_key === request);
+        if (note) {
+          if (note.source_subject !== key || note.title !== input.name || !note.bindings.some(binding => binding.key === key)) {
+            throw noteErrors.attachment_changed("The original note or its link no longer matches this request", { key: "notes.error.attachment-changed" });
+          }
+        } else {
+          note = { id: "note-" + (state.revision + 1), title: input.name, made_at: new Date().toISOString(),
+            source_key: request, source_subject: key, bindings: [{ key, title: input.read?.title ?? "" }] };
+          state.notes.push(note);
         }
-        return existing;
+        const after = attachedTo(state, key).targets.filter(target => target.id !== note.id);
+        return { targets: [{ kind: NOTE, id: note.id }, ...after] };
       });
-      const after = attachedTo(read(), key).targets.filter(target => target.id !== note.id);
-      return { targets: [{ kind: NOTE, id: note.id }, ...after] };
     },
     "resume.summary": () => {
       const all = read().notes, first = all[0];

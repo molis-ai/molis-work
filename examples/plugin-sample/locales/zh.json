@@ -50,6 +50,7 @@
     "notes.attach.noun": "示例便笺",
     "notes.clear.choice": "全部清空",
     "notes.error.result-missing": "该示例结果已不存在，请重新保存后再试。",
+    "notes.error.attachment-changed": "原来的关联与本次请求不符。请刷新列表，重新选择要关联的便笺。",
     "notes.error.note-missing": "找不到这张示例便笺。",
     "notes.error.greeting-invalid": "请输入不超过 {limit} 个字符的问候语。",
     "notes.main.title": "本地插件样例",

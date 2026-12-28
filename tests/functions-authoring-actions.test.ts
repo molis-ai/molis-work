@@ -51,6 +51,50 @@ test("a rule changed while its save was being checked does not save the unchecke
   } finally { release(); await rm(home, { recursive: true, force: true }); }
 });
 
+test("a concurrent rename is kept when saving the rule instructions", async t => {
+  const home = await mkdtemp(join(tmpdir(), "rule-rename-"));
+  const rules = createFunctionsService({ home, provider: NO_JUDGE });
+  t.after(async () => { rules.close(); await rm(home, { recursive: true, force: true }); });
+  const mine = rules.update(rules.create({ name: "Urgent", primitive: "noul" }).id, {
+    instructions: "Original", criteria: { true_description: "Yes", false_description: "No" },
+  });
+  const actions = new ActionService();
+  t.after(actions.registerProvider(functionsActionProvider({
+    read: operation => operation(rules), run: operation => operation(rules), modelAvailable: () => true, holdEdit: () => () => true,
+    checkSave: async () => { rules.update(mine.id, { name: "Respond today" }); return {}; },
+  })));
+  await actions.invoke(owner, authoring.update, { id: mine.id, patch: { instructions: "Check the deadline" } });
+  const saved = rules.get(mine.id);
+  assert.equal(saved.name, "Respond today");
+  assert.equal(saved.instructions, "Check the deadline");
+});
+
+for (const mode of ["use owner", "recommendation", "new namesake"] as const) test("changing only the " + mode + " during a check cannot validate another binding", async t => {
+  const home = await mkdtemp(join(tmpdir(), "rule-check-binding-"));
+  const rules = createFunctionsService({ home, provider: NO_JUDGE });
+  t.after(async () => { rules.close(); await rm(home, { recursive: true, force: true }); });
+  const criteria = [{ key: "keep", description: "Keep it" }, { key: "skip", description: "Skip it" }];
+  const declared = { declarer: "system.demo", use_id: "demo.note", rule: { function_key: "note_rule", name: "Note", instructions: "Decide", options: criteria, subject_kinds: ["note"] } };
+  rules.seedDeclaredRules([declared]);
+  const mine = rules.update(rules.createChoice({ name: "Note" }).id, {
+    instructions: "Original", criteria, ...(mode === "recommendation" ? { use_id: "agent.mcp" } : { use_id: declared.use_id, use_owner: declared.declarer }),
+  });
+  const actions = new ActionService();
+  const cleanup = actions.registerProvider(functionsActionProvider({
+    read: operation => operation(rules), run: operation => operation(rules), modelAvailable: () => true, holdEdit: () => () => true,
+    checkSave: async () => {
+      if (mode === "use owner") rules.update(mine.id, { use_owner: "system.elsewhere" });
+      if (mode === "recommendation") rules.update(mine.id, { action_map: { keep: { capability_id: "notes.keep", provider_id: "system.notes" } } });
+      if (mode === "new namesake") rules.chooseNamesake(declared.rule.function_key, mine.id, true);
+      return {};
+    },
+  }));
+  t.after(cleanup);
+  const patch = { instructions: "Unchecked", ...(mode === "new namesake" ? { subject_kinds: ["elsewhere"] } : {}) };
+  await assert.rejects(actions.invoke(owner, authoring.update, { id: mine.id, patch }), { code: "functions.conflict" });
+  assert.equal(rules.get(mine.id).instructions, "Original");
+});
+
 // M0 (coordinator ruling 2026-12-04): changing or deleting a saved rule asks the Host's one permission service for
 // `asset:edit:judgment-rule:<id>`. The person passes; an enabled plugin whose installation holds `functions:manage` passes on any rule (user
 // decision 103); any other caller needs the person's grant for that rule. Disabling the plugin or revoking the grant is heard at the very

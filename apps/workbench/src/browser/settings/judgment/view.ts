@@ -135,7 +135,9 @@ function renderRuleMap(context: Context, fields: Fields, rec: Rule) {
         ),
       );
     });
-    const current = agentDest ? fields.actionRef(rec.action_map?.[row.key]) : rec.option_map?.[row.key] || row.key;
+    const current = agentDest
+      ? fields.actionRef(rec.action_map && Object.hasOwn(rec.action_map, row.key) ? rec.action_map[row.key] : undefined)
+      : rec.option_map && Object.hasOwn(rec.option_map, row.key) ? rec.option_map[row.key]! : row.key;
     if (current && ![...select.options].some((option) => option.value === current)) {
       select.append(el("option", "", say("workbench.client-render.original-action-unavailable-choose-again"), { value: current, disabled: true }));
     }
@@ -289,28 +291,36 @@ function namesakeSection({ function_key, name, own_id, choice }: Namesake) {
 }
 
 async function paintRuleUses(context: Context, rec: Rule) {
-  const { editor, usagesEl, write, destTitle } = context;
+  const { editor, usagesEl, write } = context;
   if (!usagesEl) return;
   const sequence = ++editor.usagesSeq;
   const current = () => editor.sel?.id === rec.id && sequence === editor.usagesSeq;
   const box = document.createDocumentFragment();
   const head = el("strong", "", say("workbench.client-render.usage-status"));
-  box.append(head);
+  usagesEl.replaceChildren(head);
   try {
     const [{ places }, { rules }] = await Promise.all([
       write<{ places: Place[] }>("GET", "/api/functions/" + encodeURIComponent(rec.id) + "/places"),
       write<{ rules: Namesake[] }>("GET", "/api/functions/namesakes"),
     ]);
     if (!current()) return;
-    const twin = rules.find((row) => row.function_key === rec.function_key || row.own_id === rec.id);
-    if (twin) box.append(namesakeSection(twin));
+    const matches = rules.filter(row => row.function_key === rec.function_key || row.own_id === rec.id);
+    for (const twin of matches) {
+      const section = namesakeSection(twin);
+      if (matches.some(other => other !== twin && other.name === twin.name)) {
+        section.prepend(el("p", "", say("workbench.connection-lines.judgment-rule-key", { key: twin.function_key })));
+      }
+      box.append(section);
+    }
     const shown = places.filter((place) => place.availability.available || place.state === "on" || place.state === "off" || place.use_id === rec.use_id);
     for (const place of shown) {
       const section = el("div", "capabilities-usage-target"), summary = el("p"), detail = el("p");
       if (place.href?.startsWith("/") && !place.href.startsWith("//")) summary.append(el("a", "", place.title, { href: place.href }));
       else summary.append(document.createTextNode(place.title));
       const on = place.state === "on";
-      detail.append(destTitle(place.use_id), " · ", el("span", "", say(PLACE_STATE[place.state])));
+      const ambiguous = shown.some(row => row.provider_id !== place.provider_id && (row.use_id === place.use_id || row.use_title === place.use_title));
+      const use = ambiguous ? say("workbench.scene-choice.title-from-plugin", { title: place.use_title, plugin: place.provider_title }) : place.use_title;
+      detail.append(use, " · ", el("span", "", say(PLACE_STATE[place.state])));
       section.append(summary, detail);
       if (!place.availability.available) section.append(el("p", "", unavailableText(place.availability)));
       const btnEl = actionButton(
@@ -338,7 +348,7 @@ async function paintRuleUses(context: Context, rec: Rule) {
           ),
         ),
       );
-    usagesEl.replaceChildren(box);
+    usagesEl.replaceChildren(head, box);
   } catch (error) {
     if (current()) {
       const status = el("p");
@@ -389,14 +399,16 @@ export function createView(context: Context, fields: Fields) {
   };
   const renderSamples = (rec: Rule) => {
     samplesEl.replaceChildren();
-    (rec.samples || []).forEach((sample) => {
+    (rec.samples || []).forEach((sample, index) => {
       const row = el("div", "capabilities-sample");
       row.dataset.sampleId = sample.id;
-      const load = actionButton(sample.label || say("workbench.client-render.load"), "ghost", "");
+      const name = sample.label || say("workbench.judgment-rules-client.sample-number", { number: index + 1 });
+      const load = actionButton(name, "ghost", "");
+      load.setAttribute("aria-label", say("workbench.client-render.load", { name }));
       load.dataset.sampleLoad = "true";
       const remove = el("button", "mw-btn mw-btn--ghost mw-btn--icon-only", null, { type: "button" });
       remove.dataset.sampleRemove = "true";
-      remove.setAttribute("aria-label", say("workbench.client-render.remove-sample"));
+      remove.setAttribute("aria-label", say("workbench.client-render.remove-sample", { name }));
       remove.innerHTML = '<svg aria-hidden="true"><use href="#icon-x"></use></svg>';
       row.append(load, remove);
       samplesEl.append(row);

@@ -17,7 +17,7 @@ export function bindJudgmentModel(box: HTMLElement, readPage: () => Promise<HTML
     old.replaceWith(fresh);
     if (focused) fresh.querySelector<HTMLElement>("button, select, a")?.focus({ preventScroll: true });
   };
-  const attempt = async (run: () => Promise<{ said: string; undo: () => Promise<unknown> }>) => {
+  const attempt = async (run: () => Promise<{ said: string; undo?: () => Promise<unknown> }>) => {
     const root = part()!, controls = root.querySelectorAll<HTMLButtonElement | HTMLSelectElement | HTMLInputElement>("button, select, input");
     const error = root.querySelector<HTMLElement>("[data-judgment-error]")!;
     error.hidden = true;
@@ -25,7 +25,7 @@ export function bindJudgmentModel(box: HTMLElement, readPage: () => Promise<HTML
     try {
       const { said, undo } = await run();
       await reread();
-      window.molisToast?.(said, { undo: async () => { await undo(); await reread(); } });
+      window.molisToast?.(said, undo ? { undo: async () => { await undo(); await reread(); } } : {});
     } catch (failure) {
       error.hidden = false;
       molisWorkRequest.show(error, failure);
@@ -70,7 +70,10 @@ export function bindJudgmentModel(box: HTMLElement, readPage: () => Promise<HTML
     const set = (own: boolean) => molisWorkRequest<{ rules: { function_key: string; name: string }[] }>("/api/functions/namesakes", { method: "POST", body: { function_key, own_id, use_own: own } });
     void attempt(async () => {
       const { rules } = await set(use_own), name = rules.find((rule) => rule.function_key === function_key)?.name ?? "";
-      return { said: t(use_own ? "workbench.connection-lines.judgment-own-chosen" : "workbench.connection-lines.judgment-declared-chosen", { name }), undo: () => set(!use_own) };
+      // An undecided pair already uses the declared rule. Keeping it never authorizes a switch to the other rule.
+      return use_own
+        ? { said: t("workbench.connection-lines.judgment-own-chosen", { name }), undo: () => set(false) }
+        : { said: t("workbench.connection-lines.judgment-declared-chosen", { name }) };
     });
   });
 }

@@ -12,11 +12,11 @@ const functionMeta = (rec: Rule) => {
   const line = String(rec.instructions || "").trim().split("\n")[0].trim();
   if (line) bits.push(line);
   if (rec.primitive === "choice" && Array.isArray(rec.criteria) && rec.criteria.length)
-    bits.push(rec.criteria.length + " " + globalThis.t.text("workbench.judgment-rules-client.options"));
+    bits.push(globalThis.t.text("workbench.judgment-rules-client.options", { count: rec.criteria.length }));
   if (rec.primitive === "score" && Array.isArray(rec.criteria) && rec.criteria.length)
-    bits.push(rec.criteria.length + " " + globalThis.t.text("workbench.judgment-rules-client.levels"));
+    bits.push(globalThis.t.text("workbench.judgment-rules-client.levels", { count: rec.criteria.length }));
   if ((rec.samples || []).length)
-    bits.push((rec.samples || []).length + " " + globalThis.t.text("workbench.judgment-rules-client.samples"));
+    bits.push(globalThis.t.text("workbench.judgment-rules-client.samples", { count: rec.samples.length }));
   if (rec.last_preview) bits.push(globalThis.t.text("workbench.judgment-rules-client.tried"));
   return bits.join(" · ") || globalThis.t.text("workbench.judgment-rules-client.no-description-yet");
 };
@@ -211,9 +211,10 @@ function applySavedRule(
   const { editor, titleEl, write } = context;
   const usesChanged = hooks.savedUses !== hooks.usageShape(saved);
   hooks.savedUses = hooks.usageShape(saved);
-  editor.sel = saved;
   hooks.savedBody = { ...hooks.savedBody, ...body };
-  if (revision === editor.editRevision) editor.dirty = false;
+  if (revision !== editor.editRevision) return saved;
+  editor.sel = saved;
+  editor.dirty = false;
   hooks.sayStatus(editor.dirty ? "workbench.client-records.changes-waiting-save" : "workbench.client-records.saved");
   hooks.clearUnfilled();
   titleEl.textContent = ruleTitle(editor.sel);
@@ -234,6 +235,8 @@ function applySavedRule(
 
 function closeRecordEditor(context: Context) {
   const { editor, bench, page, list } = context;
+  editor.selectSeq++;
+  editor.openingId = null;
   editor.sel = null;
   const next = page.address();
   next.searchParams.delete("rule");
@@ -354,7 +357,7 @@ function createRecords(context: Context, fields: Fields, view: View) {
     clearTimeout(editor.saveTick);
     editor.saveTick = undefined;
     const rec = editor.sel, revision = editor.editRevision;
-    if (!rec) return rec;
+    if (!rec || rec.declared_by || (!editor.dirty && !savingById.has(rec.id))) return rec;
     const savingId = rec.id;
     const form = draftBody(), base = hooks.savedBody, prev = savingById.get(savingId) || null;
     const operation = (async () => {
@@ -363,6 +366,13 @@ function createRecords(context: Context, fields: Fields, view: View) {
       const changed = (field: string) => JSON.stringify(form[field as keyof typeof form]) !== JSON.stringify(baseline?.[field as keyof typeof form]);
       const useChanged = USE_FIELDS.some(changed);
       const body = Object.fromEntries(Object.entries(form).filter(([field]) => changed(field) || (useChanged && USE_FIELDS.includes(field))));
+      if (!Object.keys(body).length) {
+        if (editor.sel?.id === savingId && revision === editor.editRevision) {
+          editor.dirty = false;
+          hooks.sayStatus("workbench.client-records.saved");
+        }
+        return prior || rec;
+      }
       if (editor.sel?.id === savingId) hooks.sayStatus("workbench.client-records.saving");
       const previous = hooks.savedBody ? { ...hooks.savedBody } : null;
       try {
@@ -392,7 +402,9 @@ function createRecords(context: Context, fields: Fields, view: View) {
     }
   };
   const queueSave = () => {
-    if (!editor.sel) return;
+    if (!editor.sel || editor.sel.declared_by) return;
+    editor.selectSeq++;
+    editor.openingId = null;
     const savingId = editor.sel.id;
     editor.dirty = true;
     editor.editRevision++;
@@ -420,6 +432,7 @@ function bindFormActions(context: Context, fields: Fields, view: View, records: 
     queueSave();
   });
   form.addEventListener("change", (event) => {
+    if ((event.target as Element).matches("[data-functions-palette-search], [data-functions-preview-input]")) return;
     if ((event.target as Element).matches("[data-functions-source]")) {
       if (editor.sel) {
         editor.sel = { ...editor.sel, subject_kinds: readKinds(), option_map: optionMap(), action_map: actionMap() };
@@ -497,29 +510,33 @@ function bindSamplesAndPreview(context: Context, view: View, records: Records) {
       remember(payload.function, origin);
       if (removedSample) {
         offerUndoAction(globalThis.t.text("common.control.undo"), removedSample.label || removedSample.input, async () => {
+          const revision = editor.editRevision;
           const restored = await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples", removedSample);
-          remember(restored.function, { id: origin.id, revision: editor.editRevision });
+          remember(restored.function, { id: origin.id, revision });
         });
       }
     } catch (error) {
       if (editor.sel?.id === origin.id) showNote(error, true);
     }
   });
-  bench.querySelector<HTMLButtonElement>("[data-functions-save-sample]")!.addEventListener("click", async () => {
-    if (!editor.sel) return;
-    const origin = { id: editor.sel.id, revision: editor.editRevision };
+  const saveSample = bench.querySelector<HTMLButtonElement>("[data-functions-save-sample]")!;
+  saveSample.addEventListener("click", async () => {
+    if (!editor.sel || saveSample.disabled) return;
+    const origin = { id: editor.sel.id, revision: editor.editRevision }, input = sampleText.value;
+    saveSample.disabled = true;
     try {
       await saveDraft();
-      remember((await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples", { input: sampleText.value })).function, origin);
+      if (editor.sel?.id !== origin.id) return;
+      remember((await write("POST", "/api/functions/" + encodeURIComponent(origin.id) + "/samples", { input })).function, origin);
     } catch (error) {
       if (editor.sel?.id === origin.id) showNote(error, true);
-    }
+    } finally { saveSample.disabled = false; }
   });
   let previewing = false;
   const previewBtn = bench.querySelector<HTMLButtonElement>("[data-functions-preview]")!;
   previewBtn.addEventListener("click", async () => {
     if (!editor.sel || previewing) return;
-    const previewId = editor.sel.id;
+    const previewId = editor.sel.id, revision = editor.editRevision, input = sampleText.value;
     previewing = true;
     bench.querySelectorAll<HTMLElement>("[data-functions-col=look], [data-functions-col=fn]").forEach((node) => { node.inert = true; });
     previewBtn.disabled = true;
@@ -528,8 +545,8 @@ function bindSamplesAndPreview(context: Context, view: View, records: Records) {
     try {
       await saveDraft();
       if (editor.sel?.id !== previewId) return;
-      const payload = await write("POST", "/api/functions/" + encodeURIComponent(previewId) + "/preview", { input: sampleText.value });
-      if (editor.sel?.id === previewId) remember(payload.function);
+      const payload = await write("POST", "/api/functions/" + encodeURIComponent(previewId) + "/preview", { input });
+      if (editor.sel?.id === previewId) remember(payload.function, { id: previewId, revision });
     } catch (error) {
       if (editor.sel?.id === previewId) {
         const { code } = error as { code?: string };
@@ -556,7 +573,7 @@ function bindRuleSelectionAndDest(context: Context, fields: Fields, view: View, 
   bench.addEventListener("molis-work:select-item", (event) => {
     const id = (event as CustomEvent<{ itemId: string }>).detail?.itemId;
     if (!id) { editor.selectSeq++; editor.openingId = null; return; }
-    if (editor.sel?.id === id) { bench.setAttribute("data-expanded", "true"); workspace.hidden = false; return; }
+    if (editor.sel?.id === id) { editor.selectSeq++; editor.openingId = null; bench.setAttribute("data-expanded", "true"); workspace.hidden = false; return; }
     if (editor.openingId === id) return;
     editor.openingId = id;
     const seq = ++editor.selectSeq;
@@ -573,13 +590,13 @@ function bindRuleSelectionAndDest(context: Context, fields: Fields, view: View, 
     const btnEl = (event.target as Element).closest<HTMLButtonElement>("[data-functions-place]")!;
     const args = btnEl && editor.configReads.get(btnEl);
     const twin = (event.target as Element).closest<HTMLButtonElement>("[data-functions-namesake]");
-    if (twin && editor.sel) {
+    if (twin && !twin.disabled && editor.sel && (twin.dataset.functionsNamesake === editor.sel.function_key || twin.dataset.own === editor.sel.id)) {
       const rec = editor.sel;
       twin.disabled = true;
       try {
         await req("POST", "/api/functions/namesakes", { function_key: twin.dataset.functionsNamesake, own_id: twin.dataset.own, use_own: twin.dataset.useOwn === "true" });
         if (editor.sel?.id === rec.id) await paintUses(editor.sel);
-      } catch (error) { twin.disabled = false; showNote(error, true); }
+      } catch (error) { if (editor.sel?.id === rec.id) { await paintUses(rec); if (editor.sel?.id === rec.id) showNote(error, true); } }
       return;
     }
     if (!args || btnEl.disabled || editor.sel?.id !== args.id) return;
@@ -612,7 +629,7 @@ function bindRuleSelectionAndDest(context: Context, fields: Fields, view: View, 
     const nextDest = destOf(dst, { ...editor.sel, ...ref });
     let nextOptionMap = dst && dst !== "agent.mcp" ? editor.sel.option_map || {} : {};
     if (prim(editor.sel) === "noul" && nextDest?.kind === "event" && (nextDest.option_ids || []).length >= 2 && !nextOptionMap.true && !nextOptionMap.false) {
-      const availableOpts = (nextDest.option_ids || []).filter((id) => optionOf(id, dst).availability?.available !== false);
+      const availableOpts = (nextDest.option_ids || []).filter((id) => optionOf(id, dst, ref).availability?.available !== false);
       if (availableOpts.length >= 2) nextOptionMap = { true: availableOpts[0], false: availableOpts[1] };
     }
     editor.sel = { ...editor.sel, ...ref, option_map: nextOptionMap, action_map: dst === "agent.mcp" ? editor.sel.action_map || {} : {} };

@@ -1,6 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { DatabaseSync } from "node:sqlite";
-import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
+import { isDeepStrictEqual } from "node:util";
+import { openHomeBlockDatabase, runImmediateTransaction } from "@molis-ai/molis-work-storage";
 import {
   AGENT_MCP_DESTINATION_ID, filterSuggestedOptionIds, functionOutputKeys, mapJudgmentChoice,
   type JudgmentRecord, type JudgmentRuleDescribe, type JudgmentRuleInvokeResult, type JudgmentRuleOutcome,
@@ -26,6 +27,8 @@ export interface FunctionsServiceOptions {
   readonly projectRules?: (projectId: string) => (record: JudgmentRuleRecord) => JudgmentRuleRecord | null;
   /** What the person reads a declared rule as, in their language: one of theirs with that name counts as its namesake. */
   readonly declaredTitle?: (record: JudgmentRuleRecord) => string | undefined;
+  /** Only for display, after the pair has been chosen by its actual title. */
+  readonly distinguishTitle?: (record: JudgmentRuleRecord, title: string) => string;
 }
 
 /** A declared rule and one of the person's own that has its name. */
@@ -134,17 +137,23 @@ export class FunctionsService {
 
   /** Declared rules that share their name with one of the person's own which could stand in for them. */
   namesakes(): NamesakeRules[] {
-    const rules = this.list(), own = rules.filter(rule => rule.declared_by === null && rule.name), decided = new Map(listReplacements(this.db).map(row => [row.function_key, row]));
-    return rules.flatMap(declared => {
+    const rules = this.list(), own = rules.filter(rule => rule.declared_by === null), decided = new Map(listReplacements(this.db).map(row => [row.function_key, row]));
+    const pairs = rules.flatMap(declared => {
       if (declared.declared_by === null) return [];
       const title = this.options.declaredTitle?.(declared) ?? declared.name, choice = decided.get(declared.function_key);
       // One in use is shown until they switch back, whatever it is called by now or in the language of this page.
-      const fits = own.filter(rule => (rule.name === title || rule.name === declared.name || choice?.in_use && rule.id === choice.own_id) && inOwnWords(declared, rule));
+      const fits = own.filter(rule => (rule.name && (rule.name === title || rule.name === declared.name) || choice?.in_use && rule.id === choice.own_id) && inOwnWords(declared, rule));
       // The one they chose, else the one they saved last (`list` gives the newest first).
       const match = fits.find(rule => rule.id === choice?.own_id) ?? fits[0];
       if (!match) return [];
-      return [{ function_key: declared.function_key, name: title, own_id: match.id,
+      return [{ declared, function_key: declared.function_key, name: title, own_id: match.id,
         choice: choice?.own_id !== match.id ? "undecided" as const : choice.in_use ? "own" as const : "declared" as const }];
+    });
+    return pairs.map(({ declared, ...pair }) => {
+      if (pairs.some(other => other.name === pair.name && other.declared !== declared)) {
+        pair.name = this.options.distinguishTitle?.(declared, pair.name) ?? pair.name;
+      }
+      return pair;
     });
   }
 
@@ -158,10 +167,15 @@ export class FunctionsService {
 
   /** Uses the person's own rule wherever the declared one is used, or the declared one again. Nothing that uses it is changed. */
   chooseNamesake(functionKey: string, ownId: string, useOwn: boolean): void {
-    const declared = getRuleByKey(this.db, functionKey), own = requireRule(this.db, ownId);
-    if (!declared || declared.declared_by === null) throw functionsErrors.not_found("Declared rule not found", { key: "common.error.not-found" });
-    if (useOwn && !inOwnWords(declared, own)) throw functionsErrors.invalid("This rule cannot stand in for the declared one", { key: "common.error.invalid" });
-    setReplacement(this.db, { function_key: functionKey, own_id: ownId, in_use: useOwn });
+    runImmediateTransaction(this.db, () => {
+      const declared = getRuleByKey(this.db, functionKey), own = requireRule(this.db, ownId);
+      if (!declared || declared.declared_by === null) throw functionsErrors.not_found("Declared rule not found", { key: "common.error.not-found" });
+      if (useOwn && !inOwnWords(declared, own)) throw functionsErrors.invalid("This rule cannot stand in for the declared one", { key: "common.error.invalid" });
+      if (!this.namesakes().some(row => row.function_key === functionKey && row.own_id === ownId)) {
+        throw functionsErrors.conflict("The pair of rules changed", { key: "common.error.conflict" });
+      }
+      setReplacement(this.db, { function_key: functionKey, own_id: ownId, in_use: useOwn });
+    });
   }
 
   get(id: string, projectId?: string): JudgmentRuleRecord {
@@ -214,26 +228,30 @@ export class FunctionsService {
     return activeRule(this.options, saveRulePreview(this.db, id, preview, stored.config_hash), projectId);
   }
 
-  async invoke(functionKey: string, input: string, context: { config_hash?: string; project_id?: string; signal?: AbortSignal; record_history?: boolean;
+  async invoke(functionKey: string, input: string, context: { config_hash?: string; project_id?: string; signal?: AbortSignal; record_history?: boolean; require_current?: boolean;
     before_evaluate?: (record: JudgmentRuleRecord) => void | Promise<void>; before_result?: (record: JudgmentRuleRecord) => void | Promise<void> } = {}): Promise<JudgmentRuleInvokeResult> {
     const current = effectiveRule(this.db, this.options, functionKey, context.project_id);
     if (context.config_hash !== undefined && context.config_hash !== current.config_hash) {
       throw functionsErrors.version_conflict("Bound rule version changed", { key: "common.error.conflict" });
     }
     await context.before_evaluate?.(current);
+    if (context.require_current) this.assertAsAsked(current, context.project_id);
     const result = await evaluateRule(this.provider, current, input, context.signal, context.project_id);
+    if (context.require_current) this.assertAsAsked(current, context.project_id);
     const outcome = outcomeOf(result);
     // A rule returns its authored symbols; only the consumer can decide
     // whether a referenced business action is currently authorized and prepared.
-    const targets = functionOutputKeys(current).map(key => current.option_map[key] ?? key);
+    const targets = functionOutputKeys(current).map(key => Object.hasOwn(current.option_map, key) ? current.option_map[key]! : key);
     const suggested = outcome === "ok" && current.use_id !== AGENT_MCP_DESTINATION_ID && (current.use_id || Object.keys(current.option_map).length)
       ? filterSuggestedOptionIds(targets, targets, mapJudgmentChoice(current, result)) : [];
     const outputKey = current.primitive === "choice" ? result.choice : current.primitive === "noul" && result.holds !== null ? result.holds ? "true" : "false" : null;
-    const action = outcome === "ok" && outputKey ? current.action_map?.[outputKey] : undefined;
+    const action = outcome === "ok" && outputKey && current.action_map && Object.hasOwn(current.action_map, outputKey) ? current.action_map[outputKey] : undefined;
     const recommended_actions = action ? [{ ...action }] : [];
     await context.before_result?.(current);
     context.signal?.throwIfAborted();
     result.assertCurrent?.();
+    // Authority and recommendation checks can wait long enough for a save or a different binding.
+    if (context.require_current) this.assertAsAsked(current, context.project_id);
     if (context.record_history !== false) recordJudgment(this.db, {
       function_key: current.function_key, function_config_hash: current.config_hash,
       subject: { kind: "mcp_invoke", id: current.function_key, ...(context.project_id ? { project_id: context.project_id } : {}) },
@@ -250,7 +268,8 @@ export class FunctionsService {
   assertAsAsked(asked: JudgmentRuleRecord, projectId?: string): void {
     const stored = this.getByKey(asked.function_key, projectId);
     if (!stored) throw new ActionError("actions.judgment_deleted", "Rule deleted while it answered", { text_key: "common.judgment-mismatch.judgment_deleted" });
-    if (this.asAsked(stored).config_hash !== asked.config_hash) throw new ActionError("actions.provider_changed", "Rule changed while it answered", { text_key: "common.error.conflict" });
+    const binding = (record: JudgmentRuleRecord) => [record.id, record.declared_by, record.config_hash, record.use_id, record.use_owner, record.subject_kinds, record.option_map, record.action_map];
+    if (!isDeepStrictEqual(binding(this.asAsked(stored)), binding(asked))) throw new ActionError("actions.provider_changed", "Rule changed while it answered", { text_key: "common.error.conflict" });
   }
 
   recordUseJudgment(input: RecordJudgmentInput): JudgmentRecord {

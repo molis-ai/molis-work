@@ -2,7 +2,7 @@
   "name": "@molis-ai/molis-work-module-judgment-rules",
   "version": "0.0.0",
   "private": true,
-  "description": "Published functions and judgment records.",
+  "description": "Judgment rules, samples and judgment records.",
   "type": "module",
   "license": "SEE LICENSE IN LICENSE",
   "engines": {

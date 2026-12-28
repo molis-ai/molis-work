@@ -329,9 +329,10 @@ export function mapJudgmentChoice(
 ): string | null {
   const map = record.option_map ?? {};
   if (record.primitive === "noul") {
+    if (typeof result.holds !== "boolean") return null;
     const key = result.holds ? NOUL_TRUE_MAP_KEY : NOUL_FALSE_MAP_KEY;
-    return map[key] ?? null;
+    return Object.hasOwn(map, key) ? map[key]! : null;
   }
   if (record.primitive !== "choice" || !result.choice) return null;
-  return map[result.choice] ?? result.choice;
+  return Object.hasOwn(map, result.choice) ? map[result.choice]! : result.choice;
 }

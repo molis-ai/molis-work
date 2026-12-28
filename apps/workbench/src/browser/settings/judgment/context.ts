@@ -57,8 +57,8 @@ export function createCatalog(editor: { sel: Use | null; cat: Catalog }, destKey
       (!row.provider_id || row.provider_id === dest?.provider_id)
     );
   };
-  const optionOf = (id: string, dst = destKey()): Option =>
-    editor.cat.options.find((row) => row.option_id === id && optionMatches(row, dst)) ||
+  const optionOf = (id: string, dst = destKey(), rec: Use | null = editor.sel): Option =>
+    editor.cat.options.find((row) => row.option_id === id && optionMatches(row, dst, rec)) ||
     editor.cat.options.find((row) => row.option_id === id && !row.destination_id) || {
       option_id: id,
       title: id,
@@ -69,7 +69,7 @@ export function createCatalog(editor: { sel: Use | null; cat: Catalog }, destKey
       subject_kinds: [],
       clickable: true,
     };
-  const optionTitle = (beh: Option) => (beh.source === "mcp" && beh.hint ? beh.hint.split(/[。.\n]/)[0] : beh.title);
+  const optionTitle = (beh: Option) => beh.title;
   const outputLabel = (rec: Rule, key: string) => {
     const beh = editor.cat.options.find(
       (row) => row.option_id === key && (!row.destination_id || optionMatches(row, rec.use_id, rec)),

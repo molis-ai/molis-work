@@ -282,9 +282,10 @@ function renderImageModel(view: ModelSettingsModel["image_model"]): string {
 }
 
 /** A plugin's rule and one of the person's own with its name are asked about once; which of them is in use can be changed on the rule's own page. */
-const renderNamesake = ({ function_key, own_id, name }: JudgmentSettingsView["namesakes"][number]) => {
+const renderNamesake = ({ function_key, own_id, name }: JudgmentSettingsView["namesakes"][number], ambiguous: boolean) => {
   const answer = (own: boolean, label: string) => renderButton({ label, size: "sm", variant: own ? "secondary" : "ghost", attrs: { "data-judgment-namesake": function_key, "data-own": own_id, "data-use-own": String(own) } });
   return renderSettingRow({ name: uiText.text("workbench.connection-lines.judgment-same-name", { name }),
+    hint: ambiguous ? uiText.text("workbench.connection-lines.judgment-rule-key", { key: function_key }) : undefined,
     control: answer(false, uiText.text("workbench.connection-lines.judgment-keep")) + answer(true, uiText.text("workbench.connection-lines.judgment-use-mine")) });
 };
 
@@ -309,7 +310,8 @@ function renderJudgment(view: JudgmentSettingsView | undefined): string {
       control: current || options.length || typesafe ? `<select class="mw-select" data-judgment-pick aria-label="${uiText("workbench.connection-lines.judgment-which")}">${choices}</select>` : "" })}
     ${typesafe ? `<form class="model-judgment-key" data-judgment-key="${escapeHtml(JSON.stringify(typesafe))}" hidden><input class="mw-input" type="password" autocomplete="off" required placeholder="${key}" aria-label="${key}">${renderButton({ label: uiText.text("workbench.connection-lines.save-key"), type: "submit" })}</form>` : ""}
     <p class="settings-form-error" data-judgment-error role="alert" hidden></p>
-    ${view.namesakes.filter((one) => one.choice === "undecided").map(renderNamesake).join("")}
+    ${view.namesakes.filter((one) => one.choice === "undecided").map((row, _, rows) => renderNamesake(row,
+      rows.some(other => other !== row && other.name === row.name))).join("")}
   </div>`;
 }
 

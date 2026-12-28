@@ -111,7 +111,7 @@ export function judgmentConfigReplica(db: DatabaseSync, spaceId: string, authori
       return Object.keys(extras).length > 0 ? { ...extras, ...definition } : definition;
     },
     apply(id, data) {
-      const row = db.prepare("SELECT updated_at,config_hash,last_preview_json FROM judgment_rules WHERE id=?").get(id) as Record<string, unknown> | undefined;
+      const row = db.prepare("SELECT function_key,updated_at,config_hash,last_preview_json FROM judgment_rules WHERE id=?").get(id) as Record<string, unknown> | undefined;
       if (data === null) {
         db.prepare("DELETE FROM judgment_rules WHERE id=?").run(id);
         writeReplicaExtras(replicaDb, id, undefined);
@@ -124,7 +124,7 @@ export function judgmentConfigReplica(db: DatabaseSync, spaceId: string, authori
         updated_at: new Date(Math.max(Date.now(), Date.parse(String(row?.updated_at ?? incoming.created_at)) + 1)).toISOString(),
         last_preview: null, samples: [] });
       if (!row) insertRuleRow(db, record);
-      else updateRuleRow(db, record, record.config_hash === row.config_hash && typeof row.last_preview_json === "string" ? row.last_preview_json : null);
+      else updateRuleRow(db, record, String(row.function_key), record.config_hash === row.config_hash && typeof row.last_preview_json === "string" ? row.last_preview_json : null);
       writeReplicaExtras(replicaDb, id, Object.keys(extras).length > 0 ? extras : undefined);
     },
   });

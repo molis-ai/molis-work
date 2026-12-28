@@ -519,11 +519,11 @@ body.immersive-workbench :is(.ml-hold-dialog,.ml-item-page) .mw-btn--secondary:h
 .ml-item-contents-strip{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:10px;background:var(--desk);border:1px solid var(--line);font-size:13px}
 .ml-item-contents-strip[hidden]{display:none}
 
-/* Right sidebar 「这件事的东西」 */
+/* The block already supplies the right column's horizontal insets. */
 .side-item-contents{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden}
-.side-ic-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
-.side-ic-head strong{font-size:13px;font-weight:600;color:var(--ink);${ML_ELLIPSIS}}
-.side-ic-body{flex:1 1 auto;min-height:0;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:12px}
+.side-ic-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding-block:8px 12px;border-bottom:1px solid var(--line)}
+.side-ic-head strong{min-width:0;font-size:13px;font-weight:600;line-height:1.6;color:var(--ink);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.side-ic-body{flex:1 1 auto;min-height:0;overflow:auto;padding-block:10px;display:flex;flex-direction:column;gap:12px}
 .side-ic-group{display:flex;flex-direction:column;gap:4px}
 .side-ic-group-title{margin:0 4px 2px;font-size:11px;font-weight:500;color:var(--muted)}
 .side-ic-row{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:9px;border:1px solid var(--line);background:var(--paper);transition:background-color ${ML_HOVER}}

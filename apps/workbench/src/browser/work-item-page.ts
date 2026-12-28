@@ -321,8 +321,10 @@ function paintWorkItemContents(
     const retryHtml = stepOf(loadError) ? "" : `<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-ic-retry>${e(uiText.text("common.control.retry"))}</button>`;
     bodyHtml = `<div class="side-ic-error" role="alert"><p data-ic-error></p>${retryHtml}</div>` + (entries.length > 0 ? renderContentsEntries(entries) : "");
   } else bodyHtml = renderContentsEntries(entries);
-  root.innerHTML = `<div class="side-ic-head"><strong>${e(currentItemName || uiText.text("workbench.mainline.contents-title"))}</strong>`
-    + renderButton({ variant: "ghost", size: "sm", icon: "plus", label: uiText.text("workbench.mainline.add-things"), attrs: { "data-ic-add": currentItemId } })
+  const name = e(currentItemName || uiText.text("workbench.mainline.contents-title"));
+  const add = uiText.text("workbench.mainline.add-things");
+  root.innerHTML = `<div class="side-ic-head"><strong title="${name}">${name}</strong>`
+    + renderButton({ variant: "ghost", size: "sm", icon: "plus", iconOnly: true, label: add, attrs: { "data-ic-add": currentItemId, title: add } })
     + `</div><div class="side-ic-body">${bodyHtml}</div>`;
   if (phase === "error") {
     const errEl = root.querySelector<HTMLElement>("[data-ic-error]");

@@ -182,6 +182,23 @@ test("a linked folder belongs to one work item and remains available from that i
     await waitFor(opened);
     await settled();
     await centered(".ml-item-page-head");
+    const headerFits = () => evaluate(`(() => {
+      const button = document.querySelector('[data-ic-add="${item.item_id}"]');
+      const title = button.parentElement.querySelector('strong');
+      const action = button.getBoundingClientRect();
+      return title.textContent === ${JSON.stringify(name)} && title.clientWidth > 0 && title.scrollWidth <= title.clientWidth
+        && title.scrollHeight <= title.clientHeight && title.getBoundingClientRect().right <= action.left
+        && action.width > 0 && action.right <= button.closest('[data-side-block]').getBoundingClientRect().right
+        && !!button.ariaLabel && button.title === button.ariaLabel;
+    })()`);
+    assert.ok(await headerFits(), "the item name and add action both fit in the restored column");
     await shot("restored-item");
+    await browser.setViewport(800, 860);
+    await settled();
+    assert.ok(await headerFits(), "the item name can wrap beside the add action in a narrow column");
+    await shot("narrow-item");
+    await click(`[data-ic-add="${item.item_id}"]`);
+    await waitFor("document.querySelector('[data-pick-folder]')?.checkVisibility()");
+    await click("[data-pick-close]");
   });
 });

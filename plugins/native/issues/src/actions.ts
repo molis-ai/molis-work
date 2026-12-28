@@ -4,7 +4,7 @@ import { ActionError, actionErrorFromAvailability, assertCallerCurrent, bindActi
 import { planPromptMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { bindDirectoryListHandler, bindSearchEntriesHandler, collectPagesSync, createActionDefinition, createInFlightCoalescer, objectSchema as object, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindTitleDirectoryHandler, bindSearchEntriesHandler, collectPagesSync, createActionDefinition, createInFlightCoalescer, objectSchema as object, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
@@ -425,9 +425,9 @@ export function issueActionHandlers(store: IssueStore, currentPage: () => Promis
     bindActionHandler(issuesActions.discard, input => store.discard(input)),
     bindActionHandler(issuesActions.list, input => store.list(input)),
     // Issues has no closed state. The owner's list contains every remaining issue.
-    bindDirectoryListHandler(issuesActions.directoryList, () => [{
+    bindTitleDirectoryHandler(issuesActions.directoryList, () => [{
       rows: collectPagesSync(nextCursor => store.list({ cursor: nextCursor })).map(({ id: issueId, title: issueTitle }) => ({ id: issueId, title: issueTitle })),
-    }]),
+    }], { add: { label: { key: "issues.intake.issue.verb" }, target: "intake", id: "issue" } }),
     bindSearchEntriesHandler(issuesActions.searchEntries, () => collectPagesSync(nextCursor => store.list({ cursor: nextCursor })).map(issue => ({
       subject: { kind: "issue", id: issue.id }, revision: String(issue.version), title: issue.title, summary: searchText(issue.description, 400),
       updated_at: issue.updated_at, content: "context" as const, open: { surface: ISSUES_PLUGIN_ID, id: issue.id } }))),

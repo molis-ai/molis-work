@@ -40,6 +40,8 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
   const pages = new Map<string, string>(), folded = new Set<string>(), open = new Set<string>(), submitting = new Set<string>();
   const returned = new Map<string, ReturnedCard>(), status = new Map<string, { text: string; alert: boolean; error?: unknown }>();
   const saidErrors = new WeakMap<Element, unknown>();
+  /** What was last read out for each round: a redraw writes the same words into a new line and says nothing. */
+  const readOut = new Map<string, string>();
 
   const chosen = (card: HTMLElement): DeckChoice | null => {
     const saved = memory.choice(cardId(card));
@@ -85,9 +87,12 @@ export function reviewDecks(memory: ReviewMemory, busy: ReadonlySet<string>) {
   const drawStatus = (deck: HTMLElement, unknown: boolean) => {
     const line = one(deck, "[data-deck-status]"), said = status.get(deckRun(deck)) ?? (unknown ? { text: t.text("common.error.outcome-unknown"), alert: true, error: undefined } : null);
     if (!line) return;
-    line.hidden = !said; line.setAttribute("role", said?.alert ? "alert" : "status"); line.toggleAttribute("data-follow-head", Boolean(said?.alert));
+    line.hidden = !said; line.toggleAttribute("data-follow-head", Boolean(said?.alert));
     if (!said?.error) { saidErrors.delete(line); write(line, said?.text ?? ""); }
     else if (saidErrors.get(line) !== said.error) { molisWorkRequest.show(line, said.error); saidErrors.set(line, said.error); }
+    const run = deckRun(deck), words = said ? line.textContent ?? "" : "";
+    if (words && readOut.get(run) !== words) window.molisAnnounce?.(words, { urgent: said!.alert });
+    if (words) readOut.set(run, words); else readOut.delete(run);
   };
   const drawCard = (card: HTMLElement, page: string, locked: boolean) => {
     const id = cardId(card), choice = chosen(card), blocked = locked || busy.has(id), note = noteOf(card).trim();

@@ -258,15 +258,16 @@ test("OCL-09: clearing a plugin's data removes its records and the content of ca
   const f = fixture(t);
   const plugin = pluginCaller("notes", "notes-install");
   reporter(f.layer)(plugin, [{ fact: "notes.saved", outcome: "succeeded" }]);
-  f.layer.observed(agent(), write, done({ to: "notes" }, { id: 1 }));
+  f.layer.observed(agent(), write, done({ to: "notes" }, { id: 1 }, { noted_objects: [{ kind: "note", id: "n1" }] }));
   f.layer.observed(person({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, plugin_install_id: "notes-install" }), { ...write, capability_id: "todo.create", provider_id: "todo-install" }, done({ from: "notes" }, {}));
-  f.layer.observed(agent(), { ...write, capability_id: "todo.create", provider_id: "todo-install" }, done({ other: true }, {}));
+  f.layer.observed(agent(), { ...write, capability_id: "todo.create", provider_id: "todo-install" }, done({ other: true }, {}, { noted_objects: [{ kind: "todo_item", id: "t1" }] }));
   f.layer.flush();
   f.layer.purgePlugin({ plugin_id: "notes", install_ids: ["notes-install"], provider_ids: ["notes-install"] });
   const records = f.records();
   assert.equal(records.filter(record => record.owner.kind === "plugin").length, 0);
   const calls = records.filter(record => record.fact === "action.call");
   assert.deepEqual(calls.map(record => record.evidence.every(item => item.ref.kind === "missing" && item.ref.reason === "purged")), [true, true, false]);
+  assert.deepEqual(calls.map(record => record.subjects.map(subject => subject.kind)), [["action"], ["action"], ["action", "todo_item"]], "nor is it left on record which of its objects there were");
   assert.equal(f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get()!.n, 2);
   assert.ok(readCoverageGaps(f.db()).some(gap => gap.state === "purged" && gap.owner === "plugin:notes"));
 });

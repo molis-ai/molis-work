@@ -62,6 +62,7 @@ function cardHtml(tool: ReviewCardTool, row: SurfaceReview, held: string, summar
 export function bindReviewCard(tool: ReviewCardTool) {
   const { approval, tab, routePrefix } = tool;
   const deciding = new Set<string>();
+  const retryKeys = new Map<string, string>();
   let shown: SurfaceReview | null = null, drawnAs = "", reads = 0, reading = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -87,8 +88,12 @@ export function bindReviewCard(tool: ReviewCardTool) {
       approval.hidden = true;
       approval.innerHTML = "";
       shown = null;
+      retryKeys.clear();
       return;
     }
+    const prevSlot = shown ? `${shown.request.review_id}\u001f${shown.request.reference.version}` : null;
+    const nextSlot = `${row.request.review_id}\u001f${row.request.reference.version}`;
+    if (prevSlot && prevSlot !== nextSlot) retryKeys.delete(prevSlot);
     const held = tool.held(), as = JSON.stringify([held, row.decisions, row.request.reference.version]);
     const same = idOf(shown) === idOf(row);
     shown = row;
@@ -125,10 +130,16 @@ export function bindReviewCard(tool: ReviewCardTool) {
   const decide = async (decision: "approve" | "reject", how: { lifespan: "once" } | { remember: "permanent" } | Record<string, never> = {}, before?: { save(): Promise<string | undefined>; fallback: string }) => {
     const id = idOf(shown), version = shown?.request.reference.version;
     if (!id || deciding.has(id)) return;
+    if (decision === "approve" && tool.held()) {
+      if (shown) draw(shown);
+      return;
+    }
     deciding.add(id);
     paintBusy();
     const fallback = globalThis.t.text("workbench.side-panel-review.answer-not-sent");
+    const slot = `${id}\u001f${version ?? ""}`;
     let saved: string | undefined;
+    let sentKey = false;
     try {
       saved = await before?.save();
       if (before && saved === undefined) {
@@ -136,10 +147,23 @@ export function bindReviewCard(tool: ReviewCardTool) {
         void refresh(true);
         return;
       }
+      const held = decision === "approve" ? tool.held() : "";
+      if (held) {
+        if (saved) tool.fail(undefined, held, saved);
+        if (shown) draw(shown);
+        return;
+      }
+      const key = retryKeys.get(slot) ?? globalThis.crypto?.randomUUID?.();
+      if (key) {
+        retryKeys.set(slot, key);
+        sentKey = true;
+      }
       const answer = await molisWorkRequest<{ receipt: AgentReviewReceipt }>(`${routePrefix}/api/agent/reviews/decide`, {
         body: { review_id: id, version, decision, ...how },
+        ...(key ? { key } : {}),
         fallback,
       });
+      retryKeys.delete(slot);
       const receipt = answer?.receipt;
       if (receipt?.review_id !== id || receipt.status !== (decision === "approve" ? "approved" : "rejected")) {
         tool.fail(undefined, fallback, saved);
@@ -153,6 +177,7 @@ export function bindReviewCard(tool: ReviewCardTool) {
       if (idOf(shown) === id) draw(null);
       void refresh(true);
     } catch (error) {
+      if (sentKey && (error as { recovery?: unknown } | null)?.recovery !== "check_result") retryKeys.delete(slot);
       tool.fail(error, before && !saved ? before.fallback : fallback, saved);
     } finally {
       deciding.delete(id);

@@ -42,6 +42,7 @@ test('a copy this device could not take in, and never had, is not deleted elsewh
   const f = fixture(), incoming = { operationId: 'remote:1', key: 'item', base: 0, revision: 1, value: { newer: true } };
   f.doc.replica.receive(incoming);
   assert.equal(f.doc.replica.conflicts().length, 1);
+  assert.equal(f.doc.replica.inspectConflict!('item')!.local_deletion, undefined);
   f.doc.replica.resolve('item', 'local', 1);
   assert.deepEqual([f.doc.replica.counts(), f.doc.replica.next()], [{ pending: 0, conflicts: 0 }, null]);
   const [kept] = f.doc.replica.recoveries!();
@@ -51,6 +52,7 @@ test('a copy this device could not take in, and never had, is not deleted elsewh
   // This person's own deletion still goes out when it meets a change made elsewhere.
   f.edit('own', 'first'); const own = f.doc.replica.next()!; f.doc.replica.acknowledge(own.key, own.operationId, 2);
   f.edit('own', null); f.doc.replica.receive({ operationId: 'remote:3', key: 'own', base: 2, revision: 3, value: 'changed there' });
+  assert.equal(f.doc.replica.inspectConflict!('own')!.local_deletion, true);
   f.doc.replica.resolve('own', 'local', 3);
   assert.deepEqual([f.doc.replica.next()!.key, f.doc.replica.next()!.value], ['own', null]);
 });
@@ -78,6 +80,7 @@ test('PCSYNC-14/15/16 document conflicts preserve both bodies, validate CAS choi
   f.doc.replica.resolve('item', 'remote', 2); assert.equal(f.doc.read().items[0]!.body, 'remote'); assert.equal(f.doc.replica.next(), null);
   const history = f.doc.replica.recoveries!()[0]!;
   assert.equal(f.doc.replica.inspectRecovery!(history.id)!.local, 'local');
+  assert.equal(f.doc.replica.inspectRecovery!(history.id)!.hasRemote, true);
   f.doc.replica.restoreRecovery!(history.id, 'local', 2); assert.equal(f.doc.read().items[0]!.body, 'local');
   assert.throws(() => f.doc.replica.restoreRecovery!(history.id, 'remote', 2), { code: "plugin.sync_conflict" });
   assert.ok(f.doc.replica.next());
@@ -86,6 +89,21 @@ test('PCSYNC-14/15/16 document conflicts preserve both bodies, validate CAS choi
   assert.equal(other.doc.read().items[0]!.body, 'first'); assert.doesNotMatch(JSON.stringify(other.doc.replica.conflicts()), /PRIVATE_DOCUMENT/);
   other.doc.replica.receive({ operationId: 'remote:1', key: 'item', base: 0, revision: 1, value: 'older' }, { retry: true });
   assert.equal(other.doc.replica.inspectConflict!('item')!.revision, 2);
+});
+
+test('a remote document deletion stays selectable when inspecting the retained event after reopening', () => {
+  const f = fixture();
+  f.edit('note', '保留  原文');
+  f.doc.replica.receive({ key: 'note', operationId: 'remove', base: 0, revision: 1, value: null });
+  f.doc.replica.resolve('note', 'local', 1);
+  const upload = f.doc.replica.next()!;
+  f.doc.replica.acknowledge('note', upload.operationId, 2);
+  const { replica } = f.open();
+  const saved = replica.inspectRecovery!(replica.recoveries!()[0]!.id)!;
+  assert.deepEqual([saved.hasRemote, saved.remote, saved.local], [true, null, '保留  原文']);
+  replica.restoreRecovery!(saved.id, 'remote', saved.revision);
+  assert.deepEqual(f.open().read().items, []);
+  assert.equal(replica.next()!.value, null);
 });
 
 // ARCV-12 keeps the public replica's diagnostic and the original storage bytes on a malformed read.

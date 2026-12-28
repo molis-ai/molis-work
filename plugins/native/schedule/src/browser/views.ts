@@ -113,7 +113,7 @@ export function nextMorning(): string {
 /** The page's head. It stays while the table under it is drawn again; with nothing yet, the empty page has the one button. */
 export function renderHead(state: ScheduleState): string {
   const total = count(state), some = Boolean(total || state.unread || state.heldUntil), hold = !some ? "" : renderButton({ label: state.heldUntil ? uiText.text("schedule.hold.release") : uiText.text("schedule.hold.until", { time: date(nextMorning(), "time") }), variant: "ghost", attrs: { "data-schedule-act": state.heldUntil ? "release" : "hold" } });
-  return renderPageHead({ title: uiText.text("schedule.directory.name"), ...(total ? { count: state.next ? `${total}+` : String(total) } : {}), ...(some ? { actions: hold + addButton() } : {}), more: { id: "schedule-page-more", help: true } });
+  return renderPageHead({ directory: true, title: uiText.text("schedule.directory.name"), ...(total ? { count: state.next ? `${total}+` : String(total) } : {}), ...(some ? { actions: hold + addButton() } : {}), more: { id: "schedule-page-more", help: true } });
 }
 
 /** Above the table while no model is chosen: how many of the Assistant's cannot run, which comes first, and the one way on. */
@@ -185,9 +185,11 @@ export function renderOther(row: AutomaticRow): string {
 
 export function renderForm(draft: Draft): string {
   const modes = (["repeat", "once"] as const).map(mode => `<button type="button" class="mw-toggle" aria-pressed="${draft.mode === mode}" data-schedule-mode="${mode}">${uiText(mode === "once" ? "schedule.form.once" : "schedule.form.repeat")}</button>`).join("");
-  const when = draft.mode === "repeat" ? `<div data-schedule-recurrence></div>`
+  const when = draft.mode === "repeat" ? `<details class="sch-repeat"${draft.id ? " open" : ""}>
+      <summary><span data-schedule-timing></span>${icon("chevron-down")}</summary>
+      <div data-schedule-recurrence></div></details>`
     : `<div class="sch-once">${renderInput({ type: "date", value: draft.date, attrs: { name: "date", "data-mw-date": true, min: localDate(), "aria-label": uiText.text("schedule.form.date") } })}${renderInput({ type: "time", value: draft.time, attrs: { name: "time", "aria-label": uiText.text("schedule.form.time") } })}</div>`;
-  return `${draft.id ? "" : `<h2 class="sch-new-title">${uiText("schedule.form.new-title")}</h2>`}<form class="sch-form" data-schedule-form novalidate>
+  return `${draft.id ? "" : `<h2 class="sch-new-title">${uiText("schedule.action.new")}</h2>`}<form class="sch-form" data-schedule-form novalidate>
     <label class="sch-field"><span>${uiText("schedule.form.instructions")}</span><textarea class="mw-input" name="instructions" rows="3" placeholder="${uiText("schedule.form.instructions-placeholder")}">${esc(draft.instructions)}</textarea><small>${uiText("schedule.form.instructions-hint")}</small></label>
     <label class="sch-field"><span>${uiText("schedule.form.name")}</span>${renderInput({ value: draft.title, placeholder: uiText.text("schedule.form.name-placeholder"), attrs: { name: "title", autocomplete: "off" } })}</label>
     <div class="sch-field"><span>${uiText("schedule.detail.when")}</span><span class="mw-toggle-group" data-slot="toggle-group" role="group" aria-label="${uiText("schedule.detail.when")}">${modes}</span></div>

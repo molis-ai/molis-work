@@ -16,7 +16,7 @@ export type Message = LingguangMessage;
 export type Scope = UiClientScope;
 
 /** What the workbench hands 灵光's client: the shared host fields it uses, the mount scope and the closing registration. */
-export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "onRefresh" | "onOpenRecord" | "placeKey" | "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor" | "showToast"> {
+export interface LingguangHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "onRefresh" | "onOpenRecord" | "placeKey" | "pickMaterialText" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "surfaceFor" | "showToast"> {
   mountPluginClient(root: HTMLElement): Scope | null;
   readonly view: Pick<UiPageView<HTMLElement>, "onClosing">;
 }
@@ -125,8 +125,6 @@ export interface LingguangPage {
   placed(detail: { verb: string; title: string; object: { kind: string; id: string } }): void;
   // Installed by the editor part.
   fillEditor(record: Spark): void;
-  /** Reads the whole spark and opens it in the editor; false when it is no longer there. */
-  openRecord(id: string): Promise<boolean>;
   resumeEditor(id: string): void;
   closeWorkspace(): void;
   save(): Promise<Spark | null>;
@@ -136,8 +134,6 @@ export interface LingguangPage {
   dropBlank(id: string | undefined): Promise<void>;
   leaveBlank(): Promise<void>;
   leaveOnFold(): void;
-  // Installed by the commands: opens the spark the person chose in the list.
-  pick(id: string): Promise<void>;
   // Installed by the list part.
   loadList(signal?: AbortSignal, more?: boolean): Promise<void>;
   renderList(): void;

@@ -40,8 +40,19 @@ interface Mounted { readonly lifetime: FrameScope; key: string; ticket: number; 
 
 const RECOVERY = "[data-agent-review-inspect],[data-review-said],[data-review-recheck],[data-review-confirm-not],[data-review-acknowledge],[data-review-undo-not]";
 const ROW = "[data-agent-review-item]";
+const SUMMARY = "[data-deck-summary]";
 const rowOf = (node: Element) => node.closest<HTMLElement>(ROW)!;
-const placesOf = (root: HTMLElement) => new Map(all(root, ROW).filter(row => row.getClientRects().length).map(row => [cardId(row), row.getBoundingClientRect().top]));
+const summaryId = (deck: HTMLElement) => `deck-summary\u001f${deckRun(deck)}`;
+const placeId = (node: HTMLElement): string | null => {
+  if (node.hasAttribute("data-agent-review-item")) return cardId(node);
+  const deck = node.closest<HTMLElement>("[data-agent-review-deck]");
+  return deck ? summaryId(deck) : null;
+};
+const placesOf = (root: HTMLElement) => new Map(
+  all(root, `${ROW},${SUMMARY}`)
+    .filter(node => node.getClientRects().length)
+    .flatMap(node => { const id = placeId(node); return id ? [[id, node.getBoundingClientRect().top] as const] : []; }),
+);
 const feedbackOf = (row: HTMLElement) => row.querySelector<HTMLTextAreaElement>("[data-agent-review-feedback]");
 /** The line under a card that says what went wrong there; one per place, `mark` its attribute. */
 const errorLine = (place: HTMLElement, mark: string, className = "") => {
@@ -188,15 +199,19 @@ export function agentReviews(host: AgentReviewHost): ShowReviews {
       const pressed = event.target as Element, at = <T extends HTMLElement = HTMLButtonElement>(selector: string) => pressed.closest<T>(selector);
       if (at("[data-review-more]")) { state.more += 50; void state.again(); return; }
       if (!event.isTrusted || !state.control.lifetime.visible) return;
-      const card = pressed.closest<HTMLElement>(ROW) ?? deckOf(pressed)?.querySelector<HTMLElement>(ROW);
-      if (host.pressAnswers && (event as MouseEvent).detail && card && state.slid.ids.has(cardId(card)) && event.timeStamp - state.slid.at < FRAMED_AREA_STEADY_MS) return;
+      const deck = deckOf(pressed);
+      const card = pressed.closest<HTMLElement>(ROW) ?? deck?.querySelector<HTMLElement>(`${ROW}:not([hidden])`) ?? null;
+      const slid = card
+        ? state.slid.ids.has(cardId(card))
+        : deck !== null && (state.slid.ids.has(summaryId(deck)) || all(deck, ROW).some(item => state.slid.ids.has(cardId(item))));
+      if (host.pressAnswers && (event as MouseEvent).detail && slid && event.timeStamp - state.slid.at < FRAMED_AREA_STEADY_MS) return;
       const permission = at("[data-agent-review-permission]");
       if (permission && host.permission) {
         const row = rowOf(permission);
         void host.permission(permission, cardId(row), row.dataset.agentReviewVersion!).then(changed => { if (changed && list.showing().current()) void state.again(); });
         return;
       }
-      const deck = deckOf(pressed), recovery = at(RECOVERY), tier = at("[data-agent-review-tier-off]"), answer = at("[data-agent-review-approve],[data-agent-review-reject]");
+      const recovery = at(RECOVERY), tier = at("[data-agent-review-tier-off]"), answer = at("[data-agent-review-approve],[data-agent-review-reject]");
       if (deck) answers.click(pressed, deck);
       else if (recovery) void recover(recovery, list);
       else if (tier) void turnTierOff(tier, list);

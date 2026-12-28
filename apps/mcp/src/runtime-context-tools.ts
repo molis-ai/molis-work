@@ -3,6 +3,7 @@ import type { MolisWorkProjectBindingScope, MolisWorkRuntimeContextResolution } 
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import type { ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, objectLink, PERSONAL_SPACE_PROJECT_ID, type ResumeItem, type ResumeSummary } from "@molis-ai/molis-work-contracts/platform/actions";
+import { tryUiText, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { mcpRefusalWords, type McpPresentationErrorFactory, type McpToolCallContext } from "./protocol.js";
 
 /**
@@ -42,6 +43,8 @@ export interface McpRuntimeContextPorts {
   requireHost(context: McpToolCallContext): MolisWorkRuntimeContextHost;
   /** Who these tools act as: the MCP client and the Runtime Session of this call, taken from the host and never from the arguments. */
   actorFor(host: MolisWorkRuntimeContextHost, context: McpToolCallContext): string;
+  /** Where the Host reads a notice for a successful call, in the language of that Home. */
+  readText?(key: string, host: MolisWorkRuntimeContextHost): string;
   authorizeBinding(projectId: string, host: MolisWorkRuntimeContextHost, context: McpToolCallContext): void;
   /** Deleting a project is the Host's one deletion service; it records `actorFor` as the actor. */
   deleteProject(request: McpProjectDeletionRequest, host: MolisWorkRuntimeContextHost, context: McpToolCallContext): Promise<ProjectDeletionResult>;
@@ -221,7 +224,9 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
         project_id: typeof arguments_.project_id === "string" ? arguments_.project_id : undefined,
       });
       ports.connection.clear(host.runtimeContext);
-      return JSON.stringify(result, null, 2);
+      if (!result.kept) return JSON.stringify(result, null, 2);
+      const message = ports.readText?.(result.kept.text_key, host) ?? tryUiText(result.kept.text_key) ?? UI_TEXT_UNAVAILABLE;
+      return JSON.stringify({ ...result, kept: { ...result.kept, message } }, null, 2);
     });
   }
 
@@ -247,11 +252,8 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
       delete_confirmed: arguments_.delete_confirmed === true,
       idempotency_key: stringArg(arguments_.idempotency_key),
     }, host, callContext);
-    await ports.catalogs.withCatalog(host.homeDirectory, (catalog) => {
-      if (catalog.resolveRuntimeContext(host.runtimeContext).status !== "bound") {
-        ports.connection.clear(host.runtimeContext);
-      }
-    });
+    // A different session may have asked for the deletion, or a folder default may still resolve.
+    ports.connection.clear({ deleted_project_id: result.deletion.project_id });
     return JSON.stringify(result, null, 2);
   }
 

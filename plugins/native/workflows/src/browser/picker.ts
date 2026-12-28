@@ -81,12 +81,12 @@ export function pickerRows(ui: Ui): string {
   const plugins = near.map(one => providerRow(ui, one)).join("") + (all.length > near.length ? row(t.text("workflows.pick.more"), { wf: "within-more" }, { glyph: "more" }) : "");
   // An empty workflow starts from a thing or a plugin; what works on earlier results comes once there is one, or by its name.
   return (ui.flow?.steps.length ? ownHere(ui).map(ownRow).join("") : "") + (things.length
-    ? `<div class="wf-columns"><div>${group(t.text("workflows.pick.things"))}${things.slice(0, FOUND).map(one => objectRow(ui, one)).join("")}</div><div>${group(t.text("workflows.pick.plugins"))}${plugins}</div></div>`
+    ? `${plugins ? '<button type="button" class="mw-btn mw-btn--secondary wf-providers" data-wf="providers">' + t("workflows.pick.by-plugin") + '</button>' : ""}<div class="wf-columns"><div>${group(t.text("workflows.pick.things"))}${things.slice(0, FOUND).map(one => objectRow(ui, one)).join("")}</div><div data-wf-providers>${group(t.text("workflows.pick.plugins"))}${plugins}</div></div>`
     : `${group(t.text("workflows.pick.plugins"))}<div class="wf-columns wf-columns--flow">${plugins}</div>`);
 }
 const objectRow = (ui: Ui, object: PickedObject) => row(object.title, { wf: "within-object", owner: object.owner, kind: object.kind, object: object.id }, { glyph: glyphOf(ui, object.owner, object.kind) ?? "file", note: object.group });
 
-export const pickerHtml = (ui: Ui, inline = false) => { const find = ui.menu?.kind === "thing" ? t("workflows.start.find") : t("workflows.pick.find"); return `<input class="mw-input" type="search" data-wf-query autocomplete="off" placeholder="${find}" aria-label="${find}" value="${esc(ui.query)}">${inline ? `<button type="button" class="wf-say-it" data-wf="ask-assistant">${icon("sparkles")}<span>${t("workflows.page.ask-assistant")}</span></button>` : ""}<div data-wf-rows>${pickerRows(ui)}</div>`; };
+export const pickerHtml = (ui: Ui, inline = false) => { const find = ui.menu?.kind === "thing" ? t("workflows.start.find") : t("workflows.pick.find"); return `<input class="mw-input" type="search" data-wf-query autocomplete="off" placeholder="${find}" aria-label="${find}" value="${esc(ui.query)}">${inline ? `<button type="button" class="wf-say-it" data-wf="ask-assistant">${icon("sparkles")}<span>${t(ui.flow ? "workflows.page.ask-assistant" : "workflows.page.create-and-ask")}</span></button>` : ""}<div data-wf-rows>${pickerRows(ui)}</div>`; };
 
 // ── One blank ──
 

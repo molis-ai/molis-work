@@ -240,7 +240,7 @@ export const materialsActions = /* @__PURE__ */ (() => ({
   capture: {
     capability_id: "materials.capture",
     operation: "command",
-    action: { title: "Pin project material", description: "Recheck the fingerprint and pin the whole text or selection as a work item. Return its reference and, if a port is provided, deliver it there in the same commit. Leave the source file unchanged.",
+    action: { title: "Pin project material", description: "Verify the file fingerprint or window cursor and save the full text or the selected passage as a snapshot. Return its reference and publish it to the requested port, if any, in the same transaction. Leave the source file unchanged.",
       kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent", audiences: ["user", "plugin"], subject_kinds: ["workspace", "file"], ...materialsReading,
       permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read"],
       input_schema: inputSchemaFor<MaterialsCaptureInput>()({ ...closed({ workspace_id: { type: "string", minLength: 1 }, path: filePath, fingerprint: { type: "string", minLength: 1 },
@@ -250,7 +250,7 @@ export const materialsActions = /* @__PURE__ */ (() => ({
   read: {
     capability_id: "materials.read",
     operation: "query",
-    action: { title: "Read a material reference", description: "Resolve a material reference under the caller's current authority. Use head to verify its target or text to include content. A folder reads as its one-level listing; a file with range.line reads those whole lines. Deny without disclosing data if unreadable. Pinned artifact versions also require artifact:read or the plugin equivalent artifacts:read.",
+    action: { title: "Read a material reference", description: "Resolve a material reference under the caller's current authority. Use head to verify its target or text to include content. A folder reads as its one-level listing; a current file with range.line reads those whole lines. Use a cursor only to read a text window of a current file without a range. Saved versions and selections already specify their extent and do not accept an additional range. Deny without disclosing data if unreadable. Pinned artifact versions also require artifact:read or the plugin equivalent artifacts:read.",
       kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: ["workspace", "file"], ...materialsReading,
       input_schema: inputSchemaFor<MaterialsReadInput>()(closed({ ref: MATERIAL_REF_SCHEMA, mode: { enum: ["head", "text"] }, cursor: cursorShape }, ["ref", "mode"])),
       output_schema: closed({ ref: MATERIAL_REF_SCHEMA, title: { type: "string" }, read_revision: { type: "string", minLength: 1 }, comparable: { type: "boolean" },
@@ -270,7 +270,7 @@ export const materialsActions = /* @__PURE__ */ (() => ({
   pinned: {
     capability_id: "materials.pinned",
     operation: "query",
-    action: { title: "View a pinned source", description: "Read a platform-pinned snapshot or selection by process item ID and version, with complete reference, title and summary. Return empty without a path if missing, not pinned by platform materials or owned by someone else. Read only.",
+    action: { title: "View a pinned source", description: "Look up each saved file or selection by version UUID. Return its reference, title and content digest, without the text. If unavailable or not readable, return only the supplied version and null fields, without a path.",
       kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "agent", "workflow", "mcp", "plugin"], subject_kinds: ["file"], ...materialsReading,
       result_items: { list: "items", id: "version.version_uuid", title: "title" },
       input_schema: inputSchemaFor<MaterialsPinnedInput>()(closed({ versions: { type: "array", minItems: 1, items: version } })),

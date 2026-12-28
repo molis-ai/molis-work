@@ -92,7 +92,7 @@ function notText(result: WorkspaceFileResult | WorkspaceWindowResult): ActionErr
     case "missing": return new ActionError("actions.subject_unavailable", "File missing", { text_key: "workbench.native-files.file-no-longer-exists" });
     case "denied": return new ActionError("actions.forbidden", "Workspace file read denied", { text_key: "workbench.materials-stage.error.path-unreadable" });
     case "changed": return new ActionError("actions.subject_changed", "File changed during read", { text_key: "workbench.materials-stage.error.read-changed" });
-    case "too-large": return new ActionError("actions.input_too_large", "File exceeds single read limit", { text_key: "workbench.materials-stage.error.read-limit", text_args: { size: Math.round(result.bytes / 1024), limit: Math.round(result.limit / 1024) } });
+    case "too-large": return new ActionError("actions.input_too_large", "File exceeds single read limit", { text_key: "workbench.materials-stage.error.read-limit", text_args: { size: result.bytes, limit: result.limit } });
     default: return new ActionError("actions.subject_incompatible", "Expected a text file", { text_key: "workbench.materials-stage.error.not-text" });
   }
 }
@@ -240,7 +240,7 @@ export function pinnedFile(caller: Pick<ActionExecutionContext, "actor_id"> & Pe
   if (!file) return { record, content: null, selection: undefined };
   const selection = record.artifact_type_id === FILE_TEXT_SELECTION_TYPE;
   const content = selection ? parseFileTextSelection(record.payload) : parseFileSnapshot(record.payload);
-  if (subjectId !== null && workspaceFileSubjectId(content.workspace.workspace_id, content.path) !== subjectId) throw new ActionError("actions.subject_mismatch", "Snapshot does not match the referenced file", { text_key: "common.error.invalid" });
+  if (subjectId !== null && workspaceFileSubjectId(content.workspace.workspace_id, content.path) !== subjectId) throw new ActionError("actions.subject_mismatch", "Snapshot does not match the referenced file", { text_key: "workbench.materials-stage.error.snapshot-mismatch" });
   if ((record.metadata[PERSON_ONLY_ITEM] === true || isCredentialPath(content.path.join("/"))) && !isDirectHuman(caller)) throw credentialPathForbidden();
   return { record, content, selection: selection ? { start: (content as FileTextSelection).start, end: (content as FileTextSelection).end } : undefined };
 }
@@ -278,6 +278,12 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
       state: revision === ref.pin.read_revision ? "ok" : "changed", ...(withText ? { text: names.join("\n") } : {}), ...(result.truncated ? { truncated: true as const } : {}) };
   }
   async function readRef(caller: ActionExecutionContext, ref: MaterialRef, withText: boolean, cursor?: string): Promise<MaterialsReadResult> {
+    // A saved selection already contains its exact text. It cannot acquire a different scope by
+    // adding a range to the reference. This reader can resolve whole lines of a live file only.
+    if (ref.range && (ref.pin.mode !== "current" || ref.range.line === undefined || ref.range.page !== undefined))
+      throw new ActionError("actions.input_invalid", "Unsupported file range", { text_key: "workbench.materials-stage.error.range-unsupported" });
+    if (cursor !== undefined && (!withText || ref.pin.mode !== "current" || ref.subject.kind !== WORKSPACE_FILE_SUBJECT_KIND || ref.range))
+      throw new ActionError("actions.input_invalid", "Cursor outside a windowed file read", { text_key: "workbench.materials-stage.error.cursor-invalid" });
     if (ref.subject.kind === WORKSPACE_FOLDER_SUBJECT_KIND) return readFolder(caller, ref, withText);
     // A fixed version is the 成果库's: the source owner checks its own permission, as every other reader of it does. snapshots are this
     // service's own process items, so the action's workspace:read is the whole gate for them.
@@ -288,8 +294,10 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
     if (ref.pin.mode === "snapshot" || ref.pin.mode === "fixed") {
       const system = ref.pin.mode === "snapshot", store = system ? ports.processItems : ports.artifacts;
       const { record, content, selection } = pinnedFile(caller, store.query.getArtifactVersion(projectId, ref.pin.version), ref.subject.id, system);
+      if (content && ref.subject.kind !== WORKSPACE_FILE_SUBJECT_KIND)
+        throw new ActionError("actions.subject_mismatch", "File version does not belong to this material kind", { text_key: "workbench.materials-stage.error.snapshot-mismatch" });
       if (!content && withText) throw new ActionError("actions.subject_incompatible", "Artifact is not a text material", { text_key: "workbench.materials-stage.error.open-artifact" });
-      const owned: MaterialRef = { subject: ref.subject, pin: ref.pin, ...(ref.range ? { range: ref.range } : {}) };
+      const owned: MaterialRef = { subject: ref.subject, pin: ref.pin };
       const named = content ? title(content.path, caller.locale) : typeof record.metadata.title === "string" && record.metadata.title ? record.metadata.title : readWorkbenchText("workbench.materials-stage.default-artifact-title", caller.locale);
       return { ref: owned, title: named, read_revision: record.content_digest, comparable: true, state: "ok",
         ...(withText && content ? { text: content.text } : {}), ...(selection ? { selection } : {}) };
@@ -303,12 +311,12 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
       state: ref.pin.mode === "current" && revision === ref.pin.read_revision ? "ok" : "changed", ...extra });
     // Whole lines of a file are cut from it read whole: every later read of the same reference gives the same lines of the same revision.
     const line = ref.range?.line;
-    if (line !== undefined && cursor !== undefined) throw new ActionError("actions.input_invalid", "A line range is read whole, without a cursor", { text_key: "common.error.invalid" });
     // Only its revision asked for, a document is not read for its words: the same bytes have the same fingerprint.
     const document = isDocumentFile(named.path.at(-1) ?? "");
-    const result = withText && cursor !== undefined ? null : await read(caller, named.workspace_id, named.path, !withText && document ? "text" : "words", document ? undefined : WORKSPACE_WINDOW_BYTES);
+    const result = withText && cursor !== undefined ? null : await read(caller, named.workspace_id, named.path, !withText && line === undefined && document ? "text" : "words", document ? undefined : WORKSPACE_WINDOW_BYTES);
     if (result && result.outcome === "text") {
-      if (line === undefined) return answer(result.fingerprint, withText ? { text: result.text, ...(result.truncated ? { truncated: true as const } : {}), ...(result.issues ? { issues: result.issues } : {}) } : {});
+      const coverage = { ...(result.truncated ? { truncated: true as const } : {}), ...(result.issues ? { issues: result.issues } : {}) };
+      if (line === undefined) return answer(result.fingerprint, withText ? { text: result.text, ...coverage } : {});
       const lines = wholeLines(result.text, line, ref.range?.length ?? 1);
       if (!lines) {
         // The lines are gone because the file changed since the reference was read: said as that change, so a caller that keeps what was
@@ -318,7 +326,7 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
         }
         throw new ActionError("actions.input_invalid", "Line range outside the file", { text_key: "workbench.materials-stage.error.selection-stale" });
       }
-      return answer(result.fingerprint, { ...(withText ? { text: lines.text } : {}), selection: lines.selection });
+      return answer(result.fingerprint, { ...(withText ? { text: lines.text } : {}), selection: lines.selection, ...coverage });
     }
     if (result && result.outcome !== "too-large") {
       if (!withText && line === undefined && "fingerprint" in result) return answer(result.fingerprint, {});

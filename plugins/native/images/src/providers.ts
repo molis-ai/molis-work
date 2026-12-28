@@ -57,9 +57,10 @@ export async function generateProviderImages(input: ImageProviderRequest, signal
 
 export function checkedImage(bytes: Buffer, advertisedMime?: string): ProviderImage {
   let mime: GeneratedImage["mime_type"];
-  if (bytes.length >= 24 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) && bytes.toString("ascii", 12, 16) === "IHDR") mime = "image/png";
+  // Latin-1 preserves every bit. Node's ASCII decoder masks the high bit of a byte before comparing it.
+  if (bytes.length >= 24 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) && bytes.toString("latin1", 12, 16) === "IHDR") mime = "image/png";
   else if (bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) mime = "image/jpeg";
-  else if (bytes.length >= 12 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") mime = "image/webp";
+  else if (bytes.length >= 12 && bytes.toString("latin1", 0, 4) === "RIFF" && bytes.toString("latin1", 8, 12) === "WEBP") mime = "image/webp";
   else throw imagesErrors.invalid_image("Unrecognized image signature", { key: "images.failure.invalid_image" });
   if (advertisedMime && advertisedMime !== "application/octet-stream" && advertisedMime.toLowerCase() !== mime) {
     throw imagesErrors.invalid_image("Image signature does not match the declared media type", { key: "common.error.upstream" });

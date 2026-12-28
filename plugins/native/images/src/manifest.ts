@@ -34,14 +34,14 @@ const PERMISSION_REASONS = {
   "artifact:read": { reason: "读取从工作资产包恢复的图片", key: "images.permission.artifact-read.reason" },
   "artifact:write": { reason: "将生图任务或单张图片保存为只读固定版本", key: "images.permission.artifact-write.reason" },
   "images:write": { reason: "在当前空间另存并编辑生图任务或图片副本", key: "images.permission.images-write.reason" },
-  "model:read": { reason: "查看模型设置中可用的图片生成模型（不读取地址和密钥）", key: "images.permission.model-read.reason" },
-  "images:read": { reason: "查看当前项目的生图任务、记录与已生成的图片", key: "images.permission.images-read.reason" },
+  "model:read": { reason: "查看已配置的生图模型及可用状态，不读取服务地址和密钥", key: "images.permission.model-read.reason" },
+  "images:read": { reason: "查看当前空间的生图任务、图片和另存的副本", key: "images.permission.images-read.reason" },
   "images:generate": { reason: "发起新的图片生成任务或停止本机等待", key: "images.permission.images-generate.reason" },
-  "model:invoke": { reason: "在你明确发起生成时调用所选的图片生成服务", key: "images.permission.model-invoke.reason" },
-  "images:files:write": { reason: "在本机保存和删除已生成的图片文件", key: "images.permission.images-files-write.reason" },
-  "images:delete": { reason: "删除已完成、失败或已取消的生图记录与图片", key: "images.permission.images-delete.reason" },
-  "storage:private": { reason: "在本机保存项目生成记录与图片文件", key: "images.permission.storage-private.reason" },
-  "actions:delegate": { reason: "将选中的图片保存到项目内支持接收文件的其他插件", key: "images.permission.actions-delegate.reason" },
+  "model:invoke": { reason: "使用已授权的生图服务生成图片，可能收费", key: "images.permission.model-invoke.reason" },
+  "images:files:write": { reason: "在本机保存和删除图片文件", key: "images.permission.images-files-write.reason" },
+  "images:delete": { reason: "删除生图记录、另存的副本及关联图片", key: "images.permission.images-delete.reason" },
+  "storage:private": { reason: "在本机保存当前空间的生图记录、图片和副本", key: "images.permission.storage-private.reason" },
+  "actions:delegate": { reason: "将所选图片的副本保存到可接收文件的插件", key: "images.permission.actions-delegate.reason" },
 } as const;
 
 export const IMAGES_UI_CONTRIBUTION_ID = "io.molis.work.native.images.ui.v1";
@@ -81,11 +81,11 @@ export const imagesManifest: PluginManifest = {
   permissions: localizeManifestPermissions([
     // Without it a job cannot save its images, so it is not one the person can leave out.
     ...IMAGES_ACTION_PERMISSIONS.map(permission => permission === IMAGES_FILES_WRITE
-      ? { permission, reason: "保存和删除本机生成的图片文件" } : { permission, reason: "图片动作" }),
-    { permission: "storage:private", reason: "保存项目生成记录和本机图片" },
+      ? { permission, reason: PERMISSION_REASONS["images:files:write"].reason } : { permission, reason: "图片动作" }),
+    { permission: "storage:private", reason: PERMISSION_REASONS["storage:private"].reason },
     // A picture restored from a work-assets bundle is kept by the 成果库; Images previews and compares it by reading it there.
     { permission: "artifact:read", reason: "读取从工作资产包恢复的图片" },
-    { permission: "actions:delegate", reason: "将选中的图片保存到项目内支持接收文件的其他插件" },
+    { permission: "actions:delegate", reason: PERMISSION_REASONS["actions:delegate"].reason },
   ], PERMISSION_REASONS),
   capabilities: { provides: [] },
   artifacts: { produces: imagePublications.produces, consumes: [] },

@@ -67,12 +67,16 @@ export interface ImagesState {
   /** The history row that opened the workspace, even if a draft or a new result replaces the selection. */
   openerJobId?: string;
   pending: Pending | null;
-  submitting: boolean;
+  submitting: Pending | null;
+  /** Edits and navigation made after Generate keep the page where the person left it. */
+  draftVersion: number;
+  /** Textareas display CR and CRLF as LF. Reusing or restoring an unchanged prompt keeps its original breaks. */
+  originalPrompt: string;
   cancelling: boolean;
   listSeq: number;
   loadSeq: number;
   resultSignature: string;
-  copyDraft?: { key: string; field: HTMLTextAreaElement; form: FormDraft; restored: Promise<boolean> };
+  copyDraft?: { key: string; original: string; field: HTMLTextAreaElement; form: FormDraft; restored: Promise<boolean> };
 }
 
 export interface ImagesPage {
@@ -124,9 +128,17 @@ export const sameModel = (one: PluginImageModelSelection, other: PluginImageMode
 
 /** Parses `1024x1024` or `3:2` into positive width/height pairs; values like `auto` return null. */
 export function parseDimensions(value: string): [number, number] | null {
-  const [width, height] = value.split(/[x:]/u).map(Number);
-  return width && height ? [width, height] : null;
+  const parts = value.split(/[x:]/u);
+  if (parts.length !== 2) return null;
+  const width = Number(parts[0]), height = Number(parts[1]);
+  return width > 0 && height > 0 && Number.isFinite(width) && Number.isFinite(height) ? [width, height] : null;
 }
+
+export function promptText(field: HTMLTextAreaElement, original: string): string {
+  return field.value === original.replace(/\r\n?/gu, "\n") ? original : field.value;
+}
+
+export const jobTitle = (job: ImageJob): string => job.prompt || uiText.text("images.publication.picture");
 
 /** The first `max` characters of `value`, for names and titles a person reads. One character can be two UTF-16 units (an emoji, say); a cut by
  * units can end between them, and encodeURIComponent on a name that ends on half of one throws. */
@@ -153,7 +165,7 @@ const elementsOf = (root: HTMLElement): Elements => {
 
 const freshState = (context: string): ImagesState => ({
   context, models: [], modelsRead: "", model: null, ownSize: false, jobs: [], historyRead: Promise.resolve(), selectedJob: null,
-  jobId: "", pending: null, submitting: false, cancelling: false, listSeq: 0, loadSeq: 0,
+  jobId: "", pending: null, submitting: null, draftVersion: 0, originalPrompt: "", cancelling: false, listSeq: 0, loadSeq: 0,
   resultSignature: "",
 });
 
@@ -187,14 +199,15 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
     pickedModel: () => s.model ? s.models.find((item) => sameModel(item, s.model!)) : s.models.find((item) => item.is_default) ?? s.models[0],
     saveDraft() {
       writeStoredJson(`molis-work-images-draft:${s.context}`, {
-        prompt: el.prompt.value, size: el.size.value, aspect_ratio: el.ratio.value, model: s.model, selected_id: s.jobId, pending: s.pending,
+        prompt: promptText(el.prompt, s.originalPrompt), size: el.size.value, aspect_ratio: el.ratio.value, model: s.model, selected_id: s.jobId, pending: s.pending,
       }, "session");
     },
     restoreDraft() {
       const stored = readStoredJson<Draft | null>(`molis-work-images-draft:${s.context}`, null, "session");
       const draft: Draft = stored && typeof stored === "object" ? stored : {};
       const word = (value: unknown) => (typeof value === "string" ? value : "");
-      el.prompt.value = word(draft.prompt);
+      s.originalPrompt = word(draft.prompt);
+      el.prompt.value = s.originalPrompt;
       el.size.value = word(draft.size);
       el.ratio.value = word(draft.aspect_ratio);
       const provider_id = word(draft.model?.provider_id), model_id = word(draft.model?.model_id);
@@ -211,12 +224,12 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
     /** The generation record on screen, for the placement bar and the Assistant. */
     publishContext(job) {
       const value: Record<string, unknown> = { plugin_id: host.pluginId, surface_title: uiText.text("images.page.title") };
-      if (job) value.object = { kind: job.status === "saved" && job.images.length ? "generated_image" : "image_job", id: job.id, version: `${job.status}:${(job.images || []).length}`, title: job.prompt };
+      if (job) value.object = { kind: job.status === "saved" && job.images.length ? "generated_image" : "image_job", id: job.id, version: `${job.status}:${(job.images || []).length}`, title: jobTitle(job) };
       root.setAttribute("data-assistant-context", JSON.stringify(value));
     },
     syncGenerate() {
       if (!life.alive) return;
-      el.generate.disabled = s.submitting || !s.context || !page.pickedModel()?.available || !el.prompt.value.trim();
+      el.generate.disabled = !!s.submitting || !s.context || !page.pickedModel()?.available || !el.prompt.value.trim();
       el.generate.textContent = s.submitting ? uiText.text("images.compose.submitting") : uiText.text("images.compose.generate");
       field("project-note").hidden = Boolean(s.context);
     },

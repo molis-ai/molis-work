@@ -1,6 +1,6 @@
 import { svgIcon } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { button, dateLabel, firstCharacters, parseDimensions, text, type GeneratedImage, type ImageJob, type ImagesPage } from "./page.js";
+import { button, dateLabel, firstCharacters, jobTitle, parseDimensions, text, type GeneratedImage, type ImageJob, type ImagesPage } from "./page.js";
 
 const uiText = globalThis.t;
 const rowContent = new WeakMap<HTMLElement, string>();
@@ -31,8 +31,9 @@ const historyRow = (page: ImagesPage, job: ImageJob): HTMLButtonElement => {
     node.append(mark);
   }
   const copy = text("span", "", "images-history-copy");
-  const title = text("strong", job.prompt);
-  title.title = job.prompt;
+  const label = jobTitle(job);
+  const title = text("strong", label);
+  title.title = label;
   const status = text("small", `${statuses[job.status] || job.status} · ${dateLabel(job.created_at)}`);
   status.dataset.mwState = stateOf(job.status);
   copy.append(title, status);
@@ -57,7 +58,7 @@ export function paintEmpty(page: ImagesPage): void {
   const empty = s.olderPage === null && !s.jobs.length && page.field("history-failed").hidden;
   const none = s.modelsRead === "read" && !s.models.length;
   page.field("directory-model-empty").hidden = !empty || !none;
-  page.field("history-empty").hidden = !empty || none || !s.modelsRead;
+  page.field("history-empty").hidden = !empty || none || s.modelsRead !== "read";
 }
 
 export function paintList(page: ImagesPage): void {
@@ -91,6 +92,9 @@ export function paintList(page: ImagesPage): void {
 /** Back to the empty composer (focused when the person asked for a new one). */
 export function showCompose(page: ImagesPage, focus = false): void {
   const { s, el } = page;
+  s.draftVersion++;
+  s.copyDraft?.form.stop();
+  s.copyDraft = undefined;
   s.jobId = "";
   s.selectedJob = null;
   s.resultSignature = "";
@@ -102,13 +106,14 @@ export function showCompose(page: ImagesPage, focus = false): void {
   paintList(page);
   page.saveDraft();
   page.syncGenerate();
+  window.molisFit?.(el.prompt);
   if (focus) el.prompt.focus();
 }
 
 // Files are named after what was asked for, not the stored image id; several images from one prompt are numbered.
 const fileNameOf = (job: ImageJob, item: GeneratedImage): string => {
   const ext = (/\.[a-z0-9]{2,5}$/i.exec(item.filename || "") || [".png"])[0];
-  const base = firstCharacters(String(job.prompt || "").replace(/[\\/:*?"<>|\s]+/g, " ").trim(), 40) || uiText.text("images.page.title");
+  const base = firstCharacters(jobTitle(job).replace(/[\\/:*?"<>|\s]+/g, " ").trim(), 40) || uiText.text("images.publication.picture");
   const index = (job.images || []).findIndex((entry) => entry.id === item.id);
   return base + ((job.images || []).length > 1 && index >= 0 ? ` ${index + 1}` : "") + ext;
 };
@@ -165,9 +170,12 @@ const shelfButton = (page: ImagesPage, job: ImageJob, item: GeneratedImage): HTM
   keep.type = "button";
   keep.title = uiText.text("images.result.shelf-help");
   keep.addEventListener("click", () => void page.work.press(keep, () => page.work.track(async () => {
+    const context = page.projectId();
+    const current = () => page.life.alive && page.projectId() === context;
     try {
       const saved = await page.request<{ item: { item_id: string; name: string }; surface?: string; subject_kind?: string }>("POST",
         `/jobs/${encodeURIComponent(job.id)}/images/${encodeURIComponent(item.id)}/shelf`, { filename: fileNameOf(job, item) });
+      if (!current()) return;
       const { item: kept, surface } = saved;
       // The card says where the copy went; its 打开 opens it at the receive provider's declared surface. A Shelf entry is Home-level
       // content, not an object placed in a partition, so the card names no placed object.
@@ -175,10 +183,10 @@ const shelfButton = (page: ImagesPage, job: ImageJob, item: GeneratedImage): HTM
         detail: {
           verb: "received", title: kept.name,
           ...(surface ? { open: { surface, id: kept.item_id, project_id: page.projectId() } } : {}),
-          note: `${uiText.text("images.result.from-source", { source: `${uiText.text("images.page.title")} · ${firstCharacters(job.prompt, 40)}` })} · ${uiText.text("images.result.you-can-use-it-in-a-project")}`,
+          note: `${uiText.text("images.result.from-source", { source: [uiText.text("images.page.title"), firstCharacters(job.prompt, 40)].filter(Boolean).join(" · ") })} · ${uiText.text("images.result.you-can-use-it-in-a-project")}`,
         },
       }));
-    } catch (error) { page.showFailure(error, uiText.text("images.error.shelf")); }
+    } catch (error) { if (current() && page.s.jobId === job.id) page.showFailure(error, uiText.text("images.error.shelf")); }
   })));
   return keep;
 };
@@ -194,7 +202,7 @@ const figureFor = (page: ImagesPage, job: ImageJob, item: GeneratedImage, signat
   enlarge.title = uiText.text("images.result.enlarge");
   enlarge.append(img);
   page.host.loadMedia(img, imageUrl(page, job, item.id));
-  img.alt = job.prompt;
+  img.alt = jobTitle(job);
   img.addEventListener("error", () => {
     if (s.resultSignature === signature) s.resultSignature = "";
     enlarge.replaceWith(text("p", uiText.text("images.error.image-read"), "images-note is-error"));
@@ -237,6 +245,7 @@ export function paintResult(page: ImagesPage, job: ImageJob | undefined): void {
     caption.className = "mw-textarea images-prompt";
     caption.dataset.fit = "";
     caption.setAttribute("aria-label", job.images.length ? uiText.text("images.result.caption") : uiText.text("images.compose.prompt"));
+    if (job.images.length) caption.placeholder = uiText.text("images.result.caption");
     caption.dataset.imagesCopyText = "";
     caption.name = "prompt";
     caption.value = job.prompt;
@@ -245,7 +254,7 @@ export function paintResult(page: ImagesPage, job: ImageJob | undefined): void {
     el.result.append(caption, button(uiText.text("images.result.save"), "data-images-save-copy", job.id, "secondary"), status);
     const key = `copy:${s.context}:${job.id}`;
     const form = formDraft(new DraftStore(page.host.drafts), key, el.result, { status });
-    s.copyDraft = { key, field: caption, form, restored: form.restore() };
+    s.copyDraft = { key, original: job.prompt, field: caption, form, restored: form.restore() };
   } else el.result.append(text("p", job.prompt, "images-result-prompt"));
   if (job.size || job.aspect_ratio) {
     el.result.append(text("p", `${job.aspect_ratio ? uiText.text("images.result.ratio") : uiText.text("images.result.size")} · ${job.aspect_ratio || job.size}`, "images-result-meta"));

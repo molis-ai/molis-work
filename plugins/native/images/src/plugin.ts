@@ -35,7 +35,7 @@ export function createImagesPlugin(): PluginDefinition {
       // Clearing unreferenced files is tidying that can wait: an installation the person switched `images:read` off for still starts (its routes
       // are refused by their own gate). Whether it holds it is the Host's answer now (`requireGrant`), not the list it was installed with.
       // `images:files:write` is a required grant, so the Runtime has already refused a start without it.
-      if (holds(context, IMAGES_FILES_READ)) await current.reclaimAssets(control("storage:private", IMAGES_FILES_WRITE));
+      if (holds(context, IMAGES_FILES_READ)) await current.reclaimAssets(control("storage:private", IMAGES_FILES_READ, IMAGES_FILES_WRITE));
     }
     catch (error) {
       services.delete(context);

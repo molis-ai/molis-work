@@ -9,7 +9,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { OVERVIEW_TABLE, type PluginStartContext, type PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { createImagesPlugin, imagesActions, imagesManifest, ENDED_SHOWN_MS, IMAGES_DATABASE, ImagesService, imagesBackgroundTasksOf, imagesOverviewRow } from "@molis-ai/molis-work-plugin-images";
+import { createImagesPlugin, imagesActions, imagesCopy, imagesManifest, ENDED_SHOWN_MS, IMAGES_DATABASE, ImagesService, imagesBackgroundTasksOf, imagesOverviewRow } from "@molis-ai/molis-work-plugin-images";
 import { IMAGE_JOB_FAILURES, type ImageJob } from "@molis-ai/molis-work-plugin-images/contract";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { shippedPack } from "./fixtures/shipped-language-file.js";
@@ -138,7 +138,31 @@ test("S12 Images reports a committed deletion even if removing its image file fa
   assert.deepEqual(notices, [{ topics: ["view:directory", "overview", "search", "mainline"], subjects: [{ kind: "image_job", id: "gone" }] }]);
 });
 
+test("An uncaptioned saved picture can cross spaces only with the picture and a valid identity mapping", () => {
+  const context = { authorize() {}, spaceId: "source", project: () => ({ title: "Pictures" }), canUploadProject: () => true, hasArtifact: () => false };
+  const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
+  const record = { id: "copy", project_id: "p", status: "saved", prompt: "", model: "", api_format: "", connection_name: "",
+    size: "", aspect_ratio: "", created_at: ago(10), finished_at: null, error: "" };
+  const image = { id: "picture", mime_type: "image/png", byte_length: bytes.length, data_base64: bytes.toString("base64") };
+  const value = { format: 1, spaceId: "source", project: { id: "p", title: "Pictures" }, record, images: [image] };
+  const key = imagesCopy.key({ kind: imagesCopy.kind, projectId: "p", id: record.id });
+  imagesCopy.validate({ key, value }, context);
+  const next = imagesCopy.fork({ key, value }, {
+    sourceSpaceId: "source", targetSpaceId: "target", sourceProjectId: "p", targetProjectId: "q", targetTitle: "Photos",
+    id: (_kind, id) => "new-" + id, project: () => "q",
+  });
+  assert.deepEqual(next.value, { ...value, spaceId: "target", project: { id: "q", title: "Photos" },
+    record: { ...record, id: "new-copy", project_id: "q" }, images: [{ ...image, id: "new-picture" }] });
+  for (const changed of [
+    { spaceId: "other" }, { images: [] }, { images: [image, image] }, { images: [{ ...image, mime_type: "image/jpeg" }] },
+    { images: [{ ...image, byte_length: bytes.length + 1 }] }, { record: { ...record, prompt: " " } },
+    { record: { ...record, model: "hidden" } }, { record: { ...record, aspect_ratio: "3:2" } },
+    { record: { ...record, status: "succeeded", api_format: "openai-images", finished_at: ago(1) } },
+  ]) assert.throws(() => imagesCopy.validate({ key, value: { ...value, ...changed } }, context), { code: "images.invalid" });
+});
+
 test("Saved images and prompts never schedule a generation, and only a committed copy enters history", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [packOf("plugins/native/images/locales/en.json")] }));
   const database = memoryPluginDatabase(IMAGES_DATABASE.schema), files = new Map<string, Uint8Array>();
   t.after(() => database.close());
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
@@ -215,6 +239,11 @@ test("Saved images and prompts never schedule a generation, and only a committed
   assert.equal(files.size, 1);
   const call = harness.boundActions;
   const picture = (await call.invoke(imagesActions.get, { id: one.open.id })).job;
+  assert.equal(picture.prompt, "");
+  const fallback = uiText.text("images.publication.picture");
+  assert.equal(one.open.title, fallback);
+  const directory = await call.invoke(imagesActions.directoryList, { limit: 5 });
+  assert.deepEqual(directory.sections[0]?.rows.map(row => [row.id, row.title]), [[picture.id, fallback]]);
   const image = await call.invoke(imagesActions.image, { id: picture.id, image_id: picture.images[0]!.id });
   assert.deepEqual(Buffer.from(image.base64, "base64"), bytes);
   const saved = await copy(recipe);
@@ -249,7 +278,7 @@ test("Saved images and prompts never schedule a generation, and only a committed
     { artifact: { ...artifact, version_uuid: refusedVersion, content_ref: refusedVersion } }), { code: "actions.forbidden" });
   const currentFile = () => call.invoke(imagesActions.fileContent, { subject: { kind: "generated_image", id: picture.id } });
   const before = await currentFile();
-  assert.equal(before.title, "Generation record.png");
+  assert.equal(before.title, fallback + ".png");
   await call.invoke(imagesActions.editCopy, { id: picture.id, prompt: "封面" });
   const after = await currentFile();
   assert.equal(after.title, "封面.png");

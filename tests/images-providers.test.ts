@@ -1,5 +1,5 @@
 import { pageClientScript } from "./fixtures/page-client-script.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -61,9 +61,14 @@ async function expectProviderFailure(t: TestContext, f: Awaited<ReturnType<typeo
 test("images: empty output and unsupported signatures never become saved assets", async t => {
   let output: Awaited<ReturnType<ImageGeneration>> = [];
   const f = await providerFixture(t, async () => output);
+  const invalidPng = Buffer.from(PNG), invalidWebP = Buffer.from("RIFF____WEBP");
+  invalidPng[12] = invalidPng[12]! | 0x80;
+  invalidWebP[9] = invalidWebP[9]! | 0x80;
   for (const [images, reason] of [
     [[], "no_image"],
     [[{ bytes: Buffer.from("<svg onload='steal()' />") }], "invalid_image"],
+    [[{ bytes: invalidPng }], "invalid_image"],
+    [[{ bytes: invalidWebP }], "invalid_image"],
   ] as const) {
     output = images;
     await expectProviderFailure(t, f, reason);
@@ -357,7 +362,10 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   };
 
   await submitForm();
-  assert.match(getNode("[data-images-note]").textContent, /无法确认操作是否完成|提交结果未确认/u);
+  const words = pageText("zh", "images");
+  const note = getNode("[data-images-note]").textContent;
+  assert.ok([words("common.request-client.we-can-t-tell-whether-finished-refresh-page"), words("images.compose.unconfirmed")]
+    .some(message => message && note.includes(message)), note);
   const storedAfterFirst = JSON.parse(storage.get(draftKey) ?? "{}") as { pending?: { request_id: string; fingerprint: string } | null };
   assert.ok(storedAfterFirst.pending?.request_id && storedAfterFirst.pending?.fingerprint,
     "both retry credentials remain in sessionStorage after malformed 200 JSON");

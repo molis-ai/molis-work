@@ -12,13 +12,15 @@ import {
   reopenFailedCliAuthorization,
 } from "@molis-ai/molis-work-service-connectors/testing";
 import {
-  connectorAuthorizationStatus, HomeServices, readConnectorAuthorizationPresentation, saveConnectorAuthorizationPresentation, startConnectorSetupSubmission,
+  connectorAuthorizationStatus, HomeServices, listConnectorConnectionViews, readConnectorAuthorizationPresentation, saveConnectorAuthorizationPresentation, startConnectorSetupSubmission,
   withConnectorConnections, withConnectorProtocols, withConnectorRequest,
 } from "@molis-ai/molis-work-service-connectors";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { homeIntegrationRegistry, IntegrationRegistry, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
 import { createFileSecretStore, homeSqlitePath, peekSealedEntry, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { preinstalled } from "./fixtures/preinstalled-fixture.js";
+import { integrationPackage } from "./fixtures/home-upgrade-source.js";
+import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 
 const probeToken = (n: number) => `fixture-declarer-token-${String(n).padStart(4, "0")}`;
 
@@ -56,6 +58,41 @@ test("S-104 only the Host registration can reclaim a reserved service and its ac
     store.confirmAddresses(account.connection_id, account.updated_at, after.generation!);
     assert.equal(store.resolveToken(account.connection_id, "github"), probeToken(3));
   });
+});
+
+test("service permission names are preserved as data when actions are registered", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "scope-names-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { manifest } = servicePlugin("github");
+  const scopes = ["constructor", "__proto__"];
+  const declared = parsePluginManifest({ ...manifest,
+    connection_services: manifest.connection_services!.map(service => service.service_id === "github"
+      ? { ...service, additional_scopes: [...service.additional_scopes!, ...scopes] } : service),
+    actions: manifest.actions!.map(row => row.action.account?.scopes?.includes("repo")
+      ? { ...row, action: { ...row.action, account: { ...row.action.account, scopes: ["repo", ...scopes] } } } : row),
+  });
+  const services = new HomeServices(directory);
+  services.register(declared, declared.plugin_uuid, null);
+  const held = services.get("github")!.actionScopes;
+  for (const scope of scopes) {
+    assert.ok(Object.hasOwn(held, scope));
+    assert.deepEqual(held[scope], held.repo);
+  }
+});
+
+test("an OAuth account can list a declared permission even when no action uses it", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "scope-view-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const registry = await homeIntegrationRegistry(directory), { manifest } = integrationPackage().payload;
+  const service = manifest.connection_services![0]!, additional_scopes = ["toString", "read"];
+  const declared = parsePluginManifest({ ...manifest, connection_services: [{ ...service, additional_scopes, scope_upgrade: "incremental",
+    auth_kind: "oauth", auth: { methods: [{ kind: "oauth", grant: "authorization_code", authorize_url: "https://api.example-feed.com/authorize",
+      token_url: "https://api.example-feed.com/token", pkce: "S256", scopes: ["profile"],
+      identity: { account_id: [["literal:work"]], label: ["literal:Work"] } }] } }] });
+  new HomeServices(directory).register(declared, declared.plugin_uuid, null);
+  assert.ok(registry.connectionService(service.service_id));
+  withConnectorConnections(directory, store => store.createToken({ serviceId: service.service_id, displayName: "Work", token: probeToken(4), authMethod: "oauth" }));
+  assert.deepEqual(listConnectorConnectionViews(directory, service.service_id)[0]?.missing_scopes, additional_scopes);
 });
 
 test("a failed replacement leaves the current installation's sources available", async t => {

@@ -1,6 +1,6 @@
 {
-  "revision": "06daf30862e219a7b6ee24556c6583046c7e2cf8",
-  "generatedAt": "2026-12-28T12:25:04Z",
+  "revision": "8f6077cf7307eb2eecb1007a800b8d6b4f82dca5",
+  "generatedAt": "2026-12-28T12:29:17Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8978,7 +8978,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/06daf30862e219a7b6ee24556c6583046c7e2cf8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/8f6077cf7307eb2eecb1007a800b8d6b4f82dca5/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10190,10 +10190,6 @@
     {
       "number": 4274,
       "title": "等待者和 Coding 按待答问题及修订识别同数量换题"
-    },
-    {
-      "number": 4277,
-      "title": "统一编写代码场景的首条任务和可选连接说明"
     },
     {
       "number": 4278,

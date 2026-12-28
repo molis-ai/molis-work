@@ -19,7 +19,7 @@ export interface MatterLinks {
   ready(): void;
   changed(run: () => void): () => void;
   choose(subject: ActionSubject, from: HTMLElement): void;
-  open(id: string): void;
+  open(id: string, face?: "line" | "all"): void;
 }
 declare global { var molisWorkMatters: MatterLinks | undefined; }
 
@@ -41,13 +41,18 @@ export function installMatters(host: MattersHost) {
     // A tab behind another in its pane is open and not in view.
     void program().then(matters => { matters.show(root, root.checkVisibility()); if (detail.active?.owner === MATTERS_OWNER) matters.front(); }).catch(failed);
   });
-  let wanted: string | undefined;
+  let opening = 0;
   globalThis.molisWorkMatters = {
     of(subject) { const { subject_items, mainline, resolved } = host.view.read(), id = subject_items[`${subject.kind}:${subject.id}`]; return id ? { id, name: itemDisplayTitle(resolved[id], mainline.items.find(item => item.item_id === id)?.name) } : undefined; },
     ready() { if (host.view.state() === "idle") void host.view.refresh(); },
     changed: host.view.changed,
     choose(subject, from) { void program().then(matters => matters.choose(subject, from)).catch(failed); },
-    open(id) { wanted = id; openMatters(); void program().then(matters => { if (wanted === id) matters.openItem(id); }).catch(failed); },
+    open(id, face = "all") {
+      const request = ++opening;
+      if (openMatters()) void program().then(matters => {
+        if (request === opening && (face === "all" || host.view.read().mainline.current === id)) matters.openItem(id, face);
+      }).catch(failed);
+    },
   };
   try { if (sessionStorage.getItem(`molis.matters.beside:${host.projectId}`)) void program().then(matters => matters.beside()).catch(failed); } catch { /* this window only */ }
   let menu: HTMLElement | null = null;

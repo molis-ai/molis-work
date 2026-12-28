@@ -1,5 +1,5 @@
 import type { BillingLedgerEntry } from "./billing.js";
-import { modelName, taskInfo, purposeKey, statusKey, type Amounts, type CallUsage, type LedgerRow, type TaskType } from "./usage.js";
+import { modelName, primaryCall, taskInfo, purposeKey, statusKey, type Amounts, type CallUsage, type LedgerRow, type TaskType } from "./usage.js";
 import { clockTime, countNumber, credit, date, decimal, e, shortDate, signedCredit, t } from "./view.js";
 
 export const ledgerHeader = () =>
@@ -27,11 +27,14 @@ function amounts(a: Amounts, detailed = false) {
   const digits = detailed ? 4 : 2;
   const fixed = !detailed;
   const pending = a.reserved !== "0" && a.settled === "0";
+  const mixed = a.reserved !== "0" && a.settled !== "0";
   const retClass = a.released === "0" ? "sub-col-num sub-return is-zero" : "sub-col-num sub-return";
-  const actClass = pending ? "sub-col-num sub-status-line s-pending" : a.settled === "0" ? "sub-col-num sub-actual is-zero" : "sub-col-num sub-actual";
+  const actualCell = mixed
+    ? `<div class="sub-col-num sub-col-mixed"><span class="sub-actual">${credit(a.settled, digits, fixed)}</span><span class="sub-status-line s-pending">+ ${credit(a.reserved, digits, fixed)} ${t("still-held")}</span></div>`
+    : `<div class="${pending ? "sub-col-num sub-status-line s-pending" : a.settled === "0" ? "sub-col-num sub-actual is-zero" : "sub-col-num sub-actual"}">${pending ? t("still-held") : credit(a.settled, digits, fixed)}</div>`;
   return `<div class="sub-col-num sub-num-muted">${credit(a.amount, digits, fixed)}</div>
     <div class="${retClass}">${credit(a.released, digits, fixed)}</div>
-    <div class="${actClass}">${pending ? t("still-held") : credit(a.settled, digits, fixed)}</div>`;
+    ${actualCell}`;
 }
 
 function callLine(call: CallUsage) {
@@ -83,7 +86,7 @@ export function ledgerRow({ entry, calls, totals }: LedgerRow<BillingLedgerEntry
       </div>
     </div></details>`;
   }
-  const first = calls[0]!;
+  const first = primaryCall(calls)!;
   const info = taskInfo(first);
   const hasTitle = Boolean(info.title);
   const primaryText = hasTitle ? e(info.title) : t(info.fallback);
@@ -112,6 +115,8 @@ export function ledgerRow({ entry, calls, totals }: LedgerRow<BillingLedgerEntry
           <span>${t("precharge")} <b>${decimal(totals.amount)}</b></span>
           <span>−</span>
           <span>${t("returned")} <span class="sub-eq-ret">${decimal(totals.released)}</span></span>
+          ${totals.expired !== "0" ? `<span>−</span><span>${t("expired-part")} <b>${decimal(totals.expired)}</b></span>` : ""}
+          ${totals.reserved !== "0" && !pending ? `<span>−</span><span>${t("still-held")} <b>${decimal(totals.reserved)}</b></span>` : ""}
           <span>=</span>
           <span>${t("actual")} <b>${pending ? t("still-held") : decimal(totals.settled)}</b> ${pending ? "" : t("credits")}</span>
         </div>

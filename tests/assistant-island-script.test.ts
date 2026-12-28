@@ -2255,6 +2255,7 @@ test("P2-12: Matters rail and strip distinguish data-mt-back from data-mt-go, ke
       addEventListener: (type: string, fn: EventListener) => win.addEventListener(type, fn),
       requestAnimationFrame: win.requestAnimationFrame,
       matchMedia: win.matchMedia,
+      ResizeObserver: class { observe() {} disconnect() {} },
     },
   );
 

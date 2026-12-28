@@ -3051,8 +3051,6 @@
     "workbench.catalog.matters.chase": "会場に確認する",
     "workbench.catalog.matters.form": "申込ページでの上映回の選択",
     "workbench.catalog.matters.dinner": "打ち上げの会場を予約する",
-    "workbench.catalog.matters.as-todo": "ToDo にする",
-    "workbench.catalog.matters.as-event": "カレンダーに追加",
     "workbench.catalog.notifications.list": "新着と以前",
     "workbench.catalog.notifications.none": "通知なし",
     "workbench.catalog.notifications.lost": "接続できないとき",

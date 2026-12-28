@@ -50,6 +50,7 @@ export interface MainlineViewResponse {
 }
 
 export interface MainlineContentEntryView {
+  readonly made?: true;
   readonly subject: ActionSubject;
   readonly origin: "held" | "related" | "association";
   readonly removable: boolean;

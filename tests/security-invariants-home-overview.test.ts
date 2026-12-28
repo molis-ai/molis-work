@@ -1,15 +1,17 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { openPartitionPluginDatabase, partitionOverviewLibraries, partitionPluginScope } from "@molis-ai/molis-work-app-local-host/testing";
-import { defineBackgroundTasksAction } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_TABLE } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ActionError, defineBackgroundTasksAction, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { OVERVIEW_TABLE, type OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { isProjectReadQuery, overviewRows } from "@molis-ai/molis-work-plugin-sdk";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { openOverviewIndex } from "@molis-ai/molis-work-service-search";
+import { writePartitionOverviewRows } from "./fixtures/overview-rows.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 /*
@@ -124,4 +126,154 @@ test("S-49 a project's panels call only read-only project queries: a provider th
   assert.ok(!isProjectReadQuery({ ...tasks, action: { ...tasks.action, execution: { cost: "metered" } } } as never));
   assert.ok(!isProjectReadQuery({ ...tasks, action: { ...tasks.action, scope: "home" } }));
   assert.ok(!("home_aggregate" in tasks.action), "no action declares a cross-project read any more");
+});
+
+test("PR-08 / P0-14 / B2R-02 / P2-3a: POST /api/runtime/overview/read enforces plugin-page, session/account 403s, mid-read project revocation, and control.signal abort propagation", { timeout: 60_000 }, async t => {
+  let accountChanged = false;
+  let deniedProject = "";
+  const home = await openTestHome(t, {
+    assertAccountCurrent: () => {
+      if (accountChanged) throw new ActionError("space.changed", "ACCOUNT_CHANGED", { kind: "forbidden", text_key: "common.error.forbidden" });
+    },
+    host: { overviewProjectAccess: (_caller, id) => id !== deniedProject },
+  });
+  const a = await home.createProject("Overview A", [builtinPluginUuid("coding")]);
+  const b = await home.createProject("Overview B", [builtinPluginUuid("coding")]);
+  await writePartitionOverviewRows(home.home, a.project_id, codingManifest, rows => rows.upsert("background_task", { ...ROW, row_id: "row-a", title: "A 任务" }));
+  await writePartitionOverviewRows(home.home, b.project_id, codingManifest, rows => rows.upsert("background_task", { ...ROW, row_id: "row-b", title: "B 任务" }));
+
+  const postOverview = (headers: Record<string, string | undefined> = {}, signal?: AbortSignal) => {
+    const merged: Record<string, string> = {
+      origin: home.origin,
+      "content-type": "application/json",
+      "x-molis-work-control-token": home.controlToken,
+      "x-molis-work-idempotency-key": randomUUID(),
+    };
+    for (const [key, value] of Object.entries(headers)) {
+      if (value === undefined) delete merged[key];
+      else merged[key] = value;
+    }
+    return fetch(`${home.origin}/api/runtime/overview/read`, {
+      method: "POST",
+      headers: merged,
+      body: JSON.stringify({ kinds: ["background_task"] }),
+      ...(signal ? { signal } : {}),
+    });
+  };
+
+  // 1. Authorized personal workbench request returns rows from both readable projects.
+  const okRes = await postOverview();
+  assert.equal(okRes.status, 200);
+  const okBody = await okRes.json() as OverviewReadResult;
+  assert.deepEqual(okBody.items.map(item => item.row_id).sort(), ["row-a", "row-b"]);
+
+  // 2. Plugin pages and context pages are refused with 403 (plugin-page gate + authorizationSettingsControl).
+  for (const header of ["x-molis-plugin-page", "x-molis-context-page"] as const) {
+    const res = await postOverview({ [header]: "1" });
+    assert.equal(res.status, 403, `${header} must be refused with 403`);
+    const body = await res.json() as { code?: string; text_key?: string };
+    assert.equal(body.code, "actions.forbidden");
+    assert.equal(body.text_key, "workbench.plugin-page.error.access");
+  }
+
+  // 3. Missing/invalid control token, invalid page session, cross-origin, and changed account are refused with 403 (PR-08 / P0-14).
+  for (const [label, headers] of [
+    ["missing token", { "x-molis-work-control-token": undefined }],
+    ["wrong token", { "x-molis-work-control-token": "wrong-token" }],
+    ["invalid page session", { "x-molis-work-control-token": undefined, "x-molis-work-page-session": "invalid-session" }],
+    ["cross origin", { origin: "http://evil.example" }],
+  ] as const) {
+    const res = await postOverview(headers);
+    assert.equal(res.status, 403, `${label} must be refused with 403`);
+  }
+
+  let partitionsCalls = 0;
+  const originalPartitions = home.host.partitions.bind(home.host);
+  let onPartitionsCall: (() => Promise<void> | void) | undefined;
+  t.mock.method(home.host, "partitions", async () => {
+    partitionsCalls++;
+    await onPartitionsCall?.();
+    return originalPartitions();
+  });
+
+  accountChanged = true;
+  const changedRes = await postOverview();
+  assert.equal(changedRes.status, 403, "changed account must be refused with 403");
+  assert.equal((await changedRes.json() as { code?: string }).code, "space.changed");
+  assert.equal(partitionsCalls, 0, "changed account refusal must happen before overview.read executes");
+  accountChanged = false;
+
+  // 4. B2R-02: revoking project readability mid-read excludes the revoked project from the in-flight HTTP response.
+  const midReadEntered = Promise.withResolvers<void>();
+  const midReadRelease = Promise.withResolvers<void>();
+  let midReadStep = 0;
+  onPartitionsCall = async () => {
+    midReadStep++;
+    if (midReadStep === 2) {
+      midReadEntered.resolve();
+      await midReadRelease.promise;
+    }
+  };
+  const midReadPending = postOverview();
+  try {
+    await midReadEntered.promise;
+    deniedProject = a.project_id;
+  } finally {
+    midReadRelease.resolve();
+  }
+  const midReadRes = await midReadPending;
+  assert.equal(midReadRes.status, 200);
+  const midReadBody = await midReadRes.json() as OverviewReadResult;
+  assert.deepEqual(midReadBody.items.map(item => item.row_id), ["row-b"], "B2R-02: revoked project must not leak into an in-flight overview read");
+  deniedProject = "";
+  onPartitionsCall = undefined;
+
+  // 5. P2-3a: client disconnect propagates control.signal into overview.read's ActionCallContext and aborts the in-flight read.
+  const abortEntered = Promise.withResolvers<void>();
+  const abortRelease = Promise.withResolvers<void>();
+  const invokeSettled = Promise.withResolvers<unknown>();
+  let observedSignal: AbortSignal | undefined;
+  const originalHomeClient = home.host.homeActionClient.bind(home.host);
+  t.mock.method(home.host, "homeActionClient", () => {
+    const client = originalHomeClient();
+    const invoke = client.invoke.bind(client);
+    return {
+      ...client,
+      invoke: async (caller: ActionCallContext, action: Parameters<typeof invoke>[1], input: Parameters<typeof invoke>[2]) => {
+        observedSignal = caller.signal;
+        try {
+          const result = await invoke(caller, action, input);
+          invokeSettled.resolve(undefined);
+          return result;
+        } catch (error) {
+          invokeSettled.resolve(error);
+          throw error;
+        }
+      },
+    };
+  });
+  onPartitionsCall = async () => {
+    abortEntered.resolve();
+    await abortRelease.promise;
+  };
+  const clientAbort = new AbortController();
+  const abortedRequest = postOverview({}, clientAbort.signal).catch(error => error);
+  try {
+    await abortEntered.promise;
+    assert.ok(observedSignal instanceof AbortSignal, "P2-3a: overview.read must receive control.signal on ActionCallContext");
+    assert.equal(observedSignal.aborted, false);
+    const signalAborted = new Promise<void>(resolve => {
+      if (observedSignal!.aborted) resolve();
+      else observedSignal!.addEventListener("abort", () => resolve(), { once: true });
+    });
+    clientAbort.abort();
+    await signalAborted;
+    assert.equal(observedSignal.aborted, true, "client abort must propagate to control.signal");
+    assert.ok(observedSignal.reason instanceof ActionError && observedSignal.reason.code === "actions.cancelled");
+  } finally {
+    abortRelease.resolve();
+    await abortedRequest;
+  }
+  const invokeRejection = await invokeSettled.promise;
+  assert.ok(invokeRejection instanceof ActionError && invokeRejection.code === "actions.cancelled", "overview.read must abort with actions.cancelled when control.signal fires");
 });

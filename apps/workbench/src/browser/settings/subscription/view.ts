@@ -107,6 +107,7 @@ const words = {
   "loading": "workbench.subscription.loading",
   "saving": "workbench.subscription.saving",
   "empty": "workbench.subscription.empty",
+  "empty-loaded": "workbench.subscription.empty-loaded",
   "retry": "workbench.subscription.retry",
   "offline": "workbench.subscription.offline",
   "nocatalog": "workbench.subscription.nocatalog",
@@ -266,12 +267,22 @@ export function creditMetric(balance: BillingBalance | undefined, pending: boole
       ${meter(creditPct)}<span class="sub-metric-meta">${metaParts.join(" · ")}</span>` : pending ? t("loading") : btn("refresh", "retry")}`;
 }
 
+function parseBigInt(value: unknown): bigint | null {
+  return typeof value === "string" && /^-?\d+$/u.test(value) ? BigInt(value) : null;
+}
+
+function moreCredits(candidate: string, current: string): boolean {
+  const next = parseBigInt(candidate);
+  const base = parseBigInt(current);
+  return next !== null && base !== null && next > base;
+}
+
 export function planSummary(sub: BillingSubscription, plans: BillingPlan[]) {
   const current = sub.currentPeriod;
   const match = plans.find(p => current && p.planId === current.planId && p.planVersion === current.planVersion);
   const next = sub.futurePeriod;
   const buttons = sub.ownerKind === "TENANT" ? `<span class="sub-readonly">${t("readOnly")}</span>` : next ? "" :
-    btn("plans", current ? (plans.some(p => BigInt(p.monthlyCredits) > BigInt(current.monthlyCredits)) ? "upgrade" : "change") : "choose", true, !plans.length)
+    btn("plans", current ? (plans.some(p => moreCredits(p.monthlyCredits, current.monthlyCredits)) ? "upgrade" : "change") : "choose", true, !plans.length)
     + (match ? btn("renew", "renew") : "");
   const heroMeta = current
     ? (match ? `<span class="sub-hero-price">${price(match, current.interval)}</span><span class="sub-dot" aria-hidden="true">·</span>` : "")
@@ -299,11 +310,13 @@ export function chooser(plans: BillingPlan[], interval: BillingInterval, renewal
   const cards = plans.map((p, i) => {
     const same = current?.planId === p.planId;
     const unchanged = same && current.interval === interval && current.planVersion === p.planVersion;
-    const upgrade = current && !same && BigInt(p.monthlyCredits) > BigInt(current.monthlyCredits);
+    const upgrade = Boolean(current && !same && moreCredits(p.monthlyCredits, current.monthlyCredits));
     const label = renewal ? "renew" : unchanged ? "current" :
       same && current.interval !== interval ? (annual ? "switchYear" : "switchMonth") : upgrade ? "upgrade" : "choosePlan";
     const amount = annual ? p.yearlyPriceMinor : p.monthlyPriceMinor;
-    const saved = BigInt(p.monthlyPriceMinor) * 12n - BigInt(p.yearlyPriceMinor);
+    const monthlyMinor = parseBigInt(p.monthlyPriceMinor);
+    const yearlyMinor = parseBigInt(p.yearlyPriceMinor);
+    const saved = monthlyMinor !== null && yearlyMinor !== null ? monthlyMinor * 12n - yearlyMinor : 0n;
     const accent = upgrade || (!current && plans.length > 1 && i === plans.length - 1);
     const rights = p.entitlements;
     return `<article class="${accent ? "sub-accent" : ""}"><h2>${e(p.name)}</h2>

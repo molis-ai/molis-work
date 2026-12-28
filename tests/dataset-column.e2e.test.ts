@@ -154,6 +154,64 @@ test("Dataset retries an oversized naming request by reference, preserving the e
   assert.doesNotMatch(JSON.stringify(calls), /候选列名|完了日|PRIVATE_TABLE|PRIVATE_COLUMN|PRIVATE_CELL|fixture-local-model-key/u);
 });
 
+test("Dataset retires discard on a saved column, a history entry or a model reply during confirmation", { timeout: 120_000 }, async t => {
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const b = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, {
+    projectPlugins: ["dataset"], requireChrome: true,
+    prepareHome: async home => {
+      await recordingTextModel(t, home, async () => { await held; return cogniaScriptedResponse({ name: "submit_answer", input: { name: "Due date" } }); });
+    },
+  });
+  assert.ok(b);
+  t.after(() => release());
+  const { origin, projectId, command, sessionId, navigate, web } = b;
+  const { click, waitFor, frameCommand, evaluate } = await pluginFrameBrowser(t, b, DATASET_PLUGIN_ID);
+  await b.setViewport(1440, 900);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${DATASET_PLUGIN_ID}` }, sessionId));
+  await b.surfaceReady(DATASET_PLUGIN_ID);
+  const idle = "document.querySelector('[data-dataset=workbench]').getAttribute('aria-busy') === 'false'";
+  const discard = "document.querySelector('[data-stage-discard-new]').checkVisibility()";
+  const fresh = async () => {
+    await click('[data-dataset="directory"] .mw-page-head [data-dataset-new]');
+    await waitFor(`${idle} && ${discard} && document.querySelector('[data-dataset-table-empty]').checkVisibility()`);
+    return evaluate<string>("document.querySelector('[data-dataset-id][aria-selected=true]').dataset.datasetId");
+  };
+  const type = async (selector: string, text: string) => {
+    await click(selector);
+    await frameCommand("Input.insertText", { text });
+  };
+  const column = (name: string) => waitFor(`document.querySelector('[data-column-name]')?.value === ${JSON.stringify(name)}`);
+  await fresh();
+  await click(".dataset-assist summary");
+  await type("[data-dataset-ai-prompt]", "Customer");
+  await click("[data-dataset-generate]");
+  await column("Customer");
+  assert.equal(await evaluate(discard), false);
+  await click("[data-dataset-back]");
+  await fresh();
+  await type("[data-dataset-version-note]", "Before the import");
+  await click("[data-dataset-snapshot]");
+  await waitFor("document.querySelector('.dataset-version-note')?.textContent === 'Before the import'");
+  assert.equal(await evaluate(discard), false);
+  await click("[data-dataset-back]");
+  const id = await fresh();
+  if (!await evaluate("document.querySelector('.dataset-assist').open")) await click(".dataset-assist summary");
+  await type("[data-dataset-ai-prompt]", "When it is due");
+  await waitFor("!document.querySelector('[data-dataset-generate-ai]').disabled");
+  await click("[data-dataset-generate-ai]");
+  await waitFor(`!(${idle})`);
+  await click("[data-stage-discard-new]");
+  await waitFor("document.querySelector('[data-dataset-confirm]').open");
+  release();
+  await column("Due date");
+  assert.equal(await evaluate(discard), false);
+  await click("[data-dataset-confirm] [data-confirm-ok]");
+  await waitFor(idle);
+  const { dataset } = await web.get<{ dataset: DatasetRecord }>(`/projects/${projectId}/api/plugins/${DATASET_PLUGIN_ID}/datasets/${id}`);
+  assert.equal(dataset.columns[0]?.name, "Due date");
+});
+
 test("Dataset builds its empty table in the frame, takes a paste and filters the imported rows", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["dataset"], requireChrome: true });
   assert.ok(browser, "A dedicated Chrome is required");

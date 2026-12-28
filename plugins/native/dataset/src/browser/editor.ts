@@ -93,6 +93,7 @@ function createVersionLoader(page: DatasetPage) {
     if (read !== versionRead || epoch !== s.editorSeq || s.selected?.id !== id) return;
     versionCursor = payload.next_cursor;
     versionCount = (more ? versionCount : 0) + payload.items.length;
+    if (versionCount) el.bench.removeAttribute("data-stage-new");
     el.versionsEl.querySelector("[data-more-versions]")?.remove();
     page.renderVersions(payload.items, more);
     if (versionCursor !== null) {
@@ -256,9 +257,10 @@ export function installEditor(page: DatasetPage): void {
   };
   const watchSave = () => { s.unconfirmed = false; s.autosave = saveWatcher.watch(); };
 
-  page.fillEditor = async (record) => {
+  page.fillEditor = async (record, createdVersion) => {
     scope.assertCurrent();
-    page.el.bench.removeAttribute("data-stage-new");
+    // Set this before loading history. A change that arrives during that read must not be undone.
+    el.bench.toggleAttribute("data-stage-new", record.version === createdVersion);
     clearTimeout(s.saveTimer);
     s.editRev = s.savedRev = 0;
     s.saveError = null;

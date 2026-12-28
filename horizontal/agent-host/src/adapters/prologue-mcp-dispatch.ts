@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { canonicalJsonText, isAbortError } from "@molis-ai/molis-work-plugin-sdk";
-import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLoopbackHttpUrl, urlCarriesCredentials } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { redactMcpError, type PrologueError } from "@prologue/sdk";
 import type { AgentMcpOperationControl, AgentMcpServerInput, AgentMcpSourceRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -318,8 +318,7 @@ export function mcpText(value: unknown, key: string, max?: number) {
 }
 export function canonicalEndpoint(value: string) {
   const url = new URL(value);
-  // Decision 90, C-02: credential-shaped query keys only make the address validation stricter.
-  if (url.username || url.password || url.hash || [...url.searchParams.keys()].some(key => /^(auth|authorization|password|secret|token|access_token|refresh_token|api[_-]?key)$/i.test(key))) throw agentErrors.mcp_refused("MCP endpoint contains credentials or a fragment", { key: "workbench.agent-host.error.service-address-auth" });
+  if (urlCarriesCredentials(url) || url.hash) throw agentErrors.mcp_refused("MCP endpoint contains credentials or a fragment", { key: "workbench.agent-host.error.service-address-auth" });
   if (url.protocol !== "https:" && !isLoopbackHttpUrl(url)) throw agentErrors.mcp_refused("Non-loopback MCP endpoints require HTTPS", { key: "workbench.agent-host.error.service-https" });
   return url.toString();
 }

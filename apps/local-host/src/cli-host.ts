@@ -5,6 +5,7 @@ import {
   cliText,
   dispatchCli,
   dispatchCliProjectCommand,
+  parseCliLocale,
   printCliJson,
   printCliLine,
   printV1Help,
@@ -415,9 +416,11 @@ function readHomeCliLocale(homeDirectory: string | undefined, args: readonly str
 }
 
 function resolveLocalCliLocale(homeDirectory: string | undefined, args: readonly string[] = []): WebLocale {
-  const envLocale = resolveEnvCliLocale(WEB_LOCALES);
-  if (isWebLocale(envLocale)) return envLocale;
-  return readHomeCliLocale(homeDirectory, args) ?? DEFAULT_WEB_LOCALE;
+  // The language named for this command, then the one the person uses in the app, and only then the terminal's.
+  const named = parseCliLocale(process.env.MOLIS_WORK_LOCALE, WEB_LOCALES);
+  if (isWebLocale(named)) return named;
+  const terminal = resolveEnvCliLocale(WEB_LOCALES);
+  return readHomeCliLocale(homeDirectory, args) ?? (isWebLocale(terminal) ? terminal : DEFAULT_WEB_LOCALE);
 }
 
 function createLocalCliText(locale: WebLocale): CliTextFn {

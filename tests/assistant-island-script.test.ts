@@ -408,15 +408,17 @@ test("slash catalogs follow the new work selection or saved work and discard rep
   assert.ok(commands.every((row: { label: string }) => row.label.includes("saved")));
 });
 
-test("@ skills uses the slash attachment identity, preserves multiple picks, and rejects stale menus", async () => {
+test("SDIR-05 @ skills uses the slash attachment identity, preserves multiple picks, and rejects stale menus", async () => {
   let partition = "personal", painted = 0;
   const document = { ...listener, querySelectorAll: () => [], documentElement: { dataset: {} } };
   const files: { method: { ref: { install_id: string; skill_id: string } }; explicit: boolean }[] = [];
-  const skill = (id: string, invocable = true) => ({ kind: "skill", skill: { user_invocable: invocable, name: "Review " + id,
+  const skill = (id: string, invocable = true, state = "manual") => ({ kind: "skill", skill: { user_invocable: invocable, state, name: "Review " + id,
     description: "Read a report", pack: { title: "Research" }, ref: { install_id: partition, skill_id: id } } });
   const menu = assistantModule("catalog", { document, crypto }).createCatalog({
     compose: listener, input: { value: "", focus: noop }, session: {}, readText: t.text,
-    choices: { selectedPartition: () => partition, partitionApi: async () => ({ methods: [skill("first"), skill("second"), skill("hidden", false)] }) },
+    choices: { selectedPartition: () => partition, partitionApi: async () => ({
+      methods: [skill("first"), skill("second", true, "auto"), skill("hidden", false), skill("off", true, "off")],
+    }) },
     starters: { startersFor: () => [] }, materials: { paintMats: () => painted++ }, tray: { files },
   });
   const signal = new AbortController().signal;

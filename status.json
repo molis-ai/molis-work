@@ -1,6 +1,6 @@
 {
   "revision": "b935223db7e8a8ca7333d40fb593c3c6a66706e3",
-  "generatedAt": "2026-12-28T16:24:51Z",
+  "generatedAt": "2026-12-28T16:28:14Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10336,6 +10336,10 @@
     {
       "number": 4533,
       "title": "fix(workbench): 将外部 AI 会话移至个人菜单，成果移至项目菜单"
+    },
+    {
+      "number": 4534,
+      "title": "允许在首次编辑前确认放弃新建文档"
     }
   ]
 }

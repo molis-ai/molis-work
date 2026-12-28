@@ -194,7 +194,7 @@ Platform capabilities run under `system.*` providers in the Action directory (`@
 | `system.knowledge` | `knowledge.{list,search,outline,read,grep,glob,locate}` (project reading) and `knowledge.{cards,card.edit,card.exclude,organize,receipts}`. |
 | `system.search` | `search.{query,open,references,status,rebuild}`. |
 | `system.sessions` | `sessions.{text.search,history.authorize,tool.search,scope.read,scope.set,project_ai_read.set,discovery.run,attribution.set,attribution.suggest,follow.read,follow.set}`, `sessions.control.{read,open,send,message.check,answer,stop}`, `sessions.handoff.{read,prepare,begin,settle,retry,cancel}`. |
-| `system.surfaces` | `surfaces.{compose,correct,candidates}`, `surfaces.home-layout.{read,save,undo,reset}`. |
+| `system.surfaces` | `surfaces.{compose,correct,candidates}`, `surfaces.blocks.{list,read}`, `surfaces.home-layout.{read,save,undo,reset}`. |
 | `system.artifacts` | `artifacts.{browse,read,export,import.file,import.external,import.sources,subject.embeds,links,plugin_inputs,plugin_inputs.bind,references.open}` (plugins fix/read versions via `services.fixedVersions` and `services.artifacts`). |
 | `system.characters` | `characters.roles.{read,list,resolve,templates.adopt}`, `characters.content.read`, `characters.members.{add,save,section,state}`, `characters.defaults.set`, `characters.plugin_roles.state`, `characters.from_template`, `characters.from_template.revert`. |
 | Other platform services | `system.skills` (`skills.catalog.*`), `system.connectors` (`connectors.*`), `system.placement`, `system.memory`, `system.observation` (`observation.records.*` / `observation.coverage.*`), `system.functions`, `system.kit`, `system.overview`, `system.state-machines`. |

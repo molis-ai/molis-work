@@ -23,10 +23,10 @@ export function pictureHtml(picture: Extract<HomePieceContent, { kind: "picture"
 }
 export { inkHtml };
 
-const PENS = [["ink", "workbench.home.pen.ink"], ["accent", "workbench.home.pen.accent"], ["amber", "workbench.home.pen.amber"], ["red", "workbench.home.pen.red"]] as const;
-const SIZES = [[3, "workbench.home.pen.thin"], [7, "workbench.home.pen.thick"]] as const;
-const FIRST_TONE = PENS[0][0], FIRST_SIZE = SIZES[0][0];
-export const newPen = (): InkPen => ({ tone: FIRST_TONE, size: FIRST_SIZE, erasing: false });
+const PEN_KEYS = { ink: "workbench.home.pen.ink", accent: "workbench.home.pen.accent", amber: "workbench.home.pen.amber", red: "workbench.home.pen.red" } as const satisfies Record<InkPen["tone"], string>;
+const SIZE_KEYS = { 3: "workbench.home.pen.thin", 7: "workbench.home.pen.thick" } as const;
+const TONES = Object.keys(PEN_KEYS) as (keyof typeof PEN_KEYS)[], SIZES = [3, 7] as const;
+export const newPen = (): InkPen => ({ tone: TONES[0]!, size: SIZES[0], erasing: false });
 
 const act = (label: string, name: string) => renderButton({ label, variant: "ghost", size: "sm", attrs: { "data-home-control": name } });
 const press = (label: string, name: string, on: boolean) =>
@@ -40,16 +40,16 @@ export function pieceTools(block: Extract<HomeBlock, { kind: "piece" }>, piece: 
       act(word("workbench.home.picture.replace"), "own:replace:" + of)}</div>`;
   }
   if (piece?.kind === "page") {
-    const asked = view.drawing(block.id), making = asked?.state === "making", made = Boolean(piece.html), label = word(made ? "workbench.home.draw.change" : "workbench.home.draw.what");
-    return `<div class="home-draw"><textarea class="mw-input home-cell__text" rows="2" data-home-draw="${e(block.id)}" aria-label="${e(label)}" placeholder="${e(word(made ? "workbench.home.draw.change-hint" : "workbench.home.draw.what-hint"))}"${making ? " readonly" : ""}>${e(asked?.request ?? "")}</textarea>${
+    const asked = view.drawing(block.id), making = asked?.state === "making", made = Boolean(piece.html), label = made ? word("workbench.home.draw.change") : word("workbench.home.draw.what");
+    return `<div class="home-draw"><textarea class="mw-input home-cell__text" rows="2" data-home-draw="${e(block.id)}" aria-label="${e(label)}" placeholder="${e(made ? word("workbench.home.draw.change-hint") : word("workbench.home.draw.what-hint"))}"${making ? " readonly" : ""}>${e(asked?.request ?? "")}</textarea>${
       making ? `<span role="status"><span class="mw-spinner" aria-hidden="true"></span>${e(word("workbench.home.draw.making"))}</span>${act(word("workbench.home.ask.stop"), "ask:stop:" + of)}`
-        : renderButton({ label: word(made ? "workbench.home.draw.change-do" : "workbench.home.draw.do"), variant: "primary", size: "sm", icon: "sparkles", attrs: { "data-home-control": "ask:draw:" + of } })}${
+        : renderButton({ label: made ? word("workbench.home.draw.change-do") : word("workbench.home.draw.do"), variant: "primary", size: "sm", icon: "sparkles", attrs: { "data-home-control": "ask:draw:" + of } })}${
       asked?.state === "failed" ? `<p class="home-ask__trouble" role="alert">${e(asked.reason ?? "")}</p>` : ""}</div>`;
   }
   if (piece?.kind !== "ink") return "";
   const { pen } = view;
-  return `<div class="home-pens" role="toolbar" aria-label="${e(word("workbench.home.pen.title"))}">${PENS.map(([tone, label]) =>
-    `<button type="button" class="home-pens__tone" data-tone="${tone}" data-home-control="own:tone:${tone}" aria-pressed="${!pen.erasing && pen.tone === tone}" aria-label="${e(word(label))}"></button>`).join("")}<span class="mw-toggle-group" role="group">${
-    SIZES.map(([size, label]) => press(word(label), "own:size:" + size, !pen.erasing && pen.size === size)).join("")}${press(word("workbench.home.pen.erase"), "own:erase", pen.erasing)}</span>${
+  return `<div class="home-pens" role="toolbar" aria-label="${e(word("workbench.home.pen.title"))}">${TONES.map(tone =>
+    `<button type="button" class="home-pens__tone" data-tone="${tone}" data-home-control="own:tone:${tone}" aria-pressed="${!pen.erasing && pen.tone === tone}" aria-label="${e(word(PEN_KEYS[tone]))}"></button>`).join("")}<span class="mw-toggle-group" role="group">${
+    SIZES.map(size => press(word(SIZE_KEYS[size]), "own:size:" + size, !pen.erasing && pen.size === size)).join("")}${press(word("workbench.home.pen.erase"), "own:erase", pen.erasing)}</span>${
     piece.strokes.length ? act(word("workbench.home.pen.back"), "own:back:" + of) + act(word("workbench.home.pen.clear"), "own:clear:" + of) : ""}</div>`;
 }

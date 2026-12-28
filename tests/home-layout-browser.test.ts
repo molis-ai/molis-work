@@ -5,10 +5,11 @@ import vm from "node:vm";
 import { buildSync } from "esbuild";
 import type { BackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/shell-events";
-import { SURFACES_PROVIDER_ID, type HomeLayout, type HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { SURFACES_PROVIDER_ID, type HomeBlock, type HomeLayout, type HomeLayoutState, type SurfaceBlockOffer } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { landingAt, widthAt } from "../apps/workbench/src/browser/home/arrange.js";
+import { arrangedBlocks, changesBetween, placesOf, withoutChange } from "../apps/workbench/src/browser/home/proposal.js";
 import { goingHtml, goingTasks } from "../apps/workbench/src/browser/home/going.js";
 import { strokePath } from "../apps/workbench/src/browser/home/ink.js";
 import { homeBlocks, editLayout, rowOverridesOf, type LayoutEdit } from "../apps/workbench/src/browser/home/layout.js";
@@ -70,6 +71,29 @@ test("what is under way stands with what waits for the person first, says what i
   assert.doesNotMatch(html, /data-home-going="closed"/u);
   assert.doesNotMatch(goingHtml(shown, "", 5, false), /data-home-control="going:closed"/u, "one with nowhere to open is not a button");
   assert.equal(goingHtml([], "", 5, false), "");
+});
+
+test("a suggestion is what the page would become, and each of its changes can be left out", () => {
+  const blocks: HomeBlock[] = [{ id: "since", kind: "platform", block: "since" }, { id: "todo", kind: "plugin", plugin_id: "todo" }, { id: "note", kind: "text", body: "周四前定" }, { id: "old", hidden: true, kind: "text", body: "旧" }, { id: "later", kind: "kept", value: { kind: "hologram" } }];
+  const offer = { plugin_id: "dataset", block_id: "tally", title: { literal: "分布" }, gives: "series", of: "dataset" } as unknown as SurfaceBlockOffer;
+  const listed = placesOf([...blocks, { id: "bare", kind: "platform", block: "going" } as const].map(block => ({ block, title: block.id, holds: "", empty: block.id === "bare" })), [{ offer, name: "分布 · 报名", looks: ["columns", "share"], about: { id: "d1", label: "报名" } }]);
+  assert.deepEqual(listed.places.map(place => [place.ref, place.name, place.stands]), [["b1", "since", true], ["b2", "todo", true], ["b3", "note", true], ["b4", "old", false], ["b6", "bare", false], ["o1", "分布 · 报名", false]], "one this version cannot show is not offered");
+  const after = arrangedBlocks(blocks, { in_order: true, blocks: [{ ref: "o1", look: "share", width: 3 }, { ref: "b2", look: "card", width: 3 }], away: ["b1", "b6"], why: "" }, listed), added = after[0]!;
+  assert.deepEqual(added, { id: added.id, width: 3, kind: "figure", plugin_id: "dataset", block_id: "tally", subject: { kind: "dataset", id: "d1" }, name: "报名", look: "share" });
+  assert.deepEqual(after.slice(1).map(block => [block.id, Boolean(block.hidden)]), [["todo", false], ["since", true], ["note", false], ["old", true], ["later", false]]);
+  const changes = changesBetween(blocks, after);
+  assert.deepEqual(changes, [{ kind: "added", id: added.id }, { kind: "changed", id: "todo" }, { kind: "away", id: "since" }], "putting one away is not a new order for the others");
+  assert.deepEqual(withoutChange(blocks, after, changes[0]!).map(block => block.id), ["todo", "since", "note", "old", "later"]);
+  assert.deepEqual(withoutChange(blocks, after, changes[1]!).find(block => block.id === "todo"), blocks[1]);
+  assert.equal(withoutChange(blocks, after, changes[2]!).find(block => block.id === "since")!.hidden, undefined);
+
+  const kept = arrangedBlocks(blocks, { in_order: false, blocks: [{ ref: "b3", width: 3 }, { ref: "b4" }], away: [], why: "" }, listed);
+  assert.deepEqual(kept.map(block => block.id), blocks.map(block => block.id), "a change of width moves nothing");
+  assert.deepEqual(changesBetween(blocks, kept), [{ kind: "changed", id: "note" }, { kind: "added", id: "old" }]);
+  const turned = arrangedBlocks(blocks, { in_order: true, blocks: [{ ref: "b3" }], away: [], why: "" }, listed), moved = changesBetween(blocks, turned);
+  assert.deepEqual(moved, [{ kind: "moved", id: "" }]);
+  assert.deepEqual(changesBetween(blocks, withoutChange(blocks, turned, moved[0]!)), []);
+  assert.deepEqual(changesBetween(blocks, arrangedBlocks(blocks, { in_order: false, blocks: [], away: [], why: "" }, listed)), []);
 });
 
 test("a stroke is a line through its points, and one point is a dot", () => {

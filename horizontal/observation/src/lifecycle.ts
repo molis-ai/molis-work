@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { gunzipSync, gzipSync } from "node:zlib";
-import type { ObservationEvidence } from "@molis-ai/molis-work-contracts/services/observation";
+import type { ObservationEvidence, ObservationSubject } from "@molis-ai/molis-work-contracts/services/observation";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import {
   createLocalPayloadProtection,
@@ -290,8 +290,8 @@ export interface PluginPurge {
 
 /**
  * Clear a plugin's data (contract-design §6; OCL-12: plugin purge overrides evaluation holds): the records it owns go; the action-call
- * records of calls it answered (`provider_id`) or made (`install_id`) stay as who called what and how it ended, with every piece of evidence
- * turned into `missing: purged`. Inside the caller's transaction (`homeTransaction`).
+ * records of calls it answered (`provider_id`) or made (`install_id`) stay as who called what and how it ended, without the objects they
+ * changed and with every piece of evidence turned into `missing: purged`. Inside the caller's transaction (`homeTransaction`).
  */
 export function purgePluginRows(db: DatabaseSync, purge: PluginPurge, now: string): void {
   const owner = `plugin:${purge.plugin_id}`;
@@ -300,12 +300,14 @@ export function purgePluginRows(db: DatabaseSync, purge: PluginPurge, now: strin
   if (holdsKept(db)) db.prepare(`UPDATE evaluation_hold_records SET seq = NULL WHERE seq IN (SELECT seq FROM records WHERE owner_kind = 'plugin' AND owner_id = ?${scope})`).run(purge.plugin_id, ...scoped);
   db.prepare(`DELETE FROM record_evidence WHERE seq IN (SELECT seq FROM records WHERE owner_kind = 'plugin' AND owner_id = ?${scope})`).run(purge.plugin_id, ...scoped);
   const owned = db.prepare(`DELETE FROM records WHERE owner_kind = 'plugin' AND owner_id = ?${scope}`).run(purge.plugin_id, ...scoped).changes;
-  const calls = db.prepare(`SELECT seq, evidence FROM records WHERE (provider_id IN (${marks(purge.provider_ids)}) OR install_id IN (${marks(purge.install_ids)}))${scope}`)
-    .all(...purge.provider_ids, ...purge.install_ids, ...scoped) as { seq: number; evidence: string }[];
-  const update = db.prepare("UPDATE records SET evidence = ? WHERE seq = ?"), unlink = db.prepare("DELETE FROM record_evidence WHERE seq = ?");
+  const calls = db.prepare(`SELECT seq, fact, subjects, evidence FROM records WHERE (provider_id IN (${marks(purge.provider_ids)}) OR install_id IN (${marks(purge.install_ids)}))${scope}`)
+    .all(...purge.provider_ids, ...purge.install_ids, ...scoped) as { seq: number; fact: string; subjects: string; evidence: string }[];
+  const update = db.prepare("UPDATE records SET subjects = ?, evidence = ? WHERE seq = ?"), unlink = db.prepare("DELETE FROM record_evidence WHERE seq = ?");
   for (const call of calls) {
     const evidence = (JSON.parse(call.evidence) as ObservationEvidence[]).map(item => ({ role: item.role, ref: { kind: "missing", reason: "purged" } }));
-    update.run(JSON.stringify(evidence), call.seq);
+    // Which objects a call changed goes with what it said of them.
+    const subjects = call.fact === "action.call" ? JSON.stringify((JSON.parse(call.subjects) as ObservationSubject[]).filter(({ kind }) => kind === "action" || kind === "plugin")) : call.subjects;
+    update.run(subjects, JSON.stringify(evidence), call.seq);
     unlink.run(call.seq);
   }
   db.prepare(`DELETE FROM coverage WHERE owner = ?${scope}`).run(owner, ...scoped);

@@ -7,7 +7,7 @@ import { pageSessionScope, type AccountIdentity } from "../account-cache-key.js"
 import { accountCohort, accountFrameCohort, type AccountPreparation } from "./account-cohort.js";
 import { accountTransition } from "./account-transition.js";
 import { confirmUnsavedLeave } from "./page-dialog.js";
-import { createAccountMenuController, openTeamSpaceSwitcher, requiredElement } from "./team-space-switcher.js";
+import { createAccountMenuController, element, openTeamSpaceSwitcher, requiredElement } from "./team-space-switcher.js";
 
 interface AccountStatus {
   identity: AccountIdentity | null; space?: string; teamSpace?: boolean; configured: boolean; viewScope?: string;
@@ -54,14 +54,14 @@ function accountRegistration(retry: () => Promise<void>) {
       clearTimeout(timer);
       retries = REGISTRATION_RETRY_MS.length;
       if (!prompt) {
-        const dialog = document.createElement("dialog");
-        dialog.className = "mw-account-popover";
+        const dialog = element("dialog", "mw-account-popover");
         dialog.style.cssText = "inset:0;margin:auto";
         dialog.setAttribute("aria-label", uiText.text("workbench.account-registration.sign-in-status"));
         dialog.addEventListener("cancel", event => event.preventDefault());
-        const message = document.createElement("p"), button = document.createElement("button");
+        const message = element("p", "");
+        const button = element("button", "mw-btn mw-btn--secondary", uiText.text("common.control.retry"));
         message.setAttribute("role", "status");
-        button.type = "button"; button.className = "mw-btn mw-btn--secondary"; button.textContent = uiText.text("common.control.retry");
+        button.type = "button";
         button.dataset.accountRegistrationRetry = "";
         button.addEventListener("click", () => {
           button.disabled = true;
@@ -90,15 +90,17 @@ function createSyncConsent() {
     try {
       const state = await molisWorkRequest<{ available: boolean; device: SyncDevicePreference }>("/api/sync");
       if (generation !== epoch || !state.available || state.device.automatic !== null) return;
-      const sheet = document.createElement("dialog"); dialog = sheet;
-      sheet.className = "mw-dialog mw-dialog--form"; sheet.dataset.syncConsent = ""; sheet.setAttribute("aria-labelledby", "sync-consent-title");
-      const shell = document.createElement("div"); shell.className = "mw-form mw-dialog__shell";
-      const header = document.createElement("header"); header.className = "mw-form__header";
-      const title = document.createElement("h2"); title.id = "sync-consent-title"; title.textContent = uiText.text("workbench.sync-consent.sync-device"); header.append(title);
-      const body = document.createElement("div"); body.className = "mw-form__body";
-      const text = document.createElement("p"); text.textContent = uiText.text("workbench.sync-consent.automatically-sync-selected-personal-space-content-local-space");
-      const error = document.createElement("p"); error.className = "settings-form-error"; error.setAttribute("role", "alert"); error.hidden = true; body.append(text, error);
-      const footer = document.createElement("footer"); footer.className = "mw-form__footer";
+      const sheet = element("dialog", "mw-dialog mw-dialog--form"); dialog = sheet;
+      sheet.dataset.syncConsent = ""; sheet.setAttribute("aria-labelledby", "sync-consent-title");
+      const shell = element("div", "mw-form mw-dialog__shell");
+      const header = element("header", "mw-form__header");
+      const title = element("h2", "", uiText.text("workbench.sync-consent.sync-device"));
+      title.id = "sync-consent-title"; header.append(title);
+      const body = element("div", "mw-form__body");
+      const text = element("p", "", uiText.text("workbench.sync-consent.automatically-sync-selected-personal-space-content-local-space"));
+      const error = element("p", "settings-form-error");
+      error.setAttribute("role", "alert"); error.hidden = true; body.append(text, error);
+      const footer = element("footer", "mw-form__footer");
       const buttons: HTMLButtonElement[] = [];
       const choose = async (automatic: boolean) => {
         if (buttons.some(button => button.disabled)) return;
@@ -110,8 +112,9 @@ function createSyncConsent() {
         finally { buttons.forEach(button => { button.disabled = false; }); }
       };
       for (const automatic of [true, false] as const) {
-        const button = document.createElement("button"); button.type = "button"; button.className = "mw-btn mw-btn--" + (automatic ? "primary" : "secondary");
-        button.textContent = automatic ? uiText.text("workbench.sync-consent.enable-auto-sync") : uiText.text("workbench.sync-consent.not-now");
+        const button = element("button", "mw-btn mw-btn--" + (automatic ? "primary" : "secondary"),
+          automatic ? uiText.text("workbench.sync-consent.enable-auto-sync") : uiText.text("workbench.sync-consent.not-now"));
+        button.type = "button";
         button.addEventListener("click", () => void choose(automatic)); buttons.push(button); footer.append(button);
       }
       sheet.addEventListener("cancel", event => { event.preventDefault(); void choose(false); });

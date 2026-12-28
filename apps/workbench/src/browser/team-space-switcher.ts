@@ -370,7 +370,7 @@ interface SpaceView {
   seatUnconfirmed: boolean;
 }
 
-function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) {
+export function element<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string) {
   const node = document.createElement(tag);
   node.className = cls;
   if (text) node.textContent = text;

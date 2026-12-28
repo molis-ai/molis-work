@@ -189,6 +189,7 @@ test("SRB-14, SRB-15: every attribution state fits the list, and a state cannot 
     { state: "unfiled", candidates: [PROJECT, { project_id: "p2", display_name: "别的" }], suggestion: null },
     { state: "unfiled", candidates: [], reported: { project: PROJECT, runtime_id: "codex" }, suggestion: null },
     { state: "unfiled", candidates: [], left: true, suggestion: null },
+    { state: "unfiled", candidates: [], suggestion: { ...suggestion, reason: "长".repeat(121) } },
     { state: "unfiled", candidates: [], suggestion: { ...suggestion, status: "failed", project: null, evidence: [] } },
   ];
   const schema = output(sessionsActions.list);
@@ -198,7 +199,7 @@ test("SRB-14, SRB-15: every attribution state fits the list, and a state cannot 
     { state: "auto", project: PROJECT, evidence: { kind: "title", path: "同名" } },
     { state: "unfiled", candidates: [], left: false, suggestion: null },
     { state: "unfiled", candidates: [], reported: { project: PROJECT }, suggestion: null },
-    { state: "unfiled", candidates: [], suggestion: { ...suggestion, reason: "长".repeat(121) } },
+    { state: "unfiled", candidates: [], suggestion: { ...suggestion, reason: 121 } },
   ];
   for (const attribution of invalid) assert.equal(accepts(schema, list([row(attribution)])), false, JSON.stringify(attribution));
 });
@@ -229,7 +230,7 @@ test("SRB-02: a read asks for one direction at a time, and a search for real wor
 test("SRB-16: the permit is off until the person changes it, and the counts stay out unless asked for", () => {
   const schema = output(sessionsActions.projectAiReadSet);
   assert.ok(accepts(schema, permit));
-  assert.ok(accepts(schema, { ...permit, allowed: true, revision: 1, decided_at: "2026-11-07T00:00:00Z", counts: { filed: 3, ai_readable: 1, reported: 1, blocked: [{ entry_id: "cursor", display_name: "Cursor", count: 1 }] } }));
+  assert.ok(accepts(schema, { ...permit, allowed: true, revision: 1, decided_at: "2026-11-07T00:00:00Z", counts: { filed: 2, ai_readable: 1, reported: 1, blocked: [{ entry_id: "cursor", display_name: "Cursor", count: 1 }] } }));
   assert.equal(accepts(schema, { ...permit, counts: { filed: 3 } }), false);
   assertActionInput(sessionsActions.scopeRead.action.input_schema, { include_counts: true });
 });

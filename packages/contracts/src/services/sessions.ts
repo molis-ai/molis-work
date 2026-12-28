@@ -48,7 +48,6 @@ export const EXTERNAL_SESSION_PAGE_MAX_BYTES = 256 * 1024;
 export const EXTERNAL_SESSION_SCAN_MAX_BYTES = 32 * 1024 * 1024;
 /** L5-16: maximum size of an external session's buffered history file. */
 export const EXTERNAL_SESSION_FILE_MAX_BYTES = 64 * 1024 * 1024;
-export const EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS = 120;
 /** One request for suggestions: sessions of a directory are asked about together, and past this many directories the page asks again as it scrolls. */
 export const EXTERNAL_SESSION_SUGGEST_MAX_SESSIONS = 100;
 export const EXTERNAL_SESSION_SUGGEST_MAX_GROUPS = 20;
@@ -609,7 +608,7 @@ const handoffView = { type: "object", properties: { handoff_id: messageId, sessi
   required: ["handoff_id", "session_key", "project_id", "to", "original", "task", "carried", "whole", "message", "stage", "request_id", "target", "failure", "created_at"] };
 
 const suggestion = { type: "object", properties: { reason_code: { enum: ["material_too_large", "material_capacity_full"] }, status: { enum: ["ready", "no_match", "failed"] }, project: { anyOf: [{ type: "null" }, project] }, alternatives: projects,
-  reason: { type: "string", maxLength: EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS },
+  reason: text,
   evidence: { type: "array", items: { type: "object", properties: { kind: { enum: ["directory", "title", "message"] }, text }, required: ["kind", "text"] } },
   created_at: text }, required: ["status", "project", "alternatives", "reason", "evidence", "created_at"] };
 

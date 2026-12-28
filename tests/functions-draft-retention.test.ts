@@ -7,7 +7,7 @@ import test from "node:test";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 
-import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import { MICRO_INTERACTION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { FUNCTIONS_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/src/judgment-rules/client.ts";
 import { renderFunctionsWorkbench } from "../apps/workbench/src/judgment-rules/ui.ts";
@@ -44,6 +44,26 @@ var records = {
 window.__posts = [];
 window.__delay = null;
 window.__handle = async (method, path, body) => {
+  if (method === "GET" && path === "/api/functions/namesakes") return { status: 200, body: { rules: window.__namesakes || [] } };
+  if (method === "POST" && path === "/api/functions/namesakes") {
+    window.__posts.push({ path, body });
+    return { status: 200, body: { rules: window.__namesakes } };
+  }
+  if (method === "GET" && path.endsWith("/places")) {
+    if (window.__holdPlaces) await window.__holdPlaces;
+    return { status: 200, body: { places: window.__places || [] } };
+  }
+  if (method === "POST" && path.endsWith("/configure")) {
+    window.__posts.push({ path, body });
+    return { status: 200, body: {} };
+  }
+  if (method === "POST" && path.endsWith("/samples")) {
+    const current = records[path.split("/")[3]];
+    window.__posts.push({ path, body });
+    if (window.__holdSample) await window.__holdSample;
+    current.samples.push({ id: "row-" + current.samples.length, input: body.input, label: body.label || "" });
+    return { status: 200, body: { function: current } };
+  }
   if (method === "GET" && path === "/api/functions/catalog") return { status: 200, body: { catalog } };
   if (method === "GET" && path === "/api/functions") return { status: 200, body: { functions: Object.values(records) } };
   const one = path.match(/^\\/api\\/functions\\/([^/]+)$/);
@@ -69,6 +89,7 @@ window.__handle = async (method, path, body) => {
     window.__posts.push({ path, body });
     if (window.__delay) await window.__delay;
     const current = records[id];
+    if (current.declared_by) return { status: 400, body: { error: "read-only", code: "functions.declared_fixed" } };
     if ("name" in body && !String(body.name || "").trim()) return { status: 400, body: { error: "名称须为 1 到 80 个字", code: "functions.invalid" } };
     // A save sends only the fields that changed (D-16); the rest of the rule stays as it was, as the service keeps it.
     for (const field of ["name", "function_key", "instructions", "criteria"]) if (field in body) current[field] = body[field];
@@ -272,4 +293,49 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
   await evaluate("window.__shortcutDisabled()");
   await sleep(250);
   assert.equal((await read()).posts.length, blocked);
+
+  await command("Page.reload", {}, sessionId);
+  await waitFor("window.__booted && window.__posts.length === 0 && document.querySelector('[data-function-id=\"fn-2\"]')");
+  const selected = "document.querySelector('[data-functions-preview-input]')";
+  const sample = "document.querySelector('[data-functions-save-sample]')";
+  await evaluate("records['fn-2'].declared_by = 'system.notes'");
+  await evaluate("window.__clickRow('fn-2')");
+  await waitFor(opened("fn-2", "另一条"));
+  await evaluate(selected + ".value = '测试内置规则'; " + selected + ".dispatchEvent(new Event('change', { bubbles: true })); " +
+    "document.querySelector('[data-functions-preview]').click()");
+  await waitFor("window.__posts.length && !document.querySelector('[data-functions-preview]').disabled");
+  assert.deepEqual(await evaluate("window.__posts.map(({ path }) => path)"), ["/api/functions/fn-2/preview"]);
+  await evaluate("window.__holdSample = new Promise(resolve => window.__resumeSample = resolve); " + sample + ".click(); " + sample + ".click()");
+  await waitFor("window.__posts.length >= 2");
+  await evaluate("window.__resumeSample()");
+  await waitFor("document.querySelector('[data-sample-load]')");
+  assert.deepEqual(await evaluate("window.__posts.slice(1)"), [{ path: "/api/functions/fn-2/samples", body: { input: "测试内置规则" } }]);
+  assert.equal(await evaluate("document.querySelector('[data-sample-load]').textContent"), "样例 1");
+  await evaluate("records['fn-2'].samples.push({ id: 'typed', input: '第二段', label: 'Sample 1' })");
+  for (const [lang, first] of [["en", "Sample 1"], ["ja", "サンプル 1"], ["zh", "样例 1"]] as const) {
+    await evaluate(pageTextScriptForPacks(lang, [shippedPagePack("workbench", lang)]));
+    await evaluate("window.__clickRow('fn-1')");
+    await waitFor(opened("fn-1", "旧名称"));
+    await evaluate("window.__clickRow('fn-2')");
+    await waitFor(opened("fn-2", "另一条"));
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-sample-load]')].map(n => n.textContent)"), [first, "Sample 1"]);
+    await evaluate("document.querySelectorAll('[data-sample-load]')[1].click()");
+    assert.equal(await evaluate(selected + ".value"), "第二段");
+  }
+
+  await evaluate("window.__posts = []; window.__namesakes = ['one','two'].map(function_key => ({ function_key, name:'同名', own_id:'fn-1', choice:'undecided' }));" +
+    "window.__places = ['甲','乙'].map(provider_title => ({ provider_title, provider_id: provider_title, use_id:'same', use_title:'同名用途', title:'位置', slot_id:'slot', state:'none', availability:{ available:true } })); window.__clickRow('fn-1')");
+  await waitFor(opened("fn-1", "旧名称") + " && document.querySelector('[data-functions-namesake]')");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-functions-namesake]')].map(n => n.dataset.functionsNamesake)"), ["one", "two"]);
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-functions-place]')].map((n,i) => n.parentElement.textContent.includes(['甲','乙'][i]))"), [true, true]);
+  await evaluate("document.querySelectorAll('[data-functions-place]')[1].click()");
+  await waitFor("window.__posts.length === 1 && document.querySelector('[data-functions-place]:not(:disabled)')");
+  assert.equal(await evaluate("window.__posts[0].body.provider_id"), "乙");
+  await evaluate("document.querySelectorAll('[data-functions-namesake]')[1].click()");
+  await waitFor("window.__posts.length === 2 && !document.querySelectorAll('[data-functions-namesake]')[1].disabled");
+  assert.deepEqual(await evaluate("window.__posts[1].body"), { function_key: "two", own_id: "fn-1", use_own: true });
+  await evaluate("window.__holdPlaces = new Promise(resolve => window.__resumePlaces = resolve); window.__clickRow('fn-2')");
+  await waitFor(opened("fn-2", "另一条"));
+  assert.equal(await evaluate("document.querySelectorAll('[data-functions-namesake]').length"), 0, "an older rule's switch is gone while the new one loads");
+  await evaluate("window.__resumePlaces()");
 });

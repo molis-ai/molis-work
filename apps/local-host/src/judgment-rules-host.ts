@@ -4,7 +4,9 @@ import { fencedMaterialText, judgmentRulePrompt } from "@molis-ai/molis-work-con
 import { homePrompts, preparePrompt } from "./agent-definitions/instructions.js";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { resolveActionLibraryWords } from "./action-words.js";
-import { hasHostUiText } from "./ui-text-provider.js";
+import { hasHostUiText, installedPluginWords, pluginDisplayName } from "./ui-text-provider.js";
+import { readWorkbenchText } from "@molis-ai/molis-work-host-base";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { askJudgment } from "./judgment-model.js";
 import { HOME_DOCK_USE_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleRecord, type JudgmentProvider, type JudgmentRuleOptionMap } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionMetadata, type ActionProvider, type JudgmentUse, type JudgmentUseDefaultRule } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -184,6 +186,12 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
     home: homeDirectory,
     projectRules: id => projectRules(homeDirectory, id, offers()),
     declaredTitle: record => declaredRuleTitle(homeDirectory, record),
+    distinguishTitle: (record, title) => {
+      const owner = record.declared_by && hasHostUiText() ? installedPluginWords(record.declared_by, homeDirectory) : null;
+      if (!owner?.manifest.judgment_uses?.some(use => use.use_id === record.use_id && use.default_rule?.function_key === record.function_key)) return title;
+      const plugin = pluginDisplayName(owner.manifest, owner.reader);
+      return readWorkbenchText("workbench.scene-choice.title-from-plugin", undefined, textArgs({ title, plugin }));
+    },
     provider: options.provider ? { available: () => functionsModelAvailable(homeDirectory, options), evaluate: options.provider.evaluate.bind(options.provider) } : createJudgmentProvider({
       ask: askJudgment(homeDirectory), available: () => judgmentAvailable(homeDirectory),
       resolve(record, state, projectId) {

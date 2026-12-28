@@ -157,6 +157,20 @@ test("D-16 undo is create with the deleted rule's content: same key, new id, sam
   assert.equal(rules.list().length, 0);
 });
 
+test("D-16 sample undo restores the person's exact label and rejects mixed sample sources", async t => {
+  const { rules, invoke, rule, service } = await fixture(t, "label");
+  const id = rule().id;
+  const body = { label: "Sample 1", input: "My input" };
+  const { samples } = await invoke(authoring.addSample, { id, ...body });
+  const removed = await service.invoke(caller("user"), authoring.removeSample, { id, sample_id: samples[0]!.id }) as { function: JudgmentRuleRecord; removed: typeof body };
+  const restored = await invoke(authoring.addSample, undoInput(authoring.removeSample, authoring.addSample, removed));
+  assert.deepEqual(restored.samples.map(({ input, label }) => ({ input, label })), [body]);
+  for (const input of [{ id, sample: body, input: "Other" }, { id, sample: body, label: "Other" }, { id, sample: { input: "Incomplete" } }]) {
+    await assert.rejects(invoke(authoring.addSample, input), { code: "actions.input_invalid" });
+  }
+  assert.deepEqual(rules.get(id).samples, restored.samples);
+});
+
 test("D-16 a trial is optional, and an edit during the model call means its result is returned but not kept on the rule", async t => {
   let during: (() => void) | undefined;
   const { rules, invoke, rule, trials } = await fixture(t, "preview", async () => { during?.(); });

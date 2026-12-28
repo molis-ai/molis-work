@@ -63,7 +63,7 @@ function withExistingFunctions<T>(homeDirectory: string, run: (db: DatabaseSync)
 }
 
 export function listRules(db: DatabaseSync): JudgmentRuleRecord[] {
-  const rows = db.prepare("SELECT * FROM judgment_rules ORDER BY datetime(updated_at) DESC, name COLLATE NOCASE").all() as unknown as FunctionRow[];
+  const rows = db.prepare("SELECT * FROM judgment_rules ORDER BY updated_at DESC, rowid DESC").all() as unknown as FunctionRow[];
   return rows.map(fromRow);
 }
 
@@ -107,9 +107,10 @@ export function createRule(db: DatabaseSync, input: FreshRule = {}): JudgmentRul
 export function planCreateRuleFrom(db: DatabaseSync, input: RuleContent): JudgmentRuleRecord {
   const now = new Date().toISOString();
   const { definition } = readRuleDefinitionWithExtras({ ...input.definition, created_at: now });
-  const samples = (input.samples ?? []).map((sample, index) => ({
-    id: sample.id, label: normalizeSampleLabel(sample.label, index), input: normalizeSampleInput(sample.input),
+  const samples = (input.samples ?? []).map(sample => ({
+    id: sample.id, label: normalizeSampleLabel(sample.label), input: normalizeSampleInput(sample.input),
   }));
+  if (new Set(samples.map(sample => sample.id)).size !== samples.length) throw functionsErrors.invalid("Duplicate sample id", { key: "common.error.invalid" });
   if (getRuleByKey(db, definition.function_key)) throw functionsErrors.key_conflict("Function key already in use", { key: "common.error.invalid" });
   return buildRecord({ ...definition, id: crypto.randomUUID(), updated_at: now, last_preview: null, samples });
 }
@@ -169,8 +170,7 @@ export function updateRule(db: DatabaseSync, id: string, patch: JudgmentRuleDraf
     const { current, next } = planUpdateRule(db, id, patch);
     if (next === current) return current;
     check?.(current, next);
-    updateRuleRow(db, next);
-    if (next.function_key !== current.function_key) db.prepare("UPDATE judgment_rule_replacements SET own_key = ? WHERE own_key = ?").run(next.function_key, current.function_key);
+    updateRuleRow(db, next, current.function_key);
     return requireRule(db, id);
   });
 }
@@ -195,7 +195,7 @@ function writeSamples(db: DatabaseSync, current: JudgmentRuleRecord, samples: re
 export function addRuleSample(db: DatabaseSync, id: string, input: SampleInput, view: (row: JudgmentRuleRecord) => JudgmentRuleRecord): JudgmentRuleRecord {
   return runImmediate(db, () => {
     const current = view(requireRule(db, id));
-    const sample: JudgmentRuleSample = { id: crypto.randomUUID(), label: normalizeSampleLabel(input.label, current.samples.length), input: normalizeSampleInput(input.input) };
+    const sample: JudgmentRuleSample = { id: crypto.randomUUID(), label: normalizeSampleLabel(input.label), input: normalizeSampleInput(input.input) };
     return writeSamples(db, current, [...current.samples, sample]);
   });
 }
@@ -225,10 +225,12 @@ export function deleteRule(db: DatabaseSync, id: string): JudgmentRuleRecord {
  * Refuses rules whose key another declarer already holds, before anything is written: a key belongs to the first plugin that declared it.
  * A key held by a rule nobody declared (the person's own, or an older built-in row) is not another declarer's, so it is left as it is.
  */
-function admitDeclaredRules(db: DatabaseSync, rules: readonly DeclaredUseRule[]): void {
+function admitDeclaredRules(db: DatabaseSync | null, rules: readonly DeclaredUseRule[]): void {
+  const pending = new Map<string, string>();
   for (const { declarer, rule } of rules) {
-    const row = db.prepare("SELECT id FROM judgment_rules WHERE function_key = ?").get(rule.function_key) as { id: string } | undefined;
-    const holder = row ? declarerOf(row.id, rule.function_key) : null;
+    const row = db?.prepare("SELECT id FROM judgment_rules WHERE function_key = ?").get(rule.function_key) as { id: string } | undefined;
+    const holder = row ? declarerOf(row.id, rule.function_key) : pending.get(rule.function_key) ?? null;
+    pending.set(rule.function_key, declarer);
     if (holder !== null && holder !== declarer) throw functionsErrors.rule_key_taken("Another plugin already declared this default rule key", { key: "common.error.conflict" });
   }
 }
@@ -239,7 +241,13 @@ function admitDeclaredRules(db: DatabaseSync, rules: readonly DeclaredUseRule[])
  * only the composition root can name, asked for a rule only when it is first written.
  */
 export function seedDeclaredRules(db: DatabaseSync, rules: readonly DeclaredUseRule[], optionMap: (rule: DeclaredRuleSubject) => JudgmentRuleOptionMap = () => ({})): void {
-  admitDeclaredRules(db, rules);
+  runImmediate(db, () => {
+    admitDeclaredRules(db, rules);
+    insertDeclaredRules(db, rules, optionMap);
+  });
+}
+
+function insertDeclaredRules(db: DatabaseSync, rules: readonly DeclaredUseRule[], optionMap: (rule: DeclaredRuleSubject) => JudgmentRuleOptionMap): void {
   for (const { declarer, use_id, option_source, rule } of rules) {
     if (db.prepare("SELECT id FROM judgment_rules WHERE function_key = ?").get(rule.function_key)) continue;
     const criteria = rule.options.map(option => ({ key: option.key, description: option.description }));
@@ -255,8 +263,7 @@ export function seedDeclaredRules(db: DatabaseSync, rules: readonly DeclaredUseR
 /** Throws `functions.rule_key_taken` when another declarer already holds one of the rules' keys; nothing is written. */
 export function admitDeclaredRulesIn(homeDirectory: string, rules: readonly DeclaredUseRule[]): void {
   const db = openExistingHomeBlockDatabase(homeDirectory, FUNCTIONS_HOME_TABLES);
-  if (!db) return;
-  try { if (hasFunctionsTable(db)) admitDeclaredRules(db, rules); } finally { db.close(); }
+  try { admitDeclaredRules(db && hasFunctionsTable(db) ? db : null, rules); } finally { db?.close(); }
 }
 
 /** Adds the targets the declared rules still lack; the keys of the rules that changed, none when there is no library. */
@@ -347,7 +354,7 @@ export function setReplacement(db: DatabaseSync, { function_key, own_id, in_use 
 }
 
 /** The answers a rule gives, by what they stand for where the rule is used: its option keys are its own, their targets are shared. */
-const answersOf = (rule: JudgmentRuleRecord) => rule.primitive === "choice" ? rule.criteria.map(({ key, description }) => ({ key, description, target: rule.option_map[key] ?? key })) : [];
+const answersOf = (rule: JudgmentRuleRecord) => rule.primitive === "choice" ? rule.criteria.map(({ key, description }) => ({ key, description, target: Object.hasOwn(rule.option_map, key) ? rule.option_map[key]! : key })) : [];
 
 /**
  * A declared rule asked in the person's own words: their instructions and options under the declared rule's key, so every place that uses

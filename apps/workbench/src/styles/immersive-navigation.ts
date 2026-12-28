@@ -167,14 +167,16 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .plugin-market-status-row { display: flex; align-items: center; gap: 12px; min-height: 20px; margin-top: 12px; }
   body.immersive-workbench .plugin-market-status-row:not(:has([data-market-status]:not([hidden]):not(:empty), [data-market-retry]:not([hidden]))) { min-height: 0; margin-top: 0; }
   body.immersive-workbench .plugin-market-status { margin: 0; font-size: 12px; color: var(--muted); }
-  body.immersive-workbench .plugin-market-installed { margin-top: 32px; }
+  body.immersive-workbench .plugin-market-installed { margin-top: 12px; }
+  body.immersive-workbench .plugin-market-installed > summary { width: fit-content; padding: 6px 0; cursor: pointer; color: var(--ink-soft); font-size: 13px; }
+  body.immersive-workbench [data-plugin-events][data-empty] { display: none; }
   body.immersive-workbench .plugin-market-section-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 12px; }
   body.immersive-workbench .plugin-market-section-head h2 { margin: 0; font-size: 13px; font-weight: var(--weight-title, 600); }
   body.immersive-workbench .plugin-market-installed-row { display: flex; flex-wrap: wrap; gap: 8px; }
   body.immersive-workbench .plugin-market-installed-item { appearance: none; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 0 12px 0 8px; border: 1px solid var(--line); border-radius: var(--r-control, 8px); background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; cursor: pointer; transition: background 130ms var(--ease-quint); }
   body.immersive-workbench .plugin-market-installed-item:hover { background: var(--nav-active); }
   body.immersive-workbench .plugin-market-installed-item .plugin-market-icon { width: 20px; height: 20px; background: transparent; }
-  body.immersive-workbench .plugin-market-body > .plugin-market-scope { width: fit-content; margin-top: 32px; margin-inline: max(0px, calc((100% - 960px) / 2)); }
+  body.immersive-workbench .plugin-market-body > .plugin-market-scope { width: fit-content; margin-top: 12px; margin-inline: max(0px, calc((100% - 960px) / 2)); }
   body.immersive-workbench .plugin-market-catalog { margin-top: 24px; }
   body.immersive-workbench .plugin-market-catalog:not([hidden]) { display: flex; flex-direction: column; gap: 32px; }
   body.immersive-workbench .plugin-market-group:not(:has([data-market-plugin]:not([hidden]))) { display: none; }

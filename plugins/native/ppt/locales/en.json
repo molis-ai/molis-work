@@ -42,6 +42,7 @@
     "ppt.empty.hint": "Create a presentation and add slides. When it’s ready, present it here or export a PowerPoint file.",
     "ppt.empty.title": "No presentations yet",
     "ppt.error.color-invalid": "Enter a six-digit color code, such as #336699.",
+    "ppt.error.discard-changed": "The presentation has changed. It was kept. Reload to review it.",
     "ppt.error.conflict": "This presentation changed elsewhere. Copy the edits you want to keep, then reload and save.",
     "ppt.error.destination-conflict": "The destination has a different copy of this presentation. It wasn’t overwritten.",
     "ppt.error.fixed-required": "Choose a fixed version of the presentation you can open.",

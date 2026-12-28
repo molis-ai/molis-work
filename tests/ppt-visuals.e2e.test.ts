@@ -112,6 +112,24 @@ test("a chart keeps its figures when the table changes, says so, and takes the n
   await shot("finalized");
 });
 
+test("a presentation changed elsewhere during discard is kept and the dialog reports the conflict", { timeout: 90_000 }, async t => {
+  const b = await slides(t);
+  if (!b) return;
+  const { frame, web, projectId } = b;
+  await b.open();
+  await frame.click("[data-ppt-back]");
+  await frame.click(".mw-page-head [data-ppt-new]");
+  await frame.waitFor("document.querySelector('[data-stage-discard-new]')?.checkVisibility()");
+  const id = await frame.evaluate<string>("document.querySelector('[data-ppt-id][aria-selected=true]').dataset.pptId");
+  const url = `/projects/${projectId}/api/plugins/${PPT}/ppt/${id}`;
+  await frame.click("[data-stage-discard-new]");
+  await frame.waitFor("document.querySelector('[data-ppt-confirm]').open");
+  await web.post(url, { title: "项目进展" });
+  await frame.click("[data-ppt-confirm] [data-confirm-ok]");
+  await frame.waitFor("document.querySelector('[data-ppt-confirm] [role=alert]')?.checkVisibility()");
+  assert.equal((await web.get<{ presentation: { title: string } }>(url)).presentation.title, "项目进展");
+});
+
 test("a picture as the first edit keeps the deck and retires the discard action", { timeout: 90_000 }, async t => {
   const b = await slides(t);
   if (!b) return;

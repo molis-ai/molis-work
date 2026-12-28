@@ -42,6 +42,7 @@
     "ppt.empty.hint": "新建演示稿并添加幻灯片，完成后可直接全屏放映，或导出为 PowerPoint 文件。",
     "ppt.empty.title": "还没有演示稿",
     "ppt.error.color-invalid": "请按 #336699 这样的格式填写颜色。",
+    "ppt.error.discard-changed": "演示稿已有改动，未删除。请重新加载后查看。",
     "ppt.error.conflict": "演示稿已在其他位置修改。请先复制需要保留的内容，再重新加载并保存。",
     "ppt.error.destination-conflict": "目标位置已有这份演示稿，内容不同，没有覆盖。",
     "ppt.error.fixed-required": "请选择一份可打开的演示稿固定版本。",

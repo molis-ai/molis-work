@@ -1,3 +1,4 @@
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -2025,7 +2026,7 @@ test("P1-03 U-01 S-15 S-43: delegated and page-initiated Feed reads enforce expl
   const home = hostHome(t);
   const pluginWithout = "11111111-2222-4333-8444-555555555556";
   const pluginWith = "66666666-7777-4888-8999-aaaaaaaaaaab";
-  const feedUuid = feedManifest.plugin_uuid;
+  const feedUuid = feedManifest.plugin_uuid, pluginOff = "99999999-2222-4333-8444-555555555556";
   let withGrants: readonly string[] = ["actions:delegate", "feed:read"];
   const enabled: HostEnabledPlugins = {
     partition: id => id === "p1" ? [{
@@ -2035,7 +2036,7 @@ test("P1-03 U-01 S-15 S-43: delegated and page-initiated Feed reads enforce expl
           ? [{ permission: "actions:delegate", reason: "Delegate" }, { permission: "feed:read", reason: "Read feed items" }]
           : [{ permission: "actions:delegate", reason: "Delegate" }],
       }),
-      grantsOf: pid => pid === pluginWith ? withGrants : ["actions:delegate"],
+      grantsOf: pid => pid === pluginWith ? withGrants : pid === pluginOff ? undefined : ["actions:delegate"],
     }] : [],
     home: () => undefined,
   };
@@ -2086,6 +2087,16 @@ test("P1-03 U-01 S-15 S-43: delegated and page-initiated Feed reads enforce expl
     { code: "actions.plugin_permission" },
   );
   assert.equal(ran, 0);
+
+  // What the person started in the Host's own surface is theirs where a plugin only hands it on, until they take the permission back from it.
+  const persons: ActionCallContext = { ...nonPageWithout, delegated_from_person: true };
+  assert.equal(permits(persons, feedRead, feedProvider), true);
+  assert.equal(permits({ ...persons, enclosing_plugins: [pluginWith] }, feedRead, feedProvider), true);
+  assert.equal(permits({ ...pageWithout, delegated_from_person: true }, feedRead, feedProvider), false, "a page is no such surface");
+  assert.equal(permits({ ...persons, delegated_by: pluginOff }, feedRead, feedProvider), false, "nor is one through a plugin that is not on (C-09)");
+  await setServiceSwitch(service, pluginWithout, "p1", "feed:read", false);
+  assert.equal(permits(persons, feedRead, feedProvider), false);
+  await setServiceSwitch(service, pluginWithout, "p1", "feed:read", true);
 
   // 3. Chained narrowing (C-11): a plugin holding `feed:read` cannot lend it to an outer plugin (`enclosing_plugins` or `pagePlugin`) lacking `feed:read`.
   const chainedOwn: ActionCallContext = {

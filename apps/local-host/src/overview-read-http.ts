@@ -13,7 +13,7 @@ export async function handleOverviewReadHttp(request: IncomingMessage, response:
     control.assertCurrent();
     const input = await readLocalWebBody(request);
     control.assertCurrent();
-    const caller = await localWebActionContext(host, undefined, LOCAL_OWNER_PERMISSIONS, undefined, { assertCurrent: control.assertCurrent });
+    const caller = await localWebActionContext(host, undefined, LOCAL_OWNER_PERMISSIONS, control.signal, { assertCurrent: control.assertCurrent });
     const rows = await host.homeActionClient().invoke(caller, { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID }, input);
     control.assertCurrent();
     sendLocalWebJson(response, 200, rows);

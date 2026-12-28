@@ -635,3 +635,57 @@ test("a project file reads the same as the one dropped into a conversation: a te
   const text = await m.call<WorkspaceFileResult>(workspaceReadActions.file, { workspace_id: m.output.workspace_id, path: ["budget.csv"], kind: "text" });
   assert.equal(text.outcome, "unsupported");
 });
+
+test("a file reference never widens a requested excerpt or changes its source", { timeout: 90_000 }, async t => {
+  const m = await materialsHome(t), workspace_id = m.output.workspace_id;
+  const text = "第一行\nsecond line 🙂\n";
+  const fixed = await m.call<MaterialsCaptureResult>(materialsActions.capture, { workspace_id, path: ["notes.md"], fingerprint: sha(text) });
+  const live: MaterialRef = { subject: fixed.ref.subject, pin: { mode: "current", read_revision: sha(text) } };
+  const read = (ref: MaterialRef, mode: "head" | "text" = "text", cursor?: string) =>
+    m.call<MaterialsReadResult>(materialsActions.read, { ref, mode, ...(cursor && { cursor }) });
+  await t.test("a saved version cannot silently discard a requested line", async () => {
+    for (const mode of ["text","head"] as const)
+      await assert.rejects(read({ ...fixed.ref, range: { line: 2 } }, mode), { code: "actions.input_invalid" });
+  });
+  await t.test("no whole file for a page, anchor or length without a supported line range", async () => {
+    for (const range of [{ page: 2 }, { length: 1 }, { anchor: "unknown" }, { line: 1, page: 1 }])
+      await assert.rejects(read({ ...live, range }), { code: "actions.input_invalid" });
+  });
+  await t.test("a snapshot is bound to the original file kind as well as its id", async () => {
+    await assert.rejects(read({ ...fixed.ref, subject: { ...fixed.ref.subject, kind: "memo" } }), { code: "actions.subject_mismatch" });
+  });
+  await t.test("a cursor cannot be ignored to give the first page instead", async () => {
+    await assert.rejects(read(fixed.ref, "text", "other-page"), { code: "actions.input_invalid" });
+    await assert.rejects(read(live, "head", "other-page"), { code: "actions.input_invalid" });
+  });
+  await t.test("document metadata checks and actual reads agree on the lines", async () => {
+    const doc = wordDocument("Launch on Friday");
+    await writeFile(join(m.folder, "launch.docx"), doc);
+    const ref: MaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(workspace_id, ["launch.docx"]) },
+      pin: { mode: "current", read_revision: createHash("sha256").update(doc).digest("hex") }, range: { line: 1 } };
+    const excerpt = await read(ref);
+    assert.ok(excerpt.text);
+    assert.ok(excerpt.selection);
+    const { text: _words, ...metadata } = excerpt;
+    assert.deepEqual(await read(ref, "head"), metadata);
+  });
+  await t.test("a line read reports any document extraction limits", async () => {
+    const previous = process.env.MOLIS_MATERIAL_NATIVE_HELPER;
+    process.env.MOLIS_MATERIAL_NATIVE_HELPER = join(m.f.home, "missing");
+    try {
+      const file = pdf(["First page", ""]);
+      await writeFile(join(m.folder, "review.pdf"), file);
+      const ref: MaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(workspace_id, ["review.pdf"]) },
+        pin: { mode: "current", read_revision: createHash("sha256").update(file).digest("hex") } };
+      const whole = await read(ref);
+      assert.ok(whole.truncated && whole.issues?.length);
+      const excerpt = await read({ ...ref, range: { line: 1 } });
+      assert.deepEqual([excerpt.truncated, excerpt.issues], [true, whole.issues]);
+    } finally {
+      if (previous === undefined) delete process.env.MOLIS_MATERIAL_NATIVE_HELPER;
+      else process.env.MOLIS_MATERIAL_NATIVE_HELPER = previous;
+    }
+  });
+  assert.equal((await read(fixed.ref)).text, text);
+  assert.equal((await read({ ...live, range: { line: 2, anchor: "second" } })).text, "second line 🙂");
+});

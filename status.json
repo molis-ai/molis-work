@@ -1,6 +1,6 @@
 {
-  "revision": "9290f68a8c722ed313a30bf7b0ccf53fcbf3ded8",
-  "generatedAt": "2026-12-28T16:01:22Z",
+  "revision": "b935223db7e8a8ca7333d40fb593c3c6a66706e3",
+  "generatedAt": "2026-12-28T16:08:54Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -8984,7 +8984,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/9290f68a8c722ed313a30bf7b0ccf53fcbf3ded8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/b935223db7e8a8ca7333d40fb593c3c6a66706e3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10202,28 +10202,8 @@
       "title": "差异对比的空白页保留一个主操作"
     },
     {
-      "number": 4481,
-      "title": "平台 · 透传总览读取 HTTP 中止信号，并补回三项活跃回归测试（P2-3a + P2-4）"
-    },
-    {
-      "number": 4483,
-      "title": "fix(models,local-host): 图片生成改为事件订阅模型供应商变更，消除 200ms SQLite 轮询"
-    },
-    {
-      "number": 4484,
-      "title": "修复设计系统校验出错输入框的聚焦红框，并补齐高对比度模式键盘焦点外框"
-    },
-    {
       "number": 4485,
       "title": "修复纯空白标题在 Feed/Goals 转换与显示中的回退问题及项目插件成员修订号漏计 switched_off"
-    },
-    {
-      "number": 4486,
-      "title": "修复评测保留项增删后未触发工作记录设置页 SSE 刷新"
-    },
-    {
-      "number": 4487,
-      "title": "fix(workbench): 持久化新建角色未保存草稿并接入 accountTransition 离开提醒"
     },
     {
       "number": 4488,
@@ -10344,6 +10324,10 @@
     {
       "number": 4530,
       "title": "修复 Jelly 随手记等页面空态偏离窗口中线的问题"
+    },
+    {
+      "number": 4531,
+      "title": "修复「自动」页空状态偏左，保留页头并在正文区域居中"
     }
   ]
 }

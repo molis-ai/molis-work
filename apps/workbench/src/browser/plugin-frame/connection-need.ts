@@ -14,8 +14,8 @@ const CONNECTION_NEED_UNAVAILABLE = "Unavailable";
 
 type Choice = { connection_id: string; label: string; auth_method: string; state: string };
 type Read = { service_id: string; service_title: string; reason?: string; connection: Choice | null; disabled?: true;
-  authorization?: { authorization_id: string; status: string; url: string; method: string } };
-type Auth = { id: string; url: string; relogin: boolean; unlisten?: () => void };
+  authorization?: { authorization_id: string; status: string; url: string; method: string; generation?: string } };
+type Auth = { id: string; url: string; relogin: boolean; generation?: string; unlisten?: () => void };
 const stopAuth = (entry: Entry) => { entry.auth?.unlisten?.(); entry.auth = undefined; };
 interface Entry extends ConnectionNeedView {
   id: number; readonly key: string; readonly target: UiConnectionNeedTarget; readonly area: FramedArea;
@@ -89,7 +89,7 @@ function loginSteps(c: Card) {
     void c.act(entry, async () => { try {
       const prepared = await c.host<Read>(entry, { operation: "prepare", ...again }), setup = prepared.authorization!;
       if (!live(entry)) throw closed();
-      if (setup.method !== "oauth") { popup?.close(); stopAuth(entry); entry.auth = { id: setup.authorization_id, url: "", relogin }; entry.stage = "key"; return; }
+      if (setup.method !== "oauth") { popup?.close(); stopAuth(entry); entry.auth = { id: setup.authorization_id, generation: setup.generation, url: "", relogin }; entry.stage = "key"; return; }
       const started = await settings<{ authorization_url: string; authorization_id?: string }>("methods/oauth/start", { service_id: prepared.service_id, display_name: prepared.service_title, setup_id: setup.authorization_id, ...again });
       const url = started.authorization_url;
       if (!isConnectionLoginUrl(url)) throw new Error(t("common.connection-need.service-returned-invalid-authorization-address-please-retry"));
@@ -107,7 +107,7 @@ function loginSteps(c: Card) {
     void c.act(entry, async () => {
       const auth = entry.auth!, read = entry.read!, body = { token: value, setup_id: auth.id };
       const saved = await (auth.relogin ? settings<{ connection: { connection_id: string } }>("connections/" + encodeURIComponent(read.connection!.connection_id), body, "PATCH")
-        : settings<{ connection: { connection_id: string } }>("connections", { ...body, service_id: read.service_id, display_name: read.service_title }));
+        : settings<{ connection: { connection_id: string } }>("connections", { ...body, service_id: read.service_id, display_name: read.service_title, generation: auth.generation }));
       if (!live(entry)) return;
       stopAuth(entry);
       if (auth.relogin) { const now = await c.host<Read>(entry, { operation: "read" }); if (live(entry)) c.settle(entry, now); }

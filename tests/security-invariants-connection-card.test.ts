@@ -13,6 +13,7 @@ import { person as installer, ref } from "./fixtures/home-sandbox.js";
 import { sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { tokenCard } from "./fixtures/integration-plugins.js";
 import { saveImageService } from "./fixtures/image-services.js";
 import m_connection_login_url_assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -320,6 +321,9 @@ test("S-plugin-connection-card ASC-68 C3-10 connecting, choosing, logging in aga
   await refusedWith(await c.card(recordsPage, { operation: "prepare", target, connection_id: second.connection_id }), 409, "host.connection_need.account_bound");
   const again = await c.card(recordsPage, { operation: "prepare", target, connection_id: first.connection_id });
   assert.equal(again.status, 200, await again.clone().text());
+  const version = await tokenCard(c.f.home, "github");
+  assert.ok(version.generation);
+  assert.equal((await again.json() as { authorization: { generation: string } }).authorization.generation, version.generation);
   assert.equal(count("SELECT COUNT(*) AS n FROM connector_authorization_results"), authorizations + 1);
   // Connecting in place, at a place with no account yet: one authorization record.
   assert.equal((await c.card(recordsPage, { operation: "prepare", target: { ...target, record_key: "source-2" } })).status, 200);

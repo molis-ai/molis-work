@@ -197,6 +197,28 @@ test("S-plugin-connection-card B1 the mounted card checks every address before e
   }
 });
 
+test("S-104 the Assistant returns the prepared service version when saving a pasted key", async () => {
+  const setup = { service_id: "example-files", display_name: "Work files", generation: "original", setup_id: "prepared" };
+  const calls: unknown[] = [];
+  let click!: (event: unknown) => Promise<void>;
+  const request = async (path: string, init: { method: string; body: object }) => { calls.push([path, init.method, structuredClone(init.body)]); };
+  const globals = { t, clearTimeout, document: listener, window: listener, molisWorkRequest: Object.assign(request, { show: showFailureWords }) };
+  const card = assistantModule("connection", globals).createConnection({ session: { signal: new AbortController().signal }, thread: listener,
+    api: async () => ({ state: "prepared", html: "key", setup }) });
+  const key = { value: "" };
+  const root = { dataset: {}, isConnected: true, contains: () => false, setAttribute: noop, removeAttribute: noop,
+    querySelector: (selector: string) => selector === "[data-connection-need-key]" ? key : null,
+    addEventListener: (_type: string, handler: typeof click) => { click = handler; } };
+  card.connectionCard(root, { work_id: "w" }, { card_id: "c" });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  key.value = "fixture-connection-key";
+  const target = { closest: () => ({ dataset: { framedControl: "save" } }) };
+  await click({ isTrusted: false, target });
+  assert.deepEqual(calls, []);
+  await click({ isTrusted: true, target });
+  assert.deepEqual(calls, [["/api/settings/connectors/connections", "POST", { ...setup, token: key.value }]]);
+});
+
 test("D0007 D0337 actual list script rejects late A/B/A responses and preserves current drafts", async () => {
   const pending: Array<{ route: string; resolve(value: { items: Array<{ work_id: string; draft: string; draft_revision?: number }>; next_cursor?: string | null }): void }> = [];
   let route = "A";
@@ -1783,12 +1805,14 @@ test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act 
     }
     querySelector(selector: string): StubNode | null {
       if (selector === ".connection-need-area__note") return noteNode;
+      if (selector === "[data-connection-need-key]") return keyNode;
       return null;
     }
     focus() {}
   }
 
   const noteNode = new StubNode("p");
+  const keyNode = new StubNode("input");
   const readers = new Set<{ frame(frame: { kind: string; topic?: string; seq: number }): void }>();
   const streams = new Map<string, unknown>();
   streams.set(JSON.stringify(["molis-work-events", undefined, "/api/events"]), {
@@ -1993,6 +2017,36 @@ test("P1-16: pageConnectionNeed calls area.unread() on watch fallback and c.act 
     await flush();
     assert.equal(card.surface.dataset.stage, "line");
     assert.equal(card.unread(), beforeEnable, "settled line stage does not re-arm area.unread()");
+  }
+
+  // S-104: only the outer document submits the version prepared for the card.
+  {
+    const account = { service_id: "files", service_title: "Files", connection: null };
+    const sent: unknown[] = [];
+    hostHandler = async body => {
+      if (body.operation === "read") return account;
+      if (body.operation === "prepare") return { ...account, authorization: { authorization_id: "a-key", method: "token", generation: "original" } };
+      if (body.operation === "bind") return { ...account, connection: { connection_id: "c3", label: "Work", auth_method: "token", state: "connected" } };
+      throw new Error("unexpected host operation");
+    };
+    settingsHandler = async (path, init) => {
+      if (path.startsWith("connections?service_id=")) return { connections: [] };
+      sent.push([path, init?.method ?? (init?.body ? "POST" : "GET"), structuredClone(init?.body)]);
+      return { connection: { connection_id: "c3" } };
+    };
+    const card = mountCard();
+    card.receive({ type: "connection-need-open", id: 5, target: { kind: "slot", slot_id: "files" } });
+    await flush();
+    card.receive({ type: "connection-need-layout", id: 5, box: { x: 0, y: 0, width: 400, height: 200 } });
+    card.press("connect");
+    await flush();
+    assert.equal(card.surface.dataset.stage, "key");
+    const token = "fixture-connection-key";
+    keyNode.value = token;
+    card.press("save");
+    await flush();
+    assert.deepEqual(sent, [["connections", "POST", { token, setup_id: "a-key", service_id: "files", generation: "original", display_name: "Files" }]]);
+    assert.equal(card.surface.dataset.stage, "line");
   }
 });
 

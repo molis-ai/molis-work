@@ -5,7 +5,7 @@ import type { Session, Api, Card } from "./types.js";
 type Connection = { state: "link"; html?: never; setup?: never } | {
   state: "prepared" | "pending" | "connected" | "cancelled";
   html: string;
-  setup?: { service_id: string; display_name: string; setup_id: string; connection_id?: string };
+  setup?: { service_id: string; display_name: string; setup_id: string; connection_id?: string; generation?: string };
 };
 interface Options {
   api: Api;
@@ -70,7 +70,7 @@ export function createConnection({ api, thread, session }: Options) {
           const input = mount.querySelector<HTMLInputElement>(KEY), token = input ? input.value.trim() : "";
           if (!token) { input?.focus(); return; }
           await (setup.connection_id ? settings("connections/" + encodeURIComponent(setup.connection_id), { token, setup_id: setup.setup_id }, "PATCH")
-            : settings("connections", { service_id: setup.service_id, display_name: setup.display_name, token, setup_id: setup.setup_id }));
+            : settings("connections", { service_id: setup.service_id, display_name: setup.display_name, token, setup_id: setup.setup_id, generation: setup.generation }));
           await read();
         }
       } catch (error) { popup?.close(); say(failed, error); }

@@ -3,6 +3,7 @@ import { type ActionReference, ActionError, type ActionDefinition, type ActionVi
 import type { AgentQuestion, AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { CONNECTOR_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { connectorAuthorizationInitiator } from "@molis-ai/molis-work-service-connectors";
 import { connectorManagementActions, connectorRecordActions, listConnectorSettingsCards, type ManagedConnectorView } from "@molis-ai/molis-work-service-connectors";
 import { accountQuestion, categoryAccountReader, homeCategoryAccounts, isAccountQuestionId, withWorkSkillConnections } from "../agent-definitions/skill-catalog.js";
 import { assistantErrors, assistantFailureWords, unavailableWords } from "./assistant-errors.js";
@@ -119,7 +120,7 @@ type Setup = { service_id: string; method: string; display_name: string; connect
 
 /** What the page needs to go on in the card: the card itself, and the non-secret plan the person's own connections routes take. */
 export type AssistantConnectionCardView = { state: "link" }
-  | { state: "prepared" | "pending" | "connected" | "cancelled"; html: string; setup?: Setup & { setup_id: string } };
+  | { state: "prepared" | "pending" | "connected" | "cancelled"; html: string; setup?: Setup & { setup_id: string; generation?: string } };
 
 /**
  * The connection card of an Assistant result that declared a pending connection (`ActionResultView.pending_connection`, C5, ASC-69):
@@ -149,8 +150,11 @@ export async function assistantConnectionCard(host: HostPersonEntry, home: strin
     read: { service_title: title, connection: null },
     ...(done ? { line: state === "connected" ? say("workbench.assistant-connection-card.connected-to-name", { name: title }) : say("workbench.assistant-connection-card.not-connected-nothing-changed-here") } : {}),
   };
+  // Preserve the version the work prepared. A fresh directory read could instead identify a replacement service.
+  const generation = !done && setup.method === "token" ? connectorAuthorizationInitiator(home, id)?.service_generation : undefined;
   return { state: state as "prepared", html: connectionNeedHtml(say, say("workbench.assistant-connection-card.assistant"), view),
-    ...(done ? {} : { setup: { service_id: setup.service_id, method: setup.method, display_name: setup.display_name, setup_id: id, ...(setup.connection_id ? { connection_id: setup.connection_id } : {}) } }) };
+    ...(done ? {} : { setup: { service_id: setup.service_id, method: setup.method, display_name: setup.display_name, setup_id: id,
+      ...(generation ? { generation } : {}), ...(setup.connection_id ? { connection_id: setup.connection_id } : {}) } }) };
 }
 
 /** One answer serves the panel's redraws for this long, while the work stays at the same revision. */

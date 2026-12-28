@@ -102,6 +102,8 @@ export const LINGGUANG_STYLES = `
   @container plugin-stage (max-width: 679px) {
     [data-lingguang-stage-workspace] > .plugin-stage-detail-bar {
       > .plugin-stage-about { flex-basis: calc(100% - 104px); }
+      /* Either trigger can start a new row. Keep its right-aligned menu inside the pane. */
+      > .plugin-stage-more { margin-inline-start: auto; }
       > .plugin-stage-more:not([data-lingguang-keep-group]) { order: 1; }
       > .lingguang-views { order: 2; margin-left: 0; }
       > [data-lingguang-ask-toggle] { order: 3; margin-left: auto; }

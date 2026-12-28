@@ -5,6 +5,7 @@ import { LINGGUANG_PLUGIN_ID as id } from "@molis-ai/molis-work-plugin-lingguang
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { pageText } from "./fixtures/page-text.js";
+import { openSideTool } from "./fixtures/workbench-bar.js";
 
 test("pasting notes with a link preserves the line break and reads nothing until a single address is confirmed", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["lingguang"], requireChrome: true });
@@ -255,4 +256,41 @@ test("91B-3 Lingguang: several sparks are picked in the list, a failed save is r
   assert.deepEqual(await evaluate(clear), [true, true, true, true]);
   await browser.setViewport(390, 844);
   assert.deepEqual(await evaluate(clear), [true, true, true, true]);
+});
+
+test("Lingguang keeps both menus readable and clickable when the side bar wraps", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["lingguang"], requireChrome: true });
+  assert.ok(browser);
+  const { web, projectId, command, sessionId, navigate, origin } = browser;
+  const { spark } = await web.post<{ spark: { id: string } }>(`/projects/${projectId}/api/plugins/${id}/sparks`, { title: "Dawn", body: "Light on the sill" });
+  const side = await pluginFrameBrowser(t, browser, id, `[data-side-body="plugin:${id}/side"] iframe`);
+  await browser.setViewport(1440, 900);
+  const url = encodeURIComponent(`/projects/${projectId}/?openPlugin=${id}`);
+  for (const locale of ["en", "zh", "ja"]) {
+    await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${url}` }, sessionId));
+    await openSideTool(browser, `plugin:${id}/side`);
+    const row = `[data-lingguang-id="${spark.id}"]`;
+    await side.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+    await side.click(row);
+    for (const [menu, action] of [
+      ["[data-lingguang-keep-group]", "[data-lingguang-to-other]"],
+      [".plugin-stage-more:not([data-lingguang-keep-group])", "[data-lingguang-discard-current]"],
+    ]) {
+      const summary = ".plugin-stage-detail-bar > " + menu + " > summary";
+      await side.waitFor(`document.querySelector('${summary}')?.checkVisibility()`);
+      await side.click(summary);
+      await side.waitFor(`document.querySelector('${action}')?.checkVisibility()`);
+      const clipped = await side.evaluate(`[...document.querySelectorAll('.plugin-stage-detail-bar details[open] button')]
+        .filter(button => button.checkVisibility())
+        .filter(button => {
+          const r = button.getBoundingClientRect();
+          return r.left < 0 || r.right > innerWidth || button.scrollWidth > button.clientWidth ||
+            !button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+        }).map(button => button.textContent)`);
+      assert.deepEqual(clipped, [], locale + " " + menu);
+      await side.click(summary);
+    }
+    await side.click("[data-lingguang-back]");
+    await side.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  }
 });

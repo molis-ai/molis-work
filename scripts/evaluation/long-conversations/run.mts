@@ -1,7 +1,7 @@
 /**
  * Has one long conversation with a real model through the product's own entry, then asks about its beginning. Writes what came of it as JSON.
  *
- *   MOLIS_EVAL_API_KEY=… pnpm exec tsx scripts/evaluation/long-conversations/run.mts --conversation coding --out /tmp/coding-1.json
+ *   HOME=$(mktemp -d) MOLIS_EVAL_API_KEY=… node --import tsx scripts/evaluation/long-conversations/run.mts --conversation coding --out /tmp/coding-1.json
  *     [--model deepseek-flash] [--window <tokens>] [--rows <lines>] [--stand-in]
  *
  * One conversation, one process, one scratch Home, deleted afterwards. `report.mts` puts several results together. A poor answer is never an

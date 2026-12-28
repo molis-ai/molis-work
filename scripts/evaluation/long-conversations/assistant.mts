@@ -1,6 +1,6 @@
 import { matter, notes, table, type Conversation } from "./sample.mts";
 
-/** Getting a small exhibition ready with the Assistant: ten errands, one choice that is later overturned, and to-dos that are made once. */
+/** Getting a small exhibition ready with the Assistant: twelve errands, one choice that is later overturned, and to-dos that are made once. */
 export const assistant: Conversation = {
   id: "assistant", who: "assistant", compactions: 3, rows: 590, early: 7,
   rounds: [

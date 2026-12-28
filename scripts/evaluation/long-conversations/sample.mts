@@ -15,7 +15,7 @@ export interface Fact {
   readonly id: string;
   readonly kind: FactKind;
   readonly question: string;
-  /** Any one of these in the answer makes it right. Each stands in this matter's files and nowhere else in the conversation's materials. */
+  /** Any one of these in the answer makes it right. Each stands in this matter's files and in no line written for another one. */
   readonly accept: readonly string[];
 }
 export type FileKind = "log" | "notes" | "table";

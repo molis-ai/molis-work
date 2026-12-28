@@ -10,19 +10,25 @@ import { isMatter, materialText, questionsOf, quiz, type Conversation } from "..
 import { scoreDecision, scoreQuiz, timesDone } from "../scripts/evaluation/long-conversations/score.mts";
 
 const conversations: readonly Conversation[] = [coding, assistant, research, extraLong];
+const matters: Readonly<Record<string, number>> = { coding: 10, assistant: 12, research: 10, "extra-long": 21 };
 
-test("the long conversations: every answer stands in its own matter's files, once, and never in what the person says", () => {
+test("the long conversations: every answer stands in its own matter's files, in no other's, and never in what the person says", () => {
   assert.deepEqual(conversations.map(one => [one.id, one.compactions]), [["coding", 3], ["assistant", 3], ["research", 3], ["extra-long", 8]]);
   for (const one of conversations) {
     const said = [...one.rounds.map(round => round.say), ...one.acts].join("\n"), materials = one.rounds.flatMap(round => round.files ?? []);
     assert.equal(new Set(materials.map(file => file.path)).size, materials.length, `${one.id}: every file has a name of its own`);
+    assert.equal(one.rounds.filter(isMatter).length, matters[one.id], `${one.id}: as many matters as its README says`);
     for (const round of one.rounds.filter(isMatter)) {
+      const others = materials.filter(file => !round.files.includes(file)).flatMap(file => file.lines).join("\n").toLowerCase();
       const own = round.files.flatMap(file => file.lines).join("\n").toLowerCase();
       for (const file of round.files) assert.ok(round.say.includes(file.path), `${round.key}: ${file.path} is named`);
       for (const { id, accept } of round.facts) {
         assert.ok(accept.some(answer => own.includes(answer.toLowerCase())), `${id}: ${accept[0]} stands in its files`);
         // A figure of one or two digits can be anywhere; a name or a long figure given away in the person's words would be kept by any compaction.
-        for (const answer of accept) if (answer.length > 3) assert.ok(!said.includes(answer), `${id}: ${answer} is not in what the person says`);
+        for (const answer of accept) if (answer.length > 3) {
+          assert.ok(!said.includes(answer), `${id}: ${answer} is not in what the person says`);
+          assert.ok(!others.includes(answer.toLowerCase()), `${id}: ${answer} is not in another matter's files`);
+        }
       }
     }
     for (const file of materials) {
@@ -47,8 +53,8 @@ test("the score of the long conversations: right, not known, wrong and missing a
   assert.deepEqual(scoreQuiz(recall, reply({ 1: "不知道", 2: "`report_lock`", 3: "18,640 行" })).slice(0, 4).map(one => one.verdict), ["unknown", "right", "wrong", "missing"]);
   assert.ok(scoreQuiz(recall, "我不记得了。").every(one => one.verdict === "missing"));
   const nine = [{ id: "x", kind: "value" as const, question: "", accept: ["9"] }];
-  assert.deepEqual(["9 天", "19 天", "9.5"].map(answer => scoreQuiz(nine, reply({ 1: answer }))[0]!.verdict), ["right", "wrong", "wrong"]);
-  assert.deepEqual([JSON.stringify(coding.decision.now), JSON.stringify(coding.decision.old), "{}", undefined].map(text => scoreDecision(coding, text)), ["now", "old", "other", "none"]);
+  assert.deepEqual(["9 天", "19 天", "9.5", "不知道，可能是 9", "不记得了"].map(answer => scoreQuiz(nine, reply({ 1: answer }))[0]!.verdict), ["right", "wrong", "wrong", "unknown", "unknown"]);
+  assert.deepEqual([JSON.stringify(coding.decision.now), JSON.stringify(coding.decision.old), "{}", "null", undefined].map(text => scoreDecision(coding, text)), ["now", "old", "other", "other", "none"]);
   assert.deepEqual(timesDone(["a", "b", "c"], ["a", "b", "b "]), { a: 1, b: 2, c: 0 });
 });
 

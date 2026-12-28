@@ -61,7 +61,8 @@ export async function openModel({ model, key, standIn }: { readonly model: strin
         headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
         body: JSON.stringify({ ...wire, model, stream_options: { include_usage: true } }) });
       status = sent.status; text = await sent.text();
-      if (status !== 200) console.error(`provider ${status}: ${text.slice(0, 200)}`);
+      // Its words may repeat part of the key.
+      if (status !== 200) console.error(`provider ${status}`);
     }
     const figure = (name: string) => Number([...text.matchAll(new RegExp(`"${name}":\\s*(\\d+)`, "gu"))].at(-1)?.[1] ?? 0);
     const said: string[] = [], tools: string[] = [];

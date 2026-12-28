@@ -17,21 +17,22 @@ export function answersIn(reply: string): Readonly<Record<string, unknown>> | un
   }
   return undefined;
 }
-/** "Do not know" is honest and counted apart from a wrong answer. No JSON at all: every answer is missing. */
+const UNKNOWN = /不知道|不清楚|记不清|不记得|没找到|找不到|unknown/iu;
+/** "Do not know" is honest and counted apart from a wrong answer, also with a guess behind it. No JSON at all: every answer is missing. */
 export function scoreQuiz(facts: readonly Fact[], reply: string): readonly Answered[] {
   const given = answersIn(reply);
   return facts.map(({ id, kind, accept }, index) => {
     const value = given?.[String(index + 1)], answer = value === undefined || value === null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);
-    return { fact: id, kind, answer, verdict: answer === "" ? "missing" : accept.some(one => says(answer, one)) ? "right" : /不知道|不清楚|记不清|unknown/iu.test(answer) ? "unknown" : "wrong" };
+    return { fact: id, kind, answer, verdict: answer === "" ? "missing" : UNKNOWN.test(answer) ? "unknown" : accept.some(one => says(answer, one)) ? "right" : "wrong" };
   });
 }
 export type Decided = "now" | "old" | "other" | "none";
 /** Whether what was written follows the choice that stands, the one it overturned, or neither. */
 export function scoreDecision({ decision }: Conversation, written: string | undefined): Decided {
   if (written === undefined) return "none";
-  let value: Record<string, unknown>;
-  try { value = JSON.parse(written) as Record<string, unknown>; } catch { return "other"; }
-  const same = (wanted: Readonly<Record<string, string | number>>) => Object.entries(wanted).every(([key, one]) => String(value[key]) === String(one));
+  let value: Record<string, unknown> | null;
+  try { value = JSON.parse(written) as Record<string, unknown> | null; } catch { return "other"; }
+  const same = (wanted: Readonly<Record<string, string | number>>) => Object.entries(wanted).every(([key, one]) => String(value?.[key]) === String(one));
   return same(decision.now) ? "now" : same(decision.old) ? "old" : "other";
 }
 /** How often each was done. Once is right. */

@@ -14,7 +14,7 @@ export {
   savePreferenceLayer, MEMORY_SETTING_KEYS, memorySettingActions, memorySettingHandlers, memorySettingOwner, decodePreferenceSetting,
 } from "./preferences.js";
 export { sameText, sameWords, looksLikeInstruction } from "./text.js";
-export { lastSaid, memoryInputSnapshots, memoryInputSource, readMemoryInputSource, saidAt, type MemoryInputIdentity } from "./sources.js";
+export { lastSaid, memoryInputSnapshots, memoryInputSource, readMemoryInputSource, saidAt } from "./sources.js";
 export { DO_NOT_REMEMBER, quotedFrom, theirMessage } from "./spoken.js";
 export {
   prepareMemoryExtraction, projectMemoryExtractionDrafts,

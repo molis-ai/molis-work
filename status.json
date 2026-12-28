@@ -1,6 +1,6 @@
 {
-  "revision": "8ba9556d2666c064dbbd3083ee200e0e04218c2d",
-  "generatedAt": "2026-12-28T23:12:22Z",
+  "revision": "77ab4dc0cda866f2fd5321fff8f800defc8597eb",
+  "generatedAt": "2026-12-28T23:29:21Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8980,7 +8980,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/8ba9556d2666c064dbbd3083ee200e0e04218c2d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/77ab4dc0cda866f2fd5321fff8f800defc8597eb/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10120,14 +10120,6 @@
       "title": "切换模型后按本次回执显示上下文用量和估算状态"
     },
     {
-      "number": 4462,
-      "title": "最大化助理对话时保留发送目标"
-    },
-    {
-      "number": 4480,
-      "title": "差异对比的空白页保留一个主操作"
-    },
-    {
       "number": 4496,
       "title": "窄窗优先保留正在操作的主区和设置页"
     },
@@ -10162,14 +10154,6 @@
     {
       "number": 4535,
       "title": "编辑重复时间时保留截止日期和次数两个限制"
-    },
-    {
-      "number": 4538,
-      "title": "修复外部连接的账号分配和服务浏览，模型密钥统一在个人模型设置管理"
-    },
-    {
-      "number": 4539,
-      "title": "问题记录手工保存时直接提示缺少的字段"
     },
     {
       "number": 4540,

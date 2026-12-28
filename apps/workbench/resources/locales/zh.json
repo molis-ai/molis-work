@@ -7741,7 +7741,7 @@
         "other": "{n} 条提示词改写已套用，从下一轮生效。"
       }
     },
-    "workbench.kit.import-file": "导入文件",
+    "workbench.kit.import-file": "导入 JSON 文件",
     "workbench.kit.import-incomplete": "部分改写未套用",
     "workbench.kit.import-missing": "提示词「{n}」已不可用，已跳过。",
     "workbench.kit.import-skipped": "未能保存「{n}」。",
@@ -15616,6 +15616,7 @@
     "workbench.kit.tool-description.surface-observe": "读取当前网页或桌面应用中可见的内容和可操作的控件。",
     "workbench.kit.tool-title.surface-act": "操作网页或桌面应用",
     "workbench.kit.tool-description.surface-act": "在网页或桌面应用中点击、输入文字等。",
+    "workbench.kit.find-local-skills": "查找本机技能",
     "workbench.capability-library.system-browser--browser-settings-read.title": "查看浏览器设置",
     "workbench.capability-library.system-browser--browser-search_engine-set.title": "设置浏览器搜索引擎",
     "workbench.capability-library.system-browser--browser-ai-set.title": "设置是否允许 AI 使用浏览器",

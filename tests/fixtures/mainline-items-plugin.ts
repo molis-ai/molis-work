@@ -7,7 +7,7 @@ import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
-import { ActionError, bindActionHandler, defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, defineSubjectContextAction, type ActionExecutionContext, type ActionSubject,
+import { ActionError, bindActionHandler, defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, defineSubjectContextAction, type ActionDefinition, type ActionExecutionContext, type ActionSubject,
   type WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { definePresentationValuesAction, type PresentationDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -34,6 +34,8 @@ export function notesPlugin() {
     related: new Map<string, ActionSubject[]>(), next: new Map<string, WorkItemNextStep | null>(), nextCalls: 0, valuesCalls: 0,
     /** Set to make the next 「建成」 fail after the note is made: a cancel or a lost answer on the way back. */
     failAfterCreate: false,
+    /** Its reader answers nobody for a while. */
+    unreadable: false,
     /** Hold the reply after the source has written so another action can change the arrangement. */
     afterCreate: undefined as (() => Promise<void>) | undefined,
   };
@@ -43,6 +45,9 @@ export function notesPlugin() {
   const create = defineItemCreateAction("notes.items.create", { kind: "note", title: "建成笔记", description: "新建一条笔记。", permissions: [WRITE] });
   const related = defineItemRelatedAction("notes.items.related", { kind: "note", title: "笔记的相关", description: "读取和笔记相关的对象。", permissions: [READ] });
   const next = defineItemNextAction("notes.items.next", { kind: "note", title: "笔记的下一步", description: "读取笔记的下一步。", permissions: [READ] });
+  const edit: ActionDefinition<{ id: string; title: string }, { id: string; revision: string }> = { capability_id: "notes.edit", operation: "command", action: { title: "改笔记", description: "改一条笔记的标题。", kind: "operation", effect: "local_write", scope: "project",
+    audiences: ["user", "agent"], permissions: [WRITE], subject_kinds: ["note"], input_subject: { id: "id" }, result_subject: { id: "id", revision: "revision" },
+    input_schema: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } }, required: ["id", "title"] }, output_schema: { type: "object", properties: { id: { type: "string" }, revision: { type: "string" } }, required: ["id", "revision"] } } };
   const presentation = { objects: [{
     kind: "note",
     fields: [{ key: "title", role: "title" }, { key: "status", role: "status" }, { key: "due_at", role: "due_at" }, { key: "happened_at", role: "happened_at" }],
@@ -54,11 +59,12 @@ export function notesPlugin() {
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: READ, reason: "读笔记" }, { permission: WRITE, reason: "写笔记" }],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    actions: [reader, memoReader, values, create, related, next], presentation },
+    actions: [reader, memoReader, values, create, edit, related, next], presentation },
   async start() {
     const note = (id: string) => { const found = state.notes.get(id); if (!found) throw new ActionError("notes.missing", "没有这条笔记", { text_key: "", kind: "not_found" }); return found; };
     return { views: [], actions: [
       bindActionHandler(reader, (input, caller) => {
+        if (state.unreadable) throw new ActionError("notes.busy", "稍后再读", { text_key: "", kind: "unavailable" });
         const found = note(input.subject_id);
         return subjectContextPage({ subject: { kind: "note", id: found.id }, revision: found.revision ?? "1", title: found.title, content: `正文：${found.title}` }, input, caller);
       }),
@@ -85,6 +91,7 @@ export function notesPlugin() {
         if (state.afterCreate) await state.afterCreate();
         return { subject: { kind: "note", id } };
       } },
+      bindActionHandler(edit, input => { const found = note(input.id); found.title = input.title; found.revision = String(Number(found.revision ?? "1") + 1); return { id: found.id, revision: found.revision }; }),
       { ...related, handle: (_caller: ActionExecutionContext, input: unknown) => ({ subjects: state.related.get((input as { subject: ActionSubject }).subject.id) ?? [] }) },
       { ...next, handle: (_caller: ActionExecutionContext, input: unknown) => {
         state.nextCalls++;

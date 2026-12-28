@@ -13,7 +13,7 @@
 - **BL-004**。对照[归档验收 AC1–7](../../../specs/archive/work-placement/spec.md)，沿用导出和早期验收证据。本轮从系统文件框选入 TXT，在冬季采购创建文档，关联到展会安排，检查来源、权限和重试。修复可用操作被标为不可用、目标项目缺插件却提示源对象不能移动。实测[移到目标项目后的正文](placement-moved.png)。重启后从展会安排首页仍能定位。修复后的未启用提示另有自动化回归。
 - **BL-400**。复核[成果定位归档](../../../specs/archive/artifact-positioning/spec.md)的 S1–S7、A1–A7 和 A4b，含原 1280 与 390 宽走查。本轮用工作台、侧栏和测试宿主复验。连续操作从已有两版计划的目标开始，交付终稿，把同一版作为第二个目标的输入。第二个目标只有终稿编号，「被谁引用」列出目标。移除输入后双方引用消失，第一目标的交付物与成果版本仍可读取。最后一段使用应用接口与页面渲染验证。
 - **BL-sqlite-sqld11**。在本地用 macOS arm64、官方 Node 24.15.0 和 release 配置打出 Tauri App，通过本地签名验证。直接从包内调用存储驱动，内存数据库返回 3.51.3，与包内 Node 和插件审核常量一致。核对了[原打包要求](../../../specs/archive/sqlite-driver-switch/spec.md)。本轮只做本地打包冒烟，未签发、安装或发布正式版。
-- **ROLE-14**。原件变更后两个项目分别保留或跟随，重开后检查默认成员。用可复现的测试模型启动助理、Coding 各一条新任务，核对请求中的角色指令与 Coding 冻结角色。修正组件板里来源列被挤成空框，检查[窄窗示例](role-source.png)。保留[第 36 批本人观感](../../../specs/backlog/BL-b36-roles-acceptance.md)。
+- **ROLE-14**。原件变更后两个项目分别保留或跟随，重开后检查默认成员。用可复现的测试模型启动助理、Coding 各一条新任务，核对请求中的角色指令与 Coding 冻结角色。修正组件板里来源列被挤成空框，检查[窄窗示例](role-source.png)。保留[第 36 批本人观感](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b36-roles-acceptance.md)。
 - **BL-940**。预览原先遮住文件列表，也把本机文件操作挡住了。[修复后的预览](shelf-preview.png)可直接打开、复制文件。用系统文本编辑器核对打开的是置物架内的副本，原文件与副本正文一致。没有改写系统剪贴板，复制粘贴和拖到 Finder 保留待验。
 
 ## 登录页
@@ -51,31 +51,31 @@
 | 9 | BL-400 · 成果交付与再次引用 | 委托通过 · 原生＋回归 | 复查原 S1–S7、A1–A7 走查，另验侧栏、固定版本、交付、退回和详情重试。把计划终稿交付到第一个目标，第二个目标引用同一版，反查能看到第二个目标。移除后反向引用消失，原交付和终稿仍在。 | 委托范围完成。 |
 | 10 | [BL-953](../../../specs/backlog/BL-953.md) · 输入、附件与代码差异 | 部分通过 · 原生＋回归 | 系统文件框确实交付了 TXT，中文正文完整。另验差异比较和输入区。 | 三处输入框拖放及大规模代码差异的缩放、复制与定位恢复。 |
 | 11 | [BL-b108-acceptance](../../../specs/backlog/BL-b108-acceptance.md) · 个人空间与多项目隔离 | 部分通过 · 原生＋回归 | 在全新个人空间保存两条内容，使用三个测试项目中的两个核对首页与资料归属。 | 跨项目提醒、日报、图片服务中断和各项目总览组合。 |
-| 12 | [BL-b111-3a-acceptance](../../../specs/backlog/BL-b111-3a-acceptance.md) · 个人空间、发布与市场 | 部分通过 · 原生＋回归 | 个人空间连续记录两句，切换去向后在灵光看到第二句。重启后项目选择可用。另测存储设置及发布流程。 | 在桌面把文稿与表格一起发布，换版、撤销、撤回后核对另存副本和市场分组。 |
-| 13 | [BL-b118-3-acceptance](../../../specs/backlog/BL-b118-3-acceptance.md) · 首次选代码文件夹 | 部分通过 · 浏览器 | 重走首次设置和目录选择。选中目录可以进入后续流程。 | 需在选中的目录执行首个真实编程任务并核对落盘路径。 |
+| 12 | [BL-b111-3a-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b111-3a-acceptance.md) · 个人空间、发布与市场 | 部分通过 · 原生＋回归 | 个人空间连续记录两句，切换去向后在灵光看到第二句。重启后项目选择可用。另测存储设置及发布流程。 | 在桌面把文稿与表格一起发布，换版、撤销、撤回后核对另存副本和市场分组。 |
+| 13 | [BL-b118-3-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b118-3-acceptance.md) · 首次选代码文件夹 | 部分通过 · 浏览器 | 重走首次设置和目录选择。选中目录可以进入后续流程。 | 需在选中的目录执行首个真实编程任务并核对落盘路径。 |
 | 14 | [BL-b119-2-acceptance](../../../specs/backlog/BL-b119-2-acceptance.md) · 从选区或自然语言创建 | 部分通过 · 原生＋回归 | 从材料建立文档，文件名去扩展名后作为标题，正文原样保留。另测单一目标、多目标与选区。 | 用自然语言实际生成标题、到期日，检查排序和补充信息。 |
 | 15 | [BL-b127-2-acceptance](../../../specs/backlog/BL-b127-2-acceptance.md) · 语言切换和多轮改写 | 部分通过 · 浏览器 | 测试中英日选区和创建界面，登录页与角色设置也检查了语言和宽度。 | 真实多轮改写及不同入口的语言纠偏。 |
-| 16 | [BL-b16-appearance-acceptance](../../../specs/backlog/BL-b16-appearance-acceptance.md) · 外观设置、首屏与组件板 | 部分通过 · 原生＋回归 | 实际重启桌面应用，检查项目选择与主页。外观设置、首屏与组件板可重跑。 | 系统菜单、窗口恢复、首帧时序和 Folio 的最终观感。 |
+| 16 | [BL-b16-appearance-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b16-appearance-acceptance.md) · 外观设置、首屏与组件板 | 部分通过 · 原生＋回归 | 实际重启桌面应用，检查项目选择与主页。外观设置、首屏与组件板可重跑。 | 系统菜单、窗口恢复、首帧时序和 Folio 的最终观感。 |
 | 17 | [BL-b17-risk-acceptance](../../../specs/backlog/BL-b17-risk-acceptance.md) · 风险侧栏与来源 | 部分通过 · 浏览器 | 侧栏打开已保存的风险，编辑后展开相同记录，检查返回和复核状态。 | 用有真实风险的项目观察处置后简报更新，以及来源失效后的处理。 |
 | 18 | [BL-b19-work-brief-acceptance](../../../specs/backlog/BL-b19-work-brief-acceptance.md) · 工作简报与依据 | 部分通过 · 原生＋回归 | 首页空白简报原有提示难懂，改为直接说明可生成项目简报。补查草稿跨章节、版本切换与引用。 | 真实来源逐句核对、改写和提案采纳。 |
 | 19 | [BL-b32-acceptance](../../../specs/backlog/BL-b32-acceptance.md) · 事项、工作台与交办 | 部分通过 · 浏览器 | 检查工作线事件标签、插件任务窗口及事项工作台入口。 | 在不同入口交办同一事项，完成后检查结果回流与逐项认可。 |
 | 20 | [BL-b34-sessions-acceptance](../../../specs/backlog/BL-b34-sessions-acceptance.md) · 外部工具的真实会话历史 | 部分通过 · 浏览器 | 使用隔离的会话历史检查工作台定位、跟进和跳至任务。 | 要求在日常 Home 和实际外部工具会话上复核，本轮未读取。 |
 | 21 | [BL-b35-acceptance](../../../specs/backlog/BL-b35-acceptance.md) · 外部会话导入引导 | 部分通过 · 浏览器 | 检查外部会话跟进到 Coding 任务及反向打开，使用测试目录。 | 真实工具历史的新旧项目首次导入、增量续读、权限变化和初始化。 |
-| 22 | [BL-b36-roles-acceptance](../../../specs/backlog/BL-b36-roles-acceptance.md) · 角色设置、生效与恢复 | 待本人看实物 · 原生＋回归 | 沿用原生新建、编辑、取消停用和撤销记录。两个项目对同一原件分别保留本地修改、恢复跟随并重载。发起助理与 Coding 新任务，核对上下文和冻结的角色。修复组件板标签后检查 5 个示例和 24 个画面。 | 仅剩 ROLE-14 本人看实物确认界面。新任务使用测试模型，已验角色选择与传入，未评价真实模型输出。 |
+| 22 | [BL-b36-roles-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b36-roles-acceptance.md) · 角色设置、生效与恢复 | 待本人看实物 · 原生＋回归 | 沿用原生新建、编辑、取消停用和撤销记录。两个项目对同一原件分别保留本地修改、恢复跟随并重载。发起助理与 Coding 新任务，核对上下文和冻结的角色。修复组件板标签后检查 5 个示例和 24 个画面。 | 仅剩 ROLE-14 本人看实物确认界面。新任务使用测试模型，已验角色选择与传入，未评价真实模型输出。 |
 | 23 | [BL-b40-governance-help-acceptance](../../../specs/backlog/BL-b40-governance-help-acceptance.md) · 按需帮助与治理事项 | 部分通过 · 原生＋浏览器 | 对照中英文、浅深色、三种宽度的 12 张帮助示例。另在文档和置物架核对按钮及空白提示，修复放置位置和权限的误导文案。 | 四项治理入口和其他插件按需帮助仍需逐页实操。 |
 | 24 | [BL-b41-acceptance](../../../specs/backlog/BL-b41-acceptance.md) · 技能选择、重新生成与保存 | 部分通过 · 浏览器 | 覆盖技能目录、选择标签和项目设置的消费与权限范围。 | 在同一条模型回复上换技能重做、本次不用和失败续做。 |
-| 25 | [BL-b47-acceptance](../../../specs/backlog/BL-b47-acceptance.md) · 插件创作、安装、升级和恢复 | 部分通过 · 浏览器 | 检查安装确认、重装、保留数据和发布者信任列表。 | 创作台到正式安装、损包修复、撤销信任、不同发布者同编号及设置导入需连走。 |
+| 25 | [BL-b47-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b47-acceptance.md) · 插件创作、安装、升级和恢复 | 部分通过 · 浏览器 | 检查安装确认、重装、保留数据和发布者信任列表。 | 创作台到正式安装、损包修复、撤销信任、不同发布者同编号及设置导入需连走。 |
 | 26 | [BL-b58-subtask-acceptance](../../../specs/backlog/BL-b58-subtask-acceptance.md) · 子任务对话与审批返回 | 部分通过 · 浏览器 | 核对助理子任务对话和工作台任务窗口，覆盖返回和审批路径。 | 真实父子与兄弟对话间的阅读位置、结果未知后续处理。 |
 | 27 | [BL-b59-subtask-acceptance](../../../specs/backlog/BL-b59-subtask-acceptance.md) · 助理与 Coding 的真实子任务 | 部分通过 · 浏览器 | 检查 Coding 子任务页面、角色派工与助理子任务。 | 需要由真实模型从两个入口分别派发并跟进。 |
-| 28 | [BL-b91-0b-acceptance](../../../specs/backlog/BL-b91-0b-acceptance.md) · 四套外观与共享交互 | 部分通过 · 浏览器 | 复查外观设置、组件板与个人空间的多种窗口尺寸。 | 四套外观下的全部设置、共用控件及真实触屏。 |
+| 28 | [BL-b91-0b-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b91-0b-acceptance.md) · 四套外观与共享交互 | 部分通过 · 浏览器 | 复查外观设置、组件板与个人空间的多种窗口尺寸。 | 四套外观下的全部设置、共用控件及真实触屏。 |
 | 29 | [BL-b91-4-acceptance](../../../specs/backlog/BL-b91-4-acceptance.md) · Coding 多轮任务与引用 | 部分通过 · 浏览器 | 复核运行中的任务板、输入和引用，另查对话工作台。 | 真实多轮 Coding 的引用残留、触控及首次理解时间。 |
 | 30 | [BL-batch27-acceptance](../../../specs/backlog/BL-batch27-acceptance.md) · 项目选择、审批卡与窄窗设置 | 部分通过 · 原生＋回归 | 原生重开到项目选择，实际切换采购和展会。补查窄栏审批、全局搜索及损包卸载。 | 共享问卷窄卡、损包设置页及同批所有入口的双语、主题、宽度组合。 |
 | 31 | [BL-batch33-acceptance](../../../specs/backlog/BL-batch33-acceptance.md) · Coding 中断与资料恢复 | 部分通过 · 浏览器 | 用测试历史走会话跟进、任务板、子任务和主界面返回。 | 在真实编程任务中途退出，重开后核对失效资料与归属。 |
 | 32 | [BL-dialog-36a3-acceptance](../../../specs/backlog/BL-dialog-36a3-acceptance.md) · 对话栏、动效和位置恢复 | 部分通过 · 原生＋回归 | 预览报价后 Esc 回焦原条目，复测讨论阅读、任务工作线和底栏。 | 原型十条路径的逐步计数、阅读位置及真实动效。 |
 | 33 | [BL-draft-return-acceptance](../../../specs/backlog/BL-draft-return-acceptance.md) · 从设置返回原任务 | 部分通过 · 浏览器 | 连接卡跳至设置后返回，回读原目标再继续。对照第三轮的设置往返和本次取消、单次递送。 | 关闭原生窗口后重进以及分屏草稿与配置失败的连续组合。 |
 | 34 | [BL-home-36a6-acceptance](../../../specs/backlog/BL-home-36a6-acceptance.md) · 首页五组内容和异常状态 | 部分通过 · 原生＋回归 | 个人空间记录、带内容的普通项目和被关联项目都已打开，核对真实主页与上一轮 60 组画面。 | 旧方案的独立目标段和现行入口不同，需与第 121 批统一结论，不在这里改布局。 |
-| 35 | [BL-materials-acceptance](../../../specs/backlog/BL-materials-acceptance.md) · 资料预览、选择和往返 | 部分通过 · 原生＋回归 | 从系统文件框取 TXT，预览、转文档、项目内打开和跨项目查看时内容一致。上轮另验固定副本与原文件互不影响。 | 从任务、Coding 文件和差异页分别打开资料后回到原位置。 |
-| 36 | [BL-skill-packs-acceptance](../../../specs/backlog/BL-skill-packs-acceptance.md) · 技能包导入和独立启停 | 部分通过 · 浏览器＋核档 | 复查导入、独立开关、授权撤销与目录访问。现行决定 118 的自动启用与旧单的初始状态不同。 | 实际撤销发布者、卸载后的提示和宽屏保存后的键盘焦点。 |
+| 35 | [BL-materials-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-materials-acceptance.md) · 资料预览、选择和往返 | 部分通过 · 原生＋回归 | 从系统文件框取 TXT，预览、转文档、项目内打开和跨项目查看时内容一致。上轮另验固定副本与原文件互不影响。 | 从任务、Coding 文件和差异页分别打开资料后回到原位置。 |
+| 36 | [BL-skill-packs-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-skill-packs-acceptance.md) · 技能包导入和独立启停 | 部分通过 · 浏览器＋核档 | 复查导入、独立开关、授权撤销与目录访问。现行决定 118 的自动启用与旧单的初始状态不同。 | 实际撤销发布者、卸载后的提示和宽屏保存后的键盘焦点。 |
 | 37 | BL-sqlite-sqld11 · 正式包中的 Node 与 SQLite | 委托通过 · 打包 | 用官方 Node 24.15.0 打出本地 macOS release 包。包内运行时以项目存储驱动执行 SELECT sqlite_version()，得到 3.51.3。Node 内置版本和插件审核常量相同，.nvmrc、CI 和打包脚本的 Node 版本一致。 | 本地打包冒烟完成，未发布。 |
 | 38 | [BL-surface-home-acceptance](../../../specs/backlog/BL-surface-home-acceptance.md) · 四个插件的首页卡片 | 部分通过 · 原生＋回归 | 在采购项目打开订阅与收件箱报价、速览、返回、从首页进入文档，展会项目显示关联入口。 | Goals 与 Coding 有内容的四卡同屏、跨入口显示和完整故障重试矩阵。 |
 | 39 | [BL-unified-input-acceptance](../../../specs/backlog/BL-unified-input-acceptance.md) · 统一输入、语音与权限 | 部分通过 · 原生＋回归 | 桌面个人空间写入中文并按回车保存，另测输入、语音控件和上下文。 | 需要真实录音、麦克风拒绝、中文输入法组词与软键盘。 |
@@ -90,7 +90,7 @@
 | 48 | [BL-940](../../../specs/backlog/BL-940.md) · 原生文件打开、复制与拖出 | 部分通过 · 原生＋回归 | 重启后从展会安排打开置物架。双击展板清单，点「打开副本」。系统文本编辑器打开的路径属于置物架，正文仍为 38 块展板。编辑时按钮隐藏，退出后恢复。另用 320 像素测试宿主核对复制路径。 | 仍需从 App 复制到系统并粘贴，拖到 Finder 后核对文件。未改写系统剪贴板。 |
 | 49 | [BL-988](../../../specs/backlog/BL-988.md) · 历史防腐清单的提交对照 | 部分通过 · 历史核对 | 重查 #1051、#1076 的 PR 正文和讨论。最后提交分别是 7dea592f5、98b415579，现有对照只覆盖较早版本及部分清单。 | 原 84 个文件与后 38 个文件的对应表，及 #1051 最后同步后原三文件的同版本对照。 |
 | 50 | [BL-b103-acceptance](../../../specs/backlog/BL-b103-acceptance.md) · 项目休眠与唤醒 | 部分通过 · 原生＋回归 | 已打开多个项目并从一处转到另一处。补测空闲休眠、后台任务和定时激活，沿用上轮两个项目实等十分钟的记录。 | 需完整观测定时任务自动唤醒、实际运行时不睡以及同机速度对比。 |
-| 51 | [BL-b112-acceptance](../../../specs/backlog/BL-b112-acceptance.md) · 日历实物与重复日程 | 部分通过 · 原生＋回归 | 个人空间随手记与灵光回读，另测日历视图、重复日程、单次例外和材料处理。 | 在 App 逐视图改本次、以后和全部，补齐双主题、三语言及其他同批功能。 |
+| 51 | [BL-b112-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b112-acceptance.md) · 日历实物与重复日程 | 部分通过 · 原生＋回归 | 个人空间随手记与灵光回读，另测日历视图、重复日程、单次例外和材料处理。 | 在 App 逐视图改本次、以后和全部，补齐双主题、三语言及其他同批功能。 |
 | 52 | [BL-b44c-acceptance](../../../specs/backlog/BL-b44c-acceptance.md) · 桌面热键、剪贴板和拖入 | 部分通过 · 原生 | 在系统文件框定位测试文件，返回置物架。未替换个人剪贴板内容。 | 全局热键、系统权限变化、其他应用剪贴板与跨窗拖入整条路径。 |
 | 53 | BL-b99-acceptance · Coding 并行修改与删除 | 主线取消 · 主线核对 | 主线按决定 126 取消并行写入，对应验收项已从主线删除。 | 不再适用，不计入验收通过。 |
 
@@ -105,13 +105,13 @@
 | 58 | [BL-b37-generated-home-mainline-acceptance](../../../specs/backlog/BL-b37-generated-home-mainline-acceptance.md) · 生成首页与事项工作台 | 待实测 · 原生＋回归 | 普通项目首页加载简报空态、已有内容和关联资料。另测事项工作台。 | 尚未逐项覆盖采用后的生成首页、横向对照、回退及应用实际窗口的 12 组外观。 |
 | 59 | [BL-memory-own-app-walkthrough](../../../specs/backlog/BL-memory-own-app-walkthrough.md) · 本人在日常应用中的体验 | 待实测 · 本人验收 | 清单要求本人在正式安装版及日常 Home 中对比体验。本次只使用隔离目录。 | 保留本人第 1 至 12 项的实测和判断，特别是第 9、10 项和第 12 项的第二个项目。 |
 | 60 | [BL-resident-runtime-acceptance](../../../specs/backlog/BL-resident-runtime-acceptance.md) · 休眠后处理错过的任务 | 待实测 · 原生＋回归 | 独立客户端使用临时端口并能退出重开。进程休眠、应用关闭有独立用例。 | 没有让用户电脑合盖睡眠、改变登录启动或系统驻留设置。仍需整机睡醒、补做及跳过。 |
-| 61 | [BL-b124-7-acceptance](../../../specs/backlog/BL-b124-7-acceptance.md) · 资料、工作流和评测试用 | 待实测 · 原生＋回归 | 从测试材料到文档及项目关联有实操。补查资料复用、知识库重读、订阅转目标、工作流检查和评测详情。 | 按原单保留完整试用和本人签认，真实外部服务沿用账号验收项。 |
+| 61 | [BL-b124-7-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b124-7-acceptance.md) · 资料、工作流和评测试用 | 待实测 · 原生＋回归 | 从测试材料到文档及项目关联有实操。补查资料复用、知识库重读、订阅转目标、工作流检查和评测详情。 | 按原单保留完整试用和本人签认，真实外部服务沿用账号验收项。 |
 
 ### 主线新增
 
 | 序号 | 事项 | 结论与方式 | 操作、预期和结果 | 剩余条件 |
 | --- | --- | --- | --- | --- |
-| 62 | [BL-stf-real-page-acceptance](../../../specs/backlog/BL-stf-real-page-acceptance.md) · 页面间传递动效 | 新增待验 · 新增核对 | 实测文件进入置物架、转到文档及跨项目打开。另核对空间传递在组件板和工作台中的实现。 | 按原单保留本人对宽窄窗、明暗、中键后台标签与减少动态效果的实际观感。 |
+| 62 | [BL-stf-real-page-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-stf-real-page-acceptance.md) · 页面间传递动效 | 新增待验 · 新增核对 | 实测文件进入置物架、转到文档及跨项目打开。另核对空间传递在组件板和工作台中的实现。 | 按原单保留本人对宽窄窗、明暗、中键后台标签与减少动态效果的实际观感。 |
 
 ## 可复查的测试
 

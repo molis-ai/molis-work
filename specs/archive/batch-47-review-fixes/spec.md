@@ -30,4 +30,4 @@
 | B47-F6 | [安装单浏览器测试](../../../tests/security-invariants-package-install-sheet.e2e.test.ts) 用真实验签失败与启动失败核对中英文和失败阶段。另核对 375、560、720 三档下中英及深浅色组合的 120 个安装单标本。 |
 | B47-F7 | 动作快照新增两个本人恢复动作，公开 API 快照及库结构照现行合同。健康、边界、页面和首屏预算本机核对；视觉审计匹配拆分后的创作台脚本与语言。 |
 
-离线 Studio Replay 的固定答卷判断保持基线，替身模型冒烟 4/4。真实模型的状态申报证据见[第 47 批 MiniMax-M3 冒烟](../../post-anticorruption-roadmap/reference/batches/47.md#batch-47-item-2)。本次工程复验使用隔离 Home，本人体验仍记在 [BL-b47-acceptance](../../backlog/BL-b47-acceptance.md)。
+离线 Studio Replay 的固定答卷判断保持基线，替身模型冒烟 4/4。真实模型的状态申报证据见[第 47 批 MiniMax-M3 冒烟](../../post-anticorruption-roadmap/reference/batches/47.md#batch-47-item-2)。本次工程复验使用隔离 Home，本人体验仍记在 [BL-b47-acceptance](https://github.com/molis-ai/molis-work/blob/379af80682b6511619b0ff4cdf2b5c8ec92c4b02/specs/backlog/BL-b47-acceptance.md)。

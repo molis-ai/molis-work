@@ -91,7 +91,7 @@ test("every name brings its line with it: what was kept, what is being read, and
   assert.match(html.slice(html.indexOf('id="row-demo-1"')), /^[\s\S]*?data-waiting hidden><\/span><i class="credit-running" data-running aria-hidden/);
   assert.match(lineOf("local-2"), /aria-busy="true"/, "open and never read: it is on its way");
   const never = renderMolisWorkProjectIndex(projects, "", arrival());
-  assert.match(never.split('<template data-line-of="demo-1">')[1]!, /^<p class="credits-say"><span>它的事项还没存过，打开一次就有。/);
+  assert.ok(never.split('<template data-line-of="demo-1">')[1]!.startsWith(`<p class="credits-say"><span>${pageText("zh")("workbench.project-line.not-kept")}</span>`));
   assert.match(never.split('<template data-line-of="personal">')[1]!, /^<p class="credits-say"><span>存放不属于任何项目的资料/);
 });
 

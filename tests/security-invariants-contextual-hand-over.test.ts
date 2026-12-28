@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { FILE_CONTENT_INPUT_TYPE, FILE_CONTENT_OUTPUT_TYPE, FRAGMENT_OFFERS_INPUT_TYPE, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { handOver, handOverPlaces } from "../apps/local-host/dist/contextual/hand-over.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { pageText } from "./fixtures/page-text.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 
 // 119-3: something let go on the desktop's edge wheel goes to an entry whose `accepts` takes a file. The Host lists those entries, reads
@@ -18,11 +20,21 @@ function spaceOf(home: TestHome, project: TestProject) {
   const prefix = `/projects/${encodeURIComponent(project.project_id)}`, client = home.host.actionClient(project.reference);
   const person: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["todo:read", "pages:read"] };
   let sequence = 0;
-  const give = (place: Place, what: Record<string, unknown>) => home.web.post<Made>(`${prefix}/api/contextual/hand-over`, { action: place.action, intake_id: place.intake_id, request_id: `drop-${++sequence}`, ...what });
+  const give = (place: Place, what: Record<string, unknown>, locale?: string) => {
+    const web = locale ? new LocalHostHttpClient({
+      origin: home.origin, controlToken: home.controlToken,
+      fetch: (url, init) => {
+        const headers = new Headers(init?.headers);
+        headers.set("accept-language", locale);
+        return fetch(url, { ...init, headers });
+      },
+    }) : home.web;
+    return web.post<Made>(`${prefix}/api/contextual/hand-over`, { action: place.action, intake_id: place.intake_id, request_id: `drop-${++sequence}`, ...what });
+  };
   return {
     places: async () => (await home.web.get<{ places: Place[] }>(`${prefix}/api/contextual/places`)).places,
     shelve: async (body: Record<string, unknown>) => (await home.web.post<{ item: { item_id: string } }>("/api/platform/shelf/items", body)).item.item_id,
-    file: (place: Place, id: string) => give(place, { subject: { kind: "shelf_item", id } }),
+    file: (place: Place, id: string, locale?: string) => give(place, { subject: { kind: "shelf_item", id } }, locale),
     say: (place: Place, text: string) => give(place, { text }),
     read: <T>(capability_id: string, input: unknown) => client.invoke(person, { capability_id }, input) as Promise<T>,
     undo: (undo_token: string) => home.web.post(`${prefix}/api/contextual/undo`, { undo_token }),
@@ -33,11 +45,15 @@ test("119-3 a file dropped on 待办 or 文档 is made there at once, and undo t
   const home = await openTestHome(t, { host: { completeText: async (): Promise<never> => assert.fail("no model is asked"), functions: {} } });
   const space = spaceOf(home, await home.createProject("映会", [builtinPluginUuid("todo"), builtinPluginUuid("pages")])), { read } = space;
   const places = await space.places();
-  assert.deepEqual(places.map(({ title, hint, text_hint }) => [title, hint, text_hint]).sort(), [["待办", "以文件或文件夹名称作为标题新建待办，不读取文件内容", "添加为待办"], ["文档", "在此存为文档", "存为文档"]]);
-  const todo = places.find(place => place.title === "待办")!, pages = places.find(place => place.title === "文档")!;
+  const zh = pageText("zh", "todo", "pages");
+  assert.deepEqual(places.map(({ title, hint, text_hint }) => [title, hint, text_hint]).sort(), [
+    [zh("todo.directory.name"), zh("todo.intake.file.hint"), zh("todo.intake.todo.verb")],
+    [zh("pages.directory.name"), zh("pages.intake.file.hint"), zh("pages.intake.document.verb")],
+  ].sort());
+  const todo = places.find(place => place.title === zh("todo.directory.name"))!, pages = places.find(place => place.title === zh("pages.directory.name"))!;
   const todos = async () => (await read<{ items: { id: string; title: string; notes: string; sources: { subject: unknown }[] }[] }>("todo.items.list", { view: "all" })).items;
   const documents = async () => (await read<{ items: { id: string; title: string }[] }>("pages.list", {})).items;
-  const document = async (id: string) => (await read<{ document: { title: string; body: { content: { type: string; attrs?: Record<string, unknown>; content?: { text?: string }[] }[] } } }>("pages.get", { id })).document;
+  const document = async (id: string) => (await read<{ document: { title: string; body: { content: { type: string; attrs?: Record<string, unknown>; content?: { text?: string; marks?: { type: string; attrs?: { href?: string } }[] }[] }[] } } }>("pages.get", { id })).document;
 
   const plan = await space.shelve({ filename: "场地平面图.png", bytes_base64: PNG, mime: "image/png" });
   const task = await space.file(todo, plan);
@@ -53,11 +69,19 @@ test("119-3 a file dropped on 待办 or 文档 is made there at once, and undo t
   await space.undo(picture.undo_token!);
   assert.deepEqual(await documents(), []);
 
-  const written = await space.file(pages, await space.shelve({ filename: "场地说明.md", bytes_base64: b64("# 露台\n\n周六 18:00 起供电。\n\n![平面图](https://example.com/plan.png)"), mime: "text/markdown" }));
-  const page = await document(written.subject!.id);
-  assert.equal(page.title, "露台", "read the way 导入 reads it");
-  assert.match(JSON.stringify(page.body), /周六 18:00 起供电。/u);
-  assert.match(written.notice!, /^图片、音视频与内嵌内容/u, "what 导入 would have warned of is said here too");
+  const markdown = await space.shelve({ filename: "场地说明.md", bytes_base64: b64("# 露台\n\n周六 18:00 起供电。\n\n![平面图](https://example.com/plan.png)"), mime: "text/markdown" });
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const words = pageText(locale, "pages");
+    const written = await space.file(pages, markdown, locale);
+    const page = await document(written.subject!.id);
+    assert.equal(page.title, "露台", "read the way 导入 reads it");
+    const text = page.body.content.flatMap(block => block.content ?? []);
+    assert.ok(text.some(node => node.text === "周六 18:00 起供电。"));
+    assert.ok(!page.body.content.some(block => block.type === "image"));
+    const link = text.find(node => node.marks?.some(mark => mark.type === "link" && mark.attrs?.href === "https://example.com/plan.png"));
+    assert.equal(link?.text, `[${words("pages.import.image-label", { label: "平面图" })}]`);
+    assert.equal(written.notice, words("pages.import.warning.media-placeholder"), "the importer reports how it handled the external image");
+  }
 
   // Text that is not Markdown keeps its lines as they are.
   const script = await space.file(pages, await space.shelve({ filename: "build.sh", bytes_base64: b64("# not a heading\necho done"), mime: "text/x-shellscript" }));
@@ -68,7 +92,8 @@ test("119-3 a file dropped on 待办 or 文档 is made there at once, and undo t
   const poster = await space.shelve({ filename: "海报.png", bytes_base64: Buffer.concat([Buffer.from(PNG, "base64"), Buffer.alloc(3_000_000, 7)]).toString("base64"), mime: "image/png" });
   await space.undo((await space.file(pages, poster)).undo_token!);
   const before = (await documents()).length;
-  await assert.rejects(space.file(pages, await space.shelve({ filename: "海报.tiff", bytes_base64: PNG, mime: "image/tiff" })), /无法插入 海报\.tiff/u);
+  await assert.rejects(space.file(pages, await space.shelve({ filename: "海报.tiff", bytes_base64: PNG, mime: "image/tiff" })),
+    { message: zh("pages.error.picture-refused", { name: "海报.tiff" }) });
   assert.equal((await documents()).length, before);
 
   // 待办 needs only the name: a file the Shelf holds no copy of and a folder go there too, and still not into a document.

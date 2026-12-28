@@ -7,7 +7,8 @@ import {AssistantService, AssistantStore, ASSISTANT_STORE_BASELINE, ASSISTANT_ST
 import {LOCAL_PERSON_ACTOR_ID} from '@molis-ai/molis-work-contracts/platform/actions';
 import {ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, readSqliteStore, releaseHeldHomeSqlite, teamStorageSpace} from '@molis-ai/molis-work-storage';
 import {recoverAssistantDrafts} from '../apps/local-host/dist/assistant/assistant-store.js';
-import {heldDraftTexts, insertedText, recoverPageDrafts, teamPageDraft} from '../apps/local-host/dist/team-page-drafts.js';
+import {insertedText} from '@molis-ai/molis-work-host-base';
+import {heldDraftTexts, recoverPageDrafts, teamPageDraft} from '../apps/local-host/dist/team-page-drafts.js';
 import {pendingTeamDrafts} from '../apps/local-host/dist/team-spaces.js';
 import {assistantModule} from './fixtures/assistant-browser-module.js';
 import {personalSpace} from './fixtures/assistant-partition.js';

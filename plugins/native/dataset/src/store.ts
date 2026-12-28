@@ -319,7 +319,8 @@ export class DatasetStore {
       if (this.db.get("SELECT 1 FROM datasets WHERE id = ?", [targetId])) {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
         const written = { ...record, title: carried.title, description: carried.description, columns_json: JSON.stringify(columns), rows_json: JSON.stringify(rows) };
-        if (sameCarriedRecord(this.exportRecord(targetId).record, written)) return this.get(targetId);
+        if (sameCarriedRecord(this.exportRecord(targetId).record, written,
+          { json: ["columns_json", "rows_json"], rows: { versions: ["snapshot_json"] } })) return this.get(targetId);
         throw datasetErrors.conflict("The destination dataset or its snapshots differ", { key: "dataset.error.move-conflict" });
       }
       this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [targetId]);

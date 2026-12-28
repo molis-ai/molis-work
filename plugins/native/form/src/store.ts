@@ -525,7 +525,8 @@ function writeCarriedRecord(store: FormStore, record: PlacementRecord, requestId
   return h.atomically(() => {
     // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
     if (h.db.get("SELECT 1 FROM forms WHERE id = ?", [targetId])) {
-      if (sameCarriedRecord(buildExportRecord(store, targetId).record, { ...record, title: carried.title, description: carried.description, questions_json: JSON.stringify(carried.questions) })) return store.get(targetId);
+      if (sameCarriedRecord(buildExportRecord(store, targetId).record, { ...record, title: carried.title, description: carried.description, questions_json: JSON.stringify(carried.questions) },
+        { json: ["questions_json"], rows: { submissions: ["answers_json", "questions_json"] } })) return store.get(targetId);
       throw formErrors.conflict("Destination form or responses differ", { key: "form.error.destination-conflict" });
     }
     h.db.run("DELETE FROM submissions WHERE form_id = ?", [targetId]);

@@ -327,7 +327,8 @@ export class PagesStore extends PagesGenerationStore {
       // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
       if (this.db.get("SELECT 1 FROM pages WHERE id = ?", [targetId])) {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
-        if (sameCarriedRecord(this.exportRecord(targetId).record, { ...record, title: carried.title.trim(), body: carried.body })) return this.get(targetId);
+        if (sameCarriedRecord(this.exportRecord(targetId).record, { ...record, title: carried.title.trim(), body: carried.body },
+          { rows: { comments: [] } })) return this.get(targetId);
         throw pagesErrors.conflict("Destination already has a different copy of this document", { key: "pages.error.destination-conflict" });
       }
       this.db.run("DELETE FROM page_comments WHERE page_id = ?", [targetId]);

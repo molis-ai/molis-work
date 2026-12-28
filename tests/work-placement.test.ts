@@ -11,7 +11,7 @@ import { inflateRawSync } from "node:zlib";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import {
   ActionError, bindActionHandler, bindObjectCopyHandler, bindObjectMoveHandler, bindWorkflowContentHandlers, defineObjectCopyAction, defineObjectExportAction, defineObjectMoveAction, defineObjectPutAction,
-  defineSubjectContextAction, defineWorkflowContentActions, subjectContext, type ActionCallContext,
+  defineSubjectContextAction, defineWorkflowContentActions, sameCarriedRecord, subjectContext, type ActionCallContext,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindSearchEntriesHandler, workflowStartPage, inspectActionDeclarations, ownPartitionStores } from "@molis-ai/molis-work-plugin-sdk";
 import { CONTEXT_RELATION_TYPES } from "@molis-ai/molis-work-contracts/modules/context-ledger";
@@ -480,9 +480,36 @@ interface CarriedStore<T> { exportRecord(id: string): PlacementExport; putRecord
 function carry<T>(from: CarriedStore<T>, to: CarriedStore<T>, id: string): T {
   const out = from.exportRecord(id);
   const put = to.putRecord(out.record, "move:" + id, id);
+  assert.deepEqual(to.putRecord(out.record, "move:" + id, id), put, "an unchanged record replays in its new partition");
   assert.equal(from.removeCarried(id, out.revision), true);
   return put;
 }
+
+test("S-35: moving a spark twice compares the exact words even when the body looks like JSON", async t => {
+  const home = await mkdtemp(join(tmpdir(), "placement-words-"));
+  const from = openLingguangStore(home, "personal"), to = openLingguangStore(home, "q4");
+  t.after(async () => { from.close(); to.close(); await rm(home, { recursive: true, force: true }); });
+  const body = '{"a": 1, "b": 2}', changed = '{"b":2,"a":1}';
+  const item = from.create({ title: "Example", body });
+  const original = from.exportRecord(item.id).record;
+  const put = (record: PlacementRecord) => to.putRecord(record, "move-retry", item.id);
+  assert.equal(put(original).body, body);
+  assert.equal(put(original).id, item.id);
+  assert.throws(() => put({ ...original, body: changed }), { code: "lingguang.conflict" });
+  assert.equal(to.get(item.id).body, body);
+});
+
+test("S-35: only owner-declared JSON fields and unordered rows admit a change of encoding on replay", () => {
+  const format = { json: ["slides_json"], rows: { versions: ["snapshot_json"] } };
+  const one = '{"a": 1, "b": 2}', two = '{"b":2,"a":1}';
+  const row = (snapshot_json: string, note: string) => JSON.stringify({ snapshot_json, note });
+  const original = { slides_json: one, versions: [row(one, one), row(two, two)] };
+  assert.ok(sameCarriedRecord(original, { slides_json: two, versions: [row(one, two), row(two, one)] }, format));
+  assert.equal(sameCarriedRecord(original, { ...original, versions: [row(one, one), row(one, one)] }, format), false);
+  assert.equal(sameCarriedRecord({ slides_json: JSON.stringify([{ text: one }]) }, { slides_json: JSON.stringify([{ text: two }]) }, format), false);
+  assert.equal(sameCarriedRecord({ parts: ["a", "b"] }, { parts: ["b", "a"] }), false);
+  assert.equal(sameCarriedRecord({ body: one }, { body: two }), false);
+});
 
 test("plugin stores move with the same id, copy independently and receive handed-over content once", async t => {
   const home = await mkdtemp(join(tmpdir(), "work-placement-"));

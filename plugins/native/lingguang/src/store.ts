@@ -266,7 +266,8 @@ export class LingguangStore {
       // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
       if (this.db.get("SELECT 1 FROM sparks WHERE id = ?", [targetId])) {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
-        if (sameCarriedRecord(this.exportRecord(targetId).record, { ...record, title: carried.title, body: carried.body })) return this.get(targetId);
+        if (sameCarriedRecord(this.exportRecord(targetId).record, { ...record, title: carried.title, body: carried.body },
+          { json: ["source_json"], rows: { conversations: [] } })) return this.get(targetId);
         throw lingguangErrors.conflict("The destination has a different version of this spark or its conversation", { key: "lingguang.error.move-target-conflict" });
       }
       // Only a conversation an earlier attempt left for this spark goes; one of another spark's is never touched (its insert below refuses).

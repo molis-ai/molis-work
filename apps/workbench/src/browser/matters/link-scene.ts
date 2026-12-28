@@ -187,7 +187,10 @@ export function createLinkScene(ports: LinkScenePorts) {
     const wide = page!.clientWidth, narrow = wide < NARROW, face = box(page!.querySelector(".mt-face")!), head = box(page!.querySelector(".mt-head")!), inset = getComputedStyle(page!.querySelector(".mt-face")!);
     const x = face.left + parseFloat(inset.paddingLeft) + (narrow ? 34 : 38), end = face.right - parseFloat(inset.paddingRight), room = end - x;
     scene.toggleAttribute("data-wide", !narrow);
-    for (const [name, value] of Object.entries({ x, names: narrow ? room : Math.round(room * .42), side: narrow ? room : Math.round(room * .47), end: wide - end, head: head.top + 30 + (head.height - 38) / 2, top: head.bottom })) page!.style.setProperty(`--mt-scene-${name}`, `${value}px`);
+    const { style } = page!;
+    style.setProperty("--mt-scene-x", `${x}px`); style.setProperty("--mt-scene-end", `${wide - end}px`);
+    style.setProperty("--mt-scene-names", `${narrow ? room : Math.round(room * .42)}px`); style.setProperty("--mt-scene-side", `${narrow ? room : Math.round(room * .47)}px`);
+    style.setProperty("--mt-scene-head", `${head.top + 30 + (head.height - 38) / 2}px`); style.setProperty("--mt-scene-top", `${head.bottom}px`);
     // A name that takes two lines opens up from the start of each.
     for (const one of names()) { let line = -1, first = 0; [...one.querySelectorAll<HTMLElement>(".mt-scene-letter")].forEach((letter, index) => { if (letter.offsetTop + (letter.offsetParent as HTMLElement).offsetTop > line + 4) { line = letter.offsetTop + (letter.offsetParent as HTMLElement).offsetTop; first = index; } letter.style.setProperty("--i", String(index - first)); }); }
     at = { x, top: 0, bottom: 0, alone: true };

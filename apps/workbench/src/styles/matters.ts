@@ -46,9 +46,9 @@ button.mt-link{cursor:pointer}.mt-link b{color:var(--ink-soft);font-weight:var(-
 @container matters (min-width:760px){
   .mt-link[data-at=first]{display:none}.mt-link[data-at=later]{display:block}
   .mt-stop>div:has(>.mt-link[data-at=later]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:24px}.mt-stop>div>.mt-row:has(+.mt-link[data-at=later]){width:auto;margin-right:0}.mt-stop>div:has(>.mt-link[data-at=later])>.mt-inside{grid-column:1/-1}.mt-stop>div>.mt-link[data-at=later]{max-width:220px}
-  .mt-item-head>.mt-link{margin-inline-start:24px}.mt-item-head:has(>.mt-link[data-at=later]) em{display:none}
+  .mt-item-head>.mt-link{margin-inline-start:24px}.mt-item-head:has(>.mt-link[data-at=later]) .mt-item-meta{display:none}
   /* The threads run down past the rows between the two: those keep what they say clear of them. */
-  [data-lane] :is(.mt-row small,.mt-item-name em){flex:none;min-width:var(--mt-lane,0);text-align:end}[data-lane]:is([data-stop=end],[data-stop=head])>div{padding-right:var(--mt-lane,0)}[data-lane] .mt-source{max-width:calc(100% - var(--mt-lane,0))}
+  [data-lane] :is(.mt-row small,.mt-item-meta){flex:none;min-width:var(--mt-lane,0);text-align:end}[data-lane]:is([data-stop=end],[data-stop=head])>div{padding-right:var(--mt-lane,0)}[data-lane] .mt-source{max-width:calc(100% - var(--mt-lane,0))}
 }
 [data-aim] :is(.mt-stop,.mt-item,.mt-group>h2,.mt-none):not([data-mt-pair]){opacity:.42}
 /* Pressed, both come to the front: their names in the size of a title, what it is about across from them, and nothing round either. */

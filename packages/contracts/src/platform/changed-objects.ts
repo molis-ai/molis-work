@@ -14,11 +14,14 @@ const object = (kind: unknown, id: unknown): ChangedObject[] => text(kind) && te
 const named = (value: unknown): ChangedObject[] => object(at(value, "kind"), at(value, "id"));
 
 /**
- * The objects a command that ended well was about, for the record of the call: what its declaration says (`result_subject`, else `input_subject`),
+ * The objects a command that ended well changed, for the record of the call: what its declaration says (`result_subject`, else `input_subject`),
  * and what the platform's own shapes say where one declaration cannot. No plugin is named here. Those shapes are: a new object made from a saved
- * version, an object carried between spaces, both ends of a relation, both objects of a link between two of its kind (`relation`, with
- * `from_<kind>_id` and `to_<kind>_id`), a saved version, and an input that names its object whole (`subject`). A command that writes several at
- * once names them where it writes (`services.ui.invalidate`), which is not seen here. What only reads changes nothing.
+ * version, an object carried between spaces, both ends of a relation, both objects of a link between two of its kind (`from_<kind>_id` and
+ * `to_<kind>_id`, given or in the `relation` it answers), and a saved version. A command that writes several at once names them where it writes
+ * (`services.ui.invalidate`), which is not seen here. What only reads changes nothing.
+ *
+ * A record that names the wrong object is worse than one that names none, so an undeclared `id` is not read where it is known to be of something
+ * else: what was sent to an outside service has its id there, and an `id` given beside a `kind` of its own is of that kind.
  */
 export function changedObjects(definition: Pick<ActionDefinition, "operation" | "action">, input: unknown, output: unknown): ChangedObject[] {
   const { operation, action } = definition, [kind] = action.subject_kinds;
@@ -31,14 +34,17 @@ export function changedObjects(definition: Pick<ActionDefinition, "operation" | 
     const revision = at(output, "revision");
     return named(at(output, "subject")).map(one => text(revision) ? { ...one, revision } : one);
   }
-  const made = actionResultSubject(action, input, output);
-  if (made) return [{ subject: made.subject, ...(made.revision === null ? {} : { revision: made.revision }) }];
-  const asked = actionInputSubject(action, input);
-  if (asked) return [{ subject: asked }];
-  if (action.subject_kinds.length === 1) {
-    const link = [...object(kind, at(output, `relation.from_${kind}_id`)), ...object(kind, at(output, `relation.to_${kind}_id`))];
-    if (link.length) return link;
-    if (kind === ARTIFACT_SUBJECT_KIND) return object(kind, at(output, "version_uuid") ?? at(output, "artifact.version_uuid"));
+  if (action.subject_kinds.length !== 1) return [];
+  for (const link of [input, at(output, "relation")]) {
+    const ends = [...object(kind, at(link, `from_${kind}_id`)), ...object(kind, at(link, `to_${kind}_id`))];
+    if (ends.length === 2) return ends;
   }
-  return named(at(input, "subject"));
+  const declared = action.result_subject !== undefined || action.input_subject !== undefined;
+  if (!declared && action.effect === "external_send") return [];
+  const other = !declared && text(at(input, "kind")) && at(input, "kind") !== kind, given = other ? undefined : input;
+  const made = actionResultSubject(action, given, output);
+  if (made) return [{ subject: made.subject, ...(made.revision === null ? {} : { revision: made.revision }) }];
+  const asked = actionInputSubject(action, given);
+  if (asked) return [{ subject: asked }];
+  return kind === ARTIFACT_SUBJECT_KIND ? object(kind, at(output, "version_uuid")) : [];
 }

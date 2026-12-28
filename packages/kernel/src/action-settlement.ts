@@ -138,12 +138,12 @@ export function runningHandlerWork(): ActionCallContext | undefined {
 
 /**
  * Objects the installation says it changed (`services.ui.invalidate`), for the record of the call its own handler is answering: a command over
- * several objects names them only here. Said outside a handler, or by another plugin that this call reached (an event it heard), it belongs to
+ * several objects names them only here. Said outside a handler or after it ended, or by another plugin that this call reached (an event it heard), it belongs to
  * no call of that installation and is left out.
  */
 export function noteChangedObjects(installation: string, subjects: readonly ActionSubject[]): void {
   const origin = handlers.getStore();
-  if (origin?.installation !== installation) return;
+  if (origin?.installation !== installation || !origin.active()) return;
   let objects = noted.get(origin.call);
   if (!objects) noted.set(origin.call, objects = new Map());
   // A plugin writes these, so what is no object is left out rather than kept on record.

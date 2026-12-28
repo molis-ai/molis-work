@@ -120,7 +120,7 @@
 | 成功的读取的合并 | 同一 call_id、同一 runtime_session_id、同一 actor、同一动作、同一输入与结果摘要，一分钟内重复的合成一条（`coalesced`） | 覆盖登记声明「成功读取按一分钟合并相同的读：保留首条调用编号、次数与末次时间，无法逐次还原其余编号和时刻」（OCL-10） |
 | 预期中的拒绝（`refusalExpected`）、`observation.*` 自己的调用 | 不记 | — |
 
-**动过哪样东西**（122-3）：先按动作的声明读（`result_subject`、`input_subject`），一条声明写不下的由平台按统一形状读，不点名插件，规则都在 [`changedObjects`](../../packages/contracts/src/platform/changed-objects.ts)。一次改好几样的，取插件写入时用 `services.ui.invalidate` 报的 `subjects`（`objects: "same"` 的不算），只算正在答这次调用的那个插件说的。读取、失败、被拒和未发送的草稿不写。清除插件数据时，它答过或发出的调用里这些也一起去掉。AI 一轮里改的文件写在 `agent.changes` 的 `subjects`，与别处同一种编号（`workspace_file`）。
+**动过哪样东西**（122-3）：先按动作的声明读（`result_subject`、`input_subject`），一条声明写不下的由平台按统一形状读，不点名插件，规则都在 [`changedObjects`](../../packages/contracts/src/platform/changed-objects.ts)；写错比不写更糟，没声明又知道不是它的编号（发到外部服务的回执、旁边另写了种类的 `id`）就不写。一次改好几样的，取插件写入时用 `services.ui.invalidate` 报的 `subjects`（`objects: "same"` 的不算），只算正在答这次调用的那个插件说的。读取、失败、被拒和未发送的草稿不写。清除插件数据时，它答过或发出的调用里这些也一起去掉。AI 一轮里改的文件写在 `agent.changes` 的 `subjects`，与别处同一种编号（`workspace_file`）；子任务自己的事件没人跟（`agent.subagent.events`），它写的文件不在里面。
 
 嵌套的同步调用若在外层事务里、外层随后回滚，它自己的记录仍是 `succeeded`；`parent_invocation_id` 连着外层那次失败的调用，读的人据此判断，本批不另加标记（§13）。
 

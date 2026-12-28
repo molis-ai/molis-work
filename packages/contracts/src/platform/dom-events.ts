@@ -496,7 +496,7 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis:context-intake", kind: "request", owner: "context-actions", on: "element", bubbles: true,
-    detail: "{ intake_id, id, title, text }",
+    detail: "{ intake_id, id, title, text, receipt? }",
     summary: "A control on a plugin's page (`data-context-intake`) asks to put the object it holds into the creation entry `intake_id`. Sent on the control, or on the surface that holds the plugin's frame; the surface says which plugin and which kind of object it is, and the entry's own provider drafts and makes it.",
   },
   {

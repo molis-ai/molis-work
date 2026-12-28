@@ -7,7 +7,7 @@ import {
 } from "../../matters-parts.js";
 import { dayWords, leadOf, otherMatter, ownReason, placeOf, titleOf, whyWords } from "../../matters-words.js";
 import { groupDisplayName, itemDisplayTitle } from "../mainline-names.js";
-import { finishedMatters, type MainlineContentEntryView, type MainlineViewResponse } from "../mainline-ui.js";
+import { type MainlineContentEntryView, type MainlineViewResponse } from "../mainline-ui.js";
 import type { MattersLine } from "./ports.js";
 import type { Telling } from "./relations.js";
 
@@ -24,7 +24,7 @@ export const itemName = (view: MainlineViewResponse, id: string) => itemDisplayT
 /** The line of matters from what this window has read: the same rule the service runs for the Assistant. */
 export function readPath(view: MainlineViewResponse, line: ReturnType<MattersLine["read"]>, now = new Date()): WorkPath {
   // A matter whose own plugin says it is done has nothing left to begin, and what waits for it has its turn.
-  const path = workPathOf({ events: line.events, tasks: line.tasks, mainline: view.mainline, nameOf: id => itemName(view, id), finished: finishedMatters(view),
+  const path = workPathOf({ events: line.events, tasks: line.tasks, mainline: view.mainline, nameOf: id => itemName(view, id),
     itemOf: subject => subject.kind === "work_item" ? subject.id : view.subject_items[subjectId(subject)] ?? view.task_items[subjectId(subject)]?.item_id,
     completes: new Set(view.sources.filter(source => source.complete).map(source => source.kind)), putOffs: line.putOffs, now: now.toISOString(),
     dayOf: at => localDate(new Date(at)) });

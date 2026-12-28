@@ -19,8 +19,11 @@ export const RELATION_REASONS = ["waits", "both_change", "basis_changed", "both_
 export type RelationReasonCode = (typeof RELATION_REASONS)[number];
 
 export interface RelationMatter { item_id: string; title: string }
-/** Who did what to the thing, for which matter. `conversation`: an AI's, whichever it was; `matter`: the thing is simply in it. */
-export interface RelationEvidence { who: "person" | "conversation" | "matter"; item_id: string; did: "changed" | "used" | "holds" | "waits"; at?: string }
+/**
+ * Who did what to the thing, for which matter. `conversation`: an AI's, whichever it was; `matter`: the thing is simply in it. `by`: that conversation, with
+ * the name it has now; left out where whoever asks may not read it.
+ */
+export interface RelationEvidence { who: "person" | "conversation" | "matter"; item_id: string; did: "changed" | "used" | "holds" | "waits"; at?: string; by?: ActionSubject & { title: string } }
 
 export interface Relation {
   /** The same for as long as what it rests on is the same: put away, it does not come back; once that changes it is another one. */
@@ -60,7 +63,10 @@ export interface RelationsFindRequest { item_id?: string; subject?: ActionSubjec
 export interface RelationsFindResult { relations: Relation[]; since: string; missing: RelationsMissing[] }
 export interface RelationDecideRequest {
   relation_id: string;
-  /** `first`: the matter named in `first` goes before the other; `dismiss`: seen, or not wanted, an order the person made too: neither goes first then. */
+  /**
+   * `first`: the matter named in `first` goes before the other, also before one the person had chosen to do first until then: what they say last holds.
+   * `dismiss`: seen, or not wanted, an order the person made too: neither goes first then.
+   */
   choice: "first" | "dismiss";
   first?: string;
 }
@@ -69,9 +75,10 @@ export interface RelationUndoRequest { relation_id: string }
 
 const id = { type: "string", minLength: 1, maxLength: 200 } as const, at = { type: "string", minLength: 1, maxLength: 64 } as const;
 const matter = { type: "object", properties: { item_id: id, title: { type: "string" } }, required: ["item_id", "title"] } as const;
+const named = { ...ACTION_SUBJECT_SCHEMA, properties: { ...ACTION_SUBJECT_SCHEMA.properties, title: { type: "string" } }, required: ["kind", "id", "title"] } as const;
 const RELATION_SCHEMA = { type: "object", properties: { relation_id: id, kind: { enum: RELATION_KINDS }, a: matter, b: matter,
-  reason: { type: "object", properties: { code: { enum: RELATION_REASONS }, subject: { ...ACTION_SUBJECT_SCHEMA, properties: { ...ACTION_SUBJECT_SCHEMA.properties, title: { type: "string" } }, required: ["kind", "id", "title"] } }, required: ["code"] },
-  evidence: { type: "array", items: { type: "object", properties: { who: { enum: ["person", "conversation", "matter"] }, item_id: id, did: { enum: ["changed", "used", "holds", "waits"] }, at }, required: ["who", "item_id", "did"] } },
+  reason: { type: "object", properties: { code: { enum: RELATION_REASONS }, subject: named }, required: ["code"] },
+  evidence: { type: "array", items: { type: "object", properties: { who: { enum: ["person", "conversation", "matter"] }, item_id: id, did: { enum: ["changed", "used", "holds", "waits"] }, at, by: named }, required: ["who", "item_id", "did"] } },
   found_by: { const: "platform" }, state: { enum: ["fact", "open", "linked"] }, first_done: { const: true } },
   required: ["relation_id", "kind", "a", "b", "reason", "evidence", "found_by", "state"] } as const;
 

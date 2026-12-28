@@ -365,7 +365,8 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const askingEvents = () => waitingEventsOf(events);
   const putOffs = createPutOffs(request, () => [...askingEvents().map(event => eventWaiting(event, tasks)), ...tasks.loose().map(task => taskWaiting(task, tasks))], () => { list.draw(); cardStack.paint(); tellMatters(); }, again);
   // What the person put off does not wait for them now, nor what is in a matter they put behind another one.
-  const waitingEvents = () => askingEvents().filter(event => !putOffs.has(eventWaiting(event, tasks)) && ![event.subject, ...tasks.asking(event.subject).map(task => task.subject)].some(subject => behind.has(keyOf(subject))));
+  const standsBehind = (event: WorkLineEvent) => [event.subject, ...tasks.asking(event.subject).map(task => task.subject)].some(subject => behind.has(keyOf(subject)));
+  const waitingEvents = () => askingEvents().filter(event => !putOffs.has(eventWaiting(event, tasks)) && !standsBehind(event));
   const looseTasks = () => tasks.loose().filter(task => !putOffs.has(taskWaiting(task, tasks)) && !behind.has(keyOf(task.subject)));
   const toLook = () => (host.attention?.() ?? []).filter(subject =>
     (!itemScope() || taskItems[keyOf(subject)]?.item_id === activeItemId)
@@ -454,9 +455,9 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     const first = shown === ""; shown = drawn;
     list.draw(event => !first && !before.has(event.id));
     const unread = new Set(result.issues.map(issue => issue.source.provider_id)), waiting = result.events.filter(event => event.waiting);
-    // What was put off is known: it neither comes while it is off nor again when it is back.
+    // What was put off, or behind another matter, is known: it neither comes while it is so nor again when it is back.
     const fresh = askingSeen.take(waiting.map(event => ({ id: event.id, provider: event.source.provider_id })), unread);
-    const arrived = first ? [] : waiting.filter(event => fresh.has(event.id) && !putOffs.has(eventWaiting(event, tasks)));
+    const arrived = first ? [] : waiting.filter(event => fresh.has(event.id) && !putOffs.has(eventWaiting(event, tasks)) && !standsBehind(event));
     cardStack.paint(arrived[0]?.id);
     arrive(arrived.map(event => ({ subject: event.subject, title: event.title, surface: event.open?.surface ?? event.origin.surface })));
     return true;
@@ -531,13 +532,15 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   document.addEventListener("molis-work:work-item-changed", event => {
     const detail = (event as CustomEvent<{ item_id?: string | null; other_waiting?: number; task_items?: typeof taskItems; behind?: readonly string[] }>).detail;
     const prevItem = activeItemId; activeItemId = detail?.item_id ?? null;
-    otherItemsWaiting = typeof detail?.other_waiting === "number" ? detail.other_waiting : 0; taskItems = detail?.task_items ?? {}; behind = new Set(detail?.behind ?? []);
+    otherItemsWaiting = typeof detail?.other_waiting === "number" ? detail.other_waiting : 0; taskItems = detail?.task_items ?? {};
+    const stood = behind; behind = new Set(detail?.behind ?? []);
     if (prevItem !== activeItemId) {
       delete document.body.dataset.workLineScope; cards.setItem(activeItemId); paged = ""; pressing = ""; followed = false;
       try { focused = sessionStorage.getItem(focusKey()) ?? ""; } catch { focused = ""; }
       restoreScopeLine(); queueMicrotask(follow); list.setParkedItem(activeItemId);
     }
     paintScopeToggle(scopeGroup, activeItemId); list.draw(); cardStack.paint();
+    if (stood.size !== behind.size || [...stood].some(key => !behind.has(key))) tellMatters();
   });
   const [waiting, goWaiting] = createWaitingLog(tasks, () => activeItemId, () => tasksReady, id => events.get(id), openPressed);
   restoreScopeLine(); paintKey();

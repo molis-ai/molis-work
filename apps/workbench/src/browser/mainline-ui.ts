@@ -87,17 +87,14 @@ export interface WorkItemChangedDetail {
   readonly behind: readonly string[];
 }
 
-/** Open matters whose own plugin says they are done. */
-export const finishedMatters = (view: MainlineViewResponse): Set<string> => new Set(Object.values(view.resolved).filter(item => item.presentation?.done).map(item => item.item_id));
-/** Matters that wait for another one, as the person put them: what is in them does not wait for the person until then, but for the one they chose to do first all the same. */
-function behindAnother(view: MainlineViewResponse): Set<string> {
-  const { first } = view.mainline, key = first && `${first.kind}:${first.id}`, behind = new Set(ordersNow(view.mainline, finishedMatters(view)).waits.keys());
-  if (first && key) behind.delete(first.kind === "work_item" ? first.id : view.subject_items[key] ?? view.task_items[key]?.item_id ?? "");
-  return behind;
+/** Matters that wait for another one, as the person put them. What is in them does not wait for the person until then, but for the one thing they chose to do first all the same (`chosen`). */
+function behindAnother({ mainline, subject_items, task_items }: MainlineViewResponse): { matters: ReadonlySet<string>; chosen?: { key: string; item_id: string } } {
+  const { first } = mainline, matters = new Set(ordersNow(mainline).waits.keys()), key = first ? `${first.kind}:${first.id}` : "", item_id = subject_items[key] ?? task_items[key]?.item_id;
+  return { matters, ...(item_id !== undefined && matters.has(item_id) ? { chosen: { key, item_id } } : {}) };
 }
 export function subjectsBehind(view: MainlineViewResponse): string[] {
-  const behind = behindAnother(view);
-  return behind.size ? [...Object.entries(view.subject_items), ...Object.entries(view.task_items).map(([key, { item_id }]) => [key, item_id] as const)].flatMap(([key, id]) => behind.has(id) ? [key] : []) : [];
+  const { matters, chosen } = behindAnother(view);
+  return matters.size ? [...Object.entries(view.subject_items), ...Object.entries(view.task_items).map(([key, { item_id }]) => [key, item_id] as const)].flatMap(([key, id]) => matters.has(id) && key !== chosen?.key ? [key] : []) : [];
 }
 
 export function otherItemsWaitingCount(view: MainlineViewResponse, currentId: string | null): number {
@@ -121,7 +118,8 @@ export function countedForPerson(view: MainlineViewResponse, quiet: readonly Pic
   const count = (subject: ActionSubject, one: number) => { const key = `${subject.kind}:${subject.id}`, id = view.subject_items[key] ?? view.task_items[key]?.item_id; if (id) by.set(id, (by.get(id) ?? 0) + one); };
   for (const { subject, waiting } of quiet) if (waiting) count(subject, -1);
   for (const subject of stopped) count(subject, 1);
-  for (const id of behindAnother(view)) by.set(id, -(view.counts.items[id]?.waiting ?? 0));
+  const { matters, chosen } = behindAnother(view);
+  for (const id of matters) { const { waiting = 0 } = view.counts.items[id] ?? {}; by.set(id, (chosen?.item_id === id ? Math.min(1, waiting) : 0) - waiting); }
   if (!by.size) return view;
   const changed = (before: { waiting: number; running: number } | undefined, more: number) => ({ waiting: Math.max(0, (before?.waiting ?? 0) + more), running: before?.running ?? 0 });
   return { ...view, counts: { ...view.counts,

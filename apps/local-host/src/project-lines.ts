@@ -39,7 +39,7 @@ async function readLine(host: HostPersonEntry, home: string, project: LocalHostP
   const { path, mainline, issues } = await readPersonPath({ invoke: (action, input) => client.invoke(action as ActionDefinition, input) }, putOffs, now);
   const nameOf = matterNames(client, mainline.items);
   const [first, ...others] = path.now;
-  const rows: ProjectLineRow[] = others.slice(0, PROJECT_LINE_ROWS - 1).map(step => ({ title: step.title, way: { code: "waiting", reason: step.reason }, open: openOf(placeOf(step)) }));
+  const rows: ProjectLineRow[] = others.slice(0, PROJECT_LINE_ROWS - 1).flatMap(step => step.title ? [{ title: step.title, way: { code: "waiting", reason: step.reason }, open: openOf(placeOf(step)) }] : []);
   // What runs now is told before what has a day.
   const ahead = [...path.ahead.filter(step => step.way.code === "running"), ...path.ahead.filter(step => step.way.code !== "running")];
   for (const step of ahead.slice(0, PROJECT_LINE_ROWS - rows.length)) rows.push({ title: await nameOf(step.item_id) ?? step.title, way: step.way, open: openOf(placeOf(step)) });

@@ -49,7 +49,7 @@ test("122-3 what waits for another matter stands ahead until that one is done, t
   assert.deepEqual(now(read({ tasks, mainline: { ...mainline, first: subject("dep") }, itemOf })), [["dep", "chosen"], ["old", "asked"], ["gate", "asked"]]);
   const turn = read({ tasks: [tasks[0]!, tasks[2]!], mainline: done, itemOf });
   assert.deepEqual([now(turn), turn.now[0]!.reason], [[["dep", "turn"], ["old", "asked"]], { code: "turn", after: "A", of: { code: "asked", who: "编辑", since: at(-1) } }], "before what has waited longer");
-  assert.deepEqual(now(read({ tasks, mainline, itemOf, finished: new Set(["A"]) }))[0], ["dep", "turn"], "its own plugin calls the first one done");
+  assert.deepEqual(now(read({ tasks, mainline: { ...mainline, orders: [{ first: "A", then: "B", first_done: true }] }, itemOf }))[0], ["dep", "turn"], "its own plugin calls the first one done");
 
   const nothing = { mainline, itemOf, nameOf: (id: string) => `matter ${id}` }, idle = read(nothing), up = read({ ...nothing, mainline: done });
   assert.deepEqual([idle.idle, idle.ahead.map(step => [step.item_id, step.title, step.way.code]), idle.now.map(step => [step.item_id, step.title, step.reason])], [["C"], [["B", "matter B", "after"]], [["A", "matter A", { code: "waited", by: "B" }]]], "with nothing on the line it is said to wait, and what it waits for comes up: only the person can say that is done");
@@ -60,7 +60,16 @@ test("122-3 what waits for another matter stands ahead until that one is done, t
   assert.deepEqual(read({ ...nothing, mainline: done, tasks: [task("dep")] }).now, [], "somebody is on it: it comes by itself");
   const three = [...orders, { first: "C", then: "B" }];
   assert.equal(read({ ...nothing, mainline: { ...done, orders: three } }).ahead[0]?.way.code, "after", "behind two, it waits for both");
-  assert.deepEqual(read({ ...nothing, mainline, finished: new Set(["B"]) }).ahead, [], "one that is done waits for nothing");
+
+  // Nobody is on what stopped half way, or on what the person passed over until something changes: with another one waiting for it, it comes up.
+  const half = [event("gate", { line_state: "paused", state: "paused" })], passed = [{ object_id: "gate", mark: waitingMark([tasks[1]!]), until: "changed" }], tomorrow = [{ ...passed[0]!, until: at(20) }];
+  assert.deepEqual(read({ ...nothing, events: half }).now.map(step => [step.subject.id, step.reason]), [["gate", { code: "waited", by: "B" }]], "the first one stopped half way");
+  assert.deepEqual(read({ ...nothing, tasks: [tasks[1]!], putOffs: passed }).now.map(step => [step.title, step.reason.code]), [["matter A", "waited"]], "the first one was passed over");
+  assert.deepEqual(read({ ...nothing, tasks: [tasks[1]!], putOffs: tomorrow }).now, [], "put off until a time, it comes back by itself");
+  const later = [event("dep", { line_state: "paused", state: "paused" })];
+  assert.deepEqual(read({ ...nothing, events: later }).ahead.map(step => [step.subject.id, step.way.code]), [["dep", "after"]], "the later one stopped half way: it waits");
+  assert.deepEqual(read({ ...nothing, mainline: done, events: later }).now.map(step => [step.subject.id, step.reason]), [["dep", { code: "turn", after: "A" }]], "and has its turn as well");
+  assert.deepEqual(read({ events: later }).ahead.map(step => step.way.code), ["paused"], "in no order it stays as it was");
 });
 
 test("what comes by itself is ahead: a day, whoever is on it, a conversation that stopped with steps left; a day of a kind nothing can complete is never something to do", () => {

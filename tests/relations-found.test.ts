@@ -123,6 +123,25 @@ test("122-3 two conversations change one note of an unknown plugin; the person s
   assert.deepEqual((await f.find()).relations.map(({ kind }) => kind), ["contention"], "another conversation on it is another clash");
 });
 
+test("122-3 an order holds over what the person had chosen to do first, and the first one's own plugin may say that it is done", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), bound = async (name: string) => (await f.client.invoke(f.person, mainlineItemActions.create, { create_as: { kind: "note", name }, request_id: name })).item;
+  const entry = await bound("更新入场指引"), signup = await f.matter("报名页加场次"), poster = f.note("poster", "海报");
+  f.note("guide", "入场指引"); await f.put(poster, signup);
+  await f.edit(f.agent(f.talk("改指引", entry.item_id)), "guide", "入场指引二"); await f.edit(f.agent(f.talk("改报名页", signup)), "guide", "入场指引三");
+  const [{ relation_id }] = (await f.find()).relations as [Awaited<ReturnType<typeof f.find>>["relations"][number]], read = async () => (await f.client.invoke(f.person, mainlineItemActions.read, {})).mainline;
+  await f.client.invoke(f.person, mainlineItemActions.first, { subject: poster });
+  await f.decide({ relation_id, choice: "first", first: signup });
+  assert.deepEqual((await read()).first, poster, "what they had chosen is of the one that goes first");
+  await f.undo(relation_id);
+  await f.decide({ relation_id, choice: "first", first: entry.item_id });
+  assert.deepEqual([(await read()).first, (await read()).orders], [null, [{ first: entry.item_id, then: signup }]], "it is of the one that waits now");
+
+  const note = f.notes.state.notes.get(entry.source!.id)!;
+  f.notes.state.notes.set(entry.source!.id, { ...note, status: "done" });
+  assert.deepEqual((await read()).orders, [{ first: entry.item_id, then: signup, first_done: true }]);
+  assert.equal((await f.client.invoke(f.person, relationActions.find, {})).relations[0]?.first_done, true, "and whoever asks how they are related hears the same");
+});
+
 test("122-3 what a conversation was given changed afterwards; looked at, it is told again only once that changes again", { timeout: 90_000 }, async t => {
   const f = await rigged(t), plan = await f.matter("改活动方案"), signup = await f.matter("报名页"), subject = f.note("plan", "活动方案");
   f.note("page", "报名页草稿"); await f.put(subject, plan);

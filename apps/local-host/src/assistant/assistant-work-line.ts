@@ -1,9 +1,10 @@
 import { ActionError, defineItemBelongingAction, defineSubjectContextAction, subjectContext, type ActionDefinition, type ActionSchema, type ActionExecutionContext, type ActionHandlerBinding, type ActionSubject, bindActionHandler, type InferActionInput, requireSynchronous, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type AgentPendingQuestion, type AgentQuestionAnswer } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineContentsResult, type MainlineReadResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import { MAINLINE_PROVIDER_ID, mainlineActions, mainlineItemActions, WORK_ITEM_KIND, type MainlineContentsResult, type MainlineReadResult, type ObjectOpenResult, type WorkItem, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { eventSaid, toldOnce, waitingAsks, waitingMark, workLineWindow, workPathOf, type WorkPath, type WorkPathInput } from "@molis-ai/molis-work-contracts/services/work-line";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createActionDefinition, localDate } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginBehind } from "@molis-ai/molis-work-service-mainline";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import type { PersonActions } from "./assistant-executor.js";
@@ -70,27 +71,40 @@ export const pathEvents = (notes: readonly { work: StoredWork; note: StoredPathN
 export interface AssistantLineRow { subject: ActionSubject; title: string; work_item_id?: string }
 export interface AssistantLineOrder {
   /** What the person can do now, first to last, and why it stands there. */
-  now: Array<AssistantLineRow & { why: WorkPath["now"][number]["reason"]["code"]; day?: string }>;
-  /** `after`: the work item the person put before it. */
+  now: Array<AssistantLineRow & { why: WorkPath["now"][number]["reason"]["code"]; day?: string; after?: string; by?: string }>;
+  /** `after`: the work item the person put before it; `by`: the one that waits for it. */
   ahead: Array<AssistantLineRow & { how: WorkPath["ahead"][number]["way"]["code"]; day?: string; after?: string }>;
   /** Open work items nothing on the line belongs to: nobody is on them now. */
   quiet: string[];
 }
 const row = ({ subject, title, item_id }: WorkPath["now"][number] | WorkPath["ahead"][number]): AssistantLineRow => ({ subject: { kind: subject.kind, id: subject.id }, title, ...(item_id === undefined ? {} : { work_item_id: item_id }) });
 export const lineOrder = (path: WorkPath): AssistantLineOrder => ({
-  now: path.now.map(step => ({ ...row(step), why: step.reason.code, ...("at" in step.reason ? { day: step.reason.at } : {}) })),
+  now: path.now.map(step => ({ ...row(step), why: step.reason.code, ...("at" in step.reason ? { day: step.reason.at } : {}), ...(step.reason.code === "turn" ? { after: step.reason.after } : step.reason.code === "waited" ? { by: step.reason.by } : {}) })),
   ahead: path.ahead.map(step => ({ ...row(step), how: step.way.code, ...("at" in step.way && step.way.at !== null ? { day: step.way.at } : {}), ...(step.way.code === "after" ? { after: step.way.first } : {}) })), quiet: path.idle });
 
-/** The person's line and its task table, read as them through the mainline service and put in order by the rule their page runs. */
-export async function readPersonPath(client: Client, putOffs: WorkPathInput["putOffs"], at = new Date()): Promise<{ path: WorkPath; table: WorkLineReadResult["table"]; mainline: MainlineReadResult["mainline"]; issues: WorkLineReadResult["issues"] }> {
+/** What the matters in an order are called: one may come up by its name alone, and one that is a plugin's object has its owner's. */
+async function namesInOrder(client: Client, { items, orders }: MainlineReadResult["mainline"]): Promise<ReadonlyMap<string, string>> {
+  const within = new Set(orders.flatMap(({ first, then }) => [first, then])), names = await Promise.all(items.filter(item => within.has(item.item_id)).map(async ({ item_id, name, source }) => {
+    const said = source ? await (client.invoke(mainline(mainlineActions.open.capability_id), { subject: source }) as Promise<ObjectOpenResult>).then(({ title }) => title, () => undefined) : name;
+    return said === undefined ? [] : [[item_id, said] as const];
+  }));
+  return new Map(names.flat());
+}
+
+/**
+ * The person's line and its task table, read as them through the mainline service and put in order by the rule their page runs. `plugin`: one stands behind
+ * whoever asks. Which matter the person put before which is not told to it (S-plugin-context), and where a step stands would tell it: their orders are left out.
+ */
+export async function readPersonPath(client: Client, putOffs: WorkPathInput["putOffs"], at = new Date(), plugin = false): Promise<{ path: WorkPath; table: WorkLineReadResult["table"]; mainline: MainlineReadResult["mainline"]; issues: WorkLineReadResult["issues"] }> {
   const now = at.toISOString();
-  const [line, read] = await Promise.all([
+  const [line, { mainline: whole, ...read }] = await Promise.all([
     client.invoke(mainline(mainlineActions.line.capability_id), workLineWindow(at.getTime())) as Promise<WorkLineReadResult>,
     client.invoke(mainline(mainlineItemActions.read.capability_id), { counts: true }) as Promise<MainlineReadResult>]);
   const key = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
   const items = new Map([...read.counts?.task_items ?? [], ...read.counts?.subject_items ?? []].map(one => [key(one.subject), one.item_id]));
-  return { mainline: read.mainline, issues: line.issues, table: { ...line.table, tasks: toldOnce({ tasks: line.table.tasks, events: [] }).tasks }, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: read.mainline, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(key(subject)),
-    nameOf: id => read.mainline.items.find(item => item.item_id === id)?.name,
+  const matters = plugin ? { ...whole, orders: [] } : whole, names = await namesInOrder(client, matters);
+  return { mainline: matters, issues: line.issues, table: { ...line.table, tasks: toldOnce({ tasks: line.table.tasks, events: [] }).tasks }, path: workPathOf({ events: line.events, tasks: line.table.tasks, mainline: matters, itemOf: subject => subject.kind === WORK_ITEM_KIND ? subject.id : items.get(key(subject)),
+    nameOf: id => names.get(id),
     completes: new Set(read.sources.filter(source => source.complete).map(source => source.kind)), putOffs, now, dayOf: value => localDate(new Date(value)) }) };
 }
 
@@ -235,7 +249,7 @@ export function assistantWorkLineRegistration(source: () => AssistantWorkLineSou
     bindActionHandler(A.putOff, async ({ kind, id, title, until }, caller) => {
       const work = calling(caller), projectId = workPartition(work), { putOffs, now } = source();
       if (!(Date.parse(until) > now().getTime())) throw new ActionError("actions.input_invalid", "Later must be in the future", { text_key: "workbench.notification.error-later-past" });
-      const { path } = await readPersonPath(await source().person(work, caller.signal), putOffs(projectId), now());
+      const { path } = await readPersonPath(await source().person(work, caller.signal), putOffs(projectId), now(), pluginBehind(caller));
       const step = path.now.find(one => one.subject.kind === kind && one.subject.id === id);
       if (!step) throw assistantErrors.not_found("That no longer waits for the person", { key: "workbench.assistant.error.not-waiting" });
       // The person confirmed a card that shows this title: it has to be the thing's own.

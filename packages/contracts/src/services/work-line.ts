@@ -156,8 +156,6 @@ export interface WorkPathInput {
   mainline: Pick<Mainline, "groups" | "first" | "orders">;
   /** What a matter is called, for one that comes up with nothing of it on the line. */
   nameOf?(item: string): string | undefined;
-  /** Open matters whose own plugin says they are done. */
-  finished?: ReadonlySet<string>;
   /** The one open matter a subject is in. */
   itemOf(subject: ActionSubject): string | undefined;
   /** Kinds whose owner can mark one done from here: a day of theirs is something to do, any other day is only a time. */
@@ -168,13 +166,10 @@ export interface WorkPathInput {
   dayOf(at: string): string;
 }
 
-/**
- * The person's orders as they stand: the later matter by the one it waits for (`waits`), and by the one that is done and made it its turn (`turns`).
- * `finished`: open matters whose own plugin says they are done. A later one that is done itself is in neither.
- */
-export function ordersNow({ groups, orders }: Pick<Mainline, "groups" | "orders">, finished: ReadonlySet<string> = new Set()): { waits: Map<string, string>; turns: Map<string, string> } {
-  const open = new Set(groups.flatMap(group => group.items).flatMap(({ item_id }) => finished.has(item_id) ? [] : [item_id])), waits = new Map<string, string>(), turns = new Map<string, string>();
-  for (const { first, then } of orders) if (open.has(then)) (open.has(first) ? waits : turns).set(then, first);
+/** The person's orders as they stand: the later matter by the one it waits for (`waits`), and by the one that is done and made it its turn (`turns`). */
+export function ordersNow({ groups, orders }: Pick<Mainline, "groups" | "orders">): { waits: Map<string, string>; turns: Map<string, string> } {
+  const open = new Set(groups.flatMap(group => group.items.map(({ item_id }) => item_id))), waits = new Map<string, string>(), turns = new Map<string, string>();
+  for (const { first, then, first_done } of orders) if (open.has(then)) (open.has(first) && !first_done ? waits : turns).set(then, first);
   for (const then of waits.keys()) turns.delete(then);
   return { waits, turns };
 }
@@ -185,7 +180,7 @@ export function ordersNow({ groups, orders }: Pick<Mainline, "groups" | "orders"
  * matter is more important. What waits for another matter stands ahead until that is done, unless they choose it. The page runs it on what it has
  * already read and the service for the Assistant, so both say the same.
  */
-export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, dayOf, finished, ...line }: WorkPathInput): WorkPath {
+export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, dayOf, ...line }: WorkPathInput): WorkPath {
   const { events, tasks } = toldOnce(line);
   const keyOf = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]), today = dayOf(now);
   const asking = taskStopped, wrong = (state?: StateRingState) => !!state && (WORK_LINE_FAILED.has(state) || WORK_LINE_TO_CHECK.has(state));
@@ -193,7 +188,10 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
   const about = (subject: ActionSubject) => tasks.filter(task => [task.subject, ...task.serves].some(one => keyOf(one) === keyOf(subject)));
   const order = new Map(mainline.groups.flatMap(group => group.items).map((entry, at) => [entry.item_id, at]));
   const path: WorkPath = { done: events.filter(event => event.wing === "done" && !event.suggestion).sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at)), now: [], ahead: [], idle: [] };
-  const { waits, turns } = ordersNow(mainline, finished);
+  const { waits, turns } = ordersNow(mainline), waited = new Map<string, string>();
+  // Of a chain only its head is waited for: what is behind another one itself is not the person's to go on with yet.
+  for (const [then, first] of waits) if (!waits.has(first) && !turns.has(first) && !waited.has(first)) waited.set(first, then);
+  const ordered = (item: string | undefined): item is string => item !== undefined && (waits.has(item) || turns.has(item) || waited.has(item));
   /** Something for the person: put off, behind another matter, or now. */
   const theirs = (step: WorkPathStep, reason?: OwnReason | Extract<WorkPathReason, { code: "waited" }>) => {
     const mark = waitingMark(step.asks, step.event && eventSaid(step.event)), off = putOffs.find(one => one.object_id === step.subject.id && one.mark === mark), item = step.item_id ?? "", after = turns.get(item);
@@ -221,6 +219,8 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
     if (reason) theirs(step, reason);
     else if (running) path.ahead.push({ ...step, way: { code: "running", who: running.executor.label } });
     else if (at !== undefined && day !== undefined && (at.length === day.length ? day >= today : Date.parse(at) >= Date.parse(now))) path.ahead.push({ ...step, way: { code: "dated", at } });
+    // Stopped half way it goes on only when they say so: in an order somebody waits for that, or it is its turn.
+    else if (event?.line_state === "paused" && ordered(item)) theirs(step, waited.has(item) ? { code: "waited", by: waited.get(item)! } : undefined);
     else if (event?.line_state === "paused") path.ahead.push({ ...step, way: { code: "paused", since: event.occurred_at } });
     else return;
     seen.add(key);
@@ -231,16 +231,18 @@ export function workPathOf({ mainline, itemOf, nameOf, completes, putOffs, now, 
   for (const task of tasks) if (!task.serves.some(served => onLine.has(keyOf(served)))) put(task.subject, task.title, [task]);
 
   // A matter in an order with nothing of it here goes by its name: it is said to wait, it is its turn, or another one waits for it and nobody is on it.
-  // A day of its own changes none of the last two. What is under way comes by itself.
+  // A day of its own changes none of the last two. What is under way comes by itself. What they passed over until something changes does not: with
+  // another one waiting for it, nobody would ever ask about it again.
   const steps = [...path.now, ...path.ahead], named = new Set<string>();
+  const comesUp = (step: WorkPathNow | WorkPathAhead, id: string) => !("way" in step) || (step.way.code === "put_off" ? step.way.at !== null || !waited.has(id) : step.way.code !== "dated");
   const byName = (id: string, reason?: Extract<WorkPathReason, { code: "waited" }>) => {
-    if (steps.some(step => step.item_id === id && (waits.has(id) || !("way" in step) || step.way.code !== "dated")) || named.has(id)) return;
+    if (steps.some(step => step.item_id === id && (waits.has(id) || comesUp(step, id))) || named.has(id)) return;
     named.add(id);
     const subject = { kind: "work_item", id };
     theirs({ key: keyOf(subject), subject, title: nameOf?.(id) ?? "", item_id: id, asks: [] }, reason);
   };
   for (const id of [...waits.keys(), ...turns.keys()]) byName(id);
-  for (const [then, first] of waits) if (!waits.has(first) && !turns.has(first)) byName(first, { code: "waited", by: then });
+  for (const [first, then] of waited) byName(first, { code: "waited", by: then });
 
   const RANK = { chosen: 0, turn: 1, asked: 2, stuck: 3, overdue: 4, due: 4, arrived: 5, waited: 6 } as const;
   const when = (reason: WorkPathReason): number => reason.code === "turn" ? reason.of ? when(reason.of) : 0 : reason.code === "chosen" || reason.code === "waited" ? 0 : Date.parse("at" in reason ? reason.at : reason.since);

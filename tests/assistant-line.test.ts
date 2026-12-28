@@ -62,7 +62,7 @@ function harness() {
     stop: async workId => { stopped.push(workId); },
     decide: async (workId, input) => { decided.push({ work_id: workId, ...input }); },
     // The project's whole table as the person reads it: the Assistant's rows and another provider's, with what can be done to them.
-    line: async project => { tables.push(project); const table: BackgroundTasksReadResult = { issues: [{ source: { capability_id: "broken.tasks", provider_id: "broken" }, title: "坏掉的提供方", code: "broken.secret_detail" }], tasks: [
+    line: async (project, plugin) => { tables.push(plugin ? project + " for a plugin" : project); const table: BackgroundTasksReadResult = { issues: [{ source: { capability_id: "broken.tasks", provider_id: "broken" }, title: "坏掉的提供方", code: "broken.secret_detail" }], tasks: [
       { id: "row-1", source: { capability_id: "coding.background.tasks", provider_id: "coding" }, origin: { surface: builtinPluginUuid("coding"), title: "Coding", icon: "code" }, subject: { kind: "coding_session", id: "s1" }, title: "修登录",
         state: "running", step: { text: "跑了 3 项" }, details: [], waiting: false, updated_at: at(48), executor: { kind: "plugin", label: "Coding" }, serves: [{ kind: "coding_session", id: "s1" }], scope: "project",
         commands: [{ role: "stop", action: { capability_id: "coding.background.stop", provider_id: "coding" }, input: { session_id: "s1", task_id: "t1" }, summary: "停止 dev server" }], decisions: [], open: null },
@@ -280,6 +280,8 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
     ["a delegated call", round({ delegated_by: "someone" as never }), "actions.forbidden"], ["a workflow", round({ audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" } }), "actions.forbidden"], ["an MCP client", round({ audience: "mcp", principal: { kind: "mcp_client", client_id: "test-client" } }), "actions.forbidden"], ["the page", round({ audience: "user", principal: { kind: "human", entry: "workbench" } }), "actions.forbidden"],
     ["a personal round, which has no project", round({ project_id: null }), "actions.project_required"]] as const) await assert.rejects(invoke(T.capability_id, {}, caller as ActionCallContext), refused(expected), why);
   assert.deepEqual(tables, ["p1"], "no refused call read the table");
+  await invoke(T.capability_id, {}, round({ answers_plugins: ["other"] }));
+  assert.deepEqual(tables, ["p1", "p1 for a plugin"], "a round whose answer goes to a plugin reads the line without the person's orders");
 });
 
 test("the Host's entries read one state table: resume, hand over, follow up, archive, notify and count a work agree for every work state", async () => {

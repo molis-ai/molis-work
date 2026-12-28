@@ -39,22 +39,22 @@ export interface InboxEmptyState { readonly title: string; readonly text: string
  * What a view with nothing in it says (UXP-21), as plain text: with a search, that it found nothing here and where it did find
  * some; without one, that nothing waits (and where the handled ones are), or that this view is still empty (and the way back).
  */
-export function inboxEmptyState(view: InboxView, query: string, counts: InboxViewCounts): InboxEmptyState | null {
+export function inboxEmptyState(view: InboxView, query: string, counts: InboxViewCounts, partial = false): InboxEmptyState | null {
   if (counts[view] > 0) return null;
   const name = (shown: InboxView) => uiText.text(INBOX_VIEW_KEYS[shown]);
   if (query) {
     const other = view === "all" ? undefined : (["open", "done", "dismissed"] as const).find((shown) => shown !== view && counts[shown] > 0);
     return {
-      title: uiText.text("inbox.empty.search-title", { view: name(view), query }),
+      title: partial ? uiText.text("inbox.empty.partial") : uiText.text("inbox.empty.search-title", { view: name(view), query }),
       text: other ? uiText.text("inbox.empty.elsewhere", { view: name(other), count: counts[other] }) : "",
       ...(other ? { go: { view: other, words: uiText.text("inbox.empty.go-view", { view: name(other), count: counts[other] }) } } : {}),
     };
   }
   if (view === "open") {
-    return { title: uiText.text("inbox.ui.nothing-needs-attention-right-now"), text: "",
+    return { title: uiText.text(partial ? "inbox.empty.partial" : "inbox.ui.nothing-needs-attention-right-now"), text: "",
       ...(counts.done > 0 ? { go: { view: "done" as const, words: uiText.text("inbox.empty.go-view", { view: name("done"), count: counts.done }) } } : {}) };
   }
-  return { title: uiText.text("inbox.empty.view-title", { view: name(view) }), text: "",
+  return { title: partial ? uiText.text("inbox.empty.partial") : uiText.text("inbox.empty.view-title", { view: name(view) }), text: "",
     ...(counts.open > 0 ? { go: { view: "open" as const, words: uiText.text("inbox.empty.back-view", { view: name("open") }) } } : {}) };
 }
 
@@ -85,7 +85,7 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
   const { primitives: p } = model;
   // The page opens on 「待处理」 with no search: drawn here as the page will show it, so nothing moves when its script starts.
   const counts = inboxViewCounts(model.entries.map((entry) => entry.status));
-  const empty = inboxEmptyState("open", "", counts);
+  const empty = inboxEmptyState("open", "", counts, model.partial);
   const rows = model.entries.map((entry) => renderInboxStageRow(entry, p)).join("");
   const details = model.entries.map((entry) => renderInboxDetail(entry, p)).join("");
   return `
@@ -131,7 +131,7 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
           <header><h2 id="inbox-compose-title">${uiText("inbox.ui.write-materials-pages")}</h2><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-inbox-compose-close aria-label="${uiText("inbox.ui.close")}">${p.icon("x")}</button></header>
           <p>${uiText("inbox.ui.select-original-materials-inbox-add-instructions-then-continue")}</p>
           <fieldset data-inbox-compose-materials><legend>${uiText("inbox.ui.selected-materials")}</legend></fieldset>
-          <label>${uiText("inbox.ui.document-title")}<input class="mw-input" name="title" placeholder="${uiText("inbox.client.research-draft")}" autocomplete="off"></label>
+          <label>${uiText("inbox.ui.document-title")}<textarea class="mw-textarea" data-fit name="title" rows="1" placeholder="${uiText("inbox.client.research-draft")}" autocomplete="off"></textarea></label>
           <label>${uiText("inbox.ui.instructions")}<textarea class="mw-textarea" data-fit name="instructions" required rows="4" placeholder="${uiText("inbox.ui.example-write-ai-product-observation-separating-facts-inferences")}"></textarea></label>
           <p role="status" data-inbox-compose-status></p>
           <div data-inbox-drafts></div>
@@ -256,13 +256,13 @@ function renderMaterialActions(entry: InboxUiEntry, p: InboxUiPrimitives): strin
     + renderMenu({ items, labelledBy: `${id}-button`, className: "mw-anchored-menu", attrs: { id, popover: "auto" } });
 }
 
-function suggestedActionLabel(id: string): string {
+function suggestedActionLabel(id: string): string | null {
   switch (id) {
     case INBOX_COMPOSE_OPTION_ID: return uiText.text("inbox.ui.create-document");
     case INBOX_VERIFY_OPTION_ID: return uiText.text("inbox.ui.verify-first");
     case INBOX_DISMISS_OPTION_ID: return uiText.text("inbox.ui.ignore");
     case INBOX_DONE_OPTION_ID: return uiText.text("inbox.ui.mark-handled");
-    default: return uiText.text("inbox.ui.view-original-message");
+    default: return null;
   }
 }
 
@@ -270,8 +270,9 @@ function suggestedActionLabel(id: string): string {
 function renderNextSuggestion(entry: InboxUiEntry, p: InboxUiPrimitives): string {
   const judgment = entry.next_judgment;
   if (!judgment || !isActiveInboxStatus(entry.status)) return "";
+  const action = suggestedActionLabel(judgment.suggested_behavior_ids[0] ?? "");
   const label = judgment.outcome === "needs_review" ? uiText.text("inbox.ui.judgment-incomplete-review-manually-retry")
-    : uiText.text("inbox.ui.suggested-action-choose-whether-proceed", { action: suggestedActionLabel(judgment.suggested_behavior_ids[0] ?? "") });
+    : action ? uiText.text("inbox.ui.suggested-action-choose-whether-proceed", { action }) : uiText.text("inbox.ui.no-suggested-action");
   const earlier = judgment.based_on_earlier_version ? ` · ${uiText("inbox.ui.based-on-earlier-version")}` : "";
   return `<p class="inbox-next-suggestion"><span>${p.escape(label)}</span> <small>${p.escape(p.formatDate(judgment.created_at))}${earlier}</small><button class="mw-btn mw-btn--link" type="button" data-inbox-evaluate="${p.escape(entry.entry_key)}">${uiText("inbox.ui.evaluate-again")}</button></p>`;
 }

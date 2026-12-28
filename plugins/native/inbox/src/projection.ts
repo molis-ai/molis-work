@@ -104,7 +104,7 @@ export function inboxReasonLabel(
     artifact_out_failed: text("inbox.projection.artifact-capture-failed"),
   };
   // A reason is its owner's own word (`attention.subjects[].reasons`); one this list does not know still needs the person.
-  return known[reason] ?? text("inbox.projection.needs-you");
+  return Object.hasOwn(known, reason) ? known[reason]! : text("inbox.projection.needs-you");
 }
 
 export function inboxStatusLabel(
@@ -127,11 +127,12 @@ export function inboxKindLabel(
   if (subjectType === "source_fault") return text("inbox.projection.inbox-source-issue");
   if (subjectType === "goal_decision") return text("inbox.projection.inbox-goal-decision");
   if (reason === "artifact_out_failed") return text("inbox.projection.inbox-artifact-capture-failed");
-  return reason === "manual" ? text("inbox.projection.inbox-added-manually") : text("inbox.projection.inbox-source-rule");
+  if (reason === "manual") return text("inbox.projection.inbox-added-manually");
+  return reason === "source_rule" ? text("inbox.projection.inbox-source-rule") : text("inbox.search.item-title");
 }
 
 /** A workflow hands content over as a manual entry; say so instead of claiming the person added it. */
-function fromWorkflow(entry: AttentionEntryRecord): boolean {
+export function fromWorkflow(entry: Pick<AttentionEntryRecord, "reason" | "detail">): boolean {
   return entry.reason === "manual" && entry.detail.added_by === "workflow";
 }
 
@@ -146,7 +147,7 @@ export function inboxEntryReason(
       : inboxReasonLabel(entry.reason, text);
 }
 
-export function inboxEntrySource(entry: AttentionEntryRecord, label: string | null | undefined, text: typeof uiText.text): string {
+export function inboxEntrySource(entry: Pick<AttentionEntryRecord, "owner_plugin_uuid" | "subject_type">, label: string | null | undefined, text: typeof uiText.text): string {
   if (isInboxFeedItem(entry) || isInboxSourceFault(entry)) return label || text("inbox.ui.other-source");
   return entry.owner_plugin_uuid === GOALS_PLUGIN_ID && entry.subject_type === "goal_decision" ? "Molis Work" : label || "Molis Work";
 }
@@ -187,7 +188,7 @@ export function buildInboxUiEntries(
         open: subject.open,
         reason_label: inboxEntryReason(entry, text),
         relation_label: subject.source_label,
-        next_action: nextAction(entry, text),
+        next_action: nextAction(entry, subject.open, text),
         status_label: inboxStatusLabel(entry.status, text),
         updated_at: entry.updated_at,
         attention_rank: active
@@ -210,15 +211,18 @@ export function compareInboxRows(left: Pick<InboxUiEntry, "attention_rank" | "up
 
 function nextAction(
   entry: AttentionEntryRecord,
+  open: InboxOpenTarget | null,
   text: (value: string, values?: Record<string, string | number>) => string,
 ): string {
   if (!isActiveInboxStatus(entry.status)) return text("inbox.projection.can-reopen-original-object-remains");
-  if (entry.subject_type === "source_fault") {
+  if (!open) return text("inbox.projection.unavailable-item");
+  if (open.kind === "original") return text("inbox.projection.handle-item");
+  if (open.kind === "source") {
     return typeof entry.detail.user_action === "string" && entry.detail.user_action.trim()
       ? entry.detail.user_action
       : text("inbox.projection.check-source-configuration-authorization-pull-scope-then-sync");
   }
-  if (entry.subject_type === "goal_decision") {
+  if (open.kind === "goal") {
     return text("inbox.projection.finish-decision-goals-inbox-does-not-embed-form");
   }
   if (entry.reason === "artifact_out_failed") {

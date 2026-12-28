@@ -3,7 +3,7 @@ import test from "node:test";
 import { isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createInboxPlugin, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
@@ -31,7 +31,7 @@ test("Inbox names open and in-progress entries across pages in time order, witho
     assert.equal(capability_id, "feed.briefs.read");
     if (input.item_ids) {
       requested.push(input.item_ids);
-      const names = [{ item_id: "object-new", title: "Morning mail", source_label: "Library", summary: "Secret summary" }, { item_id: "object-closed", title: "Afternoon mail" },
+      const names = [{ item_id: "object-new", title: "Morning mail", source_label: "Library", summary: "Secret summary" }, { item_id: "object-closed", title: "Afternoon mail", source_kind: "configured" },
         { item_id: "object-hidden", title: "Ignored news" }];
       return { items: names.filter(item => input.item_ids!.includes(item.item_id)), sources: [] };
     }
@@ -64,6 +64,8 @@ test("Inbox names open and in-progress entries across pages in time order, witho
     boundActions.invoke(inboxDirectoryListAction, { limit: 10, search, filters: [{ id: "status", value }] });
   const done = { id: FEED_PLUGIN_ID + ":closed", title: "Afternoon mail" };
   assert.deepEqual((await filter("done")).sections, [{ rows: [done] }]);
+  assert.deepEqual((await filter("done", uiText.text("inbox.ui.other-source"))).sections, [{ rows: [done] }]);
+  assert.deepEqual((await filter("done", "configured")).sections, []);
   assert.deepEqual((await filter("dismissed")).sections, [{ rows: [{ id: FEED_PLUGIN_ID + ":hidden", title: "Ignored news" }] }]);
   assert.deepEqual((await filter("all", "MAIL")).sections, [{ rows: [done, { id: FEED_PLUGIN_ID + ":new", title: "Morning mail" }] }]);
   assert.deepEqual((await filter("open", "Afternoon")).sections, []);

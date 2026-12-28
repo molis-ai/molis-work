@@ -96,13 +96,16 @@ function createComposeController(ctx: ClientContext) {
   const labelSubmit = (form: HTMLFormElement) => {
     q("[data-inbox-compose-submit]", form)!.textContent = uiText.text(draft.mode === "verify" ? "inbox.ui.verify-first" : "inbox.ui.generate-document");
   };
+  // Textareas expose LF even for a request saved with CRLF. Only an edit should replace the saved words and start a new request.
+  const fieldValue = (field: HTMLTextAreaElement, original: string) =>
+    field.value === original.replaceAll("\r\n", "\n").replaceAll("\r", "\n") ? original : field.value;
   const remember = (editedRequirements = false) => {
     const form = q<HTMLFormElement>("[data-inbox-compose] form");
     if (!form) return;
     // Once the person has typed, even an exact copy of the displayed suggestion is theirs.
     const mode = editedRequirements ? undefined : draft.mode;
-    const instructions = mode ? "" : q<HTMLTextAreaElement>('[name="instructions"]', form)?.value ?? "";
-    const title = q<HTMLInputElement>('[name="title"]', form)?.value ?? "";
+    const instructions = mode ? "" : fieldValue(q<HTMLTextAreaElement>('[name="instructions"]', form)!, draft.instructions);
+    const title = fieldValue(q<HTMLTextAreaElement>('[name="title"]', form)!, draft.title);
     const entry_keys = all<HTMLInputElement>('input[name="entry_key"]:checked', form).map(input => input.value).sort();
     if (draft.mode !== mode || draft.instructions !== instructions || draft.title !== title ||
         draft.entry_keys.length !== entry_keys.length || entry_keys.some((key, index) => draft.entry_keys[index] !== key)) {
@@ -111,7 +114,18 @@ function createComposeController(ctx: ClientContext) {
     }
     saveDraft();
   };
-  const openPage = (id: string, title: string) => { q<HTMLDialogElement>("[data-inbox-compose]")?.close(); const surface = host.surfaceFor("pages_document"); if (surface) host.openItem(surface, id, title || uiText.text("inbox.client.research-draft")); };
+  const openPage = (id: string, title: string) => {
+    const surface = host.surfaceFor("pages_document");
+    if (!surface) {
+      const status = q<HTMLDialogElement>("[data-inbox-compose]")?.open && q("[data-inbox-compose-status]");
+      const message = uiText.text("inbox.client.document-unavailable");
+      if (status) status.textContent = message;
+      else host.showToast(message, { tone: "error" });
+      return;
+    }
+    q<HTMLDialogElement>("[data-inbox-compose]")?.close();
+    host.openItem(surface, id, title || uiText.text("inbox.client.research-draft"));
+  };
   const updateMaterials = () => {
     const materials = q("[data-inbox-compose-materials]");
     if (!materials) return;
@@ -228,7 +242,7 @@ function createComposeController(ctx: ClientContext) {
       if (busy) { busy = false; setDisabled(false, form); }
     }
     updateMaterials(); renderDrafts(); labelSubmit(form);
-    const title = q<HTMLInputElement>('[name="title"]', form), instructions = q<HTMLTextAreaElement>('[name="instructions"]', form);
+    const title = q<HTMLTextAreaElement>('[name="title"]', form), instructions = q<HTMLTextAreaElement>('[name="instructions"]', form);
     if (title) title.value = draft.title;
     if (instructions) instructions.value = draftRequirements(draft);
     saveDraft();

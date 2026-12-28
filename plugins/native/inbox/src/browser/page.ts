@@ -80,7 +80,7 @@ export function installViews(page: InboxPage): void {
     const empty = page.q("[data-inbox-empty]"), title = page.q("[data-inbox-empty-title]"), text = page.q("[data-inbox-empty-text]");
     const clear = page.q("[data-inbox-search-clear]"), go = page.q("[data-inbox-empty-go]");
     if (!empty || !title || !text || !clear || !go) return;
-    const said = inboxEmptyState(state.view, state.query, counts);
+    const said = inboxEmptyState(state.view, state.query, counts, !!page.q(".inbox-partial"));
     empty.hidden = !said;
     if (!said) return;
     title.textContent = said.title;
@@ -275,7 +275,13 @@ export function replaceInboxStage(root: HTMLElement, html: string): void {
   const more = root.querySelector<HTMLElement>(".inbox-more"), nextMore = next.querySelector<HTMLElement>(".inbox-more");
   if (more && nextMore) {
     if (!more.closest(":popover-open") && !more.querySelector("[aria-busy]")) more.replaceWith(nextMore);
-    else { const rule = nextMore.querySelector("[data-inbox-rule]"); if (rule) more.querySelector("[data-inbox-rule]")?.replaceWith(rule); }
+    else {
+      const rule = nextMore.querySelector("[data-inbox-rule]");
+      if (rule) more.querySelector("[data-inbox-rule]")?.replaceWith(rule);
+      // Preserve the focused menu while applyView recalculates whether this rule can run.
+      const evaluate = more.querySelector<HTMLElement>("[data-inbox-evaluate]");
+      if (evaluate) evaluate.dataset.ruleAvailable = nextMore.querySelector<HTMLElement>("[data-inbox-evaluate]")?.dataset.ruleAvailable ?? "false";
+    }
   } else if (nextMore) root.querySelector("[data-inbox-compose-open]")?.after(nextMore);
   else more?.remove();
   // Only a full read covers all sources. Keep an unchanged status in place across repeated reads.

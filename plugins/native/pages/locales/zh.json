@@ -73,6 +73,7 @@
     "pages.action.new-from-sentence": "AI 起草文档",
     "pages.action.ok": "确定",
     "pages.action.retry": "重试",
+    "pages.action.discard-new": "放弃新建…",
     "pages.agent-prompt.pages-generate-from-materials.purpose": "将收件箱中选中的资料整理为一篇可编辑的文档。",
     "pages.agent-prompt.pages-generate-from-materials.title": "根据材料生成文档",
     "pages.agent-prompt.pages-generate-from-materials.used-by-1": "收件箱资料生成文档",

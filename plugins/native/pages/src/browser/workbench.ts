@@ -148,6 +148,7 @@ export function mountPagesWorkbench(root: HTMLElement): void {
             <button class="mw-menu__item mw-menu__item--danger" type="button" data-pages-delete data-stage-danger>${icon("trash")}${uiText("pages.action.delete")}</button>
           </div>
         </div>
+        <button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-pages-delete data-stage-discard-new>${uiText("pages.action.discard-new")}</button>
       </div>
       <div class="pages-workspace" data-pages-pane="editor" data-draft-kept>
         <input class="pages-title" data-pages-title data-plain-field data-draft-kept autocomplete="off" placeholder="${uiText("pages.doc.untitled")}">

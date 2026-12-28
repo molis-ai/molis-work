@@ -324,6 +324,7 @@ export function enqueueSave(page: PagesPage, draft: Draft): Promise<PagesRecord>
 
 /** Shows a record after its caller has saved the leaving draft. */
 export function fillEditor(page: PagesPage, record: PagesRecord) {
+  page.bench.removeAttribute("data-stage-new");
   const { Editor, bench, workspace } = page;
   page.editorEpoch += 1;
   const roomKey = page.host.realtime && JSON.stringify([page.host.projectId(), record.id]);
@@ -402,6 +403,7 @@ export function closeEditor(page: PagesPage) {
   page.sel = null; page.editorEpoch += 1;
   page.pendingGoalId = undefined;
   syncEditorChrome(page);
+  bench.removeAttribute("data-stage-new");
   bench.setAttribute("data-expanded", "false");
   workspace.hidden = true; delete workspace.dataset.missing;
   closeMore(page);
@@ -451,6 +453,7 @@ export const hasUnsaved = (page: PagesPage) => Boolean(page.sel && (page.saveTim
 export function queueSave(page: PagesPage, goalId?: string) {
   if (page.unshowable || page.roomReadOnly) return;
   if (goalId !== undefined) page.pendingGoalId = goalId;
+  page.bench.removeAttribute("data-stage-new");
   page.editRev += 1;
   page.dirty = true;
   page.autosave?.markDirty();
@@ -566,7 +569,11 @@ export async function createPage(page: PagesPage, body?: Record<string, unknown>
     await loadList(page);
     if (page.editorEpoch === epoch && current()) {
       const opening = openDocument(page, payload.document, current), selection = page.selectionSeq;
-      if (await opening && page.selectionSeq === selection) { page.titleInput.focus(); page.titleInput.select(); }
+      if (await opening && page.selectionSeq === selection) {
+        if (!body?.title && !body?.body && !body?.template_id && !page.dirty) page.bench.setAttribute("data-stage-new", "");
+        page.titleInput.focus();
+        page.titleInput.select();
+      }
     }
   } catch (error) { noteFailure(page, error, uiText.text("pages.error.save")); }
 }

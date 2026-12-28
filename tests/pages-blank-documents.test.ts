@@ -15,7 +15,7 @@ interface FakeNode {
   dataset: Record<string, string>; style: Record<string, string>; children: FakeNode[];
   listeners: Record<string, (event: unknown) => void | Promise<void>>;
   classList: { toggle(): void; add(): void; remove(): void };
-  setAttribute(name?: string, value?: string): void; getAttribute(): null; toggleAttribute(name: string, force?: boolean): boolean; append(...nodes: FakeNode[]): void; replaceChildren(...nodes: FakeNode[]): void;
+  setAttribute(name?: string, value?: string): void; removeAttribute(name: string): void; getAttribute(): null; toggleAttribute(name: string, force?: boolean): boolean; append(...nodes: FakeNode[]): void; replaceChildren(...nodes: FakeNode[]): void;
   querySelector(selector?: string): FakeNode | null; querySelectorAll(): FakeNode[]; closest(): null; contains(): boolean;
   focus(): void; select(): void; removeEventListener(): void; showModal(): void; close(): void;
   addEventListener(type: string, fn: (event: unknown) => void): void;
@@ -27,6 +27,7 @@ function element(): FakeNode {
     hidden: true, textContent: "", value: "", title: "", className: "", innerHTML: "", draggable: false, dataset: {}, style: {}, children: [], listeners: {},
     classList: { toggle() {}, add() {}, remove() {} },
     setAttribute(name, value) { if (name !== undefined) attrs.set(name, String(value ?? "")); },
+    removeAttribute(name) { attrs.delete(name); },
     getAttribute() { return null; },
     toggleAttribute(name, force) {
       const keep = force === undefined ? !attrs.has(name) : force;
@@ -75,6 +76,7 @@ async function mounted(t: TestContext, initial: Doc[]) {
   // The workbench watches this attribute: a page that says it is back at its list is a record to forget.
   const attributes = new Map<string, string>();
   workbench.setAttribute = (name, value) => { attributes.set(String(name), String(value)); };
+  workbench.removeAttribute = name => { attributes.delete(name); };
   (workbench as { getAttribute(name?: string): string | null }).getAttribute = name => attributes.get(String(name)) ?? null;
   const parts = new Map<string, FakeNode>([["[data-pages-rows]", rows], ["[data-pages-title]", titleInput], ["[data-pages-note]", note]]);
   workbench.querySelector = (selector?: string) => {
@@ -183,6 +185,7 @@ async function mounted(t: TestContext, initial: Doc[]) {
     restore() { restoreText(); t.mock.timers.reset(); Object.assign(globalThis, { fetch: saved.fetch, document: saved.document, window: saved.window }); },
     editorOpen: () => parts.get("[data-pages-stage-workspace]")?.hidden === false,
     expanded: () => attributes.get("data-expanded"),
+    justCreated: () => attributes.has("data-stage-new"),
     /** What the surface tells the Assistant and the placement bar it has in hand (null before the page has said anything). */
     context: () => attributes.has("data-assistant-context") ? JSON.parse(attributes.get("data-assistant-context")!) as { plugin_id: string; object?: { kind: string; id: string; title: string } } : null,
   };
@@ -283,12 +286,15 @@ test("BP pages blank documents stay: a 「新建文档」 left with nothing writ
   try {
     await page.fire(click("[data-pages-new]"));
     assert.equal(page.context()?.object?.id, "N1", "the open document is named while it is open");
+    assert.equal(page.justCreated(), true);
     await page.fire(click("[data-pages-back]"));
     assert.equal(page.editorOpen(), false, "back to the list");
     assert.equal(page.context()?.object, undefined, "the closed document is not the object in hand");
+    assert.equal(page.justCreated(), false);
     await page.fire(click("[data-pages-new]"));
     await page.fire(click("button[data-page-id]", { pageId: "A" }));
     assert.deepEqual(page.editor(), text("本周"), "another document opened");
+    assert.equal(page.justCreated(), false);
     await page.fire(click("[data-pages-new]"));
     await page.fire(click("[data-pages-new]"));
     await page.workbenchSelectsNothing(true);
@@ -312,6 +318,8 @@ test("a second press of 「新建文档」 before the first is answered makes no
     assert.deepEqual([...page.store.keys()].sort(), ["A", "N1"]);
     await page.fire(click("[data-pages-new]"));
     assert.deepEqual([...page.store.keys()].sort(), ["A", "N1", "N2"], "a later press makes another");
+    await page.write({ title: "第一次协作" }, false);
+    assert.equal(page.justCreated(), false, "the shortcut disappears before autosave, even when only the title changed");
   } finally { page.restore(); }
 });
 

@@ -301,7 +301,7 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
     const id = page.sel.id;
     const ok = await ask(page, uiText.text("pages.doc.delete-confirm"), uiText.text("pages.action.delete"), () => deleteDocument(page, id));
     if (!ok) return;
-    closeEditor(page);
+    if (page.sel?.id === id) closeEditor(page);
     await readDocuments(page, [id]);
   }
 }

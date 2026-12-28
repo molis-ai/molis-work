@@ -73,6 +73,7 @@
     "pages.action.new-from-sentence": "AI で下書きを作成",
     "pages.action.ok": "確定",
     "pages.action.retry": "再試行",
+    "pages.action.discard-new": "作成を取り消す…",
     "pages.agent-prompt.pages-generate-from-materials.purpose": "Inbox で選んだ資料を編集できるドキュメントにまとめます。",
     "pages.agent-prompt.pages-generate-from-materials.title": "資料からドキュメントを作成",
     "pages.agent-prompt.pages-generate-from-materials.used-by-1": "Inbox の資料から Pages ドキュメントを作成",

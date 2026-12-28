@@ -17,27 +17,30 @@ import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-s
 import { syncActionError, syncError as syncJournalError } from '@molis-ai/molis-work-sync-journal';
 import { syncRoundResponse } from './fixtures/sync-round.js';
 
-async function serve(t: TestContext, service: LocalPersonalSync | null, spaceId: string, local = false, expired = false) {
+async function serve(t: TestContext, service: LocalPersonalSync | null, spaceId: string, local = false, expired = false, signedIn = false) {
   const server = createServer((request, response) => {
     const url = new URL(request.url!, 'http://localhost');
     const locale = request.headers['accept-language'];
     assert.ok(locale === 'zh' || locale === 'en' || locale === 'ja');
-    void runWithLocale(locale, () => serveSpaceSync({request, response, url, spaceId, local, expired: () => expired, service:async () => service}));
+    void runWithLocale(locale, () => serveSpaceSync({request, response, url, spaceId, local, expired: () => expired, signedIn: () => signedIn, service:async () => service}));
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   return 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
 }
 
-test('local sync leads to a space switch, expired sessions to sign-in, outages to neither', async t => {
-  for (const [local, expired] of [[true, false], [true, true], [false, true], [false, false]] as const) {
-    const origin = await serve(t, null, 'space', local, expired);
+test('local sync offers the next step for this identity, expiry takes precedence and outages offer neither', async t => {
+  for (const [local, expired, signedIn, action] of [
+    [true, false, false, 'sign-in'], [true, false, true, 'switch-space'],
+    [true, true, true, undefined], [false, true, true, undefined], [false, false, true, undefined],
+  ] as const) {
+    const origin = await serve(t, null, 'space', local, expired, signedIn);
     const response = await fetch(origin + '/api/sync', { headers: { 'accept-language': 'ja' } });
     assert.equal(response.status, 200);
-    const status = await response.json() as { available: boolean; local?: boolean; expired?: boolean; reason: string };
+    const status = await response.json() as { available: boolean; localAction?: string; expired?: boolean; reason: string };
     assert.equal(status.available, false);
     assert.ok(status.reason);
-    assert.equal(status.local, local && !expired ? true : undefined);
+    assert.equal(status.localAction, action);
     assert.equal(status.expired, expired ? true : undefined);
   }
 });

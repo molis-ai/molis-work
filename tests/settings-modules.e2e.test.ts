@@ -156,7 +156,7 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
     // Revisit after a status change. Only local and expired sessions have an account action.
     await page.evaluate("document.querySelector('[data-sync-dialog][open]')?.close()");
     const status = "document.querySelector('[data-sync-status]')";
-    const unavailable = async (reason: string, state: { local?: true; expired?: true }) => {
+    const unavailable = async (reason: string, state: { localAction?: "sign-in" | "switch-space"; expired?: true }) => {
       await page.evaluate(`(() => {
         globalThis.syncUnavailable = ${JSON.stringify({ available: false, reason, ...state })};
         const root = document.querySelector("[data-sync-settings]");
@@ -164,10 +164,12 @@ test("settings modules bind once, retry sync and history reads, and reopen capab
       })()`);
       await page.wait(`${status}.textContent.startsWith(${JSON.stringify(reason)})`);
     };
-    await unavailable("Local space", { local: true });
+    await unavailable("Local space", { localAction: "sign-in" });
     await page.click("[data-sync-status] [data-unified-account-link]");
     await page.wait("document.querySelector('.mw-dialog.account-dialog')?.checkVisibility()");
     await page.evaluate("document.querySelector('.mw-dialog.account-dialog').close()");
+    await unavailable("Signed in on this device", { localAction: "switch-space" });
+    assert.equal(await page.evaluate(`${status}.querySelector('[data-personal-action=spaces]')?.checkVisibility()`), true);
     await unavailable("Session expired", { expired: true });
     assert.equal(await page.evaluate(`${status}.querySelector('[data-personal-action=login]')?.checkVisibility()`), true);
     await unavailable("Service offline", {});

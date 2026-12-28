@@ -316,15 +316,14 @@ function renderSyncState(ctx: SyncCtx, data: State) {
     ctx.conflictGroups.clear();
     ctx.fields.replaceChildren();
     ctx.status.textContent = data.reason;
-    if (data.local || data.expired) {
+    if (data.localAction || data.expired) {
       const action = document.createElement("button");
-      const spaces = document.querySelector("#mw-account-menu [data-personal-action=spaces]:not([hidden],[disabled])");
       action.type = "button";
       action.className = "mw-btn mw-btn--secondary mw-btn--sm";
       if (data.expired) {
         action.dataset.personalAction = "login";
         action.textContent = readText("workbench.account.sign-in-again");
-      } else if (spaces) {
+      } else if (data.localAction === "switch-space") {
         action.dataset.personalAction = "spaces";
         action.textContent = readText("workbench.spaces.switch");
       } else {

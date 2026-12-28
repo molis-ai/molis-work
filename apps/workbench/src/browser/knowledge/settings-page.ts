@@ -231,7 +231,7 @@ export function renderDetail(card: KnowledgeCardRecord, host: KnowledgeDetailHos
       }
       if (Object.keys(left).length) drafts.set(key, left); else drafts.delete(key);
       host.replaced(saved);
-      host.toast(done, allowUndo && Object.keys(previous).length ? () => save(previous, uiText.text("common.control.undo"), false) : undefined);
+      host.toast(done, allowUndo && Object.keys(previous).length ? () => save(previous, uiText.text("common.reading.undone"), false) : undefined);
     } catch (error) { host.fail(error); }
     finally { setSubmitting(false); }
   }

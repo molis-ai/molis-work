@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import type { KnowledgeCardsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { seedBoard } from "./fixtures/goal-application.js";
 
 const chrome = sharedGoalChrome();
@@ -50,20 +51,26 @@ test("allowing AI access after filtering affects only checked files still shown"
 
 test("undo on a saved card restores the server value and keeps a newer draft in the new editor", { timeout: 90_000 }, async t => {
   const b = await openKnowledge(t); if (!b) return;
-  await b.evaluate(`(() => {
-    window.molisToast = (message,opts) => { if (opts?.undo) window.undoCard = opts.undo; };
-    [...document.querySelectorAll('.knowledge-title')].find(el => el.textContent === "Atlas").click();
-    window.typeTitle = value => {
-      const el = document.querySelector("[data-knowledge-field=title]");
-      el.value = value; el.dispatchEvent(new Event("input", {bubbles:true}));
-    };
-    typeTitle("Atlas saved");
-    document.querySelector(".knowledge-fields").requestSubmit();
-  })()`);
-  await b.waitFor("!!window.undoCard && document.querySelector('[data-knowledge-field=title]')?.value === 'Atlas saved'");
-  await b.evaluate(`(async () => { typeTitle("More recent writing"); await window.undoCard(); })()`);
-  assert.ok((await b.list()).cards.some(card => card.title === "Atlas"));
-  assert.equal(await b.evaluate("document.querySelector('[data-knowledge-field=title]').value"), "More recent writing");
+  const next = "/projects/" + b.projectId + "/settings/knowledge";
+  for (const language of ["zh", "en", "ja"] as const) {
+    await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=" + language + "&next=" + encodeURIComponent(next) }, b.sessionId));
+    await b.waitFor('[...document.querySelectorAll(".knowledge-title")].some(el => el.textContent === "Atlas")', 15_000);
+    await b.evaluate(`(() => {
+      window.molisToast = (message,opts) => { if (opts?.undo) window.undoCard = opts.undo; else window.result = message; };
+      [...document.querySelectorAll('.knowledge-title')].find(el => el.textContent === "Atlas").click();
+      window.typeTitle = value => {
+        const el = document.querySelector("[data-knowledge-field=title]");
+        el.value = value; el.dispatchEvent(new Event("input", {bubbles:true}));
+      };
+      typeTitle("Atlas saved");
+      document.querySelector(".knowledge-fields").requestSubmit();
+    })()`);
+    await b.waitFor("!!window.undoCard && document.querySelector('[data-knowledge-field=title]')?.value === 'Atlas saved'");
+    await b.evaluate(`(async () => { typeTitle("More recent writing"); await window.undoCard(); })()`);
+    assert.ok((await b.list()).cards.some(card => card.title === "Atlas"));
+    assert.equal(await b.evaluate("document.querySelector('[data-knowledge-field=title]').value"), "More recent writing");
+    assert.equal(await b.evaluate("window.result"), pageText(language)("common.reading.undone"));
+  }
 });
 
 test("editing the brief keeps the original multiline title and issues only one save", { timeout: 90_000 }, async t => {

@@ -436,7 +436,7 @@ export function packViews(kit: Kit, view: View, pluginsHref: string) {
   function onlyBuiltin(): string {
     if (kit.catalog.packs.some(pack => pack.kind === "plugin")) return "";
     return renderAlert({ title: readText("workbench.kit.no-extra-kits"), body: readText("workbench.kit.builtin-introduction"), tone: "info", role: null,
-      actions: [{ label: readText("workbench.characters.import-local"), variant: "secondary", icon: "download", attrs: act("import-local") }, { label: readText("workbench.kit.install"), variant: "primary", attrs: act("install") }] });
+      actions: [{ label: readText("workbench.kit.find-local-skills"), variant: "secondary", icon: "download", attrs: act("import-local") }, { label: readText("workbench.kit.install"), variant: "primary", attrs: act("install") }] });
   }
 
   return { shown, packRow, packDetail, itemDetail, summary, onlyBuiltin };

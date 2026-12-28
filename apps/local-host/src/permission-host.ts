@@ -1,7 +1,7 @@
 import { isPreinstalledRecord } from "./preinstalled-packages.js";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { ActionError, isIrreversible, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pluginsBehind, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, pluginsBehind, type ActionCallContext, type ActionDefinition, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { ASSET_MANAGE_PERMISSIONS, capability, isDirectHuman, isHostAgentClient, isAskedEachUse, permissionScopeKey, permissionSubjectOf, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionGrantRecord, type PermissionScope, type PermissionSubject, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -555,18 +555,20 @@ export function actionPermission(service: () => ActionPermissionService | undefi
       if (personsOwnAct ? askedOf.some(pluginUuid => refusedTo(permissions, pluginUuid, space, permission, effect))
         : askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, space, permission, effect))) return false;
     }
+    // What an action asks every plugin for by name (`explicit_plugin_permissions`: reading Feed) goes by the same rule as such a service.
+    const named = definition.action.explicit_plugin_permissions ?? [];
+    if (named.length && askedOf.some(pluginUuid => personsOwnAct ? named.some(permission => refusedTo(permissions, pluginUuid, space, permission, "read"))
+      : !declaredAndHeld(permissions, pluginUuid, space, named, capability.action(definition.capability_id), caller.call_id))) return false;
     // What is the person's own is given only to a plugin that declares it (decision 127): the plugin calling as itself, and the one whose page
     // set the call off, which nothing proves the person pressed. A call the person or their AI makes through a plugin stays theirs (S-43).
     const declared = declaredByCaller(definition.action.permissions, provider);
     if (declared.length && askedOf.some(one => (one === plugin || one === pagePlugin) && !declaredAndHeld(permissions, one, space, declared, capability.action(definition.capability_id), caller.call_id))) return false;
-    // Explicit plugin permissions (Decision 87 A2 / U-01) apply even when the person initiated the call. Every other delegation also
-    // needs a live decision on the target's effect under each intermediary's own identity (C-08, C-09, C-11). A plugin's own call (S-43)
+    // Any other call also needs a live decision on the target's effect under each intermediary's own identity (C-08, C-09, C-11). A plugin's own call (S-43)
     // is a new call of the target: the plugins whose calls it was made inside answer for the services it would spend (above), not for
-    // the target, which is judged for the calling plugin and any plugin that handed it on (S-73 PW-4).
-    const requiredPermissions = definition.action.explicit_plugin_permissions?.length ? definition.action.explicit_plugin_permissions : undefined;
-    if (personsOwnAct && !requiredPermissions) return true;
+    // the target, which is judged for the calling plugin and any plugin that handed it on (S-73 PW-4); one that asks every plugin by name, for all.
+    if (personsOwnAct) return true;
     const enclosingOnly = new Set((caller.enclosing_plugins ?? []).filter(id => id !== caller.delegated_by && id !== pagePlugin));
-    const judged = plugin !== undefined && !requiredPermissions ? askedOf.filter(pluginUuid => !enclosingOnly.has(pluginUuid)) : askedOf;
+    const judged = plugin !== undefined && !named.length ? askedOf.filter(pluginUuid => !enclosingOnly.has(pluginUuid)) : askedOf;
     if (judged.length === 0) return true;
     // Decision 88 D4 (user 2026-12-08): personal-space assets exempt person and AI (assistant, workflow, MCP) and gate only plugins,
     // delegated to the single authoritative UPS policy (`personalSpacePluginAllowed`, mode `"own_space_only"`).
@@ -580,18 +582,15 @@ export function actionPermission(service: () => ActionPermissionService | undefi
     const agentRound = plugin !== undefined && caller.audience === "agent";
     const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : definition.action.space === "home" && !agentRound ? null : space;
     // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.
-    const requiredKey = requiredPermissions ? requiredPermissions.join(",") : "";
-    const checkedEffect = personsOwnAct && isIrreversible(definition.action.effect) ? "read" : definition.action.effect;
     return judged.every(pluginUuid => {
       const asPlugin = { kind: "plugin", plugin_uuid: pluginUuid } as const;
-      return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${checkedEffect}\0${requiredKey}\0${caller.call_id ?? ""}\0${asksPerson(caller)}`,
+      return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${caller.call_id ?? ""}\0${asksPerson(caller)}`,
         () => passes(caller, permissions.check({
           scope: target ? { kind: "partition", partitionId: target } : { kind: "home" },
           subject: permissionSubjectOf(asPlugin),
           caller: { principal: asPlugin, project_id: space, call_id: caller.call_id },
           capability: capability.action(definition.capability_id),
-          effect: checkedEffect,
-          ...(requiredPermissions ? { requiredPermissions } : {}),
+          effect: definition.action.effect,
         })));
     });
   };

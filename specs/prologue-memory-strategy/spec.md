@@ -2246,7 +2246,7 @@ Coding 的通用 subject reader 在起点和最后一次异步读取后核当前
 
 这还不是正式晋升/ledger 所有路径的运行证据。独立并发审查正在核原 Effects 的实际 Session 写入观察、Memory facade 与外层形成 control 的寿命：检查必须覆盖真正 SDK 保存和后续 App 补账，不能仅增加一次异步读取或让单次 facade 的保护提前结束。原失败保留，未将事后隐藏当作拒写；先确定同一主人内有界、可释放、只会收紧的最小同步检查，再实现。归档/恢复 UI 与 Knowledge 独立部分继续；当前不能宣称 A4-L 已工程闭环或产品实操通过。
 
-**A4-L 来源同步终点合同已冻结。** 独立评审确认当前 Node Host 的实际写入在最终同步断言后不再让出事件循环。沿现 Effects 观察当前装配 appId 对应的精确 `appId~sessions` 与 canonical Session id，不匹配其它 kind 或其它 Session；仅保存活调用的观察集合及尚在途的写计数，完成即释放，不保存历史 epoch、授权或 Session 状态。commit、commitBatch、remove、purge、discard 在原异步写门之前使相交观察永久失效，finally 清在途计数；失败、取消、未知结果和归档后恢复均不能重新激活旧观察。关闭 adapter 或结束所属调用后旧观察拒绝使用。新调用仍须重新读取持久真值，无关 Session 的写不得误拒。
+**A4-L 来源同步终点合同已冻结。** 独立评审确认当前 Node Host 的实际写入在最终同步断言后不再让出事件循环。沿现 Effects 观察当前装配 appId 对应的精确 `appId~sessions` 与 canonical Session id，不匹配其它 kind 或其它 Session；仅保存活调用的观察集合及尚在途的写计数，完成即释放，不保存历史 epoch、授权或 Session 状态。commit、commitBatch、remove、purge、discard 在原异步写门之前使相交观察永久失效，finally 清在途计数；失败、取消、未知结果和归档后恢复均不能重新激活旧观察。关闭 adapter 或结束所属调用后旧观察拒绝使用。新调用仍须重新读取持久真值，无关 Session 的写不得误拒。（2026-12-28 补充：后台学习只取已结束回合的原话，它的观察用 `goes_on`——同一会话接着聊产生的写入（下一轮、标题、目标）不使它失效，归档、移除、交接、被拒的写入和归档后恢复照旧使它失效；其余调用不变。此前本人一发下一句，上一句的学习就作废。）
 
 Host-only lifecycle 增加可释放的同步 observeWrites 薄口；三项公开 Action 的 strict shape 不变。原 App SourcePort 增加同步 capture，在读取前按全部实际 refs 建立 Session 并集观察，原 resolve/check 继续核 owner、安装、项目、本人原件和 SDK active；SDK SourcePort 的布尔合同不改。MemoryAuthority 原调用/Run frame 持有并在 finally 释放观察，每次异步返回及最终 assertCurrent 同步检查；新增来源只能追加，不能刷新较早失效的检查。同一断言接原 promotion 的 undo.prepare/record 最后同步位置。外层 formationSourceBinding 单独持有实际来源并集直到 Coding/Assistant 形成和补账全部退出，复用现 controlledMemoryLedger 的每笔 SQL 前检查，不借已结束的内层 frame 冒充保护，不新增 ledger 或存储格式。
 

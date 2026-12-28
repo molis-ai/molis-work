@@ -187,7 +187,7 @@ export async function roundMaterials(deps: RunDeps, input: PrologueStartInput, i
   const before = goes_on && continued_from ? index.attempts.find(({ run_id }) => run_id === continued_from.run_id) : undefined;
   const titles = new Map(before?.frozen.text_materials.flatMap(item => item.must_hold ? [[materialOpening(item.material_id), item.title ?? ""] as const] : []));
   await openings.withdraw(given, input.goneSources, before && { run: before.run_id!, names: [...titles.keys()],
-    lost: name => agentErrors.material_unreadable("What the round is for can no longer be read", { key: "workbench.agent-host.error.material-unreadable", args: { title: titles.get(name)! } }) });
+    lost: name => agentErrors.material_unreadable("What the round is for can no longer be read", { key: "workbench.agent-host.error.material-unreadable", args: { title: titles.get(name)! } }) }, input.keptFromAi);
   const textResources = await openings.stage(given);
   // What the round it goes on from was given of how things are, and any other text it was given to read by range, stand for one the platform starts, and are on its record too: whoever reads what it went by finds them there.
   const still = before ? await openings.again([before.run_id!], ({ stands, once, whole }) => stands || once && Boolean(whole)) : { mounts: [], wholes: [] };

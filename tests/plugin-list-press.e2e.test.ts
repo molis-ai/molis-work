@@ -270,12 +270,16 @@ test("a button of a matter's page pressed while the matters are read again does 
   const { item: { item_id: id } } = await browser.web.post<{ item: { item_id: string } }>(matters + "create", { name: FIRST });
   await page.enter();
   await selectMatter(browser, id, FIRST);
-  const remove = `[data-item-page-remove="${id}"]`, named = `document.querySelector('[data-work-item-page="${id}"]')?.textContent.includes(${JSON.stringify(SECOND)}) === true`;
-  const release = await holdShell(browser, remove);
+  const menu = `[data-stop=now] [data-mt-menu="${id}"]`, named = `document.querySelector('[data-stop=now] .mt-title')?.textContent.includes(${JSON.stringify(SECOND)}) === true`;
+  await browser.waitFor(`document.querySelector('${menu}')?.checkVisibility() && !!document.querySelector('[data-mt-ask="${id}"]')`);
+  const release = await holdShell(browser, menu);
   await browser.web.post(matters + "rename", { item_id: id, name: SECOND });
   await browser.evaluate("new Promise(done => { document.addEventListener('molis-work:work-item-changed', () => setTimeout(done, 300), { once: true }); document.dispatchEvent(new Event('molis-work:plugins-changed')); })");
   assert.equal(await browser.evaluate(named), false, "nothing is drawn again under the press");
   await release();
+  await browser.waitFor("!!document.querySelector('[data-choice]')");
+  await browser.waitFor(named);
+  await browser.evaluate("[...document.querySelectorAll('[data-choice]')].find(one => one.textContent.startsWith(t.text('workbench.mainline.remove-item'))).click()");
   await browser.waitFor("document.querySelector('.placement-toast .mw-toast__action')?.checkVisibility()");
   const { mainline } = await browser.web.post<{ mainline: { items: { item_id: string }[] } }>(matters + "view", {});
   assert.equal(mainline.items.some(one => one.item_id === id), false, "the matter is taken off");

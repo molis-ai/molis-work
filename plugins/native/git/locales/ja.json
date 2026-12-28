@@ -164,6 +164,7 @@
     "git.projection.unavailable": "このプロジェクトフォルダーを開けませんでした",
     "git.projection.waiting": "このプロジェクトにはまだフォルダーが連携されていません",
     "git.projection.working-tree-clean": "変更はありません",
+    "git.projection.create-directory": "先にこのフォルダを作成するか、既存のリポジトリのフォルダを選択してください。",
     "git.result.reviews": "Git 操作確認",
     "git.result.save-failed": "保存できませんでした",
     "git.stage.manage": "フォルダーの設定",

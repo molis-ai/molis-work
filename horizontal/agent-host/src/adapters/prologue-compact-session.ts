@@ -85,7 +85,7 @@ export async function compactConversation(deps: RunDeps, { session_id }: AgentSe
     // The summary is made by a model like any round: what may not be sent any more is out of the conversation before it is read. Only rounds
     // that ran: one on its way has a record already, and what it brings is its own.
     if (starting()) throw busy();
-    await withdrawTold(runtime, { ...index, attempts: index.attempts.filter(attempt => attempt.run_id || attempt.refused) }, execution.goneSources);
+    await withdrawTold(runtime, { ...index, attempts: index.attempts.filter(attempt => attempt.run_id || attempt.refused) }, execution.goneSources, [], undefined, execution.keptFromAi);
     // What was read in the folder is there to sum up under the handle it was read by, and only while the project may still work there (C-09). A
     // summary is of use in the folder it was made in alone: where no round of the project may work any more, none is paid for.
     const { directory } = last.frozen, path = directory?.canonical_path;

@@ -292,11 +292,19 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       const end = assistantEndControl(ports.store, parent, caller);
       await end.beforeEffect(); end.assertCurrent();
       written = undefined;
-      const result = await port.command(parent_run, subagent_id, { kind: "stop", child_run, request_id: randomUUID() }, {
-        actor_id: ports.actorId, execution: { beforeStart: end.beforeEffect, assertBeforeStart: end.assertCurrent },
-      });
-      if (result.state !== "applied") throw assistantErrors.state("Subtask stop not confirmed", { key: "common.conversation.unknown" });
-      forgetStoppedChild(ports.delegations.slots, port, parent_run, subagent_id, child_run);
+      let result: Awaited<ReturnType<NonNullable<typeof port.command>>> | undefined;
+      try {
+        result = await port.command(parent_run, subagent_id, { kind: "stop", child_run, request_id: randomUUID() }, {
+          actor_id: ports.actorId, execution: { beforeStart: end.beforeEffect, assertBeforeStart: end.assertCurrent },
+        });
+      } catch (error) {
+        // Under project deletion, a helper that already became non-live must not block closing remaining children and finishing deletion.
+        if (!closeForDeletion || !isSubagentNotRunning(error)) throw error;
+      }
+      if (result && result.state !== "applied" && !(closeForDeletion && result.state === "not-applied")) {
+        throw assistantErrors.state("Subtask stop not confirmed", { key: "common.conversation.unknown" });
+      }
+      if (result?.state === "applied") forgetStoppedChild(ports.delegations.slots, port, parent_run, subagent_id, child_run);
       host.reviews.cancelPending(child_run.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-stop.stopped" });
       ports.store.subtasksChanged(parent.work_id);
     }
@@ -381,6 +389,11 @@ export function watchSubtaskGraph(adapter: AgentRuntimeAdapter, work: StoredWork
   return { dispose, assertCurrent() {
     if (changed) throw reassigned();
   } };
+}
+
+function isSubagentNotRunning(error: unknown): boolean {
+  const code = (value: unknown) => typeof value === "object" && value !== null && "code" in value ? (value as { code?: unknown }).code : undefined;
+  return code(error) === "SUBAGENT_NOT_RUNNING" || error instanceof Error && code(error.cause) === "SUBAGENT_NOT_RUNNING";
 }
 
 function reassigned() {

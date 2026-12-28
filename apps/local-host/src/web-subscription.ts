@@ -74,6 +74,16 @@ function billingSubject(home: string, lease: Lease) {
   return { key, endpoint, teamId, ownerKind, ownerId, spaceId };
 }
 
+function classifyAccessTokenError(error: unknown): "login" | "forbidden" | "offline" {
+  const code = error && typeof error === "object" && "code" in error ? String((error as { code?: unknown }).code) : "";
+  const details = error && typeof error === "object" && "details" in error ? (error as { details?: unknown }).details : undefined;
+  const reason = details && typeof details === "object" && "reason" in details ? (details as { reason?: unknown }).reason : undefined;
+  if (code === "account.timeout" || code === "account.rate_limited" || code === "account.upstream_invalid") return "offline";
+  if (code === "account.unavailable" && reason !== "credential_store") return "offline";
+  if (code === "account.forbidden") return "forbidden";
+  return "login";
+}
+
 async function billing(
   lease: Lease, subject: ReturnType<typeof billingSubject>, path: string, target: URL, assertCurrent: () => void,
   order?: { key: string; body: string },
@@ -84,6 +94,18 @@ async function billing(
     assertCurrent();
     signal.throwIfAborted();
   };
+  const readToken = async (rejected?: string): Promise<{ token: string } | { error: "login" | "forbidden" | "offline" }> => {
+    check();
+    try {
+      const token = await lease.accessToken(rejected);
+      check();
+      return { token };
+    } catch (error) {
+      assertCurrent();
+      if (signal.aborted) return { error: "offline" };
+      return { error: classifyAccessTokenError(error) };
+    }
+  };
   const send = (token: string) => {
     check();
     const headers = new Headers({ Authorization: "Bearer " + token });
@@ -93,13 +115,15 @@ async function billing(
     }
     return fetch(target, { method: order ? "POST" : "GET", body: order?.body, headers, signal, redirect: "error", credentials: "omit" });
   };
+  const initial = await readToken();
+  if ("error" in initial) return initial;
   try {
-    check();
-    const token = await lease.accessToken();
-    let result = await send(token);
-    if (!order && result.status === 401) {
-      check();
-      result = await send(await lease.accessToken(token));
+    let result = await send(initial.token);
+    if (result.status === 401) {
+      void result.body?.cancel().catch(() => {});
+      const refreshed = await readToken(initial.token);
+      if ("error" in refreshed) return refreshed;
+      result = await send(refreshed.token);
     }
     check();
     if (result.status === 401) return { error: "login" };

@@ -59,7 +59,7 @@ export function wholeGoal(board: Board, { set_at = "" }: GoalScope, session: str
     && board.nodes.slice(board.nodes.indexOf(node) + 1).some(one => partOfStep(one.id) === part && !personsOwn({ node_id: one.id }) && (!over(one) || one.attempts.length > 0)); };
   const done = within.filter(node => node.state === "succeeded").length, open = within.filter(node => !over(node) || node.state === "failed" && !node.abandoned && !sentOn(node));
   const replaced = new Set(board.nodes.flatMap(node => node.from?.board === board.ref.id ? [node.from.node] : []));
-  return { done, total: done + open.length, open, cancelled: within.filter(node => node.state === "cancelled" && node.attempts.length && !replaced.has(node.id)) };
+  return { done, total: done + open.length, open, cancelled: within.filter(node => node.state === "cancelled" && (node.attempts.length || isPartStep(node.id)) && !replaced.has(node.id)) };
 }
 
 /**

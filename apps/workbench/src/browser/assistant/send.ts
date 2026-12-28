@@ -196,11 +196,11 @@ export function createSend(options: Options) {
     goal.given();
   };
   const acceptSent = async (res: AssistantSendResult, intent: Intent) => {
-    giveGoal(intent, res.work.work_id);
     conversation.pending.settle(intent.body.submission_id, intent.projectOnce ? undefined : res);
     receipts.forgetIntent(intent); receipts.clearLanded(res.work.work_id);
     const visible = receipts.sendTarget() === intent.target && receipts.unsentSlot() === intent.unsentKey && host.route("/api/assistant/send") === intent.route;
     retainSent(res.work);
+    giveGoal(intent, res.work.work_id);
     if (!intent.body.written_by) materials.takeMaterials(intent, visible);
     if (visible && !intent.projectOnce) {
       session.justSent = { work: res.work.work_id, run: res.run_id, request: intent.body.request_id };
@@ -212,6 +212,8 @@ export function createSend(options: Options) {
     if (!visible && !intent.work && !intent.projectOnce && intent.current) store.set(intent.current, res.work.work_id);
     return res;
   };
+  /** First messages nobody knows the outcome of yet: what was written to go with one is still that message's. */
+  const unknown = new Map<string, Intent>();
   const checkSent = async (intent: Intent, consumed: boolean, cleared?: (revision: number) => void) => {
     const result = await receipts.readReceipt(intent.partition, intent.body.request_id, intent.body.submission_id);
     if (detached(intent)) { if (result.state === "sent") receipts.forgetIntent(intent); return result.state; }
@@ -233,7 +235,10 @@ export function createSend(options: Options) {
     const drafted = Boolean(extra.request_id && !extra.written_by && !extra.named);
     const intent: Intent = again ?? { body, partition, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
     if (recovering && !again) {
-      if (await receipts.recoverSend(kept as Stored, unsentKey, recoveredWork) !== "not-sent") return { consumed: false };
+      const state = await receipts.recoverSend(kept as Stored, unsentKey, recoveredWork), first = unknown.get(kept.id!);
+      unknown.delete(kept.id!);
+      if (first && state === "sent" && receipts.landed) giveGoal(first, receipts.landed.work_id); else first?.goal?.back();
+      if (state !== "not-sent") return { consumed: false };
       if (receipts.sendTarget() !== target || receipts.unsentSlot() !== unsentKey || host.route("/api/assistant/send") !== route) return { consumed: false };
     }
     // The person's own first message of a conversation takes the words along; a page's request, or one for the project beside it, leaves them where they are.
@@ -259,7 +264,7 @@ export function createSend(options: Options) {
     } catch (cause) {
       if (session.signal.aborted || detached(intent)) throw cause;
       const error = cause as SendError, data = error.body?.details || {}, recovery = stepOf(error), visible = here();
-      if (needsReceiptCheck(error)) { error.checkSend = cleared => checkSent(intent, consumed, cleared); conversation.pending.settle(intent.body.submission_id, "unknown"); }
+      if (needsReceiptCheck(error)) { if (intent.goal) unknown.set(intent.body.request_id, intent); error.checkSend = cleared => checkSent(intent, consumed, cleared); conversation.pending.settle(intent.body.submission_id, "unknown"); }
       else { conversation.pending.settle(intent.body.submission_id); receipts.forgetIntent(intent); }
       if (data.work) { retainSent(data.work); giveGoal(intent, data.work.work_id); }
       else if (!error.checkSend) intent.goal?.back();

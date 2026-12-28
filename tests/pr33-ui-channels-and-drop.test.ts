@@ -241,19 +241,19 @@ test("P1-37 side-panel browser surfaces WS, HTTP, sites toggle, and copy failure
 // P1-37 Part B & P2-24 ④: Characters drawer notice, disabled row menus, undo
 // ============================================================================
 
-test("P1-37 characters drawer embeds [data-character-drawer-notice] and routes open-drawer errors/notes inside the dialog", async (t) => {
+test("P1-37 the inline character editor keeps failed saves visible and returns to the list on undo", async (t) => {
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
   const html = renderCharacters({
     route_prefix: "/projects/p1",
     scope: "project",
     primitives: { escape: (value: unknown) => String(value) },
   });
-  const dialogStart = html.indexOf("data-character-drawer");
-  const dialogEnd = html.indexOf("</dialog>", dialogStart);
-  assert.ok(dialogStart >= 0 && dialogEnd > dialogStart);
-  const dialogMarkup = html.slice(dialogStart, dialogEnd);
-  assert.match(dialogMarkup, /data-character-drawer-notice/u, "drawer notice lives inside <dialog data-character-drawer>");
+  const formStart = html.indexOf("data-character-editor");
+  const formEnd = html.indexOf("</form>", formStart);
+  assert.ok(formStart >= 0 && formEnd > formStart);
+  assert.ok(html.slice(formStart, formEnd).includes("data-character-drawer-notice"), "save failure is inside the editor form");
 
+  let focused = "";
   const makePart = (name: string) => ({
     name,
     value: "",
@@ -267,7 +267,7 @@ test("P1-37 characters drawer embeds [data-character-drawer-notice] and routes o
     attributes: new Map<string, string>(),
     setAttribute(k: string, v: string) { this.attributes.set(k, v); },
     replaceChildren(...items: unknown[]) { this.textContent = items.map(String).join(""); },
-    focus() {},
+    focus() { focused = name; },
     closest: () => null,
     querySelector: () => null,
     querySelectorAll: () => [],
@@ -279,11 +279,12 @@ test("P1-37 characters drawer embeds [data-character-drawer-notice] and routes o
     return found;
   };
   const drawerNotice = part("drawer-notice");
-  const dialog = Object.assign(new EventTarget(), {
+  const scroller = { scrollTop: 240 };
+  const panel = Object.assign(new EventTarget(), {
     dataset: {} as Record<string, string>,
-    open: false,
-    showModal() { this.open = true; },
-    close() { this.open = false; },
+    hidden: true,
+    closest: (selector: string) => selector === ".settings-content" ? scroller : null,
+    contains: () => false,
     querySelector: (sel: string) => (sel === "[data-character-drawer-notice]" ? drawerNotice : null),
     querySelectorAll: () => [],
   });
@@ -313,7 +314,7 @@ test("P1-37 characters drawer embeds [data-character-drawer-notice] and routes o
   const { RoleDrawer } = browserModule("characters/drawer", realm);
   let failSave = true;
   const drawer = new RoleDrawer({
-    q: (name: string) => (name === "drawer" ? dialog : name === "editor" ? Object.assign(new EventTarget(), {}) : part(name)),
+    q: (name: string) => (name === "drawer" ? panel : name === "editor" ? Object.assign(new EventTarget(), {}) : part(name)),
     scope: "project",
     storage: "test.drafts",
     request: async (method: string, path: string, body?: unknown) => {
@@ -334,11 +335,28 @@ test("P1-37 characters drawer embeds [data-character-drawer-notice] and routes o
     imported() {},
   });
 
-  await drawer.open({ kind: "new" }, null);
+  const opener = { isConnected: true, focus() { focused = "new-role"; } };
+  await drawer.open({ kind: "new" }, opener);
+  assert.equal(scroller.scrollTop, 0);
+  assert.equal(focused, "title");
+  drawer.escape();
+  assert.equal(panel.hidden, true);
+  assert.equal(scroller.scrollTop, 240);
+  assert.equal(focused, "new-role");
+
+  await drawer.open({ kind: "new" }, opener);
+  assert.equal(panel.hidden, false);
   part("title").value = "Reviewer";
   part("instructions").value = "Check code";
+  drawer.changed();
+  drawer.escape();
+  assert.equal(panel.hidden, false, "a draft must be confirmed before leaving");
+  drawer.escape();
+  assert.equal(part("title").value, "Reviewer");
   assert.equal(await drawer.saveNow(), false);
-  assert.equal(pageFailures.length, 0, "open drawer failure must NOT be routed behind backdrop to page notice");
+  assert.equal(pageFailures.length, 0, "the roster and its notice are hidden while editing");
+  assert.equal(panel.hidden, false);
+  assert.equal(part("instructions").value, "Check code");
   assert.equal(shown.length, 1);
   assert.equal(shown[0]!.node, drawerNotice);
   assert.equal(drawerNotice.textContent, "Save exploded");
@@ -349,7 +367,12 @@ test("P1-37 characters drawer embeds [data-character-drawer-notice] and routes o
   assert.equal(drawerNotice.textContent, "", "notice clears on next action");
   assert.equal(toasts.length, 1);
   requests.length = 0;
+  opener.isConnected = false;
+  focused = "";
+  Object.assign(part("body"), { querySelector: () => ({ focus() { focused = "add-role"; } }) });
   await toasts[0]!.options!.undo!();
+  assert.equal(panel.hidden, true);
+  assert.equal(focused, "add-role");
   assert.deepEqual(
     JSON.parse(JSON.stringify(requests.map(r => [r.method, r.path, r.body]))),
     [

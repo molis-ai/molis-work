@@ -5,16 +5,61 @@ import { openCharacters } from "./fixtures/characters-store.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
-const title = "dialog[open] [data-character-title]", way = "dialog[open] [data-character-instructions]";
-const newRole = "[data-roles-act=open][data-roles-arg=new]", save = "dialog[open] [data-roles-drawer=save]";
-const done = "dialog[open] [data-character-drawer-foot] [data-roles-drawer=close]";
-const mode = (source: string, value: string) => `dialog[open] [data-character-${source}-options] [data-role-mode=${value}]`;
+const editor = "[data-character-drawer]:not([hidden])";
+const title = `${editor} [data-character-title]`, way = `${editor} [data-character-instructions]`;
+const newRole = "[data-roles-act=open][data-roles-arg=new]", save = `${editor} [data-roles-drawer=save]`;
+const done = `${editor} [data-character-drawer-foot] [data-roles-drawer=close]`;
+const mode = (source: string, value: string) => `${editor} [data-character-${source}-options] [data-role-mode=${value}]`;
 
 async function key(page: ChromePage, key: "Escape" | "Enter", modifiers = 0) {
   for (const type of ["rawKeyDown", "keyUp"]) {
     await page.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: key === "Escape" ? 27 : 13, modifiers });
   }
 }
+
+test("New role stays between the workbench tabs and composer, with the settings directory still usable", async t => {
+  if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
+  const home = await openTestHome(t);
+  const project = await home.createProject("Role settings");
+  const browser = await ChromeHarness.start(home.home, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  const roles = "[data-directory-panel=settings] [data-settings-section=characters]";
+  await page.viewport(1508, 944);
+  await page.command("Page.navigate", { url: home.origin + "/projects/" + project.project_id + "/" });
+  await page.wait("document.readyState === 'complete' && document.querySelector('[data-bar-you]')");
+  await page.click("[data-bar-you]");
+  await page.click('#mw-account-menu [data-directory-open="settings"]');
+  await page.click(roles);
+  await page.click(newRole, { timeoutMs: 30_000 });
+  await page.wait(`document.querySelector('${title}:focus')`);
+  await page.fill(title, "Review notes");
+  await page.click("[data-roles-drawer=tools]");
+  await page.click("[data-character-back]");
+  await page.wait("document.querySelector('[data-roles-drawer=tools]:focus')");
+  const inWorkbench = `(() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const tabs = box('.workbench-header'), composer = box('[data-assistant-island]');
+    const heading = box('[data-character-heading]'), button = box('${save}');
+    const panel = box('[data-settings-stage-body] > [data-characters]');
+    const hit = document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2);
+    return !document.querySelector('dialog:modal') && tabs.height > 0 && composer.height > 0 &&
+      heading.width > 0 && heading.left >= panel.left && heading.top >= tabs.bottom &&
+      button.bottom <= composer.top && button.right <= panel.right + 1 && document.querySelector('${save}').contains(hit);
+  })()`;
+  assert.equal(await page.evaluate(inWorkbench), true);
+  assert.equal(await page.evaluate(`document.querySelector('${roles}').getBoundingClientRect().right <= document.querySelector('[data-character-heading]').getBoundingClientRect().left`), true);
+  await page.click("[data-directory-panel=settings] [data-settings-section=appearance]");
+  await page.wait("document.querySelector('[data-settings-panel=appearance]')?.checkVisibility()");
+  await page.click(roles);
+  await page.wait(`document.querySelector('${title}')?.checkVisibility()`);
+  assert.equal(await page.evaluate(`document.querySelector('${title}').value`), "Review notes");
+  await page.viewport(390, 640, true);
+  await page.wait(inWorkbench);
+  await page.click("[data-character-back]");
+  await page.click("[data-roles-drawer=ask-drop]");
+  await page.wait(`document.querySelector('${newRole}:focus')?.checkVisibility()`);
+});
 
 test("Writing a role, narrowing access, retrying and reopening the same role in place", async t => {
   if (!process.env.MOLIS_WORK_TEST_CHROME) return t.skip("A dedicated test browser is required");
@@ -31,7 +76,7 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
     await page.command("Network.enable");
     await page.command("Page.navigate", { url: home.origin + "/settings/characters" });
     await waitFor(newRole);
-    assert.equal(await page.evaluate("document.querySelector('dialog[data-character-drawer]').open"), false);
+    assert.equal(await page.evaluate(`!!document.querySelector('${editor}')`), false);
     await page.click(newRole);
     await waitFor(title + ":focus");
     assert.equal(await page.evaluate(`document.querySelector('${save}').disabled`), true);
@@ -40,10 +85,13 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
       const name = document.querySelector('${title}'), body = document.querySelector('${way}');
       const face = document.querySelector('[data-character-portrait] svg').getBoundingClientRect();
       const button = document.querySelector('${save}').getBoundingClientRect();
-      const stage = name.closest('dialog').getBoundingClientRect();
-      return stage.left === 0 && stage.right === innerWidth && face.width > 200 && face.bottom < name.getBoundingClientRect().top &&
+      const stage = name.closest('${editor}').getBoundingClientRect();
+      const column = name.closest('.settings-content').getBoundingClientRect();
+      return !name.closest('dialog') && stage.left >= column.left && stage.right <= column.right &&
+        stage.top >= column.top && stage.bottom <= column.bottom && !document.querySelector('${newRole}').checkVisibility() &&
+        face.width > 200 && face.bottom < name.getBoundingClientRect().top &&
         parseFloat(getComputedStyle(name).fontSize) > parseFloat(getComputedStyle(body).fontSize) &&
-        getComputedStyle(body).borderTopWidth === '0px' && button.bottom <= innerHeight;
+        getComputedStyle(body).borderTopWidth === '0px' && button.bottom <= stage.bottom;
     })()`), true);
     const name = "Review <A> & B", text = "Check the original first.\nKeep the units and the  two spaces.\nFlag any difference.";
     await page.fill(title, name);
@@ -120,7 +168,7 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
     assert.equal(await page.evaluate(`document.querySelector('${way}').value`), text);
     assert.equal(await page.evaluate(`document.querySelector('${way}').clientHeight > ${initialHeight}`), true, "reopening also fits the saved lines");
     assert.equal(await page.evaluate(`(() => {
-      const face = document.querySelector('dialog[open] [data-character-portrait]').getBoundingClientRect();
+      const face = document.querySelector('${editor} [data-character-portrait]').getBoundingClientRect();
       return face.width > 200 && face.right < document.querySelector('${way}').getBoundingClientRect().left
         && !document.querySelector('[data-character-receipt]').checkVisibility()
         && document.querySelector('${mode("actions", "none")}').ariaPressed === "true";
@@ -149,7 +197,7 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
     assert.equal(await page.evaluate(`document.querySelector('${mode("tools", "follow")}').ariaPressed`), "true");
     await key(page, "Escape");
     await key(page, "Escape");
-    assert.equal(await page.evaluate("!!document.querySelector('dialog[open]')"), false);
+    assert.equal(await page.evaluate(`!!document.querySelector('${editor}')`), false);
 
     // Project scope can add an existing role without creating one. A failed join retries on the same original.
     await page.viewport(390, 844, true);
@@ -158,7 +206,7 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
     await page.click("[data-roles-act=add]");
     await page.click("[data-roles-act=member-add]");
     await waitFor("[id^=roles-row-member-]");
-    assert.equal(await page.evaluate("!!document.querySelector('[data-character-drawer][open]')"), false);
+    assert.equal(await page.evaluate(`!!document.querySelector('${editor}')`), false);
     assert.equal(roles.service.list().length, 1);
     await page.click("[data-roles-act=add]");
     const projectRoles = "[data-character-scope=project] ";
@@ -220,8 +268,8 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
     assert.deepEqual([added.host_tools, added.action_tools, added.skills ?? [], added.instructions], [[], [], [], "Keep both copies."]);
     assert.equal(await page.evaluate("document.querySelectorAll('[id^=roles-row-member-]').length"), 2);
     // Undo has two writes. Resume after removing the member, then retry only the read if the catalog fails.
-    const undo = "dialog[open] [data-roles-drawer=undo]";
-    const notice = "dialog[open] [data-character-drawer-notice]:not(:empty)";
+    const undo = `${editor} [data-roles-drawer=undo]`;
+    const notice = `${editor} [data-character-drawer-notice]:not(:empty)`;
     await page.command("Network.setBlockedURLs", { urls: ["*/api/platform/characters/originals/*/state"] });
     await page.click(undo);
     await waitFor(notice);
@@ -233,7 +281,7 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
     assert.equal(roles.service.get(added.character_id)?.state, "disabled");
     await page.command("Network.setBlockedURLs", { urls: ["*/api/platform/characters/*/state"] });
     await page.click(undo);
-    await page.wait("!document.querySelector('[data-character-drawer][open]') && document.querySelectorAll('[id^=roles-row-member-]').length === 1");
+    await page.wait(`!document.querySelector('${editor}') && document.querySelectorAll('[id^=roles-row-member-]').length === 1`);
     assert.equal(roles.service.get(added.character_id)?.state, "disabled");
     assert.equal(roles.service.get(record.character_id)?.state, "active");
     await page.command("Network.setBlockedURLs", { urls: [] });
@@ -244,7 +292,7 @@ test("Writing a role, narrowing access, retrying and reopening the same role in 
     await page.fill(title, "Brief");
     await key(page, "Enter", 2);
     await waitFor(done + ":enabled");
-    assert.equal(await page.evaluate("document.querySelector('dialog[open] [data-character-receipt]').innerText.trim()"), "Brief");
+    assert.equal(await page.evaluate(`document.querySelector('${editor} [data-character-receipt]').innerText.trim()`), "Brief");
     await page.click(done);
     await waitFor("[id^=roles-row-member-]:focus");
     assert.equal(roles.service.list().find(role => role.title === "Brief")?.instructions, "");
@@ -270,7 +318,7 @@ test("Preview, edit, undo and return to the same role without changing defaults 
     const waitFor = (selector: string) => page.wait(`document.querySelector(${JSON.stringify(selector)})`);
     const block = (urls: string[]) => page.command("Network.setBlockedURLs", { urls });
     const row = `[data-character-id="${id}"] .roles-name`;
-    const undo = "dialog[open] [data-roles-drawer=undo]";
+    const undo = `${editor} [data-roles-drawer=undo]`;
     const changed = "Keep line breaks.\nShow the original  time.";
     await page.viewport(1180, 760);
     await page.command("Network.enable");
@@ -287,7 +335,7 @@ test("Preview, edit, undo and return to the same role without changing defaults 
     // Native buttons activate on the text-producing Enter event.
     await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
     await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
-    const retry = "dialog[open] [data-character-drawer-notice] button";
+    const retry = `${editor} [data-character-drawer-notice] button`;
     await waitFor(retry);
     assert.equal(await page.evaluate(`document.querySelector('${save}').disabled && document.querySelector('${way}').closest('[inert]') !== null`), true);
     await block([]);
@@ -298,7 +346,7 @@ test("Preview, edit, undo and return to the same role without changing defaults 
     await page.fill(way, changed);
     await block(["*/api/platform/characters/originals/" + id]);
     await page.click(save);
-    await waitFor("dialog[open] [data-character-drawer-notice]:not(:empty)");
+    await waitFor(`${editor} [data-character-drawer-notice]:not(:empty)`);
     assert.equal(service.get(id)?.title, original.title);
     assert.equal(await page.evaluate(`document.querySelector('${way}').value`), changed);
     await block([]);
@@ -335,7 +383,7 @@ test("Preview, edit, undo and return to the same role without changing defaults 
     await waitFor(way + ":focus");
     assert.equal(await page.evaluate(`document.querySelector('${title}').readOnly`), true);
     await page.fill(way, changed);
-    assert.equal(await page.evaluate("document.querySelector('dialog[open] [data-roles-where=project]').ariaPressed"), "true");
+    assert.equal(await page.evaluate(`document.querySelector('${editor} [data-roles-where=project]').ariaPressed`), "true");
     await page.click(save);
     await waitFor(done + ":enabled");
     const projectText = () => service.roles.content(project.project_id, member.current).content.instructions;
@@ -346,11 +394,11 @@ test("Preview, edit, undo and return to the same role without changing defaults 
     await page.click(inProject);
     await waitFor(way + ":focus");
     assert.equal(await page.evaluate(`document.querySelector('${way}').value`), changed);
-    const follow = "dialog[open] [data-roles-section=work_style]";
+    const follow = `${editor} [data-roles-section=work_style]`;
     await page.fill(way, "Unsaved");
     assert.equal(await page.evaluate(`document.querySelector('${follow}').disabled`), true);
     await key(page, "Escape");
-    await page.click("dialog[open] [data-roles-drawer=ask-drop]");
+    await page.click(`${editor} [data-roles-drawer=ask-drop]`);
     await waitFor(inProject + ":focus");
     assert.equal(projectText(), changed);
     await page.click(inProject);
@@ -371,8 +419,8 @@ test("New character draft persists across reload, clears on save or discard, and
   try {
     const page = await browser.page();
     const waitFor = (selector: string) => page.wait(`document.querySelector(${JSON.stringify(selector)})`);
-    const drawerClose = "dialog[data-character-drawer][open] [data-roles-drawer=close]";
-    const drawerDrop = "dialog[data-character-drawer][open] [data-roles-drawer=ask-drop]";
+    const drawerClose = `${editor} [data-character-back]`;
+    const drawerDrop = `${editor} [data-roles-drawer=ask-drop]`;
     const reload = async (readySelector: string) => {
       await Promise.all([
         browser.event("Page.loadEventFired", (_params, sid) => sid === page.sessionId, 30_000),
@@ -418,7 +466,7 @@ test("New character draft persists across reload, clears on save or discard, and
     assert.equal(await page.evaluate(`document.querySelector('${title}').value`), draftTitle);
     assert.equal(await page.evaluate(`document.querySelector('${way}').value`), draftWay);
     assert.equal(await page.evaluate(`document.querySelector('${save}').disabled`), false);
-    assert.equal(await page.evaluate("!!document.querySelector('dialog[open] [data-character-drawer-notice]').textContent.trim()"), true);
+    assert.equal(await page.evaluate(`!!document.querySelector('${editor} [data-character-drawer-notice]').textContent.trim()`), true);
     await page.click("[data-roles-drawer=tools]");
     assert.equal(await page.evaluate(`document.querySelector('${mode("tools", "none")}').ariaPressed`), "true");
     assert.equal(await page.evaluate(`document.querySelector('${mode("actions", "none")}').ariaPressed`), "true");
@@ -433,7 +481,7 @@ test("New character draft persists across reload, clears on save or discard, and
     await page.click(drawerClose);
     await waitFor(drawerDrop);
     await page.click(drawerDrop);
-    await page.wait("!document.querySelector('dialog[open]')");
+    await page.wait(`!document.querySelector('${editor}')`);
     assert.equal(await hasDrafts(), false);
     assert.equal(roles.service.list().length, 0);
 
@@ -442,7 +490,7 @@ test("New character draft persists across reload, clears on save or discard, and
     await waitFor(title + ":focus");
     assert.equal(await page.evaluate(`document.querySelector('${title}').value`), "");
     assert.equal(await page.evaluate(`document.querySelector('${way}').value`), "");
-    assert.equal(await page.evaluate("document.querySelector('dialog[open] [data-character-drawer-notice]').textContent.trim()"), "");
+    assert.equal(await page.evaluate(`document.querySelector('${editor} [data-character-drawer-notice]').textContent.trim()`), "");
     assert.deepEqual(await prepareAndResume("reload"), { prepared: false, drafts: false });
 
     // Non-text tool restriction alone marks the new-character draft dirty for accountTransition.
@@ -462,7 +510,7 @@ test("New character draft persists across reload, clears on save or discard, and
     assert.equal(await hasDrafts(), false);
     assert.deepEqual(await prepareAndResume("reload"), { prepared: false, drafts: false });
     await page.click(done);
-    await page.wait("!document.querySelector('dialog[open]')");
+    await page.wait(`!document.querySelector('${editor}')`);
 
     await reload(newRole);
     assert.equal(await hasDrafts(), false);
@@ -471,7 +519,7 @@ test("New character draft persists across reload, clears on save or discard, and
     assert.equal(await page.evaluate(`document.querySelector('${title}').value`), "");
     assert.equal(await page.evaluate(`document.querySelector('${way}').value`), "");
     await page.click(drawerClose);
-    await page.wait("!document.querySelector('dialog[open]')");
+    await page.wait(`!document.querySelector('${editor}')`);
 
     // 5. Duplicate draft persists under its own key without colliding with plain "new", and clears on discard.
     await page.click("[data-roles-act=more]");
@@ -486,18 +534,18 @@ test("New character draft persists across reload, clears on save or discard, and
     await waitFor(title + ":focus");
     assert.equal(await page.evaluate(`document.querySelector('${title}').value`), "");
     await page.click(drawerClose);
-    await page.wait("!document.querySelector('dialog[open]')");
+    await page.wait(`!document.querySelector('${editor}')`);
 
     await page.click("[data-roles-act=more]");
     await waitFor("[data-roles-act=copy]");
     await page.click("[data-roles-act=copy]");
     await waitFor(title + ":focus");
     assert.equal(await page.evaluate(`document.querySelector('${way}').value`), "Copied draft text");
-    assert.equal(await page.evaluate("!!document.querySelector('dialog[open] [data-character-drawer-notice]').textContent.trim()"), true);
+    assert.equal(await page.evaluate(`!!document.querySelector('${editor} [data-character-drawer-notice]').textContent.trim()`), true);
     await page.click(drawerClose);
     await waitFor(drawerDrop);
     await page.click(drawerDrop);
-    await page.wait("!document.querySelector('dialog[open]')");
+    await page.wait(`!document.querySelector('${editor}')`);
     assert.equal(await hasDrafts(), false);
 
     // 6. Edited existing character also warns via accountTransition on language reload.
@@ -508,7 +556,7 @@ test("New character draft persists across reload, clears on save or discard, and
     await page.click(drawerClose);
     await waitFor(drawerDrop);
     await page.click(drawerDrop);
-    await page.wait("!document.querySelector('dialog[open]')");
+    await page.wait(`!document.querySelector('${editor}')`);
     assert.equal(await hasDrafts(), false);
 
     // 7. TaskRolePicker drawer (entry.ts) registers with accountTransition and persists/clears its new-character draft.
@@ -522,13 +570,14 @@ test("New character draft persists across reload, clears on save or discard, and
     await waitFor("[data-task-role-picker] [data-task-role-act=new]");
     await page.click("[data-task-role-picker] [data-task-role-act=new]");
     await waitFor(title + ":focus");
+    assert.equal(await page.evaluate(`document.querySelector('${title}').closest('dialog:modal')?.matches('[data-task-role-picker]')`), true);
     await page.fill(title, "Task Picker Draft");
     assert.deepEqual(await prepareAndResume("reload"), { prepared: true, drafts: true });
     assert.deepEqual(await prepareAndResume("switch"), { prepared: true, drafts: true });
     await page.click(drawerClose);
     await waitFor(drawerDrop);
     await page.click(drawerDrop);
-    await page.wait("!document.querySelector('dialog[data-character-drawer][open]')");
+    await page.wait(`!document.querySelector('${editor}')`);
     await page.click("[data-task-role-picker] [data-task-role-act=close]");
     await page.wait("!document.querySelector('[data-task-role-picker]')");
     assert.deepEqual(await prepareAndResume("reload"), { prepared: false, drafts: false });

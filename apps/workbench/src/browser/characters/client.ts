@@ -479,8 +479,7 @@ class RolesPage {
       fallback: say("workbench.characters.request-failed") });
 
   private noticeTarget(): { box: HTMLElement; inDrawer: boolean } {
-    const drawer = this.root.querySelector<HTMLDialogElement>("[data-character-drawer]");
-    const inner = drawer?.open ? drawer.querySelector<HTMLElement>("[data-character-drawer-notice]") : null;
+    const inner = this.root.querySelector<HTMLElement>("[data-character-drawer]:not([hidden]) [data-character-drawer-notice]");
     return inner ? { box: inner, inDrawer: true } : { box: this.q("notice"), inDrawer: false };
   }
 

@@ -11,14 +11,24 @@ const physicalPath = /(?:^|[\s="'`([,:])(?:file:\/\/|~[\\/]|[a-z]:[\\/]|\\\\|\/(
 /** What keeps a value from leaving this device. `shape`: it is not plain JSON of a bounded size in nodes and depth. */
 export type PortableConfigProblem = 'path' | 'secret' | 'too_large' | 'shape';
 
+/** A path that says where on this computer, or whose: what a slash in a page's own code is not. */
+const localPlace = /file:\/\/|(?:^|[\s="'`([,:])(?:~[\\/]|[a-z]:\\|\\\\\w|\/(?:Users|home|root|private|Volumes|var|tmp|etc|opt)\/)/iu;
+
+/**
+ * What the value is. `authored`: content a person made here — a page with its code, a drawing with its strokes. Its code is full of
+ * slashes, so only a path into this computer counts as one, and a long run of numbers says nothing to inspect. Credentials are refused all the same (C-02).
+ */
+export type PortableConfigKind = 'settings' | 'authored';
+
 /** The first thing in a value that may not be exported, walking it in order. */
-function contentProblem(value: unknown, maximumBytes?: number): PortableConfigProblem | null {
+function contentProblem(value: unknown, maximumBytes?: number, kind: PortableConfigKind = 'settings'): PortableConfigProblem | null {
   let nodes = 0;
   const inspect = (item: unknown, depth: number): PortableConfigProblem | null => {
+    if (kind === 'authored' && typeof item === 'number' && Number.isFinite(item)) return null;
     if (++nodes > 20_000 || depth > 24) return 'shape';
     if (typeof item === 'string') {
       if (maximumBytes !== undefined && Buffer.byteLength(item) > maximumBytes) return 'too_large';
-      if (physicalPath.test(item)) return 'path';
+      if ((kind === 'authored' ? localPlace : physicalPath).test(item)) return 'path';
       return secretValue.test(item) || SECRET_TOKEN_PATTERNS.some(({ pattern }) => pattern.test(item)) ? 'secret' : null;
     }
     if (item === null || typeof item === 'boolean' || typeof item === 'number' && Number.isFinite(item)) return null;
@@ -44,13 +54,13 @@ function contentProblem(value: unknown, maximumBytes?: number): PortableConfigPr
 const overBudget = (value: unknown, maximumBytes?: number) => maximumBytes !== undefined && Buffer.byteLength(JSON.stringify(value)) > maximumBytes;
 
 /** Why `assertPortableConfig` would refuse this value, or null. For an owner that keeps such a value here and tells the person why. */
-export function portableConfigProblem(value: unknown, maximumBytes?: number): PortableConfigProblem | null {
-  return contentProblem(value, maximumBytes) ?? (overBudget(value, maximumBytes) ? 'too_large' : null);
+export function portableConfigProblem(value: unknown, maximumBytes?: number, kind?: PortableConfigKind): PortableConfigProblem | null {
+  return contentProblem(value, maximumBytes, kind) ?? (overBudget(value, maximumBytes) ? 'too_large' : null);
 }
 
 /** The owner checks the DTO's meaning. This common guard also rejects unsafe text in otherwise valid fields. */
-export function assertPortableConfig(value: unknown, maximumBytes?: number): void {
-  if (contentProblem(value, maximumBytes)) throw invalid();
+export function assertPortableConfig(value: unknown, maximumBytes?: number, kind?: PortableConfigKind): void {
+  if (contentProblem(value, maximumBytes, kind)) throw invalid();
   if (overBudget(value, maximumBytes)) throw syncActionError('actions.input_invalid', 'sync.config_too_large');
 }
 
@@ -66,6 +76,7 @@ export function personalConfigJournal(namespace: string, table: string, key: (ro
 
 export function personalConfigReplica(db: ReplicaDatabase, namespace: string, context: { spaceId: string; authorize(): void }, owner: {
   maximumBytes?: number;
+  kind?: PortableConfigKind;
   key(key: string): void;
   read(key: string): unknown | null;
   apply(key: string, data: unknown | null): void;
@@ -84,7 +95,7 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
   };
   // What is sent or received passes the export check first (C-02).
   const unseal = (value: unknown) => {
-    if (value !== null) assertPortableConfig(value, owner.maximumBytes);
+    if (value !== null) assertPortableConfig(value, owner.maximumBytes, owner.kind);
     return envelopeOf(value);
   };
   const replicaDb = namespacedReplicaDatabase(db, namespace);
@@ -122,7 +133,7 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
       } catch {
         return true;
       }
-      return value === null || portableConfigProblem(value, owner.maximumBytes) === null;
+      return value === null || portableConfigProblem(value, owner.maximumBytes, owner.kind) === null;
     },
     belongsToProject: owner.belongsToProject ?? (() => false),
     onDeleteSettled(key) {

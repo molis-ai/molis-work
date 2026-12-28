@@ -2,7 +2,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { PRESENTATION_BLOCK_LOOKS, PRESENTATION_FORM_KINDS, type FormKind, type PresentationBlockLook } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { HOME_BLOCK_FORMS, HOME_BLOCK_WIDTHS, HOME_PLATFORM_BLOCKS, surfaceCompositionActions, type HomeBlock, type HomeBlockContent, type HomeLayout, type HomeLayoutSave, type HomeLayoutState,
-  type HomePiece, type HomePlatformBlock, type HomeRowOverride, type SurfaceCorrectionInput } from "@molis-ai/molis-work-contracts/services/surface-composition";
+  type HomePiece, type HomePieceContent, type HomePlatformBlock, type HomeRowOverride, type SurfaceCorrectionInput } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { nonEmpty, ownerScope, projectJournal, runWriteTransaction, syncInvalid, type SurfaceCorrectionsDatabase, type WriteControl } from "./person-store.js";
 import { invalidInput, isValidTimestamp } from "./ports.js";
@@ -141,7 +141,9 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
       if (!change) return state(found);
       const at = now(), asked = new Set(homePieceIds(parseLayout(change.layout))), given = new Set(pieces.map(piece => piece.piece_id));
       if (given.size !== pieces.length || pieces.some(piece => !asked.has(piece.piece_id))) throw invalidInput("A new home piece needs its own id and a block that shows it");
-      if ([...asked].some(id => !before.has(id) && !given.has(id))) throw invalidInput("A home block points at a piece that does not exist");
+      // One the arrangement already shows may still be on its way here from another device: it stays where it stands meanwhile.
+      const expected = new Set([found?.layout_json, found?.previous_json].flatMap(text => homePieceIds(parseLayout(text ?? null))));
+      if ([...asked].some(id => !before.has(id) && !given.has(id) && !expected.has(id))) throw invalidInput("A home block points at a piece that does not exist");
       assertCurrent();
       // A piece an earlier change brought may come again with a later one, when the answer to the first never arrived.
       for (const piece of pieces) if (!before.has(piece.piece_id)) database.prepare("INSERT INTO home_pieces (actor_id, piece_id, content_json, created_at) VALUES (?, ?, ?, ?)").run(actorId, piece.piece_id, JSON.stringify(piece.content), at);
@@ -218,6 +220,12 @@ function homeLayoutRow(input: unknown): HomeLayoutWire {
 /** What another device is sent: a block this version does not know goes on as it came. */
 const wireOf = (row: HomeLayoutWire) => ({ ...row, layout: storedLayout(row.layout), ...(row.previous ? { previous: { layout: storedLayout(row.previous.layout) } } : {}) });
 
+/** The pieces the arrangement here points at, and the one undo brings back. */
+function shownPieces(db: ReplicaDatabase, actor: string): string[] {
+  const row = db.prepare("SELECT layout_json, previous_json FROM home_layouts WHERE actor_id=?").get(actor) as unknown as Pick<LayoutRow, "layout_json" | "previous_json"> | undefined;
+  return row ? [row.layout_json, row.previous_json].flatMap(text => homePieceIds(parseLayout(text))) : [];
+}
+
 export function homeLayoutOwner(db: ReplicaDatabase, projectId: string, actor: string) {
   return {
     ...ownerScope(projectId, HOME_LAYOUT_JOURNAL, 1024 * 1024),
@@ -228,11 +236,61 @@ export function homeLayoutOwner(db: ReplicaDatabase, projectId: string, actor: s
     },
     readReceived: (_key: string, data: unknown) => wireOf(homeLayoutRow(data)),
     apply(_key: string, data: unknown) {
-      if (data === null) { db.prepare("DELETE FROM home_layouts WHERE actor_id=?").run(actor); return; }
-      const row = homeLayoutRow(data);
+      const row = data === null ? null : homeLayoutRow(data), before = shownPieces(db, actor);
+      // What only the arrangement it replaces showed goes with it, as in a save here (`home_pieces` tells the other devices by itself).
+      const release = () => { const shown = new Set(shownPieces(db, actor)); for (const id of before) if (!shown.has(id)) db.prepare("DELETE FROM home_pieces WHERE actor_id=? AND piece_id=?").run(actor, id); };
+      if (!row) { db.prepare("DELETE FROM home_layouts WHERE actor_id=?").run(actor); release(); return; }
       db.prepare(`INSERT INTO home_layouts (actor_id, layout_json, previous_json, updated_at) VALUES (?,?,?,?)
         ON CONFLICT (actor_id) DO UPDATE SET layout_json=excluded.layout_json, previous_json=excluded.previous_json, updated_at=excluded.updated_at`)
         .run(actor, encodeLayout(row.layout), row.previous ? encodeLayout(row.previous.layout) : null, row.updated_at);
+      release();
+    },
+  };
+}
+
+/**
+ * What the person put on their home goes with its arrangement, one key per piece: a page or a drawing can be large, and an edit is a new
+ * piece, so nothing already sent is sent again. A piece is only ever made or removed. One that the arrangement here still shows when its
+ * removal arrives stays and goes out again: another device let it go without knowing this one shows it.
+ */
+export const HOME_PIECES_JOURNAL = "home_pieces";
+export const homePiecesJournal = (project: { id: string; exists: string }) =>
+  ({ table: HOME_PIECES_JOURNAL, key: (row: string) => `json_array(${project.id},'${HOME_PIECES_JOURNAL}',${row}.piece_id)`, eligible: () => project.exists });
+
+interface HomePieceWire { content: HomePieceContent; created_at: string }
+
+export function homePiecesOwner(db: ReplicaDatabase, projectId: string, actor: string, ports: {
+  /** Whether what another device sent is content this version knows how to show. */
+  accepts(content: unknown): boolean;
+  /** Sends the piece out again, after what arrived is settled. */
+  again(key: string): void;
+}) {
+  const pieceId = (key: string): string => {
+    const found: unknown = JSON.parse(key);
+    if (!Array.isArray(found) || found.length !== 3 || found[0] !== projectId || found[1] !== HOME_PIECES_JOURNAL || !nonEmpty(found[2]) || JSON.stringify(found) !== key) throw syncInvalid();
+    return found[2];
+  };
+  const wireOfPiece = (data: unknown): HomePieceWire => {
+    if (!isRecord(data) || !isValidTimestamp(data.created_at) || !ports.accepts(data.content)) throw syncInvalid();
+    return { content: data.content as HomePieceContent, created_at: data.created_at };
+  };
+  return {
+    kind: "authored" as const,
+    key(key: string) { pieceId(key); },
+    belongsToProject: (key: string, project: string) => project === projectId && Boolean(pieceId(key)),
+    read(key: string): HomePieceWire | null {
+      const row = db.prepare("SELECT content_json, created_at FROM home_pieces WHERE actor_id=? AND piece_id=?").get(actor, pieceId(key)) as unknown as PieceRow | undefined;
+      return row ? { content: JSON.parse(row.content_json) as HomePieceContent, created_at: row.created_at } : null;
+    },
+    readReceived: (_key: string, data: unknown) => wireOfPiece(data),
+    apply(key: string, data: unknown) {
+      const piece = pieceId(key);
+      if (data === null) {
+        if (shownPieces(db, actor).includes(piece)) ports.again(key); else db.prepare("DELETE FROM home_pieces WHERE actor_id=? AND piece_id=?").run(actor, piece);
+        return;
+      }
+      const { content, created_at } = wireOfPiece(data);
+      db.prepare("INSERT INTO home_pieces (actor_id, piece_id, content_json, created_at) VALUES (?,?,?,?) ON CONFLICT (actor_id, piece_id) DO NOTHING").run(actor, piece, JSON.stringify(content), created_at);
     },
   };
 }

@@ -3,7 +3,7 @@ export {
   type SurfaceCorrections, type SurfaceCorrectionsSnapshot,
 } from "./stores.js";
 export {
-  createHomeLayouts, HOME_LAYOUT_JOURNAL, HOME_LAYOUTS_SCHEMA_SQL, homeLayoutJournal, homeLayoutOf, homeLayoutOwner, homeLayoutRowOverridesAsCorrections, homePieceIds,
+  createHomeLayouts, HOME_LAYOUT_JOURNAL, HOME_LAYOUTS_SCHEMA_SQL, HOME_PIECES_JOURNAL, homePiecesJournal, homePiecesOwner, homeLayoutJournal, homeLayoutOf, homeLayoutOwner, homeLayoutRowOverridesAsCorrections, homePieceIds,
   type HomeLayouts,
 } from "./home-layouts.js";
 export { listBlocks, readBlocks } from "./blocks.js";

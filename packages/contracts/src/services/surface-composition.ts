@@ -501,7 +501,7 @@ export const homeLayoutActions = {
   save: {
     capability_id: "surfaces.home-layout.save",
     operation: "command",
-    action: { ...homeLayoutAction("Customize home", "Save this person's home layout for the project and apply it immediately. Keep the prior layout for undo. Other people are unaffected."),
+    action: { ...homeLayoutAction("Customize home", "Save this person's home layout for the project and apply it immediately. Keep the prior layout for undo. Other people are unaffected. This only arranges that page; it shows nothing in the conversation."),
       input_schema: inputSchemaFor<HomeLayoutSave>()({ type: "object", required: ["layout"], properties: { layout: HOME_LAYOUT_SCHEMA,
         pieces: { type: "array", items: { type: "object", required: ["piece_id", "content"], properties: { piece_id: text, content: HOME_PIECE_CONTENT_SCHEMA } } } } }) },
   } as ActionDefinition<HomeLayoutSave, HomeLayoutState>,

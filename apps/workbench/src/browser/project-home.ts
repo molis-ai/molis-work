@@ -360,7 +360,7 @@ async function arrangeHomeLayout(
     if (request.signal.aborted || !shared[0]) return;
     page.unsaved(null);
     // This page's own change comes back as a notice too: nothing differs, and what is on the page stays as it is.
-    if (JSON.stringify(shared[0].layout) !== JSON.stringify(state)) put({ ...state, ...(pieces ? { pieces } : {}) });
+    if (JSON.stringify(shared[0].layout) !== JSON.stringify(state) || pieces && JSON.stringify(pieces) !== JSON.stringify(shared[0].pieces ?? {})) put({ ...state, ...(pieces ? { pieces } : {}) });
     if (rows(before) !== rows(shared[0])) await page.sync();
     if (change.change !== "undo" && change.change !== "reset" || request.signal.aborted) return;
     status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "reset" ? "workbench.home.layout.reset-done" : "workbench.home.layout.undone")) + "</p>"

@@ -14813,6 +14813,7 @@
     "workbench.settings-sync.collection.appearance": "外観の設定",
     "workbench.settings-sync.collection.surfaces": "表示構成とレイアウト",
     "workbench.settings-sync.collection.home-layouts": "ホームの配置",
+    "workbench.settings-sync.collection.home-pieces": "ホームに置いた内容",
     "workbench.settings-sync.collection.prompt-overrides": "プロンプトのカスタマイズ",
     "workbench.settings-sync.collection.blueprints": "マイテンプレートと設定プラン",
     "workbench.settings-sync.collection.judgment-rules": "個人の判断ルール",

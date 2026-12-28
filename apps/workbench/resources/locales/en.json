@@ -16186,6 +16186,7 @@
     "workbench.settings-sync.collection.appearance": "Appearance preferences",
     "workbench.settings-sync.collection.surfaces": "Interface arrangements and layouts",
     "workbench.settings-sync.collection.home-layouts": "My home layout",
+    "workbench.settings-sync.collection.home-pieces": "What I put on my home",
     "workbench.settings-sync.collection.prompt-overrides": "My prompt overrides",
     "workbench.settings-sync.collection.blueprints": "My project templates and setup plans",
     "workbench.settings-sync.collection.judgment-rules": "Personal judgment rules",

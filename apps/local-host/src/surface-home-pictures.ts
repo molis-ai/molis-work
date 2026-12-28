@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
+import { createSyncJsonContent, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import type { SyncContentCodec } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssetOwner } from "@molis-ai/molis-work-contracts/platform/asset-ref";
-import { SURFACES_PROVIDER_ID, type HomePiece, type HomePictureKept } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { HOME_PIECE_CONTENT_SCHEMA, SURFACES_PROVIDER_ID, type HomePiece, type HomePictureKept } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { imageTypeOf } from "@molis-ai/molis-work-service-materials";
 import { openAssetBlobStore, type AssetBlobRecord } from "@molis-ai/molis-work-storage";
 import { readRequestBytes } from "./native-plugin-http.js";
@@ -57,4 +60,50 @@ export function releaseHomePictures(home: string, person: Person, pieces: () => 
   if (!kept.length) return;
   const shown = new Set(pieces().flatMap(({ content }) => content.kind === "picture" ? [content.asset] : []));
   store.release(OWNER, kept.filter(record => !shown.has(record.asset_uuid) && now - Date.parse(record.kept_at) > UNPLACED_MS).map(record => record.asset_uuid));
+}
+
+/** What another device sent as a piece is one this version can show. */
+export function isHomePieceContent(content: unknown): boolean {
+  try { assertActionInput(HOME_PIECE_CONTENT_SCHEMA, content); return true; } catch { return false; }
+}
+
+/**
+ * A piece of the home on its way to the person's other devices: a picture goes with its file, and the file is kept there under the same
+ * name before the piece that shows it. A picture whose file is not on this device waits here; everything else is its JSON.
+ */
+export function homePieceSyncContent(home: string, actor_id: string, transport: { spaceId: string; authorize(): void }): SyncContentCodec {
+  const store = openAssetBlobStore(home);
+  const placeOf = (key: string): Person => ({ actor_id, project_id: (JSON.parse(key) as string[])[0]! });
+  const pictureOf = (value: unknown): { asset: string; media_type: string } | null => {
+    const content = isRecord(value) && isRecord(value.data) && isRecord(value.data.content) ? value.data.content : null;
+    return content?.kind === "picture" && typeof content.asset === "string" && typeof content.media_type === "string" ? { asset: content.asset, media_type: content.media_type } : null;
+  };
+  const codec = (bytes?: Uint8Array) => createSyncJsonContent({ ...transport,
+    project: (_key, value, put) => pictureOf(value) && bytes ? { piece: value, file: put(bytes) } : { piece: value },
+    async restore(key, value, read) {
+      if (!isRecord(value)) throw missing();
+      const { piece, file } = value, picture = pictureOf(piece);
+      if (!picture) return piece;
+      const { digest, size } = isRecord(file) ? file : {}, person = placeOf(key), held = store.record(picture.asset);
+      if (typeof digest !== "string" || typeof size !== "number") throw missing();
+      if (held ? held.owner !== OWNER || held.object_id !== objectOf(person) || held.partition_id !== person.project_id || held.sha256 !== digest : false) throw missing();
+      if (held?.local) return piece;
+      const content = await read({ digest, size });
+      // By what its bytes are, as when it was put on the page: what another device says of it is not taken on trust.
+      if (size > PICTURE_BYTES || imageTypeOf(content) !== picture.media_type) throw missing();
+      await store.put({ asset_uuid: picture.asset, owner: OWNER, object_id: objectOf(person), partition_id: person.project_id, media_type: picture.media_type, content }, { beforeEffect: async () => transport.authorize() });
+      return piece;
+    } });
+  return {
+    encode: (key, value) => { if (pictureOf(value)) throw missing(); return codec().encode(key, value); },
+    async encodeAsync(key, value) {
+      const picture = pictureOf(value);
+      if (!picture) return codec().encodeAsync!(key, value);
+      const record = homePicture(home, placeOf(key), picture.asset), chunks: Uint8Array[] = [];
+      for await (const chunk of store.stream(record.asset_uuid)) chunks.push(chunk);
+      transport.authorize();
+      return codec(Buffer.concat(chunks)).encodeAsync!(key, value);
+    },
+    decode: (key, value, read) => codec().decode(key, value, read),
+  };
 }

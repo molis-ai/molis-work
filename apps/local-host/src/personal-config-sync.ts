@@ -1,7 +1,7 @@
 import { ActionError, defineErrorCodes, LOCAL_PERSON_ACTOR_ID, objectLink } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SYSTEM_MATERIALS_SOURCE } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { StorageSpace } from "@molis-ai/molis-work-contracts/platform/storage";
-import type { SyncEvent, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
+import type { SyncContentCodec, SyncEvent, SyncReplicaAdapter } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { ACCEPTANCE_JOURNAL, acceptanceReplica } from "@molis-ai/molis-work-module-acceptance";
 import {
   ARTIFACTS_PLUGIN_ID, createArtifactReplication, createArtifactSyncContent, createProcessItemReplication,
@@ -17,13 +17,14 @@ import { appearanceSyncRevision } from "@molis-ai/molis-work-service-appearance"
 import { blueprintConfigReplica, BLUEPRINTS_HOME_TABLES } from "@molis-ai/molis-work-service-blueprints";
 import { PROJECT_APPROVALS_JOURNAL, projectApprovalReplica } from "@molis-ai/molis-work-service-permissions";
 import { PROMPT_HOME_TABLES, promptEditsReplica } from "@molis-ai/molis-work-service-prompts";
-import { HOME_LAYOUT_JOURNAL, homeLayoutOwner, SURFACE_CONFIG_JOURNAL, surfaceConfigOwner } from "@molis-ai/molis-work-service-surfaces";
+import { HOME_LAYOUT_JOURNAL, HOME_PIECES_JOURNAL, homeLayoutOwner, homePiecesOwner, SURFACE_CONFIG_JOURNAL, surfaceConfigOwner } from "@molis-ai/molis-work-service-surfaces";
 import { ensureStorageSpace, homeSqlitePath, openAssetBlobStore, openHomeBlockDatabase, readDatabaseSpace, readStorageSpace } from "@molis-ai/molis-work-storage";
 import {
   assertPortableConfig, createSqliteReplica, forwardConflictPages, namespacedReplicaDatabase,
-  personalConfigReplica, readReplicaExtras, stableScopeConflictPages, writeReplicaExtras,
+  personalConfigReplica, queueReplicaChange, readReplicaExtras, stableScopeConflictPages, writeReplicaExtras,
   type ReplicaDatabase, type SqliteReplica,
 } from "@molis-ai/molis-work-sync-journal";
+import { homePieceSyncContent, isHomePieceContent } from "./surface-home-pictures.js";
 import { homePrompts } from "./agent-definitions/instructions.js";
 import { cachedSyncCatalog, projectSyncCatalog, projectSyncMap, teamProjectSyncMap } from "./catalog-lookup.js";
 import { charactersOwner } from "./character-runs.js";
@@ -103,6 +104,8 @@ export function projectPlatformSyncRegistration(owner: {
   readonly owner: PlatformSyncCollection["owner"]; readonly journal: string; locate(projectId: string): string;
   readonly keyLength?: number; readonly dependencies?: readonly SyncSelection[];
   readonly onMutated?: (projectId: string) => void;
+  /** How a value travels when it is more than its JSON: with files beside it. */
+  readonly content?: (context: { spaceId: string; authorize(): void }) => SyncContentCodec;
   replica(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void, title: string): SqliteReplica;
 }, home: string, spaceId: string, check: () => void, withCatalog: LocalWebCatalogRunner, readCatalog: SyncCatalogReader | undefined,
   selected: Policy, team?: StorageSpace): SyncRegistration {
@@ -139,7 +142,7 @@ export function projectPlatformSyncRegistration(owner: {
   };
   return {
     selection, title, ...(owner.dependencies ? { dependencies: owner.dependencies } : {}),
-    ...(team ? {} : { content: createSyncJsonContent({ spaceId, authorize: requireSelected }) }),
+    ...(team ? {} : { content: owner.content?.({ spaceId, authorize: requireSelected }) ?? createSyncJsonContent({ spaceId, authorize: requireSelected }) }),
     locate: key => owner.locate(keyProject(key)),
     async refresh() { check(); await withCatalog({ homeDirectory: home }, () => undefined); check(); },
     withReplica(run) {
@@ -264,6 +267,13 @@ export function personalConfigRegistrations(context: {
       owner: "home-layouts", journal: HOME_LAYOUT_JOURNAL, locate: projectLink,
       onMutated: projectId => homeLayoutChanged(home, projectId),
       replica: (db, id, scope, authorize) => personalConfigReplica(db, HOME_LAYOUT_JOURNAL, { spaceId: scope, authorize }, homeLayoutOwner(db, id, actor)),
+    }, home, spaceId, check, catalog, readCatalog, selected),
+    projectPlatformSyncRegistration({
+      owner: "home-pieces", journal: HOME_PIECES_JOURNAL, keyLength: 3, locate: projectLink,
+      onMutated: projectId => homeLayoutChanged(home, projectId),
+      content: transport => homePieceSyncContent(home, actor, transport),
+      replica: (db, id, scope, authorize) => personalConfigReplica(db, HOME_PIECES_JOURNAL, { spaceId: scope, authorize }, homePiecesOwner(db, id, actor, {
+        accepts: isHomePieceContent, again: key => queueReplicaChange(namespacedReplicaDatabase(db, HOME_PIECES_JOURNAL), key) })),
     }, home, spaceId, check, catalog, readCatalog, selected),
     projectPlatformSyncRegistration({
       owner: "attention", journal: ATTENTION_KIND, locate: projectLink,

@@ -92,13 +92,15 @@ function gatewayToolDefinitions(timeoutMs: number, acceptsMissing: boolean, take
     registration: { name, description: GATEWAY_GUIDES[name].description.body, parameters, timeoutMs,
       ...(effectKind === "read" ? repeatableRead(name === GATEWAY_TOOLS.read ? concurrentRead : false) : { effectKind }) },
   });
+  const suggest = tool(GATEWAY_TOOLS.suggest, suggestParameters(acceptsMissing, takesCards), "external_send");
+  const { description, card } = GATEWAY_GUIDES[GATEWAY_TOOLS.suggest], suggests: RoundTool = takesCards ? { ...suggest, registration: { ...suggest.registration, description: `${description.body} ${card.body}` } } : suggest;
   return [
     tool(GATEWAY_TOOLS.find,
       { type: "object", properties: { provider_id: { type: ["string", "null"], description: GATEWAY_GUIDES[GATEWAY_TOOLS.find].provider.body }, ...PAGE_REQUEST_PROPERTIES } }, "read"),
     tool(GATEWAY_TOOLS.read, CAPABILITY_PARAMETERS, "read"),
     changeTool(timeoutMs),
     tool(GATEWAY_TOOLS.direct, CAPABILITY_PARAMETERS, "external_send"),
-    tool(GATEWAY_TOOLS.suggest, suggestParameters(acceptsMissing, takesCards), "external_send"),
+    suggests,
     ...companionToolDefinitions(timeoutMs, delegateOpts, helpers),
   ];
 }

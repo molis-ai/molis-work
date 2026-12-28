@@ -37,6 +37,8 @@ export const SUGGEST_FIELDS = {
     "Top-level input fields the person may adjust before running it."),
   missing: internalPrompt("system:agent-host", "tool.suggest.missing",
     "Required fields you could not fill, each with the question to ask."),
+  card: internalPrompt("system:agent-host", "tool.suggest.card",
+    "It also makes a card: when the person wants several things put together (objects, figures, actions), send them as items. The card is shown in this conversation at once, and the person can keep it on their home page."),
   items: internalPrompt("system:agent-host", "tool.suggest.items",
     [`Several things on one card, when the person asks to have what matters or what is left to do in one place. Use it instead of capability_id, provider_id and input, with 2 to ${OFFER_CARD_ITEMS} items in the order worth looking at. Each item is exactly one of:`,
       "- an object: subject_kind and subject_id, as a read gave them. The card shows its current name and state by itself.",

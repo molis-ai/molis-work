@@ -678,6 +678,10 @@
               "type": "integer",
               "minimum": 1
             },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            },
             "search": {
               "type": "string"
             },
@@ -858,6 +862,10 @@
             "tools": {
               "type": "object",
               "properties": {
+                "page": {
+                  "type": "string",
+                  "minLength": 1
+                },
                 "search": {
                   "type": "object",
                   "required": [],

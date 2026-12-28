@@ -73,6 +73,25 @@ async function checkSides(
   assert.equal(seen.size, 4, "the page was checked with both sides closed, each open, and both open together");
 }
 
+async function moveDivider(b: Browser, selector: string, key: string) {
+  await b.evaluate(`document.querySelector('${selector}').focus()`);
+  await b.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code: key }, b.sessionId);
+  await b.command("Input.dispatchKeyEvent", { type: "keyUp", key, code: key }, b.sessionId);
+  await b.evaluate(settle);
+}
+
+// The default follows the visible tools. Make the panel wide enough to exercise contact with the column.
+async function widenSide(b: Browser) {
+  const width = () => b.evaluate<number>("document.querySelector('[data-side-panel]').getBoundingClientRect().width");
+  let current = await width();
+  while (current < 300) {
+    await moveDivider(b, ".side-panel-divider", "ArrowLeft");
+    const next = await width();
+    assert.ok(next > current, "the right divider must widen the panel");
+    current = next;
+  }
+}
+
 test("the memory column stays at the window axis throughout side motion, yields only on contact and returns", {
   timeout: 120_000,
 }, async (t) => {
@@ -92,18 +111,12 @@ test("the memory column stays at the window axis throughout side motion, yields 
   await b.click(directory);
   await aligned();
   await capture(b, "memory-directory");
-  const moveDivider = async (selector: string, key: string) => {
-    await b.evaluate(`document.querySelector('${selector}').focus()`);
-    await b.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code: key }, b.sessionId);
-    await b.command("Input.dispatchKeyEvent", { type: "keyUp", key, code: key }, b.sessionId);
-    await b.evaluate(settle);
-  };
   const start = () => b.evaluate<number>("document.querySelector('[data-plugin-stage]').getBoundingClientRect().left");
   const original = await start();
-  await moveDivider("[data-tree-resizer]", "ArrowRight");
+  await moveDivider(b, "[data-tree-resizer]", "ArrowRight");
   assert.ok((await start()) > original);
   await aligned();
-  await moveDivider("[data-tree-resizer]", "ArrowLeft");
+  await moveDivider(b, "[data-tree-resizer]", "ArrowLeft");
   await b.evaluate(`document.documentElement.removeAttribute("data-craft-still");
     window.samples = [];
     requestAnimationFrame(function sample(){
@@ -142,12 +155,13 @@ test("the memory column stays at the window axis throughout side motion, yields 
   // The right divider's keyboard movement must consume blank space first.
   const edge = () => b.evaluate<number>("document.querySelector('[data-plugin-stage]').getBoundingClientRect().right");
   const before = await edge();
-  await moveDivider(".side-panel-divider", "ArrowLeft");
+  await moveDivider(b, ".side-panel-divider", "ArrowLeft");
   assert.ok((await edge()) < before);
   await checkShelf();
   await aligned();
   await b.setViewport(1200, 860);
   await b.evaluate(settle);
+  await widenSide(b);
   const right = await edge();
   assert.ok(right < 940 && right > 704);
   await aligned(right - 692, right - 12);
@@ -545,6 +559,7 @@ test("shipped plugin columns stay on the window axis when either or both sides o
         await b.setViewport(1024, 900);
         await b.click(side);
         await b.evaluate(settle);
+        await widenSide(b);
         await frame.waitFor("innerWidth <= 760");
         const { box, parent } = await bounds(selector);
         checkColumn(name + " compact", box, parent.left + 20, parent.right - 20);
@@ -598,6 +613,7 @@ test("shipped plugin columns stay on the window axis when either or both sides o
         await b.setViewport(1200, 860);
         await b.click(side);
         await b.evaluate(settle);
+        await widenSide(b);
         await frame.waitFor("innerWidth > 800 && innerWidth < 900");
         const inside = await frame.evaluate<boolean>(`(() => {
           const area = document.querySelector('.wf-space');

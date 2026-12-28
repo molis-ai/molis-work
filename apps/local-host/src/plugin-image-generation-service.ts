@@ -5,8 +5,9 @@ import { createPluginImageGenerationClient, type PluginImageGenerationDispatch, 
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { inferenceServiceUnavailableReason, isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { withConnectorRequest } from "@molis-ai/molis-work-service-connectors";
+import { homeKey } from "@molis-ai/molis-work-storage";
 import type { PluginPlatformHome } from "./home-side.js";
-import { configuredImageModels, imageModelAccess, resolvePrologueInference } from "@molis-ai/molis-work-service-models";
+import { configuredImageModels, imageModelAccess, onModelProvidersChanged, resolvePrologueInference } from "@molis-ai/molis-work-service-models";
 import { onPluginAuthorityChanged } from "./permission-host.js";
 
 const imagePortErrors = defineErrorCodes("host", {
@@ -58,12 +59,26 @@ async function generate(home: string, request: PluginImageGenerationRequest, dis
     dispatch.assertCurrent();
     if (imageModelAccess(home, request.model).authorization_id !== started.authorization_id) throw withdrawn();
   };
+  const canonicalHome = homeKey(home);
   const run = async (signal: AbortSignal) => {
     // Decision 88 / Ruling 28 D8: no platform wall-clock timeout — image generation waits until cancelled, revoked, or completed. A changed
-    // connection aborts `signal` (`withConnectorRequest`); a revocation or the plugin's stop re-checks at once (C-09).
-    const lifetime = createExecutionLifetime({ signal, watch: { check: current, subscribe: recheck => onPluginAuthorityChanged(home, activation, recheck) },
-      // Events cover Home revocations and the activation's end; this interval covers what only asking can notice: the calling action's authority (`dispatch.assertCurrent`) and a service switched off or removed.
-      monitor: { intervalMs: 200, check: current } });
+    // connection aborts `signal` (`withConnectorRequest`); a revocation, model provider change, or the plugin's stop re-checks at once (C-09).
+    const lifetime = createExecutionLifetime({
+      signal,
+      watch: {
+        check: current,
+        subscribe: recheck => {
+          const stopAuthority = onPluginAuthorityChanged(home, activation, recheck);
+          const stopProviders = onModelProvidersChanged(changedHome => {
+            if (homeKey(changedHome) === canonicalHome) recheck();
+          });
+          return () => { stopAuthority(); stopProviders(); };
+        },
+      },
+      // Events cover Home revocations, model provider changes, connection changes (`withConnectorRequest`), and the activation's end;
+      // this interval only polls the calling action's pure in-memory pull authority (`dispatch.assertCurrent`) without touching SQLite (C3-4).
+      monitor: { intervalMs: 200, check: () => dispatch.assertCurrent() },
+    });
     const beforeDispatch = async () => { lifetime.assertActive(); await dispatch.beforeEffect(); lifetime.assertActive(); current(); };
     try {
       const pending = (async () => {

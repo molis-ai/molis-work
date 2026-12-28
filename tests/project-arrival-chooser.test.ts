@@ -150,8 +150,9 @@ test("in English the page says nothing in Chinese except what a person named", (
 test("the page never scrolls: the names scroll in their own place, beside a line that stays put", () => {
   const css = renderMolisWorkArrivalStylesheet();
   assert.match(css, /html:has\(> body\.arrival-page\), body\.arrival-page \{[^}]*overflow: hidden;/);
-  assert.match(css, /\.credits \{ min-width: 0; min-height: 0; overflow: auto;/);
-  assert.match(css, /\.credits-line \{ align-self: center;[^}]*height: 326px; max-height: 100%;[^}]*overflow: auto;/);
+  assert.match(css, /\.credits, \.credits-line \{ min-width: 0; overflow: auto;/);
+  assert.match(css, /\.credits \{ min-height: 0;/);
+  assert.match(css, /\.credits-line \{ align-self: center;[^}]*height: 326px; max-height: 100%;/);
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
 });
 

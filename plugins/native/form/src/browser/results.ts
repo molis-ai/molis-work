@@ -1,4 +1,5 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { dateArg, listArg, renderShareBar } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { answerColumn, DEFAULT_PAGE_SIZE, usesOptions, type ResultAnalysis } from "../pagination.js";
 import type { FormQuestion, FormRecord, FormSubmissionRecord } from "../contract.js";
@@ -194,7 +195,8 @@ const renderStats = (page: FormPage, questions: readonly FormQuestion[]) => {
   statsEl.replaceChildren();
   const stats = page.statistics;
   if (!stats?.sources.length) return;
-  statsEl.append(make("p", "form-stats-origin", stats.sources.map(({ source, count }) => sourceLabel(source) + " " + count).join(" · ")));
+  const sources = stats.sources.map(({ source, count }) => uiText.text("form.result.source-count", { source: sourceLabel(source), count }));
+  statsEl.append(make("p", "form-stats-origin", globalThis.format.list.text(sources)));
   const columns = new Map<string, { question: ResultQuestion; groups: Statistics["answers"]; texts: string[] }>();
   for (const question of questions) columns.set(answerColumn(question), { question, groups: [], texts: [] });
   for (const group of stats.answers) {
@@ -235,11 +237,28 @@ const submissionCard = (submission: FormSubmissionRecord, index: number) => {
 export const loadResults = (page: FormPage, more = false, signal = page.host.scope.signal): Promise<void> => {
   const id = page.sel?.id, seq = page.resultsSeq;
   const stale = () => seq !== page.resultsSeq || page.sel?.id !== id || signal.aborted;
+  // Keep the receipt for a completed submit/import on the editor line. Only the read needs to be retried.
+  const errorLine = page.one("[data-form-results-error]")!, retry = page.one("[data-form-results-retry]")!;
+  const failed = (error: unknown, message: string) => {
+    if (stale() || isAbort(error)) return;
+    errorLine.hidden = retry.hidden = false;
+    molisWorkRequest.show(errorLine, error, message);
+  };
   const read = page.resultRead.then(async () => {
     if (!id || stale() || (more && page.resultCursor === null)) return;
     if (!page.statistics) page.summaryEl.textContent = uiText.text("form.result.loading");
-    const payload = await page.request<Results>("GET", pagePath(formPath(id, "/results"), more ? DEFAULT_PAGE_SIZE : page.resultDepth, more ? page.resultCursor : null), undefined, signal);
+    let payload: Results;
+    try {
+      payload = await page.request<Results>("GET", pagePath(formPath(id, "/results"), more ? DEFAULT_PAGE_SIZE : page.resultDepth, more ? page.resultCursor : null), undefined, signal);
+    } catch (error) {
+      if (!stale()) {
+        page.summaryEl.textContent = uiText.text("form.result.read-failed");
+        failed(error, uiText.text("form.error.request"));
+      }
+      return;
+    }
     if (stale()) return;
+    errorLine.hidden = retry.hidden = true;
     if (more) {
       const rows = new Map(page.submissions.map(row => [row.id, row]));
       for (const row of payload.items) rows.set(row.id, row);
@@ -255,7 +274,7 @@ export const loadResults = (page: FormPage, more = false, signal = page.host.sco
     page.one("[data-form-result-empty]")!.hidden = count > 0;
     page.one("[data-form-result-each]")!.hidden = count === 0;
     page.bench.querySelectorAll<HTMLElement>("[data-form-export-csv]").forEach(button => { button.hidden = count === 0; });
-    if (!more) void page.tables?.load(count, signal).catch(error => { if (!stale()) showFailure(page, error); });
+    if (!more) void page.tables?.load(count, signal).catch(error => failed(error, uiText.text("form.table.read-failed")));
     const cards = document.createDocumentFragment();
     page.submissions.forEach((row, index) => cards.append(submissionCard(row, index)));
     page.resultListEl.replaceChildren(cards);
@@ -273,14 +292,11 @@ export const submitPreview = (page: FormPage) => page.work.press(page.previewFor
   if (!sel) return;
   try {
     const answers = collectAnswers(page.previewEl);
-    if (missingRequired(page.previewQuestions, answers)) { showNote(page, uiText.text("form.fill.missing-required"), true, "required"); return; }
+    const missing = missingRequired(page.previewQuestions, answers);
+    if (missing) { showNote(page, uiText.text("form.fill.missing-required-title", { title: missing.title }), true, "required"); return; }
     const fingerprint = JSON.stringify({ id: sel.id, answers });
     if (!page.submitCall || page.submitCall.fingerprint !== fingerprint) page.submitCall = { fingerprint, request_id: crypto.randomUUID() };
     await page.request("POST", formPath(sel.id, "/submit"), { answers, request_id: page.submitCall.request_id, source: "preview" });
-    page.dirty = false;
-    await loadResults(page);
-    setTab(page, "results");
-    showNote(page, uiText.text("form.result.submitted"), false);
   } catch (error) {
     // Answers are checked against the questions as they are now. When that refusal comes from questions changed elsewhere since the
     // preview was drawn, say so plainly; what was filled in stays on the page.
@@ -288,7 +304,12 @@ export const submitPreview = (page: FormPage) => page.work.press(page.previewFor
       ? await page.request<FormAnswer>("GET", formPath(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
     if (now && questionsDiffer(page.previewQuestions, now)) showNote(page, uiText.text("form.preview.questions-changed"), true);
     else showFailure(page, error, { fallback: uiText.text("form.fill.failed") });
+    return;
   }
+  page.dirty = false;
+  setTab(page, "results");
+  showNote(page, uiText.text("form.result.submitted"), false);
+  await loadResults(page);
 }));
 
 /** Answer files picked in 「导入答卷」: what was taken, skipped as already in, or refused, said in one note. */
@@ -297,8 +318,12 @@ export const importAnswers = (page: FormPage, input: HTMLInputElement) => page.w
   const files = [...input.files || []];
   if (!files.length || !sel) return;
   try {
-    const contents = await Promise.all(files.map(async (file) => ({ name: file.name, content: await file.text() })));
-    const result = await page.request<Imported>("POST", formPath(sel.id, "/answers"), { files: contents });
+    const read = await Promise.allSettled(files.map(file => file.text()));
+    const contents = read.flatMap((item, i) => item.status === "fulfilled" ? [{ name: files[i]!.name, content: item.value }] : []);
+    const result: Imported = contents.length ? await page.request<Imported>("POST", formPath(sel.id, "/answers"), { files: contents }) : { imported: 0, skipped: 0, rejected: [] };
+    read.forEach((item, i) => {
+      if (item.status === "rejected") result.rejected.push({ name: files[i]!.name, reason: uiText.text("form.error.file-unreadable") });
+    });
     const parts = [uiText.text("form.import.done", { count: result.imported })];
     if (result.skipped) parts.push(uiText.text("form.import.skipped", { count: result.skipped }));
     if (result.rejected.length) {
@@ -306,11 +331,13 @@ export const importAnswers = (page: FormPage, input: HTMLInputElement) => page.w
       parts.push(uiText.text("form.import.rejected-detail", { count: result.rejected.length, items }));
     }
     showNote(page, parts.join(" · "), result.rejected.length > 0);
-    await loadResults(page);
+    if (!contents.length) return;
   } catch (error) {
     // The files are sent in one request, refused whole by the route's bound: say so and how to get them in, not the general wording.
     const tooLarge = (error as { code?: unknown }).code === "actions.input_too_large";
     if (tooLarge) showNote(page, uiText.text("form.import.too-large"), true);
     else showFailure(page, error, { fallback: uiText.text("form.import.failed") });
+    return;
   } finally { input.value = ""; }
+  await loadResults(page);
 }));

@@ -1,5 +1,5 @@
 import { ASSISTANT_STAGE_STYLES, DROPDOWN, MOTION_STYLES, TOUCH_TARGET_STYLES, renderMenuMotion } from "./motion-finish.js";
-import { FIELD_FOCUS } from "./controls.js";
+import { FIELD_FOCUS, FIELD_FOCUS_FORCED_COLORS } from "./controls.js";
 import { BAR_ZONE_STYLES } from "./bar-zones.js";
 import { TIP_STYLES } from "./micro-interactions.js";
 
@@ -725,9 +725,15 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   ${PAGES} :is(.mw-input, .mw-textarea, .mw-select, .mw-input-group) {
     transition: border-color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-move) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint);
   }
-  ${PAGES} :is(.mw-input, .mw-textarea, .mw-select):not([data-plain-field], .mw-input-group *):focus-visible,
-  ${PAGES} .mw-input-group:focus-within {
+  ${PAGES} :is(.mw-input, .mw-textarea, .mw-select):not([data-plain-field], [aria-invalid="true"], .mw-input-group *, .mw-number *):focus-visible,
+  ${PAGES} .mw-input-group:not(:has([aria-invalid="true"])):focus-within {
     ${FIELD_FOCUS};
+  }
+  @media (forced-colors: active) {
+    ${PAGES} :is(.mw-input, .mw-textarea, .mw-select, .mw-select-picker__trigger, .mw-otp__cell):not([data-plain-field], .mw-input-group *, .mw-number *):focus-visible,
+    ${PAGES} :is(.mw-input-group, .mw-number):not([data-plain-field]):focus-within {
+      ${FIELD_FOCUS_FORCED_COLORS};
+    }
   }
 
   /* Check and switch: the tick draws itself; the knob lands on a spring. */

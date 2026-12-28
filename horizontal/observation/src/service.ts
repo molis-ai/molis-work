@@ -1,5 +1,6 @@
 import type { ActionCallContext, ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observationActions, type ObservationCleanupResult, type ObservationFactInput, type ObservationRecorder, type ObservationService, type ObservationSink } from "@molis-ai/molis-work-contracts/services/observation";
+import type { ObjectTouches } from "@molis-ai/molis-work-contracts/services/relations";
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { sweepExpiredRecords } from "./cleanup.js";
 import type { CoveragePlanEntry } from "./coverage-plan.js";
@@ -29,6 +30,7 @@ import {
   type Origin,
 } from "./records.js";
 import { handleRecordsSummarize } from "./summary.js";
+import { readObjectTouches } from "./touches.js";
 import { ObservationWriter } from "./writer.js";
 
 export interface ObservationLayerOptions {
@@ -43,7 +45,7 @@ export interface ObservationLayerOptions {
   readonly extraCoverage?: readonly CoveragePlanEntry[] | (() => readonly CoveragePlanEntry[]);
   /** Plugin ids whose observation records belong to the `"flow"` bucket (static or resolved dynamically at read time). */
   readonly flowOwners?: ReadonlySet<string> | (() => ReadonlySet<string>);
-  /** Notified synchronously after observation settings, preferences, or manual cleanup commit. */
+  /** Notified synchronously after observation settings, preferences, evaluation holds, or manual cleanup commit. */
   readonly onSettingsChanged?: () => void;
 }
 
@@ -128,6 +130,9 @@ export class ObservationLayer {
       handlers: [...bound.map((item) => item.handler), settings.read, settings.write],
     };
   }
+
+  /** What was done to which objects in the caller's project since a moment, for finding how matters bear on each other (122-3). */
+  objectTouches(caller: ActionCallContext, since: string): Promise<ObjectTouches> { return readObjectTouches({ env: this.options.env, writer: this.writer }, caller, since); }
 
   /** Run the automatic retention sweep when a bounded retention period (`365`, `180`, `90`, `30`) is configured (OCL-12). */
   sweepRetention(): ObservationCleanupResult | null {

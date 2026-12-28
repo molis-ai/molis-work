@@ -30,7 +30,11 @@ test("the directory shows only notes by last edit with the same Markdown title a
       start_date: "2026-09-11", end_date: "2026-09-11", start_time: null, end_time: null, notes: "", reminder_minutes: null,
       created_at: recent, updated_at: recent, revision: 1, completed_at: null });
   });
-  assert.deepEqual(await boundActions.invoke(jellySearchActions.directoryList, { limit: 10 }), { sections: [{
+  assert.deepEqual(await boundActions.invoke(jellySearchActions.directoryList, { limit: 10 }), { tools: { page: "notes", search: { key: "jelly.notes.search" },
+      add: { label: { key: "jelly.intake.note.verb" }, target: "intake", id: "note" } },
+    sections: [{
     title_text: { key: "jelly.tab.notes" }, rows: [{ id: "b", title: "Draft", kind: "jelly_note" }, { id: "a", title: "Ideas", kind: "jelly_note" }],
   }], more: 0 });
+  const found = await boundActions.invoke(jellySearchActions.directoryList, { limit: 1, search: "NEW" });
+  assert.deepEqual(found.sections.flatMap(section => section.rows.map(row => row.id)), ["a"], "a note is searchable by its text as on the notes page");
 });

@@ -115,7 +115,23 @@ test('Images deletion preserves an unfrozen original and bounded GC keeps shared
  const old=new Date(Date.now()-172800000);utimesSync(join(directory,filename),old,old);await client.invoke(imagesActions.delete,{id:'first'});assert.equal(existsSync(join(directory,filename)),true,'another live job protects shared bytes');
  await client.invoke(imagesActions.delete,{id:'shared'});assert.equal(existsSync(join(directory,filename)),false,'only old unreferenced bytes are collected after durable preimages');
  const records=replica.recoveries!().filter(row=>row.choice==='local_delete');assert.equal(records.length,2);assert.ok(replica.counts().pending>0);
- for(const row of records){assert.equal(row.revision,0);const inspected=replica.inspectRecovery!(row.id)!;await sync.prepare(row.key,inspected.local);replica.restoreRecovery!(row.id,'local',0);}
+ for(const row of records){
+  assert.equal(row.revision,0);
+  const inspected=replica.inspectRecovery!(row.id)!;
+  assert.equal(inspected.hasRemote,false);
+  await sync.prepare(row.key,inspected.local);
+  replica.restoreRecovery!(row.id,'local',0);
+ }
+ for(let revision=1;revision<=2;revision++){
+  const upload=replica.next()!;assert.notEqual(upload.value,null);
+  replica.acknowledge(upload.key,upload.operationId,revision);
+ }
+ for(const row of records){
+  const saved=replica.inspectRecovery!(row.id)!;
+  assert.throws(()=>replica.restoreRecovery!(row.id,'remote',saved.revision),syncRefusal('sync.recovery_choice_invalid'));
+ }
+ assert.equal(replica.next(),null);
+ assert.equal((await client.invoke(imagesActions.list,{})).items.length,2);
  const {job:restored}=await client.invoke(imagesActions.get,{id:'first'});assert.deepEqual(readFileSync(join(directory,restored.images[0]!.filename)),png);assert.equal(replica.cursor(),0,'local undo never invents a server head');
  release();await assert.rejects(client.invoke(imagesActions.delete,{id:'first'}),{code:'actions.forbidden'});assert.equal((await client.invoke(imagesActions.get,{id:'first'})).job.id,'first');
 });

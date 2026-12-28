@@ -16,7 +16,7 @@ export function assertPersonCaller(caller: ActionCallContext): void {
 }
 
 /** The plugins a read is made by, came through or answers, whatever the audience: its own call, a round it started, one the Assistant does for it, a call handed on. */
-const readingPlugins = (caller: ActionCallContext): readonly string[] => [...new Set([
+export const readingPlugins = (caller: ActionCallContext): readonly string[] => [...new Set([
   ...(caller.principal?.kind === "plugin" ? [caller.principal.plugin_uuid] : []),
   ...(caller.host_plugin ? [caller.host_plugin.plugin_id] : []),
   ...(caller.delegated_by !== undefined ? [caller.delegated_by] : []),

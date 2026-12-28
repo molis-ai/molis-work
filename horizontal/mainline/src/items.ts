@@ -12,6 +12,7 @@ import { MAINLINE_ARRANGE_PERMISSION, WORK_ITEM_KIND, mainlineErrors, type Mainl
   type MainlineGroup, type MainlineGroupDefault, type MainlineGroupEditRequest, type MainlineIssue, type MainlineItemCompleteRequest, type MainlineItemConvertRequest,
   type MainlineItemCreateRequest, type MainlineItemMoveRequest, type MainlineItemRemoveRequest, type MainlineItemRenameRequest, type MainlineItemResult,
   type MainlineItemSource, type MainlineObjectCompleteRequest, type MainlineObjectCompleteResult, type MainlineReadRequest, type MainlineReadResult, type MainlineResult, type MainlineSwitchRequest, type WorkItem } from "@molis-ai/molis-work-contracts/services/mainline";
+import { LINKS_SCHEMA, putLinksBack, takeLinksOf, type LinkRow } from "./links.js";
 import { homeTransaction, readSqliteKeysetPage, withHomeDatabase, type HomeDatabaseResult, type HomeTables } from "@molis-ai/molis-work-storage";
 
 // The mainline's store (specs/work-mainline/contract-design.md §6) and work-item actions (§2–§5): one person's container of work in
@@ -31,12 +32,12 @@ CREATE TABLE IF NOT EXISTS mainline_holds (owner_actor_id TEXT NOT NULL, project
   PRIMARY KEY (owner_actor_id, project_id, item_id, subject_kind, subject_id));
 CREATE INDEX IF NOT EXISTS mainline_holds_subject ON mainline_holds (owner_actor_id, project_id, subject_kind, subject_id);
 CREATE INDEX IF NOT EXISTS mainline_holds_order ON mainline_holds (owner_actor_id, project_id, item_id, added_at, subject_kind, subject_id);
-`,
+${LINKS_SCHEMA}`,
   // The work items of the project's mainline (specs/work-mainline §6): containers and references only; what they held stays with its owners.
   forgetProject: { id: "mainline", label: { key: "workbench.project-deletion.mainline" }, forget: (db, projectId) => purgeMainlineProject(db, projectId) } };
 
 function purgeMainlineProject(db: DatabaseSync, projectId: string): void {
-  for (const table of ["mainline_holds", "mainline_arrangements", "mainline_items"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
+  for (const table of ["mainline_links", "mainline_holds", "mainline_arrangements", "mainline_items"]) db.prepare(`DELETE FROM ${table} WHERE project_id = ?`).run(projectId);
 }
 
 interface Arrangement {
@@ -51,7 +52,7 @@ interface Arrangement {
   /** Items taken out in the last `REMOVED_KEPT_MS`, whole, so a removal can be taken back. */
   removed?: RemovedItem[];
 }
-interface RemovedItem { row: ItemRow & { pending_conversions: string | null; revision: number }; group_id: string; index: number; pinned: boolean; completed: boolean; held: Array<ActionSubject & { added_at: string }>; at: string }
+interface RemovedItem { row: ItemRow & { pending_conversions: string | null; revision: number }; group_id: string; index: number; pinned: boolean; completed: boolean; held: Array<ActionSubject & { added_at: string }>; links: LinkRow[]; at: string }
 const REMOVED_KEPT_MS = 30 * 24 * 3_600_000;
 interface StoreScope { db: DatabaseSync; actorId: string; projectId: string; now: () => string; changed?: (projectId: string) => void }
 interface ConversionRequest extends WorkItemCreateInput { kind: string; provider_id: string }
@@ -115,8 +116,8 @@ function insertHoldRow(store: MainlineStore, scope: StoreScope, itemId: string, 
 }
 
 /** One person's mainline in one project. */
-class MainlineStore {
-  private readonly scope: StoreScope;
+export class MainlineStore {
+  readonly scope: StoreScope;
   constructor(private readonly db: DatabaseSync, private readonly actorId: string, private readonly projectId: string,
     private readonly now: () => string = () => new Date().toISOString(), changed?: (projectId: string) => void) {
     if (!actorId || !projectId) throw new ActionError("actions.scope_mismatch", "Mainline access requires a person in a project", { text_key: "common.error.forbidden" });
@@ -288,7 +289,7 @@ class MainlineStore {
       const index = group ? group.items.findIndex(entry => entry.item_id === itemId) : Math.max(0, done), at = this.now();
       arrangement.removed = [...(arrangement.removed ?? []).filter(entry => Date.parse(at) - Date.parse(entry.at) < REMOVED_KEPT_MS), { row: { ...row },
         group_id: group?.group_id ?? arrangement.completed[done]?.from ?? arrangement.groups[0]!.group_id, index, pinned: group?.items[index]?.pinned ?? false, completed: !group && done >= 0, at,
-        held: this.db.prepare(`${HELD_SELECT} ORDER BY ${HELD_ORDER.join(", ")}`).all(this.actorId, this.projectId, itemId).map(held => ({ ...heldSubject(held), added_at: String(held.added_at) })) }];
+        held: this.db.prepare(`${HELD_SELECT} ORDER BY ${HELD_ORDER.join(", ")}`).all(this.actorId, this.projectId, itemId).map(held => ({ ...heldSubject(held), added_at: String(held.added_at) })), links: takeLinksOf(this.scope, itemId) }];
       for (const group of arrangement.groups) group.items = group.items.filter(entry => entry.item_id !== itemId);
       arrangement.completed = arrangement.completed.filter(entry => entry.item_id !== itemId);
       delete arrangement.detached?.[itemId];
@@ -312,6 +313,7 @@ class MainlineStore {
         .run(this.actorId, this.projectId, itemId, row.name, row.source_kind, row.source_id, row.pending_conversions, row.created_at, row.revision + 1);
       const hold = this.db.prepare("INSERT INTO mainline_holds (owner_actor_id, project_id, item_id, subject_kind, subject_id, added_at) VALUES (?, ?, ?, ?, ?, ?)");
       for (const subject of kept.held) hold.run(this.actorId, this.projectId, itemId, subject.kind, subject.id, subject.added_at);
+      putLinksBack(this.scope, kept.links);
       const group = arrangement.groups.find(candidate => candidate.group_id === kept.group_id) ?? arrangement.groups[0]!;
       if (kept.completed) arrangement.completed.splice(Math.min(kept.index, arrangement.completed.length), 0, { item_id: itemId, from: group.group_id });
       else {
@@ -353,7 +355,7 @@ class MainlineStore {
   }
   hold(itemId: string, subject: ActionSubject): void { homeTransaction(this.db, () => { if (insertHoldRow(this, this.scope, itemId, subject)) this.moved(); }); }
   /** What an item holds is part of what a page shows of the matters: a change of it moves their revision too. */
-  private moved(): void { const { revision, arrangement } = loadArrangement(this.scope); saveArrangement(this.scope, revision, arrangement); }
+  moved(): void { const { revision, arrangement } = loadArrangement(this.scope); saveArrangement(this.scope, revision, arrangement); }
   checkHold(itemId: string, subject: ActionSubject): void {
     if (subject.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "Cannot nest work items", { text_key: "workbench.mainline.error.nested-item-forbidden" });
     if (!this.item(itemId)) throw missing();
@@ -392,7 +394,7 @@ export interface MainlineItemPorts {
   changed?(projectId: string): void;
 }
 
-function withMainlineStore<T>(ports: MainlineItemPorts, caller: ActionCallContext, work: (store: MainlineStore) => HomeDatabaseResult<T>): T {
+export function withMainlineStore<T>(ports: MainlineItemPorts, caller: ActionCallContext, work: (store: MainlineStore) => HomeDatabaseResult<T>): T {
   const projectId = caller.project_id;
   if (!projectId) throw new ActionError("actions.project_required", "Mainline needs a project", { text_key: "workbench.mainline.error.project-required" });
   return withHomeDatabase(ports.homeDirectory, MAINLINE_HOME_TABLES, library => work(new MainlineStore(library.writer, caller.actor_id, projectId, ports.now, ports.changed)));
@@ -431,7 +433,7 @@ function sourceOf(sources: readonly ItemSource[], kind: string, part?: WorkItemP
   return source;
 }
 
-async function readable(caller: ActionCallContext, client: ActionClient, subject: ActionSubject, directory?: readonly ActionView[]): Promise<ActionSubjectContext> {
+export async function readable(caller: ActionCallContext, client: ActionClient, subject: ActionSubject, directory?: readonly ActionView[]): Promise<ActionSubjectContext> {
   if (subject.kind === WORK_ITEM_KIND) {
     throw new ActionError("actions.input_invalid", "Cannot nest or reconvert a work item", { text_key: "workbench.mainline.error.nested-item-forbidden" });
   }

@@ -17,7 +17,7 @@ import type { AssistantStore, StoredPathNote, StoredWork } from "./assistant-sto
  * knows it records itself (an answer, an approval, an object made); the round only says which item it works for and what nothing else shows.
  */
 const PROVIDER = "system.assistant.rules";
-const ASSISTANT_WORK_KIND = "assistant_work";
+export const ASSISTANT_WORK_KIND = "assistant_work";
 type Client = Pick<PersonActions, "invoke">;
 const mainline = (capability_id: string) => ({ capability_id, provider_id: MAINLINE_PROVIDER_ID });
 const conversation = (work: Pick<StoredWork, "work_id">): ActionSubject => ({ kind: ASSISTANT_WORK_KIND, id: work.work_id });

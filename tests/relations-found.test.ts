@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host/testing";
+import { type ActionCallContext, type ActionExecutionContext, type ActionSubject, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { mainlineItemActions, WORK_ITEM_KIND } from "@molis-ai/molis-work-contracts/services/mainline";
+import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { type ObjectTouch, relationActions, type RelationsFindRequest } from "@molis-ai/molis-work-contracts/services/relations";
+import { openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
+import { decideRelation, findRelations, undoRelation } from "@molis-ai/molis-work-service-mainline";
+import { ASSISTANT_HOME_TABLES } from "../apps/local-host/dist/assistant/assistant-store.js";
+import { relationPorts } from "../apps/local-host/dist/relation-ports.js";
+import { relationsAmong, type RelationInput } from "../horizontal/mainline/dist/relations.js";
+import { mainlineRig, NOTES_PLUGIN_ID, notesPlugin } from "./fixtures/mainline-items-plugin.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
+
+/*
+ * How the person's matters bear on each other (122-3, decision 128): found from what was done to which object, whichever plugin's it is, and
+ * settled by the person. The plugin these run on is one the platform has never heard of.
+ */
+const guide: ActionSubject = { kind: "note", id: "guide" }, page: ActionSubject = { kind: "note", id: "page" };
+const touch = (minute: number, session: string | undefined, did: "changed" | "used", subject: ActionSubject, version?: string): ObjectTouch =>
+  ({ at: `2026-12-27T10:${String(minute).padStart(2, "0")}:00.000Z`, ...(session ? { session } : {}), did, subject, ...(version ? { version } : {}) });
+
+test("122-3 a relation is told only from what happened, and what merely looks like one is not", () => {
+  const talks: RelationInput["conversations"] = new Map([["x", { item_id: "X", unfinished: true }], ["x2", { item_id: "X", unfinished: true }], ["y", { item_id: "Y", unfinished: true }], ["over", { item_id: "Y", unfinished: false }], ["nowhere", { unfinished: true }], ["closed", { item_id: "Z", unfinished: true }]]);
+  const found = (touches: ObjectTouch[], more: Partial<RelationInput> = {}) => relationsAmong({ matters: [{ item_id: "X", things: [] }, { item_id: "Y", things: [] }], touches, conversations: talks, waits: [], ignored: ({ kind }) => kind === "talk", ...more })
+    .map(({ kind, code, a, b }) => `${kind}/${code} ${a}-${b}`);
+  const inX = { matters: [{ item_id: "X", things: [guide] }, { item_id: "Y", things: [] }] }, inBoth = { matters: [{ item_id: "X", things: [guide] }, { item_id: "Y", things: [guide] }] };
+  const shares = "related/both_use X-Y", clash = "contention/both_change X-Y", stale = "affected/basis_changed X-Y";
+  const cases: [string, ObjectTouch[], Partial<RelationInput>, string[]][] = [
+    ["both are changing one thing", [touch(2, "x", "changed", guide), touch(20, "y", "changed", guide)], {}, [clash, shares]],
+    ["one of the two is over", [touch(2, "x", "changed", guide), touch(20, "over", "changed", guide)], {}, [shares]],
+    ["both work for one matter", [touch(2, "x", "changed", guide), touch(20, "x2", "changed", guide)], {}, []],
+    ["one belongs to no matter", [touch(2, "x", "changed", guide), touch(20, "nowhere", "changed", guide)], {}, []],
+    ["one belongs to a matter that is done", [touch(2, "x", "changed", guide), touch(20, "closed", "changed", guide)], {}, []],
+    ["they change different things", [touch(2, "x", "changed", guide), touch(20, "y", "changed", page)], {}, []],
+    ["the thing is a conversation", [touch(2, "x", "changed", { kind: "talk", id: "t" }), touch(20, "y", "changed", { kind: "talk", id: "t" })], {}, []],
+    ["the person changed it after the conversation began", [touch(2, "y", "used", page), touch(5, undefined, "changed", guide), touch(20, "y", "changed", guide)], inX, [clash, shares]],
+    ["the person changed it before it began", [touch(1, undefined, "changed", guide), touch(20, "y", "changed", guide)], inX, [shares]],
+    ["the person changed what both have: for which is not known", [touch(2, "y", "changed", guide), touch(5, undefined, "changed", guide)], inBoth, [shares]],
+    ["what it was made from changed", [touch(1, "over", "used", guide, "1"), touch(3, "over", "changed", page), touch(9, "x", "changed", guide, "2")], {}, [stale, shares]],
+    ["nothing was made from it", [touch(1, "over", "used", guide, "1"), touch(9, "x", "changed", guide, "2")], {}, [shares]],
+    ["it went on after the change", [touch(1, "over", "used", guide, "1"), touch(3, "over", "changed", page), touch(9, "x", "changed", guide, "2"), touch(12, "over", "changed", page)], {}, [shares]],
+    ["it was given the change", [touch(1, "over", "used", guide, "1"), touch(3, "over", "changed", page), touch(9, "x", "changed", guide, "2"), touch(12, "over", "used", guide, "2")], {}, [shares]],
+    ["it is the version it had", [touch(1, "over", "used", guide, "2"), touch(3, "over", "changed", page), touch(9, "x", "changed", guide, "2")], {}, [shares]],
+    ["both have it in them", [], inBoth, [shares]],
+    ["one waits for the other", [], { waits: [{ session: "y", after: "x" }, { session: "x2", after: "x" }, { session: "y", after: "gone" }] }, ["order/waits X-Y"]],
+  ];
+  for (const [what, touches, more, expected] of cases) assert.deepEqual(found(touches, more), expected, what);
+});
+
+const PERSON = LOCAL_PERSON_ACTOR_ID;
+async function rigged(t: import("node:test").TestContext) {
+  const notes = notesPlugin(), rig = await mainlineRig(t, { notes }, ["A", "B"]), project = rig.project("A"), store = new AssistantStore(openHomeBlockDatabase(rig.home, ASSISTANT_HOME_TABLES));
+  t.after(() => { store.close(); });
+  const client = typedActionClient(rig.host.actionClient(project)), layer = rig.host.observation!.layer;
+  const person: ActionCallContext = { actor_id: PERSON, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mainline:read", "mainline:arrange", "notes:read", "notes:write"] };
+  const agent = (session?: string): ActionCallContext => ({ ...person, audience: "agent", principal: { kind: "assistant" }, ...(session ? { runtime_session_id: session } : {}) });
+  /** The conversations with something under way: the only thing a Host without an Agent runtime cannot say. */
+  const underWay = new Set<string>(), waits: { session_id: string; waits_for: string[] }[] = [];
+  const agents = { runs: () => true, adapter: () => ({ projectBoard: { inHand: async () => [...underWay], read: async () => ({ items: waits, overlaps: [] }) } }), allAbove: async () => [], conversation: () => undefined };
+  const relations = relationPorts({ observation: rig.host.observation!, works: () => store, agents: async () => agents as never, manifests: async () => [notes.definition.manifest] });
+  const items = { homeDirectory: rig.home, declarations: async () => [] }, running = (caller: ActionCallContext) => ({ ...caller, beforeEffect: async () => {} }) as ActionExecutionContext;
+  const matter = async (name: string) => (await client.invoke(person, mainlineItemActions.create, { name })).item.item_id;
+  return {
+    ...rig, notes, client, person, agent, underWay, waits, matter, layer,
+    note: (id: string, title: string) => { notes.state.notes.set(id, { id, title, status: "open" }); return { kind: "note", id }; },
+    put: (subject: ActionSubject, item_id: string) => client.invoke(person, mainlineItemActions.holdsBind, { subject, target: { kind: WORK_ITEM_KIND, id: item_id } }),
+    talk: (title: string, item_id: string) => { const { work_id } = store.create({ actor_id: PERSON, scope: project.project_id, project_ref: project, origin: null, title, work_item_id: item_id } as never), session_id = `s-${work_id}`; store.update(PERSON, work_id, null, { session_id }); underWay.add(session_id); return session_id; },
+    edit: (caller: ActionCallContext, id: string, title: string) => client.invoke(caller, { capability_id: "notes.edit", provider_id: NOTES_PLUGIN_ID } as never, { id, title } as never),
+    /** What a round was given, as the Agent host keeps it. */
+    gave: (session: string, subject: ActionSubject, version: string) => layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: PERSON, project_id: project.project_id }).record({ fact: "agent.materials", outcome: "succeeded", subjects: [{ kind: "agent_session", id: session }, { ...subject, version }] }),
+    find: (request: RelationsFindRequest = {}, caller = person) => findRelations(running(caller), client, items, relations, request),
+    decide: (input: Parameters<typeof decideRelation>[4]) => decideRelation(running(person), client, items, relations, input),
+    undo: (relation_id: string) => undoRelation(running(person), items, { relation_id }),
+  };
+}
+
+test("122-3 two conversations change one note of an unknown plugin; the person says who goes first, it stands, and can be taken back", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), entry = await f.matter("更新入场指引"), signup = await f.matter("报名页加场次");
+  f.note("guide", "入场指引");
+  const one = f.talk("改指引", entry), two = f.talk("改报名页", signup);
+  await f.edit(f.agent(one), "guide", "入场指引二"); await f.edit(f.agent(two), "guide", "入场指引三");
+  const { relations: [clash, ...rest], missing } = await f.find();
+  assert.deepEqual([rest, missing], [[], []]);
+  assert.deepEqual([clash!.kind, clash!.state, clash!.reason], ["contention", "open", { code: "both_change", subject: { kind: "note", id: "guide", title: "入场指引三" } }]);
+  assert.deepEqual(new Set([clash!.a.title, clash!.b.title]), new Set(["更新入场指引", "报名页加场次"]));
+  assert.deepEqual(clash!.evidence.map(({ who, item_id, did }) => [who, item_id, did]), [["conversation", entry, "changed"], ["conversation", signup, "changed"]]);
+  assert.deepEqual((await f.find({}, f.agent())).relations, [clash], "the Assistant is told the same");
+  assert.deepEqual((await f.find({ item_id: entry })).relations, [clash]);
+  assert.deepEqual((await f.find({ subject: { kind: "note", id: "other" } })).relations, []);
+
+  for (const [why, input] of [["neither of the two", { choice: "first", first: "elsewhere" }], ["no one named", { choice: "first" }]] as const) await assert.rejects(f.decide({ relation_id: clash!.relation_id, ...input }), { code: "mainline.relation_changed" }, why);
+  assert.deepEqual(await f.decide({ relation_id: clash!.relation_id, choice: "first", first: entry }), { relation_id: clash!.relation_id, state: "linked" });
+  const linked = (await f.find()).relations;
+  assert.deepEqual(linked.map(({ kind, state, a, b }) => [kind, state, a.item_id, b.item_id]), [["order", "linked", entry, signup]]);
+  await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: entry, completed: true });
+  assert.equal((await f.find()).relations[0]?.first_done, true, "the first is done: it is the other one's turn");
+  await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: entry, completed: false });
+
+  await f.client.invoke(f.person, mainlineItemActions.remove, { item_id: entry });
+  assert.deepEqual((await f.find()).relations, []);
+  await f.client.invoke(f.person, mainlineItemActions.restore, { item_id: entry });
+  assert.deepEqual((await f.find()).relations, linked, "a matter that comes back brings what was settled about it");
+  await f.undo(clash!.relation_id);
+  assert.deepEqual((await f.find()).relations, [clash]);
+  await assert.rejects(f.undo(clash!.relation_id), { code: "mainline.relation_changed" });
+
+  await f.decide({ relation_id: clash!.relation_id, choice: "dismiss" });
+  await f.edit(f.agent(two), "guide", "入场指引四");
+  assert.deepEqual((await f.find()).relations.map(({ kind }) => kind), ["related"], "put away, the same two on the same thing do not come back");
+  await f.edit(f.agent(f.talk("再改指引", entry)), "guide", "入场指引五");
+  assert.deepEqual((await f.find()).relations.map(({ kind }) => kind), ["contention"], "another conversation on it is another clash");
+});
+
+test("122-3 what a conversation was given changed afterwards; looked at, it is told again only once that changes again", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), plan = await f.matter("改活动方案"), signup = await f.matter("报名页"), subject = f.note("plan", "活动方案");
+  f.note("page", "报名页草稿"); await f.put(subject, plan);
+  const talk = f.talk("做报名页", signup);
+  f.gave(talk, subject, "1"); await f.edit(f.agent(talk), "page", "报名页一版");
+  assert.deepEqual((await f.find()).relations.map(({ kind }) => kind), ["related"]);
+  await f.edit(f.person, "plan", "活动方案改");
+  const [stale] = (await f.find()).relations;
+  assert.deepEqual([stale?.kind, stale?.a.item_id, stale?.b.item_id, stale?.evidence.map(({ who, did }) => `${who} ${did}`)], ["affected", plan, signup, ["conversation used", "person changed"]]);
+  await assert.rejects(f.decide({ relation_id: stale!.relation_id, choice: "first", first: plan }), { code: "mainline.relation_changed" }, "there is no going first in it");
+  await f.decide({ relation_id: stale!.relation_id, choice: "dismiss" });
+  assert.deepEqual((await f.find()).relations.map(({ kind }) => kind), ["related"]);
+  await f.edit(f.person, "plan", "活动方案又改");
+  assert.deepEqual((await f.find()).relations.map(({ kind }) => kind), ["affected"]);
+});
+
+test("122-3 a wait on the board is told as it is and not asked about, and an order never makes a matter wait for itself", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), [a, b, c] = [await f.matter("甲"), await f.matter("乙"), await f.matter("丙")] as [string, string, string];
+  const talks = [f.talk("甲", a), f.talk("乙", b), f.talk("丙", c)] as const;
+  f.waits.push({ session_id: talks[1], waits_for: [talks[0]] });
+  const [wait] = (await f.find()).relations;
+  assert.deepEqual([wait?.kind, wait?.state, wait?.reason, wait?.a.item_id, wait?.b.item_id], ["order", "fact", { code: "waits" }, a, b]);
+  await assert.rejects(f.decide({ relation_id: wait!.relation_id, choice: "dismiss" }), { code: "mainline.relation_changed" });
+  f.waits.length = 0;
+  const order = async (first: string, then: string, on: string) => {
+    f.note(on, on); for (const item of [first, then]) await f.edit(f.agent(talks[[a, b, c].indexOf(item)]!), on, on);
+    const one = (await f.find({ subject: { kind: "note", id: on } })).relations[0]!;
+    return await f.decide({ relation_id: one.relation_id, choice: "first", first });
+  };
+  await order(a, b, "n1"); await order(b, c, "n2");
+  await assert.rejects(order(c, a, "n3"), { code: "mainline.relation_circular" });
+});
+
+test("122-3 through the Host's own directory: person and Assistant get one answer, what cannot be read or is kept from AI is not told, a plugin is told nothing, and records that are off are said to be off", { timeout: 90_000 }, async t => {
+  const f = await rigged(t), one = await f.matter("报名"), two = await f.matter("签到"), form = f.note("form", "报名表");
+  await f.put(form, one); await f.put(form, two);
+  const ask = (caller: ActionCallContext) => f.client.invoke(caller, relationActions.find, {}), shared = (await ask(f.person)).relations;
+  assert.deepEqual(shared.map(({ kind, reason }) => [kind, reason.subject?.title]), [["related", "报名表"]]);
+  assert.deepEqual((await ask(f.agent())).relations, shared);
+  await assert.rejects(f.client.invoke(f.person, relationActions.decide, { relation_id: shared[0]!.relation_id, choice: "dismiss" }), { code: "mainline.relation_changed" }, "two matters that merely share something are not asked about");
+  assert.deepEqual((await f.find({}, { ...f.agent(), kept_from_ai: (subjects: readonly ActionSubject[]) => subjects.filter(({ id }) => id === "form") } as never)).relations, []);
+  for (const behind of [{ answers_plugins: ["other"] }, { enclosing_plugins: ["other"] }, { delegated_by: "other" }]) await assert.rejects(f.find({}, { ...f.agent(), ...behind }), { code: "actions.forbidden" }, JSON.stringify(behind));
+  f.notes.state.notes.delete("form");
+  assert.deepEqual((await ask(f.person)).relations, []);
+  await f.client.invoke(f.person, observationActions.settingsSet, { uses: { assistant: false } } as never);
+  assert.deepEqual((await ask(f.person)).missing, [{ code: "off" }]);
+});

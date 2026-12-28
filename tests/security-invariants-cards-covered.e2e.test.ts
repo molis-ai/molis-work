@@ -400,17 +400,43 @@ test("S-plugin-send-card S-plugin-letter-card S-plugin-connection-card S-package
   await browser.evaluate(`void (() => { const page = document.body.appendChild(document.createElement("iframe")); page.id = "offer"; page.src = "/projects/personal/side/${builtinPluginUuid("issues")}/capture";
     page.style.cssText = "position:fixed;z-index:20;right:0;bottom:40px;width:320px;height:400px"; })()`);
   const offer = "document.getElementById('offer').contentDocument", turnOn = `${offer}.querySelector("[data-side-enable-confirm]")`;
-  await browser.waitFor(`${turnOn}?.checkVisibility()`, 30_000);
-  await browser.evaluate(`void (view => { window.written = 0; view.fetch = () => { window.written++; return Promise.reject(new TypeError("stub")); }; })(document.getElementById("offer").contentWindow)`);
+  await browser.waitFor(`${turnOn}?.checkVisibility() && ${offer}.readyState === "complete"`, 30_000);
+  await browser.evaluate(`void (view => {
+    window.written = 0; window.offerRequests = []; window.statusReads = 0;
+    const fetch = view.fetch.bind(view);
+    view.fetch = async (input, init) => {
+      const method = init?.method ?? input.method ?? "GET", body = init?.body ?? input.body;
+      const url = new URL(input?.url ?? input, view.location.href), local = url.origin === view.location.origin;
+      // This document also refreshes the person's status on load and reconnect. Only this bodyless, local read may pass through.
+      if (local && method === "GET" && body == null && url.pathname === "/api/personal/status") {
+        const result = await fetch(input, init); window.statusReads++; return result;
+      }
+      window.offerRequests.push({ method, url: local ? url.pathname + url.search : url.href,
+        ...(typeof body === "string" ? { body: JSON.parse(body) } : {}) });
+      if (method !== "GET" || body != null) window.written++;
+      if (local && url.pathname === "/api/settings/project-plugins" && method === "GET" && body == null) {
+        return view.Response.json({ projects: [{ project_id: "personal", revision: "r1", plugins: [] }] });
+      }
+      return view.Response.json({ error: "not now", code: "stub" }, { status: 409 });
+    };
+  })(document.getElementById("offer").contentWindow)`);
   const turn = async () => { const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const outer = document.getElementById("offer").getBoundingClientRect(), box = ${turnOn}.getBoundingClientRect(); return { x: outer.x + box.x + box.width / 2, y: outer.y + box.y + box.height / 2 }; })()`);
     for (const type of ["mousePressed", "mouseReleased"]) await browser.command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, browser.sessionId); };
   await stage.evaluate(`pageHost.showToast(${JSON.stringify(LONG.repeat(2).slice(0, 4000))}, { duration: 30000 })`);
   await browser.waitFor(`(() => { const toast = document.querySelector(".is-visible:is([data-toast], [data-molis-host-toast])")?.getBoundingClientRect(), outer = document.getElementById("offer").getBoundingClientRect(); return toast && toast.top < outer.y + ${turnOn}.getBoundingClientRect().y; })()`);
+  await browser.evaluate(`void (view => view.dispatchEvent(new view.Event("online")))(document.getElementById("offer").contentWindow)`);
+  await browser.waitFor("window.statusReads > 0");
   await turn();
   await browser.waitFor(`${offer}.querySelector("[data-side-enable-error]").textContent === ${JSON.stringify(SHOW_WHOLE)}`);
+  assert.deepEqual(await browser.evaluate("window.offerRequests"), [], "not even the first read to enable a plugin");
   assert.equal(await browser.evaluate("window.written"), 0);
   await stage.evaluate("pageHost.showToast('好了', { duration: 1200 })");
   await browser.waitFor("![...document.querySelectorAll('[data-toast], [data-molis-host-toast]')].some(toast => toast.checkVisibility({ visibilityProperty: true, opacityProperty: true }))");
   await turn();
   await browser.waitFor("window.written > 0");
+  assert.deepEqual(await browser.evaluate("window.offerRequests"), [
+    { method: "GET", url: "/api/settings/project-plugins" },
+    { method: "POST", url: "/api/settings/projects/personal/plugins", body: { plugin_id: builtinPluginUuid("issues"), expected_revision: "r1" } },
+  ]);
+  assert.equal(await browser.evaluate("window.written"), 1);
 });

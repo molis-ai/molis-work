@@ -66,15 +66,17 @@ test("the current Goals tree keeps its title and status columns when opened from
     if (!await goals.evaluate(`document.querySelector('${current}').open`)) await goals.click(current + " > summary");
     const leaf = '.tree-node[data-select-goal="WEB-SCAN-NEST"]';
     await goals.waitFor(`document.querySelector('${leaf}')?.checkVisibility()`);
-    const rows = await goals.evaluate<{ width: number; status: number; left: number }[]>(`
+    const rows = await goals.evaluate<{ width: number; status: number; left: number; fits: boolean }[]>(`
       ['WEB', 'WEB-SCAN-NEST'].map(id => {
         const row = document.querySelector('[data-tree-root] .tree-node[data-select-goal="' + id + '"]').closest('.tree-entry');
         const label = row.querySelector('.mw-presentation__tag strong, .tree-title-line strong').getBoundingClientRect();
         const state = row.querySelector('.directory-row-state').getBoundingClientRect();
-        return { width: label.width, status: state.right, left: label.left };
+        return { width: label.width, status: state.right, left: label.left,
+          fits: label.width > 0 && state.width > 0 && label.right <= state.left && state.right <= innerWidth };
       })`);
     const [parent, child] = rows;
     assert.ok(parent && child && child.left > parent.left, collection + " still shows the hierarchy");
+    assert.ok(parent.fits && child.fits, collection + " leaves both titles and statuses visible " + JSON.stringify(rows));
     assert.ok(child.width >= parent.width / 2, collection + " leaves space to read the nested title " + JSON.stringify(rows));
     assert.ok(Math.abs(parent.status - child.status) < 1, collection + " keeps statuses aligned");
   }

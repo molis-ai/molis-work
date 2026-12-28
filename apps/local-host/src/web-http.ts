@@ -263,7 +263,7 @@ function isGuardedMutationPath(pathname: string): boolean {
 }
 const SELF_GUARDED_MOUNT = /^\/im(?:\/|$)/;
 
-/** Account reads and the shell event bus require the same local control proof as writes.
+/** Account reads, subscription/billing reads, and the shell event bus require the same local control proof as writes.
  * Browsers omit Origin on same-origin GET; only an exact same-origin Referer may replace it.
  */
 function authorizePrivateRead(request: IncomingMessage, response: ServerResponse, host: string, authenticated: boolean): boolean {
@@ -299,6 +299,7 @@ export function authorizeLocalWebRequest(
     const projectEvents = /^\/projects\/[^/]+\/api\/events$/u.test(url.pathname);
     if (request.method === "GET" && projectEvents) return true;
     const allowed = projectEvents || url.pathname === "/api/events" || url.pathname === "/api/account" || url.pathname.startsWith("/api/account/")
+      || url.pathname.startsWith("/api/settings/subscription/")
       ? authorizePrivateRead(request, response, host, webRequestAuthenticated(request, controlToken)) : true;
     if (allowed) renewWebSession(request, response);
     return allowed;

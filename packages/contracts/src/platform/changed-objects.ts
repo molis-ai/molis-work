@@ -2,7 +2,7 @@ import { ARTIFACT_SUBJECT_KIND } from "../modules/artifacts.js";
 import { actionInputSubject, actionResultSubject } from "./action-presentation.js";
 import { type ActionSubject, actionDotPathValue as at } from "./action-types-meta.js";
 import type { ActionDefinition } from "./actions.js";
-import { isArtifactContinueAction } from "./intake-file-types.js";
+import { isArtifactContinueAction, isArtifactPinAction } from "./intake-file-types.js";
 import { isObjectCopier, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart } from "./placement-review-types.js";
 
 /** One object a finished command made, changed or took away, with its new version where the answer says it. */
@@ -26,6 +26,8 @@ const named = (value: unknown): ChangedObject[] => object(at(value, "kind"), at(
 export function changedObjects(definition: Pick<ActionDefinition, "operation" | "action">, input: unknown, output: unknown): ChangedObject[] {
   const { operation, action } = definition, [kind] = action.subject_kinds;
   if (operation !== "command" || action.effect === "read") return [];
+  // Fixing a version leaves the object as it was: what there is anew is the version.
+  if (isArtifactPinAction(action)) return object(ARTIFACT_SUBJECT_KIND, at(output, "artifact.version_uuid"));
   if (isArtifactContinueAction(action)) return object(action.intake?.item_kind, at(output, "open.id"));
   if (isPlacementRelationPart(action, "bind") || isPlacementRelationPart(action, "release")) return [...named(at(input, "subject")), ...named(at(input, "target"))];
   if (isPlacementRelationPart(action, "create")) return [...named(at(input, "subject")), ...named(at(output, "targets.0"))];

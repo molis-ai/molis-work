@@ -61,6 +61,7 @@
     "plugin-builder.studio.preview-failed": "プレビューを開始できませんでした：{reason}",
     "plugin-builder.studio.sandbox-reset-done": "サンドボックスのデータを消去しました。次回のプレビューは空の状態から開始します。",
     "plugin-builder.studio.load-failed": "プラグインの下書きを読み込めませんでした。もう一度お試しください。",
-    "plugin-builder.studio.action-failed": "操作を完了できませんでした。もう一度お試しください。"
+    "plugin-builder.studio.action-failed": "操作を完了できませんでした。もう一度お試しください。",
+    "plugin-builder.studio.options": "詳細と管理"
   }
 }

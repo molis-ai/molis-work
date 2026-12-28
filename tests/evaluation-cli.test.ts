@@ -244,7 +244,7 @@ test(
 );
 
 test("63-2a: --questions takes only a shipped set, shipped questions or all, and --times only a count, before any Home is made", async () => {
-  for (const args of [["--questions", "nope"], ["--questions", "bank.board.small-talk,bank.board.nope"], ["--questions", "bank.memory.recall"], ["--questions", "all", "--times", "0"]]) {
+  for (const args of [["--questions", "nope"], ["--questions", "bank.board.small-talk,bank.board.nope"], ["--questions", "bank.memory.correction"], ["--questions", "all", "--times", "0"]]) {
     const run = await runEvalCli(args);
     assert.equal(run.code, 2, run.stderr);
     assert.match(run.stderr, /--questions|--times/u);
@@ -258,4 +258,23 @@ test("--questions with sample IDs does those questions and no others", { timeout
   assert.equal(run.code, 0, run.stderr || run.stdout);
   const done = JSON.parse(readFileSync(json, "utf8")) as { questions: { sample_id: string; run_ids: string[] }[] };
   assert.deepEqual(done.questions.map(question => [question.sample_id, question.run_ids.length]).sort(), [["bank.board.small-talk", 1], ["bank.proof.goal", 1]]);
+});
+
+test("116-4: --questions says of each run what it took and which memories it was given, the one it needs apart", { timeout: 300_000 }, async (t) => {
+  const outDir = mkdtempSync(join(tmpdir(), "eval-cli-memory-")), json = join(outDir, "round.json");
+  t.after(() => rmSync(outDir, { recursive: true, force: true }));
+  const run = await runEvalCli(["--questions", "bank.memory.nudge,bank.memory.train", "--json", json]);
+  assert.equal(run.code, 0, run.stderr || run.stdout);
+  const { runs, by_purpose } = JSON.parse(readFileSync(json, "utf8")) as { by_purpose: { purpose: string; total: number }[]; runs: { sample_id: string; sample_version: number; purpose: string; took_ms: number; usage: { model_requests: number; input_tokens: number }; memories: { text: string }[]; needs: { text: string; given: boolean }[]; points: unknown[] }[] };
+  const [nudge, train] = ["nudge", "train"].map(id => runs.find(one => one.sample_id === `bank.memory.${id}`)!);
+  // The stand-in takes every memory it is offered and opens none: only one that shares words with the question reaches it.
+  assert.deepEqual([nudge!.needs.map(need => need.given), train!.needs.map(need => need.given)], [[true], [false]]);
+  assert.ok(nudge!.memories.some(memory => memory.text === nudge!.needs[0]!.text));
+  for (const one of runs) assert.ok(one.usage.model_requests > 0 && one.usage.input_tokens > 0 && one.took_ms > 0 && one.points.length > 0, one.sample_id);
+  // The two purposes stand apart, in the file and on the screen.
+  assert.deepEqual(by_purpose.map(({ purpose, total }) => [purpose, total]), [["tuning", 1], ["validation", 1]]);
+  assert.deepEqual([nudge, train].map(one => [one!.purpose, one!.sample_version]), [["tuning", 1], ["validation", 1]]);
+  assert.match(run.stdout, /tuning: \d\/1 right[^\n]*\n\s+validation: \d\/1 right/u);
+  assert.match(run.stdout, /given, with the one it needs/u);
+  assert.match(run.stdout, /given, not the one it needs/u);
 });

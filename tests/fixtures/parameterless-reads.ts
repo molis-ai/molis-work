@@ -34,6 +34,8 @@ export const unavailableInFixture: Record<string, string> = {
   // Memory V0: both answer for the memory session the caller's own entry is bound to, which comes from the call context and never from input
   // (trusted identity, AGENTS.md); a person's read from no session must name a scope, and a session clear has nothing to clear.
   "memory.operations.list": "memory.invalid",
+  // The other projects' matters are read in the personal space alone (S-mainline-own-line); these are ordinary projects.
+  "mainline.elsewhere.read": "actions.forbidden",
 };
 
 // WUA-16 / WUA-26: local and restored fixtures lack central account configuration.

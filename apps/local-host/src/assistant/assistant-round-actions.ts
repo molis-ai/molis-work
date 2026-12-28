@@ -5,6 +5,7 @@ import { ARRANGEMENT_SESSION } from "@molis-ai/molis-work-contracts/services/arr
 import { actionCancelledBeforeDispatch, boundReferenceKinds, namedSkills, onRoundStopped, type AgentStartAuthority, type ReferenceKindProblem } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentActionStep, AgentDelegation, AgentDelivery, AgentMemoryTools, AgentActionReviewAuthority, AgentDelegationTargetOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { isIrreversible, CONNECTOR_ACCOUNTS_LIST_CAPABILITY_ID, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, type RetainedActionAuthority, LOCAL_PERSON_ACTOR_ID, ActionError, type ActionProvider, isSubjectReader } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -15,7 +16,7 @@ import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
 import type { StoredWork } from "./assistant-store.js";
 import { hostLog } from "@molis-ai/molis-work-host-base";
 import { declaredAndHeld } from "../permission-host.js";
-import { handedOver, hostServiceEffect, isHeldEffect, serviceEffectClass } from "../plugin-callers.js";
+import { handedOver } from "../plugin-callers.js";
 import { type WebLocale, dateTimeLocale } from "../web-locale.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
@@ -51,15 +52,15 @@ function observeUnsettledCommand(view: ActionView | undefined, call: Promise<unk
 export const actionReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 /**
- * What comes of a conversation a plugin opened goes to it, so nothing is done there with what a plugin has to declare and this one does not
- * (decision 127): the person's files and conversations, what the action asks every plugin for by name, and the services held only by agreement,
- * their connected accounts among them. Its own actions are its own.
+ * What comes of a conversation a plugin opened goes to it, so what is the person's own is read there only while that plugin declares and holds
+ * it (decision 127): their files and conversations, what is in their connected accounts, and what an action asks every plugin for by name (Feed).
+ * Its own actions are its own.
  */
 export function mayBeGiven(permissions: Pick<UnifiedPermissionService, "check" | "holdsService"> | undefined, plugin: string, space: string | null, view: Pick<ActionView, "action" | "provider">): boolean {
-  const { permissions: named, explicit_plugin_permissions = [] } = view.action, declared = [...handedOver(named), ...explicit_plugin_permissions];
-  const held = named.flatMap(permission => { const effect = hostServiceEffect(permission); return isHeldEffect(effect) ? [{ permission, effect: serviceEffectClass(effect) }] : []; });
-  return view.provider.plugin_id === plugin || !declared.length && !held.length
-    || permissions !== undefined && (!declared.length || declaredAndHeld(permissions, plugin, space, declared)) && held.every(({ permission, effect }) => permissions.holdsService({ plugin_uuid: plugin, space, permission, effect }));
+  if (view.provider.plugin_id === plugin) return true;
+  const { permissions: named, explicit_plugin_permissions = [] } = view.action, declared = [...handedOver(named), ...explicit_plugin_permissions], account = named.includes(PLUGIN_CONNECTIONS_PERMISSION);
+  return (!declared.length || permissions !== undefined && declaredAndHeld(permissions, plugin, space, declared))
+    && (!account || permissions?.holdsService({ plugin_uuid: plugin, space, permission: PLUGIN_CONNECTIONS_PERMISSION, effect: "external_send" }) === true);
 }
 
 function upsRefusesAssistantAction(

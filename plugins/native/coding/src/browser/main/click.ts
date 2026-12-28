@@ -73,11 +73,11 @@ export const GOAL_CLICKS: readonly ClickRule[] = [
 ];
 
 // Merged from browser/main/click-navigation.ts
-/** A suggestion fills the box, and says whether it is only to look. Words already there stay. */
+/** An example can ask to look only. Choosing to write again is up to the person. */
 function usePrompt(page: Page, target: HTMLButtonElement) {
-  const { input, s } = page;
+  const { input } = page;
   if (input.value.trim() || shut(page)) return;
-  if (s.writes || target.dataset.codingPromptWay === "discuss") chooseIntent(page, target.dataset.codingPromptWay!);
+  if (target.dataset.codingPromptWay === "discuss") chooseIntent(page, "discuss");
   input.value = target.dataset.codingPrompt || "";
   window.molisFit?.(input);
   input.dispatchEvent(new Event("input", { bubbles: true }));

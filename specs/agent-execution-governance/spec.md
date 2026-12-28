@@ -113,7 +113,7 @@
 
 ### 3.9 上下文三层粒度、短期工作记忆压缩体系、KV-Cache 护栏与 `116` 记忆反填表校准
 - **上下文三层组装与缓存守卫**：
-  - **Static `system`（跨轮/压缩点冻结，锁 Anthropic 缓存断点 #1）**：角色与策略片段、`AGENTS.md`、项目指导（`62-4B` 单点注入）。`116` 的记忆卡片目录不在这里：它是开场材料，放资料区（[决定 132](../post-anticorruption-roadmap/reference/decisions.md#decision-132)）。
+  - **Static `system`（跨轮/压缩点冻结，锁 Anthropic 缓存断点 #1）**：角色与策略片段、`AGENTS.md`、项目指导（`62-4B` 单点注入）。`116` 的记忆卡片目录不在这里：它是开场材料，放资料区（[决定 133](../post-anticorruption-roadmap/reference/decisions.md#decision-133)）。
   - **Dynamic `system`（仅开轮/压缩点确定一次，Run 内不变，不挂断点）**：开场焦距版 TaskBoard 快照（当前格与上下游展开，历史已完格折叠为单行+引用）、按轮条件挂载的宿主高信任规则，以及置于尾部的回复语言行（`reply_language`，切换界面语言只改末尾不击穿 Static 前缀缓存）。
   - **对话尾部增量消息（Run 中途动态产生，绝不改 `Dynamic system`）**：中途板变更合流、4 条非阻断软提醒、子任务合流回报与用户 Steer，100% 保护前序 1～N 轮对话前缀缓存。
   - **L1 可发现指针 & L2 过格清台**：大输出、长历史账本、附件虚拟知识件与全量工具全部降为指针，靠 `read-resource`/`grep-resource`/`find-tools`/`memory.expand` 按需拉取；跨格经阶梯微压缩收起旧观察，跨大阶段经 `Clean Handoff` 带着干净 TaskBoard 换新会话。

@@ -396,13 +396,6 @@ function roundOutcome<Word>(view: AssistantWorkView, say: NextStepSay<Word>): Ne
       ...(index ? { primary: false } : {}) }));
 }
 
-/**
- * An action card as the person sees it (specs/ai-interaction-experience H2): its fields as they read them (the SDK's
- * `actionCardView`, which every keeper of cards uses), and the card drawn on the Host with the design system's operation card, so
- * the page only binds its buttons. What the card's controls send back is turned into the strings its input takes here, beside the
- * card that drew them.
- */
-
 const EFFECT = { read: "workbench.assistant-card-view.reads-only-changes-nothing", local_write: "workbench.assistant-card-view.changes-data-can-be-taken-back",
   exec: "workbench.assistant-card-view.runs-a-program", external_send: "workbench.assistant-card-view.sends-out-cannot-be-undone",
   destructive: "workbench.assistant-card-view.changes-data-cannot-be-undone" } as const;

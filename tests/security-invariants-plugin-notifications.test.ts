@@ -128,7 +128,7 @@ test("SYS-15-N1: a notification follows its committed business record, once for 
 
 test("what a plugin says waits for the person counts until the plugin takes it down, seen or not and however long; news does not", async t => {
   const f = fixture(t), a = await f.start("notifier"), open = { surface: a.id, id: "42", title: "周报" }, asks = { ...notice, key: "asks", open, waits: true as const };
-  const seen = (now?: () => Date) => { const db = openHomeBlockDatabase(f.home, NOTIFICATION_HOME_TABLES); try { return new PersonNotices(db, { now }).all.current().map(({ key, state, waits }) => [key, state, waits]); } finally { db.close(); } };
+  const seen = (now?: () => Date) => { const db = openHomeBlockDatabase(f.home, NOTIFICATION_HOME_TABLES); try { return new PersonNotices(db, { now, changed: () => {} }).all.current().map(({ key, state, waits }) => [key, state, waits]); } finally { db.close(); } };
   await a.invoke(async () => {
     for (const wrong of [{ waits: false }, { waits: "yes" }, { open: undefined }]) await assert.rejects(a.notifications!.send({ ...asks, ...wrong } as never), { code: "actions.input_invalid" }, JSON.stringify(wrong));
     for (const one of [asks, { ...notice, key: "news", open }]) await a.notifications!.send(one);

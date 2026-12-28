@@ -51,13 +51,14 @@ export interface NoticeSource { readonly plugin_id: string; readonly install_id:
 export type NoticeChannel = Pick<NotificationChannelDeclaration, "channel_id" | "recommended">;
 
 /** Which of a conversation's notices are meant, or one notice. */
-export type NoticeTarget = { readonly notice_id: string } | { readonly work_id: string; readonly kinds?: readonly OwnKind[] };
+type NoticeTarget = { readonly notice_id: string } | { readonly work_id: string; readonly kinds?: readonly OwnKind[] };
 
 /** The person's notifications as the Host says them. Every page hears a change: notices are the person's, not one space's. */
 export class PersonNotices {
   readonly all: Notifications<NoticeContent>;
 
-  constructor(db: ReturnType<typeof openHomeBlockDatabase>, options: NotificationsOptions) {
+  /** `changed`: tells the pages; whoever opens this says how. */
+  constructor(db: ReturnType<typeof openHomeBlockDatabase>, options: NotificationsOptions & Required<Pick<NotificationsOptions, "changed">>) {
     this.all = new Notifications(db, options);
   }
 

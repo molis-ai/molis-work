@@ -10,7 +10,6 @@
   },
   "sideEffects": [
     "./dist/agent-definitions/agent-definitions.js",
-    "./dist/assistant/assistant-executor.js",
     "./dist/attention-owners.js",
     "./dist/connector-host.js",
     "./dist/extension-host/host-adapters.js",

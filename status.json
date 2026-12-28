@@ -1,6 +1,6 @@
 {
-  "revision": "a51217f8233ad58a2e8c3fc9d879bba177abb3af",
-  "generatedAt": "2026-12-28T19:25:20Z",
+  "revision": "8a4d8ceb1197c98f1d3b5bcc8ff44b210ace4093",
+  "generatedAt": "2026-12-28T19:51:45Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8982,7 +8982,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/a51217f8233ad58a2e8c3fc9d879bba177abb3af/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/8a4d8ceb1197c98f1d3b5bcc8ff44b210ace4093/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10174,10 +10174,6 @@
       "title": "图片草稿只显示一个可用的模型设置入口"
     },
     {
-      "number": 4493,
-      "title": "创作台先构建再突出预览，收起重置和删除操作"
-    },
-    {
       "number": 4496,
       "title": "窄窗优先保留正在操作的主区和设置页"
     },
@@ -10200,10 +10196,6 @@
     {
       "number": 4510,
       "title": "区分历史与成果并支持放弃新建数据表"
-    },
-    {
-      "number": 4511,
-      "title": "助理读旧附件时，过程行写出是哪一份"
     },
     {
       "number": 4518,
@@ -10252,6 +10244,10 @@
     {
       "number": 4546,
       "title": "contracts 精简，五个插件的列表写法合到 SDK，审查 Skill 增加逐层对照"
+    },
+    {
+      "number": 4547,
+      "title": "122-3 ⑤：个人空间看到已加入项目的事项，处理时回原项目"
     }
   ]
 }

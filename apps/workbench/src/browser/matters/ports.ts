@@ -17,8 +17,8 @@ export interface MattersLine {
   questions(tasks: readonly BackgroundTaskRow[]): string;
   /** Opens the times something can be put off to. */
   putOff(step: Pick<WorkPathStep, "subject" | "title" | "event" | "asks">, from: HTMLElement, within: HTMLElement): void;
-  /** Leaves it until its owner says something new about it. */
-  passOver(step: Pick<WorkPathStep, "subject" | "title" | "event" | "asks">): void;
+  /** Leaves it until its owner says something new about it, or until then where nobody will. */
+  passOver(step: Pick<WorkPathStep, "subject" | "title" | "event" | "asks">, until?: string): void;
   takeBack(id: string): void;
 }
 

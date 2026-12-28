@@ -1,78 +1,96 @@
 import type { Relation, RelationEvidence, RelationKind, RelationsFindResult } from "@molis-ai/molis-work-contracts/services/relations";
 import { format, localDate, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { type MatterKinView, renderMatterKin, renderMatterRelation } from "../../matters-parts.js";
+import { type MatterKinView, type MatterLinkView, type MatterSceneView, renderMatterKin, renderSceneChoice } from "../../matters-parts.js";
 import { dayWords } from "../../matters-words.js";
+import type { MainlineViewResponse } from "../mainline-ui.js";
 import type { MattersHost } from "./ports.js";
 
-// How the person's matters bear on each other, as their page says it (122-3, docs/design/whole-product, `rel-*`). The service finds them; here they
-// are put in words. The page says one at a time, under the matter it is about; all of a matter's are at the end of what is in it.
+// How the person's matters bear on each other, as their page says it (122-3, docs/design/whole-product, `draft-links`). The service finds them; here
+// they are put in words. The page draws one at a time, between the two rows it is about; all of a matter's are at the end of what is in it.
 
-/** What was just answered: it stays where it was said until the person goes on to something else, so it can be taken back. */
-export interface SaidRelation {
-  readonly relation: Relation;
-  /** The matter that goes first, or that what it was made from was looked at. */
-  readonly how: { readonly first: string } | "seen";
-  /** Its step and where that stood among those that follow, had it one. */
-  readonly stood?: { readonly key: string; readonly at: number };
-}
-/** One relation the page may say. `line` draws it; \`full\` names both matters, for where the row above shows a question and not the matter's name. */
-export interface Telling { readonly matter: string; readonly said?: SaidRelation; line(full: boolean): string }
+/** The relation the page draws. `a`, `b`: the two matters as they are listed, the one that goes first, or began, at the top. `passed`: it was just put away, and can be taken back. */
+export interface Linked { readonly relation: Relation; readonly a: string; readonly b: string; readonly passed?: true }
+type NameOf = (id: string) => string;
 
-const at = (value: string | undefined): string => value === undefined ? "" : localDate(new Date(value)) === localDate(new Date()) ? format.date(value, "time") : dayWords(value);
-const titles = ({ a, b }: Relation): ReadonlyMap<string, string> => new Map([[a.item_id, a.title], [b.item_id, b.title]]);
-const otherOf = ({ a, b }: Relation, id: string) => a.item_id === id ? b : a;
+const asLinked = (relation: Relation, passed = false): Linked => {
+  const { a, b, kind, evidence } = relation, [first] = kind === "contention" ? evidence : [], began = first?.item_id === b.item_id ? [b, a] as const : [a, b] as const;
+  return { relation, a: began[0].item_id, b: began[1].item_id, ...(passed ? { passed: true as const } : {}) };
+};
+export const otherOf = ({ a, b }: Linked, id: string): string => a === id ? b : a;
+/** The same two as they stand once the person said who goes first, before the service has answered. */
+export const asOrdered = ({ relation }: Linked, first: string): Linked => {
+  const [a, b] = relation.a.item_id === first ? [relation.a, relation.b] : [relation.b, relation.a];
+  return asLinked({ ...relation, kind: "order", state: "linked", a, b });
+};
 
-/** The matter it is said under: the one whose conversation, or the person for it, came to the thing later; else the one that something happened to. */
-const under = (relation: Relation): string => relation.kind === "contention" ? relation.evidence.at(-1)?.item_id ?? relation.b.item_id : relation.b.item_id;
-
-function evidenceWords({ who, did, item_id }: RelationEvidence, names: ReadonlyMap<string, string>): string {
-  const name = names.get(item_id) ?? "";
-  return who === "person" ? t.text("workbench.matters.rel-ev-you") : did === "used" ? t.text("workbench.matters.rel-ev-used", { name }) : t.text("workbench.matters.rel-ev-changed", { name });
-}
-
-const act = (label: string, attrs: Record<string, string>, quiet = false) => renderButton({ variant: quiet ? "ghost" : "secondary", size: "sm", label, attrs });
-
-function question(relation: Relation, full: boolean, open: boolean): string {
-  const id = relation.relation_id, own = under(relation), names = titles(relation), other = otherOf(relation, own), thing = relation.reason.subject?.title ?? "", self = names.get(own) ?? "";
-  const clash = relation.kind === "contention";
-  return renderMatterRelation({ id, open, why: relation.evidence.map(one => ({ when: at(one.at), text: evidenceWords(one, names) })),
-    words: clash ? full ? t.text("workbench.matters.rel-both-of", { name: self, other: other.title, thing }) : t.text("workbench.matters.rel-both", { other: other.title, thing })
-      : full ? t.text("workbench.matters.rel-basis-of", { name: self, thing }) : t.text("workbench.matters.rel-basis", { thing }),
-    answers: (clash ? act(t.text("workbench.matters.rel-other-first"), { "data-mt-order": id, "data-mt-before": other.item_id }) + act(t.text("workbench.matters.rel-this-first"), { "data-mt-order": id, "data-mt-before": own })
-      : act(t.text("workbench.matters.rel-look"), { "data-mt-look": id })) + act(t.text("workbench.matters.rel-no"), { "data-mt-no": id }, true) });
+/** The one the page draws: the one the person asked for or just put away, else what is for them to settle, else the order they gave last. Both matters have to be open. */
+export function linkedNow(found: RelationsFindResult | undefined, view: MainlineViewResponse, wanted: string, passed: Relation | undefined): Linked | undefined {
+  const open = new Set(view.mainline.groups.flatMap(group => group.items.map(({ item_id }) => item_id))), shows = ({ a, b }: Relation) => open.has(a.item_id) && open.has(b.item_id);
+  const all = (found?.relations ?? []).filter(shows), asks = ({ kind, state }: Relation) => state === "open" && (kind === "contention" || kind === "affected");
+  const one = all.find(({ relation_id }) => relation_id === wanted);
+  if (one) return asLinked(one);
+  if (passed && shows(passed)) return asLinked(passed, true);
+  const next = all.find(asks) ?? all.filter(({ state, first_done }) => state === "linked" && !first_done).at(-1);
+  return next && asLinked(next);
 }
 
-function answered({ relation, how }: SaidRelation, full: boolean): string {
-  const id = relation.relation_id;
-  if (how === "seen") return renderMatterRelation({ id, said: true, words: t.text("workbench.matters.rel-seen"), answers: act(t.text("workbench.mainline.undo"), { "data-mt-back-to": id }, true) });
-  const own = under(relation), names = titles(relation), first = names.get(how.first) ?? "", then = otherOf(relation, how.first).title;
-  return renderMatterRelation({ id, said: true, answers: act(t.text("workbench.matters.rel-unlink"), { "data-mt-unlink": id }, true),
-    words: how.first === own ? full ? t.text("workbench.matters.rel-goes-first-of", { first, then }) : t.text("workbench.matters.rel-goes-first", { then })
-      : full ? t.text("workbench.matters.rel-goes-after-of", { first, then }) : t.text("workbench.matters.rel-goes-after", { first }) });
+/** Where a name stands in a sentence, so it can be set apart in it. */
+const SLOT = "\u0000";
+const around = (words: string, name: string): MatterLinkView["words"] => { const [before = "", after = ""] = words.split(SLOT); return [before, name, after]; };
+
+/** What the page says of it at the end of the later one's row. */
+export function linkView({ relation, a, passed }: Linked, nameOf: NameOf): MatterLinkView {
+  const { relation_id: id, kind, reason } = relation, thing = reason.subject?.title ?? "";
+  if (passed) return { id, undo: true, words: [t.text(kind === "affected" ? "workbench.matters.link-checked" : "workbench.matters.link-none"), "", ""] };
+  if (kind === "order") return { id, order: true, words: around(t.text("workbench.matters.link-first", { name: SLOT }), nameOf(a)) };
+  return { id, words: around(kind === "affected" ? t.text("workbench.matters.link-basis", { thing: SLOT }) : t.text("workbench.matters.link-both", { thing: SLOT }), thing) };
 }
 
-/** What the page may say, the most pressing first; the first whose matter shows there is said. */
-export function tellings(found: RelationsFindResult | undefined, said: SaidRelation | undefined, why: string): Telling[] {
-  if (said) return [{ matter: under(said.relation), said, line: full => answered(said, full) }];
-  return (found?.relations ?? []).filter(({ kind, state }) => state === "open" && (kind === "contention" || kind === "affected"))
-    .map(relation => ({ matter: under(relation), line: full => question(relation, full, why === relation.relation_id) }));
+/** When it was, as the person says it: also yesterday by name. */
+function moment(at: string, now = new Date()): string {
+  const day = localDate(new Date(at)), apart = Math.round((Date.parse(day) - Date.parse(localDate(now))) / 86_400_000);
+  return apart === -1 ? `${t.text("workbench.matters.yesterday")} ${format.date(at, "time")}` : dayWords(at, now);
+}
+const underName = ({ did, at }: RelationEvidence): string => at === undefined ? "" : did === "used" ? t.text("workbench.matters.link-used", { when: moment(at) }) : did === "changed" ? t.text("workbench.matters.link-changed", { when: moment(at) }) : "";
+/** Who did it. A conversation goes by its name, or where that cannot be read by the matter it is in. */
+function byWhom({ who, did, by, item_id }: RelationEvidence, nameOf: NameOf): string {
+  if (who === "person") return t.text("workbench.matters.link-by-you");
+  if (did === "used") return by ? t.text("workbench.matters.link-used-by-talk", { talk: by.title }) : t.text("workbench.matters.link-used-by-matter", { name: nameOf(item_id) });
+  return by ? t.text("workbench.matters.link-by-talk", { talk: by.title }) : t.text("workbench.matters.link-by-matter", { name: nameOf(item_id) });
+}
+
+/** The two matters side by side and what the person can do about them. `on`: the one that is looked at. */
+export function sceneView(linked: Linked, on: string, nameOf: NameOf): MatterSceneView {
+  const { relation: { kind, reason, evidence }, a, b } = linked, order = kind === "order", clash = kind === "contention", thing = reason.subject?.title, said = new Map(evidence.map(one => [one.item_id, one]));
+  const mark = (id: string) => { const one = said.get(id); return order ? id === a ? t.text("workbench.matters.link-goes-first") : t.text("workbench.matters.when-after") : one ? underName(one) : ""; };
+  const who = (id: string) => { const one = said.get(id); return one ? [byWhom(one, nameOf)] : []; };
+  return {
+    label: linkView(linked, nameOf).words.join(""), names: [a, b].map(id => ({ id, name: nameOf(id), mark: mark(id), on: id === on })), ...(thing === undefined ? {} : { thing }),
+    caption: order ? t.text("workbench.matters.link-title-order") : clash ? t.text("workbench.matters.link-title-both") : t.text("workbench.matters.link-title-basis", { name: nameOf(b) }),
+    says: order ? [{ id: "", lines: [t.text("workbench.matters.link-ordered", { first: nameOf(a), then: nameOf(b) })] }]
+      : [a, b].map(id => ({ id, lines: [...who(id), clash ? t.text("workbench.matters.link-choose", { name: nameOf(id), other: nameOf(otherOf(linked, id)) }) : t.text("workbench.matters.link-check", { name: nameOf(b) })] })),
+    actions: order ? renderSceneChoice("swap", t.text("workbench.matters.link-swap")) + renderSceneChoice("unset", t.text("workbench.matters.link-unset"))
+      : clash ? renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.link-first", { name: nameOf(on) }), attrs: { "data-mt-scene": "choose" } }) + renderSceneChoice("pass", t.text("workbench.matters.link-no-order"))
+        : renderButton({ variant: "primary", size: "sm", label: t.text("workbench.matters.link-open", { thing: thing ?? "" }), attrs: { "data-mt-scene": "thing" } }) + renderSceneChoice("pass", t.text("workbench.matters.link-mark-checked")),
+  };
 }
 
 const KIND = { order: "workbench.matters.rel-order", contention: "workbench.matters.rel-contention", affected: "workbench.matters.rel-affected", together: "workbench.matters.rel-together", related: "workbench.matters.rel-related" } as const satisfies Record<RelationKind, string>;
 
 function kinRow(relation: Relation, id: string): MatterKinView["rows"][number] {
-  const { kind, state, a, first_done } = relation, other = otherOf(relation, id), name = other.title, thing = relation.reason.subject?.title ?? "", first = a.item_id === id;
-  const words = kind === "order" ? first ? t.text("workbench.matters.rel-waited-by", { name }) : t.text(first_done ? "workbench.matters.rel-turn" : "workbench.matters.waits-for", { name })
+  const { kind, state, a, b, first_done } = relation, other = a.item_id === id ? b : a, name = other.title, thing = relation.reason.subject?.title ?? "", first = a.item_id === id;
+  const words = kind === "order" ? first ? t.text("workbench.matters.then-next", { name }) : t.text(first_done ? "workbench.matters.rel-turn" : "workbench.matters.waits-for", { name })
     : kind === "contention" ? t.text("workbench.matters.rel-both", { other: name, thing })
     : kind === "affected" ? first ? t.text("workbench.matters.rel-basis-other", { name, thing }) : t.text("workbench.matters.rel-basis", { thing }) : t.text("workbench.matters.rel-uses", { name, thing });
-  return { id: other.item_id, words, ...(state === "linked" ? { unlink: relation.relation_id } : {}),
+  return { id: other.item_id, words, ...(state === "linked" ? { unlink: relation.relation_id } : {}), ...(state === "open" && kind !== "related" || state === "linked" && !first_done ? { link: relation.relation_id } : {}),
     kind: kind === "order" ? t.text(state === "linked" ? "workbench.matters.rel-order-yours" : "workbench.matters.rel-order-board") : t.text(KIND[kind]) };
 }
 
+const act = (label: string, attrs: Record<string, string>) => renderButton({ variant: "ghost", size: "sm", label, attrs });
 function kinNote(found: RelationsFindResult | undefined, failed: boolean): MatterKinView["note"] {
-  if (failed) return { words: t.text("workbench.matters.rel-failed"), action: act(t.text("common.control.retry"), { "data-mt-rel-retry": "" }, true) };
+  if (failed) return { words: t.text("workbench.matters.rel-failed"), action: act(t.text("common.control.retry"), { "data-mt-rel-retry": "" }) };
   const codes = new Map((found?.missing ?? []).map(one => [one.code, one]));
-  if (codes.has("off")) return { words: t.text("workbench.matters.rel-off"), action: act(t.text("workbench.matters.rel-turn-on"), { "data-mt-records": "" }, true) };
+  if (codes.has("off")) return { words: t.text("workbench.matters.rel-off"), action: act(t.text("workbench.matters.rel-turn-on"), { "data-mt-records": "" }) };
   if (codes.has("unread")) return { words: t.text("workbench.matters.rel-unread"), action: "" };
   const until = codes.get("expired")?.to ?? codes.get("lost")?.to;
   return until !== undefined ? { words: t.text("workbench.matters.rel-gap-until", { day: format.date(until, "date") }), action: "" } : codes.size ? { words: t.text("workbench.matters.rel-gap"), action: "" } : undefined;
@@ -90,26 +108,27 @@ export const boardWait = (found: RelationsFindResult | undefined, id: string): s
 const SETTLES_MS = 700;
 /** Reads them for a page in view, again after anything changed, one read at a time. */
 export function createRelationReader(host: Pick<MattersHost, "call" | "view">, inView: () => boolean, changed: () => void) {
-  let found: RelationsFindResult | undefined, failed = false, timer = 0, reading: Promise<void> | undefined, again = false;
-  const open = () => host.view.read().mainline.groups.reduce((sum, group) => sum + group.items.length, 0);
+  let found: RelationsFindResult | undefined, failed = false, timer = 0, reading: Promise<void> | undefined, next: Promise<void> | undefined;
+  /** One matter has nothing to do with another, but for the order it still stands in. */
+  const several = () => { const { groups, orders } = host.view.read().mainline; return orders.length > 0 || groups.reduce((sum, group) => sum + group.items.length, 0) > 1; };
   const once = async () => {
-    let next: RelationsFindResult | undefined, broke = false;
-    // One matter has nothing to do with another.
-    if (open() > 1) try { next = await host.call<RelationsFindResult>("/api/mainline/relations/find", {}); } catch { broke = true; }
-    const same = broke === failed && JSON.stringify([next?.relations, next?.missing]) === JSON.stringify([found?.relations, found?.missing]);
-    found = next; failed = broke;
+    let read: RelationsFindResult | undefined, broke = false;
+    if (several()) try { read = await host.call<RelationsFindResult>("/api/mainline/relations/find", {}); } catch { broke = true; }
+    const same = broke ? failed : !failed && JSON.stringify([read?.relations, read?.missing]) === JSON.stringify([found?.relations, found?.missing]);
+    // What was read before stands until it is known better: a read that failed takes nothing off the page that a press may be on its way to.
+    if (!broke) found = read;
+    failed = broke;
     if (!same) changed();
   };
-  const read = (): Promise<void> => {
+  /** Answers once a read that began after it was asked for is through, however much changes meanwhile. */
+  const now = (): Promise<void> => {
     clearTimeout(timer); timer = 0;
-    if (reading) { again = true; return reading; }
-    return reading = (async () => { try { do { again = false; await once(); } while (again); } finally { reading = undefined; } })();
+    if (!reading) return reading = once().finally(() => { reading = undefined; });
+    return next ??= reading.then(() => { next = undefined; return now(); });
   };
   return {
-    read: () => ({ found, failed }), now: read,
-    /** Once they have been read at all. */
-    ready: (): Promise<void> => reading ?? (found || failed ? Promise.resolve() : read()),
-    later() { if (inView() && !document.hidden) timer ||= window.setTimeout(() => { timer = 0; if (inView()) void read(); }, SETTLES_MS); },
+    read: () => ({ found, failed }), now,
+    later() { if (inView() && !document.hidden) timer ||= window.setTimeout(() => { timer = 0; if (inView()) void now(); }, SETTLES_MS); },
     of: (id: string): Relation | undefined => found?.relations.find(relation => relation.relation_id === id),
   };
 }

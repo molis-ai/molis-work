@@ -11,10 +11,10 @@ import type { IssueModelBehavior } from "./fixtures/issue-model.js";
 import { foldConversation } from "./fixtures/workbench-bar.js";
 
 /**
- * How matters bear on each other, on their page (122-3, docs/design/whole-product `rel-*`), run by the real Host with a scripted model: conversations,
- * each in a matter of its own, change to-dos, and the page says what that means for the person, once, with what they can do about it.
+ * How matters bear on each other, on their page (122-3, docs/design/whole-product `draft-links`), run by the real Host with a scripted model: conversations,
+ * each in a matter of its own, change to-dos. The page draws the two together; pressed, both come to the front with what the person can do about it.
  */
-const FACE = ".mt-face", NOW = `document.querySelector('${FACE} [data-stop=now] .mt-title')?.textContent`, REL = `${FACE} .mt-rel`;
+const FACE = ".mt-face", NOW = `document.querySelector('${FACE} [data-stop=now] .mt-title')?.textContent`, LINK = `${FACE} .mt-link[data-at=later]`, SCENE = ".mt-scene";
 type Thing = { kind: string; id: string };
 
 async function opened(t: TestContext) {
@@ -65,7 +65,15 @@ async function opened(t: TestContext) {
   };
 }
 
-test("122-3 two matters change one thing: said once under the later one, put in order, still so after a reload, and the later one comes up when the first is done", { timeout: 240_000 }, async t => {
+/** What is at the front: the names from the top with what is said under each, what it is about, what the one looked at says, and what can be done. */
+const FRONT = `(() => { const scene = document.querySelector('.mt-scene'), text = selector => [...scene.querySelectorAll(selector)].map(one => one.textContent.replace(/\\d{2}:\\d{2}/gu, 'HH:MM'));
+  return scene.hidden ? null : { names: text('.mt-scene-name'), on: scene.querySelector('.mt-scene-name[aria-pressed=true]').getAttribute('aria-label').split(' · ')[0], about: text('.mt-scene-side>p,.mt-scene-thing'), says: text('.mt-scene-says>[data-on] p'), acts: text('.mt-scene-acts button') }; })()`;
+/** Nothing of it leaves the column the matters have, and no row between the two has a thread or the words over what it says. */
+const KEPT_IN = `(() => { const face = document.querySelector('.mt-face'), its = face.getBoundingClientRect(), pad = parseFloat(getComputedStyle(face).paddingRight), left = its.left + pad - 1, right = its.right - pad + 1;
+  const parts = [...document.querySelectorAll('.mt-link,.mt-threads path,.mt-scene:not([hidden]) *')].filter(one => one.checkVisibility()).map(one => one.getBoundingClientRect()).filter(one => one.width);
+  return parts.length > 2 && parts.every(one => one.left >= left && one.right <= right); })()`;
+
+test("122-3 two matters change one thing: drawn together, put in order side by side, still so after a reload, and the later one comes up when the first is done", { timeout: 240_000 }, async t => {
   const f = await opened(t);
   if (!f) return;
   const { evaluate, waitFor, click, said, show, shot, post } = f;
@@ -75,67 +83,121 @@ test("122-3 two matters change one thing: said once under the later one, put in 
   assert.deepEqual(await f.kinds(), ["contention open"]);
   await f.open(2);
   const theirs = () => evaluate<number>(`document.querySelectorAll('${FACE} [data-stop=now], ${FACE} [data-stop=next], ${FACE} [data-stop=far]').length`);
+  const front = () => evaluate<{ names: string[]; on: string; about: string[]; says: string[]; acts: string[] } | null>(FRONT), key = (name: string, code: number) => f.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: name, code: name, windowsVirtualKeyCode: code }, f.sessionId);
+  // A notice of what waits may lie over that corner for a moment.
+  const shut = () => evaluate(`document.querySelector('${SCENE} [data-mt-scene=close]').click()`);
+  const away = `document.querySelector('.mt-scene').hidden`, stands = `!${away} && !document.querySelector('.system-work-surface[data-system-owner=matters]').getAnimations({ subtree: true }).length`;
 
-  await t.test("it is said once, under the matter whose conversation came later, with what it rests on in place", async () => {
-    await waitFor(`${NOW} === '把入口改到东门' && !!document.querySelector('${FACE} [data-stop=next] .mt-rel')`);
-    assert.deepEqual(await said(`${REL} .mt-rel-words > span`), ["「报名页加场次」和「更新入场指引」都在改《周六入场指引》。"]);
-    assert.deepEqual(await said(`${REL} .mt-rel-acts button`), ["让它先", "让这件先", "不用"]);
-    await shot("rel-1-line");
-    await click(`${REL} [data-mt-why]`);
-    await waitFor(`!!document.querySelector('${REL} dl')`);
-    assert.deepEqual(await said(`${REL} dd`), ["「更新入场指引」的对话改了它", "「报名页加场次」的对话改了它"]);
-    assert.equal(await evaluate("document.activeElement.matches('[data-mt-why][aria-expanded=true]')"), true, "the keyboard stays on what was pressed");
+  await t.test("they are drawn together once, at the end of the later one's row, inside the column of the matters", async () => {
+    await waitFor(`${NOW} === '把入口改到东门' && !!document.querySelector('${LINK}')`);
+    assert.deepEqual(await said(LINK), ["都在修改「周六入场指引」"]);
+    assert.deepEqual(await said(`${FACE} [data-mt-pair=later] .mt-row > span`), ["加上两个场次", "报名页加场次"], "a row that shows a question names its matter as well");
+    assert.equal(await evaluate(KEPT_IN), true);
+    await shot("link-1-line");
     await show("all");
-    await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-rel')`);
-    assert.deepEqual(await said(`${REL} .mt-rel-words > span`), ["和「更新入场指引」都在改《周六入场指引》。"], "the row above names the matter already");
-    await shot("rel-2-all");
+    await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-link[data-at=later]')`);
+    assert.equal(await evaluate(KEPT_IN), true);
+    await shot("link-2-all");
     await show("line");
+    await waitFor(`!!document.querySelector('${LINK}')`);
   });
 
-  await t.test("not wanted, it goes and can be taken back", async () => {
-    await click(`${REL} [data-mt-no]`);
-    await waitFor(`!document.querySelector('${REL}')`);
+  await t.test("pressed, both come to the front; the one looked at says who changed it and what choosing it does, and the keyboard goes back where it was", async () => {
+    await evaluate(`document.querySelector('${LINK}').focus()`);
+    await key("Enter", 13); await evaluate(`document.activeElement.click()`);
+    await waitFor(stands);
+    const open = await front();
+    assert.deepEqual(open, { names: ["更新入场指引今天 HH:MM 修改", "报名页加场次今天 HH:MM 修改"], on: "更新入场指引", about: ["两个事项都在修改同一项内容", "周六入场指引"],
+      says: ["由对话「把入口改到东门」修改。", "选择后，「报名页加场次」移到「稍后处理」；「更新入场指引」标为完成时，提醒你处理「报名页加场次」。"], acts: ["先完成「更新入场指引」", "不设先后顺序"] });
+    assert.equal(await evaluate("document.querySelector('.mt-sheet').inert && document.activeElement.matches('.mt-scene-name')"), true, "what stepped back takes no press and no key");
+    assert.equal(await evaluate(KEPT_IN), true);
+    await shot("link-3-front");
+    await key("ArrowDown", 40);
+    await waitFor(`${FRONT}.on === '报名页加场次'`);
+    assert.deepEqual([(await front())!.acts[0], (await front())!.says[0]], ["先完成「报名页加场次」", "由对话「加上两个场次」修改。"]);
+    await key("Escape", 27);
+    await waitFor(`${away} && document.activeElement.matches('${LINK}')`);
+  });
+
+  await t.test("no order wanted, it says so where it was, and can be taken back", async () => {
+    await click(LINK); await waitFor(`!${away}`);
+    await click(`${SCENE} [data-mt-scene=pass]`);
+    await waitFor(`${away} && document.querySelector('${LINK}')?.textContent === '已选择不设先后顺序撤销'`);
     assert.deepEqual(await f.kinds(), ["related open"]);
-    await evaluate("[...document.querySelectorAll('button')].filter(one => one.textContent.trim() === '撤销' && one.checkVisibility()).at(-1).click()");
-    await waitFor(`!!document.querySelector('${REL} [data-mt-order]')`);
+    await click(`${LINK} [data-mt-link-undo]`);
+    await waitFor(`document.querySelector('${LINK}')?.textContent === '都在修改「周六入场指引」'`);
+    assert.deepEqual(await f.kinds(), ["contention open"]);
   });
 
-  await t.test("this one first, then neither: the order is taken away where it was said, and it is not asked again", async () => {
-    const [{ relation_id }] = (await post<RelationsFindResult>("mainline/relations/find", {})).relations as [RelationsFindResult["relations"][number]];
-    await click(`${REL} [data-mt-order][data-mt-before="${signup}"]`);
-    await waitFor(`!!document.querySelector('${REL} [data-mt-unlink]')`);
-    assert.deepEqual(await said(`${REL} .mt-rel-words`), ["先做「报名页加场次」，「更新入场指引」等它做完再轮到。"]);
-    // What has just come up takes no press for a moment.
+  await t.test("the later one first, though the other was chosen before: they change places, are turned round, and with no order are asked about again", async () => {
+    const { subject } = await evaluate<{ subject: Thing }>(`({ subject: molisWorkAttention.read().line.table.tasks.filter(task => task.waiting).map(task => task.subject).at(0) })`);
+    await post("mainline/first", { subject });
+    await click(LINK); await waitFor(`!${away}`);
+    await click(`${SCENE} .mt-scene-name:nth-of-type(2)`);
+    await click(`${SCENE} [data-mt-scene=choose]`);
+    await waitFor(`${FRONT}?.names[0] === '报名页加场次先完成'`);
+    assert.deepEqual((await front())!.names, ["报名页加场次先完成", "更新入场指引完成后提醒"]);
+    // Read, it goes back by itself.
+    await waitFor(`${away} && document.querySelector('${LINK}')?.textContent === '先完成「报名页加场次」'`);
     await waitFor(`${NOW} === '加上两个场次' && !document.querySelector('[data-calm]')`);
     assert.equal(await theirs(), 1, "the other one stands aside, though it had been before the person");
-    await click(`${REL} [data-mt-unlink]`);
-    await waitFor(`!document.querySelector('${REL}') && document.querySelectorAll('${FACE} [data-stop=next]').length === 1`);
-    assert.deepEqual(await f.kinds(), ["related open"]);
-    // Taken back from somewhere else, it is asked again on the page that is open.
-    await post("mainline/relations/undo", { relation_id });
-    await waitFor(`!!document.querySelector('${REL} [data-mt-order]')`);
+    await click(LINK); await waitFor(`!${away}`);
+    assert.deepEqual((await front())!.acts, ["交换顺序", "取消先后顺序"]);
+    await click(`${SCENE} [data-mt-scene=swap]`);
+    await waitFor(`${FRONT}?.names[0] === '更新入场指引先完成' && !document.querySelector('${SCENE}[aria-busy]')`);
+    assert.equal(await theirs(), 1);
+    await click(`${SCENE} [data-mt-scene=unset]`);
+    await waitFor(`${FRONT}?.acts[1] === '不设先后顺序'`);
+    assert.deepEqual(await f.kinds(), ["contention open"]);
+    await shut();
+    await waitFor(`${away} && document.querySelectorAll('${FACE} [data-stop=next]').length === 1`);
   });
 
-  await t.test("the other goes first: this one stands aside where it was said, waits for nobody meanwhile, and is still behind after a reload", async () => {
-    assert.equal(await theirs(), 2);
-    await click(`${REL} [data-mt-order][data-mt-before="${guide}"]`);
-    await waitFor(`!!document.querySelector('${FACE} [data-stop=kept] [data-mt-unlink]')`);
-    assert.deepEqual(await said(`${FACE} [data-stop=kept] .mt-rel-words`), ["「报名页加场次」排到「更新入场指引」后面了，它做完就来找你。"]);
+  await t.test("the other goes first: this one is behind it, waits for nobody meanwhile, and is still behind after a reload", async () => {
+    await waitFor(`${NOW} === '把入口改到东门' && !document.querySelector('[data-calm]')`);
+    await click(LINK); await waitFor(`!${away}`);
+    await key("Enter", 13);
+    await waitFor(`${away} && document.querySelector('${LINK}')?.textContent === '先完成「更新入场指引」'`);
+    await waitFor("document.querySelector('.mt-threads').checkVisibility()");
+    assert.equal(await evaluate(KEPT_IN), true, "back on the page they are drawn together as before");
     assert.equal(await theirs(), 1);
-    assert.deepEqual(await said(`${FACE} [data-stop=ahead] .mt-row`), ["前一件做完后报名页加场次在等「更新入场指引」，点击立即处理"]);
-    assert.ok((await said(`${FACE} [data-stop=now] .mt-after li`)).includes("「报名页加场次」等这件事做完就轮到"));
-    await shot("rel-3-kept");
+    assert.deepEqual(await said(`${FACE} [data-stop=ahead] .mt-row`), ["完成后提醒报名页加场次"]);
+    assert.ok((await said(`${FACE} [data-stop=now] .mt-after li`)).includes("标为完成后，提醒你处理「报名页加场次」"));
+    await shot("link-4-ordered");
     await f.reloadPage();
-    await waitFor(`${NOW} === '把入口改到东门' && !!document.querySelector('${FACE} [data-stop=ahead]')`);
+    await waitFor(`${NOW} === '把入口改到东门' && document.querySelector('${LINK}')?.textContent === '先完成「更新入场指引」'`);
     assert.equal(await theirs(), 1);
-    assert.equal(await evaluate(`!!document.querySelector('${REL}')`), false, "what was answered was seen");
     await show("all");
-    await waitFor(`document.querySelector('[data-mt-item="${signup}"] .mt-item-name small')?.textContent === '在等「更新入场指引」'`);
+    await waitFor(`document.querySelector('[data-mt-item="${signup}"] .mt-link[data-at=later]')?.textContent === '先完成「更新入场指引」'`);
+    assert.deepEqual(await said(`[data-mt-item="${signup}"] .mt-item-name small`), [""], "what it waits for is said once");
     // One thing in it would open at once; with another matter to tell of, what is in it shows.
     await click(`[data-mt-open="${signup}"]`);
     await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] [data-mt-unlink]')`);
-    assert.deepEqual(await said(`[data-mt-item="${signup}"] [data-mt-other]`), ["在等「更新入场指引」先后 · 你排的"]);
-    await shot("rel-4-inside");
+    assert.deepEqual(await said(`[data-mt-item="${signup}"] .mt-inside [data-mt-link]`), ["等待「更新入场指引」完成先后顺序 · 由你设定"]);
+    await shot("link-5-inside");
+    await click(`[data-mt-item="${signup}"] .mt-inside [data-mt-link]`);
+    await waitFor(`${FRONT}?.names[0] === '更新入场指引先完成'`);
+    await shut(); await waitFor(away);
+    // The project's panel has the same line; from there they come to the front of the page.
+    await click("[data-bar-menu=projects]");
+    await waitFor("[...document.querySelectorAll('.ml-path .mt-link')].some(one => one.checkVisibility())");
+    await evaluate("[...document.querySelectorAll('.ml-path .mt-link')].find(one => one.checkVisibility()).click()");
+    await waitFor(`${FRONT}?.names[0] === '更新入场指引先完成'`);
+    await shut(); await waitFor(away);
+  });
+
+  await t.test("in a narrow window the words stand under the first one and nothing is wider than the page", async () => {
+    await show("line");
+    await f.setViewport(390, 844);
+    await waitFor(`document.querySelector('${FACE} .mt-link[data-at=first]')?.checkVisibility() && !document.querySelector('${LINK}').checkVisibility()`);
+    assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+    await shot("link-6-narrow");
+    await click(`${FACE} .mt-link[data-at=first]`);
+    await waitFor(stands);
+    assert.equal(await evaluate("document.querySelector('.mt-scene').scrollWidth <= innerWidth && [...document.querySelectorAll('.mt-scene button')].every(one => one.getBoundingClientRect().right <= innerWidth)"), true);
+    await shot("link-7-narrow-front");
+    await shut(); await waitFor(away);
+    await f.setViewport(1280, 860);
   });
 
   await t.test("with nobody on the first any more the person is asked about it; done, the other comes up and says why", async () => {
@@ -143,23 +205,22 @@ test("122-3 two matters change one thing: said once under the later one, put in 
     const answered = await post<{ error?: string }>(`assistant/works/${first}/answer`, { request_id: randomUUID(), run_id, pending_id: question!.pending_id, pending_revision: question!.pending_revision, answers: [{ question: 0, value: "门口" }] });
     assert.equal(answered.error, undefined, JSON.stringify(answered));
     await waitWork(f, first, view => view.work.state === "completed");
-    await show("line");
     await waitFor(`${NOW} === '更新入场指引' && !document.querySelector('[data-calm]')`);
-    assert.deepEqual(await said(`${FACE} [data-stop=now] .mt-lead :is(b, span)`), ["有事在等它", "「报名页加场次」要等这件事做完。", "稍后处理"]);
+    assert.deepEqual(await said(`${FACE} [data-stop=now] .mt-lead :is(b, span)`), ["确认是否完成", "「报名页加场次」正在等待「更新入场指引」完成。", "稍后处理"]);
     await waitFor(`!!document.querySelector('${FACE} [data-stop=now] .mt-thing')`);
-    await shot("rel-5-waited");
+    await shot("link-8-waited");
     await click(`${FACE} [data-stop=now] [data-mt-done="${guide}"]`);
     await waitFor(`${NOW} === '加上两个场次'`);
-    assert.deepEqual(await said(`${FACE} [data-stop=now] .mt-lead b`), ["轮到它了"]);
-    assert.match((await said(`${FACE} [data-stop=now] .mt-lead span`))[0]!, /^「更新入场指引」做完了。/u);
-    await shot("rel-6-turn");
+    assert.deepEqual(await said(`${FACE} [data-stop=now] .mt-lead :is(b, span)`), ["前置事项已完成", "「更新入场指引」已完成，可以继续处理。", "稍后处理"]);
+    assert.equal(await evaluate(`!!document.querySelector('${FACE} .mt-link')`), false, "there is nothing left between them");
+    await shot("link-9-turn");
   });
 });
 
-test("122-3 what a conversation worked from changes for another matter: the person is told, looks at it beside the page, and hears of it again only when it changes again", { timeout: 240_000 }, async t => {
+test("122-3 what a conversation worked from changes for another matter: the person is told, opens it beside the page, and once checked hears of it again only when it changes again", { timeout: 240_000 }, async t => {
   const f = await opened(t);
   if (!f) return;
-  const { evaluate, waitFor, click, said, show, shot } = f;
+  const { evaluate, waitFor, click, said, show, shot } = f, away = "document.querySelector('.mt-scene').hidden";
   const guide = await f.matter("改活动方案"), signup = await f.matter("报名页"), plan = await f.todo("活动方案"), draft = await f.todo("报名页草稿");
   await f.post("mainline/holds/bind", { subject: plan, target: { kind: "work_item", id: guide } });
   await f.talk(signup, "照方案改报名页", draft, "两个场次。", undefined, [{ material_id: "plan", kind: "object", title: "活动方案", explicit: true, object: { ...plan, title: "活动方案" },
@@ -169,18 +230,20 @@ test("122-3 what a conversation worked from changes for another matter: the pers
   await show("all");
   await waitFor(`!!document.querySelector('[data-mt-item="${signup}"]')`);
   await change("改成周日。");
-  await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-rel [data-mt-look]')`);
-  assert.deepEqual([await f.kinds(), await said(`${REL} .mt-rel-words > span`), await said(`${REL} .mt-rel-acts button`)], [["affected open"], ["照着做的《活动方案》刚改过。"], ["去看看", "不用"]]);
-  await click(`${REL} [data-mt-why]`);
-  await waitFor(`!!document.querySelector('${REL} dl')`);
-  assert.deepEqual(await said(`${REL} dd`), ["「报名页」的对话拿它当材料", "「改活动方案」的对话改了它"]);
-  await shot("rel-7-affected");
-  await click(`${REL} [data-mt-look]`);
-  await waitFor(`!!document.querySelector('${REL} [data-mt-back-to]') && document.querySelectorAll('[data-tab-pane]:not([hidden])').length === 2`);
-  assert.deepEqual(await said(`${REL} .mt-rel-words`), ["看过了，它再改才会再提。"]);
-  assert.equal(await evaluate(`document.querySelector('${FACE}').checkVisibility()`), true, "it opened beside the page, which stays");
-  await shot("rel-8-looked");
+  await waitFor(`!!document.querySelector('[data-mt-item="${signup}"] .mt-link')`);
+  assert.deepEqual([await f.kinds(), await said(LINK)], [["affected open"], ["引用的「活动方案」已修改"]]);
+  await click(LINK); await waitFor(`!${away}`);
+  assert.deepEqual(await evaluate(FRONT), { names: ["改活动方案今天 HH:MM 修改", "报名页今天 HH:MM 引用"], on: "报名页", about: ["「报名页」引用的内容已修改", "活动方案"],
+    says: ["由对话「照方案改报名页」引用，用的是修改前的版本。", "请核对「报名页」是否需要跟着修改。"], acts: ["打开「活动方案」", "标为已核对"] });
+  await waitFor("!document.querySelector('.system-work-surface[data-system-owner=matters]').getAnimations({ subtree: true }).length");
+  await shot("link-10-affected");
+  await click(`${SCENE} [data-mt-scene=thing]:not(.mt-scene-thing)`);
+  await waitFor("document.querySelectorAll('[data-tab-pane]:not([hidden])').length === 2");
+  assert.deepEqual([await evaluate(`document.querySelector('${SCENE}').checkVisibility()`), await f.kinds()], [true, ["affected open"]], "it opened beside the page, which stays as it was, and only the person says that they checked it");
+  await shot("link-11-beside");
+  await click(`${SCENE} [data-mt-scene=pass]`);
+  await waitFor(`${away} && [...document.querySelectorAll('${FACE} .mt-link')].some(one => one.textContent.startsWith('已核对'))`);
   await change("改回周六。");
   await show("line"); await show("all");
-  await waitFor(`!!document.querySelector('${REL} [data-mt-look]')`);
+  await waitFor(`[...document.querySelectorAll('${FACE} .mt-link')].some(one => one.textContent === '引用的「活动方案」已修改')`);
 });

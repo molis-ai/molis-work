@@ -95,7 +95,7 @@ export const relationActions = {
     output_schema: { type: "object", properties: { relations: { type: "array", items: RELATION_SCHEMA }, since: at,
       missing: { type: "array", items: { type: "object", properties: { code: { enum: ["off", "paused", "lost", "expired", "unread"] }, from: at, to: at }, required: ["code"] } } }, required: ["relations", "since", "missing"] } } } as ActionDefinition<RelationsFindRequest, RelationsFindResult>,
   decide: { capability_id: "relations.decide", operation: "command", action: { ...settles,
-    title: "Settle how two work items are related", description: "Record the person's answer to one relation from relations.find: put one work item before the other (choice first, with its item_id in first), or put the relation away (dismiss). Use only when the person says so. Refused once what it rests on has changed.",
+    title: "Settle how two work items are related", description: "Record the person's answer to one relation from relations.find: put one work item before the other (choice first, with its item_id in first; an order they set can be turned round the same way), or put the relation away (dismiss). Use only when the person says so. Refused once what it rests on has changed.",
     input_schema: inputSchemaFor<RelationDecideRequest>()({ type: "object", properties: { relation_id: id, choice: { enum: ["first", "dismiss"] }, first: id }, required: ["relation_id", "choice"] } as const),
     output_schema: { type: "object", properties: { relation_id: id, state: { enum: ["linked", "dismissed"] } }, required: ["relation_id", "state"] },
     undo: { capability_id: "relations.undo", input: { relation_id: "relation_id" } } } } as ActionDefinition<RelationDecideRequest, RelationDecideResult>,

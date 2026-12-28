@@ -180,10 +180,10 @@ export async function decideRelation(caller: ActionExecutionContext, client: Act
   const { matters, open, candidates } = await candidatesNow(caller, client, ports, relations), candidate = candidates.find(({ relation_id }) => relation_id === request.relation_id);
   const names = namesFor(caller, client, matters), one = candidate && await tell(candidate, open, names), first = request.choice === "first" ? request.first : null;
   if (!one && names.failed()) throw mainlineErrors.source_unavailable("What the relation is about cannot be read now", { key: "workbench.mainline.error.relation-unread" });
-  const orders = one?.kind === "contention" && (first === one.a.item_id || first === one.b.item_id);
+  const orders = (one?.kind === "contention" || one?.state === "linked") && (first === one.a.item_id || first === one.b.item_id);
   // Only what is still for the person to settle, and only an answer it can be given: nothing is asked about two matters that merely share something. An
-  // order they made may be put away as well: each goes its own way then, and it is not asked again. Taken back, it is.
-  if (!candidate || !one || one.state !== "open" && !(one.state === "linked" && request.choice === "dismiss") || one.kind === "related" || first === undefined || first !== null && !orders) {
+  // order they made may be turned round, or put away as well: each goes its own way then, and it is not asked again. Taken back, it is.
+  if (!candidate || !one || one.state !== "open" && one.state !== "linked" || one.kind === "related" || first === undefined || first !== null && !orders) {
     throw mainlineErrors.relation_changed("The relation no longer stands as it was shown", { key: "workbench.mainline.error.relation-changed" });
   }
   // What they say last holds: a matter they had chosen to do first now waits for the other one.

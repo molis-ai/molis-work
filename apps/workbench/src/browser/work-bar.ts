@@ -559,7 +559,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     changed(run) { mattersListeners.add(run); return () => { mattersListeners.delete(run); }; },
     questions: list => tasks.asked(list),
     putOff: (step, from, within) => { void putOffs.later(waitingStep(step))(from, within, () => {}); },
-    passOver: step => putOffs.put(waitingStep(step), NOTIFICATION_LATER_CHANGED),
+    passOver: (step, until = NOTIFICATION_LATER_CHANGED) => putOffs.put(waitingStep(step), until),
     takeBack: putOffs.back,
   };
   return {

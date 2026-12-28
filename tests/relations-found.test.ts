@@ -104,6 +104,9 @@ test("122-3 two conversations change one note of an unknown plugin; the person s
   assert.ok(kept?.includes("guide") && !kept.includes("入场指引"), "the answer is kept by reference, without the name of anything (MLN-12)");
   const linked = (await f.find()).relations;
   assert.deepEqual(linked.map(({ kind, state, a, b }) => [kind, state, a.item_id, b.item_id]), [["order", "linked", entry, signup]]);
+  await f.decide({ relation_id: clash!.relation_id, choice: "first", first: signup });
+  assert.deepEqual((await f.find()).relations.map(({ a, b }) => [a.item_id, b.item_id]), [[signup, entry]], "turned round, it is the same relation");
+  await f.decide({ relation_id: clash!.relation_id, choice: "first", first: entry });
   await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: entry, completed: true });
   assert.equal((await f.find()).relations[0]?.first_done, true, "the first is done: it is the other one's turn");
   await f.client.invoke(f.person, mainlineItemActions.complete, { item_id: entry, completed: false });

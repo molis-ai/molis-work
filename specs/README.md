@@ -16,6 +16,8 @@
 
 ## 在做的
 
+- [官方插件统一目录](official-plugin-directory/spec.md) 覆盖工作台搜索、正文完整列表与插件专用视图。
+
 - [三语用户文案与模型指令治理](language-quality/spec.md)
 - [角色设置里的侧影与编辑](character-creation/spec.md) 覆盖名单预览、新建、编辑原件与项目角色、保存和撤销。
 

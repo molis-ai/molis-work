@@ -10,7 +10,7 @@ import { ActionError, defineFragmentOffersAction, FRAGMENT_ANY_OBJECT } from "@m
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { bindDirectoryListHandler, directoryList, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { bindDirectoryListHandler, directoryList, titleDirectory, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { attachmentFilesByOwner } from "@molis-ai/molis-work-service-materials";
@@ -31,6 +31,24 @@ test("a directory keeps the plugin's order, stops where its room ends and says h
   assert.deepEqual(directoryList([{ title: "Empty", rows: [] }], 10), { sections: [], more: 0 }, "a section without rows leaves no heading");
 });
 
+test("the full title directory matches before counting and paging across sections", () => {
+  const source = [{ rows: rows(...Array.from({ length: 65 }, (_, i) => "Earlier " + i)) },
+    { title: "One", rows: [{ id: "a", title: "Plan", state: "waiting" as const }, { id: "b", title: "PLAN", state: "running" as const }] },
+    { title: "Two", rows: [{ id: "c", title: "Next plan", state: "waiting" as const }] }];
+  const query = { limit: 1, search: " pLan ", filters: [{ id: "state", value: "waiting" }] };
+  const first = titleDirectory(source, query, { states: ["waiting"] });
+  assert.deepEqual(first.sections, [{ title: "One", rows: [{ id: "a", title: "Plan", state: "waiting" }] }]);
+  assert.equal(first.more, 1);
+  const rest = titleDirectory(source, { ...query, offset: 1 }, { states: ["waiting"] });
+  assert.deepEqual(rest.sections, [source[2]]);
+  assert.equal(rest.more, 0);
+  const empty = titleDirectory(source, { ...query, search: "missing" }, { states: ["waiting"] });
+  assert.deepEqual(empty.sections, []);
+  assert.equal(empty.more, 0);
+  assert.deepEqual(empty.tools, first.tools);
+  assert.equal(titleDirectory(source, { limit: 60 }).more, 8);
+});
+
 test("a directory is the person's own read with the platform's types and schemas", () => {
   const list = defineDirectoryListAction("notes.directory.list", ["notes:read"]);
   assert.deepEqual(inspectActionDeclarations([list], undefined), []);
@@ -39,7 +57,7 @@ test("a directory is the person's own read with the platform's types and schemas
   }
 });
 
-test("the workbench asks only the plugins in front, draws folders as sections and gives nothing for a plugin without a directory", { timeout: 120_000 }, async t => {
+test("the workbench asks only the plugins in front, draws folders as sections and omits an inactive plugin", { timeout: 120_000 }, async t => {
   const home = await serveHomeRuntime(t), pages = builtinPluginUuid("pages"), diff = builtinPluginUuid("diff");
   const project = await home.project("Directory", [pages]);
   const at = `/projects/${project.project_id}`, post = async <T>(path: string, body: unknown): Promise<T> => {
@@ -57,6 +75,11 @@ test("the workbench asks only the plugins in front, draws folders as sections an
   assert.deepEqual(groups.map(group => [group.plugin, group.more, group.sections.map(section => [section.title, section.rows.map(row => row.title)])]),
     [[pages, 0, [[undefined, ["Loose"]], ["Venue", ["Gate"]]]]]);
   assert.equal(((await read([pages], 1)).groups[0] as { more: number }).more, 1);
+  const results = await post<{ groups: { tools: { search: string }; sections: { title: string; rows: { title: string }[] }[] }[] }>(
+    "/api/directory/list", { plugins: [pages], limit: 1, queries: [{ plugin: pages, search: "gAtE" }] });
+  const hit = results.groups[0]!;
+  assert.deepEqual(hit.sections.map(section => [section.title, section.rows.map(row => row.title)]), [["Venue", ["Gate"]]]);
+  assert.ok(hit.tools.search.trim());
   assert.deepEqual((await read([])).groups, [], "nothing in front, nothing asked");
 });
 

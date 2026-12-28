@@ -9303,7 +9303,7 @@
     "workbench.settings-connector-local.isolated-note": "ネットワークは使用できますが、変更できるのは作業フォルダーと専用フォルダーのみで、一般的な鍵ファイルは読み取れません。チェックを外すと、これらの隔離制限が解除されます。",
     "workbench.settings-connector-local.review-program-start-once-verified-will-join": "起動するプログラムを確認してください。検証に通ると、ツールが外部接続に加わります。ここで業務の操作は実行されません。",
     "workbench.settings-connector-request.cancel-connection-request": "この接続リクエストをキャンセル",
-    "workbench.settings-connector-request.client-not-connected-check-sign-in-retry": "クライアントの接続はまだ完了していません。サインイン状態を確認してから、もう一度お試しください。",
+    "workbench.settings-connector-request.client-not-connected-check-sign-in-retry": "アカウントを接続できませんでした。コマンドラインツールでサインインの状態とアクセス権限を確認し、もう一度お試しください。",
     "workbench.settings-connector-request.complete-step-here-credentials-kept-out-assistant-conversation": "この画面でご本人の操作を完了してください。認証情報がアシスタントの会話に入ることはありません。",
     "workbench.settings-connector-request.connection-request-did-not-complete-return-conversation-check": "この接続リクエストは完了しませんでした。元の会話に戻って状態を確認するか、もう一度準備してください。",
     "workbench.settings-connector-request.connection-request-no-longer-active": "この接続リクエストは現在無効です",

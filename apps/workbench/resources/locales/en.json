@@ -10221,7 +10221,7 @@
     "workbench.settings-connector-local.isolated-note": "The program can use the network. It can only change files in its working folder and its own folder. It can’t read common key files. Clearing this option removes these isolation limits.",
     "workbench.settings-connector-local.review-program-start-once-verified-will-join": "Review the program before starting it. Verification starts the program without calling its tools. Once verified, those tools appear in External connections.",
     "workbench.settings-connector-request.cancel-connection-request": "Cancel this connection request",
-    "workbench.settings-connector-request.client-not-connected-check-sign-in-retry": "The client hasn’t finished connecting. Check its sign-in status, then try again.",
+    "workbench.settings-connector-request.client-not-connected-check-sign-in-retry": "Couldn’t connect your account. Check your sign-in status and access permissions in the command-line tool, then try again.",
     "workbench.settings-connector-request.complete-step-here-credentials-kept-out-assistant-conversation": "Complete this step here. Credentials are kept out of the assistant conversation.",
     "workbench.settings-connector-request.connection-request-did-not-complete-return-conversation-check": "This connection request did not complete. Return to the conversation to check its status or prepare another request.",
     "workbench.settings-connector-request.connection-request-no-longer-active": "This connection request is no longer active",

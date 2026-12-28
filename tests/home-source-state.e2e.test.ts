@@ -3,6 +3,8 @@ import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { pageText } from "./fixtures/page-text.js";
 
+interface HomeNotice { label: string; message: string; fits: boolean; recent: string }
+
 test("Home lets the person re-read incomplete sources at both widths", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null);
   if (!b) return;
@@ -34,7 +36,7 @@ test("Home lets the person re-read incomplete sources at both widths", { timeout
     await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + b.projectId + "/" }, b.sessionId));
     await b.waitFor(`document.querySelector('${refresh}')?.checkVisibility()`, 25_000);
     const read = await b.evaluate<number>("window.fullReads");
-    const observed = await b.evaluate<{ label: string; message: string; fits: boolean; recent: string }>(`(() => {
+    const observed: HomeNotice = await b.evaluate<HomeNotice>(`(() => {
       const row = document.querySelector('${notice}'), rect = row.getBoundingClientRect();
       return { label: row.querySelector("button").textContent, message: row.innerText, fits: rect.left >= 0 && rect.right <= innerWidth && row.scrollWidth <= row.clientWidth + 1,
         recent: document.querySelector('[data-home-group="since"]')?.innerText ?? "" };

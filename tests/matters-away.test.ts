@@ -27,11 +27,16 @@ function page() {
 }
 
 test("what the settings take back is asked for again at once, not at the next minute", async () => {
-  const { away, calls, allowed } = page();
+  const { away, calls, allowed } = page(), first = globalThis.window;
   await allowed();
   assert.equal(calls.length, 0, "a page that was never looked at asks nothing");
   void away.now(); await calls[0]!.answer([project("甲")]);
   assert.deepEqual([away.ready(), calls.map(one => one.body.fresh)], [true, [false, true]]);
+  const other = page();
+  void other.away.now(); await other.calls[0]!.answer([project("甲"), project("乙", { line: null })]);
+  await other.allowed();
+  assert.deepEqual([other.away.ready(), other.calls.length], [false, 3], "also while one that was never kept is still being read");
+  Object.assign(globalThis, { window: first });
   await allowed();
   await calls[2]!.answer([]);
   assert.deepEqual(away.read()!.projects, [], "gone, whatever the one before still says");

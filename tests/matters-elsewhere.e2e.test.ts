@@ -112,7 +112,7 @@ test("122-3 the personal space: other projects are chosen at the front of the pa
     await page.setViewport(390, 844);
     await click("[data-mt-away]");
     await waitFor(`!!document.querySelector('${SCENE}:not([hidden]) [aria-pressed=true]')`);
-    assert.equal(await evaluate(`(() => { const scene = document.querySelector('${SCENE}'), names = scene.querySelector('.mt-scene-names').getBoundingClientRect(), side = scene.querySelector('.mt-scene-side').getBoundingClientRect(); return side.top >= names.bottom && scene.scrollWidth <= scene.clientWidth && document.documentElement.scrollWidth <= innerWidth; })()`), true);
+    assert.equal(await evaluate(`(() => { const scene = document.querySelector('${SCENE}'), names = scene.querySelector('.mt-scene-names').getBoundingClientRect(), side = scene.querySelector('.mt-scene-side').getBoundingClientRect(); return side.top >= names.bottom && scene.querySelector('.mt-scene-acts .mw-btn, .mt-scene-acts button').getBoundingClientRect().bottom <= innerHeight - 116 && scene.scrollWidth <= scene.clientWidth && document.documentElement.scrollWidth <= innerWidth; })()`), true);
     await shot("away-6-narrow");
     await key("Escape"); await waitFor(`document.querySelector('${SCENE}').hidden`);
     await shot("away-7-narrow-line");

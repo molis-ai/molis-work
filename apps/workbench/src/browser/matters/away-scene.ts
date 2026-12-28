@@ -84,7 +84,7 @@ export function createAwayScene(ports: AwayScenePorts) {
     scene.toggleAttribute("data-spread", !narrow);
     for (const [name, value] of [["--mt-scene-x", x], ["--mt-scene-end", wide - end], ["--mt-scene-names", narrow ? room : Math.round(room * .36)], ["--mt-scene-side", narrow ? room : Math.round(room * .53)], ["--mt-scene-head", head.top + 30 + (head.height - 38) / 2], ["--mt-scene-top", head.bottom]] as const) page!.style.setProperty(name, `${value}px`);
     for (const name of names()) { let line = -1, first = 0; [...name.querySelectorAll<HTMLElement>(".mt-scene-letter")].forEach((letter, index) => { const top = letter.offsetTop + (letter.offsetParent as HTMLElement).offsetTop; if (top > line + 4) { line = top; first = index; } letter.style.setProperty("--i", String(index - first)); }); }
-    const list = scene.querySelector<HTMLElement>(".mt-scene-names")!, tall = Math.max(list.offsetHeight, narrow ? 0 : scene.querySelector<HTMLElement>(".mt-scene-side")!.offsetHeight), room_ = page!.clientHeight - BAR - head.bottom;
+    const list = scene.querySelector<HTMLElement>(".mt-scene-names")!, side = scene.querySelector<HTMLElement>(".mt-scene-side")!.offsetHeight, tall = narrow ? list.offsetHeight + side : Math.max(list.offsetHeight, side), room_ = page!.clientHeight - BAR - head.bottom;
     // In the upper half of what is free, and from its top once they fill it.
     scene.style.setProperty("--mt-away-top", `${Math.round(head.bottom + Math.max(20, room_ * .42 - tall / 2))}px`);
     const block = box(list); at = { rail: narrow ? left + 4 : left + 10, top: Math.max(head.bottom, block.top), foot: narrow ? block.bottom + 26 : page!.clientHeight - BAR };

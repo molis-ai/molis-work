@@ -39,6 +39,9 @@ export function openAssetBlob(ports: AssetReaderPorts, caller: ActionCallContext
     async bytes() {
       const chunks: Uint8Array[] = [];
       for await (const chunk of stream()) chunks.push(chunk);
+      // Finishing and closing the stream can yield after the final chunk, even for a one-chunk file.
+      caller.signal?.throwIfAborted();
+      admitted();
       return Buffer.concat(chunks);
     },
   };

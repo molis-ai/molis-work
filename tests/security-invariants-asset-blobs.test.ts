@@ -408,3 +408,25 @@ test("S-asset-bytes moving an asset out of the readable partition stops delivery
     await assert.rejects(stream.next(), REFUSED);
   } finally { await stream.return?.(); }
 });
+
+for (const change of ["move", "cancel"] as const) {
+  test(`S-asset-bytes a last-chunk ${change} prevents delivery of a buffered short body`, async t => {
+    const { home, permissions, store, keep } = await rig(t);
+    await keep(V1, "短正文");
+    const call = new AbortController();
+    let reading = false, changed = false;
+    const handle = openAssetBlob({ homeDirectory: home, permissions: () => ({ check(input) {
+      const decision = permissions.check(input);
+      // Leave the synchronous open and start alone. Lose access just after the chunk passed its check, before EOF.
+      if (reading && !changed) queueMicrotask(() => {
+        if (change === "move") changed = store.relocate(PAGES, [V1], "project-b") === 1;
+        else { call.abort(); changed = true; }
+      });
+      return decision;
+    } }) }, inSpace(PERSONAL_SPACE_PROJECT_ID, plugin(PAGES), { signal: call.signal }), V1);
+    const pending = handle.bytes();
+    reading = true;
+    await assert.rejects(pending, change === "move" ? REFUSED : { name: "AbortError" });
+    assert.equal(changed, true);
+  });
+}

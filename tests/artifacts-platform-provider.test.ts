@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
@@ -187,4 +187,36 @@ test("a broken plugin ledger does not turn an incomplete list of references into
     assert.equal(current.incomplete, true);
     assert.match(display(current), /data-artifact-reference-retry/);
   } finally { library.close(); }
+});
+
+test("a foreign closed WAL library is refused before the reference list can create sidecars", async t => {
+  const home = await mkdtemp(join(tmpdir(), "artifact-refs-home-"));
+  const other = await mkdtemp(join(tmpdir(), "artifact-refs-other-"));
+  t.after(async () => {
+    await rm(home, { recursive: true, force: true });
+    await rm(other, { recursive: true, force: true });
+  });
+  const { db, artifacts } = await openProject(home);
+  t.after(() => db.close());
+  const plugin = goalsManifest.plugin_uuid;
+  const watch = watchPluginManifests({
+    alive: () => true, effectiveManifests: () => [goalsManifest], knownPluginIds: () => [plugin],
+  }, projectId, home);
+  t.after(watch);
+  const foreign = partitionPluginScope(other, projectId, plugin, plugin);
+  await mkdir(dirname(foreign.libraryPath()), { recursive: true });
+  openPartitionLibrary({ homeDirectory: other, partitionRoot: foreign.root, pluginUuid: plugin }).close();
+  const file = partitionPluginScope(home, projectId, plugin, plugin).libraryPath();
+  await mkdir(dirname(file), { recursive: true });
+  await copyFile(foreign.libraryPath(), file);
+  const original = await readFile(file);
+  assert.deepEqual([...original.subarray(18, 20)], [2, 2], "fixture must use WAL");
+  const before = (await readdir(dirname(file))).sort();
+  const actions = new ActionService();
+  actions.registerProvider(hostRegistration(artifacts, db, home));
+  const { version_uuid } = artifacts.query.listArtifacts(projectId)[0]!;
+  const result = await typedActionClient(actions).invoke(person, artifactsActions.links, { reference: { version_uuid } });
+  assert.deepEqual(result, { plugins: [], other: 0, incomplete: true });
+  assert.deepEqual((await readdir(dirname(file))).sort(), before);
+  assert.deepEqual(await readFile(file), original);
 });

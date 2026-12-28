@@ -15,7 +15,7 @@ import {
   type ArtifactActionPorts, type ArtifactLinkKinds, type ArtifactPluginInput,
 } from "@molis-ai/molis-work-module-artifacts";
 import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
-import { assertExistingHomeSpace, openHomeSqliteFile, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { assertExistingHomeSpace, assertExistingHomeSpacePreflight, openHomeSqliteFile, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { documentImportConnections, documentImportConnectionStatus, documentImportOffers, importLocalArtifactDocument, readProjectReference } from "./artifact-document-import.js";
 import { artifactLinkKinds, artifactLinkSubjectActions, artifactProducerSources } from "./artifact-type-registry.js";
 import { projectArtifactDeclaration } from "./version-bodies.js";
@@ -177,6 +177,8 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
         if (!stat) continue;
         if (!stat.isFile() || stat.nlink !== 1 || !stat.size) { onIncomplete?.(); continue; }
         for (const suffix of ["-wal", "-shm", "-journal"]) assertOwnPartitionFile(home, runtime.project_id, file + suffix);
+        // Refuse a foreign closed WAL store before SQLite can create sidecars. Live readers still check the actual connection below.
+        assertExistingHomeSpacePreflight(file, home);
         const db = openHomeSqliteFile(file, { readOnly: true });
         try {
           assertExistingHomeSpace(db, file, home);

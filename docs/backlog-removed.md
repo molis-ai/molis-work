@@ -34,6 +34,7 @@
 | BL-949 | 委托验收通过 | 2026-12-26，[从模型设置返回保留资料选择](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-951 | 委托验收通过 | 2026-12-26，[标签组的层级与颜色，仅 PTG-10](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-995 | 委托验收通过 | 2026-12-26，[首个项目前后的判断规则](qa/2026-12-26/backlog-acceptance.md)。 |
+| BL-onboarding-journeys-project-deleted | 已实现并删除 | 2026-12-27，删项目时引导忘掉它的记录，随后由引导自己的定期清理立即删掉暂存文件；没有 Host 在运行时，下次启动清掉。没有改用 `blobs/`：那里按成果保管原件，不适合临时副本 |
 | BL-assistant-maximized | 委托验收通过 | 2026-12-26，[助理最大化与还原 WLN-41～45](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-b47-package-install-discard-kept-data | 旧要求已替换 | 2026-12-26，[按插件 UUID 重装并沿用已保留数据](qa/2026-12-26/backlog-acceptance.md)。 |
 | BL-b91b1-sessions-workbench-organize-entry | 委托验收通过 | 2026-12-26，[外部会话在项目内整理 SRB-19～21](qa/2026-12-26/backlog-acceptance.md)。 |

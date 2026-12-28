@@ -315,7 +315,13 @@ test("S-plugin-connection-card ASC-68 C3-10 connecting, choosing, logging in aga
   const once = records(c.f.home);
   assert.equal((await c.card(recordsPage, { operation: "bind", target, connection_id: first.connection_id })).status, 200);
   assert.equal(records(c.f.home), once, "the same choice again writes nothing");
-  await refusedWith(await c.card(recordsPage, { operation: "bind", target, connection_id: second.connection_id }), 409, "host.connection_need.account_bound");
+  const conflict = await c.card(recordsPage, { operation: "bind", target, connection_id: second.connection_id });
+  await refusedWith(conflict.clone(), 409, "host.connection_need.account_bound");
+  const detail = await conflict.json() as { text_key: string; error: string };
+  const say = pageTextForPacks("zh", [shippedPagePack("workbench", "zh")]);
+  assert.equal(detail.text_key, "workbench.plugin-slots.error.already-bound");
+  assert.equal(detail.error, say("workbench.plugin-slots.error.already-bound"));
+  assert.equal(records(c.f.home), once, "the refused second choice didn't replace or change the account");
   // Logging in again: only the account this place uses, one authorization record each time.
   const authorizations = count("SELECT COUNT(*) AS n FROM connector_authorization_results");
   await refusedWith(await c.card(recordsPage, { operation: "prepare", target, connection_id: second.connection_id }), 409, "host.connection_need.account_bound");
@@ -380,5 +386,35 @@ test("ASC-71 the account, other-account and key steps all say what will use the 
     for (const stage of ["ask", "running", "unsupported"] as const) {
       assert.equal(connectionNeedHtml(say, "Feed", view(stage, slot)).includes(SCOPE), false, `${locale} ${stage}`);
     }
+  }
+});
+
+test("the card describes the method known at this step, including replacement of a pasted key", () => {
+  const target = { kind: "slot", slot_id: "files" } as const;
+  const base = { note: "", danger: false, busy: false, answered: false, accounts: [] };
+  const service_title = "Files & Docs", label = "A < B";
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const say = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
+    const ask = { ...base, stage: "ask", read: { service_title, connection: null } } as const;
+    const plugin = connectionNeedHtml(say, "Feed", { ...ask, target });
+    const prepared = connectionNeedHtml(say, "Feed", ask);
+    assert.notEqual(plugin, prepared, "the plugin does not know which method the host will prepare");
+    const rendered = (auth_method: string) => connectionNeedHtml(say, "Feed", {
+      ...base, target, stage: "expired", read: { service_title, connection: { label, auth_method } },
+    });
+    const token = rendered("token"), oauth = rendered("oauth");
+    assert.notEqual(token, oauth, "a key update does not sign in through the browser");
+    for (const html of [token, oauth]) assert.ok(html.includes(escapeHtml(label)), locale);
+    const login = escapeHtml(say("workbench.connection-need-card.sign-again-account", { account: label }));
+    assert.ok(oauth.includes(login));
+    assert.ok(!token.includes(login));
+    const key = connectionNeedHtml(say, "Feed", { ...ask, stage: "key", target });
+    assert.ok(key.includes(escapeHtml(say("common.control.save"))), locale);
+    const unsupported = connectionNeedHtml(say, "Feed", { ...ask, stage: "unsupported", target });
+    assert.ok(unsupported.includes(escapeHtml(say("workbench.connection-need-card.name-can-t-be-connected-here-one-step", { name: service_title }))), locale);
+    assert.ok(unsupported.includes(escapeHtml(say("workbench.connection-need-card.open-service-connections"))), locale);
+    const choose = connectionNeedHtml(say, "Feed", { ...ask, stage: "choose", target });
+    assert.ok(!choose.includes('data-framed-control="other"'));
+    assert.ok(!say("workbench.plugin-slots.error.already-bound").includes(say("workbench.connection-need-card.use-another")), locale);
   }
 });

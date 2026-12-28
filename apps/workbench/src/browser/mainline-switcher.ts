@@ -408,7 +408,7 @@ export function mountMainlineSwitcher(host: MainlineSwitcherHost) {
     openObject: host.openObject, openPage: () => { openMatters(); leaveMenu(); },
     openPlace: place => { actions.openPlace(place); leaveMenu(); },
     ask: (words, id) => { leaveMenu(); actions.ask(words, id); },
-    putIn: id => { leaveMenu(); actions.putIn(id); },
+    putIn: (id, entries) => { leaveMenu(); actions.putIn(id, entries); },
     view: { read: () => view, state: () => loadState, refresh: () => refresh(true), changed: run => { viewListeners.add(run); return () => { viewListeners.delete(run); }; } } });
   const openAll = () => { close(); openMatters(); };
   const line = slot.querySelector<HTMLElement>("[data-ml-path]")!, index = slot.querySelector<HTMLElement>("[data-ml-index]")!;

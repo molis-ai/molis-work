@@ -17,7 +17,7 @@ function contentRow(entry: MainlineContentEntryView, at: number, host: MattersHo
   const folder = available && entry.subject.kind === "workspace_folder";
   const plugin = available && (placeName(host.pluginTitle, entry.open?.surface) || entry.plugin_title);
   const glyph = folder ? "folder" : entry.open?.surface === "assistant" || entry.open?.surface === "discussion" ? "message" : "note";
-  return `<div class="mt-resource"><button type="button" data-ref-open="${at}" ${available ? "" : "disabled"} title="${e(title)}"${folder ? ' aria-expanded="false"' : ""}>`
+  return `<div class="mt-resource"${folder ? ` data-ref-folder="${e(entry.subject.id)}"` : ""}><button type="button" data-ref-open="${at}" ${available ? "" : "disabled"} title="${e(title)}"${folder ? ' aria-expanded="false"' : ""}>`
     + `<i data-glyph="${glyph}">${icon(glyph)}</i><span>${e(title)}</span>`
     + (folder ? icon("chevron-right") : plugin ? `<small>${e(plugin)}</small>` : "") + "</button>"
     + (entry.removable ? tool("data-ref-out", t.text("workbench.matters.take-out"), "minus", String(at)) : "") + "</div>";
@@ -94,11 +94,10 @@ export function createMatterContents(host: MattersHost) {
     trigger?.querySelector(".mt-clip")?.setAttribute("data-total", String(entries.length));
     add.disabled = false;
   };
-  const load = async () => {
-    if (!id) return;
+  const receive = async (response: Promise<Contents>) => {
     const read = ++generation;
     try {
-      const { entries: rows, suggestions } = await host.call<Contents>("/api/mainline/items/contents/view", { item_id: id });
+      const { entries: rows, suggestions } = await response;
       if (read !== generation) return;
       entries = matterThings(host.view.read(), new Map([[id, rows]]), id) ?? [];
       proposals = (suggestions ?? []).filter(one => !skipped.has(key(one)));
@@ -109,6 +108,13 @@ export function createMatterContents(host: MattersHost) {
       body.innerHTML = `<p>${e(t.text("workbench.matters.contents-failed"))}</p>` + tool("data-ref-retry", t.text("common.control.retry"), "refresh");
     }
   };
+  // A visible row and its preview refresh from the same response.
+  const read = (itemId: string) => {
+    const response = host.call<Contents>("/api/mainline/items/contents/view", { item_id: itemId });
+    if (itemId === id) void receive(response);
+    return response;
+  };
+  const load = () => { if (id) void read(id); };
   const show = (button: HTMLElement, fix: boolean) => {
     cancel();
     const next = button.dataset.mtRefs;
@@ -222,5 +228,5 @@ export function createMatterContents(host: MattersHost) {
     }, { signal });
     document.addEventListener("molis-work:work-item-holds-changed", load, { signal });
   }
-  return { mount, draw, load };
+  return { mount, draw, load, read, get itemId() { return id; } };
 }

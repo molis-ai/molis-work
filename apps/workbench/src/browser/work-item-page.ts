@@ -379,18 +379,34 @@ async function openWorkItemHoldDialog(api: MainlineApi, host: WorkItemContentsHo
 }
 
 async function openWorkItemPickObjectDialog(
-  request: UiRequest, api: MainlineApi, host: WorkItemContentsHost, itemId: string, heldEntries: readonly MainlineContentEntryView[],
+  request: UiRequest, api: MainlineApi, host: WorkItemContentsHost, itemId: string, heldEntries: readonly MainlineContentEntryView[] | undefined, name?: string,
 ): Promise<void> {
+  const dlg = document.createElement("dialog"), controller = new AbortController();
   try {
-    const sourcesRes = await request<{ sources?: Array<{ id: string; title: string; plugin_id?: string; state?: string; page?: { entries?: Array<{ title: string; subject?: ActionSubject }>; next_cursor?: string | null } }> }>(host.route("/api/side/files/sources?first_pages=1"), { method: "GET" });
-    const existingKeys = new Set(heldEntries.map((entry) => `${entry.subject.kind}|${entry.subject.id}`));
+    dlg.className = "mw-dialog ml-hold-dialog"; dlg.dataset.mainlinePickObjectDialog = "";
+    dlg.innerHTML = `<div class="ml-hold-shell"><h2>${e(uiText.text("workbench.mainline.pick-object-title"))}${name ? ` · ${e(name)}` : ""}</h2>`
+      + `<input class="mw-input" type="search" data-pick-search disabled aria-label="${e(uiText.text("workbench.mainline.search-objects"))}" placeholder="${e(uiText.text("workbench.mainline.search-objects"))}"><div class="ml-hold-list"><p role="status" class="side-ic-empty">${e(uiText.text("workbench.side-panel-files.loading-materials"))}</p></div>`
+      + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.show-more-objects"), attrs: { "data-pick-more": "" } })
+      + `<div class="ml-hold-foot">${renderButton({ variant: "secondary", size: "sm", label: uiText.text("common.control.close"), attrs: { "data-pick-close": "" } })}</div></div>`;
+    const search = dlg.querySelector<HTMLInputElement>("[data-pick-search]")!, more = dlg.querySelector<HTMLButtonElement>("[data-pick-more]")!;
+    more.hidden = true;
+    dlg.querySelector("[data-pick-close]")!.addEventListener("click", () => dlg.close());
+    dlg.addEventListener("close", () => { controller.abort(); dlg.remove(); });
+    document.body.append(dlg);
+    // Keep the target unambiguous while the project enumerates its sources. A closed picker stays closed.
+    dlg.showModal();
+    const [sourcesRes, held] = await Promise.all([
+      request<{ sources?: Array<{ id: string; title: string; plugin_id?: string; state?: string; page?: { entries?: Array<{ title: string; subject?: ActionSubject }>; next_cursor?: string | null } }> }>(host.route("/api/side/files/sources?first_pages=1"), { method: "GET", signal: controller.signal }),
+      heldEntries ?? api<{ entries: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: itemId }).then(result => result.entries),
+    ]);
+    if (!dlg.open) return;
+    search.disabled = false;
+    const existingKeys = new Set(held.map((entry) => `${entry.subject.kind}|${entry.subject.id}`));
     const objects: Array<{ title: string; group: string; subject: ActionSubject }> = [];
     for (const source of sourcesRes.sources ?? []) {
       if (source.state !== "ready") continue;
       for (const row of source.page?.entries ?? []) if (row.subject && !existingKeys.has(`${row.subject.kind}|${row.subject.id}`)) objects.push({ title: row.title, group: source.title, subject: row.subject });
     }
-    const dlg = document.createElement("dialog");
-    dlg.className = "mw-dialog ml-hold-dialog"; dlg.dataset.mainlinePickObjectDialog = "";
     const initial = objects.slice();
     const cursors = new Map((sourcesRes.sources ?? []).flatMap(s => s.page?.next_cursor ? [[s.id, s.page.next_cursor] as const] : []));
     let searchCursor: string | null = null, requestNumber = 0;
@@ -399,11 +415,6 @@ async function openWorkItemPickObjectDialog(
       ? objects.map((obj, idx) => `<div class="side-ic-row"><div class="side-ic-open"><strong>${e(obj.title)}</strong><small>${e(obj.group)}</small></div>`
         + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.put-in"), attrs: { "data-pick-obj": String(idx) } }) + `</div>`).join("")
       : `<p class="side-ic-empty">${e(uiText.text("workbench.mainline.pick-object-empty"))}</p>`);
-    dlg.innerHTML = `<div class="ml-hold-shell"><h2>${e(uiText.text("workbench.mainline.pick-object-title"))}</h2>`
-      + `<input class="mw-input" type="search" data-pick-search aria-label="${e(uiText.text("workbench.mainline.search-objects"))}" placeholder="${e(uiText.text("workbench.mainline.search-objects"))}"><div class="ml-hold-list"></div>`
-      + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.show-more-objects"), attrs: { "data-pick-more": "" } })
-      + `<div class="ml-hold-foot">${renderButton({ variant: "secondary", size: "sm", label: uiText.text("common.control.close"), attrs: { "data-pick-close": "" } })}</div></div>`;
-    const search = dlg.querySelector<HTMLInputElement>("[data-pick-search]")!, more = dlg.querySelector<HTMLButtonElement>("[data-pick-more]")!;
     const repaint = () => { dlg.querySelector(".ml-hold-list")!.innerHTML = listHtml(); more.hidden = search.value.trim() ? !searchCursor : !cursors.size; };
     const append = (row: typeof objects[number]) => {
       if (!existingKeys.has(row.subject.kind + "|" + row.subject.id) && !objects.some(o => o.subject.kind === row.subject.kind && o.subject.id === row.subject.id)) objects.push(row);
@@ -422,21 +433,19 @@ async function openWorkItemPickObjectDialog(
         } else if (extend) {
           const source = sourcesRes.sources?.find(s => cursors.has(s.id));
           if (!source) return;
-          const res = await request<{ page: NonNullable<typeof source.page> }>(host.route("/api/side/files/entries?source=" + encodeURIComponent(source.id) + "&cursor=" + encodeURIComponent(cursors.get(source.id)!)), { method: "GET" });
+          const res = await request<{ page: NonNullable<typeof source.page> }>(host.route("/api/side/files/entries?source=" + encodeURIComponent(source.id) + "&cursor=" + encodeURIComponent(cursors.get(source.id)!)), { method: "GET", signal: controller.signal });
           if (turn !== requestNumber || !dlg.open) return;
           if (res.page.next_cursor) cursors.set(source.id, res.page.next_cursor); else cursors.delete(source.id);
           for (const row of res.page.entries ?? []) if (row.subject) append({ title: row.title, group: source.title, subject: row.subject });
           initial.splice(0, initial.length, ...objects);
         } else objects.splice(0, objects.length, ...initial);
         repaint();
-      } catch (err) { if (turn === requestNumber) host.showToast(err, true); }
+      } catch (err) { if (turn === requestNumber && dlg.open) host.showToast(err, true); }
       finally { if (turn === requestNumber) more.disabled = false; }
     }
     repaint();
     more.addEventListener("click", () => void find(true));
     search.addEventListener("input", () => { searchCursor = null; if (search.value.trim()) { objects.length = 0; repaint(); } void find(false); });
-    document.body.append(dlg);
-    dlg.addEventListener("close", () => dlg.remove());
     const link = (subject: ActionSubject, button: HTMLElement) => {
       void runBusy(button, async () => {
         await api("/api/mainline/holds/bind", { subject, target: { kind: "work_item", id: itemId } });
@@ -451,13 +460,15 @@ async function openWorkItemPickObjectDialog(
           linked: subject => existingKeys.has(subject.kind + "|" + subject.id), open: (subject, _title, button) => link(subject, button) });
         return;
       }
-      if (el?.closest("[data-pick-close]")) { dlg.close(); return; }
       const btn = el?.closest<HTMLElement>("[data-pick-obj]");
       const chosen = btn?.dataset.pickObj ? objects[Number(btn.dataset.pickObj)] : undefined;
       if (btn && chosen) link(chosen.subject, btn);
     });
-    dlg.showModal();
-  } catch (error) { host.showToast(error, true); }
+  } catch (error) {
+    if (!dlg.open) return;
+    dlg.close();
+    host.showToast(error, true);
+  }
 }
 
 function handleContentsClick(
@@ -528,7 +539,10 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
     }
   };
   const openHoldDialog = (subject: ActionSubject, title?: string) => openWorkItemHoldDialog(api, host, allItems, subject, title);
-  const openPickObject = (itemId: string, held = itemId === currentItemId ? entries : []) => openWorkItemPickObjectDialog(request, api, host, itemId, held);
+  const openPickObject = (itemId: string, held?: readonly MainlineContentEntryView[]) =>
+    openWorkItemPickObjectDialog(request, api, host, itemId,
+      held ?? (itemId === entriesItemId && phase === "ready" ? entries : undefined),
+      allItems.find(item => item.item_id === itemId && item.state === "ok")?.name);
 
   root.addEventListener("click", (event) => handleContentsClick(event, entries, currentItemId, api, host, load, openPickObject));
   document.addEventListener("molis-work:work-item-changed", (event) => {

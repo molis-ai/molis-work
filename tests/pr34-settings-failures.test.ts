@@ -1164,6 +1164,45 @@ test("the matters asked for by a page opened with the window are not read a seco
   await flush();
 });
 
+test("closing a pending matter picker keeps its late results out of the next matter", async () => {
+  resetEnv();
+  const root = doc.createElement("div");
+  root.dataset.sideItemContents = "";
+  doc.body.append(root);
+  const slow = Promise.withResolvers<unknown>(), writes: unknown[] = [], errors: unknown[] = [];
+  const sources = (id: string) => ({ sources: [{ id: "notes", title: "Notes", state: "ready",
+    page: { entries: [{ title: id, subject: { kind: "note", id } }] } }] });
+  let first = true;
+  requestHandler = async (url, init) => {
+    if (url === "/api/side/files/sources?first_pages=1") {
+      if (first) { first = false; return slow.promise; }
+      return sources("Fresh");
+    }
+    writes.push({ url, body: init?.body });
+    return {};
+  };
+  const contents = mountWorkItemContents({
+    route: p => p, showToast: (message, error) => { if (error) errors.push(message); },
+    openItem() {}, openBeside() {}, openObject: async () => true, refreshMainline: async () => {},
+  })!;
+  const dialog = "[data-mainline-pick-object-dialog]";
+  const pending = contents.openPickObject("a", []);
+  assert.ok(doc.querySelector(dialog)?.open);
+  doc.querySelector("[data-pick-close]")!.click();
+  await contents.openPickObject("b", []);
+  slow.resolve(sources("Old"));
+  await pending;
+  assert.equal(doc.querySelectorAll(dialog).length, 1);
+  assert.ok(doc.querySelector(dialog)?.textContent.includes("Fresh"));
+  assert.ok(!doc.querySelector(dialog)?.textContent.includes("Old"));
+  doc.querySelector("[data-pick-obj]")!.click();
+  await flush();
+  assert.deepEqual(writes, [{ url: "/api/mainline/holds/bind",
+    body: { subject: { kind: "note", id: "Fresh" }, target: { kind: "work_item", id: "b" } } }]);
+  assert.deepEqual(errors, []);
+  assert.equal(doc.querySelector(dialog), null);
+});
+
 test("work-item contents keeps last good list on refresh failure and never fakes empty on initial failure", async () => {
   resetEnv();
   const root = doc.createElement("div");

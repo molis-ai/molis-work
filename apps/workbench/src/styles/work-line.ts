@@ -574,6 +574,16 @@ dialog.mw-dialog.ml-hold-dialog::backdrop{background:var(--scrim)}
 .work-item-pill>button:hover{background:var(--nav-hover);color:var(--ink)}
 .work-item-pill>button>svg{width:11px;height:11px}
 
+/* Share the input's window axis, yielding only where the actual rail or directory reaches the text. */
+@media (min-width:761px){
+  .mt-canvas :is(.mt-head,.mt-face,.mt-empty,.mt-wait),.ml-item-page[data-work-item-page]{
+    --mt-width:var(--work-line-width,680px);
+    --mt-start:clamp(12px,50vw - var(--stage-start,0px) - var(--mt-width)/2,100% - var(--mt-width) - 12px);
+    box-sizing:border-box;width:100%;max-width:none;margin-inline:0;
+    padding-inline:var(--mw-page-insets,var(--mt-start) max(12px,100% - var(--mt-width) - var(--mt-start)));
+  }
+}
+
 /* Mobile 390px bottom sheet & >=44px touch targets (MLN-19, touch-targets) */
 @media (max-width:760px),(pointer:coarse){
   .ml-icon-btn{width:44px;height:44px}

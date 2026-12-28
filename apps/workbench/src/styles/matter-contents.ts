@@ -21,15 +21,6 @@ export const MATTER_CONTENT_STYLES = `
 .mt-row.mt-past>.mt-clip{margin-left:auto}
 [data-mt-refs] .mt-clip[data-total]{min-width:46px;gap:4px;font-size:12px;font-weight:500}
 [data-mt-refs] .mt-clip[data-total]::after{content:attr(data-total)}
-/* Share the input's window axis, yielding only where the actual rail or directory reaches the text. */
-@media (min-width:761px){
-  .mt-canvas :is(.mt-head,.mt-face,.mt-empty,.mt-wait),.ml-item-page[data-work-item-page]{
-    --mt-width:var(--work-line-width,680px);
-    --mt-start:clamp(12px,50vw - var(--stage-start,0px) - var(--mt-width)/2,100% - var(--mt-width) - 12px);
-    box-sizing:border-box;width:100%;max-width:none;margin-inline:0;
-    padding-inline:var(--mw-page-insets,var(--mt-start) max(12px,100% - var(--mt-width) - var(--mt-start)));
-  }
-}
 @container mt-column (max-width:650px){
   .mt-canvas .mt-group{display:block}
   .mt-canvas .mt-group>h2{position:static}

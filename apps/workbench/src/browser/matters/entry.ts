@@ -157,7 +157,7 @@ function handleMatterPress(ctrl: MattersControls, event: MouseEvent): void {
   }
   else if (data.mtOut) {
     const id = data.mtOf!, entry = things.get(id)?.find(one => subjectId(one.subject) === data.mtOut), to = { subject: entry?.subject, target: { kind: "work_item", id } };
-    if (entry) void change("/api/mainline/holds/release", to).then(done => { if (done) { void load(id); host.undoable(t.text("workbench.mainline.taken-out-toast"), () => void change("/api/mainline/holds/bind", to).then(() => load(id))); } });
+    if (entry) void change("/api/mainline/holds/release", to).then(done => { if (done) host.undoable(t.text("workbench.mainline.taken-out-toast"), () => void change("/api/mainline/holds/bind", to)); });
   }
   else if (data.mtPut) host.putIn(data.mtPut, matterThings(host.view.read(), things, data.mtPut));
   else if (data.mtAsk) host.ask(itemName(host.view.read(), data.mtAsk), data.mtAsk);
@@ -429,7 +429,30 @@ export function createMatters(host: MattersHost) {
   };
   const leave = () => { if (!state.beside) return; state.beside = null; keep(); drawBeside(); host.column.lend(false); host.line.whole(viewing()); };
   const wide = () => { const from = marksOf(state.menu ?? state.rail); leave(); state.face = "line"; host.openPage(); requestAnimationFrame(() => { draw(); park(); if (state.page) fly(from, state.page, 720); }); };
-  const load = async (id: string) => { try { const read = await host.call<{ entries: MainlineContentEntryView[] }>("/api/mainline/items/contents/view", { item_id: id }); state.things.set(id, read.entries); } catch (error) { host.toast(error, true); state.things.set(id, state.things.get(id) ?? []); } unpressed(draw); };
+  const loading = new Map<string, ReturnType<typeof related.read>>();
+  const load = async (id: string) => {
+    const request = related.read(id);
+    loading.set(id, request);
+    try {
+      const { entries } = await request;
+      if (loading.get(id) !== request) return;
+      state.things.set(id, entries);
+    } catch (error) {
+      if (loading.get(id) !== request) return;
+      host.toast(error, true); state.things.set(id, state.things.get(id) ?? []);
+    } finally {
+      if (loading.get(id) === request) loading.delete(id);
+    }
+    unpressed(draw);
+  };
+  const refreshContents = () => {
+    if (!viewing()) return;
+    const open = state.open && (view().resolved[state.open] ? state.open : path().ahead.find(step => "ahead:" + step.key === state.open)?.item_id);
+    const start = state.menu && state.starting;
+    if (open) void load(open);
+    if (start && start !== open) void load(start);
+    if (related.itemId !== open && related.itemId !== start) related.load();
+  };
   const openThing = (id: string, entry: MainlineContentEntryView) => { const step = path().now.find(one => one.item_id === id && placeOf(one)?.id === entry.open?.id); if (step) goTo(step); else if (entry.open) host.openPlace({ kind: "item", ...entry.open }); else void host.openObject(entry.subject); };
   const unfold = async (key: string, id: string, choose = false) => { state.open = state.open === key ? "" : key; draw(); if (!state.open) return; await load(id); const only = choose && state.open === key ? matterThings(view(), state.things, id) : undefined; if (only?.length === 1 && only[0]!.state === "ok" && only[0]!.subject.kind !== "workspace_folder") { state.open = ""; draw(); openThing(id, only[0]!); } };
   const begin = (id: string, way: string) => beginMatterWay(host, state, change, draw, id, way);
@@ -456,7 +479,7 @@ export function createMatters(host: MattersHost) {
   };
   const ctrl: MattersControls = { host, state, path, draw, park, holdCalm, ports, openJot, goTo, leave, wide, keep, drawBeside, load, openThing, unfold, begin, chooseDay, finish, note, change };
 
-  host.line.changed(() => unpressed(changed)); host.view.changed(() => { unpressed(changed); void related.load(); });
+  host.line.changed(() => unpressed(changed)); host.view.changed(() => { unpressed(changed); refreshContents(); });
   document.addEventListener("molis-work:place-changed", () => { if (state.beside) requestAnimationFrame(drawBeside); });
   addEventListener("resize", () => { if (state.beside) drawBeside(); });
   host.column.changed(() => { if (state.beside) drawBeside(); });

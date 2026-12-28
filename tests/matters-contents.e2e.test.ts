@@ -39,14 +39,17 @@ test("a linked folder belongs to one work item and remains available from that i
     });
     await click(opener);
     await waitFor("document.querySelector('#mt-contents [data-ref-add]')?.disabled === false");
-    await click("#mt-contents [data-ref-add]");
-    await waitFor("!!document.querySelector('[data-pick-folder]')");
-    await click("[data-pick-folder]");
-    const root = `.ml-hold-list > .ml-branch > .ml-branch-row > button[title="${folder.display_name}"]`;
-    await waitFor(`document.querySelector('${root}')?.checkVisibility()`);
-    await click(root);
     const venue = ".ml-hold-list .ml-branch .ml-branch .ml-branch-row";
-    await waitFor(`document.querySelector('${venue} span')?.textContent === "场地资料"`);
+    const browseFolders = async () => {
+      await click("#mt-contents [data-ref-add]");
+      await waitFor("!!document.querySelector('[data-pick-folder]')");
+      await click("[data-pick-folder]");
+      const root = `.ml-hold-list > .ml-branch > .ml-branch-row > button[title="${folder.display_name}"]`;
+      await waitFor(`document.querySelector('${root}')?.checkVisibility()`);
+      await click(root);
+      await waitFor(`document.querySelector('${venue} span')?.textContent === "场地资料"`);
+    };
+    await browseFolders();
     await shot("1c-folder-picker");
     await click(venue + " .mw-btn");
     await waitFor(`document.querySelector("#mt-contents [data-ref-open] span")?.textContent === "场地资料"`);
@@ -57,13 +60,26 @@ test("a linked folder belongs to one work item and remains available from that i
     await click("#mt-contents .ml-branch-row button");
     await waitFor(`document.querySelector("#mt-contents .ml-branch .ml-branch span")?.textContent === "东门入场.md"`);
     await shot("1d-folder");
+    await browseFolders();
+    assert.equal(await evaluate(`!!document.querySelector('${venue} .mw-btn')`), false, "this matter already holds the folder");
+    await click("[data-pick-close]");
+    await click("#mt-contents [data-ref-close]");
+    await click('[data-mt-face="all"]');
+    await click(`.mt-face [data-mt-open="${item.item_id}"]`);
+    const inline = `.mt-face [data-mt-thing][data-mt-of="${item.item_id}"]`;
+    await waitFor(`document.querySelector('${inline} span')?.textContent === "场地资料"`);
+    await click(opener);
+    await waitFor("document.querySelector('#mt-contents [data-ref-out]')?.checkVisibility()");
     await click("#mt-contents [data-ref-out]");
-    await waitFor("!document.querySelector('#mt-contents [data-ref-open]')");
+    await waitFor(`!document.querySelector('#mt-contents [data-ref-open]') && !document.querySelector('${inline}')
+      && document.querySelector('.mt-face [data-mt-put="${item.item_id}"]')?.checkVisibility()`);
     const contents = await web.post<{ held: object[] }>(api("items/contents"), { item_id: item.item_id });
     assert.deepEqual(contents.held, []);
     assert.equal(await readFile(file, "utf8"), "# 从东门入场");
     assert.equal(await evaluate("document.querySelector('[data-bar-menu=projects]').hasAttribute('data-matter')"), false);
     await click("#mt-contents [data-ref-close]");
+    await click('[data-mt-face="line"]');
+    await waitFor("document.querySelector('.mt-face > .mt-line')?.checkVisibility()");
   });
 
   const box = (selector: string) => evaluate<{ left: number; right: number; width: number }>(`(() => {
@@ -146,5 +162,14 @@ test("a linked folder belongs to one work item and remains available from that i
     await centered(".ml-item-page-head");
     await click("[data-item-page-contents]");
     await waitFor(opened);
+
+    await browser.reloadPage();
+    await foldConversation(browser);
+    await waitFor("document.querySelector('.ml-item-page-head')?.checkVisibility()");
+    if (!await evaluate(opened)) await click("[data-item-page-contents]");
+    await waitFor(opened);
+    await settled();
+    await centered(".ml-item-page-head");
+    await shot("restored-item");
   });
 });

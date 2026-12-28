@@ -12,7 +12,7 @@ export default async function showNotes(host: UiPluginClientHost<HTMLElement>) {
   const heading = document.createElement("h2");
   heading.textContent = t.text("probe.name");
   const read = document.createElement("button");
-  read.textContent = t.text("probe.notes.list");
+  read.textContent = t.text("probe.refresh");
   const note = document.createElement("p");
   note.setAttribute("role", "alert");
   note.hidden = true;
@@ -22,7 +22,7 @@ export default async function showNotes(host: UiPluginClientHost<HTMLElement>) {
   root.replaceChildren(heading, read, note, list);
   if (!side) {
     const open = document.createElement("button");
-    open.textContent = t.text("probe.notebook");
+    open.textContent = t.text("probe.open-side");
     open.addEventListener("click", () => {
       host.messages.send({ type: "molis:side-open", tab: "plugin", view: host.pluginId + "/aside" });
     }, { signal: scope.signal });
@@ -61,12 +61,5 @@ export default async function showNotes(host: UiPluginClientHost<HTMLElement>) {
     draw(view.initial.data as Notes);
     return;
   }
-  try {
-    const initial = await load();
-    if (scope.alive) draw(initial);
-  } catch (error) {
-    if (!scope.alive || (error as { name?: string } | null)?.name === "AbortError") return;
-    note.hidden = false;
-    molisWorkRequest.show(note, error, undefined, { retry: () => void refresh() });
-  }
+  await refresh();
 }

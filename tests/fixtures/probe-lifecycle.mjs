@@ -113,9 +113,14 @@ async function serviceCalls(registry, partition) {
   const poll = await source.connector_driver.poll({ cursor: null, intent: {} }, control);
   const provider = registry.webSearchProviders(partition).find(item => item.id === "probe");
   const search = await (await provider.resolve()).search({ query: "notes", count: 1 }, control);
-  const account = { async request({ url }) { return { status: 200, body: new URL(url).pathname + new URL(url).search, authenticated: true, headers: {} }; } };
+  const account = { async request({ url }) {
+    const { pathname, search } = new URL(url);
+    const body = pathname === "/document" ? JSON.stringify({ title: "A  note", content: pathname }) : pathname + search;
+    return { status: 200, body, authenticated: true, headers: {} };
+  } };
   const url = "https://probe.example.org/note";
   const document = await registry.accountRead("documents", "probe-document", partition).reader.read({ url }, { ...control, account });
+  assert.equal(document.title, "A  note");
   const messages = await registry.accountRead("recent_mail", "probe-mail", partition).reader.read({ days: 7 }, { ...control, account });
   const response = (final_url, text) => ({ final_url, data: new TextEncoder().encode(text), status: 200, type: "text/plain" });
   const page = await registry.siteReader("probe.example.org", partition).reader.read(url, response(url, "Note"), {
@@ -278,7 +283,17 @@ async function walk() {
     out.create_route = { status: first.status, title: first.body.note.title };
     out.list_route = titles((await request(notes)).body);
     const undo = declaredUndo(views.find(view => view.capability_id === "probe.notes.create"), first.body);
-    out.undo = { result: await client.invoke(await owner(), undo.reference, undo.input), left: titles(await list()) };
+    assert.ok(undo?.input.creation_token);
+    const listedNotes = (await list()).notes;
+    assert.deepEqual(listedNotes, [first.body.note]);
+    assert.ok(!("creation_token" in listedNotes[0]));
+    const actor = await owner();
+    const takeBack = input => client.invoke(actor, undo.reference, input);
+    const wrongReceipt = { ...undo.input, creation_token: randomUUID() };
+    await assert.rejects(takeBack(wrongReceipt), { code: "actions.forbidden" });
+    assert.deepEqual((await list()).notes, listedNotes);
+    out.undo = { result: await takeBack(undo.input), left: titles(await list()) };
+    await assert.rejects(takeBack(undo.input), { code: "actions.forbidden" });
     const kept = await request(notes, "POST", { title: "kept probe note" });
     out.kept = kept.status;
     out.action = titles(await list());
@@ -336,7 +351,7 @@ async function walk() {
     return projectArtifactDeclaration(runtime.store.db, artifact)?.title ?? null;
   });
   // What a page names the note's type and maker by while the plugin is switched off here (129-6 ③): its installation's package's words.
-  const artifactWords = () => host.withProject(ref, runtime => runWithLocale("en", async () => {
+  const artifactWords = locale => host.withProject(ref, runtime => runWithLocale(locale, async () => {
     const artifact = runtime.artifacts.query.getArtifactVersion(projectId, { version_uuid: restart.version_uuid });
     const words = (await readArtifactDisplayFor({ store: runtime.store, localHost: host, hostReference: ref, homeDirectory: home })([artifact]))(artifact);
     return words ? { title: words.title ?? null, plugin: words.pluginTitle ?? null } : null;
@@ -354,7 +369,7 @@ async function walk() {
   assert.equal(registry.integration("probe-source"), undefined);
   assert.equal(registry.webSearchProviders(projectId).some(item => item.id === "probe"), false);
   out.disabled = { ...await visible(), state: (await installation()).state, type: await artifactType() };
-  out.display_off = await artifactWords();
+  out.display_off = { zh: await artifactWords("zh"), en: await artifactWords("en"), ja: await artifactWords("ja") };
   out.reenable = (await membership("POST")).status;
   out.serviceAgain = await serviceCalls(registry, projectId);
   out.reenabled = { notes: titles((await request(notes)).body), state: (await installation()).state };
@@ -372,7 +387,16 @@ async function walk() {
   assert.equal(createdAgain.status, 200, JSON.stringify(createdAgain.body));
   out.writable = { route: createdAgain.status, notes: titles(await list()) };
   const undo = declaredUndo((await actions()).find(view => view.capability_id === "probe.notes.create"), createdAgain.body);
+  await assert.rejects(client.invoke(await owner(), undo.reference, { ...undo.input, id: restart.note_id }), { code: "actions.forbidden" });
+  const again = createdAgain.body.note.id;
+  const notifiedAbout = async noteId => (await request(prefix + "/api/attention")).body.notifications.items
+    .some(item => item.open?.surface === id && item.open.id === noteId);
+  await call("probe.notes.share", { id: again });
+  assert.ok(await notifiedAbout(again));
+  assert.ok((await list()).due.includes(again));
   await client.invoke(await owner(), undo.reference, undo.input);
+  assert.ok(!(await list()).due.includes(again));
+  assert.ok(!(await notifiedAbout(again)));
   assert.deepEqual((await list()).notes, restarted.notes);
 
   // The startup job itself needs private storage. Deny that job separately from the write action.

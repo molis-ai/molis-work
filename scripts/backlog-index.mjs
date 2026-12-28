@@ -86,18 +86,21 @@ const filtered = records.filter((record) =>
 if (has("--json")) {
   console.log(JSON.stringify(filtered, null, 2));
 } else {
-  console.log(`# backlog index\n`);
-  console.log(`总计 ${records.length} 条；筛选后 ${filtered.length} 条。\n`);
-  if (has("--list") || group !== undefined || type !== undefined || priority !== undefined || owner !== undefined) {
+  console.log("# 待办清单\n");
+  const filtering = group !== undefined || type !== undefined || priority !== undefined || owner !== undefined;
+  console.log(filtering ? `共 ${records.length} 条，符合条件的有 ${filtered.length} 条。\n` : `共 ${records.length} 条。\n`);
+  if (filtered.length && (has("--list") || filtering)) {
     for (const record of filtered) {
       console.log(`${record.id}\t${record.group}\t${record.type}\t${record.priority}\t${record.owner}\t${record.title}`);
     }
     console.log("");
   }
-  for (const [label, key] of [["分组", "group"], ["类型", "type"], ["优先级", "priority"]]) {
-    console.log(`${label}: ${count(records, key).map(([value, amount]) => `${value}=${amount}`).join("；")}\n`);
+  if (filtered.length) {
+    for (const [label, key] of [["分组", "group"], ["类型", "type"], ["优先级", "priority"]]) {
+      console.log(`${label}  ${count(filtered, key).map(([value, amount]) => `${value}=${amount}`).join("、")}\n`);
+    }
   }
   if (!has("--quiet")) {
-    console.log("用法: node scripts/backlog-index.mjs [--check] [--group <前缀>] [--type <类型>] [--priority <高|中|低>] [--owner <片段>] [--list] [--json]");
+    console.log("用法  node scripts/backlog-index.mjs [--check] [--group <前缀>] [--type <类型>] [--priority <高|中|低>] [--owner <片段>] [--list] [--json] [--quiet]");
   }
 }

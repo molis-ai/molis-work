@@ -14,8 +14,9 @@ export function isOwnedInstaller(installer: unknown): boolean {
 
 export const SCHEMA_VERSION = 1;
 
-/** Skills that must exist in the install source and every owned release. */
-export const REQUIRED_RELEASE_SKILL_FILES = [
+/** Regular files required in both the install source and every owned release. */
+export const REQUIRED_RELEASE_FILES = [
+  "dist/cli/main.js", "dist/mcp/server.js", "dist/web/server.js",
   "skills/molis-plugin-dev/SKILL.md",
 ] as const;
 

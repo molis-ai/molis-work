@@ -16,24 +16,33 @@ const uiText = globalThis.t;
 
 // --- Question rows ---
 
-export const questionsFromDom = (page: FormPage) => [...page.questionsEl.querySelectorAll<HTMLElement>("[data-form-question]")].map((row, index) => {
-  const type = row.querySelector<HTMLSelectElement>("[data-question-type]")!.value;
-  const options = usesOptions(type)
-    ? [...row.querySelectorAll<HTMLInputElement>("[data-option-label]")].map((input, optionIndex) => ({
-      id: input.dataset.optionId || "",
-      label: input.value.trim() || uiText.text("form.option.default-label", { n: optionIndex + 1 }),
-    }))
-    : undefined;
-  return {
-    id: row.dataset.questionId,
-    type,
-    title: row.querySelector<HTMLInputElement>("[data-question-title]")!.value,
-    required: row.querySelector<HTMLInputElement>("[data-question-required]")!.checked,
-    order: index + 1,
-    options,
-    ...(row.dataset.copyOf ? { copy_of: row.dataset.copyOf } : {}),
-  };
-});
+// Browsers turn line endings into LF in textareas and strip them in single-line inputs.
+const unchangedLines = (before: string, value: string) => before.replace(/\r\n?/gu, "\n") === value ? before : value;
+
+export const questionsFromDom = (page: FormPage) => {
+  const originals = new Map(page.sel?.questions.map(question => [question.id, question]));
+  return [...page.questionsEl.querySelectorAll<HTMLElement>("[data-form-question]")].map((row, index) => {
+    const type = row.querySelector<HTMLSelectElement>("[data-question-type]")!.value;
+    const original = originals.get(row.dataset.questionId ?? "");
+    const labels = new Map(original?.options?.map(option => [option.id, option.label]));
+    const options = usesOptions(type)
+      ? [...row.querySelectorAll<HTMLInputElement>("[data-option-label]")].map((input, optionIndex) => {
+        const id = input.dataset.optionId || "", before = labels.get(id);
+        const label = before?.replace(/[\r\n]/gu, "") === input.value ? before : input.value.trim();
+        return { id, label: label || uiText.text("form.option.default-label", { n: optionIndex + 1 }) };
+      })
+      : undefined;
+    return {
+      id: row.dataset.questionId,
+      type,
+      title: unchangedLines(original?.title ?? "", row.querySelector<HTMLTextAreaElement>("[data-question-title]")!.value),
+      required: row.querySelector<HTMLInputElement>("[data-question-required]")!.checked,
+      order: index + 1,
+      options,
+      ...(row.dataset.copyOf ? { copy_of: row.dataset.copyOf } : {}),
+    };
+  });
+};
 
 type Draft = ReturnType<typeof questionsFromDom>[number];
 type Comparable = { readonly type?: string; readonly title?: string; readonly required?: boolean; readonly copy_of?: string; readonly options?: readonly Partial<FormOption>[] };
@@ -122,7 +131,7 @@ export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
   const row = make("div", "form-question");
   row.dataset.formQuestion = "true";
   row.dataset.questionId = question.id;
-  row.innerHTML = '<input class="mw-input" data-question-title autocomplete="off" aria-label="' + uiText("form.question.title-placeholder") + '">'
+  row.innerHTML = '<textarea class="mw-textarea" rows="1" data-fit data-question-title autocomplete="off" aria-label="' + uiText("form.question.title-placeholder") + '"></textarea>'
     + '<select class="mw-select" data-question-type aria-label="' + uiText("form.question.type") + '">'
     + '<option value="text">' + uiText("form.type.text") + '</option>'
     + '<option value="singleChoice">' + uiText("form.type.single") + '</option>'
@@ -138,7 +147,7 @@ export const renderQuestion = (page: FormPage, question: FormQuestionInput) => {
     + '<button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-question-remove aria-label="' + uiText("form.question.remove") + '" title="' + uiText("form.question.remove") + '">' + svgIcon("x") + '</button>'
     + '</span>'
     + '<div class="form-question-options" data-question-options></div>';
-  const title = row.querySelector<HTMLInputElement>("[data-question-title]")!;
+  const title = row.querySelector<HTMLTextAreaElement>("[data-question-title]")!;
   title.placeholder = uiText.text("form.question.title-placeholder");
   title.value = question.title || "";
   row.querySelector<HTMLSelectElement>("[data-question-type]")!.value = question.type || "text";
@@ -227,8 +236,10 @@ const resetEditing = (page: FormPage) => {
 
 export const fillEditor = (page: FormPage, record: FormRecord) => {
   resetEditing(page);
-  if (page.sel?.id !== record.id) {
-    page.draft?.close();
+  const switching = page.sel?.id !== record.id;
+  if (switching) {
+    page.draft?.suspend();
+    page.tables?.reset();
     page.resultDepth = DEFAULT_PAGE_SIZE;
     page.resultCursor = null;
     page.submissions = [];
@@ -236,6 +247,11 @@ export const fillEditor = (page: FormPage, record: FormRecord) => {
     page.summaryEl.textContent = "";
     page.statsEl.replaceChildren();
     page.resultListEl.replaceChildren();
+    page.one("[data-form-result-empty]")!.hidden = true;
+    page.one("[data-form-result-each]")!.hidden = true;
+    page.one("[data-form-export-csv]")!.hidden = true;
+    page.one("[data-form-results-retry]")!.hidden = true;
+    page.one("[data-form-results-error]")!.hidden = true;
     page.one<HTMLButtonElement>("[data-form-results-more]")!.hidden = true;
   }
   page.sel = record;
@@ -244,20 +260,22 @@ export const fillEditor = (page: FormPage, record: FormRecord) => {
   page.workspace.hidden = false;
   page.titleEl.textContent = formTitle(record);
   watchSave(page);
-  paintStatus(page, record);
   page.titleInput.value = record.title;
+  window.molisFit?.(page.titleInput);
+  paintStatus(page, record);
   page.descriptionInput.value = record.description || "";
   window.molisFit?.(page.descriptionInput);
   renderQuestions(page, record.questions);
   renderPreview(page, record);
   markSelected(page, record.id);
-  page.draft?.resume();
+  if (switching) { page.draft?.resume(); window.molisFit?.(page.aiPrompt); }
 };
 
 export const closeEditor = (page: FormPage) => {
   resetEditing(page);
   page.autosave?.dispose();
   page.autosave = null;
+  page.draft?.suspend();
   page.sel = null;
   page.bench.querySelector("[data-form-kept]")?.setAttribute("data-draft-kept", "");
   page.bench.setAttribute("data-expanded", "false");
@@ -329,7 +347,7 @@ export const refreshForm = (page: FormPage, { signal, target }: RefreshEvent) =>
       page.directory.applyChanges(new Map([[opened.id, null]]));
       renderList(page);
     }
-    if (page.sel?.id === opened.id && !hasUnsaved(page)) closeEditor(page);
+    if (page.sel?.id === opened.id && !hasUnsaved(page)) { closeEditor(page); page.draft?.forget(opened.id); }
     return;
   }
   if (!hasUnsaved(page) && !page.savePromise && fresh.version !== opened.version) {
@@ -343,7 +361,7 @@ export const refreshForm = (page: FormPage, { signal, target }: RefreshEvent) =>
 export const paintModel = (page: FormPage, available: boolean, reasonText?: string | null) => {
   page.aiAvailable = available;
   page.aiUnavailableReason = reasonText || "";
-  page.one<HTMLButtonElement>("[data-form-generate-ai]")!.disabled = !page.aiAvailable;
+  page.one<HTMLButtonElement>("[data-form-generate-ai]")!.disabled = !page.aiAvailable || Boolean(page.draft?.busy());
   const reason = page.one("[data-form-ai-reason]")!;
   reason.hidden = page.aiAvailable;
   reason.replaceChildren(document.createTextNode(page.aiUnavailableReason || uiText.text("form.ai.no-model")));
@@ -376,18 +394,18 @@ export const listFailed = (page: FormPage, error: unknown) => {
 
 // --- Autosave & reread ---
 
-const unchangedLines = (before: string, value: string) => before.replace(/\r\n?/gu, "\n") === value ? before : value;
-
 /**
  * Brings a newer form into the open editor in place: what came from elsewhere appears, what the person typed stays, and the field they
  * are in keeps its caret. `read` is the form the page stood on when it asked, `sent` the questions the Host then held (a save's own).
  */
 export const bringIn = (page: FormPage, read: FormRecord, form: FormRecord, sent: Parameters<typeof applySavedQuestions>[1] = read.questions) => {
+  // A late answer must not replace newer fields or remove questions that another write just added.
+  if (page.sel?.id !== form.id || form.version < page.sel.version) return;
   applySavedQuestions(page, sent, read.version, form);
-  page.titleInput.value = fieldAfterSave(page.titleInput.value, read.title, form.title);
+  page.titleInput.value = fieldAfterSave(unchangedLines(read.title, page.titleInput.value), read.title, form.title);
+  window.molisFit?.(page.titleInput);
   if (unchangedLines(read.description, page.descriptionInput.value) === read.description) { page.descriptionInput.value = form.description; window.molisFit?.(page.descriptionInput); }
-  // An answer that comes after a later write's (starting collection while a save is out) holds nothing that later one does not.
-  if (form.version >= page.sel!.version) remember(page, form, false);
+  remember(page, form, false);
 };
 
 /**

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="事项中的关联内容。交互样稿，使用本地示例，刷新即复原。">
+  <title>顺着做 · 河畔放映会 — Molis Work 交互样稿</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../kit/kit.css">
+  <link rel="stylesheet" href="page.css">
+  <script src="../kit/kit.js"></script>
+</head>
+<body class="immersive-workbench">
+  <div id="icons" hidden></div>
+  <div id="workspace">
+    <header id="tabs" aria-label="工作台页签"></header>
+    <nav id="directory" aria-label="目录" hidden></nav>
+    <main id="sheet"></main>
+    <aside id="beside" hidden aria-label="关联内容"></aside>
+    <footer id="bar"></footer>
+  </div>
+  <div id="shade" hidden></div>
+  <div id="notice" role="status" aria-live="polite" hidden></div>
+  <div id="actions" class="mw-menu" role="menu" popover="auto"></div>
+  <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+  <script src="../kit/kit-bridge.js"></script>
+  <script src="samples.js"></script>
+  <script src="page.js"></script>
+</body>
+</html>

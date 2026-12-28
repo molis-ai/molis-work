@@ -16,7 +16,7 @@ export const EARLIER = 3;
 
 /** The step that was just answered: kept as it stood, since the line no longer has it. */
 export interface Just { readonly step: WorkPathNow; readonly title: string; readonly undo?: () => void }
-export interface SettledStep { readonly key: string; readonly title: string; readonly undo?: () => void }
+export interface SettledStep { readonly itemId?: string; readonly key: string; readonly title: string; readonly undo?: () => void }
 
 export const subjectId = (subject: ActionSubject) => `${subject.kind}:${subject.id}`;
 export const itemName = (view: MainlineViewResponse, id: string) => itemDisplayTitle(view.resolved[id], view.mainline.items.find(item => item.item_id === id)?.name);
@@ -56,7 +56,7 @@ export function sourceOf(step: Pick<WorkPathNow, "event" | "asks" | "title">, pl
 
 export function aheadRow(step: WorkPathAhead, view: MainlineViewResponse): PathRowView {
   const { way } = step, matter = step.item_id && itemName(view, step.item_id);
-  return { key: step.key, title: matter || step.title, ...(way.code === "running" ? { running: true } : {}),
+  return { key: step.key, ...(step.item_id ? { itemId: step.item_id } : {}), title: matter || step.title, ...(way.code === "running" ? { running: true } : {}),
     when: way.code === "running" ? t.text("workbench.matters.when-done") : way.code === "paused" ? t.text("workbench.matters.when-you-say") : way.at === null ? t.text("workbench.matters.when-changed") : dayWords(way.at),
     note: way.code === "running" ? t.text("workbench.matters.is-on-it", { who: way.who }) : way.code === "put_off" ? t.text("workbench.matters.you-put-off") : matter && matter !== step.title ? step.title : way.code === "dated" ? step.event?.origin.title ?? "" : step.event?.summary ?? "" };
 }
@@ -220,13 +220,16 @@ export function buildPathView(input: PathProjectionInput): PathView {
   const { view, path: read, just, starting, earlierOpen, open, settled, detail } = input;
   const now = just ? projectJustView(just, read) : starting ? projectStartView(starting, input) : read.now[0] ? projectNowView(read.now[0], input) : undefined;
   const rest = just || starting ? read.now : read.now.slice(1);
-  const quiet = (begun: boolean) => read.idle.filter(id => id !== starting && begunBefore(view, id) === begun).map(id => ({ key: id, title: itemName(view, id) }));
+  const quiet = (begun: boolean) => read.idle.filter(id => id !== starting && begunBefore(view, id) === begun).map(id => ({ key: id, itemId: id, title: itemName(view, id) }));
   return {
-    earlier: read.done.slice(0, earlierOpen ? undefined : EARLIER).map(event => ({ key: event.id, when: dayWords(event.occurred_at), title: event.title })).reverse(),
+    earlier: read.done.slice(0, earlierOpen ? undefined : EARLIER).map(event => {
+      const id = matterOf(view, event.subject);
+      return { key: event.id, ...(id && view.resolved[id]?.state === "ok" ? { itemId: id } : {}), when: dayWords(event.occurred_at), title: event.title };
+    }).reverse(),
     earlierMore: !earlierOpen && read.done.length > EARLIER,
-    settled: settled.map(one => ({ key: one.key, title: one.title, undo: Boolean(one.undo) })),
+    settled: settled.map(({ undo, ...row }) => ({ ...row, undo: Boolean(undo) })),
     ...(now ? { now } : {}),
-    next: rest.map(step => ({ key: step.key, title: titleOf(step) })),
+    next: rest.map(step => ({ key: step.key, ...(step.item_id ? { itemId: step.item_id } : {}), title: titleOf(step) })),
     clear: clearWords(read, view),
     ahead: read.ahead.map(step => ({ ...aheadRow(step, view), ...(open === "ahead:" + step.key && step.item_id ? { open: true, inside: detail(step.item_id, false, false) } : {}) })),
     resting: quiet(true),

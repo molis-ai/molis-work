@@ -9,7 +9,7 @@ import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/revie
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
-import { openSideTool, selectMatter } from "./fixtures/workbench-bar.js";
+import { selectMatter } from "./fixtures/workbench-bar.js";
 
 const chrome = sharedGoalChrome();
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
@@ -230,16 +230,14 @@ test("workbench columns in platform pages keep their axis with and without the d
       } else await show(b, id);
       await b.waitFor(`document.querySelector('${target}')?.checkVisibility()`);
       if (id === "work-item") {
-        // A fresh lightweight matter opens inline. Its contents tool is still available on demand.
+        // A lightweight matter opens inline. The title pins its preview without moving the line.
         await b.waitFor(`document.querySelector('.mt-face [data-mt-ask="${item.item_id}"]')?.checkVisibility()`);
-        await openSideTool(b, "item-contents");
-        await b.waitFor(
-          "document.querySelector('[data-side-block=item-contents] [data-side-close]')?.checkVisibility()",
-        );
+        await b.click(`.mt-face [data-stop=now] [data-mt-refs="${item.item_id}"]`);
+        await b.waitFor("document.querySelector('#mt-contents[open][data-pinned] [data-ref-close]')?.checkVisibility()");
         await b.evaluate(settle);
         checkColumn("item with contents", await b.evaluate<Edges>(measure(target)), 560, 1240);
-        await b.click("[data-side-block=item-contents] [data-side-close]");
-        await b.waitFor("document.body.dataset.sideOpen !== 'true'");
+        await b.click("#mt-contents [data-ref-close]");
+        await b.waitFor("!document.querySelector('#mt-contents[open]')");
       }
       await checkSides(b, async () => {
         const box = await b.evaluate<Edges>(measure(target));

@@ -1,9 +1,9 @@
 {
-  "revision": "534862ec425fe33b5526de9d79028d5b99473c58",
-  "generatedAt": "2026-12-28T19:18:10Z",
+  "revision": "bdb4d038abd0e096f74710ca9cc055dda12281b6",
+  "generatedAt": "2026-12-28T19:22:37Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
+    "active": 5,
     "next": 4,
     "ready": 2,
     "design": 0,
@@ -16,8 +16,7 @@
       "115-3",
       "116-4",
       "117-2",
-      "121-3",
-      "124-7"
+      "121-3"
     ],
     "next": [
       "114-4",
@@ -7529,20 +7528,18 @@
       "batch": "124",
       "title": "连接与资料整体验收",
       "kind": "验收运维",
-      "status": "待评审",
-      "progressText": "部分合入 · 待评审",
+      "status": "已合入",
+      "progressText": "已合入",
       "condition": "",
-      "group": "active",
+      "group": "merged",
       "prs": [
         "4092",
         "4529"
       ],
-      "openPrs": [
-        "4529"
-      ],
+      "openPrs": [],
       "parts": [],
-      "who": "yijunw0212",
-      "note": "开放 PR：#4529 lane/124-7-typesafe-0JtFoCDh。此前八题两轮、20 项页面、6 份旧 Office、发送中断核对及 Tavily 免密实搜已验证。待补 Google 登录与收信、Tavily 原生密钥连接、Brave 实搜、TypeSafe 有效凭据、厂商撤权恢复和本人签认。",
+      "who": "",
+      "note": "原 18 项已合入，三项判断结果及撤权写入问题已修复并补回归。真实账号余项沿用 124-2 待办，TypeSafe 用协议样本，原模型复测一题未判定，五项本人试用单列。",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -8985,7 +8982,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/534862ec425fe33b5526de9d79028d5b99473c58/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/bdb4d038abd0e096f74710ca9cc055dda12281b6/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -9468,7 +9465,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 114-4、115-15 等 10 项",
+      "condition": "等 114-4、115-15 等 9 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9484,8 +9481,7 @@
         "119-8",
         "120-6",
         "121-5",
-        "122-4",
-        "124-7"
+        "122-4"
       ],
       "partial": [],
       "externalPrereqs": []
@@ -9498,7 +9494,7 @@
       "kind": "验收运维",
       "status": "待认领",
       "progressText": "待认领",
-      "condition": "等 57、73-B 等 49 项",
+      "condition": "等 57、73-B 等 48 项",
       "group": "local",
       "prs": [],
       "openPrs": [],
@@ -9552,7 +9548,6 @@
         "121-5",
         "122-3",
         "122-4",
-        "124-7",
         "126-3",
         "121-4A"
       ],
@@ -10227,10 +10222,6 @@
       "title": "修复 Jelly 随手记等页面空态偏离窗口中线的问题"
     },
     {
-      "number": 4531,
-      "title": "修复「自动」页空状态偏左，保留页头并在正文区域居中"
-    },
-    {
       "number": 4533,
       "title": "fix(workbench): 将外部 AI 会话移至个人菜单，成果移至项目菜单"
     },
@@ -10243,10 +10234,6 @@
       "title": "编辑重复时间时保留截止日期和次数两个限制"
     },
     {
-      "number": 4536,
-      "title": "图片生成的 C3-4 测试只数自己那张表的查询，不再被后台刷新索引误伤"
-    },
-    {
       "number": 4538,
       "title": "修复外部连接的账号分配和服务浏览，模型密钥统一在个人模型设置管理"
     },
@@ -10257,10 +10244,6 @@
     {
       "number": 4540,
       "title": "设置按用途直达，技能与工具分列，助理支持 @ 多个技能"
-    },
-    {
-      "number": 4541,
-      "title": "图片生成期间的读库计数不再算上后台搜索刷新，去掉偶发红"
     },
     {
       "number": 4542,

@@ -1,3 +1,4 @@
+import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { HostActionClients, HostActionDirectory, HostAuthorizationAccess, HostHomeParts, HostPersonEntry, HostPluginReach, HostProjects } from "../project-host-ports.js";
 import { activeLocale } from "@molis-ai/molis-work-host-base";
@@ -43,9 +44,6 @@ const metadataCaller = (reference: LocalHostProjectReference): ActionCallContext
 
 type Metadata = Omit<ActionView, "availability">;
 
-const matchesAction = (view: Metadata, action: ExactActionReference) =>
-  view.capability_id === action.capability_id && view.provider.provider_id === action.provider_id;
-
 function policyOf(view: Metadata, policies: ReturnType<AssistantStore["policies"]["read"]>, words: ReturnType<typeof resolveActionLibraryWords<Metadata>>) {
   const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   const key = actionKey(action), reversible = Boolean(view.action.undo && view.operation === "command");
@@ -75,7 +73,7 @@ export async function assistantActionPolicies(host: HostActionDirectory & HostHo
 
 export async function assistantActionPolicyView(host: HostActionDirectory & HostHomeParts & HostPluginReach & HostProjects, store: AssistantStore, reference: LocalHostProjectReference,
   action: ExactActionReference) {
-  const caller = metadataCaller(reference), matches = (view: Metadata) => matchesAction(view, action);
+  const caller = metadataCaller(reference), matches = (view: Metadata) => isExactAction(view, action);
   const selected = (await host.inspectPreparedActionMetadata(caller, reference)).find(matches);
   // Read and switched the way it is listed: a plugin this project does not reach has none of its actions here.
   if (!selected || !(await reachable(host, reference))(selected)) return undefined;

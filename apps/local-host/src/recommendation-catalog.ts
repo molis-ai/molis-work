@@ -1,3 +1,4 @@
+import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { AGENT_MCP_DESTINATION_ID, JUDGMENT_RULE_AUTHORING_SUBJECTS,
   type JudgmentRuleAuthoringCatalog, type JudgmentRuleAuthoringOption } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -41,7 +42,7 @@ export function liveHostJudgmentRuleAuthoringCatalog(directory: readonly ActionV
     const offered = use.option_source === "subject-offers"
       ? choices.filter(choice => !use.subject_kinds.length || choice.subject_kinds.some(kind => use.subject_kinds.includes(kind))) : [];
     // The offered action's own effect; when it is not in the directory (the choice is then unavailable) nothing is guessed.
-    const effectOf = (choice: (typeof offered)[number]) => directory.find(action => action.capability_id === choice.action.capability_id && action.provider.provider_id === choice.action.provider_id)?.action.effect;
+    const effectOf = (choice: (typeof offered)[number]) => directory.find(action => isExactAction(action, choice.action))?.action.effect;
     for (const choice of offered) options.push({ option_id: choice.key, title: choice.title, destination_id: use.use_id, provider_id: provider.provider_id,
       hint: choice.availability.available ? choice.provider_title : choice.availability.reason,
       ...(effectOf(choice) ? { effect: effectOf(choice) } : {}),

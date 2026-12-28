@@ -1,3 +1,4 @@
+import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import {
   type ActionCallContext,
   type ActionClient,
@@ -132,14 +133,13 @@ export function connectorUsagesHandler(home: string, clientFor?: (caller: Action
     const valid: typeof reports = [];
     for (const report of reports) {
       try {
-        if (!current.some(view => view.capability_id === report.source.capability_id
-          && view.provider.provider_id === report.source.provider_id && view.availability.available)) throw new ActionError("actions.provider_changed", "Usage reporter is no longer available", { text_key: "workbench.connectors.error.usages-unavailable" });
+        if (!current.some(view => isExactAction(view, report.source) && view.availability.available)) throw new ActionError("actions.provider_changed", "Usage reporter is no longer available", { text_key: "workbench.connectors.error.usages-unavailable" });
         await nested.validate_authority?.(report.source); valid.push(report);
       } catch (error) { caller.signal?.throwIfAborted(); issues.push(issue(report.reporter, resolveActionErrorText(error) ?? readWorkbenchText("workbench.connectors.error.usages-permission"))); }
     }
     return { usages: valid.map(({ usage, ...report }) => ({ ...report, ...usage,
       actions: usage.actions.map(entry => {
-        const view = current.find(view => view.capability_id === entry.action.capability_id && view.provider.provider_id === entry.action.provider_id);
+        const view = current.find(view => isExactAction(view, entry.action));
         const authorized = view && actionAllowedForCaller(view, caller);
         const reason = !connectionActive ? readWorkbenchText("workbench.connectors.error.disconnected")
           : !usage.enabled ? readWorkbenchText("workbench.connectors.error.usage-disabled")

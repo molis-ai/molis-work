@@ -16,7 +16,7 @@ import {
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import type { SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
-import { actionReferenceOf, readPages } from "@molis-ai/molis-work-plugin-sdk";
+import { actionReferenceOf, readPages, isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { isWorkEventSource, openedObject } from "@molis-ai/molis-work-service-mainline";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { resolveActionLibraryWords } from "./action-words.js";
@@ -330,7 +330,7 @@ async function wholeEventText(host: HostPersonEntry, project: LocalHostProjectRe
   const { source, event_id, address } = (event ?? {}) as { source?: Partial<ActionReference>; event_id?: unknown; address?: unknown };
   if (!source || typeof event_id !== "string") return undefined;
   const actions = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal });
-  const view = (await actions.discover()).find(one => isWorkEventSource(one) && one.availability.available && one.capability_id === source.capability_id && one.provider.provider_id === source.provider_id);
+  const view = (await actions.discover()).find(one => isWorkEventSource(one) && one.availability.available && isExactAction(one, source));
   if (!view) return undefined;
   const { events } = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id } as unknown as ReturnType<typeof defineWorkEventsAction>, workLineWindow());
   const found = events.find(one => one.event_id === event_id);

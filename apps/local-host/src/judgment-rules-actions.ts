@@ -1,3 +1,4 @@
+import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { judgmentConnection } from "@molis-ai/molis-work-service-models";
 import { isDeepStrictEqual } from "node:util";
 import { AGENT_MCP_DESTINATION_ID, SYSTEM_HOME_DOCK_FUNCTION_KEY, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -93,7 +94,7 @@ export class SystemFunctionsActions {
         if (!references.length) return;
         const directory = await context(caller).actions.discover(caller);
         for (const reference of references) {
-          const action = directory.find(view => view.capability_id === reference.capability_id && view.provider.provider_id === reference.provider_id);
+          const action = directory.find(view => isExactAction(view, reference));
           if (!action || !action.action.audiences.some(audience => audience === "agent" || audience === "mcp")) throw new ActionError("actions.recommendation_missing", "Recommended action or version is inaccessible", { text_key: "workbench.judgment-rules.error.recommendation-missing" });
           if (!action.availability.available) throw refusalFromAvailability(action.availability);
           if (record.subject_kinds.length && action.action.subject_kinds.length && !record.subject_kinds.some(kind => action.action.subject_kinds.includes(kind))) {

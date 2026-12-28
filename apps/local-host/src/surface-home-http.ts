@@ -9,7 +9,7 @@ import { PRESENTATION_FORM_KINDS } from "@molis-ai/molis-work-contracts/platform
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { SURFACES_PROVIDER_ID, homeLayoutActions, type HomeBlock, type HomeCustomPageAsset, type HomeLayout, type HomeLayoutState, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
-import { canonicalJsonText, isRecord, sqliteTableExists } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isRecord, sqliteTableExists, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { createHomeCustomPages, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { HOME_PROVIDER_ID } from "./home-actions.js";
 import { createHomeEventReader, homeEventActions, homeEventWindow, type HomeEventOpenInput } from "./home-actions.js";
@@ -361,7 +361,7 @@ function originalTarget(card: SurfacePluginCard | undefined, target: Record<stri
 function exactClickClient(client: ActionClient, caller: ActionCallContext, view: ActionView) {
   const target = reference(view);
   if (!view.action.permissions.every(permission => caller.permissions.includes(permission)) || !caller.allowed_actions?.some(action =>
-    action.capability_id === target.capability_id && action.provider_id === target.provider_id))
+    sameActionReference(action, target)))
     throw new ActionError("actions.forbidden", "Home action lacks owner authority", { text_key: "common.error.forbidden" });
   return bindActionClient(client, () => ({ ...caller, permissions: view.action.permissions, allowed_actions: [target],
     user_action: { source: "web", conversation_ref: `web:${caller.project_id}`, message_ref: `web:request:${randomUUID()}` } }));

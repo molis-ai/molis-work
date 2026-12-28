@@ -4,13 +4,13 @@ import { PRESENTATION_FORM_KINDS, type FormKind, type PresentationValues, type P
 import { PLACEMENT_PROVIDER_ID, placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceConsequence, type SurfaceCorrectionInput, type SurfaceGroup, type SurfaceItem, type SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { subjectOfferChoices } from "@molis-ai/molis-work-kernel";
-import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isRecord, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationValuesReader, presentationFormFields, presentationValuesProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { receiverTitle, resolveActionLibraryWords } from "./action-words.js";
 import { attentionSurfaceEntries } from "@molis-ai/molis-work-service-attention";
 import { attentionIn } from "./attention-owners.js";
-import { confirmSubjectOffer, prepareSubjectOffers, sameReference, type PreparedSubjectOffer } from "./contextual/contextual-service.js";
+import { confirmSubjectOffer, prepareSubjectOffers, type PreparedSubjectOffer } from "./contextual/contextual-service.js";
 import { withSurfacePlacementCall, type SurfacePlacementCall } from "./placement-actions.js";
 import { withSlotCorrectionCatalog } from "./surface-home-directory.js";
 import { availableSurfaceReceivers, displayedFallback, displayedRoute, homeChanged, homeOwnsView, homeReference as reference, invokeObservedSurfaceAction, isPlacementReceiver, isSafeSurfaceReader, type HomeReadSample, type SurfaceReceiver } from "./surface-home-display.js";
@@ -25,7 +25,7 @@ export type HeldSurfaceOffer = { target: SurfaceOfferObject; choice: Choice; off
 
 /** The original directory can offer another plugin's operations in a workbench peek; framed slots keep their owner restriction. */
 export function surfaceOfferSources(directory: readonly ActionView[], kind: string, permits: (view: ActionView) => boolean = () => true) {
-  const find = (ref: ActionReference) => directory.find(view => view.availability.available && permits(view) && sameReference(ref, reference(view)));
+  const find = (ref: ActionReference) => directory.find(view => view.availability.available && permits(view) && sameActionReference(ref, reference(view)));
   return subjectOfferChoices(directory, kind).flatMap(choice => {
     const source = find(choice.source), action = find(choice.action);
     return choice.availability.available && source && action && isSafeSurfaceReader(source)
@@ -55,7 +55,7 @@ export function surfaceOfferOperation({ client, caller, transport }: SurfaceProj
     discover() { current(); return [source, ...new Set(targets)]; },
     invoke(ref: ActionReference, input: unknown) {
       current();
-      if (!sameReference(ref, reference(source))) throw homeChanged();
+      if (!sameActionReference(ref, reference(source))) throw homeChanged();
       return read(source, input);
     },
   });
@@ -77,7 +77,7 @@ export function surfaceOfferOperation({ client, caller, transport }: SurfaceProj
         const result = await prepareSubjectOffers(directory(source, declarations.map(choice => choice.action)),
           { subject: target.subject, request_id: request }, reference(source));
         for (const offer of result.offers) {
-          const choice = declarations.find(({ action, offerId }) => offerId === offer.offer_id && sameReference(offer.action, reference(action)));
+          const choice = declarations.find(({ action, offerId }) => offerId === offer.offer_id && sameActionReference(offer.action, reference(action)));
           if (choice && offer.availability.available) prepared.push({ target, choice, offer, request, key: randomUUID() });
         }
       }
@@ -228,7 +228,7 @@ export function bindSurfacePlacement(sample: HomeReadSample, route: DisplayRoute
   if (available && !available.length) return undefined;
   const receivers = available?.map(receiver => ({ ...receiver, current: sample.pin([receiver.action, receiver.reader]), original: originalMetadata(metadata, route.reader, subject.kind, receiver) }));
   const names = kind === "place" ? ["describe", "spaces", "link"] as const : ["describe", "convert"] as const;
-  const placement = names.map(name => sample.directory.find(view => view.availability.available && sameReference(reference(view), placementAction(name))));
+  const placement = names.map(name => sample.directory.find(view => view.availability.available && sameActionReference(reference(view), placementAction(name))));
   if (placement.some(view => !view)) return undefined;
   sample.retain([route.reader, route.action, ...placement.flatMap(view => view ? [view] : [])]);
   return { object: { subject, values: route.action, fields: form.fields, revision }, reader: route.reader, source: { ...subject, project_id: project }, receivers, original: originalMetadata(metadata, route.reader, subject.kind) };

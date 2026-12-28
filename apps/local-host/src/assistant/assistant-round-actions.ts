@@ -23,7 +23,7 @@ import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import type { PluginContextReader } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import type { assistantWorkConnections } from "./assistant-work-connections.js";
 import { isPresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { extractActionDelegation } from "@molis-ai/molis-work-plugin-sdk";
+import { extractActionDelegation, isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { runningHomePluginText } from "../running-plugin-text.js";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantContribution } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -302,7 +302,7 @@ function createRoundActionCatalog(
     const reach = () => {
       ended.signal.throwIfAborted();
       const rows = references.map(action => localHost.inspectOneActionMetadata ? localHost.inspectOneActionMetadata(caller, action, reference)
-        : localHost.inspectActionMetadata(caller, reference).find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id));
+        : localHost.inspectActionMetadata(caller, reference).find(row => isExactAction(row, action)));
       const found = accepted(rows.filter(row => row !== undefined), caller), held = new Set(found.flatMap(row => row.action.permissions));
       if (found.length !== references.length || !permissions.every(permission => held.has(permission))) {
         throw assistantErrors.action_revoked("Assistant action disabled or unavailable", { key: "workbench.assistant.error.action-unavailable" });
@@ -429,20 +429,20 @@ async function invokeRoundAction(deps: RoundActionCallBase & {
   try { caller = await currentContext(signal); }
   catch (error) {
     if (!signal?.aborted) throw error;
-    const cached = knownViews.get(actionKey(action)) ?? catalog.offered().find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
+    const cached = knownViews.get(actionKey(action)) ?? catalog.offered().find(row => isExactAction(row, action));
     if (cached?.operation === "command") return await stoppedBeforeDispatch(cached);
     const metadataCaller = base(sessionId);
     let view: Omit<ActionView, "availability"> | undefined;
     try {
       const raw = localHost.inspectOneActionMetadata
         ? localHost.inspectOneActionMetadata(metadataCaller, action, reference)
-        : localHost.inspectActionMetadata(metadataCaller, reference).find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
+        : localHost.inspectActionMetadata(metadataCaller, reference).find(row => isExactAction(row, action));
       view = raw && accepted([raw], metadataCaller)[0];
     } catch { throw error; }
     if (view?.operation === "command") return await stoppedBeforeDispatch(view);
     throw error;
   }
-  const meta = catalog.offered().find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
+  const meta = catalog.offered().find(row => isExactAction(row, action));
   const view = knownViews.get(actionKey(meta ? actionReference(meta) : action)) ?? knownViews.get(actionKey(action)) ?? (meta ? { ...meta, availability: { available: true as const } } : undefined);
   if (signal?.aborted && view && view.operation === "command") {
     return await stoppedBeforeDispatch(view);

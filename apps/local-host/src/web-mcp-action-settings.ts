@@ -1,3 +1,4 @@
+import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { undoReader } from "./plugin-changes.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { renderMcpAccessRows, type CapabilitiesView, type CapabilitySection, type McpAccessEntry, type McpAccessModel, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
@@ -279,7 +280,7 @@ export async function changeMcpActionAccess(host: HostPersonEntry, caller: Actio
   const reference = await project();
   const projectCurrent = reference && host.holdAuthorizationProject(reference);
   const all = await host.inspectActions(caller, reference);
-  const view = all.find(row => row.capability_id === input.capability_id && row.provider.provider_id === input.provider_id
+  const view = all.find(row => isExactAction(row, input)
     && shownIn(caller, row));
   if (!view) throw new ActionError("actions.missing", "Grant target or provider no longer available", { text_key: "workbench.mcp-access.error.action-gone" });
   if (openByDefault(view)) throw mcpErrors.grant_invalid("Permission-free reversible action has no client switch", { key: "workbench.mcp-access.error.always-available" });

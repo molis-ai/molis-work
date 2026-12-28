@@ -1,3 +1,4 @@
+import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -379,7 +380,7 @@ export class PluginStudioRounds implements StudioAgentPort {
     const discoverOne = async (reference: ActionReference) => {
       await current();
       if (!studio(reference) && !skill(reference)) return undefined;
-      return client.discoverOne ? client.discoverOne(calling(reference), reference) : (await client.discover(calling(reference))).find(view => view.capability_id === reference.capability_id && view.provider.provider_id === reference.provider_id);
+      return client.discoverOne ? client.discoverOne(calling(reference), reference) : (await client.discover(calling(reference))).find(view => isExactAction(view, reference));
     };
     const permitted = async (reference: ActionReference, input: unknown) => {
       if (!studio(reference) && !skill(reference) && !lists(reference) && !own(reference)) throw new ActionError("actions.missing", "Action not available to this Studio round", { kind: "not_found", text_key: "common.error.not-found" });

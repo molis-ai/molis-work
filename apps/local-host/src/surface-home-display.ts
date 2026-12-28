@@ -4,11 +4,10 @@ import { PRESENTATION_FORM_KINDS, type PresentationValues, type PresentationValu
 import type { UiViewSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceDescription, SurfaceGroup, SurfaceInstallationRef, SurfaceItem, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomeDisplay, SurfaceHomeRowDisplay, SurfaceHomeText } from "@molis-ai/molis-work-design-system";
-import { actionErrorKind, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, canonicalJsonText, isRecord, sameActionReference } from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader, isPresentationValuesReader, presentationFormFields } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { presentationFormWords } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readSurfaceSubject, readSurfaceValues, type SurfaceSubjectSummary } from "@molis-ai/molis-work-service-surfaces";
-import { sameReference } from "./contextual/contextual-service.js";
 import { assertStageInstallation, installedStagePath, sameInstalledRelease } from "./installed-stage-identity.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import type { pluginRouteControl } from "./plugin-actions-client.js";
@@ -27,11 +26,11 @@ export function observeSurfaceCommand(caller: ActionCallContext, reference: Acti
     ...caller,
     async validate_authority(target: ActionReference) {
       await caller.validate_authority?.(target);
-      if (sameReference(target, reference)) { effectChecked ||= admitted; admitted = true; }
+      if (sameActionReference(target, reference)) { effectChecked ||= admitted; admitted = true; }
     },
     assert_authority_current(target?: ActionReference, permissions?: readonly string[]) {
       requireSynchronous(caller.assert_authority_current?.(target, permissions));
-      if (effectChecked && target && sameReference(target, reference)) effectAllowed = true;
+      if (effectChecked && target && sameActionReference(target, reference)) effectAllowed = true;
     },
   };
   return { caller: observed, mayHaveWritten(error: unknown) {

@@ -6,7 +6,8 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { type PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionCardRunInFlight, actionErrorBody, actionErrorKind, compareCodeUnits, definePublishedKind, draftActionCard, isRecord,
-  readPresentationOverview, runActionCard, trackActionCardRun, type ActionCard, type CardStore } from "@molis-ai/molis-work-plugin-sdk";
+  readPresentationOverview, runActionCard, trackActionCardRun, type ActionCard, type CardStore, isExactAction
+} from "@molis-ai/molis-work-plugin-sdk";
 import { isPresentationOverviewReader } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { PLATFORM_TEXT_OWNER, activeUiLocale, dateArg, numberArg, providerTextOwner, say, t, textArgs, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BRIEF_ARTIFACT_TYPE_ID, BRIEF_KIND, READ_WORD, WORK_BRIEF_PLUGIN_ID, briefFixed, briefSubjectKey, compareBriefBodies, copyBriefSubject, emptyBriefBody, sourceTurn,
@@ -247,8 +248,7 @@ const cardSubjects = (card: ActionCard | undefined): ActionSubject[] => card?.ta
 function cardVisible(card: ActionCard, optionSubject: ActionSubject | undefined, views: readonly ActionView[], readable: (subject: ActionSubject) => boolean): boolean {
   if (optionSubject && !readable(optionSubject)) return false;
   if (card.target && !readable(card.target)) return false;
-  return views.some(view => view.capability_id === card.reference.capability_id
-    && view.provider.provider_id === card.reference.provider_id
+  return views.some(view => isExactAction(view, card.reference)
     && view.availability.available);
 }
 

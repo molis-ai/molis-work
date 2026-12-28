@@ -17,7 +17,7 @@ import { kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import { COMPOSER_SWEEP_LIMIT, composerDraftInner, parseComposerDraftKey } from "@molis-ai/molis-work-design-system";
 import { localizeActionErrorResponse, localizeWebErrorMessage, logPreviewFailure, pluginRefusalWords, readErrorWord, resolveActionErrorText } from "@molis-ai/molis-work-host-base";
 import { ARTIFACTS_PROVIDER_ID, artifactsActions, type SubjectArtifactEmbed } from "@molis-ai/molis-work-module-artifacts";
-import { subjectContextAction, subjectContextInput, subjectContextText } from "@molis-ai/molis-work-plugin-sdk";
+import { subjectContextAction, subjectContextInput, subjectContextText, isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { pluginTextOwner, safeExternalHref, say, t, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { promptOverrideActions } from "./agent-definitions/kit-report.js";
@@ -415,7 +415,7 @@ export async function handleComposerSourcesHttp(
       sendJson(response, 200, { sources });
       return true;
     }
-    const view = listed.find(one => one.capability_id === body.capability_id && one.provider.provider_id === body.provider_id);
+    const view = listed.find(one => isExactAction(one, body));
     if (!view) throw composerErrors.source_unavailable("Composer source unavailable", { key: "workbench.composer.error.source-unavailable" });
     const near = composerSourceNear(view, body.near, directory);
     const input: ComposerPickInput = { query: typeof body.query === "string" ? body.query : "", limit: typeof body.limit === "number" ? body.limit : 20, ...(near ? { near } : {}) };

@@ -1,3 +1,4 @@
+import { isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { assistantWords, assistantErrors, whenThere } from "./assistant-errors.js";
 import { createHash } from "node:crypto";
 import { ActionError, actionDotPathValue, type ActionView, type BackgroundJobStep } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -286,7 +287,7 @@ const JOB_STEP_STATES: readonly unknown[] = ["queued", "running", "waiting", "ch
 /** A job's task and its parts, from what its owner answers. */
 async function reportedJob(client: AgentActionClient, task: AgentBoardTask, job: NonNullable<AgentBoardTask["job"]>): Promise<AgentBoardTask[]> {
   const query = client.discoverOne ? await client.discoverOne(job.action)
-    : (await client.discover()).find(view => view.capability_id === job.action.capability_id && view.provider.provider_id === job.action.provider_id);
+    : (await client.discover()).find(view => isExactAction(view, job.action));
   const report = query?.action.job_report;
   if (!report) return [task];
   const answer = await client.invoke(job.action, job.input), at = (path?: string) => path === undefined ? undefined : actionDotPathValue(answer, path);

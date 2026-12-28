@@ -2,7 +2,7 @@ import {
   intakeMaterial, isDeliveredIntake, isFileContentSource, takesSelectedText,
   type ActionSubject, type ActionView, type FileContent, type FragmentOffersInput, type PersonIntake,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { isRecord, isExactAction } from "@molis-ai/molis-work-plugin-sdk";
 import { directEligible } from "../change-undos.js";
 import { contextualErrors, invalid, offerFor, prepareQuery, readEntry, readString, unavailableChoice, type ContextualDirectory } from "./contextual-service.js";
 
@@ -80,7 +80,7 @@ function readGiven(space: string, { text, subject }: Record<string, unknown>, vi
 export async function handOver<Made extends object>(space: string, body: Record<string, unknown>, views: readonly ActionView[], context: { readonly actions: ContextualDirectory; readonly signal: AbortSignal },
   make: (view: ActionView, input: unknown) => Promise<Made>): Promise<Made & { notice?: string }> {
   const entry = readEntry(body), requestId = readString(body.request_id, "request_id"), given = readGiven(space, body, views, context.actions);
-  const view = views.find(item => item.capability_id === entry.capability_id && item.provider.provider_id === entry.provider_id && item.action.intake?.intake_id === entry.intake_id);
+  const view = views.find(item => isExactAction(item, entry) && item.action.intake?.intake_id === entry.intake_id);
   if (view && !view.availability.available) throw unavailableChoice(view.availability);
   if (!view || !takesFile(view, views)) throw contextualErrors.stale("Creation entry no longer takes files", { key: "workbench.contextual.error.place-gone" });
   const offer = await offerFor(view, views, context.actions, { fragment: await given(intakeMaterial(view.action.intake, "file")?.name_only === true), request_id: requestId });

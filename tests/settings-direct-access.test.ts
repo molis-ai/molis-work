@@ -1,6 +1,6 @@
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { hostInstaller } from "@molis-ai/molis-work-app-local-host";
-import { PLATFORM_SETTINGS_REGISTRY } from "@molis-ai/molis-work-app-workbench";
+import { PLATFORM_SETTINGS_REGISTRY } from "@molis-ai/molis-work-app-workbench/testing";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";

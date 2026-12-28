@@ -198,9 +198,9 @@ test("pending cached credits preserve decimal precision, usage and active warnin
     monthly_used_credits: "125000000", monthly_request_count: 12, cache_hit_ratio: 0.375,
   });
   assert.match(cached, /data-managed-pending="1"/);
-  assert.match(cached, /data-managed-available>9007199254740993\.12 Credits</);
-  assert.match(cached, /data-managed-used>1\.25 Credits</);
-  assert.match(cached, /data-managed-usage="">12 次调用 · 缓存命中 38%</);
+  assert.match(cached, /data-managed-available>9007199254740993\.12 积分</);
+  assert.match(cached, /data-managed-used>1\.25 积分</);
+  assert.match(cached, /data-managed-usage="">12 次调用 · 缓存命中率 38%</);
   assert.doesNotMatch(cached, /暂时无法读取平台积分状态/);
   const low = creditPage({ status_pending: true, available_credits: "0", output_downgraded: true });
   assert.match(low, /data-managed-warning><div[^>]*data-managed-low-credits/);

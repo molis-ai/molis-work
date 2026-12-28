@@ -497,17 +497,17 @@ test("managed credits resume once after detachment, expire at 15s and keep the a
       return [balance(), find('[data-managed-used]').textContent, find('[data-managed-usage]').textContent,
         card().hasAttribute('data-managed-pending'), document.activeElement === trigger, pick.isConnected && pick.value === selected, warm, reads.length];
     } finally { Date.now = now; }
-  })()`), ["9007199254740993.12 Credits", "1.25 Credits", "12 次调用 · 缓存命中 38%", false, true, true, 2, 3]);
+  })()`), ["9007199254740993.12 积分", "1.25 积分", "12 次调用 · 缓存命中率 38%", false, true, true, 2, 3]);
   await evaluate("mc.reply(2, { available_credits: '0', output_downgraded: true })");
   assert.deepEqual(await evaluate(`[mc.balance(), mc.find('[data-managed-low-credits] [data-managed-subscribe]').getAttribute('href'),
     !!mc.find('[data-managed-switch-byok]'), !!mc.find('[data-managed-output-downgraded]')]`),
-  ["0.00 Credits", "/settings/subscription", true, true]);
+  ["0.00 积分", "/settings/subscription", true, true]);
   await evaluate("mc.card().dataset.managedPending = '1'; mc.bind(); mc.reads[3].reject(new Error('offline'))");
   assert.deepEqual(await evaluate(`[mc.card().hasAttribute('data-managed-pending'), mc.balance(),
     mc.find('[data-managed-notice]').textContent, !!mc.find('[data-managed-low-credits], [data-managed-output-downgraded]')]`),
   [false, "—", await evaluate("t.text('workbench.settings-models.managed-unavailable')"), false]);
   await evaluate("mc.bind(); mc.reply(4, { available_credits: '99999999' })");
-  assert.deepEqual(await evaluate("[mc.balance(), mc.find('[data-managed-notice]').textContent, mc.pages]"), ["1 Credits", "", []]);
+  assert.deepEqual(await evaluate("[mc.balance(), mc.find('[data-managed-notice]').textContent, mc.pages]"), ["1 积分", "", []]);
   await evaluate(`mc.card().dataset.managedPending = '1'; mc.bind();
     molisWorkRequest.token = () => 'another-session'; mc.reply(5)`);
   assert.deepEqual(await evaluate("mc.bind(); [mc.balance(), mc.reads.length]"), ["—", 6]);
@@ -541,7 +541,7 @@ test("manual model refresh reloads providers and supersedes a pending read witho
     const result = [balance(), document.activeElement === key, key.value, judgment.value];
     key.value = '';
     return result;
-  })()`), ["2.50 Credits", true, "untouched", "typesafe"]);
+  })()`), ["2.50 积分", true, "untouched", "typesafe"]);
 
   await evaluate("mc.card().dataset.managedPending = '1'; mc.bind()");
   await click("[data-model-provider]");
@@ -892,7 +892,7 @@ test("Home reuses the model panel, recovers a detached credit read and revalidat
       finally { Date.now = now; }
     })()`);
     await waitFor(loaded + " && homeCard.isConnected");
-    assert.equal(await evaluate("homeCard.querySelector('[data-managed-available]').textContent"), "3.50 Credits");
+    assert.equal(await evaluate("homeCard.querySelector('[data-managed-available]').textContent"), "3.50 积分");
   };
   await reopen(false);
   assert.equal(await evaluate("homeReads.length"), 2);
@@ -1183,7 +1183,7 @@ test("a judgment commit preserves a pending fallback write and a manual balance 
         const html = new DOMParser().parseFromString(result,'text/html');
         const card = html.querySelector('[data-managed-track]');
         delete card.dataset.managedPending;
-        card.querySelector('[data-managed-available]').textContent = '5 Credits';
+        card.querySelector('[data-managed-available]').textContent = '5 积分';
         return html.documentElement.outerHTML;
       }
       return result;
@@ -1196,13 +1196,13 @@ test("a judgment commit preserves a pending fallback write and a manual balance 
   await evaluate("mc.editKey(); mc.find('[data-judgment-key]').requestSubmit()");
   await waitFor("mc.find('[data-model-provider=typesafe]') && mc.pages.length === 2");
   await evaluate("mc.gate.resolve(); mc.reply(1, {available_credits:'0', output_downgraded:true})");
-  await waitFor("!mc.find('[data-model-fallback-choice]').disabled && mc.balance() === '0.00 Credits'");
+  await waitFor("!mc.find('[data-model-fallback-choice]').disabled && mc.balance() === '0.00 积分'");
   await evaluate("mc.bind(); mc.bind()");
   const prefs = await web.get<{values: {key: string; value: {model_id?: string}}[]}>("/api/settings/model-preferences");
   assert.equal(prefs.values.find(v => v.key === "model.fallback_selection")?.value.model_id, "backup");
   assert.deepEqual(await evaluate(`[mc.find('[data-model-fallback-choice]').value, mc.fallbackWrites, mc.card() === mc.manualCard,
     mc.balance(), !!mc.find('[data-managed-low-credits]'), mc.reads.map(entry=>entry.query)]`),
-    [JSON.stringify(["track-test", "backup"]), 1, true, "0.00 Credits", true, ["", "?fresh=1"]]);
+    [JSON.stringify(["track-test", "backup"]), 1, true, "0.00 积分", true, ["", "?fresh=1"]]);
 });
 
 for (const action of ["confirm", "disable"]) {
@@ -1278,7 +1278,7 @@ test("a judgment commit reconciles another tab's track and model without losing 
   await evaluate("mc.editKey(); mc.find('[data-judgment-key]').requestSubmit()");
   await waitFor("mc.find('[data-model-provider=typesafe]') && !mc.find('[data-model-fallback-choice]')");
   await evaluate("mc.reply(0, {available_credits:'0'})");
-  await waitFor("mc.balance() === '0.00 Credits'");
+  await waitFor("mc.balance() === '0.00 积分'");
   await evaluate("mc.bind()");
   assert.deepEqual(await evaluate(`[mc.find('[data-managed-enabled]').checked, mc.find('[data-managed-enabled]').defaultChecked,
     mc.find('[data-managed-model]').value, mc.find('[data-managed-model]').selectedOptions[0].defaultSelected,

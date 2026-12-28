@@ -490,7 +490,7 @@ test("CUI-10: a directory and two same-name originals keep distinct, translated 
 
 test("a step that read an attachment of an earlier round says which, two of one name apart, and counts each once", () => {
   const lists = [{ id: "earlier-1", title: "Lease", nth: 1 }, { id: "earlier-2", title: "Lease", nth: 2 }, { id: "earlier-3", title: "Notes" }];
-  const state = runStreamState(false, {}, { text_materials: [{ material_id: "earlier-attachments", title: "Earlier attachments", listed_texts: lists }] } as never);
+  const state = runStreamState({}, { text_materials: [{ material_id: "earlier-attachments", title: "Earlier attachments", listed_texts: lists }] } as never);
   const read = (call: string, id: string, outcome: "returned" | "failed" = "returned") => {
     applyRunEvent(state, { type: "tool-call", call: { id: call, name: "read-round-text", input: { id, offset: 0 } } }, null);
     applyRunEvent(state, { type: "tool-result", name: "read-round-text", callId: call, outcome, text: "text" }, null);

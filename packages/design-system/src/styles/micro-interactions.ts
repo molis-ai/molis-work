@@ -1,5 +1,6 @@
 import { disclosureHeight } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { FIELD_FIT_STYLES, FOLLOW_STYLES, MEDIA_ZOOM_STYLES, naturalFold, OVERFLOW_FADE_SAMPLES, OVERFLOW_FADE_WIDTH, SHOW_MORE_STYLES, STREAM_TEXT_STYLES } from "../micro-rules.js";
+import { FIELD_FOCUS_FORCED_COLORS } from "./controls.js";
 
 /** The faces of a copy button (`browser/copy-feedback.ts`): one grid cell, so success and failure never change its width;
  * the result fades in and back over the fast clock. The result is read out through an `.mw-sr-only` status region. */
@@ -139,6 +140,12 @@ export const MICRO_INTERACTION_STYLES = `
     /* A pen line under the text, not a box around it — and it still clears 3:1 on its own. */
     box-shadow: inset 0 -1px 0 var(--control-ring);
     background: var(--nav-hover);
+  }
+  @media (forced-colors: active) {
+    body.immersive-workbench [data-plain-field]:focus-visible,
+    body [data-plain-field]:focus-visible {
+      ${FIELD_FOCUS_FORCED_COLORS};
+    }
   }
 
   /* A stage arrives once with the shared rise; menus grow from their control (keyframes: styles/motion.ts). */

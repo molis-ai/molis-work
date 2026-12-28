@@ -6,7 +6,7 @@ import type { AgentActionReviewControl, AgentDelegatedWork, AgentDelegation, Age
 import { agentErrors } from "../errors.js";
 import { boardsOf, checked, endedAs, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, permissionOf, personsOwn, personStep, standsAs, theirOwn, unstartedOf } from "./parts.js";
 import type { DispatchConversation, DispatchScene } from "./port.js";
-import { holdPermit, openThere, permitAgain, permitFor, placeOf, roleNamed } from "./hand-over.js";
+import { assertLooks, holdPermit, openThere, permitAgain, permitFor, placeOf, roleNamed } from "./hand-over.js";
 import { DispatchReturns, partReply } from "./returns.js";
 import { toldOf, writesOf } from "./part-writes.js";
 import { DispatchStarts } from "./starts.js";
@@ -202,7 +202,7 @@ export class Dispatches {
         ...(question ? { information: question.information } : {}), ...(reply?.text ? { reply: reply.text } : {}), ...(writes.length ? { writes } : {}),
         follow_ups: followUps(steps), ...facts?.shown, ...(part.taken_back ? { taken_back: true } : {}) };
     };
-    return {
+    const tools: AgentDelegation = {
       ...(scene.facts ? { itemized: true as const } : {}),
       ...(scene.takers ? { permit: async (input, signal) => {
         if ("work_id" in input) {
@@ -332,6 +332,12 @@ export class Dispatches {
         return view(scene.conversation(id) ?? part, boards.handouts.of(session_id).find(one => one.part_id === id) ?? handout, await boards.read(board));
       },
     };
+    const looks = (to: { role: string | undefined } | { work_id: string }) => assertLooks(scene, now(), "role" in to ? to : { part: scene.conversation(to.work_id) });
+    return !scene.takers ? tools : { ...tools, looking: () => ({ ...tools, looks: true,
+      permit: async (input, signal) => { await looks(input); return tools.permit!(input, signal); },
+      start: async (input, signal) => { await looks({ role: input.role }); return tools.start(input, signal); },
+      follow_up: async (id, ...more) => { await looks({ work_id: id }); return tools.follow_up(id, ...more); },
+      inform: async (id, ...more) => { await looks({ work_id: id }); return tools.inform!(id, ...more); } }) };
   }
 }
 

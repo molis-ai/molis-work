@@ -45,7 +45,7 @@ const FACT_FIELDS = { work_id: { type: "string" }, pending_id: { type: "string" 
 /** Tool registrations for the Host-governed companion tools (delegation, delivery report, and personal memory). */
 export function companionToolDefinitions(
   timeoutMs: number,
-  { itemized, permit: elsewhere }: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit"> = {},
+  { itemized, permit: elsewhere, looks }: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit" | "looks"> = {},
   helpers = false,
 ): RoundTool[] {
   const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): RoundTool => ({
@@ -55,12 +55,12 @@ export function companionToolDefinitions(
   });
   return [
     tool(DELEGATION_TOOLS.start,
-      { type: "object", required: ["title", "brief", "acceptance"], properties: {
+      { type: "object", required: ["title", "brief", "acceptance", ...(looks ? ["role"] : [])], properties: {
         title: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].title.body },
         brief: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].brief.body },
         acceptance: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].acceptance.body },
         materials: { type: "array", items: { type: "object", properties: { title: { type: "string" }, text: { type: "string" } }, required: ["title", "text"] }, description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].materials.body },
-        role: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].role.body }, ...(elsewhere ? { folder: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].folder.body } } : {}), ...(itemized ? { ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT } : {}),
+        role: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start][looks ? "looks" : "role"].body }, ...(elsewhere ? { folder: { type: "string", description: GATEWAY_GUIDES[DELEGATION_TOOLS.start].folder.body } } : {}), ...(itemized ? { ...DELEGATE_REQUIREMENTS, ...DELEGATE_PLACEMENT } : {}),
       } }, "external_send"),
     tool(DELEGATION_TOOLS.check,
       { type: "object", properties: { report: { type: "object", description: GATEWAY_GUIDES[DELEGATION_TOOLS.check].report.body,

@@ -292,7 +292,7 @@ export class AssistantRoundMaterials {
         // Why one can take nothing now is asked for only where there is such a one.
         const idle = rows && named.some(({ id }) => !rows.some(({ role, available }) => available && namesRole(id, characterRefKey(role.ref)))) ? await this.ports.takers?.list(workPartition(work), true).catch(() => undefined) : undefined;
         dynamic.push(planTextMaterial({ told_once: true, material_id: "named", title: "Whom the person named", text: JSON.stringify({ source: "named", named: named.map(({ id, title }) => {
-          const roles = rows && rows.flatMap(({ role, available, changes_files }) => available && namesRole(id, characterRefKey(role.ref)) ? [{ id: characterRefKey(role.ref), title: role.title, ...(changes_files ? { changes_files } : {}) }] : []);
+          const roles = rows && rows.flatMap(({ role, available, changes_files, read_only }) => available && namesRole(id, characterRefKey(role.ref)) ? [{ id: characterRefKey(role.ref), title: role.title, ...(changes_files ? { changes_files } : {}), ...(read_only ? { read_only } : {}) }] : []);
           const problem = roles?.length === 0 && idle?.find(({ plugin_id }) => id === `plugin:${plugin_id}`)?.idle?.problem;
           return { title, ...(roles ? { roles } : {}), ...(problem ? { problem } : {}), parts: parts.flatMap(({ part, handout, state }) => namesRole(id, handout.role) && !part.taken_back && !part.gone ? [{ work_id: part.id, title: part.title, role: handout.role, state }] : []) };
         }) }) }));

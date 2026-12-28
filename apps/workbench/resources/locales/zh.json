@@ -685,6 +685,7 @@
     "workbench.assistant.error.work-detached": "原工作已归档、转交或收回，请回到原工作查看。",
     "workbench.agent-host.error.handout-elsewhere": "此子任务已转交其他任务处理，无法在此继续追加。",
     "workbench.agent-host.error.handout-declined": "你未同意将这项工作交给其他插件。",
+    "workbench.agent-host.error.handout-looks": "当前对话的角色只查看、不改动，只能把工作交给同样只查看的角色。",
     "workbench.agent-host.error.handout-let-withdrawn": "交由此插件处理的授权已撤回，子任务未开始。",
     "workbench.agent-host.error.handout-folder": "此插件无法在该文件夹中工作，请另选文件夹。",
     "workbench.agent-host.error.handout-withdrawn": "子任务在启动前已撤回。需要时可重新委派。",

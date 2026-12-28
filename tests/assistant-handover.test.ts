@@ -36,7 +36,7 @@ async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNu
 }
 
 /** One Home with the Assistant and a plugin that takes work, which the person lets it hand work to. `assistant` and `maker` answer the model calls of each. */
-async function bench(t: TestContext, script: { assistant: Reply[]; maker: Reply[] }, { skill }: { /** The one Skill there is, which only the person can name. */ skill?: object } = {}) {
+async function bench(t: TestContext, script: { assistant: Reply[]; maker: Reply[] }, { skill, role }: { /** The one Skill there is, which only the person can name. */ skill?: object; /** The role its rounds work as changes nothing. */ role?: { looks: boolean } } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-assistant-handover-")));
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const endpoint = await loopbackModel(t, answeringTitles(text => cogniaModelResponse(text), async (_url: unknown, init: RequestInit) => {
@@ -62,7 +62,7 @@ async function bench(t: TestContext, script: { assistant: Reply[]; maker: Reply[
         client.invoke(action as never, (action.capability_id.endsWith("run.start") ? { ...input, caller_tells: handed?.tells } : input) as never, ...during)) as typeof client.invoke }), projectTitle: async () => "项目", keptFromAi: () => kept_from_ai.on, attachments: assistantAttachments(home), scopeActions: async () => ({ discover: async () => [], invoke: async () => ({}) }) as never,
       ...(skill ? { methods: { roles: async () => [], skills: async () => [{ ref: skill, name: "周报", description: "写周报", resources: [], state: "manual", availability: { available: true }, pack: { plugin_id: "p", title: "p" } }], readRole: () => { throw new Error("no roles"); },
         readSkills: async (_work: unknown, refs: readonly object[]) => refs.map(ref => ({ ok: true, ref, name: "周报", body: "SKILL_BODY" })), recordSkillUse: () => {} } as never } : {}),
-      authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, service.delegation(work)) }, "web-user");
+      authority: async work => assistantRoundActions(local, work, () => new Set(), undefined, undefined, role?.looks ? service.delegation(work)?.looking?.() : service.delegation(work)) }, "web-user");
     opened.push({ service, adapter });
     return service;
   };
@@ -293,10 +293,42 @@ test("whom the person named is told by id, with what each already has here and w
   b.taker.on = false;
   await send("@Workshop 再深一点", whom, id);
   const view = await b.ended(id, 3), part = (await b.part(id))!;
-  assert.deepEqual(named, [[{ title: "Workshop", roles: [{ id: MAKER, title: "Maker", changes_files: true }, { id: MAKER.replace("maker", "looker"), title: "Looker" }], parts: [] }], [{ title: "Workshop", roles: [], problem: "还没有模型", parts: [{ work_id: part.work_id, title: part.title, role: MAKER, state: "completed" }] }]]);
+  assert.deepEqual(named, [[{ title: "Workshop", roles: [{ id: MAKER, title: "Maker", changes_files: true }, { id: MAKER.replace("maker", "looker"), title: "Looker", read_only: true }], parts: [] }], [{ title: "Workshop", roles: [], problem: "还没有模型", parts: [{ work_id: part.work_id, title: part.title, role: MAKER, state: "completed" }] }]]);
   assert.deepEqual(b.store.rounds(id).map(round => round.hand_to), [whom, undefined, whom]);
   assert.equal(b.taker.started.length, 1);
   assert.deepEqual(view.not_handed, whom, "nothing went to the one they named, and that is said");
+});
+
+test("a round whose role changes nothing hands on only to a role another plugin declares to read only, and tells a part more only while it works as one there", { timeout: 90_000 }, async t => {
+  const LOOKER = MAKER.replace("maker", "looker"), role = { looks: false }, refused: string[] = [], as = (role: string | undefined): Call => ({ ...HAND, input: { ...HAND.input, title: "看按钮", brief: "LOOK_AT_THE_BUTTON", role } });
+  const more = (work_id: string, text: string): Call => ({ name: "follow-up-delegated-work", input: { work_id, text } }), parts: string[] = [];
+  /** What the last call was answered with. */
+  const last = (said: string) => { refused.push(/changes nothing, so a part goes only to a role marked `read_only`/u.test(said.slice(said.lastIndexOf('[{"content":'))) ? "refused" : "went"); };
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "蓝色好了。",
+    () => as(MAKER), said => { last(said); return as("personal:editor"); }, said => { last(said); return more(parts[0]!, "再深一点"); }, said => { last(said); return as(LOOKER); }, said => { last(said); return "让它看看。"; }, () => "看过了。",
+    () => more(parts[1]!, "再看看别处"), said => { last(said); return "再看看。"; }, () => "都看过了。",
+    () => more(parts[1]!, "顺手改了"), said => { last(said); return "这要你换个角色。"; }], maker: [() => "蓝色好了。", () => "按钮是蓝的。", () => "别处也是。"] }, { role });
+  b.taker.looks = true;
+  const id = await b.say("按钮改成蓝色");
+  await b.allow(id);
+  await b.ended(id, 2);
+  const part = async (title: string) => (await b.read(id)).delegated!.find(one => one.title === title)!.work_id;
+  parts.push(await part("按钮"));
+  role.looks = true;
+  await b.send("看看按钮什么颜色", { work_id: id });
+  await b.ended(id, 4);
+  parts.push(await part("看按钮"));
+  assert.deepEqual([refused.splice(0), b.taker.opened.map(({ place }) => place.role_id), b.taker.started.length], [["refused", "refused", "refused", "went"], ["maker", "looker"], 2]);
+  await b.send("别处呢", { work_id: id });
+  await b.ended(id, 6);
+  assert.deepEqual([refused.splice(0), b.taker.started.length], [["went"], 3]);
+  // The person had it make things there since.
+  const { executor } = b.store.get("web-user", parts[1]!);
+  assert.ok(executor.kind === "plugin");
+  b.taker.modes.set(executor.session_id!, "make");
+  await b.send("顺手改掉", { work_id: id });
+  await b.ended(id, 7);
+  assert.deepEqual([refused, b.taker.started.length], [["refused"], 3]);
 });
 
 test("naming somebody who is given the work, then or once called back, leaves nothing to say", { timeout: 90_000 }, async t => {

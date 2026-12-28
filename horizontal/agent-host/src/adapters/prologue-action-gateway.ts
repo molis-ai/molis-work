@@ -86,7 +86,7 @@ export function changeTool(timeoutMs: number) {
     description: GATEWAY_GUIDES[name].description.body } };
 }
 
-function gatewayToolDefinitions(timeoutMs: number, acceptsMissing: boolean, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"], delegateOpts?: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit">, helpers = false) {
+function gatewayToolDefinitions(timeoutMs: number, acceptsMissing: boolean, concurrentRead: ReturnType<typeof declaredCapabilities>["concurrentRead"], delegateOpts?: Pick<NonNullable<AgentActionClient["delegate"]>, "itemized" | "permit" | "looks">, helpers = false) {
   const tool = (name: keyof typeof GATEWAY_GUIDES, parameters: Record<string, unknown>, effectKind: "read" | "external_send"): RoundTool => ({
     executor: name,
     registration: { name, description: GATEWAY_GUIDES[name].description.body, parameters, timeoutMs,

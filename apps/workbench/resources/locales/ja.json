@@ -690,6 +690,7 @@
     "workbench.assistant.error.work-detached": "作業がアーカイブされたか、引き継ぎまたは引き戻しが行われました。元の作業を確認してください。",
     "workbench.agent-host.error.handout-elsewhere": "このサブタスクは別の担当に渡されたため、ここからは追加できません。",
     "workbench.agent-host.error.handout-declined": "この作業を別のプラグインに任せることは許可されませんでした。",
+    "workbench.agent-host.error.handout-looks": "この会話のロールは閲覧のみで変更しないため、同じく閲覧のみのロールにしか任せられません。",
     "workbench.agent-host.error.handout-let-withdrawn": "このプラグインに作業を任せる許可が取り消されたため、開始しませんでした。",
     "workbench.agent-host.error.handout-folder": "このプラグインはそのフォルダーで作業できません。別のフォルダーを選んでください。",
     "workbench.agent-host.error.handout-withdrawn": "このサブタスクは開始前に取り消されました。必要な場合は、もう一度依頼してください。",

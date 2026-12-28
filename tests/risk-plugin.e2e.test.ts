@@ -116,8 +116,13 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   await stage.click("[data-rk-section=review] [data-rk-act=pop]");
   await stage.waitFor("document.querySelector('[data-rk-calendar]')?.checkVisibility()");
   assert.equal(await stage.evaluate("document.querySelectorAll('input[type=date], input[type=time], input[type=datetime-local]').length"), 0);
-  assert.equal(await stage.evaluate("(() => { const pop = document.querySelector('.rk-pop').getBoundingClientRect(), page = document.querySelector('.rk').getBoundingClientRect(); return pop.left >= page.left && pop.right <= page.right; })()"), true,
-    "the picker opens inside the page, nothing of it cut off");
+  const pickerInView = `(() => {
+    const pop = document.querySelector('.rk-pop').getBoundingClientRect(), page = document.querySelector('.rk').getBoundingClientRect();
+    const button = document.querySelector('[data-rk-form=review] button[value=custom]'), rect = button.getBoundingClientRect();
+    return pop.left >= page.left && pop.right <= page.right && pop.top >= page.top && pop.bottom <= page.bottom &&
+      button.contains(document.elementFromPoint(rect.right - 3, rect.top + rect.height / 2));
+  })()`;
+  assert.ok(await stage.evaluate(pickerInView), "the picker opens inside the page, nothing of it cut off");
   const today = await stage.evaluate<string>("(() => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })()");
   const tomorrow = await stage.evaluate<string>("(() => { const d = new Date(); d.setDate(d.getDate() + 1); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; })()");
   assert.equal(await stage.evaluate(`[...document.querySelectorAll('[data-rk-calendar] td[data-date]')].every(cell => cell.querySelector('button').disabled === (cell.dataset.date < ${JSON.stringify(today)}))`), true);
@@ -157,6 +162,12 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   ]);
   assert.equal(await stage.evaluate("document.querySelector('.rk-toasts, .mw-toast')"), null);
 
+  // RISK-07: editing the date must not join lines or rewrite the person's review instructions.
+  const focus = "Check two  suppliers\n出荷予定を確認 <保留> 🟢";
+  await stage.click("#rk-review-focus");
+  await stage.frameCommand("Input.insertText", { text: focus });
+  const focusField = "document.querySelector('#rk-review-focus').value";
+  assert.equal(await stage.evaluate(focusField), focus);
   // Enter in the time field schedules the picked day at that time (not the first preset), shown as waiting, not running.
   await typeTime("1430");
   await stage.evaluate("document.querySelector('#rk-review-time').focus()");
@@ -170,4 +181,16 @@ test("91B-2 Risk: the list stands still and steps back, a row opens behind, and 
   assert.match(await stage.evaluate<string>("document.querySelector('.rk-review-at').textContent"), /14:30/u);
   assert.equal(await stage.evaluate("document.querySelectorAll('[data-rk-section=review] svg[data-ring-family=running]').length"), 0,
     "a scheduled review waits for its time; it does not spin");
+  const savedFocus = "document.querySelector('.rk-review-focus')?.innerText";
+  assert.ok(await stage.evaluate(`${savedFocus}?.includes(${JSON.stringify(focus)})`));
+  await browser.setViewport(390, 844);
+  await stage.waitFor("innerWidth <= 390");
+  await stage.click("[data-rk-section=review] [data-rk-act=pop]");
+  await stage.waitFor("document.querySelector('#rk-review-focus')?.checkVisibility()");
+  assert.ok(await stage.evaluate(pickerInView), "the action stays visible when rescheduling in a narrow pane");
+  assert.equal(await stage.evaluate(focusField), focus);
+  await typeTime("1615");
+  await stage.click("[data-rk-form=review] button[value=custom]");
+  await stage.waitFor("document.querySelector('.rk-review-at')?.textContent.includes('16:15')");
+  assert.ok(await stage.evaluate(`${savedFocus}?.includes(${JSON.stringify(focus)})`));
 });

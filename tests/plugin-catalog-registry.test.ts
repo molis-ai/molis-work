@@ -59,14 +59,10 @@ test("BRC-03 · one registry preserves the source of tied view ids and the old r
 test("BRC-03 · navigation keeps shell owners, titles and enabled views", () => {
   const rail = railEntries(enabled, directory);
   // A view's `pinned_default` is not read: the top strip keeps no plugins of its own (specs/screen-polish §3 方案 C).
-  // Ruling A5: `chosen` is gone; every plugin's declared `rail` is honored equally, and only platform surfaces set `platform: true`.
-  assert.deepEqual(rail.map(({ surface, label, group, rail, platform }) =>
-    [surface, label, group, rail, platform ?? false]), [
-    [sharedId, "项目入口", "advance", "core", false],
-    [stalledId, "旧安装入口", "advance", "extend", false],
-    ["artifacts", "成果", "make", null, true],
-    ["sessions", "外部 AI 会话", "make", null, true],
-    [stageId, "原包名称", null, null, false],
+  assert.deepEqual(rail.map(({ surface, label, group, rail }) => [surface, label, group, rail]), [
+    [sharedId, "项目入口", "advance", "core"],
+    [stalledId, "旧安装入口", "advance", "extend"],
+    [stageId, "原包名称", null, null],
   ]);
   assert.ok(rail.every(entry => !("chosen" in entry)));
   assert.ok(rail.every(entry => !("pinned_default" in entry)));
@@ -76,6 +72,8 @@ test("BRC-03 · navigation keeps shell owners, titles and enabled views", () => 
   assert.deepEqual(settingsEntries(enabled, directory).map(view => view.title), ["项目设置", "旧安装设置", "置物架"]);
   assert.deepEqual(creatableKinds(enabled, directory).map(({ plugin_id, title }) => [plugin_id, title]), [[sharedId, "新文稿"], [islandId, "新笔记"]]);
   const titles = pluginTabTitles(directory);
+  assert.equal(titles.artifacts, "成果");
+  assert.equal(titles.sessions, "外部 AI 会话");
   assert.equal(titles.memory, "记忆", "the personal menu opens a titled tab without a plugin tile");
   assert.equal(titles[sharedId], "项目入口");
   assert.equal(titles[stalledId], "旧安装入口");

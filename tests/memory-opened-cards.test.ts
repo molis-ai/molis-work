@@ -110,12 +110,17 @@ async function scripted(t: TestContext) {
 const open = (card_id: string) => ({ name: "list-memories", input: { card_id } });
 
 test("what the runtime does not bring the look-up answers with: one kept in another plugin's work is opened as before", { timeout: 120_000 }, async t => {
-  const { f, sent, manager, round } = await scripted(t), TEXT = "提交说明用英文写";
+  const { f, sent, manager, keep, round } = await scripted(t), TEXT = "提交说明用英文写";
   await round(await codingTalk(f), [{ name: "remember", input: { text: TEXT, said: "以后" + TEXT, kind: "convention", card_id: CARDS[0]! } }], "以后" + TEXT);
   const [waiting] = (await manager().invoke(memoryActions.candidates, {})).candidates;
   await manager().invoke(memoryActions.accept, { candidate_id: waiting!.candidate_id, expected_version: waiting!.version });
-  assert.equal((await round(assistantTalk(f), [open(CARDS[0]!)])).phase, "completed");
+  await keep("别处没有的一条");
+  const talk = assistantTalk(f);
+  assert.equal((await round(talk, [open(CARDS[0]!)])).phase, "completed");
   assert.ok(answers(sent.at(-1)!).includes(TEXT));
+  const { rounds } = await f.web.get<AssistantWorkView>(`/projects/${f.project.project_id}/api/assistant/works/${talk.work()}`);
+  assert.deepEqual(rounds[0]!.memories_used?.used.map(one => one.text).sort(), [TEXT, "别处没有的一条"].sort(), "both were looked at, whichever way they came");
+  assert.ok((await manager().invoke(memoryActions.list, {})).items.every(one => one.last_used));
 });
 
 test("a card larger than a small window has room for stops neither the round that opens it nor the ones after it", { timeout: 180_000 }, async t => {
@@ -131,6 +136,13 @@ test("a card larger than a small window has room for stops neither the round tha
   assert.ok(brought.length > 0 && brought.length < texts.length, "a tenth of the window is the runtime's to carry");
   assert.ok(texts.some(text => answered.includes(text)), "the rest is in the look-up's answer, shortened as any answer is");
   assert.ok(!brought.some(text => answered.includes(text)), "nothing twice");
+  // Opened when there was no room left: it is the latest, so it is the one the next round is given.
+  await keep("LATER CARD", CARDS[1]!);
+  const later = await round(talk, [open(CARDS[1]!)], "sechs");
+  assert.equal(later.phase, "completed", later.stop_reason ?? undefined);
+  await talk.compact();
+  assert.equal((await round(talk, [], "sieben")).phase, "completed");
+  assert.ok(words(sent[0]!).includes("LATER CARD"));
   for (const text of ["drei vier", "fuenf"]) {
     const next = await round(talk, [], text);
     assert.deepEqual([next.phase, sent.length], ["completed", 1], next.stop_reason ?? undefined);

@@ -23,7 +23,7 @@ export interface ReadRun extends WriteRun, FailureFacts, Partial<Pick<AgentRunVi
   readonly ended_at?: string | null;
   readonly activity: readonly RoundStep[];
   /** The memories its model was given, by their ids: their words are the platform's to show. `memory_carried`: opened by an earlier round. */
-  readonly memory_recalled?: { readonly injected: readonly { readonly memory_id: string }[] };
+  readonly memory_recalled?: { readonly injected: readonly { readonly memory_id: string }[]; readonly answered?: readonly { readonly memory_id: string }[] };
   readonly memory_carried?: readonly string[];
   readonly turns?: readonly { readonly kind: string; readonly at?: string | null }[];
   readonly frozen?: { readonly text_materials?: readonly { readonly material_id: string; readonly title?: string }[] };
@@ -236,7 +236,8 @@ export function createRoundReading(words: ReturnType<typeof codingTimelineWords>
     const over = isTerminalOrReconcilingAgentPhase(run.phase), phase = PHASE[run.phase] ?? "live", tools = run.activity.filter(item => item.name !== "reasoning");
     const said = new Set([...checks.failed, ...(checks.passed ? [checks.passed] : [])].map(check => check.call_id)), thinking = thinkingStep(run, over, !tools.length);
     const prep = context.prep && (context.prep.alone || tools.length || thinking) ? context.prep : undefined, end = over ? stoppedAt(run) : undefined;
-    const memories = run.memory_recalled?.injected.filter(one => !run.memory_carried?.includes(one.memory_id)).length ?? 0;
+    const given = run.memory_recalled, own = (given?.injected ?? []).filter(one => !run.memory_carried?.includes(one.memory_id));
+    const memories = new Set([...own, ...given?.answered ?? []].map(one => one.memory_id)).size;
     // Looking them up is one thing with what came of it.
     const steps = [...(memories ? [memoryStep(memories)] : []), ...(prep ? [{ id: "prep", icon: "folder" as const, outcome: "done" as const, words: { name: prep.words, doing: prep.words, done: prep.words }, detail: folded(prep.detail) }] : []), ...(thinking ? [thinking] : []), ...tools.filter(item => !(memories && item.name === "list-memories" && item.state === "completed")).map(item => stepOf(item, run, context, over, said, checks.writeByStep.get(item)))];
     const now = over ? undefined : between(run);

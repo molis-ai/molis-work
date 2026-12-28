@@ -14,7 +14,7 @@ import type { ToolFailureRecords } from "./prologue-stream-helpers.js";
 
 export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change || name === GATEWAY_TOOLS.direct;
 
-export type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { /** The capability a call names was found: what people call it, and the object its input names, are kept for the step. */ note?(view: ActionView, callId: string | undefined, input: unknown): Promise<void>; meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void; feedback?: GatewayFeedback; suggests?: boolean; /** The round can hand small pieces to helpers, under the same tool as its assignments (`dispatchAs`). */ helpers?: boolean };
+export type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { /** A look-up of memories answered with the words of these itself (`AgentMemoryRecallFact.answered`). */ answered?(memories: readonly { memory_id: string; version: number }[], callId: string | undefined): Promise<void>; /** The capability a call names was found: what people call it, and the object its input names, are kept for the step. */ note?(view: ActionView, callId: string | undefined, input: unknown): Promise<void>; meet?(view: ActionView): void; declare?(view: ActionView): void; drop?(reference: ExactActionReference): void; feedback?: GatewayFeedback; suggests?: boolean; /** The round can hand small pieces to helpers, under the same tool as its assignments (`dispatchAs`). */ helpers?: boolean };
 
 /** The person's memory tools; each refuses when the round was not given memory, or not that tool. */
 export type GatewayToolRun = (args: Record<string, unknown>, execution: ActionToolExecution, operationId: string) => Promise<string>;

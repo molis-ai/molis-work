@@ -102,6 +102,8 @@ export interface SessionIndex {
     /** What people call each capability this round used, as it was called then. */
     capability_words?: import("./prologue-stream-helpers.js").CapabilityWords;
     step_subjects?: import("./prologue-stream-helpers.js").StepSubjects;
+    /** Memories whose words a look-up of the round answered with itself, by id and version. */
+    memories_answered?: { memory_id: string; version: number }[];
     /** Trusted applicability facts for this attempt; body-free and never inferred from the model's query. */
     memory_context?: { spaces: string[]; carried?: string[]; character_id?: string; consumer: string; for_plugin?: string; current_scene: string; facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["facts"]; usage?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory["usage"] };
     /** What the round took of a page for the person (prologue-pictures.ts). */

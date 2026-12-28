@@ -282,12 +282,12 @@ export function createPrologueMemoryUsage(sink?: (receipt: AgentMemoryUseReceipt
   const pending = new Map<string, Promise<boolean>>();
   return {
     async record(record, owner) {
-      const fact = record.state.memory_recalled, context = record.memory_context;
-      if (!fact || !context || !sink || !fact.contexts.some(item => item.status !== "prepared" && item.references.length)) return;
+      const fact = record.state.memory_recalled, context = record.memory_context, answered = record.state.memories_answered;
+      if (!fact || !context || !sink || !answered?.length && !fact.contexts.some(item => item.status !== "prepared" && item.references.length)) return;
       // What the conversation opened earlier and this round was only given again keeps the day it was opened.
       const carried = new Set(context.carried), contexts = fact.contexts.map(one => ({ ...one, references: one.references.filter(({ memory_id }) => !carried.has(memory_id)) }));
       const receipt: AgentMemoryUseReceipt = { run: record.view.ref, owner, started_at: record.view.started_at,
-        consumer: context.consumer, ...(context.usage ? { usage: context.usage } : {}), contexts };
+        consumer: context.consumer, ...(context.usage ? { usage: context.usage } : {}), contexts, ...(answered?.length ? { answered: [...answered] } : {}) };
       const copy = structuredClone(receipt), previous = pending.get(copy.run.run_id);
       const task = Promise.resolve(previous).then(async () => {
         try { await sink(copy); return true; } catch { return false; }

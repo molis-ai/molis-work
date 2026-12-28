@@ -66,7 +66,7 @@ function replayedResult(prepared: PreparedPlan, current: RuntimeSnapshot, receip
 function connectionStateFor(snapshot: RuntimeSnapshot): RuntimeConnectionState {
   if (!snapshot.runtimeDetected) return "not_detected";
   if (!snapshot.artifacts) return "molis_work_unavailable";
-  if (snapshot.configInspection.state === "conflict") return "conflict";
+  if (snapshot.configInspection.state === "conflict" || snapshot.configInspection.state === "invalid") return "conflict";
   if (snapshot.configInspection.state === "current") return "connected";
   if (snapshot.configInspection.state === "absent") return "not_connected";
   return "needs_repair";
@@ -128,7 +128,8 @@ export class RuntimeIntegrationService {
       executable_path: snapshot.executablePath,
       config_path: snapshot.adapter.configPath,
       connection_state: connectionState,
-      message: detectionMessage(connectionState, snapshot.adapter.displayName),
+      message: connectionState === "conflict" && snapshot.configInspection.state === "invalid"
+        ? snapshot.configInspection.summary : detectionMessage(connectionState, snapshot.adapter.displayName),
     };
   }
 
@@ -161,7 +162,7 @@ export class RuntimeIntegrationService {
     }
     if (confirmation.decision === "declined") {
       return integrationResult("declined", plan.runtime_id, plan.plan_id, null, null,
-        readWorkbenchText("workbench.installer.runtime.declined", undefined, textArgs({ tool: plan.display_name, alternative: plan.alternative })));
+        readWorkbenchText("workbench.installer.runtime.declined", undefined, textArgs({ tool: plan.display_name, alternative: readWorkbenchText("workbench.installer.plan.alternative") })));
     }
     if (plan.status === "unavailable") return integrationResult("unavailable", plan.runtime_id, plan.plan_id, null, null, plan.message);
     if (plan.status === "conflict") return integrationResult("conflict", plan.runtime_id, plan.plan_id, null, null, plan.message);
@@ -175,7 +176,8 @@ export class RuntimeIntegrationService {
     assertCurrent();
     const replay = replayedResult(prepared, current, receipt, this.receiptPath(plan.runtime_id));
     if (replay) return replay;
-    if (current.configHash !== prepared.beforeConfigHash || !isDeepStrictEqual(receipt, prepared.receipt) || plan.status === "no_change") {
+    if (current.configHash !== prepared.beforeConfigHash || current.credentialPresent !== prepared.credentialPresent
+      || !isDeepStrictEqual(receipt, prepared.receipt) || plan.status === "no_change") {
       return integrationResult("stale", plan.runtime_id, plan.plan_id, null, this.receiptPath(plan.runtime_id), readWorkbenchText("workbench.installer.error.tool-plan-stale"));
     }
     return applyRuntimeIntegration(prepared, {
@@ -199,7 +201,7 @@ export class RuntimeIntegrationService {
     const desired = adapter.desiredConnection(inspectionArtifacts, this.homeDirectory);
     let configInspection: ConfigInspection;
     try { configInspection = adapter.inspectConfig(configText, desired); }
-    catch { configInspection = { state: "conflict", summary: readWorkbenchText("workbench.installer.error.config-invalid"), entryFingerprint: null }; }
+    catch { configInspection = { state: "invalid", summary: readWorkbenchText("workbench.installer.error.config-invalid"), entryFingerprint: null }; }
     const credentialPresent = this.host.clientCredentials.held(this.homeDirectory, `runtime:${adapter.id}`);
     if (configInspection.state === "current" && !credentialPresent) {
       configInspection = { ...configInspection, state: "outdated", summary: readWorkbenchText("workbench.installer.runtime.credential-missing") };

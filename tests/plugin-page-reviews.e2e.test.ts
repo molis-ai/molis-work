@@ -283,6 +283,14 @@ test("S-47 a plugin's page that keeps no place for what waits for the person has
   const wide = await boxes();
   assert.ok(wide.head > wide.page && wide.frame === wide.head && wide.bottom === wide.end, `the page gives way, and nothing of it is covered: ${JSON.stringify(wide)}`);
   assert.equal(await page.evaluate("document.querySelector('[data-wf-list] .wf-row')?.checkVisibility()"), true);
+  await browser.click("[data-directory-toggle]");
+  await browser.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'open'");
+  const offset = await browser.evaluate<number>(`(() => {
+    const card = document.querySelector('${HEAD}').firstElementChild.getBoundingClientRect();
+    return (card.left + card.right - innerWidth) / 2;
+  })()`);
+  assert.ok(Math.abs(offset) <= 1, `review shifted ${offset}px when the directory opened`);
+  await browser.click("[data-directory-toggle]");
   // On a phone the whole decision stands on the one screen, over the page, which is there again once the card is folded.
   const narrow = () => browser.evaluate<object>(`(() => { const head = document.querySelector('${HEAD}'), at = head.getBoundingClientRect(), page = head.parentElement.getBoundingClientRect(), scrolls = one => one.scrollHeight > one.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(one).overflowY);
     return { whole: head.hasAttribute('data-whole'), page: document.querySelector('iframe[data-plugin-frame="${WORKFLOWS}"]').inert, fills: at.left >= 0 && at.right <= 360 && Math.abs(at.bottom - page.bottom) <= 1 && head.scrollWidth <= head.clientWidth, scrolls: scrolls(head), within: [...head.querySelectorAll('*')].filter(scrolls).length }; })()`);

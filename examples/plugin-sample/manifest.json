@@ -19,16 +19,22 @@
   "connection_services": [
     {
       "service_id": "sample-notes",
-      "title": "Notes",
+      "title": {
+        "key": "notes.source.title"
+      },
       "group_id": "work",
-      "summary": "Local notes",
+      "summary": {
+        "key": "notes.source.summary"
+      },
       "auth_kind": "none",
       "auth": {
         "methods": []
       },
       "capabilities": [
         {
-          "label": "Read saved notes",
+          "label": {
+            "key": "notes.source.read"
+          },
           "fulfillment": "live"
         }
       ]
@@ -173,6 +179,9 @@
         "artifact_type_id": "com.example.note",
         "schema_version": 1,
         "title": "Sample result",
+        "title_text": {
+          "key": "notes.result.title"
+        },
         "preview": {
           "capability_id": "com.example.notes.results.preview"
         }
@@ -1439,6 +1448,9 @@
         "subject_kinds": [
           "sample_note"
         ],
+        "result_subject": {
+          "id": "note.id"
+        },
         "input_schema": {
           "type": "object",
           "properties": {},
@@ -1521,6 +1533,9 @@
         "subject_kinds": [
           "sample_note"
         ],
+        "result_subject": {
+          "id": "note.id"
+        },
         "input_schema": {
           "type": "object",
           "properties": {
@@ -2660,6 +2675,7 @@
         "subject_kinds": [
           "sample_note"
         ],
+        "result_subject": false,
         "input_schema": {
           "type": "object",
           "properties": {
@@ -2937,6 +2953,9 @@
         "subject_kinds": [
           "sample_note"
         ],
+        "result_subject": {
+          "id": "note.id"
+        },
         "input_schema": {
           "type": "object",
           "properties": {

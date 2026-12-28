@@ -8,7 +8,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { assertPluginLocales, installTextForTest, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { assertPluginLocales, formatMessage, installTextForTest, pluginTextOwner, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createPersonalNotesSample } from "../examples/personal-sync-plugin/plugin.js";
 import probePlugin from "../examples/probe-plugin/src/index.js";
 
@@ -189,7 +189,9 @@ test("P1-84: plugin-sample publishResult fences storage.set with beforeEffect, l
       { name: "AbortError" },
     );
     assert.equal(abortedHost.getBeforeEffectCalls(), 2, "beforeEffect runs again right before storage.set");
-    assert.equal(abortedHost.kv.get("saved-count"), undefined, "cancelled publish must not write saved-count");
+    assert.equal(abortedHost.kv.get("saved-result"), undefined, "cancelled publish must not update the count or version");
+    const again = await abortedHost.service.invoke(abortedHost.caller, { capability_id: "com.example.notes.results.publish" }, {}) as { payload: { sequence: number } };
+    assert.equal(again.payload.sequence, 1, "a rejected save neither consumes the number nor blocks the next save");
   } finally {
     abortedDispose();
   }
@@ -209,19 +211,27 @@ test("P1-84: plugin-sample publishResult fences storage.set with beforeEffect, l
   });
   try {
     await okHost.service.invoke(okHost.caller, { capability_id: "com.example.notes.notes.create" }, {});
+    const publish = () => okHost.service.invoke(okHost.caller, { capability_id: "com.example.notes.results.publish" }, {}) as Promise<{ payload: { sequence: number } }>;
+    const saved = await Promise.all([publish(), publish()]);
+    assert.deepEqual(saved.map(result => result.payload.sequence).sort(), [1, 2]);
+    const committed = JSON.parse(okHost.kv.get("saved-result")!);
+    assert.deepEqual(committed, { count: 2, version_uuid: FIXED_UUID, title: loadPack(SAMPLE_DIR, "en").messages["notes.result.title"] });
     const reviewOne = await okHost.service.invoke(okHost.caller, { capability_id: "com.example.notes.notes.clear.review" }, { request_id: "r1" }) as { request: { summary: string } };
-    assert.equal(reviewOne.request.summary, "Clear 1 sample note");
+    const messages = loadPack(SAMPLE_DIR, "en").messages;
+    const clearing = (count: number) => formatMessage(messages["notes.clear.summary"], textArgs({ count }), "en");
+    assert.equal(reviewOne.request.summary, clearing(1));
 
     await okHost.service.invoke(okHost.caller, { capability_id: "com.example.notes.notes.create" }, {});
     const reviewTwo = await okHost.service.invoke(okHost.caller, { capability_id: "com.example.notes.notes.clear.review" }, { request_id: "r2" }) as { request: { summary: string } };
-    assert.equal(reviewTwo.request.summary, "Clear 2 sample notes");
+    assert.equal(reviewTwo.request.summary, clearing(2));
+    assert.notEqual(reviewOne.request.summary, reviewTwo.request.summary);
 
     const summary = await okHost.service.invoke(okHost.caller, { capability_id: "com.example.notes.resume.summary" }, { focus: { kind: "sample_note", id: "note-2" } }) as {
       title: string; focus: { subject: { id: string }; status_label: string }; next: Array<{ subject: { id: string } }>;
     };
     assert.equal(summary.title, "Local Plugin Sample");
     assert.equal(summary.focus.subject.id, "note-1", "dead input.focus is ignored");
-    assert.equal(summary.focus.status_label, "Blank");
+    assert.equal(summary.focus.status_label, messages["notes.status.unattached"]);
     assert.deepEqual(summary.next.map(item => item.subject.id), ["note-2"]);
 
     assert.deepEqual(await okHost.service.invoke(okHost.caller, { capability_id: "com.example.notes.settings.read" }, { keys: [] }), { values: [] });
@@ -231,6 +241,18 @@ test("P1-84: plugin-sample publishResult fences storage.set with beforeEffect, l
       okHost.service.invoke(okHost.caller, { capability_id: "com.example.notes.settings.read" }, { keys: ["unknown"] }),
       { code: "notes.setting_invalid" },
     );
+
+    const bound = await okContribution.sources!["sample-results"]!({ source_id: "example", connection_id: null, credential_ref: null, has_account: false, config: {} });
+    const control = { signal: new AbortController().signal, current() {}, async beforeEffect() {} };
+    restoreEn();
+    const noPage = installTextForTest({ locale: null, packs: [loadPack(SAMPLE_DIR, "en")], owners: [owner] });
+    try {
+      assert.equal((await bound.connector_driver.health(control)).ok, true);
+      const poll = await bound.connector_driver.poll({ cursor: null }, control);
+      assert.ok(poll.ok);
+      assert.equal(poll.cursor_after, 2);
+      assert.equal(poll.events[0]?.payload.title, committed.title);
+    } finally { noPage(); }
   } finally {
     okDispose();
   }

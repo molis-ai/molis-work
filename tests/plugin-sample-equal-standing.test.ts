@@ -21,10 +21,10 @@ import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID } from "@molis-ai/molis-w
 import { judgmentRecommendationKeys, subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import {
   bindActionClient, defineArtifactPreviewAction, defineJudgmentSlotActions, defineWorkflowContentActions, defineSubjectContextAction, definePlacementRelationAction, defineSearchEntriesAction, defineResumeSummaryAction,
-  intakeMaterial, isPlacementRelationPart, isResumeSummaryAction,
+  actionInputSubject, actionResultSubject, intakeMaterial, isPlacementRelationPart, isResumeSummaryAction,
   ActionError, LOCAL_PERSON_ACTOR_ID, PLACEMENT_RELATION_ROLES, type ActionView, type JudgmentUse,
 } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginInvalidateTarget, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { functionContextActions, ruleFunctionReference } from "@molis-ai/molis-work-module-judgment-rules";
 import { searchActions, type SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
@@ -77,6 +77,10 @@ test("PEQ-05: the sample depends only on the plugin SDK, and its Manifest passes
   assert.equal(action("notes.clear").requires_trusted_decision, true, "a write the person confirms in the platform's decision");
   assert.deepEqual(action("attach.list").placement_relation, { relation: "note", role: "list", target: { kind: "sample_note", noun: "Sample note", noun_text: { key: "notes.attach.noun" } } },
     "「挂到…」 not only for Goals");
+  const note = { kind: "sample_note", id: "note-7" };
+  assert.equal(actionResultSubject(action("helper.run"), { request_id: "ask" }, { id: "work-7" }), null, "starting work has not made a note");
+  assert.deepEqual(actionInputSubject(action("notes.remind"), { subject_id: note.id }), note);
+  assert.deepEqual(actionResultSubject(action("notes.write"), {}, { note: { id: note.id } })?.subject, note);
   const blank = action("notes.create").intake;
   assert.ok(blank && "start" in blank && blank.start && blank.accepts?.length === 0, "a blank starting point");
 });
@@ -193,7 +197,16 @@ test("104-2 SEC an unkeyed plugin refusal reads in its kind's shared words, neve
 });
 
 test("PEQ-05: in a project the sample's declarations are the person's to use, and MCP reads its resume summary like any plugin's", { timeout: 60_000 }, async t => {
-  const definition = await loadSample();
+  const original = await loadSample();
+  const removed: { kind: string; id: string }[] = [];
+  const definition: PluginDefinition = { ...original, async start(context) {
+    const services = context.services!;
+    const ui = Object.create(services.ui, { invalidate: { value(target?: PluginInvalidateTarget) {
+      if (target?.objects === "gone") removed.push(...target.subjects ?? []);
+      services.ui.invalidate(target);
+    } } });
+    return original.start({ ...context, services: Object.create(services, { ui: { value: ui } }) });
+  } };
   const words = pluginLocaleReader(definition.manifest, path => readFileSync(new URL(path, SAMPLE), "utf8"));
   const sample = { definition, localePacks: () => words };
   const home = await openTestHome(t, { host: { pluginFixtures: { project: [sample] } } });
@@ -229,6 +242,15 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.match((await call<{ content: string }>("notes.read", { subject_id: fromFile.note.id })).content, /120 chairs by Friday/u);
   await assert.rejects(file("Rehearsal.mp4", Buffer.from("not a movie")), { code: "notes.file_unsupported", text_key: "notes.error.file-unsupported", text_args: { name: "Rehearsal.mp4" } });
   await assert.rejects(file("Archive.zip", Buffer.from("PK")), { code: "notes.file_unsupported" }, "a ZIP is for readDocuments, not extract");
+  for (const locale of ["en", "zh", "ja"]) {
+    const { messages } = JSON.parse(readFileSync(new URL(`locales/${locale}.json`, SAMPLE), "utf8"));
+    const statuses = await runWithLocale(locale, () => call<{ focus: { status_label: string }; next: { status_label: string }[] }>("resume.summary", {}));
+    assert.equal(statuses.focus.status_label, messages["notes.status.attached"], locale);
+    assert.equal(statuses.next[0]?.status_label, messages["notes.status.unattached"], locale);
+    assert.notEqual(statuses.focus.status_label, statuses.next[0]?.status_label, "the imported document has text but no links");
+    const health = await runWithLocale(locale, () => call<{ message: string }>("health", {}));
+    assert.equal(health.message, messages["notes.health.ready"], locale);
+  }
   const settings = await call<{ values: { key: string; value: unknown; source: string }[] }>("settings.read", { keys: ["greeting"] });
   assert.deepEqual(settings.values.map(({ key, value, source }) => ({ key, value, source })), [{ key: "greeting", value: "Hello", source: "provider_default" }]);
   // The write behind a trusted decision is refused when the person's own call carries no decision.
@@ -285,6 +307,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.equal(decided.replayed, false);
   const afterClear = await call<{ focus: unknown }>("resume.summary", {});
   assert.equal(afterClear.focus, null, "notes.clear atomically emptied sample notes under trusted decision");
+  assert.deepEqual(removed, [note, { kind: note.kind, id: fromFile.note.id }], "every removed note is reported once");
 
   // P1-1: dynamic Workbench settings discovery exposes the sample plugin without hardcoding PAGE_REGISTRATIONS,
   // and the person can write its setting and redeem its trusted decision via Workbench HTTP (PEQ-05).

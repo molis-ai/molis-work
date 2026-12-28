@@ -275,15 +275,13 @@ export function mount(box: HTMLElement, page: SettingsPage) {
   bindLines(context);
   bindBox(context);
   mountWebSearch(box.querySelector<HTMLElement>("[data-web-search-settings]"), (id, service, message) => context.reload(service, { id, message }));
-  click("[data-connector-open]", (button) => {
-    button.closest("dialog")?.close();
-    openService(button.dataset.connectorOpen!);
-  });
   const slots = box.querySelector<HTMLElement>("[data-plugin-slots]");
   slots?.querySelectorAll<HTMLSelectElement>("[data-plugin-slot-account]").forEach((select) =>
     select.addEventListener("change", () => {
       const row = select.closest<HTMLElement>("[data-plugin-slot]")!;
       const result = row.querySelector<HTMLElement>("[data-plugin-slot-result]")!;
+      if (select.disabled || select.value === select.dataset.saved) return;
+      result.hidden = true;
       perform(
         select,
         result,
@@ -292,6 +290,8 @@ export function mount(box: HTMLElement, page: SettingsPage) {
           select.dataset.saved = select.value;
           const reconnect = select.selectedOptions[0]?.hasAttribute("data-needs-reconnect");
           select.querySelectorAll<HTMLOptionElement>("[data-needs-reconnect]").forEach((option) => { option.disabled = option.value !== select.value; });
+          const connect = row.querySelector<HTMLElement>("[data-connector-open]");
+          if (connect) connect.hidden = !reconnect && [...select.options].some(option => option.value && !option.disabled);
           output(
             result,
             globalThis.t.text(

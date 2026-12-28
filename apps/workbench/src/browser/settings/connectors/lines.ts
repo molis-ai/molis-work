@@ -120,8 +120,6 @@ export function bindLines(context: ConnectionPage) {
   box.addEventListener("click", (event) => {
     const target = event.target as Element, button = target.closest<HTMLButtonElement>("[data-line-act]");
     if (button) return press(button, event);
-    const open = target.closest<HTMLElement>("[data-source-dialog-open]");
-    if (open) return box.querySelector<HTMLDialogElement>('[data-source-dialog="' + open.dataset.sourceDialogOpen + '"]')!.showModal();
     if (target.closest("[data-source-dialog-close]")) return target.closest("dialog")!.close();
     if (target.matches("dialog.connection-detail")) (target as HTMLDialogElement).close();
   });

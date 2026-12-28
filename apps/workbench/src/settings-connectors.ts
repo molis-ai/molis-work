@@ -1,4 +1,4 @@
-import { escapeHtml, format, t as uiText, listArg, renderBadge, renderSwitch as toggle, renderCard, renderRadioGroup, renderSettingRow, renderStatusMark, type MwStatusTone, type StateRingState, icon as designIcon, renderPluginIconImg, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, format, t as uiText, listArg, renderSettingsSection, renderBadge, renderSwitch as toggle, renderCard, renderRadioGroup, renderSettingRow, renderStatusMark, type MwStatusTone, type StateRingState, icon as designIcon, renderPluginIconImg, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ConnectorConnectionStatus, ConnectorAddressFacts, ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { credentialInputs, recommendedMethod, type ConnectorPrimitives, connectorCardText, connectorName, CONNECTOR_SOURCE_MAX_CHARS, CONNECTOR_SUMMARY_MAX_CHARS, connectorPurpose, renderConnectorConnect, renderConnectorWays, renderConnectorRequest } from "./settings-connector-guide.js";
 import type { ConnectorSettingsCardView, ConnectorSettingsConnection, MolisWorkSettingsView } from "./settings-view.js";
@@ -6,7 +6,6 @@ import { PLUGIN_SOURCE_PULL_CONNECTOR_PERMISSION } from "@molis-ai/molis-work-co
 import { connectorMarkFallback, renderConnectionProgress } from "./service-connection-parts.js";
 import { checkable, connectionLineState, renderConnectionBox, renderConnectionLine, renderWebSearchSentence } from "./settings-connection-lines.js";
 import { renderPluginSlots } from "./settings-plugins.js";
-import { WEB_SEARCH_BUILTIN_SOURCE } from "@molis-ai/molis-work-contracts/services/web-search";
 import { pluginDirectoryFor, pluginUsingService } from "./plugin-catalog.js";
 import type { PluginDirectory } from "./plugin-directory.js";
 
@@ -230,7 +229,7 @@ export function connectionOrder(connection: Pick<ConnectorConnectionView, "state
 }
 
 /**
- * 设置 › 外部连接. The page itself is `settings-connection-lines.ts`: lines, two sentences and one box. A service's accounts, names,
+ * 设置 › 外部连接. The page itself is `settings-connection-lines.ts`: accounts, search preferences and a service directory. A service's accounts, names,
  * permissions and diagnostics are in its dialog, opened from a line's 「⋯」; a service with no account yet has its way to connect under
  * the box. The page program is src/browser/settings/connectors/.
  */
@@ -315,10 +314,11 @@ export function renderConnectorsSettings(
   const plugins = pluginDirectoryFor(view.plugin_directory);
   const cardOf = (serviceId: string) => cards.find(card => card.connector_id === serviceId);
   const of = (serviceId: string) => connections.filter(connection => connection.service_id === serviceId);
+  const mark = (serviceId: string) => renderConnectorMark(serviceId, e, cardOf(serviceId));
   const lines = connections.map(connection => ({ connection, card: cardOf(connection.service_id) }))
     .map((line, index) => ({ ...line, index, need: connectionLineState(line.connection, line.card).need }))
     .sort((a, b) => Number(b.need) - Number(a.need) || a.index - b.index)
-    .map(({ connection, card }) => renderConnectionLine(connection, card)).join("");
+    .map(({ connection, card }) => renderConnectionLine(connection, card, mark(connection.service_id))).join("");
   const connected = new Set(connections.map(connection => connection.service_id));
   const item = (card: ConnectorSettingsCardView) => `data-connector-item="${e(card.connector_id)}"`;
   const dialogs = cards.filter(card => connected.has(card.connector_id)).map(card => renderPanelDialog({ id: `connector-${card.connector_id}`, title: connectorName(card),
@@ -330,18 +330,22 @@ export function renderConnectorsSettings(
     attrs: `data-connector-orphan="${e(connection.connection_id)}"` })).join("");
   const flows = cards.filter(card => !connected.has(card.connector_id)).map(card =>
     `<section class="connection-flow" ${item(card)} hidden><h2 tabindex="-1">${e(connectorName(card))}</h2><p>${e(connectorCardText(connectorPurpose(card, readText), CONNECTOR_SUMMARY_MAX_CHARS))}</p>${renderServiceBody(card, [], plugins, primitives)}</section>`).join("");
-  const slots = renderPluginSlots(view, cards, connections, { readText, escapeHtml: e, mark: serviceId => renderConnectorMark(serviceId, e, cardOf(serviceId)) });
-  const networkDoc = primitives.networkDocHref ? `<p data-network-doc>${uiText("workbench.settings-connectors.everywhere-molis-work-goes-online-itself-models-search")}<a href="${e(primitives.networkDocHref)}" target="_blank" rel="noopener noreferrer">${uiText("workbench.settings-connectors.where-molis-work-connects")}</a></p>` : "";
+  const slots = renderPluginSlots(view, cards, connections, { escapeHtml: e, mark });
+  const networkDoc = primitives.networkDocHref ? `<span><a href="${e(primitives.networkDocHref)}" target="_blank" rel="noopener noreferrer">${uiText("workbench.settings-connectors.where-molis-work-connects")}</a>${designIcon("external")}</span>` : "";
   return `<section class="settings-document connection-page" aria-labelledby="settings-title" data-connectors-settings>
-    <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-connectors.service-connections")}</h1></div>${networkDoc}</header>
+    <header class="settings-heading"><div class="settings-heading-title"><h1 id="settings-title">${uiText("workbench.settings-connectors.service-connections")}</h1></div>
+      <p data-network-doc>${uiText("workbench.connection-lines.lead")} ${networkDoc}</p></header>
     <div class="settings-body" data-connectors-list>
-      ${lines ? `<ul class="connection-lines">${lines}</ul>` : `<p class="connection-say">${uiText(view.web_search?.default_source === WEB_SEARCH_BUILTIN_SOURCE && !view.web_search.default_unusable ? "workbench.connection-lines.none-yet" : "workbench.connection-lines.none-yet-plain")}</p>`}
-      ${slots ? `<p class="connection-say connection-say--quiet">${uiText("workbench.connection-lines.plugins-choose", { count: view.plugin_slots?.length ?? 0 })}<button class="connection-say__link" type="button" data-source-dialog-open="slots">${uiText("workbench.connection-lines.plugins-look")}</button></p>` : ""}
-      <div class="connection-says">${renderWebSearchSentence(view.web_search, cards)}</div>
-      ${renderConnectionBox(cards, connected, flows)}
+      ${lines ? renderSettingsSection({
+        title: uiText.text("workbench.connection-lines.accounts"),
+        action: cards.length ? renderButton({ label: uiText.text("workbench.connection-lines.add"), icon: "plus", variant: "secondary", attrs: { "data-box-add": true } }) : "",
+        body: `<ul class="connection-lines">${lines}</ul>`,
+      }) : ""}
+      ${slots}
+      ${renderWebSearchSentence(view.web_search, cards)}
+      ${renderConnectionBox(cards, connected, flows, mark)}
     </div>
     ${dialogs}${orphans}
-    ${slots ? renderPanelDialog({ id: "source-dialog-slots", title: uiText.text("workbench.settings-plugin-slots.accounts-plugins-use"), attrs: 'data-source-dialog="slots"', body: slots }) : ""}
     ${CLIENT_TEMPLATES(primitives)}
   </section>`;
 }

@@ -225,6 +225,10 @@ export function createConnectionPage(
     if (box.dataset.setupId) next.searchParams.set("setup", box.dataset.setupId);
     return next.pathname + next.search;
   };
+  const leaveService = () => {
+    if (standalone() && box.isConnected && page.address().searchParams.has("connector"))
+      page.replace(new URL(pageUrl(""), location.origin), { history: "replace" });
+  };
   const { usagesOf, loadUsages, rereadUsages } = createUsageLoader();
   // A connected service is a dialog over the page; one with no account yet has its way to connect under the box.
   const openItem = (item: HTMLElement) => {
@@ -244,13 +248,14 @@ export function createConnectionPage(
     if (standalone()) page.replace(new URL(pageUrl(id), location.origin));
     if (focus && !(item instanceof HTMLDialogElement))
       requestAnimationFrame(() => {
-        item.scrollIntoView({ block: "nearest", behavior: connectorReduced() ? "auto" : "smooth" });
+        if (item.hidden || !item.isConnected) return;
+        item.scrollIntoView({ block: "start", behavior: connectorReduced() ? "auto" : "smooth" });
         item.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
       });
     return item;
   };
   box.querySelectorAll<HTMLDialogElement>("dialog").forEach((dialog) => dialog.addEventListener("close", () => {
-    if (dialog.dataset.connectorItem && standalone() && box.isConnected) page.replace(new URL(pageUrl(""), location.origin));
+    if (dialog.dataset.connectorItem) leaveService();
   }));
   const stateOf = (item: HTMLElement) => item?.querySelector<StateMark>(":scope > .settings-connection-row > [data-connector-state]")!;
   const showState = (item: HTMLElement, name: string) => {
@@ -351,7 +356,7 @@ export function createConnectionPage(
     box, page, click, byData, panelFor, openItem, stateKey, noticeKey, draftKey, remember: connectorRemember, recalled: connectorRecalled, glue: connectorGlue,
     reveal, itemOf, detailOf, make: connectorMake, settled, stopWaiting, wait(session: NonNullable<typeof waiting>) { waiting = session; },
     isWaiting: () => Boolean(waiting), busy: connectorBusy, say: connectorSay, output: connectorOutput, fail: connectorFail, api: connectorApi,
-    template, usagesOf, usageWords: connectorUsageWords, readPage, rereadUsages, openService, showState, restoreState, step, recheck, reach, reload, completed, resultFor, perform,
+    template, usagesOf, usageWords: connectorUsageWords, readPage, rereadUsages, openService, leaveService, showState, restoreState, step, recheck, reach, reload, completed, resultFor, perform,
     protocolAction: (selector: string, run: Action) => action(selector, "[data-protocol]", "[data-protocol-result]", run),
     connectionAction: (selector: string, run: Action) => action(selector, "[data-connection-scope]", "[data-connection-result]", run),
     connectionPath: (id: string) => "connections/" + encodeURIComponent(id),

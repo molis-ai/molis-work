@@ -9,7 +9,7 @@ import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/revie
 import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { openConversation } from "./fixtures/coding-conversation.js";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
-import { openSideTool, selectMatter } from "./fixtures/workbench-bar.js";
+import { selectMatter } from "./fixtures/workbench-bar.js";
 
 const chrome = sharedGoalChrome();
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;

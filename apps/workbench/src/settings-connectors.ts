@@ -27,12 +27,16 @@ export function renderConnectionStatus(status: ConnectorConnectionStatus | undef
   const byCalls = status.connectivity.source === "business-call" ? { connected: uiText.text("workbench.settings-connection-status.calls-reach-service"), failed: uiText.text("workbench.settings-connection-status.calls-cannot-reach-service") } : {};
   const reached = byCalls[status.connectivity.state as keyof typeof byCalls] ?? connectivity[status.connectivity.state];
   const summary = status.authorization.service.state === "required" ? authorization.required : reached;
+  const observed = (at: string) => {
+    const time = checkTime(at);
+    return time ? ` · <time datetime="${e(at)}">${e(time)}</time>` : "";
+  };
   return `<details class="settings-connection-tool settings-connection-inline" data-connection-status><summary>${e(uiText.text("workbench.settings-connection-status.connection-authorization-capabilities"))} · ${e(summary)}</summary><dl>
     <dt>${e(uiText.text("workbench.settings-connection-status.config"))}</dt><dd>${e(status.configuration.state === "complete" ? uiText.text("workbench.settings-connection-status.configuration-complete") : uiText.text("workbench.settings-connection-status.configuration-incomplete"))} · ${e(status.configuration.enabled ? uiText.text("workbench.settings-connection-status.enabled") : uiText.text("workbench.settings-connection-status.switched-off"))}</dd>
-    <dt>${e(uiText.text("workbench.settings-connection-status.connectivity"))}</dt><dd>${e(reached)}${status.connectivity.observed_at ? ` · <time>${e(status.connectivity.observed_at)}</time>` : ""}${status.connectivity.current === false ? ` · ${e(uiText.text("workbench.settings-connection-status.previous-check-applies-older-configuration"))}` : ""}</dd>
+    <dt>${e(uiText.text("workbench.settings-connection-status.connectivity"))}</dt><dd>${e(reached)}${status.connectivity.observed_at ? observed(status.connectivity.observed_at) : ""}${status.connectivity.current === false ? ` · ${e(uiText.text("workbench.settings-connection-status.previous-check-applies-older-configuration"))}` : ""}</dd>
     <dt>${e(uiText.text("workbench.settings-connection-status.authorization"))}</dt><dd>${e(authorization[status.authorization.service.state])} · ${format.list(status.authorization.service.scopes ?? []) || uiText("workbench.settings-connection-status.service-permission-scope-unknown")}<br>${e(work[status.authorization.work.state])}${status.authorization.work.source === "current-project" ? ` · ${e(uiText.text("workbench.settings-connection-status.check-calling-permissions-connection-s-project"))}` : ""}</dd>
     <dt>${e(uiText.text("workbench.settings-connection-status.capabilities"))}</dt><dd>${e(capabilities[status.capabilities.state])}${status.capabilities.entries.length ? `<ul>${status.capabilities.entries.map(entry => `<li>${e(entry.title)} · ${e(entry.available ? uiText.text("workbench.settings-connection-status.callable-now") : entry.reason || uiText.text("workbench.settings-connection-status.currently-unavailable"))}</li>`).join("")}</ul>` : ""}</dd>
-    <dt>${e(uiText.text("workbench.settings-connection-status.latest-actual-call"))}</dt><dd>${last ? `${e(outcome[last.outcome])}${run} · <time>${e(last.at)}</time>${last.current_revision ? "" : ` · ${e(uiText.text("workbench.settings-connection-status.older-configuration"))}`}` : e(uiText.text("workbench.settings-connection-status.no-calls-recorded"))}</dd>
+    <dt>${e(uiText.text("workbench.settings-connection-status.latest-actual-call"))}</dt><dd>${last ? `${e(outcome[last.outcome])}${run}${observed(last.at)}${last.current_revision ? "" : ` · ${e(uiText.text("workbench.settings-connection-status.older-configuration"))}`}` : e(uiText.text("workbench.settings-connection-status.no-calls-recorded"))}</dd>
   </dl><small>${e(uiText.text("workbench.settings-connection-status.based-configuration-current-permissions-capabilities-actual-resu"))}</small></details>`;
 }
 
@@ -91,7 +95,7 @@ function manageable(connection: ConnectorSettingsConnection): { project: boolean
 
 function scopeAttrs(connection: ConnectorSettingsConnection, p: Primitives): string {
   const e = p.escapeHtml;
-  return `data-connection-scope="${e(connection.connection_id)}" data-connection-service="${e(connection.service_id)}" data-connection-auth="${e(connection.auth_method)}" data-connection-name="${e(connection.display_name)}" data-connection-revision="${e(connection.revision)}"${connection.mcp_authentication ? ` data-mcp-authentication="${e(connection.mcp_authentication)}"` : ""}${connection.mcp_endpoint ? ` data-connection-endpoint="${e(connection.mcp_endpoint)}"` : ""}`;
+  return `data-connection-scope="${e(connection.connection_id)}" data-connection-service="${e(connection.service_id)}" data-connection-auth="${e(connection.auth_method)}" data-connection-name="${e(connection.display_name)}" data-connection-account="${e(accountName(connection))}" data-connection-revision="${e(connection.revision)}"${connection.mcp_authentication ? ` data-mcp-authentication="${e(connection.mcp_authentication)}"` : ""}${connection.mcp_endpoint ? ` data-connection-endpoint="${e(connection.mcp_endpoint)}"` : ""}`;
 }
 
 const accountName = (connection: ConnectorSettingsConnection) => connection.account_label || connection.display_name;

@@ -271,10 +271,13 @@ export function createConnectionPage(
     updateConnectionProgress(node, { at, state });
   };
   const recheck = (node: HTMLElement) => {
-    const at = Date.parse(node.dataset.connectionRetryAt || "");
-    const button = node.closest<HTMLElement>("[data-connection-row]")?.querySelector<HTMLButtonElement>("[data-connection-check]")!;
+    const retry = node.dataset.connectionRetryAt, at = Date.parse(retry || "");
+    const button = node.closest<HTMLElement>("[data-connection-row]")?.querySelector<HTMLButtonElement & { molisRecheck?: ReturnType<typeof setTimeout> }>("[data-connection-check]");
     if (!button || !(at > Date.now())) return;
-    setTimeout(() => { if (box.isConnected && !button.disabled) button.click(); }, Math.min(at - Date.now(), 3600000) + 500);
+    clearTimeout(button.molisRecheck);
+    button.molisRecheck = setTimeout(() => {
+      if (node.isConnected && button.isConnected && !button.disabled && node.dataset.connectionRetryAt === retry) button.click();
+    }, Math.min(at - Date.now(), 3600000) + 500);
   };
   const reach = (id: string, kind: string, at: string) => {
     const node = rowFor(id)?.querySelector<HTMLElement>("[data-connection-state]")!;

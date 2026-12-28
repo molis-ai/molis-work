@@ -625,10 +625,11 @@ test("PR-35 P1-41 connector disconnect/remove require C-08 confirmation", async 
   scope.dataset.connectionScope = "conn-1";
   scope.dataset.connectionService = "github";
   scope.dataset.connectionRevision = "rev-1";
+  scope.dataset.connectionAccount = "octocat";
   const facts = doc.createElement("div");
   facts.className = "connection-facts";
   const acct = doc.createElement("strong");
-  acct.textContent = "octocat";
+  acct.textContent = "Last check"; // The first fact is not the identity the person is disconnecting.
   facts.append(acct);
   const disconnectBtn = doc.createElement("button");
   disconnectBtn.setAttribute("data-connection-disconnect", "conn-1");

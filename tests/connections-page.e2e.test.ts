@@ -294,10 +294,15 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   // Just now: a line names the hour only on the same day, and "90 minutes ago" is yesterday early in the morning.
   const at = new Date().toISOString(), clock = new Date(at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false });
   rows.splice(0, rows.length, { ...account(HOME, "gitlab", "个人 GitLab", "yijun", "oauth") }, { ...account(WORK, "gitlab", "工作 GitLab", "yijun-work", "oauth"), state: "reauth_required",
-    status: status({ state: "failed", observed_at: at }) } as never);
+    status: { ...status({ state: "failed", observed_at: at }),
+      last_call: { at, revision: "1", outcome: "failed", action: { capability_id: "example.read" },
+        actor_id: "assistant", project_id: null, current_revision: true } } } as never);
   usages.set(WORK, { usages: [{ usage_id: "feed:1", title: "每周收集来信" }, { usage_id: "feed:2", title: "入场指引" }], issues: [] });
   await open("notion");
   assert.deepEqual(await page.evaluate("[...document.querySelectorAll('[data-connection-line]')].map(item => item.dataset.connectionLine)"), [WORK, HOME], "what needs the person comes first");
+  const when = await page.evaluate<string>(`globalThis.format.date('${at}', "datetime")`);
+  assert.deepEqual(await page.evaluate(`[...document.querySelectorAll('[data-connection-scope="${WORK}"] [data-connection-status] time')].map(node => [node.dateTime, node.textContent])`),
+    [[at, when], [at, when]], "the check and last call show the local time and retain the precise timestamp");
   await page.wait(`${words(WORK)}.textContent.includes('每周收集来信')`);
   assert.equal(await text(page, words(WORK)), `${clock} 发现连接需要重新验证。每周收集来信、入场指引已暂停，设置仍保留。`);
   assert.equal(await page.evaluate(`document.querySelectorAll('${line(WORK)} .connection-line__side > .mw-btn--primary').length`), 1);
@@ -322,6 +327,7 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
     return menu.top >= button.bottom && menu.top - button.bottom < 12 && menu.right <= innerWidth; })()`), true, "the menu opens right under its button");
   await page.click(`${line(WORK)} [data-line-act="remove"]`);
   const confirm = `document.querySelector('${line(WORK)} [data-more-remove]')`;
+  assert.ok((await text(page, `${confirm}.querySelector('strong')`)).includes("yijun-work"));
   assert.equal(await page.evaluate(`!${confirm}.hidden && ${confirm}.closest('[popover]').matches(':popover-open')`), true, "said in the same place, before anything is done");
   assert.match(await text(page, `${confirm}.querySelector('[data-remove-words]')`), /^移除后，每周收集来信、入场指引将停止更新，已导入的内容仍保留。/);
   await page.click(`${line(WORK)} [data-line-act="remove-confirm"]`);
@@ -341,7 +347,7 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   const check = await next();
   assert.equal(check.url, `/api/settings/connectors/connections/${HOME}/verify`);
   answer(check, {});
-  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('GitLab'))");
+  await page.wait("[...document.querySelectorAll('[data-molis-host-toast]')].some(node => node.textContent.includes('GitLab') && node.textContent.includes('yijun') && !node.textContent.includes('yijun-work'))");
   assert.equal(await page.evaluate("document.querySelectorAll('dialog[open]').length"), 0);
 
   // A check made in the dialog changes the line behind it too.
@@ -351,6 +357,63 @@ test("124-2: a line says what happened and has the one action beside it; 「⋯�
   await page.click(`[data-connection-check="${HOME}"]`);
   answer(await next(), { error: "登录过期了", code: "connector.api.authorization" }, 401);
   await page.wait(`document.querySelector('${line(HOME)}').classList.contains('is-needed')`);
+  assert.deepEqual(exceptions, []);
+});
+
+test("124-2: a line identifies a long account when removing it and offers no pause for one already off", { timeout: 120_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, rows, exceptions, setLocale } = browser;
+  const login = "account-" + "w".repeat(78);
+  rows[0] = { ...rows[0]!, account_label: login, enabled: false } as never;
+  const shots = reviewEvidenceUrl("connections-page/");
+  for (const locale of ["zh", "en"] as const) {
+    setLocale(locale);
+    await page.viewport(390, 844);
+    await open("notion");
+    await page.click(`${line(WORK)} .connection-line__more`);
+    await page.click(`${line(WORK)} [data-line-act="remove"]`);
+    const menu = `document.querySelector('${line(WORK)} .connection-more')`;
+    const prompt = `${menu}.querySelector('[data-more-remove]')`;
+    assert.ok((await text(page, prompt)).includes(login));
+    assert.ok(!(await text(page, prompt)).includes(word(locale, "workbench.connection-lines.pause-instead")));
+    assert.equal(await page.evaluate(`${menu}.scrollWidth <= ${menu}.clientWidth`), true);
+    if (shouldSaveReviewScreenshots()) {
+      await mkdir(shots, { recursive: true });
+      await page.screenshot(fileURLToPath(new URL(`remove-account-${locale}-390.png`, shots)));
+    }
+  }
+  assert.deepEqual(exceptions, []);
+});
+
+test("ASC-80: a manual check supersedes a scheduled retry for the same account", { timeout: 120_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, next, answer, exceptions } = browser;
+  await open("gitlab");
+  const selector = `[data-connection-check="${WORK}"]`;
+  const button = `document.querySelector('${selector}')`;
+  await page.evaluate(`(() => {
+    const schedule = window.setTimeout, cancel = window.clearTimeout;
+    let retry, checks = 0;
+    window.setTimeout = (fn, delay, ...args) => {
+      if (!(delay >= 30000 && delay <= 50000) || typeof fn !== 'function') return schedule(fn, delay, ...args);
+      retry = () => fn(...args); return -1;
+    };
+    window.clearTimeout = id => { if (id === -1) retry = null; else cancel(id); };
+    ${button}.addEventListener("click", () => { checks++; });
+    window.hasRetry = () => Boolean(retry);
+    window.flushCheck = () => { retry?.(); return checks; };
+  })()`);
+  await page.click(selector);
+  const first = await next();
+  assert.equal(first.url, `/api/settings/connectors/connections/${WORK}/verify`);
+  answer(first, { code: "connector.check.rate_limited", details: { retry_at: new Date(Date.now() + 45_000).toISOString() } }, 429);
+  await page.wait(`window.hasRetry() && !${button}.disabled`);
+  await page.click(selector);
+  const second = await next();
+  assert.equal(second.url, first.url);
+  answer(second, { account: "yijun-work", checked_at: new Date().toISOString() });
+  await page.wait(`!${button}.disabled`);
+  assert.equal(await page.evaluate("window.flushCheck()"), 2);
   assert.deepEqual(exceptions, []);
 });
 
@@ -645,18 +708,20 @@ test("ASC-78 ASC-80: a login shows its steps and, when cancelled, changes nothin
   assert.equal(await page.evaluate(`Boolean(document.querySelector('${row(KEY)}'))`), false, "nothing was saved");
 
   // The service asks to wait: said as the service's. A key the person has typed in since is not sent again by itself.
-  const limitedAnswer = () => ({ error: "服务那边请求太多，密钥没有保存", code: "connector.check.rate_limited", saved: false, details: { retry_at: new Date(Date.now() + 200).toISOString() } });
+  const limitedAnswer = (delay = 200) => ({ error: "服务那边请求太多，密钥没有保存", code: "connector.check.rate_limited", saved: false, details: { retry_at: new Date(Date.now() + delay).toISOString() } });
   await page.evaluate(`(() => { window.__clearedRetryTimers = new Set(); const orig = window.clearTimeout; window.clearTimeout = id => { window.__clearedRetryTimers.add(id); return orig(id); }; })()`);
   await page.click("[data-connector-auth='wechat'] button[type=submit]");
   const edited = await next();
   assert.equal(await page.evaluate(`Boolean(${keyError})`), false, "another try clears the last refusal");
-  answer(edited, limitedAnswer(), 429);
+  answer(edited, limitedAnswer(45_000), 429);
   await page.wait(`${keyProgress}?.dataset.state === 'hold'`);
   assert.match(await text(page, result), /^微信 暂时限制了请求。保持表单打开且不修改内容，系统会在 \d\d:\d\d 尝试自动复查。还未保存，已输入的内容仍保留。$/);
   const scheduledTimer = await page.evaluate<number>("document.querySelector(\"[data-connector-auth='wechat']\").molisRetry");
   assert.ok(scheduledTimer, "rate-limited answer schedules an automatic retry timer");
   await page.fill("[data-connector-auth='wechat'] input[type=password]", "fixture-only-wechat-secret");
   await page.wait(`window.__clearedRetryTimers.has(${scheduledTimer})`);
+  assert.ok((await text(page, result)).includes(word("zh", "workbench.connectors-settings.key-edited")));
+  assert.equal(await page.evaluate(`${keyProgress}.dataset.state`), "cancelled");
   await page.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(pending(), 0, "the person changed the key, so the scheduled retry timer is cleared and nothing is sent");
   // Left as it was, the same key is asked again by itself at the time the service gave.
@@ -716,6 +781,75 @@ test("ASC-81 ASC-82: a new key the service refuses leaves the old one in use, sa
         await page.evaluate(`${form}.closest('.settings-connection-manage').scrollIntoView({ block: 'center', behavior: 'instant' })`);
         await page.screenshot(fileURLToPath(new URL(`replace-refused-${locale}-${theme}-${width}.png`, shots)));
       }
+    }
+  }
+  assert.deepEqual(exceptions, []);
+});
+
+test("ASC-80 ASC-81: a late rate limit cannot submit an edited key or a replacement from a closed form", { timeout: 120_000 }, async t => {
+  const browser = await openPage(t); if (!browser) return;
+  const { page, open, next, answer, rows, exceptions } = browser;
+  const limited = (request: Held) => answer(request, {
+    code: "connector.check.rate_limited", saved: false, details: { retry_at: new Date(Date.now() + 45_000).toISOString() },
+  }, 429);
+  // Keep long timers local. Trigger any requested retries synchronously; count actual submissions instead of sleeping.
+  const watch = async (form: string) => page.evaluate(`(() => {
+    const start = window.setTimeout, cancel = window.clearTimeout, timers = new Map();
+    let next = -1, submits = 0;
+    document.querySelector('${form}').addEventListener('submit', event => {
+      if (++submits > 1) { event.preventDefault(); event.stopImmediatePropagation(); }
+    }, true);
+    window.setTimeout = (fn, delay, ...args) => {
+      if (delay < 30000 || delay > 50000 || typeof fn !== 'function') return start(fn, delay, ...args);
+      timers.set(--next, () => fn(...args)); return next;
+    };
+    window.clearTimeout = id => timers.delete(id) || cancel(id);
+    window.flushRetry = () => { for (const fn of [...timers.values()]) fn(); return submits; };
+  })()`);
+  for (const replacing of [false, true]) {
+    if (replacing) rows.push(account(KEY, "wechat", "Directory", null, "token"));
+    for (const action of ["edit", "restore", "close", "reopen", "refused", ...(replacing ? [] : ["name"])]) {
+      await open("wechat");
+      const form = replacing ? `[data-connection-replace="${KEY}"]` : '[data-connector-auth="wechat"]';
+      if (replacing) {
+        await page.click(`[data-connection-replace-open="${KEY}"]`);
+        await page.wait(`document.querySelector('${form}').closest('details').open`);
+      }
+      await page.fill(`${form} input[type=text]`, "ww-fixture");
+      const field = `${form} input[type=password]`;
+      await page.fill(field, "fixture-first");
+      await watch(form);
+      await page.click(`${form} button[type=submit]`);
+      const request = await next();
+      assert.equal(JSON.parse(request.body).token, "ww-fixture:fixture-first");
+      if (action === "name") {
+        await page.click('[data-connector-item="wechat"] [data-connector-advanced] > summary');
+        await page.fill('[data-connector-item="wechat"] [data-connector-new-name]', "Fixture");
+      } else if (action !== "close" && action !== "reopen") await page.fill(field, "fixture-second");
+      if (action === "restore") await page.fill(field, "fixture-first");
+      if (action === "refused") answer(request, { code: "connector.read.refused", saved: false }, 502);
+      else limited(request);
+      await page.wait(`!document.querySelector('${form} button[type=submit]').disabled`);
+      if (action === "close") {
+        if (replacing) await page.click("[data-connector-item='wechat'] [data-source-dialog-close]");
+        else await page.fill("[data-box-input]", "Notion");
+        await page.wait(`!${shown("wechat")}`);
+      } else if (action === "reopen") {
+        await page.evaluate(`(() => {
+          const item = document.querySelector('[data-connector-item="wechat"]');
+          if (item.tagName === 'DIALOG') { item.close(); item.showModal(); }
+          else { item.hidden = true; item.hidden = false; }
+        })()`);
+      } else {
+        // The summary and the advanced form have separate results for this same account.
+        const result = replacing
+          ? `document.querySelector('${form}').closest('[data-connection-scope]').querySelector('[data-connection-result]')`
+          : `document.querySelector('${form} [data-protocol-result]')`;
+        assert.ok((await text(page, result)).includes(word("zh", "workbench.connectors-settings.key-edited")), `${replacing ? "replacement" : "new"} / ${action}`);
+        assert.equal(await page.evaluate(`document.querySelector('${field}').hasAttribute('aria-invalid')`), false);
+      }
+      assert.equal(await page.evaluate("window.flushRetry()"), 1, `${replacing ? "replacement" : "new"} / ${action}`);
+      assert.equal(await page.evaluate(`document.querySelector('${field}').value`), action === "edit" || action === "refused" ? "fixture-second" : "fixture-first");
     }
   }
   assert.deepEqual(exceptions, []);
@@ -826,6 +960,8 @@ test("OAuth 返回后显示新账号，断开它只移除该账号", { timeout: 
   await page.click(`${line(KEY)} [data-line-act="detail"]`);
   await page.click(`[data-connection-disconnect="${KEY}"]`);
   await page.wait("Boolean(document.querySelector('[data-page-dialog=\"confirm\"]'))");
+  const prompt = await text(page, "document.querySelector('[data-page-dialog=\"confirm\"]')");
+  assert.ok(prompt.includes(word("zh", "workbench.settings-connector-account.disconnect-confirm-title").replace("{account}", "third-account")), prompt);
   await page.click('[data-page-dialog="confirm"] button[type="submit"]');
   const remove = await next();
   assert.equal(remove.method, "DELETE");

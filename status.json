@@ -1,6 +1,6 @@
 {
-  "revision": "f986f07054c834889e74ae0eba1c941c60a47fc8",
-  "generatedAt": "2026-12-28T04:03:09Z",
+  "revision": "f8f46811b321efaea58a34938d9b23c7b314fefc",
+  "generatedAt": "2026-12-28T04:40:43Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 4,
@@ -8969,7 +8969,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f986f07054c834889e74ae0eba1c941c60a47fc8/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/f8f46811b321efaea58a34938d9b23c7b314fefc/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10339,10 +10339,6 @@
       "title": "撤销前复核改动状态，按界面语言显示操作名并保留完整标题"
     },
     {
-      "number": 4321,
-      "title": "项目列表停在哪个项目就显示它的事项流，不再为预览打开项目"
-    },
-    {
       "number": 4322,
       "title": "修复 Cognia 改标题后文件内容变化和长标题同步失败，明确提问范围与版本出处"
     },
@@ -10551,18 +10547,6 @@
       "title": "同步冲突处理时保护未列入对比的本机成果版本"
     },
     {
-      "number": 4380,
-      "title": "为刚新建的内容提供可主动放弃的操作位"
-    },
-    {
-      "number": 4381,
-      "title": "让窄窗目标树保留层级和两行标题"
-    },
-    {
-      "number": 4382,
-      "title": "扩大窄窗和触屏上的风险等级选择区域"
-    },
-    {
       "number": 4383,
       "title": "修复窄侧栏下问题标题和编辑操作超出可视范围"
     },
@@ -10713,6 +10697,50 @@
     {
       "number": 4422,
       "title": "docs: 2026-12-26 日评文档、SSOT 与 Skill 收口"
+    },
+    {
+      "number": 4423,
+      "title": "来源拉取拒收格式错误的回执，保留合法空页与失败原因"
+    },
+    {
+      "number": 4424,
+      "title": "交付成果正文前复核插件权限和所选版本的可用性"
+    },
+    {
+      "number": 4425,
+      "title": "逐行重核写死逻辑清单：修掉还影响人的几处，清单只留还在的"
+    },
+    {
+      "number": 4426,
+      "title": "区分相关待办、前置依赖与到期提醒"
+    },
+    {
+      "number": 4427,
+      "title": "按顺序保存首页文本块的标题与正文，保留失败时的输入"
+    },
+    {
+      "number": 4428,
+      "title": "让待办统计与筛选结果一致，补齐规格索引和查询示例"
+    },
+    {
+      "number": 4429,
+      "title": "设置 · 模型检查限流后只重试一次，明确保存结果和密钥来源"
+    },
+    {
+      "number": 4430,
+      "title": "Git 按文件夹与仓库的实际状态提供下一步"
+    },
+    {
+      "number": 4431,
+      "title": "在首页标明未读全的待处理事项，提供重新读取入口"
+    },
+    {
+      "number": 4432,
+      "title": "核对登录与退出状态，修正账号三语提示和浏览器联验"
+    },
+    {
+      "number": 4433,
+      "title": "在全局和本空间之间切换时保留对应设置页"
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
-  "revision": "29d3934427f91e2bfda9889cb6c2e6bebb40878c",
-  "generatedAt": "2026-12-28T02:11:59Z",
+  "revision": "1de77999d0bd29b7463fe53273f444cd39a89466",
+  "generatedAt": "2026-12-28T02:14:00Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 3,
@@ -8965,7 +8965,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/29d3934427f91e2bfda9889cb6c2e6bebb40878c/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/1de77999d0bd29b7463fe53273f444cd39a89466/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10489,10 +10489,6 @@
     {
       "number": 4360,
       "title": "防止局部引用返回整份附件，取消添加时保留已保存的副本"
-    },
-    {
-      "number": 4361,
-      "title": "优化模型设置与订阅积分的加载、切页和缓存恢复"
     },
     {
       "number": 4362,

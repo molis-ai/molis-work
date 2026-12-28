@@ -429,6 +429,7 @@ export class PersonalSync {
       await registration.refresh();
       check();
       const inspection = registration.withReplica(r => keptRecovery(r, id));
+      if (choice !== 'local' && (choice !== 'remote' || inspection.hasRemote !== true)) throw syncError('invalid', 'sync.recovery_choice_invalid');
       if (inspection.revision !== revision) throw syncError('conflict', 'sync.history_changed');
       await registration.content?.prepare?.(inspection.key, choice === 'local' ? inspection.local : inspection.remote);
       check();

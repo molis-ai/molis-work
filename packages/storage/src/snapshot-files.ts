@@ -249,7 +249,10 @@ function versionIn(file: Pick<VersionedFile, "field">, value: unknown): number {
   return Number.isSafeInteger(found) && (found as number) >= 1 ? found as number : 0;
 }
 
-const readJson = (path: string, maximumBytes = MAXIMUM_BYTES): unknown => JSON.parse(readSnapshotFile(path, maximumBytes).toString("utf8"));
+// A replacement character inserted by a permissive decoder can make a damaged string look writable.
+// Keep any byte order mark visible to JSON.parse, as before.
+const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const readJson = (path: string, maximumBytes = MAXIMUM_BYTES): unknown => JSON.parse(utf8.decode(readSnapshotFile(path, maximumBytes)));
 
 /**
  * What stands at a fixed path in a Home, without following a link. A file where one of its directories should be means nothing can stand

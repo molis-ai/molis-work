@@ -55,6 +55,7 @@
     "cognia.confirm.delete-source": "取り込み元「{name}」とその資料をすべて削除しますか？",
     "cognia.confirm.remove-draft": "この下書きを破棄しますか？",
     "cognia.dialog.cancel": "キャンセル",
+    "cognia.directory.search": "資料を検索",
     "cognia.directory.name": "Cognia",
     "cognia.directory.summary": "ローカルのノートや資料を取り込み、全文検索や出典付きの AI 質問応答ができます。",
     "cognia.domain.name": "分野名",

@@ -489,3 +489,115 @@ test("HB-08 a restore takes memories, candidates and grants back to the snapshot
   } finally { await s.close(); }
   assert.ok(existsSync(restored.originals_directory), "the replaced contents stay until the person removes them");
 });
+
+test("a whole-installation snapshot keeps team keys, sync state, outputs and the lock on this device", async t => {
+  const f = await initializedHome(t);
+  const prefix = `teams/space_${"a".repeat(64)}/space_${"b".repeat(64)}`;
+  const team = join(f.home, prefix);
+  const local = ["agent-runtime/storage.key", "security/secrets.key", "config/web-control-token", "browser/profile/state", "outputs/result", "sync/device"];
+  for (const directory of ["agent-runtime", "security", "config", "browser/profile", "outputs", "sync", "plugin-files"]) {
+    await mkdir(join(team, directory), { recursive: true });
+  }
+  for (const file of [...local, "plugin-files/report"]) await writeFile(join(team, file), "before");
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  const paths = new Set(manifestOf(f.snapshot).entries.map(entry => entry.path));
+  assert.ok(paths.has(prefix + "/plugin-files/report"));
+  for (const file of local) {
+    assert.equal(paths.has(prefix + "/" + file), false, file);
+    assert.equal(existsSync(join(f.snapshot, "data", prefix, file)), false, file);
+    await writeFile(join(team, file), "after");
+  }
+  const lock = join(team, "agent-runtime", ".molis-runtime-owner.db");
+  const inode = lstatSync(lock).ino;
+  await writeFile(join(team, "plugin-files/report"), "after");
+  await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot });
+  assert.equal(readFileSync(join(team, "plugin-files/report"), "utf8"), "before");
+  assert.equal(lstatSync(lock).ino, inode);
+  for (const file of local) assert.equal(readFileSync(join(team, file), "utf8"), "after", file);
+});
+
+test("a snapshot whose catalog lists projects cannot restore with every project database missing", async t => {
+  const f = await initializedHome(t);
+  await withMolisWorkProjectCatalog({ homeDirectory: f.home }, catalog =>
+    catalog.createProject({ display_name: "Project", actor_id: LOCAL_PERSON_ACTOR_ID }));
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  rewriteManifest(f.snapshot, manifest => {
+    assert.ok(manifest.entries.some(entry => entry.path === "projects/catalog.db"));
+    assert.ok(manifest.entries.some(entry => String(entry.path).endsWith("/molis-work.db")));
+    manifest.entries = manifest.entries.filter(entry => !String(entry.path).startsWith("projects/") || entry.path === "projects/catalog.db");
+  });
+  await assertRefusedUnchanged(f, { ...refused, text_key: "workbench.home-backup.error.inconsistent" });
+});
+
+test("a snapshot cannot be restored from inside the Home even when the folder starts with two dots", async t => {
+  const f = await initializedHome(t);
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  const moved = join(f.home, "..saved");
+  renameSync(f.snapshot, moved);
+  await assertRefusedUnchanged(f, { ...refused, text_key: "workbench.home-backup.error.overlap" }, moved);
+});
+
+test("a whole-installation snapshot and restore honor a team replica's existing owner", async t => {
+  const f = await initializedHome(t);
+  const root = join(f.home, "teams", "space_" + "c".repeat(64), "space_" + "d".repeat(64), "agent-runtime");
+  await mkdir(root, { recursive: true });
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  const owner = acquireStorageOwner(root);
+  try {
+    const busy = { code: "storage.owner.busy" };
+    await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: join(f.area, "second") }), busy);
+    await assertRefusedUnchanged(f, busy);
+  } finally { owner.release(); }
+});
+
+test("a snapshot folder and its manifest must be regular entries", async t => {
+  const f = await initializedHome(t);
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  const linked = join(f.area, "snapshot-link");
+  symlinkSync(f.snapshot, linked);
+  await assertRefusedUnchanged(f, { ...refused, text_key: "workbench.home-backup.error.snapshot-directory" }, linked);
+  const file = join(f.snapshot, "manifest.json"), moved = join(f.area, "moved.json");
+  renameSync(file, moved);
+  symlinkSync(moved, file);
+  await assertRefusedUnchanged(f, refused);
+  await rm(file);
+  linkSync(moved, file);
+  await assertRefusedUnchanged(f, refused);
+});
+
+test("a filename the manifest cannot represent is refused at snapshot time", { skip: process.platform === "win32" }, async t => {
+  const f = await initializedHome(t);
+  await writeFile(join(f.home, "plugin-files", "one\\two"), "original");
+  await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }),
+    { code: "host.home_snapshot.invalid", text_key: "workbench.home-backup.error.filename" });
+  assert.equal(existsSync(f.snapshot), false);
+  assert.equal(readFileSync(join(f.home, "plugin-files", "one\\two"), "utf8"), "original");
+});
+
+test("restore keeps unrelated names starting with restore-stage even when the snapshot is refused", async t => {
+  const f = await initializedHome(t);
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  const name = "restore-stage-notes";
+  await mkdir(join(f.home, name));
+  await writeFile(join(f.home, name, "outline"), "draft");
+  await writeFile(join(f.snapshot, "data/plugin-files/kept/original.bin"), "damaged");
+  await assert.rejects(restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot }), refused);
+  assert.equal(readFileSync(join(f.home, name, "outline"), "utf8"), "draft");
+});
+
+test("restore removes only a previous stage directory and sets aside other files with that prefix", async t => {
+  const f = await initializedHome(t);
+  await createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot });
+  const stage = "restore-stage-" + randomUUID();
+  await mkdir(join(f.home, stage));
+  await writeFile(join(f.home, stage, "old"), "abandoned");
+  const files = ["restore-stage-work", "restore-stage-dead"];
+  const reserved = join(f.home, "restore-stage-" + randomUUID());
+  await writeFile(reserved, "not a directory");
+  for (const name of files) await writeFile(join(f.home, name), name);
+  const restored = await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot });
+  assert.equal(readFileSync(reserved, "utf8"), "not a directory");
+  assert.equal(existsSync(join(f.home, stage)), false);
+  assert.equal(existsSync(join(restored.originals_directory, stage)), false);
+  for (const name of files) assert.equal(readFileSync(join(restored.originals_directory, name), "utf8"), name);
+});

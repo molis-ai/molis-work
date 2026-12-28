@@ -545,26 +545,28 @@ export async function setWebSearchDefault(home: string, sourceId: string, before
   return webSearchSettings(home, partitionId);
 }
 
-/** The service the person's default search account is with; none for the built-in source. */
-export const defaultWebSearchService = (home: string): string | undefined => {
-  const { source_id } = readWebSearchDefault(home);
-  return listConnectorConnectionViews(home).find(row => row.connection_id === source_id)?.service_id;
-};
-
+interface SearchInput { query: string; count?: number }
 interface SearchCall {
   readonly signal: AbortSignal; readonly audience: string; readonly partitionId?: string; beforeEffect(): Promise<void>;
 }
 
+/** ASC-55: the Host wakes the provider asynchronously. Capture the choice and its account revision before that wait. */
+export function prepareWebSearch(home: string, input: SearchInput, call: SearchCall) {
+  const chosen = readWebSearchDefault(home);
+  const account = withConnectorConnections(home, store => store.get(chosen.source_id), true);
+  const revision = account?.updated_at;
+  return { service: account?.service_id, run: () => runWebSearch(home, input, call, chosen, revision) };
+}
+
 /** Resolve the advertised provider once. Its account, instance and caller must still be current when the result is recorded. */
-export async function runWebSearch(home: string, input: { query: string; count?: number }, call: SearchCall): Promise<WebSearchQueryResponse> {
+async function runWebSearch(home: string, input: SearchInput, call: SearchCall, chosen: WebSearchDefault, revision: string | undefined): Promise<WebSearchQueryResponse> {
   const query = input.query;
   if (!query.trim()) throw webSearchErrors.query_invalid("Empty search query", { key: "workbench.connectors.error.search-empty" });
-  const chosen = readWebSearchDefault(home);
+  call.signal.throwIfAborted();
   const registry = await connectorHost().integrations.running(home);
   const selected = searchSources(home, registry, chosen, call.partitionId).find(({ view }) => view.is_default);
   if (!selected || !searchable(selected.view)) throw webSearchErrors.source_unusable("Default web search source is unavailable", { key: "workbench.connectors.error.search-default" });
   const { view: source, provider } = selected;
-  const revision = provider.account ? withConnectorConnections(home, store => store.require(source.source_id, provider.id).updated_at, "required") : undefined;
   await call.beforeEffect();
   call.signal.throwIfAborted();
   const limit = provider.max_query_characters;
@@ -582,7 +584,7 @@ export async function runWebSearch(home: string, input: { query: string; count?:
         if (!scope.live()) throw webSearchErrors.source_unusable("Web search provider stopped or changed", { key: "workbench.connectors.error.search-changed" });
         requireAccountGrant(scope);
         const row = withConnectorConnections(home, store => store.get(source.source_id), true);
-        if (!row || !row.enabled || row.disconnected_at || row.updated_at !== revision) throw webSearchErrors.changed("Search account changed during query", { key: "workbench.connectors.error.search-again" });
+        if (!row || row.service_id !== provider.id || !row.enabled || row.disconnected_at || row.updated_at !== revision) throw webSearchErrors.changed("Search account changed during query", { key: "workbench.connectors.error.search-again" });
       }
       signal.throwIfAborted();
     };

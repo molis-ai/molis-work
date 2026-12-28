@@ -288,7 +288,7 @@ async function residentHostWithTerminal(t: TestContext, home: string, project: {
 
 const runtimeHost = (home: string) => ({ homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: "deletion-service-session", host_declares_stable: true } });
 const callTool = async (server: LocalMcpServer, name: string, args: Record<string, unknown>) => (await server.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) as
-  { result: { isError: boolean; content: Array<{ text: string }> } }).result;
+  { result: { isError: boolean; _meta?: Record<string, string>; content: Array<{ text: string }> } }).result;
 
 // 1032: this path removes the project's library before the open runtime closes; `stopProjectPlugins` treats SQLite's
 // SQLITE_READONLY_DBMOVED (1032, the file is gone under the connection) as a stopped runtime, not a cleanup failure. The same path is
@@ -815,4 +815,32 @@ test("localhost-10 Decision 88 D2 RuntimeProjectApplicationApi omits deleteProje
   assert.equal(reply.deletion.cleanup_state, "complete");
   assert.deepEqual(deletedInputs, [{ project_id: "proj-d2", delete_confirmed: true, idempotency_key: "key-d2" }]);
   assert.equal(cleared, 1);
+});
+
+test("a forwarded deletion returns the diagnostic ID that the resident logged", async t => {
+  const { home } = await scratchHome(t);
+  const project = await withMolisWorkProjectCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "删除回执", actor_id: "user" }));
+  const { localHost, origin, stop } = await residentHost(t, home);
+  changeMcpClientCredential(home, "runtime:codex", "connect");
+  const mcp = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, runtimeHost(home), undefined, origin);
+  t.after(async () => { await mcp.close(); await stop(); });
+  const remove = (confirmed: boolean) => callTool(mcp, "molis_work_v1_project_delete", {
+    project_id: project.project_id, delete_confirmed: confirmed, idempotency_key: "delete-with-id",
+  });
+  const bound = await mcp.handleMessage({ jsonrpc: "2.0", id: 5, method: "tools/call", params: {
+    name: "molis_work_v1_context_bind", arguments: { project_id: project.project_id, binding_scope: "session" },
+    _meta: { sessionId: "previous" },
+  } });
+  assert.equal(mcp.runtimeConnection?.projectId, project.project_id, JSON.stringify(bound));
+  const refused = await remove(false);
+  assert.equal(refused.isError, true);
+  assert.equal(JSON.parse(refused.content[0]!.text).call_id, undefined);
+  assert.equal(existsSync(project.database_path), true);
+  assert.equal(mcp.runtimeConnection?.projectId, project.project_id);
+  const deleted = await remove(true);
+  assert.equal(deleted.isError, false, deleted.content[0]?.text);
+  const record = localHost.callLog!.recent().find(row => row.operation === "command" && row.audience === "mcp");
+  assert.ok(record?.call_id);
+  assert.equal(deleted._meta?.["molis-work/callId"], record.call_id);
+  assert.equal(mcp.runtimeConnection, null);
 });

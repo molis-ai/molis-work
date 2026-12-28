@@ -18,12 +18,12 @@ export const PPT_STYLES = `
   .ppt-export-menu > summary { list-style: none; }
   @container plugin-stage (max-width: 600px) { .ppt-export-menu > .plugin-stage-more-actions { left: 0; right: auto; } }
   .ppt-note { margin: 0; font-size: 12px; line-height: 1.6; color: var(--muted); &.is-error { color: var(--red); } }
-  .ppt-status-note { flex: none; inline-size: min(100% - 48px, var(--measure-wide)); margin: 4px auto 8px; }
+  .ppt-status-note { flex: none; margin-block: 4px 8px; margin-inline: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2)); }
 
   /* One axis for the title, the colors and the slides. The scroller keeps the full width. */
   .ppt-workspace {
     display: flex; flex-direction: column; gap: 24px; flex: 1; min-height: 0; overflow: auto;
-    padding: 24px max(24px, calc((100% - var(--measure-wide)) / 2)) 48px;
+    padding-block: 24px 48px; padding-inline: var(--mw-wide-insets, max(24px, (100% - var(--measure-wide)) / 2));
     > * { flex-shrink: 0; min-width: 0; }
   }
   /* Written straight onto the page: a field shows its ground under the pointer and its edge while it is being written in. */

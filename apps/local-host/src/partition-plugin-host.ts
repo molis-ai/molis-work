@@ -199,7 +199,7 @@ export class PartitionPluginHost {
     this.state = {
       host: this, startInstance, entries: new Map(), fixtureIds: new Set(), installedStamp: undefined,
       open: new Map(), failures: new Map(), incompleteStarts: new Map(), installs: undefined,
-      opener: undefined, sweep: undefined, originalsSweptAt: 0, stopAttentionMarks: undefined, rounds: new Map(),
+      opener: undefined, sweep: undefined, originalsSweptAt: 0, stopAttentionMarks: undefined, stopZoneWatch: undefined, rounds: new Map(),
       releasing: new Map(), peers: new Map(), installing: new Map(),
       bindStoreHost: store => { storeHosts.set(store, this); },
       closeHost: () => this.close(),

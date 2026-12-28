@@ -5,6 +5,7 @@ import { CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { CODING_BOX, CODING_COMPOSER, CODING_ON_SHOW, CODING_SEND, CODING_STOP, codingSelect, codingType } from "./fixtures/coding-composer.js";
 import { openConversation, TASK_COLUMN as column, TASK_COLUMN_SHOWN } from "./fixtures/coding-conversation.js";
 import { notifyPluginPage } from "./fixtures/plugin-frame-browser.js";
+import { widenSidePanel } from "./fixtures/side-panel-width.js";
 import type { CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 
@@ -449,6 +450,8 @@ for (const [goesOn, leave] of Object.entries({
 })) test("a press on a waiting task whose card is still being read does not bring the conversation back once the person went " + goesOn, { timeout: 120_000 }, async t => {
   const { page, frame, side, ask, hold, release, told, settled } = await askingConversation(t);
   await page.viewport(1000, 900);
+  const panelWidth = await page.evaluate<number>(widenSidePanel);
+  await side.waitFor(`Math.abs(innerWidth - ${panelWidth}) <= 2`);
   await frame.waitFor(`${oneAtATime} && ${talk}`, 30_000);
   await hold("read");
   ask();

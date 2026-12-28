@@ -70,7 +70,7 @@ Files that must be written or commands that must pass need no action of yours: `
 
 ## Work records
 
-With work recording active, the Host records ordinary action calls at the gateway. A successful call can mean a job was accepted. Only the owner knows when the job actually delivered. Add a record if a consumer needs that distinction and existing receipts cannot supply it.
+With work recording active, the Host records ordinary action calls at the gateway, and for a finished command each object it changed: it reads them from `result_subject` or `input_subject`, and for a command over several objects from the `subjects` you give `services.ui.invalidate` while it runs. Declare those and report nothing about them yourself. A successful call can mean a job was accepted. Only the owner knows when the job actually delivered. Add a record if a consumer needs that distinction and existing receipts cannot supply it.
 
 Use the same public contract for bundled, Studio and installed plugins. Declare a plugin-owned fact in the Manifest's optional `observation.coverage`. The declaration describes coverage. Only reporting writes a fact. Use the Manifest's lowercase `plugin_uuid` as the prefix. The Host supplies the project, actor and installation.
 

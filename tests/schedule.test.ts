@@ -131,7 +131,9 @@ test("125-4b what comes next is listed as running by itself and in the directory
   const bench = await scheduleBench(t), later = await bench.create({ title: "晚些", repeat: daily("23:00") }), sooner = await bench.create({ title: "先来", at: "2026-12-14T20:00:00+08:00" });
   const rows = async () => (await bench.call<SelfRunningCollection>(scheduleActions.running, {})).items.map(row => [row.title, row.next_at]).sort((a, b) => a[1]!.localeCompare(b[1]!));
   assert.deepEqual(await rows(), [["先来", "2026-12-14T12:00:00.000Z"], ["晚些", "2026-12-14T15:00:00.000Z"]]);
-  assert.deepEqual(await bench.call(scheduleDirectoryAction, { limit: 5 }), { sections: [{ rows: [{ id: sooner.id, title: "先来" }, { id: later.id, title: "晚些" }] }], more: 0 });
+  const tools = { page: "directory", search: { key: "common.directory-list.search" } };
+  assert.deepEqual(await bench.call(scheduleDirectoryAction, { limit: 5 }), { tools, sections: [{ rows: [{ id: sooner.id, title: "先来" }, { id: later.id, title: "晚些" }] }], more: 0 });
+  assert.deepEqual(await bench.call(scheduleDirectoryAction, { limit: 1, search: "晚" }), { tools, sections: [{ rows: [{ id: later.id, title: "晚些" }] }], more: 0 });
   await bench.at("2026-12-14T12:00:00.000Z");
   await bench.call(scheduleActions.update, { task_id: later.id, title: "改了名" });
   assert.deepEqual(await rows(), [["改了名", "2026-12-14T15:00:00.000Z"]]);

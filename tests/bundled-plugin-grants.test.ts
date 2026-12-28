@@ -5,10 +5,10 @@ import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite, type SqliteDatabase } from "@molis-ai/molis-work-test-kit/sqlite";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, homelessInstallDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host/testing";
-import { MemoryPluginRuntimeRepository, PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginRuntimeRepository, lifecycleGuarded, PluginRuntime, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { listedPackage, ownersOf } from "./fixtures/isolated-host.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -40,13 +40,14 @@ function build(version: string, permissions: PluginManifest["permissions"]): Plu
 }
 
 /** One Host process over the project database in `directory`: the platform the way a start builds it. */
-function hostProcess(directory: string) {
+function hostProcess(directory: string, sharedInstalls = false) {
   const file = join(directory, "board.db");
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file);
   const actions = pluginActions(store, DEMO_PROJECT_ID);
   const platform = createPluginPlatform({
     actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
+    ...(sharedInstalls ? { installDatabase: homelessInstallDatabase(store.db) } : {}),
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), home: null, privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
@@ -64,6 +65,25 @@ function withDirectory(run: (directory: string) => Promise<void>) {
     const directory = mkdtempSync(join(tmpdir(), "bundled-grants-"));
     try { await run(directory); } finally { rmSync(directory, { recursive: true, force: true }); }
   };
+}
+
+for (const layer of ["memory", "guarded", "partition"] as const) {
+  test("the installation list filters by plugin in the " + layer + " repository", withDirectory(async directory => {
+    const host = hostProcess(directory, true);
+    try {
+      const sqlite = new SqlitePluginRuntimeRepository(homelessInstallDatabase(host.store.db));
+      const repository: PluginRuntimeRepository = layer === "partition" ? host.platform.installRecords
+        : layer === "guarded" ? lifecycleGuarded(sqlite) : new MemoryPluginRuntimeRepository();
+      const record = host.platform.runtime.install({ definition: build("1.0.0", [CORE, EXTRA]), deployment: "local" }).install;
+      const other = "dd3f340a-da5d-464a-9163-26fe0915d98e";
+      repository.save(record);
+      repository.save({ ...record, plugin_id: other, install_id: other });
+      assert.equal(repository.list().length, 2);
+      assert.deepEqual(repository.list(PLUGIN_ID).map(row => row.plugin_id), [PLUGIN_ID]);
+      assert.deepEqual(repository.list(other).map(row => row.plugin_id), [other]);
+      assert.deepEqual(repository.list("unknown"), []);
+    } finally { await host.platform.closeCoordination(); host.store.close(); }
+  }));
 }
 
 test("a plugin is installed with every permission its Manifest declares, so an action that needs any of them works",

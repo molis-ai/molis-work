@@ -121,7 +121,7 @@ document.addEventListener("input", e => { if (e.target.dataset.t2goal !== undefi
   const i0 = INFO; INFO = function () {
     const t = T2(), h = i0(); if (!t || S.last !== t.k || S.inf !== "info") return h;
     const kv = (a, x) => `<div class="kv"><span>${a}</span>${x}</div>`, name = L("每步执行前确认", "Confirm before each step", "手順ごとに確認");
-    return h.slice(0, h.indexOf("</header>") + 9) + `<div class="sc"><label class="t2gi"><span class="low">${L("完成条件", "Completion criteria", "完了の条件")}</span><textarea class="tx" rows="2" data-t2goal placeholder="${L("办到什么样算完，可以不写", "What counts as done. Optional", "どうなれば完了か（任意）")}">${esc(t.goal || "")}</textarea></label>${kv(name, SW("ask", name))}${kv(L("无痕", "Incognito"), SW("inc", L("无痕", "Incognito")))}${kv(L("带着", "With"), `<span class="el">${meta(t.k).t}</span>`)}${kv(L("参考的记忆", "Memory used"), `<button class="tok" style="font-weight:500" data-a="open" data-v="memused">${L("2 条", "2 items")}</button>`)}</div>`;
+    return h.slice(0, h.indexOf("</header>") + 9) + `<div class="sc"><label class="t2gi"><span class="low">${L("完成条件", "Completion criteria", "完了の条件")}</span><textarea class="tx" rows="2" data-t2goal placeholder="${L("办到什么样算完，可以不写", "What counts as done. Optional", "どうなれば完了か（任意）")}">${esc(t.goal || "")}</textarea></label>${kv(name, SW("ask", name))}${kv(L("无痕", "Incognito"), SW("inc", L("无痕", "Incognito")))}${kv(L("带着", "With"), `<span class="el">${meta(t.k).t}</span>`)}</div>`;
   };
   const c0 = REG.chat.render; REG.chat.render = id => {
     const t = T2(); if (!t || S.last !== t.k) return c0(id);

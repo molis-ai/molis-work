@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginImageGenerationClient, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { pluginImageGenerationFor } from "@molis-ai/molis-work-app-local-host/testing";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
+import { modelProvidersChanged } from "@molis-ai/molis-work-service-models";
 import { MemoryPluginConsentLedger, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { type ImageServiceInput, prepareModelSettings, removeImageService, saveImageService } from "./fixtures/image-services.js";
@@ -71,11 +73,20 @@ async function rig(t: test.TestContext) {
   const client = pluginImageGenerationFor(platformHome(home), { manifest, async start() { return { views: [], actions: [] }; } }, context, manifest.image_generation, () => {});
   assert.ok(client, "a plugin that declared image generation is given the client");
   /** One call inside the plugin's own concurrent command, as the Runtime's scope of an installed action names it. */
-  const inAction = <T>(work: (image: PluginImageGenerationClient) => T | Promise<T>, permissions: readonly string[] = context.grants, scheduling: "concurrent" | "serial" = "concurrent"): Promise<T> => {
+  const inAction = <T>(
+    work: (image: PluginImageGenerationClient) => T | Promise<T>,
+    permissions: readonly string[] = context.grants,
+    scheduling: "concurrent" | "serial" = "concurrent",
+    assertCurrent?: () => void,
+  ): Promise<T> => {
     const action: ActionDefinition<null, null> = { capability_id: "generated.imageport.draw", operation: "command", action: { title: "draw", description: "probe",
       kind: "operation", effect: "local_write", scope: "home", ...(scheduling === "serial" ? {} : { scheduling }), audiences: ["user"], permissions: [...permissions], subject_kinds: [],
       input_schema: { type: "null" }, output_schema: { type: "null" } } };
-    const caller: ActionExecutionContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...permissions], signal: new AbortController().signal, beforeEffect: async () => {} };
+    const caller: ActionExecutionContext = {
+      actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" },
+      permissions: [...permissions], signal: new AbortController().signal, beforeEffect: async () => {},
+      ...(assertCurrent ? { assert_authority_current: assertCurrent } : {}),
+    };
     return runInPluginAction({ install_id: context.install_id, installation_generation: context.installation_generation, definition: action, caller }, async () => work(client!));
   };
   type Model = { provider_id: string; model_id: string };
@@ -177,4 +188,51 @@ test("BL-491 generate needs a concurrent action that declares both permissions, 
   await r.service({ base_url: `${r.origin}/v2`, key: null });
   await assert.rejects(r.draw(model, { expected_revision: before }), refused("host.image_model_changed"), "the service changed since the plugin asked");
   assert.deepEqual(r.requests, [], "nothing was sent to the provider");
+});
+
+test("C3-4: in-flight image generation avoids 200ms SQLite polling, catches pull-only authority loss in memory, and unsubscribes provider listeners on completion", async t => {
+  const r = await rig(t), { model } = await r.service({ provider_id: "c34-studio" });
+  const originalPrepare = DatabaseSync.prototype.prepare;
+  let sqlitePrepares = 0;
+  const spy = t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, ...args: Parameters<DatabaseSync["prepare"]>) {
+    sqlitePrepares += 1;
+    return originalPrepare.apply(this, args);
+  });
+
+  // 1. Hold provider in flight across multiple 200ms monitor ticks: SQLite must NOT be polled, and pull-only failure aborts promptly.
+  let pullAllowed = true, inFlightTicks = 0;
+  const ticksSeen = Promise.withResolvers<void>();
+  let countingTicks = false;
+  const { asked, answer } = r.hold();
+  const pending = r.inAction(
+    image => image.generate({ model, expected_revision: image.inspect(model).revision, prompt: "一只猫" }),
+    context.grants,
+    "concurrent",
+    () => {
+      if (countingTicks) {
+        inFlightTicks += 1;
+        if (inFlightTicks >= 2) ticksSeen.resolve();
+      }
+      if (!pullAllowed) throw Object.assign(new Error("revoked"), { code: "actions.forbidden" });
+    },
+  );
+  await asked;
+  sqlitePrepares = 0;
+  countingTicks = true;
+  await ticksSeen.promise;
+  assert.equal(sqlitePrepares, 0, "200ms monitor must not open or query SQLite during in-flight generation");
+  modelProvidersChanged(join(r.home, "other-home"));
+  assert.equal(sqlitePrepares, 0, "unrelated Home provider changes must not wake SQLite checks");
+  pullAllowed = false;
+  await assert.rejects(pending, refused("actions.forbidden"));
+  assert.ok(inFlightTicks >= 2, "monitor polls pure in-memory dispatch.assertCurrent()");
+  answer();
+
+  // 2. After a normal generation finishes, its onModelProvidersChanged subscription is disposed (no listener leak).
+  const done = await r.draw(model);
+  assert.equal(done.images.length, 1);
+  sqlitePrepares = 0;
+  modelProvidersChanged(r.home);
+  assert.equal(sqlitePrepares, 0, "completed generation unsubscribed its model-provider change listener");
+  spy.mock.restore();
 });

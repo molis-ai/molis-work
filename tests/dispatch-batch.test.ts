@@ -746,3 +746,33 @@ test("one step, two parts of one round: the conversation was told of the first a
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual([w.answers.at(-1), (await w.rounds()).length, w.failures], [{ refused: { code: "agent.stopped_by_person" } }, 2, []]);
 });
+
+test("the app is closed while helpers are at work: once it is open again the conversation goes on by itself, once, told that they did not get done, and the person is told when it is done", { timeout: 90_000 }, async t => {
+  const helper = (key: string) => () => ({ name: "delegate-work", input: { subagent: { instruction: `CHECK_THE_FIGURES ${key}`, idempotencyKey: key, background: true } } });
+  // What each of the two helpers is at as the app closes.
+  for (const [name, at] of [["both at work", ["works", "works"]], ["one is back", ["back", "works"]], ["the person stopped one", ["stopped", "works"]]] as const) await t.test(name, async t => {
+    const held = Promise.withResolvers<void>();
+    t.after(() => held.resolve());
+    const w = await world(t, { parent: [() => step, helper("one"), helper("two"), () => "Handed out."],
+      part: Array.from({ length: 2 }, () => async (body: Body) => { if (at[0] !== "back" || !/CHECK_THE_FIGURES one/u.test(said(body))) await held.promise; return "March is right."; }) });
+    const { ref } = await w.start("WRITE_THE_REPORT");
+    await w.ended(ref);
+    await until(() => w.seen.part.length === 2, "both at work");
+    const first = async () => (await w.subtasks().list(ref)).find(one => JSON.stringify(one).includes("CHECK_THE_FIGURES one"))!;
+    if (at[0] === "stopped") {
+      const { subagent_id, child_run } = await first();
+      assert.equal((await w.subtasks().command!(ref, subagent_id, { kind: "stop", child_run: child_run!, request_id: "stop-it" }, { actor_id: OWNER.actor_id, by_person: true, execution: {} })).state, "applied");
+    }
+    if (at[0] !== "works") await until(async () => (await first()).state !== "running", "the end of the first");
+    const steps = async () => { const { boards } = w.adapter.collaboration!; return Object.fromEntries((await boards!.read(boards!.handouts.session(w.session.session_id)!.board!)).map(one => [one.node_id, one.state])); };
+    const states: Array<Record<string, string>> = [];
+    w.script.parent.splice(0, Infinity, async body => { states.push(await steps()); return finishSteps(body.messages as never) ?? "April is missing."; },
+      ...Array.from({ length: 6 }, () => (body: Body) => finishSteps(body.messages as never) ?? "April is missing."));
+    await w.restart();
+    await until(() => [...w.told.values()].some(news => news.what === "done"), "the word that it is done");
+    assert.deepEqual((await w.rounds()).map(round => round.phase), ["completed", "completed"]);
+    assert.equal(states[0]!["figures.two"], "failed", "it did not get done");
+    assert.equal(states[0]!["figures.one"] === "failed", at[0] === "works", "one that was back, or that the person stopped, is not said to have failed");
+    assert.equal((await steps())["figures"], "succeeded");
+  });
+});

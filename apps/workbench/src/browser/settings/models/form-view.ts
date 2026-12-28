@@ -69,6 +69,7 @@ export interface ModelView {
   busy: boolean;
   dirty: boolean;
   edits: number;
+  visit: number;
   recheck?: ReturnType<typeof setTimeout>;
   locked: Control[];
   status(text: string, failed?: boolean, undo?: () => Promise<void>): void;
@@ -223,6 +224,7 @@ export function createModelView(root: HTMLElement, options: ModelOptions, otherT
     busy: false,
     dirty: false,
     edits: 0,
+    visit: 0,
     locked: [],
     status(text, failed, undo) {
       const line = find("[data-model-status]");
@@ -258,10 +260,7 @@ export function createModelView(root: HTMLElement, options: ModelOptions, otherT
     markEdited() {
       view.edits += 1;
       view.dirty = true;
-      if (view.recheck !== undefined) {
-        clearTimeout(view.recheck);
-        view.recheck = undefined;
-      }
+      cancelRecheck(view);
       for (const node of root.querySelectorAll<HTMLElement>("[data-model-limited], [data-model-check-progress]")) node.hidden = true;
     },
     showPrices() {
@@ -327,8 +326,7 @@ export function createModelView(root: HTMLElement, options: ModelOptions, otherT
       const covered = view.listWrites;
       view.reading = true;
       if (card && view.credits?.loading) view.credits = { card, loading: false };
-      clearTimeout(view.recheck);
-      view.recheck = undefined;
+      cancelRecheck(view);
       let replacement: HTMLElement | null = null;
       try {
         replacement = await readPage(query);
@@ -344,8 +342,7 @@ export function createModelView(root: HTMLElement, options: ModelOptions, otherT
       if (!current(view) || view.generation !== generation || edits !== view.edits || dirty !== view.dirty ||
           card !== find("[data-managed-track]") || detail !== find("[data-model-detail]") || editingKey()) return false;
       if (!replacement) throw new Error(globalThis.t.text("workbench.settings-models.model-settings-page-incomplete"));
-      clearTimeout(view.recheck);
-      view.recheck = undefined;
+      cancelRecheck(view);
       view.edits += 1;
       if (mode === "managed") applyManagedPage(root, replacement);
       else {
@@ -390,11 +387,22 @@ export function createModelView(root: HTMLElement, options: ModelOptions, otherT
   return view;
 }
 
-export function handleRefused(view: ModelView, failure: unknown) {
-  const { find } = view.fields;
+const manualCheck = () => globalThis.t.text("workbench.settings-models.recheck-manually");
+
+export function cancelRecheck(view: ModelView) {
+  if (view.recheck === undefined) return;
+  clearTimeout(view.recheck);
+  view.recheck = undefined;
+  const note = view.fields.find("[data-model-limited]:not([hidden]) p");
+  if (note) note.textContent = manualCheck();
+}
+
+export function handleRefused(view: ModelView, failure: unknown, retry?: () => void) {
+  const { find, noKey } = view.fields;
   const error = failure as Partial<UiRequestFailure>;
-  const name = find<HTMLInputElement>("[data-model-name]")?.value || "";
-  const kept = find("[data-model-detail]")?.hasAttribute("data-model-saved");
+  const name = find<HTMLInputElement>("[data-model-name]")?.value.trim() || "";
+  const detail = find("[data-model-detail]");
+  const kept = detail.hasAttribute("data-model-saved");
   const unsaved = kept
     ? globalThis.t.text("workbench.settings-models.nothing-was-saved-current-setup-keeps-working")
     : globalThis.t.text("workbench.settings-models.not-saved-yet-what-typed-still-here");
@@ -402,52 +410,62 @@ export function handleRefused(view: ModelView, failure: unknown) {
     view.progress(0, "failed");
     const select = find<HTMLSelectElement>("[data-model-connection]");
     const typed = find<HTMLInputElement>("[data-model-key-field]:not([hidden]) [data-model-api-key]")?.value.trim();
-    const replacing =
-      !kept ||
-      Boolean(typed) ||
-      Boolean(select?.value && select.value !== (select.querySelector<HTMLOptionElement>("option[selected]")! ?? select.options[0])?.value);
-    const control = view.keyControl();
+    const saved = JSON.parse(detail.dataset.modelRestore || "{}") as { connection_id?: string; auth_mode?: string };
+    const selected = Boolean(select?.value && select.value !== saved.connection_id);
+    const keyless = noKey();
+    const control = keyless ? find<HTMLInputElement>("[data-model-no-key]") : view.keyControl();
+    const advanced = control.closest<HTMLDetailsElement>("details.model-advanced");
+    const reveal = advanced && !advanced.open;
+    if (reveal) advanced.open = true;
+    const first = !kept || saved.auth_mode === "none";
     const note = el(
       "p",
       "mw-field__error",
-      !kept
-        ? globalThis.t.text("workbench.settings-models.name-refused-key-may-have-expired-been-copied", { name })
-        : replacing
-          ? globalThis.t.text("workbench.settings-models.name-refused-new-key-current-key-keeps-working", { name })
-          : globalThis.t.text("workbench.settings-models.name-refused-key-uses-now-may-have-expired", { name }),
+      keyless ? globalThis.t.text("workbench.settings-models.name-refused-without-key", { name })
+        : selected ? globalThis.t.text("workbench.settings-models.name-refused-selected-key", { name })
+        : first ? globalThis.t.text("workbench.settings-models.name-refused-key-may-have-expired-been-copied", { name })
+        : typed ? globalThis.t.text("workbench.settings-models.name-refused-new-key-current-key-keeps-working", { name })
+        : globalThis.t.text("workbench.settings-models.name-refused-key-uses-now-may-have-expired", { name }),
     );
     note.setAttribute("role", "alert");
     note.dataset.modelKeyError = "";
-    control?.setAttribute("aria-invalid", "true");
-    control?.closest<HTMLElement>(".model-field")?.append(note);
-    setTimeout(() => control?.focus());
-    return view.status(replacing ? unsaved : globalThis.t.text("workbench.settings-models.nothing-was-saved"), true);
+    control.setAttribute("aria-invalid", "true");
+    control.closest<HTMLElement>(".model-field")!.append(note);
+    // The switch may be inside a folded section. Wait for it to open without stealing focus from a later edit.
+    const before = document.activeElement;
+    const { visit } = view;
+    const focus = () => {
+      if (visit === view.visit && note.isConnected && note.checkVisibility() && document.activeElement === before) control.focus();
+    };
+    if (reveal) {
+      const shown = new ResizeObserver(() => {
+        shown.disconnect();
+        focus();
+      });
+      shown.observe(note);
+    } else setTimeout(focus);
+    return view.status(keyless || selected || first || typed ? unsaved : globalThis.t.text("workbench.settings-models.nothing-was-saved"), true);
   }
   if (error?.code === "model_provider.rate_limited") {
     view.progress(1, "hold");
-    clearTimeout(view.recheck);
+    cancelRecheck(view);
     const box = find("[data-model-limited]");
-    const seen = view.edits;
-    const wait = 60000;
-    const providerId = find("[data-model-detail]")?.dataset.modelDetail;
-    const time = globalThis.t.text("common.generated.formatted", {
-      value: { kind: "date", at: new Date(Date.now() + wait).toISOString(), style: "time" },
-    });
-    box.querySelector("p")!.textContent = globalThis.t.text(
-      "workbench.settings-models.services-side-not-something-typed-wrong-checks-again",
-      { minutes: 1, time },
-    );
+    box.querySelector("strong")!.textContent = globalThis.t.text("workbench.settings-models.name-says-too-many-requests-out-credit", { name });
     box.hidden = false;
-    view.recheck = setTimeout(() => {
-      if (
-        view.root.isConnected &&
-        box.isConnected &&
-        !box.closest("[hidden]") &&
-        view.edits === seen &&
-        find("[data-model-detail]")?.dataset.modelDetail === providerId
-      )
-        find("[data-model-recheck]")?.click();
-    }, wait);
+    const note = box.querySelector("p")!;
+    if (retry && box.checkVisibility()) {
+      const wait = 60_000;
+      const time = globalThis.t.text("common.generated.formatted", {
+        value: { kind: "date", at: new Date(Date.now() + wait).toISOString(), style: "time" },
+      });
+      note.textContent = globalThis.t.text("workbench.settings-models.services-side-not-something-typed-wrong-checks-again", { minutes: 1, time });
+      const timer = setTimeout(() => {
+        if (view.recheck !== timer) return;
+        cancelRecheck(view);
+        if (box.isConnected && box.checkVisibility() && !box.closest("[hidden], [inert]")) retry();
+      }, wait);
+      view.recheck = timer;
+    } else note.textContent = manualCheck();
     return view.status(unsaved, true);
   }
   view.progress(1, "failed");

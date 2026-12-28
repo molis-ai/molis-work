@@ -10,10 +10,12 @@ import test, { type TestContext } from "node:test";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { ActionService, newCallId } from "@molis-ai/molis-work-kernel";
 import { readPluginContext } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionReachesAudience, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callFieldsFor } from "@molis-ai/molis-work-contracts/platform/action-call-fields";
 import { PLUGIN_CONTEXT_ITEM_IDS, PLUGIN_CONTEXT_PROVIDER_ID, pluginContextActions, pluginTurnAction, type PluginContextReader, type PluginContextSettings } from "@molis-ai/molis-work-contracts/platform/plugin-context";
 import { observationActions } from "@molis-ai/molis-work-contracts/services/observation";
+import { relationActions } from "@molis-ai/molis-work-contracts/services/relations";
+import { decideRelation, findRelations, undoRelation } from "@molis-ai/molis-work-service-mainline";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { actionPermission, assistantRoundActions } from "@molis-ai/molis-work-app-local-host/testing";
 import { subagentExecution } from "@molis-ai/molis-work-service-agent-host";
@@ -358,4 +360,16 @@ export default { start({ services }) {
   assert.deepEqual(await whole(), [true, true, true]);
   await setServiceSwitch(service, AGREED, project, "work-records:read", false);
   assert.deepEqual(await whole(), [false, false, false], "the permission taken back");
+});
+
+test("S-plugin-context PCX-14 how the person's work items bear on each other is told to no plugin, whether it asks, is come through or is answered", async () => {
+  const person = { actor_id: "web-user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
+  const untouched = new Proxy({}, { get: (_target, key) => { throw new Error(`reached ${String(key)}`); } }) as never;
+  for (const definition of Object.values(relationActions)) assert.equal(actionReachesAudience(definition.action, "plugin"), false, definition.capability_id);
+  for (const behind of [{ principal: { kind: "plugin", plugin_uuid: "x" }, audience: "plugin" }, { host_plugin: { plugin_id: "x" } }, { delegated_by: "x" }, { enclosing_plugins: ["x"] }, { answers_plugins: ["x"] }]) {
+    const caller = { ...person, ...behind } as never, why = JSON.stringify(behind);
+    await assert.rejects(findRelations(caller, untouched, untouched, untouched, {}), { code: "actions.forbidden" }, why);
+    await assert.rejects(decideRelation(caller, untouched, untouched, untouched, { relation_id: "r", choice: "dismiss" }), { code: "actions.forbidden" }, why);
+    await assert.rejects(undoRelation(caller, untouched, { relation_id: "r" }), { code: "actions.forbidden" }, why);
+  }
 });

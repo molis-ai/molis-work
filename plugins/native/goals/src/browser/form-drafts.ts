@@ -17,6 +17,9 @@ interface KeptForm {
   readonly review?: string;
   /** The key the form was sent under without an answer: sent again, it is the same write. */
   readonly sending?: string;
+  /** Edited text fields and drawn baselines, kept in team spaces so revocation recovers only typed deltas. */
+  readonly fields?: Readonly<Record<string, string>>;
+  readonly original?: Readonly<Record<string, string>>;
 }
 
 export interface FormDraftsHost {
@@ -33,6 +36,26 @@ const FORMS = [EVENT_FORM, PLAN_FORM, CREATE_FORM, TRASH_FORM].join(", ");
 const PRESSED_IN = "[data-add-type-field], [data-remove-type-field], [data-reference-results], [data-reference-selected]";
 const rowsOf = (form: HTMLFormElement) => form.querySelectorAll(".type-field-row").length;
 const isToggle = (control: Control): control is HTMLInputElement => control.type === "checkbox" || control.type === "radio";
+const TEXT_TYPES = new Set(["", "text", "email", "url", "tel", "number"]);
+const isTextControl = (control: Control): control is HTMLInputElement | HTMLTextAreaElement =>
+  control.tagName === "TEXTAREA" || control.tagName === "INPUT" && TEXT_TYPES.has(control.type);
+
+function teamRecoveryFields(controls: Map<string, Control>): Pick<KeptForm, "fields" | "original"> | null {
+  const occurrences = new Map<string, number>();
+  const fields: Record<string, string> = {};
+  const original: Record<string, string> = {};
+  for (const control of controls.values()) {
+    if (!isTextControl(control) || control.disabled || control.readOnly) continue;
+    const index = occurrences.get(control.name) ?? 0;
+    const id = control.id || index;
+    const key = id === 0 && !control.name.startsWith("\0") ? control.name : "\0" + JSON.stringify([control.name, id]);
+    if (!control.id) occurrences.set(control.name, index + 1);
+    if (asDrawn(control)) continue;
+    fields[key] = control.value;
+    original[key] = control.defaultValue;
+  }
+  return Object.keys(fields).length ? { fields, original } : null;
+}
 
 /** The form's named controls, each under a name that finds it again in another drawing of the form. */
 function controlsOf(form: HTMLFormElement): Map<string, Control> {
@@ -104,8 +127,10 @@ export function formDrafts(host: FormDraftsHost) {
   const entered = (form: HTMLFormElement): KeptForm | null => {
     const controls = controlsOf(form), rows = rowsOf(form), cited = citedIn(form), ticks = editedTicks(form);
     if (!cited.length && !ticks.length && rows === (drawn.get(form) ?? rows) && [...controls.values()].every(asDrawn)) return null;
+    const recovery = store.teamRecovery ? teamRecoveryFields(controls) : null;
     return { at: new Date().toISOString(), rows, cited, ticks,
       controls: Object.fromEntries([...controls].map(([name, control]) => [name, isToggle(control) ? control.checked : control.value])),
+      ...(recovery ?? {}),
       ...(form.dataset.reviewVersion ? { review: form.dataset.reviewVersion } : {}),
       ...(form.dataset.idempotencyKey ? { sending: form.dataset.idempotencyKey } : {}) };
   };
@@ -117,7 +142,10 @@ export function formDrafts(host: FormDraftsHost) {
     form.toggleAttribute("data-draft-kept", kept());
   };
   /** The form was sent, or the person starts it over. */
-  const clear = (form: HTMLFormElement) => { if (store.entry(keyOf(form)).value !== null) store.edit(keyOf(form), null); };
+  const clear = (form: HTMLFormElement) => {
+    const key = keyOf(form);
+    if (store.entry(key).value !== null || store.state === "failed") store.edit(key, null);
+  };
 
   const putBack = (form: HTMLFormElement, value: KeptForm, cite?: (form: HTMLFormElement, cited: Cited) => void) => {
     const list = form.querySelector("[data-type-fields]");

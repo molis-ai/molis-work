@@ -5,7 +5,7 @@
   "messages": {
     "coding-project.title": "コードを書く",
     "coding-project.audience": "このコンピューターでコードを開発・保守する人",
-    "coding-project.work": "コードの読解・編集、差分の確認、コミットを行い、残りの作業を ToDo として管理します。",
+    "coding-project.work": "コードを読んで編集し、差分を確認してからコミットします。残りの作業は ToDo で管理します。",
     "coding-project.inputs": "ローカルのコードフォルダー",
     "coding-project.outputs": "確認済みでコミット可能な変更と、残りの ToDo リスト",
     "coding-project.first-result": "コードの概要と最初に取り組むべき 3 つの項目",
@@ -13,12 +13,12 @@
     "coding-project.plugin.git": "Git",
     "coding-project.plugin.diff": "Diff",
     "coding-project.plugin.todo": "ToDo",
-    "coding-project.connection": "GitHub などのコードホスティングのアカウント（アシスタントが Issue や PR を確認・対応するときに使います）",
+    "coding-project.connection": "コードホスティングサービスへの接続は任意です。GitHub に接続すると、許可した範囲でアシスタントが Issue や PR を確認し、対応できます。",
     "coding-project.step.understand": "コード構造を理解する",
     "coding-project.step.change": "コードを変更して差分を確認する",
     "coding-project.step.share": "変更をプッシュして PR を作成する",
     "coding-project.task.title": "このコードベースを理解する",
-    "coding-project.task.input": "コード全体を確認し、最初に取り組むべきことを 3 つ挙げてください。フォルダーがまだ空の場合は、何を作りたいか確認してください。",
+    "coding-project.task.input": "このコードベースの構成を簡潔に説明し、優先して取り組む作業を 3 つ提案してください。フォルダーが空なら、まず何を作りたいか私に聞いてください。",
     "coding-project.task.location": "Coding の新しいセッション"
   }
 }

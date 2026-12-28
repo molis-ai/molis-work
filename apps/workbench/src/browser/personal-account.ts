@@ -29,25 +29,31 @@ const REGISTRATION_RETRY_MS = [300, 1000, 2000];
 /** The installation renders editable documents inert until their first account registration succeeds. */
 function accountRegistration(retry: () => Promise<void>) {
   let pending = document.body.hasAttribute("data-account-registering");
-  let dialog: HTMLDialogElement | undefined, retries = 0;
+  let dialog: HTMLDialogElement | undefined, retryButton: HTMLButtonElement | undefined;
+  let retries = 0, timer: ReturnType<typeof setTimeout> | undefined;
   return {
     get pending() { return pending; },
     /** The check got no answer. The page stays inert meanwhile; only checks that keep failing reach the person. */
     unanswered() {
       if (!pending) return;
-      const delay = dialog ? undefined : REGISTRATION_RETRY_MS[retries++];
+      const delay = REGISTRATION_RETRY_MS[retries++];
       if (delay === undefined) { this.failure(); return; }
-      setTimeout(() => { if (pending) void retry(); }, delay);
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (pending) void retry(); }, delay);
     },
     complete() {
       if (!pending) return;
       pending = false;
+      clearTimeout(timer);
       document.body.removeAttribute("data-account-registering");
       document.body.inert = false;
-      dialog?.close(); dialog?.remove(); dialog = undefined;
+      dialog?.close(); dialog?.remove(); dialog = undefined; retryButton = undefined;
     },
     failure() {
       if (!pending) return;
+      clearTimeout(timer);
+      retries = REGISTRATION_RETRY_MS.length;
+      if (retryButton) retryButton.disabled = false;
       if (!dialog) {
         dialog = document.createElement("dialog");
         dialog.className = "mw-account-popover";
@@ -58,9 +64,11 @@ function accountRegistration(retry: () => Promise<void>) {
         message.textContent = uiText.text("workbench.account-registration.account-status-unavailable-right-now");
         button.type = "button"; button.className = "mw-btn mw-btn--secondary"; button.textContent = uiText.text("common.control.retry");
         button.dataset.accountRegistrationRetry = "";
+        retryButton = button;
         button.addEventListener("click", () => {
           button.disabled = true;
-          void retry().finally(() => { button.disabled = false; });
+          retries = 0;
+          void retry();
         });
         dialog.append(message, button); document.body.append(dialog);
       }

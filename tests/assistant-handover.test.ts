@@ -4,7 +4,6 @@
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import test from "node:test";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { assistantAttachments } from "@molis-ai/molis-work-app-local-host/testing";

@@ -266,6 +266,7 @@ export function createInboxPlugin(): PluginDefinition {
       // Keep readable matches. An incomplete search cannot establish that nothing matches.
       if (partial && !rows.length) throw new ActionError("actions.service_unavailable", "Inbox sources could not all be read", { text_key: "inbox.ui.partial-load" });
       return { sections: [{ rows }], partial, tools: {
+        page: "open",
         search: { key: "inbox.ui.search" },
         add: { label: { key: "inbox.ui.new-from-sentence" }, target: "intake", id: "inbox" },
         filters: [{ id: "status", label: { key: "inbox.ui.views-label" },

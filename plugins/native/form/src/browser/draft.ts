@@ -17,6 +17,7 @@ interface DraftPorts {
   readonly prompt: HTMLTextAreaElement | HTMLInputElement;
   readonly button: HTMLButtonElement;
   readonly form: () => FormRecord | null;
+  readonly available: () => boolean;
   readonly done: (record: FormRecord, prompt: string) => Promise<void>;
   /** The editor's note line, for the draft's own words; `note("", false)` takes back only a note the draft put there. */
   readonly note: (text: string, isError: boolean) => void;
@@ -33,67 +34,110 @@ interface DraftPorts {
  * view, and an earlier try's error is taken back (QA-002). Field problems come back
  * beside their fields, worded by the Host; the person's picks stay in the card, which is inert while a request is out.
  */
-export function formDraft({ host, request, ask, prompt, button, form, done, note, failure: showFailure, reread }: DraftPorts) {
-  let bound: ReturnType<NonNullable<FormClientHost["interaction"]>> | null = null;
-  // The person can leave the form while the model writes. Questions it asks first then wait for them to come back to that form.
-  let waiting: { readonly id: string; readonly interaction: InteractionRequest } | null = null;
-  // The same ask sent again (the same form, words and answers) is the same request: one key until questions come back, never twice.
-  let asked: { readonly fingerprint: string; readonly key: string } | null = null;
-  const close = () => { if (bound) bound.destroy(); bound = null; ask.replaceChildren(); ask.hidden = true; };
+export function formDraft({ host, request, ask, prompt, button, form, available, done, note, failure: showFailure, reread }: DraftPorts) {
+  type Draft = {
+    text: string;
+    busy?: boolean;
+    asked?: { fingerprint: string; key: string };
+    waiting?: { interaction: InteractionRequest; truncated?: true };
+    card?: { element: HTMLElement; client: ReturnType<FormClientHost["interaction"]> };
+  };
+  // A request, its retry key and any unanswered card belong to one form for the lifetime of this page.
+  const drafts = new Map<string, Draft>();
+  const clearCard = (draft: Draft) => {
+    draft.card?.client.destroy();
+    delete draft.card;
+    delete draft.waiting;
+  };
+  const hide = () => { ask.replaceChildren(); ask.hidden = true; };
+  const busy = () => Boolean(drafts.get(form()?.id ?? "")?.busy);
+  const paintBusy = () => {
+    ask.inert = busy();
+    button.disabled = ask.inert || !available();
+  };
   const send = async (extra: Record<string, unknown>) => {
     const record = form();
-    if (!record) return;
-    button.disabled = ask.inert = true;
-    const body = { prompt: prompt.value, ...extra }, fingerprint = JSON.stringify([record.id, body]);
-    const here = () => form()?.id === record.id;
+    if (!record || busy()) return;
+    const { id } = record;
+    const draft: Draft = drafts.get(id) ?? { text: "" };
+    drafts.set(id, draft);
+    draft.busy = true;
+    paintBusy();
+    const body = { prompt: prompt.value, ...extra }, fingerprint = JSON.stringify(body);
+    const here = () => form()?.id === id;
     const title = record.title || uiText.text("form.untitled");
-    if (asked?.fingerprint !== fingerprint) asked = { fingerprint, key: crypto.randomUUID() };
-    const sent = request<DraftAnswer>("POST", "/" + encodeURIComponent(record.id) + "/draft-questions", body, undefined, asked.key)
-      .finally(() => { button.disabled = ask.inert = false; });
+    if (draft.asked?.fingerprint !== fingerprint) draft.asked = { fingerprint, key: crypto.randomUUID() };
     try {
-      const payload = await sent;
-      asked = null;
+      const payload = await request<DraftAnswer>("POST", "/" + encodeURIComponent(id) + "/draft-questions", body, undefined, draft.asked.key);
+      if (drafts.get(id) !== draft) return;
+      delete draft.asked;
+      clearCard(draft);
       if (payload.status === "needs_input") {
-        if (here()) { if (show(payload.interaction) && payload.truncated) note(uiText.text("common.model.answer-truncated"), false); }
-        else { waiting = { id: record.id, interaction: payload.interaction }; host.showToast?.(uiText.text("form.ai.asks-elsewhere", { title })); }
+        draft.waiting = payload;
+        if (here()) show(draft);
+        else host.showToast?.(uiText.text("form.ai.asks-elsewhere", { title }));
       } else {
-        if (here()) close();
+        if (here()) hide();
+        else if (draft.text === body.prompt) drafts.delete(id);
         await done(payload.form, body.prompt);
-        // A cut-short answer is kept as drafted; the platform's one sentence says so beside it (104-1b).
         if (payload.truncated && here()) note(uiText.text("common.model.answer-truncated"), false);
       }
     } catch (failure) {
-      if (isAbort(failure)) return;
+      if (isAbort(failure) || drafts.get(id) !== draft) return;
       if (!here()) { host.showToast?.(uiText.text("form.ai.failed-elsewhere", { title })); return; }
       const errors = (failure as { details?: { errors?: Record<string, string> } }).details?.errors;
-      if (bound && errors) { bound.showErrors(errors, { focus: true }); note("", false); }
+      if (draft.card && errors) { draft.card.client.showErrors(errors, { focus: true }); note("", false); }
       else if (extra.interaction && (failure as FormFailure).code === "actions.configuration_changed") note(uiText.text("form.ai.binding-changed"), true);
-      // Whether questions were added is not known: reading the form again shows it.
-      // The card and its picks stay until the reread has shown the form; one the person declines (unsaved edits) changes nothing.
-      // Once the person has looked, the next ask is a new one.
+      // Only a confirmed reread releases the retry key and the person's answers.
       else showFailure(failure, { check_result: () => {
-        void reread().then(read => { if (read) { asked = null; close(); note("", false); } }, (next: unknown) => showFailure(next));
+        void reread().then(read => {
+          if (read && here()) { delete draft.asked; clearCard(draft); hide(); note("", false); }
+        }, (next: unknown) => { if (here()) showFailure(next); });
       } });
+    } finally {
+      draft.busy = false;
+      if (here()) paintBusy();
     }
   };
-  const show = (interaction: InteractionRequest): boolean => {
-    close();
-    if (!interaction.view) { note(uiText.text("form.ai.cannot-draw"), true); return false; }
+  const show = (draft: Draft) => {
+    hide();
+    if (draft.card) { ask.append(draft.card.element); ask.hidden = false; return; }
+    if (!draft.waiting) return;
+    const { interaction, truncated } = draft.waiting;
+    delete draft.waiting;
+    if (!interaction.view) { note(uiText.text("form.ai.cannot-draw"), true); return; }
     const template = document.createElement("template"); template.innerHTML = renderInteractionQuestion(interaction.view);
     const card = template.content.firstElementChild;
-    if (!(card instanceof HTMLElement)) return false;
-    ask.append(card); ask.hidden = false; note("", false);
-    const client = host.interaction(card, { onSubmit: () => send({ interaction: { interaction_id: interaction.interaction_id, values: client.read() } }) });
-    bound = client;
-    requestAnimationFrame(() => bound?.focusField("q0"));
-    return true;
+    if (!(card instanceof HTMLElement)) return;
+    ask.append(card); ask.hidden = false;
+    note(truncated ? uiText.text("common.model.answer-truncated") : "", false);
+    const client = host.interaction(card, { onSubmit: () => {
+      if (drafts.get(form()?.id ?? "") === draft && draft.card?.element === card)
+        return send({ interaction: { interaction_id: interaction.interaction_id, values: client.read() } });
+    } });
+    draft.card = { element: card, client };
+    requestAnimationFrame(() => { if (drafts.get(form()?.id ?? "")?.card?.element === card) client.focusField("q0"); });
   };
-  /** The form now open: questions the model asked about it while the person was elsewhere are shown. */
+  const suspend = () => {
+    const id = form()?.id;
+    if (!id) return;
+    const draft: Draft = drafts.get(id) ?? { text: "" };
+    draft.text = prompt.value;
+    if (draft.text || draft.card || draft.asked || draft.busy) drafts.set(id, draft);
+    else drafts.delete(id);
+    prompt.value = "";
+    hide();
+  };
   const resume = () => {
-    if (!waiting || waiting.id !== form()?.id) return;
-    const { interaction } = waiting;
-    waiting = null;
-    show(interaction);
+    const draft = drafts.get(form()?.id ?? "");
+    prompt.value = draft?.text ?? "";
+    paintBusy();
+    if (draft) show(draft);
   };
-  return { start: () => send({}), close, resume };
+  const forget = (id: string) => {
+    const draft = drafts.get(id);
+    if (draft) clearCard(draft);
+    drafts.delete(id);
+  };
+  return { start: () => send({}), suspend, resume, forget, busy, dispose: () => drafts.forEach(clearCard) };
 }

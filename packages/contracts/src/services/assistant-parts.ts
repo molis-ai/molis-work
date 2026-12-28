@@ -21,6 +21,8 @@ export interface AssistantActivityFailure {
 export interface AssistantActivity {
   /** Successful read of one of this round's frozen inputs. */
   read_material_id?: string;
+  /** Successful read of a text that came with an earlier round: its id in the conversation. `target` names it. */
+  read_listed_id?: string;
   /** The memory it kept, for the line under the answer that says where it is used and takes it back. */
   memory_id?: string;
   /** Original child attempt, independent of the end of the parent round. */

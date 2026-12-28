@@ -175,6 +175,8 @@ test("a conversation moved to the right column stays there while its list opens 
   const side = await at("[data-side-pane-tab]"), row = `[data-coding-session="${other}"]`;
   await side.waitFor("document.querySelector('[data-coding-workbench]')", 60_000);
   await side.waitFor("document.querySelector('[data-coding-home-open]')?.checkVisibility()", 30_000);
+  // The page takes the column's width: the one it had in the main area would leave most of it cut off.
+  assert.equal(await side.evaluate("innerWidth"), await page.evaluate(`document.querySelector('[data-side-pane-tab] iframe[data-plugin-frame]').parentElement.clientWidth`));
   await side.evaluate("document.querySelector('[data-coding-home-open]').click()");
   // The list is the plugin's own page: it opens in the main area, and the conversation beside it stays.
   await frame.waitFor(`document.querySelector('${row}')?.checkVisibility()`, 30_000);

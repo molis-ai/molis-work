@@ -128,7 +128,17 @@ export const SCHEDULE_STYLES = `
   .sch { --sch-when: 96px; container-type: inline-size; height: 100%; min-height: 0; background: var(--paper); color: var(--ink); }
   :root:not(:lang(zh)) .sch { --sch-when: 124px; }
   .sch-main { height: 100%; overflow: auto; padding-block: 32px 40px; padding-inline: var(--mw-page-insets, max(24px, 50% - 340px)); }
-  .sch h2 { margin: 0 0 4px; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
+  /* Leave the heading and any pause notice in place. Auto margins become zero in a short pane so the whole invitation can scroll. */
+  .sch-main:has([data-schedule-list] > .mw-empty) {
+    display: flex; flex-direction: column;
+    [data-schedule-list] { flex: 1 0 auto; display: flex; flex-direction: column; }
+    .mw-empty {
+      margin-block: auto; justify-items: center; text-align: center;
+      > p { max-width: 34em; color: var(--muted); }
+      > .mw-btn { margin-block-start: 16px; }
+    }
+  }
+  :is(.sch-group, .sch-panel) > h2 { margin: 0 0 4px; color: var(--ink-soft); font-size: 12px; font-weight: 600; }
   .sch-group { margin-block-start: 24px; }
   .sch-rows { margin: 0 -10px; padding: 0; list-style: none; }
   .sch-row {
@@ -159,7 +169,19 @@ export const SCHEDULE_STYLES = `
   .sch-said { padding: 10px 14px; border-radius: var(--r-control); background: var(--surface-soft); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
   .sch-panel details { color: var(--ink-soft); font-size: 12px; summary { cursor: pointer; } pre { max-height: 220px; margin: 8px 0 0; padding: 12px; overflow: auto; border-radius: var(--r-control); background: var(--surface-soft); font: 12px/1.6 var(--font-mono, monospace); overflow-wrap: anywhere; white-space: pre-wrap; } }
   .sch-runs { display: grid; gap: 2px; padding: 0; list-style: none; li { display: flex; align-items: baseline; gap: 10px; min-height: 28px; font-size: 13px; > svg { flex: none; align-self: start; width: 14px; height: 14px; margin-block-start: 3px; color: var(--muted); } > span { flex: 1; min-width: 0; } } time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; } small { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; color: var(--muted); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; } }
-  .sch-form { display: grid; gap: 16px; }
+  .sch-form { display: grid; gap: 12px; }
+  .sch-repeat > summary { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; min-height: 44px; border: 1px solid var(--line); border-radius: var(--r-control); cursor: pointer; font-size: 14px; }
+  .sch-repeat > summary svg { flex: none; width: 16px; height: 16px; }
+  .sch-repeat[open] > summary svg { transform: rotate(180deg); }
+  .sch-repeat[open] > summary { margin-bottom: 12px; }
+  .sch-form .mw-toggle-group { flex-wrap: wrap; max-width: 100%; height: auto; }
+  .sch-form .mw-rec-week { flex-wrap: wrap; }
+  @container plugin-stage (max-width: 760px) {
+    .sch-form :is(.mw-toggle-group .mw-toggle, .mw-rec-day) { min-width: 44px; min-height: 44px; }
+  }
+  @media (pointer: coarse) {
+    .sch-form :is(.mw-toggle-group .mw-toggle, .mw-rec-day) { min-width: 44px; min-height: 44px; }
+  }
   .sch-field { display: grid; gap: 6px; justify-items: start; color: var(--ink-soft); font-size: 12px; :is(textarea, .mw-input) { width: 100%; } textarea { height: auto; padding-block: 10px; font-size: 14px; line-height: 1.6; resize: vertical; } small { color: var(--muted); line-height: 1.6; } }
   .sch-once { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 

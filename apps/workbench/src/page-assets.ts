@@ -62,6 +62,7 @@ import {
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
   VISUAL_FOUNDATION_PAGE_STYLES,
   FIELD_FOCUS,
+  FIELD_FOCUS_FORCED_COLORS,
 } from "@molis-ai/molis-work-design-system";
 import { ARTIFACT_EMBED_STYLES, ARTIFACT_WORKBENCH_STYLES } from "./artifacts/index.js";
 import {
@@ -153,7 +154,9 @@ body .mw-toggle-group {
     color: var(--ink); background: var(--paper); box-shadow: var(--lift-1), inset 0 1px 0 var(--edge-highlight);
   }
 }
-body.immersive-workbench .mw-select-picker__trigger:focus-visible { ${FIELD_FOCUS}; }`;
+body.immersive-workbench .mw-select-picker__trigger:focus-visible { ${FIELD_FOCUS}; }
+body.immersive-workbench .mw-select-picker__trigger[aria-invalid="true"]:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; border-color: var(--red); box-shadow: none; }
+@media (forced-colors: active) { body.immersive-workbench .mw-select-picker__trigger:not(.mw-input-group *, .mw-number *):focus-visible { ${FIELD_FOCUS_FORCED_COLORS}; } }`;
   const rootVars = new Set<string>();
   for (const match of sheet.matchAll(/:root(?:\s*,\s*\[data-ui-[^\]]+\])*\s*\{([^}]*)\}/g)) {
     for (const entry of match[1].split(";")) {

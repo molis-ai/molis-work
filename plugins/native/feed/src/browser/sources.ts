@@ -211,9 +211,8 @@ export function feedSources(page: FeedPage) {
     all("[data-source-settings]").forEach(reflectSettingsEdits);
     if (host.mount?.surface === "source-workbench") { const region = q('[data-source-detail="' + CSS.escape(id) + '"] [data-plugin-record-slot]'); if (region) void loadChoice(region).catch(error => page.error(error, q("[data-feed-connection-status]", region))); }
     const chosen = all("[data-feed-task]").find(node => node.dataset.feedTask === id);
-    const title = q("[data-feed-task-title]"), summary = q("[data-feed-task-summary]");
+    const title = q("[data-feed-task-title]");
     if (title) title.textContent = chosen?.querySelector("strong")?.textContent || uiText.text("feed.sources.all-messages");
-    if (summary) summary.textContent = chosen?.dataset.feedSourceSummary || uiText.text("feed.sources.latest-updates-all-sources");
     all('button[data-feed-view]:not([data-feed-view="messages"]),.feed-source-tabs').forEach(node => node.hidden = id === "all" || id === "other");
     const sync = q<HTMLButtonElement>("[data-feed-current-sync]"); if (sync) { sync.hidden = id === "all" || id === "other"; sync.dataset.feedSourceSync = id; sync.disabled = chosen?.dataset.feedSourceCanSync !== "true" || chosen.dataset.feedSourceState === "syncing"; sync.toggleAttribute("data-source-rebuild", chosen?.hasAttribute("data-feed-source-rebuild") === true); }
     const workbench = q("[data-feed-workbench]") || host.root;

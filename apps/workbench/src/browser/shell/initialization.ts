@@ -352,19 +352,6 @@ function mountMainlineWidgets(
     openObject,
     refreshMainline: () => mainlineSwitcherHandle?.refresh?.(true) ?? Promise.resolve(null),
   });
-  globalThis.molisWorkMainline?.mountWorkItemPage?.({
-    route,
-    showToast,
-    openSurface: (surface) => navigation.openSurfaceEntry(surface),
-    openItem: (plugin, id, title) => tw?.openItem(plugin, id, title),
-    startAssistant: () => refs.assistantIsland?.toNow(),
-    openContents: () =>
-      document.dispatchEvent(
-        new CustomEvent("molis:side-open", { detail: { tab: "item-contents", focus: true }, cancelable: true }),
-      ),
-    refreshMainline: () => mainlineSwitcherHandle?.refresh?.(true) ?? Promise.resolve(null),
-    openPickObject: (itemId) => workItemContentsHandle?.openPickObject?.(itemId),
-  });
   mainlineSwitcherHandle = globalThis.molisWorkMainline?.mountMainlineSwitcher?.({
     projectId: project.project_id,
     route,
@@ -388,8 +375,8 @@ function mountMainlineWidgets(
               const { plugin, item } = tw?.front() ?? { plugin: null, item: null };
               return plugin ? { surface: plugin, id: item } : null;
             },
-            ask: (words, itemId) => void refs.assistantIsland?.matter(words, itemId),
-            putIn: (itemId) => workItemContentsHandle?.openPickObject?.(itemId),
+            ask: async (words, itemId) => refs.assistantIsland?.matter(words, itemId) ?? false,
+            putIn: (itemId, entries) => workItemContentsHandle?.openPickObject?.(itemId, entries),
             column: {
               list: document.querySelector<HTMLElement>("[data-directory-list]"),
               isOpen: () => page.workspace.dataset.directory === "open" && page.treePane.dataset.desktopDirectory === "root",
@@ -499,7 +486,7 @@ function mountAssistantAndSurfaces(
     project: project.project_id || null,
     card: (...args) => placement.card(...args),
   });
-  // Batch 37-2 mainline switcher, lightweight item First Page, and right-sidebar 「这件事的东西」.
+  // The mainline switcher, the shared Matters page and the optional contents sidebar.
   mountMainlineWidgets(page, refs, barMenus, openObject, workLine);
 }
 

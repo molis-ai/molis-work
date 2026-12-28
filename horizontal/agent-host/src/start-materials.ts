@@ -263,7 +263,7 @@ export function pickedTextMaterials(reads: readonly AgentPickText[], limits: Age
     ...fencedByDigest({ source: "selected_materials", data: { total: reads.length, inline: inline.length, items: listed.map(({ title, pointer }) => ({ title, ...pointer })) } }),
     delivery: "on-demand",
     overflow_materials: listed.map(({ pointer: _pointer, ...item }) => item),
-    quotes: listed.map(item => item.material_ref!), told_once: true,
+    quotes: listed.map(item => item.material_ref!), lists: true, told_once: true,
   })];
 }
 

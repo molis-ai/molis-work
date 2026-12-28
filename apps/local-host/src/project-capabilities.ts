@@ -1,6 +1,5 @@
 import { constants, existsSync } from "node:fs";
 import { lstat, mkdtemp, open, readdir, readFile, realpath, rm, stat } from "node:fs/promises";
-import { createRequire } from "node:module";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,16 +24,22 @@ import { readWorkspaceFile, readWorkspaceWindow, type WorkspaceWindowPosition, t
 import { readWorkspaceWords } from "./workspace-words.js";
 
 /**
- * The `typescript` package a service's own code would load, as Node looks it up from there: under the name it has beside the service, and
+ * The `typescript` package installed inside or immediately beside a service's own package: under the name it has there, and
  * where it really is. A TypeScript service does its work in that package's `tsserver`, which npm puts beside the service and not inside it.
- * A link that leads anywhere but to an installed package of that name opens nothing.
+ * Lookup stays bounded to `<pkgRoot>/node_modules/typescript` and `<pkgParentNodeModules>/typescript` (no ancestor walk, no `NODE_PATH`).
+ * A broken or mismatched target opens nothing.
  */
-async function typescriptBeside(code: string): Promise<{ readonly link: string; readonly real: string } | undefined> {
-  const beside = (createRequire(code).resolve.paths("typescript") ?? []).filter(directory => path.basename(directory) === "node_modules");
-  const link = beside.map(directory => path.join(directory, "typescript")).find(directory => existsSync(path.join(directory, "package.json")));
+async function typescriptBeside(pkgRoot: string, pkgParentNodeModules: string): Promise<{ readonly link: string; readonly real: string } | undefined> {
+  const link = [path.join(pkgRoot, "node_modules", "typescript"), path.join(pkgParentNodeModules, "typescript")]
+    .find(directory => existsSync(path.join(directory, "package.json")));
   if (!link) return undefined;
-  const real = await realpath(link), { name } = JSON.parse(await readFile(path.join(real, "package.json"), "utf8")) as { name?: unknown };
-  return name === "typescript" && real.endsWith("/node_modules/typescript") ? { link, real } : undefined;
+  try {
+    const real = await realpath(link);
+    const parsed = JSON.parse(await readFile(path.join(real, "package.json"), "utf8")) as { name?: unknown } | null;
+    return parsed?.name === "typescript" && real.endsWith("/node_modules/typescript") ? { link, real } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** R8 C-03/C-04/C-06: only installed program code and OS libraries are mounted; the one program that runs is the service's own, which may
@@ -67,10 +72,13 @@ export async function confinedLanguageServer(
     const code = await realpath(entry);
     files.push(code);
     // R8: npm's installed package layout, including scoped packages.
-    const match = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//u.exec(code);
-    if (match) packages.push(match[1]!);
-    typescript = await typescriptBeside(code);
-    if (typescript) packages.push(typescript.real);
+    const match = /^((.*\/node_modules)\/(?:@[^/]+\/[^/]+|[^@/][^/]*))\//u.exec(code);
+    if (match) {
+      const [, pkgRoot, pkgParentNodeModules] = match;
+      packages.push(pkgRoot!);
+      typescript = await typescriptBeside(pkgRoot!, pkgParentNodeModules!);
+      if (typescript) packages.push(typescript.real);
+    }
   }
   // On Linux a folder in memory at a path of the namespace's own, which hides nothing that is mounted in it.
   let launcher: string, launchArgs: string[], scratch: string | undefined, own = "/scratch";
@@ -103,7 +111,7 @@ export async function confinedLanguageServer(
     const stop = () => signalProgram(child, "SIGKILL");
     signal?.addEventListener("abort", stop, { once: true });
     child.once("close", () => { signal?.removeEventListener("abort", stop); void clear(); });
-    return connectLanguageServer(child);
+    return connectLanguageServer(child, 10_000);
   } catch (error) { await clear(); throw error; }
 }
 
@@ -139,7 +147,7 @@ export function workspaceLanguageHandlers(home: string | undefined, files: Proje
       try {
         const client = await confinedLanguageServer(installed.command, found.spec, caller);
         try {
-          const symbols = await documentSymbols(client, found.spec, { path: document, text: file.text, languageId: found.languageId });
+          const symbols = await documentSymbols(client, found.spec, { path: document, text: file.text, languageId: found.languageId }, { signal: caller.signal });
           return { outcome: "symbols", fingerprint: file.fingerprint, symbols };
         } finally { await client.close(); }
       } catch {

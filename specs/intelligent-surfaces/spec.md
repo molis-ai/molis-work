@@ -238,13 +238,20 @@ flowchart LR
 - **能找回来。** 沿用本人在当前空间的首页布局。保留添加文字、即时保存、撤销和恢复默认。已隐藏的栏目从「添加栏目」找回，即便隐藏了最后一栏也能重新进入。读取失败时保留重试入口。
 - **按需整理。** 「帮我排一下」并入「智能整理」。用户明确发起后，助理根据当前空间获准可见的栏目和已有排法整理首页，说明调了什么，允许手动纠正和撤销。失败时保留原排法，可重试或继续手动调整。
 
+**2026-12-27 定稿（[决定 132](../post-anticorruption-roadmap/reference/decisions.md#decision-132)）。** 首页是一张能自由摆的版，[样稿与做法](../../docs/design/whole-product/README.md#home-121)按这版实施：
+
+- **放什么。** 插件声明过的内容，加上本人自己的图片、文字、手绘和助理画的一块。每一块能换位置、并排、改大小、换样子。
+- **插件怎么给。** 在 `presentation.blocks` 里说清给的是一个数、一组数、图片还是自己画的视图，平台列出能画成哪几种。清单和卡片沿用 `objects` 与 `overview`。
+- **入口只有一个。** 「更多」菜单和「智能整理」合成「自定义首页」，空首页不出现。
+- **不再有「下一步」一栏。** 依据、进展树、逐条移走和固定、新建入口等原有功能都保留。
+
 <a id="workbench-status-circle"></a>
 
 ### 8.2 输入框里的「在办」圆钮
 
 **2026-12-21 一骏确认的方向。** [输入框最左边的状态圆](../work-line/spec.md#workbench-entry-layout)是所有插件和 AI 共用的入口。点开第一层就能看懂发生了什么、和我有什么关系、现在能做什么。不同内容可以用不同的智能 UI。由 [121-2c](../post-anticorruption-roadmap/reference/batches/121.md#batch-121-item-2) 负责。以下是接入和交互要求，具体排布、卡片密度与短动作需补可点样稿验证。
 
-**为什么要改。** 目前[卡叠](../../apps/workbench/src/work-line-parts.ts)主要套用同一种卡，部分事项要点进详情才看得到内容。进入[助理对话](../../apps/workbench/src/browser/assistant/task-board.ts)后，圆钮又跟着本对话的任务板走。用户在写东西或等 AI 做事时，仍需从原位看到其他来源需要自己关注的事。
+**为什么要改。** 目前[卡叠](../../apps/workbench/src/work-line-parts.ts)主要套用同一种卡，部分事项要点进详情才看得到内容。进入[助理对话](../../apps/workbench/src/browser/assistant/work-objects.ts)后，圆钮又跟着本对话的任务板走。用户在写东西或等 AI 做事时，仍需从原位看到其他来源需要自己关注的事。
 
 **点开一次就能判断。** 下面是同一个圆钮打开后的例子，文字、按钮和布局供定样。优先露出真正等本人答复的事。保留「在办、接下来、办完」和「稍后」，没有内容的组收起。普通未读、过程日志和每次工具调用都不单独占卡。
 
@@ -269,6 +276,8 @@ flowchart LR
 <a id="shared-intelligent-ui"></a>
 
 ### 8.3 平台统一的智能 UI（121-4A，规划）
+
+图表和图片的声明格式、校验与画法由 121-3 先交付（`presentation.blocks`，[决定 132](../post-anticorruption-roadmap/reference/decisions.md#decision-132)）。121-4A 接着把它用到简报、助理对话和其他插件，补筛选与追问。
 
 一个插件注册一次「风险分布」，项目首页能看当前分布，Work Brief 能用它说明这周的变化，在助理对话里可以追问哪几项变严重了，另一个插件也能在自己的页面里引用。四处用同一套卡片、图表和交互控件。入口决定内容怎么组织、取哪个时间点，来源插件决定数据的含义和能办的事。
 
@@ -334,20 +343,20 @@ flowchart LR
 | Inbox | [`inbox_entry`](../../plugins/native/inbox/src/content-actions.ts)；读取关联对象时仍经原主人核权 | 15 首片；事项壳不能代替 Feed／Goals 的对象主人 |
 | Coding | [`coding_session`](../../plugins/native/coding/src/routes-sessions.ts)；报告、变更集有读动作，尚无独立 reader | 15 首片；活卡与完整交回归 53 等后续片 |
 | Feed | [`feed_item`、`source`](../../plugins/native/feed/src/content-actions.ts) | 15/S-2 的归属与计数必须补两种对象的最小声明、values 和概况；完整插件呈现归 53 |
-| Todo | [`todo_item`](../../plugins/native/todo/src/search.ts)、[`todo_batch`](../../plugins/native/todo/src/organize-actions.ts)；清单无独立 reader | 53，核定清单粒度 |
+| Todo | `todo_item`（原 `plugins/native/todo/src/search.ts`）、`todo_batch`（原 `plugins/native/todo/src/organize-actions.ts`）；清单无独立 reader | 53，核定清单粒度 |
 | Pages | [`pages_document`](../../plugins/native/pages/src/actions.ts)；节、段无独立 reader | 53，核定节、段定位 |
-| Dataset | [`dataset`](../../plugins/native/dataset/src/search.ts)；行、汇总无独立 reader | 53 |
+| Dataset | `dataset`（原 `plugins/native/dataset/src/search.ts`）；行、汇总无独立 reader | 53 |
 | Workflows | [`workflow`](../../plugins/native/workflows/src/search.ts)；运行、检查结果无独立 reader | 53 |
-| Form | [`form`](../../plugins/native/form/src/search.ts)；答卷有查询，单份答卷无独立 reader | 64 其余声明 |
-| PPT | [`presentation`](../../plugins/native/ppt/src/search.ts)；单页无独立 reader | 64，核定单页定位 |
-| Images | [`image_job`](../../plugins/native/images/src/search.ts)；单图无独立 reader | 64 |
-| Jelly | [`jelly_item`、`jelly_note`](../../plugins/native/jelly/src/search.ts) | 64 |
-| 灵光 | [`lingguang_spark`](../../plugins/native/lingguang/src/search.ts) | 64 |
-| Cognia | [`cognia_material`](../../plugins/native/cognia/src/search.ts)；问答无独立 reader | 64 |
+| Form | `form`（原 `plugins/native/form/src/search.ts`）；答卷有查询，单份答卷无独立 reader | 64 其余声明 |
+| PPT | `presentation`（原 `plugins/native/ppt/src/search.ts`）；单页无独立 reader | 64，核定单页定位 |
+| Images | `image_job`（原 `plugins/native/images/src/search.ts`）；单图无独立 reader | 64 |
+| Jelly | `jelly_item`、`jelly_note`（原 `plugins/native/jelly/src/search.ts`） | 64 |
+| 灵光 | `lingguang_spark`（原 `plugins/native/lingguang/src/search.ts`） | 64 |
+| Cognia | `cognia_material`（原 `plugins/native/cognia/src/search.ts`）；问答无独立 reader | 64 |
 | Issues | 无；[现有列表和详情](../../plugins/native/issues/src/actions.ts)有提交者，未见负责人和处理状态 | 64，不以提交者代负责人 |
-| Diff | 无；[现有 state/compare](../../plugins/native/diff/src/actions.ts)读取固定输入或计算差异 | 64，核定固定变更与计算结果的对象身份 |
+| Diff | 无；现有 state/compare（原 `plugins/native/diff/src/actions.ts`）读取固定输入或计算差异 | 64，核定固定变更与计算结果的对象身份 |
 | Git | 无；[现有动作](../../plugins/native/git/src/actions.ts)读仓库、分支及暂存状态 | 64，核定提交、分支的对象粒度 |
-| Schedule | [`schedule_task`](../../plugins/native/schedule/src/search.ts) | 64 |
+| Schedule | `schedule_task`（原 `plugins/native/schedule/src/search.ts`） | 64 |
 | Shelf | [`shelf_item`](../../modules/shelf/src/surface/search.ts)，当前 reader 不开放 plugin audience | 53 接挂载；Shelf 自有声明归 64 |
 | Files | 无；第 06 批已退役，目录和内容改由平台资料服务（`system.materials`，[`system-materials-actions.ts`](../../apps/local-host/src/system-materials-actions.ts)）给，它不是 subject reader | 06-1 退役交 knowledge 与平台资料服务，不给旧包新增呈现 |
 | 插件创作台 | 无；[自身页面](../../horizontal/plugin-studio/src/surface.ts)读取构建和设计；生成设计的 `presentation` 是页面布局 | 68-4，不能把生成页面布局当创作台对象声明 |
@@ -360,7 +369,7 @@ flowchart LR
 
 清单补片 `651fa2beb1` 已于 `a24be9f003` 合回第 15 批。`tests/presentation-inventory.e2e.test.ts` 的 IUI-21 用例在隔离 Host／测试浏览器通过，1440／390 × 中英文均逐行核对全部 23 项；该头全部缺对象声明，未以示例代替真实登记。依赖构建和固定头健康门禁通过，新增内容仅为同页标记、清单和样式，没有新资源路径。这是清单的定向工程证据；三宽深浅色完整矩阵、生产消费者和本人验收仍按 §16 收口。
 
-**首片接入后源码核对（IUI-24）。** 固定 `f7d7ddf96b` 的生成登记检查通过。宿主与组件板仍同序登记 23 个内置插件，插件 id 无重复。Goals 声明 `goal`，Inbox 声明 `inbox_entry`，Coding 声明 `coding_session`，Feed 为基础首页声明 `feed_item` 和 `source`。其余 19 个继续按上表记录缺口与归属。组件板状态仍取实际 `Manifest.presentation.objects`，兜底读口与概况沿各自协议工作。[Goals](../../plugins/native/goals/src/presentation.ts) · [Inbox](../../plugins/native/inbox/src/presentation.ts) · [Coding](../../plugins/native/coding/src/presentation.ts) · [Feed](../../plugins/native/feed/src/presentation.ts)
+**首片接入后源码核对（IUI-24）。** 固定 `f7d7ddf96b` 的生成登记检查通过。宿主与组件板仍同序登记 23 个内置插件，插件 id 无重复。Goals 声明 `goal`，Inbox 声明 `inbox_entry`，Coding 声明 `coding_session`，Feed 为基础首页声明 `feed_item` 和 `source`。其余 19 个继续按上表记录缺口与归属。组件板状态仍取实际 `Manifest.presentation.objects`，兜底读口与概况沿各自协议工作。[Goals](../../plugins/native/goals/src/presentation.ts) · Inbox（原 `plugins/native/inbox/src/presentation.ts`） · Coding（原 `plugins/native/coding/src/presentation.ts`） · Feed（原 `plugins/native/feed/src/presentation.ts`）
 
 最终用同一个浏览器用例按切换后的实际登记逐行核对名称、声明状态和可读性。组件板实物及本人验收仍按 §16 结算。组件板清单用例（已移除路径 `tests/presentation-inventory.e2e.test.ts`）
 

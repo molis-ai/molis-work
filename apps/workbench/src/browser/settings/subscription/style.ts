@@ -128,6 +128,7 @@ export const style = `
 /* Columns 3-5: Numeric hierarchy */
 .sub-body .sub-col-num { text-align:end; font-size:13px; white-space:nowrap; }
 .sub-body .sub-col-num.sub-status-line { justify-content:flex-end; width:100%; font-size:12.5px; }
+.sub-body .sub-col-mixed { display:grid; justify-items:end; gap:2px; }
 .sub-body .sub-num-muted { color:var(--muted); }
 .sub-body .sub-return { color:color-mix(in srgb,var(--green,#23c48e) 86%,var(--ink)); }
 .sub-body .sub-actual { color:var(--ink); font-weight:600; font-size:13.5px; }

@@ -365,7 +365,38 @@ const LIST_L5_MAX_DEPTH = 64;
  * previewed in place, read under the caller's authority. Pictures and PDFs come whole, read by the Host from the folder the caller may read.
  */
 function materialsFiles({ ports, nested, folders, read, readWindow }: MaterialsCore) {
+  // A root is identified by the project's own workspace id and an empty relative path.
+  // Keep the file and pinned material parsers strict. Only an explicit folder can name a root.
+  const directory = async (caller: ActionExecutionContext, id: string) => {
+    const linked = await folders(caller);
+    const root = linked.directories.find(one => workspaceFileSubjectId(one.workspace_id, []) === id);
+    const named = root ? { workspace_id: root.workspace_id, path: [] } : resolveWorkspaceFileSubject({ id }, linked);
+    if (!named || named.path.some(name => isSkippedFolder(name, "workspace"))) {
+      throw new ActionError("actions.subject_unavailable", "Folder outside project", { text_key: "workbench.materials-stage.error.folder-missing" });
+    }
+    const listing = await read(caller, named.workspace_id, named.path, "directory");
+    if (listing.outcome !== "directory") throw notFolder(listing);
+    return { listing, title: root?.display_name ?? named.path.at(-1)!, workspace: named.workspace_id };
+  };
   return [
+    bindActionHandler(materialsActions.roots, async (_input, caller) => {
+      const { directories } = await folders(nested(caller, materialsActions.roots));
+      const entries = directories.map(folder => ({
+        title: folder.display_name, subject: { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: workspaceFileSubjectId(folder.workspace_id, []) },
+      }));
+      return { entries, truncated: false };
+    }),
+    bindActionHandler(materialsActions.browse, async (input, caller) => {
+      const { listing, workspace } = await directory(nested(caller, materialsActions.browse), input.folder_id);
+      const entries = listing.entries.filter(entry => entry.kind === "file" || entry.kind === "directory" && !isSkippedFolder(entry.name, "workspace"))
+        .map(entry => ({ title: entry.name, subject: { kind: entry.kind === "directory" ? WORKSPACE_FOLDER_SUBJECT_KIND : WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(workspace, entry.path) } }));
+      return { entries, truncated: listing.truncated };
+    }),
+    bindActionHandler(materialsFileSource.folder, async (input, caller) => {
+      const { listing, title } = await directory(nested(caller, materialsFileSource.folder), input.subject_id);
+      const subject = { kind: WORKSPACE_FOLDER_SUBJECT_KIND, id: input.subject_id };
+      return subjectContextPage({ subject, revision: await workspaceFolderRevision(listing.entries), title, content: "" }, input, caller);
+    }),
     bindActionHandler(materialsFileSource.entries, async (input, caller) => {
       const call = nested(caller, materialsFileSource.entries), files: FileEntry[] = [];
       let omitted = 0;

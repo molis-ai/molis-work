@@ -481,6 +481,9 @@ export const ARRIVAL_STYLES = String.raw`
 /** The login view lives on the same sheet as the first-run opening. */
 export const LOGIN_ENTRY_STYLES = `
 .arrival.login-page { grid-template-rows: var(--arrival-titlebar-h) minmax(0, 1fr); padding-bottom: var(--sheet-inset, 14px); }
+/* Keep the language button on the same viewport inset as its wider menu. */
+.login-page .arrival-titlebar { padding-inline-end: 8px; }
+.login-page .arrival-tools .mw-select-picker { flex: none; width: auto; }
 .login-page .login-layout {
   grid-template-columns: minmax(0, 1fr) max(370px, 50%);
   align-items: stretch; padding: 0; overflow: auto;
@@ -555,7 +558,7 @@ export const LOGIN_ENTRY_STYLES = `
 .login-sheet .mw-input-group {
   padding: 0; min-height: 0; background: transparent; border-color: var(--control-border); border-radius: 9px; box-shadow: none;
 }
-.login-sheet .mw-input-group:focus-within { ${FIELD_FOCUS}; }
+.login-sheet .mw-input-group:not(:has([aria-invalid="true"])):focus-within { ${FIELD_FOCUS}; }
 .login-sheet .login-field > span {
   position: absolute; left: 15px; color: var(--muted); font-size: 14px; font-weight: inherit;
   line-height: 18px; transform-origin: left center; transform: var(--login-label-transform, none); pointer-events: none;

@@ -153,6 +153,9 @@ export interface AgentMaterialOrigin {
   overflow_materials?: AgentMaterialChecklistItem[];
 }
 
+/** A text kept in the conversation that a list offers by `id`. `nth`: which one it is of those of the same title in that list, where there are more. */
+export interface AgentListedText { readonly id: string; readonly title: string; readonly nth?: number }
+
 export type AgentTextMaterial = MaterialNotices & {
   material_id: string;
   title: string;
@@ -165,6 +168,8 @@ export type AgentTextMaterial = MaterialNotices & {
    * caller can no longer read one of them the Host takes the text out of it, with the summaries made from it. A picked piece names itself; what an action listed names that action too (`actionSource`).
    */
   quotes?: readonly MaterialRef[];
+  /** It only names what it quotes, with a title or a line on each: the work records do not say that the round was given them. */
+  lists?: true;
   /**
    * When a round under way gives this text up with one of its `quotes`. Always as soon as the person keeps one from AI. Left out: also once one can
    * no longer be read. `archived`: it was archived already as the round began, which alone does not take it. `never`: the rest waits for the
@@ -196,6 +201,11 @@ export type AgentTextMaterial = MaterialNotices & {
    * conversation was told under it stands as it was, for a failed read is no ending.
    */
   unread?: string;
+  /**
+   * The texts this list offers the round's reader (`AgentStartExecution.readHeldText`), each by the id the list gives it and the name the person knows it
+   * by. Kept with the round, so a step that read one says which, also once the conversation is opened again.
+   */
+  listed_texts?: readonly AgentListedText[];
   /**
    * Optional registered instruction prompt ID owned by the calling plugin (`request.plugin_id`). When set, the Agent
    * Host resolves the effective prompt (user override or declared default) at run start, prepends it whole ahead of `text`
@@ -561,7 +571,7 @@ interface AgentFrozenStartFields {
   mcp_tools: AgentMcpToolRef[];
   mcp_sources?: AgentMcpSourceRef[];
   host_tools: string[];
-  text_materials: Array<{ material_id: string; title?: string } & Pick<AgentTextMaterial, "must_hold"> & AgentMaterialSource & AgentMaterialOrigin>;
+  text_materials: Array<{ material_id: string; title?: string } & Pick<AgentTextMaterial, "must_hold" | "listed_texts"> & AgentMaterialSource & AgentMaterialOrigin>;
   /** Images the model was shown in this Run (references only: the caller's attachments, read again to show them). */
   image_materials?: Array<{ material_id: string; title: string; media_type: string; attachment: MaterialRef }>;
   budget: AgentRunBudget | null;

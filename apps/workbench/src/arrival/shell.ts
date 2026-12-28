@@ -5,6 +5,7 @@ import { t as uiText, escapeHtml, icon, renderButton, renderEmpty, renderKbd, re
 import {
   ARRIVAL_MOTION_CLIENT_SCRIPT,
   DROP_ZONE_CLIENT_SCRIPT,
+  SELECT_MENU_CLIENT_SCRIPT,
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
   renderBarCircles,
   renderCaption,
@@ -276,12 +277,14 @@ const sameOrigin = readFileSync(new URL("../../dist/account-same-origin.js", imp
  */
 export function renderPersonalAccountEntry(controlToken: string, message?: string,
   locale: Pick<ReturnType<typeof createWorkbenchLocale>, "htmlLang"> = createWorkbenchLocale(() => "zh"), nativeBootstrap = "", installationLogin = false, environmentName?: "dev" | "test", appearance?: WorkbenchAppearance, methods?: readonly string[]): string {
-  const tools = installationLogin && !message ? `<span class="arrival-spacer"></span><nav class="arrival-tools" aria-label="${escapeHtml(uiText.text("workbench.account.appearance"))}">
+  const showLogin = installationLogin && !message;
+  const tools = showLogin ? `<span class="arrival-spacer"></span><nav class="arrival-tools" aria-label="${escapeHtml(uiText.text("workbench.account.appearance"))}">
     <button type="button" class="mw-btn mw-btn--ghost" data-account-theme="${MOLIS_WORK_THEME_STORAGE_KEY}" aria-label="${escapeHtml(uiText.text("workbench.account.appearance"))}">${icon("sun")}</button>
     <select class="mw-select" data-account-language="${LOCALE_COOKIE}" aria-label="${escapeHtml(uiText.text("workbench.i18n.language"))}">
       ${WORKBENCH_LANGUAGES.languages.map(language => `<option value="${escapeHtml(language.tag)}" lang="${escapeHtml(language.html_lang)}"${language.html_lang === locale.htmlLang() ? " selected" : ""}>${escapeHtml(language.name)}</option>`).join("")}
     </select>
   </nav>` : "";
+  const client = showLogin ? SELECT_MENU_CLIENT_SCRIPT + ACCOUNT_CLIENT_SCRIPT : `;${login}(${!!message});`;
   return renderWorkbenchDocument({lang: locale.htmlLang(), title: "Molis Work",
     body_attributes: {class: "arrival-page immersive-workbench", "data-arrival": "welcome", "data-account-entry": true, "data-login-methods": methods ? JSON.stringify(methods) : null},
     head_html: `<meta name="molis-work-page-session" content="${escapeHtml(controlToken)}"><script>${THEME_BOOTSTRAP_SCRIPT}${nativeBootstrap}</script><link rel="stylesheet" href="/assets/molis-work-arrival.css">${appearanceHead(appearance)}<style>${LOGIN_ENTRY_STYLES}</style>`,
@@ -307,7 +310,7 @@ export function renderPersonalAccountEntry(controlToken: string, message?: strin
       </div></div></main>
     </div>${renderShellEnvironmentBadge(environmentName)}
       <script>${ARRIVAL_MOTION_CLIENT_SCRIPT};${loginMark}(${installationLogin});</script>
-      <script>${UI_REQUEST_CLIENT_SCRIPT}${!message && installationLogin ? ACCOUNT_CLIENT_SCRIPT : `;${login}(${!!message});`}</script>`});
+      <script>${UI_REQUEST_CLIENT_SCRIPT}${client}</script>`});
 }
 
 /** Credential-free document for external entry; the next navigation uses the normal session rules. */

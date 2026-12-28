@@ -1,6 +1,6 @@
 {
-  "revision": "b935223db7e8a8ca7333d40fb593c3c6a66706e3",
-  "generatedAt": "2026-12-28T16:28:14Z",
+  "revision": "afb55a33d3cf365fae874f373a0dbf77170b5d97",
+  "generatedAt": "2026-12-28T16:46:21Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -7528,8 +7528,8 @@
       "batch": "124",
       "title": "连接与资料整体验收",
       "kind": "验收运维",
-      "status": "实施中",
-      "progressText": "部分合入 · 实施中",
+      "status": "待评审",
+      "progressText": "部分合入 · 待评审",
       "condition": "",
       "group": "active",
       "prs": [
@@ -8984,7 +8984,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/b935223db7e8a8ca7333d40fb593c3c6a66706e3/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/afb55a33d3cf365fae874f373a0dbf77170b5d97/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10166,16 +10166,8 @@
       "title": "把事项详情合入「事项」页，复用同一个标签"
     },
     {
-      "number": 4421,
-      "title": "定时任务先看时间摘要，按需展开重复规则"
-    },
-    {
       "number": 4422,
       "title": "docs: 2026-12-26 日评文档、SSOT 与 Skill 收口"
-    },
-    {
-      "number": 4430,
-      "title": "Git 按文件夹与仓库的实际状态提供下一步"
     },
     {
       "number": 4433,
@@ -10194,20 +10186,8 @@
       "title": "最大化助理对话时保留发送目标"
     },
     {
-      "number": 4470,
-      "title": "问题记录 · 统一目录查找与详情返回"
-    },
-    {
       "number": 4480,
       "title": "差异对比的空白页保留一个主操作"
-    },
-    {
-      "number": 4485,
-      "title": "修复纯空白标题在 Feed/Goals 转换与显示中的回退问题及项目插件成员修订号漏计 switched_off"
-    },
-    {
-      "number": 4488,
-      "title": "评测 · 在隔离评测子进程启动时应用继承的系统代理到 fetch"
     },
     {
       "number": 4492,

@@ -87,6 +87,11 @@ test("a suggestion is what the page would become, and each of its changes can be
   assert.deepEqual(withoutChange(blocks, after, changes[1]!).find(block => block.id === "todo"), blocks[1]);
   assert.equal(withoutChange(blocks, after, changes[2]!).find(block => block.id === "since")!.hidden, undefined);
 
+  // The person went on while it was thought about: a block is taken as it is now, what they added stays, and what they removed does not come back.
+  const since = [{ ...blocks[1]!, name: "本周" }, blocks[4]!, { id: "new", kind: "text", body: "刚写的" }] as HomeBlock[];
+  const later = arrangedBlocks(since, { in_order: true, blocks: [{ ref: "b3" }, { ref: "b2", look: "card" }], away: [], why: "" }, listed);
+  assert.deepEqual(later.map(block => [block.id, block.name]), [["todo", "本周"], ["later", undefined], ["new", undefined]]);
+
   const kept = arrangedBlocks(blocks, { in_order: false, blocks: [{ ref: "b3", width: 3 }, { ref: "b4" }], away: [], why: "" }, listed);
   assert.deepEqual(kept.map(block => block.id), blocks.map(block => block.id), "a change of width moves nothing");
   assert.deepEqual(changesBetween(blocks, kept), [{ kind: "changed", id: "note" }, { kind: "added", id: "old" }]);

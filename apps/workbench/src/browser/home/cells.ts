@@ -154,7 +154,7 @@ export function addPanel(view: AddView): string {
   const away = view.hidden.length ? group(word("workbench.home.add.put-away"), `<div class="home-add__away">${view.hidden.map(({ id, title }) =>
     renderButton({ label: title, variant: "secondary", size: "sm", icon: "plus", attrs: { "data-home-control": key("show", id) } })).join("")}</div>`) : "";
   const plugins = owners.map(owner => {
-    const mine = view.offers!.filter(offer => offer.plugin_id === owner), picking = view.picking?.offer.plugin_id === owner ? view.picking : null;
+    const mine = (view.offers ?? []).filter(offer => offer.plugin_id === owner), picking = view.picking?.offer.plugin_id === owner ? view.picking : null;
     const tiles = mine.flatMap(offer => firstLooks(offer).map(look =>
       tile(look, FIRST_LOOKS[offer.gives].length > 1 ? `${say.text(offer.title)} · ${lookName(look)}` : say.text(offer.title), ["add", "figure", ...[offer.plugin_id, offer.block_id, look].map(encodeURIComponent)].join(":")))).join("")
       + view.views.filter(offer => offer.plugin_id === owner).map(offer => tile("view", offer.title, ["add", "view", ...[owner, offer.view_id].map(encodeURIComponent)].join(":"))).join("");
@@ -167,6 +167,6 @@ export function addPanel(view: AddView): string {
   return `<section class="home-add" data-home-cell="add-panel"><h2>${e(word("workbench.home.add.title"))}</h2>${away}<div class="home-add__groups">${
     group(word("workbench.home.add.own"), `<div class="home-add__tiles">${tile("picture", word("workbench.home.add.picture"), "add:picture")}${tile("text", word("workbench.home.add.text"), "add:text")}${tile("ink", word("workbench.home.add.ink"), "add:ink")}${tile("page", word("workbench.home.add.page"), "add:page")}</div>${
       view.said ? `<p class="home-add__said" role="${view.said.failed ? "alert" : "status"}">${e(view.said.text)}</p>` : ""}`)}${
-    view.offers === null ? `<p class="mw-first-page__quiet">${e(word("workbench.home.word.reading"))}</p>` : plugins}</div>${
+    plugins}${view.offers === null ? `<p class="mw-first-page__quiet">${e(word("workbench.home.word.reading"))}</p>` : ""}</div>${
     view.waiting.length ? `<p class="home-add__waiting">${e(word("workbench.home.add.waiting", { names: format.list.text([...view.waiting]) }))}</p>` : ""}</section>`;
 }

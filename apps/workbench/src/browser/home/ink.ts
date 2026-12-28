@@ -47,9 +47,11 @@ export function bindInk(groups: HTMLElement, port: { pen(): InkPen; ink(id: stri
     const stroke: HomeInkStroke = { tone: pen.tone, size: pen.size, points: [...pointAt(event)] };
     const line = sheet.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "path");
     line.dataset.tone = stroke.tone; line.setAttribute("stroke-width", String(stroke.size)); line.setAttribute("d", strokePath(stroke));
-    sheet.append(line);
+    // Whatever draws the page again meanwhile leaves this sheet as it is (`reconcileSurfaceRows`).
+    sheet.append(line); sheet.toggleAttribute("data-home-inking", true);
     sheet.setPointerCapture(event.pointerId);
-    const end = () => { held.abort(); line.remove(); if (mine === held) mine = null; };
+    const end = () => { held.abort(); line.remove(); sheet.removeAttribute("data-home-inking"); if (mine === held) mine = null; };
+    const lift = () => { end(); port.change(id, [...port.ink(id).strokes, stroke]); };
     sheet.addEventListener("pointermove", move => {
       if (move.pointerId !== event.pointerId) return;
       const between = move.getCoalescedEvents?.() ?? [];
@@ -59,7 +61,9 @@ export function bindInk(groups: HTMLElement, port: { pen(): InkPen; ink(id: stri
       }
       line.setAttribute("d", strokePath(stroke));
     }, { signal: until });
-    sheet.addEventListener("pointerup", () => { end(); port.change(id, [...port.ink(id).strokes, stroke]); }, { signal: until });
+    sheet.addEventListener("pointerup", lift, { signal: until });
+    // The pen was taken from the sheet before it was lifted: what is drawn so far stands.
+    sheet.addEventListener("lostpointercapture", lift, { signal: until });
     sheet.addEventListener("pointercancel", end, { signal: until });
   }, { signal: bound.signal });
   return { drawing: () => mine !== null, stop() { mine?.abort(); bound.abort(); } };

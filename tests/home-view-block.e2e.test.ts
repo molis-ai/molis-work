@@ -41,4 +41,8 @@ test("an installed plugin's own block is offered, put on the home, drawn in its 
   const { kind, width } = layout!.blocks.at(-1)!;
   assert.deepEqual([kind, width], ["view", 3]);
   assert.equal(await b.evaluate(`document.querySelector('${frame}').contentWindow.stays === true`), true, "arranging the page does not load it again");
+  // A press inside the block opens the plugin's own item in the workbench.
+  const at = await b.evaluate(`(() => { const block = document.querySelector('${frame}'); block.scrollIntoView({ block: "center" }); const { left, bottom } = block.getBoundingClientRect(); return { x: left + 30, y: bottom - 24 }; })()`) as { x: number; y: number };
+  for (const type of ["mousePressed", "mouseReleased"]) await b.command("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }, b.sessionId);
+  await b.waitFor(`[...document.querySelectorAll('[role="tab"]')].some(tab => tab.textContent.includes("Sample note 1"))`, 15_000);
 });

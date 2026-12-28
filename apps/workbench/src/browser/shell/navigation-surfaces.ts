@@ -1,3 +1,4 @@
+import { homeFrameFrom, sideFrameFrom } from "./pane-messages.js";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { objectsOf } from "../home/objects.js";
 import { directorySurface, readClientPluginDirectory } from "../../client-directory.js";
@@ -668,7 +669,7 @@ export function bindEvents(page: EventsPage) {
   bindNavigationClicks(page);
 }
 
-/** A side view's own frame cannot reach the tab workspace: its "open on the stage" posts here from the side frame only. */
+/** A side view's own frame cannot reach the tab workspace: its "open on the stage" posts here from a side frame, or from a plugin's block on the home, only. */
 export function bindSideMainOpen(tabs: () => Shell["tabWorkspace"]) {
   addEventListener("message", (event) => {
     if (event.origin !== location.origin || event.data?.type !== "molis:side-main-open") return;
@@ -684,14 +685,7 @@ export function bindSideMainOpen(tabs: () => Shell["tabWorkspace"]) {
       (title !== undefined && (typeof title !== "string" || title.length > 1000))
     )
       return;
-    const source = event.source;
-    if (
-      !source ||
-      ![...document.querySelectorAll<HTMLIFrameElement>("#side-panel iframe[data-side-frame]")].some(
-        (frame) => frame.contentWindow === source,
-      )
-    )
-      return;
+    if (!sideFrameFrom(event) && !homeFrameFrom(event)) return;
     tabs()?.openItem(plugin, itemId, title, undefined, { from });
   });
 }

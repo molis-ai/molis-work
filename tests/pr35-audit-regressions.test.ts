@@ -447,7 +447,7 @@ test("PR-35 P1-43 S3-3-P1-14 a drawn block reads what the page holds and takes n
   const mounted = mountHome({
     root: surface as unknown as HTMLElement,
     shown: () => true,
-    objects: async () => [], openTask() {}, keepPicture: () => Promise.reject(new Error("no pictures here")),
+    objects: async () => [], openTask() {}, positions: () => null, keepPicture: () => Promise.reject(new Error("no pictures here")),
     projectKey: "p1",
     translate: k => k,
     changed() {},

@@ -9,7 +9,7 @@ import { widthOf } from "./layout.js";
 /** Something a figure can be about, or `undefined` for one that is about nothing in particular. */
 export interface Offered { offer: SurfaceBlockOffer; name: string; looks: readonly PresentationBlockLook[]; about?: { id: string; label: string } }
 export interface Standing { block: HomeBlock; title: string; holds: string; empty: boolean }
-export interface Places { places: HomePlace[]; block(ref: string): HomeBlock | undefined }
+export interface Places { places: HomePlace[]; block(ref: string): HomeBlock | undefined; stood(id: string): boolean }
 
 const formLook = { row: "list", card: "card" } as const;
 
@@ -28,7 +28,8 @@ export function placesOf(standing: readonly Standing[], offered: readonly Offere
     blocks.set(ref, { id: crypto.randomUUID(), width: 3, kind: "figure", plugin_id: offer.plugin_id, block_id: offer.block_id, ...(about && offer.of ? { subject: { kind: offer.of, id: about.id }, name: about.label } : {}) });
     places.push({ ref, name, kind: "figure", stands: false, width: 3, looks: [...looks] });
   });
-  return { places, block: ref => blocks.get(ref) };
+  const stood = new Set(standing.map(({ block }) => block.id));
+  return { places, block: ref => blocks.get(ref), stood: id => stood.has(id) };
 }
 
 const changedBlock = (block: HomeBlock, { width, look, count }: HomeArrangement["blocks"][number]): HomeBlock => {
@@ -40,11 +41,11 @@ const changedBlock = (block: HomeBlock, { width, look, count }: HomeArrangement[
   return next;
 };
 
-/** The page as the answer would have it. What it does not name keeps its place. */
+/** The page as the answer would have it. What it does not name keeps its place, and what the person did since it was asked stays: a block is taken as it is now, and one they removed does not come back. */
 export function arrangedBlocks(blocks: readonly HomeBlock[], answer: HomeArrangement, places: Places): HomeBlock[] {
   // Only what the person sees standing there can be put away: the rest would be a change with nothing to show for it.
   const away = new Set(places.places.flatMap(place => place.stands && answer.away.includes(place.ref) ? places.block(place.ref)!.id : []));
-  const named = answer.blocks.flatMap(asked => { const block = places.block(asked.ref); return block ? [changedBlock(block, asked)] : []; }), byId = new Map(named.map(block => [block.id, block]));
+  const named = answer.blocks.flatMap(asked => { const then = places.block(asked.ref), block = then && (blocks.find(held => held.id === then.id) ?? (places.stood(then.id) ? undefined : then)); return block ? [changedBlock(block, asked)] : []; }), byId = new Map(named.map(block => [block.id, block]));
   const kept = blocks.map(block => away.has(block.id) ? { ...block, hidden: true as const } : block);
   if (!answer.in_order) return [...kept.map(block => byId.get(block.id) ?? block), ...named.filter(block => !blocks.some(held => held.id === block.id))];
   return [...named, ...kept.filter(block => !byId.has(block.id))];

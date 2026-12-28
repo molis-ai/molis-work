@@ -12,7 +12,7 @@ const physicalPath = /(?:^|[\s="'`([,:])(?:file:\/\/|~[\\/]|[a-z]:[\\/]|\\\\|\/(
 export type PortableConfigProblem = 'path' | 'secret' | 'too_large' | 'shape';
 
 /** A path that says where on this computer, or whose: what a slash in a page's own code is not. */
-const localPlace = /file:\/\/|(?:^|[\s="'`([,:])(?:~[\\/]|[a-z]:\\|\\\\\w|\/(?:Users|home|root|private|Volumes|var|tmp|etc|opt)\/)/iu;
+const localPlace = /file:\/\/|(?:^|[\s="'`([,:])(?:~[\\/]|[a-z]:\\{1,2}(?:Users|Documents and Settings|ProgramData|Windows)\\|\/(?:Users|home|root|private|Volumes|var|tmp|etc|opt)\/)/iu;
 
 /**
  * What the value is. `authored`: content a person made here — a page with its code, a drawing with its strokes. Its code is full of

@@ -52,7 +52,12 @@ export function createWorkCards({ session, api, host, readText, renderCard, rend
       arrange: async items => adopt(work.work_id, await api<AssistantWorkCard>(path + "/arrange", "POST", { revision: held()!.revision, items })),
       failed: error => showWorkError(work.work_id, error),
       keep: { kept: () => Boolean(held()?.kept), keep: async () => adopt(work.work_id, await api<AssistantWorkCard>(path + "/keep", "POST", {})),
-        go() { if (session.project?.id === project && host.goHome) { fold(); host.goHome(held()?.kept ?? ""); } else location.assign("/projects/" + encodeURIComponent(project) + "/"); } },
+        async go() {
+          const now = await api<AssistantWorkCard>(path + "/find", "POST", {});
+          adopt(work.work_id, now);
+          if (!now.kept) host.showToast?.(readText("workbench.work-card.not-there"));
+          else if (session.project?.id === project && host.goHome) { fold(); host.goHome(now.kept); } else location.assign("/projects/" + encodeURIComponent(project) + "/");
+        } },
     });
   }
   return {

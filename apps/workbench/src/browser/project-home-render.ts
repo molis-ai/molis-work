@@ -489,14 +489,14 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
       return { title, body: block.block === "outline" ? outlineSections(data, byKey, controls, overrides, fix) : "" };
     }
     const piece = block.kind === "piece" ? view.cells.drawings.get(block.id) ?? data.pieces?.[block.piece_id]?.content : undefined;
-    const title = block.name ?? (piece?.kind === "picture" && piece.alt || layoutWord(piece ? PIECE_TITLES[piece.kind] : "workbench.home.cell.later"));
+    const title = block.name ?? (piece?.kind === "picture" && piece.alt || layoutWord(piece ? PIECE_TITLES[piece.kind] : block.kind === "piece" ? "workbench.home.cell.elsewhere" : "workbench.home.cell.later"));
     if (block.kind !== "piece" || !piece) return { title, body: "" };
     if (piece.kind === "page") return { title, piece, body: piece.html ? pageHtml(block, title) : "", beside: view.beside?.(block, piece) ?? "" };
     // Drawn in its own place by the card itself: its order and what is open there outlast a new drawing of the page.
     if (piece.kind === "card") return { title, piece, body: renderFirstPageSection({ title, attrs: { "data-home-group": "card:" + block.id, "data-home-card-piece": block.piece_id }, body: `<div data-home-card-slot="${e(block.id)}"></div>` }) };
     const live = piece.kind === "ink" && view.cells.editing && view.cells.open === block.id;
     const body = piece.kind === "picture" ? pictureHtml(piece, view.cells) : piece.kind === "ink" && (live || piece.strokes.length) ? inkHtml(piece, title, live ? block.id : undefined) : "";
-    return { title, piece, live, body: block.name && body ? renderFirstPageSection({ title: block.name, body }) : body };
+    return { title, piece, live, body: block.name && body ? renderFirstPageSection({ title: block.name, attrs: { "data-home-group": "own:" + block.id }, body }) : body };
   };
   // A block with nothing in it takes no room, while customizing too: there would be nothing to see of what a change does. What the person put there stays.
   const isTheirs = (block: HomeBlock) => block.kind !== "platform" && block.kind !== "plugin";

@@ -160,6 +160,12 @@ export class AssistantOffers {
     return this.ports.store.updateWorkCard(work.work_id, cardId, input.revision, { items: places.map(({ place, off }) => { const { off: _off, ...item } = card.items[place as number]!; return { ...item, ...(off === true ? { off: true as const } : {}) }; }) });
   }
 
+  /** Whether the card still stands on the home it was kept on. One the person took off there can be kept again. */
+  findWorkCard(workId: string, cardId: string, stands: (block: string) => boolean): AssistantWorkCard {
+    const work = this.ports.store.get(this.ports.actorId, workId), card = this.workCard(work.work_id, cardId);
+    return !card.kept || stands(card.kept) ? card : this.ports.store.updateWorkCard(work.work_id, cardId, card.revision, { kept: undefined });
+  }
+
   private workCard(workId: string, cardId: string): AssistantWorkCard {
     const card = this.ports.store.workCards(workId).find(one => one.card_id === cardId);
     if (!card) throw assistantErrors.not_found("Card no longer available", { key: "workbench.assistant.error.suggestion-gone" });

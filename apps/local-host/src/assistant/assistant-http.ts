@@ -1,3 +1,4 @@
+import type { HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { newsWaits } from "./assistant-notices.js";
 import type { HostPersonEntry } from "../project-host-ports.js";
 import { projectDeletedRegistrar } from "../project-deleted-hooks.js";
@@ -647,6 +648,11 @@ export const assistantPanelActions = {
     if (!kept) throw assistantErrors.state("Project not open", { key: "workbench.local.error.open-project" });
     return card.kept(kept);
   }),
+  findWorkCard: panel("works.work-cards.find", "local_write", "看留下的卡还在不在首页", ofItem, async (entry, input, caller) => {
+    let blocks: readonly { id: string }[] = [];
+    await entry.ports.localHost.surfaceHome(await pagePartition(entry), { kind: "layout", change: "read" }, "", caller.signal ?? new AbortController().signal, state => { blocks = (state as HomeLayoutState).layout?.blocks ?? []; });
+    return of(entry).service.offers.findWorkCard(input.work_id, input.item, block => blocks.some(one => one.id === block));
+  }),
   redoCard: panel("works.cards.redo", "local_write", "重新准备一张操作卡", ofItem, async (entry, input, caller) => {
     // A stale card is prepared again only when asked: the request goes in as the page's words, nothing runs in its place.
     const control = assistantPermissionCaller(caller, entry.page);
@@ -695,7 +701,7 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
     return card && run(card.definition, { work_id, item, body });
   }
   if (parts.length === 5 && parts[2] === "work-cards") {
-    const card = named<Panel<typeof ofItem>>({ arrange: a.arrangeWorkCard, keep: a.keepWorkCard }, parts[4]);
+    const card = named<Panel<typeof ofItem>>({ arrange: a.arrangeWorkCard, keep: a.keepWorkCard, find: a.findWorkCard }, parts[4]);
     return card && run(card.definition, { work_id, item, body });
   }
   return undefined;

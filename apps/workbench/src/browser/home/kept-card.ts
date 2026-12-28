@@ -73,7 +73,7 @@ export function createKeptCards(port: KeptCardPort) {
       const press = event.target instanceof Element ? event.target.closest<HTMLElement>(".work-card__do [data-ix-action]") : null, id = press?.closest<HTMLElement>(".work-card__do")?.dataset.action;
       if (!press || !id || !event.isTrusted) return;
       if (press.dataset.ixAction === "run") void ask(id, true);
-      else { pressed.delete(id); body.querySelector<HTMLElement>(`[data-work-card-act^="see:"][data-work-card-act*="${CSS.escape(id)}"]`)?.click(); }
+      else { pressed.delete(id); card.view.close(id); }
     }, { signal: life.signal });
     return card;
   }

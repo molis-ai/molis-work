@@ -63,7 +63,7 @@ Declare a view with `slot: "home"` when the platform's looks for `presentation.b
 - Add a surface to that contribution: `{ surface_id: "glance", target_slot_id: "workbench.home", format: "declarative-html" }`. Draw it in the same page module when `host.mount.surface` is `"glance"`.
 - The person adds it from “Customize home”, sets its width and can take it off again. `home_height` is `short`, `medium` (the default) or `tall`. The frame does not grow with its content.
 - It runs in its own frame with your page's own grants, as a side view does. Read with `host.invokeAction` inside `host.scope.whenVisible`, and list the view in the `invalidates` of the actions that change what it shows.
-- Show what matters at a glance. Leave work that takes several steps to your own page.
+- Open one of your items from it with `host.openItem`, as a side view does. Show what matters at a glance, and leave work that takes several steps to your own page.
 
 [`examples/plugin-sample`](../../examples/plugin-sample/client.mjs) draws one (`mountGlance`).
 

@@ -30,11 +30,14 @@ export default function mount(host) {
 // A block on the person's home. The platform gives it a frame of its own: how wide is the person's choice, how tall the Manifest's
 // `home_height`, and everything in it is this plugin's drawing. It reads like any other view, with the same grants.
 function mountGlance(host, page) {
-  const { scope } = host, doc = page.ownerDocument, svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg"), said = doc.createElement("p");
+  const { scope } = host, doc = page.ownerDocument, svg = doc.createElementNS("http://www.w3.org/2000/svg", "svg"), said = doc.createElement("button");
   Object.assign(page.style, { display: "grid", gridTemplateRows: "1fr auto", boxSizing: "border-box", height: "100%", padding: "10px 0" });
   svg.setAttribute("viewBox", "0 0 100 40"); svg.setAttribute("aria-hidden", "true");
   Object.assign(svg.style, { width: "100%", height: "100%", minHeight: "0" });
-  said.setAttribute("role", "status"); said.style.margin = "0";
+  // Pressing it opens the first note in this plugin's own page.
+  let first;
+  said.type = "button"; said.className = "mw-btn mw-btn--ghost mw-btn--sm"; said.style.justifySelf = "start";
+  said.onclick = () => { if (first) host.openItem(host.pluginId, first.id, first.title); };
   page.append(svg, said);
   async function load(signal) {
     try {
@@ -47,6 +50,7 @@ function mountGlance(host, page) {
         stem.setAttribute("fill", "none"); stem.setAttribute("stroke", "currentColor"); stem.setAttribute("stroke-width", "1.6"); stem.setAttribute("stroke-linecap", "round");
         return stem;
       }));
+      first = items[0];
       said.textContent = items.length ? t.text("notes.glance.count", { count: items.length }) : t.text("notes.list.empty");
     } catch (error) {
       if (scope.alive && !signal.aborted) molisWorkRequest.show(said, error);

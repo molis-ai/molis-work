@@ -81,6 +81,10 @@ test("a round puts an object, a figure and an action on one card; the card shows
   await b.waitFor(`document.querySelector("[data-assistant-panel]").hidden && (() => { const at = document.querySelector('${kept}').getBoundingClientRect(); return at.top >= 0 && at.bottom <= innerHeight; })()`, 5_000);
   await b.click(`${kept} [data-work-card-act^="see:"]`);
   await b.waitFor(`document.querySelector('${kept} .work-card__do [data-ix-action="run"]')`, 15_000);
+  await b.click(`${kept} .work-card__do [data-ix-action="dismiss"]`);
+  await b.waitFor(`document.querySelector('${kept} [data-work-card-act^="see:"]').ariaExpanded === "false"`);
+  await b.click(`${kept} [data-work-card-act^="see:"]`);
+  await b.waitFor(`document.querySelector('${kept} .work-card__do [data-ix-action="run"]')`, 15_000);
   await b.evaluate(`document.querySelector('${kept} .work-card__do [data-ix-action="run"]').click()`);
   assert.equal((await titles()).length, 2, "C-08: a press no person made runs nothing on the home either");
   await b.click(`${kept} .work-card__do [data-ix-action="run"]`);
@@ -93,4 +97,9 @@ test("a round puts an object, a figure and an action on one card; the card shows
   await b.waitFor(`document.querySelectorAll('${kept} .work-card__item').length === 1`);
   const after = (await saved()).blocks.at(-1) as { id: string; piece_id: string };
   assert.equal(after.id, before.id); assert.notEqual(after.piece_id, before.piece_id, "an edit is a new piece, so stepping back brings the content back too");
+  // Taken off the home, it can be kept there again from its conversation.
+  const { layout: held } = { layout: await saved() };
+  await b.evaluate(`molisWorkRequest("/projects/${project}/api/host/surface-home", { method: "POST", body: { layout: { change: "save", layout: ${JSON.stringify({ blocks: held.blocks.slice(0, -1) })} } } })`);
+  const found = await b.evaluate(`molisWorkRequest("/projects/${project}/api/assistant/works/${sent}/work-cards/${made.work_cards![0]!.card_id}/find", { method: "POST", body: {} })`) as { kept?: string };
+  assert.equal(found.kept, undefined);
 });

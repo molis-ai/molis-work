@@ -4,7 +4,7 @@ import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
 import blockBridgeSource from "./project-home-block-bridge.js";
 
 /**
- * Custom page block `srcdoc` iframe renderer & bridge (batch 113 home cut 2, `a-ai-home-shape-proposal-1206.md` §2):
+ * The frame of a block the assistant drew for the home, and its bridge (decision 130):
  * - Runs inside an opaque `srcdoc` iframe (`sandbox="allow-scripts allow-forms"`, hash-only `script-src`, zero `unsafe-eval` / `unsafe-inline`).
  * - Content is treated purely as data and never concatenated into the host DOM (C-05, C-10).
  * - Exposes only the 3-capability bridge on `window.molisCustomBlock`: `readData`, `invokeAction`, `onRefresh`.
@@ -230,7 +230,7 @@ export function homePageData(display: SurfaceHomeDisplay | null): HomePageData {
   }) ?? [] };
 }
 
-/** Lazy viewport-mounted controller for `custom_page` home blocks (ui-04, C-05/C-10). */
+/** Lazy viewport-mounted controller for the blocks the assistant drew (C-05/C-10). */
 export function createCustomBlockController(
   groups: HTMLElement,
   ports: {

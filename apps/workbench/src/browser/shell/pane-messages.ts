@@ -20,6 +20,13 @@ export const sideFrameFrom = (event: MessageEvent) =>
     )) ||
   null;
 
+/** The frame of a plugin's own block on the person's home a message came from, by the same two checks: it is served as a side view is, and asks the page for the same few things. */
+export const homeFrameFrom = (event: MessageEvent) =>
+  (event.origin === location.origin &&
+    typeof event.data?.type === "string" &&
+    [...document.querySelectorAll<HTMLIFrameElement>("[data-home-cell] iframe.home-view")].find((node) => node.contentWindow === event.source && node.checkVisibility())) ||
+  null;
+
 /**
  * The page events a plugin's side view may hand to the page (S-30): a side view is its own document, so the shared dialogs
  * and cards that live on the page (placement) would not hear what it dispatches. Its document sends each of these names

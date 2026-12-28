@@ -30,7 +30,7 @@ export interface WorkCardPort {
   arrange(order: WorkCardOrder): Promise<void>;
   failed(error: unknown): void;
   /** Keeping it on the home, where it is not there yet; absent on the home itself. */
-  keep?: { kept(): boolean; keep(): Promise<void>; go(): void };
+  keep?: { kept(): boolean; keep(): Promise<void>; go(): Promise<void> };
 }
 
 const word = (key: string): string => say.text({ owner: "workbench", key });
@@ -158,7 +158,7 @@ export function mountWorkCard(root: HTMLElement, port: WorkCardPort) {
     } else if (verb === "keep") {
       busy = true; paint();
       void port.keep!.keep().catch(error => { if (!life.signal.aborted) port.failed(error); }).finally(() => { busy = false; if (!life.signal.aborted) { paint(); control("go")?.focus({ preventScroll: true }); } });
-    } else if (verb === "go") port.keep!.go();
+    } else if (verb === "go") void port.keep!.go().catch(error => { if (!life.signal.aborted) port.failed(error); });
   }
   const look = (event: Event) => {
     const name = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-kind="object"] .mw-presentation__row-title') : null;
@@ -179,6 +179,12 @@ export function mountWorkCard(root: HTMLElement, port: WorkCardPort) {
     },
     /** Something on it may have changed: what stands there stays until the new answer is in. */
     refresh() { if (things.length) void read(); },
+    /** Folds an action the person decided against. */
+    close(id: string) {
+      const thing = things.find(one => one.kind === "action" && one.id === id);
+      if (!thing || !open.delete(thing.key)) return;
+      paint(); control(`see:${thing.key}`)?.focus({ preventScroll: true });
+    },
     /** An action moved on: drawn again without reading anything. */
     redraw: paint,
     destroy() { life.abort(); root.replaceChildren(); },

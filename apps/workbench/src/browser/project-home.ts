@@ -343,7 +343,7 @@ type LayoutChange = ({ change: "save" } & HomeLayoutSave) | { change: "read" | "
  */
 async function arrangeHomeLayout(
   host: HomeHost, groups: HTMLElement, status: HTMLElement, shared: HomeShared, change: LayoutChange, focus: string | undefined,
-  page: { sync(): Promise<void>; repaint(next: SurfaceHomeDisplay): void; drop(): void; unsaved(change: HomeLayoutSave | null): void },
+  page: { sync(): Promise<void>; repaint(next: SurfaceHomeDisplay): void; drop(): void; unsaved(change: HomeLayoutSave | null): void; drawn?(): void },
 ): Promise<void> {
   const before = shared[0];
   if (!before || shared[3]) return;
@@ -357,12 +357,15 @@ async function arrangeHomeLayout(
     if (change.change === "save") {
       const at = new Date().toISOString(), added = Object.fromEntries((change.pieces ?? []).map(piece => [piece.piece_id, { ...piece, created_at: at }]));
       put({ layout: change.layout, can_undo: true, pieces: { ...before.pieces, ...added } });
+      page.drawn?.();
     }
     const { pieces, ...state } = await host.read<HomeLayoutAnswer>("", { layout: change }, request.signal);
-    if (request.signal.aborted || !shared[0]) return;
-    page.unsaved(null);
+    if (request.signal.aborted) return;
+    // Reading says nothing about a change that did not reach the Host: only another change of the person's settles that.
+    if (change.change !== "read") page.unsaved(null);
+    if (!shared[0]) return;
     // This page's own change comes back as a notice too: nothing differs, and what is on the page stays as it is.
-    if (JSON.stringify(shared[0].layout) !== JSON.stringify(state) || pieces && JSON.stringify(pieces) !== JSON.stringify(shared[0].pieces ?? {})) put({ ...state, ...(pieces ? { pieces } : {}) });
+    if (JSON.stringify(shared[0].layout) !== JSON.stringify(state) || pieces && Object.keys(pieces).some(id => !shared[0]!.pieces?.[id])) put({ ...state, ...(pieces ? { pieces } : {}) });
     if (rows(before) !== rows(shared[0])) await page.sync();
     if (change.change !== "undo" && change.change !== "reset" || request.signal.aborted) return;
     status.innerHTML = "<p>" + escapeHtml(layoutWord(change.change === "reset" ? "workbench.home.layout.reset-done" : "workbench.home.layout.undone")) + "</p>"
@@ -422,6 +425,9 @@ export function mountHome(host: HomeHost) {
   // Customizing the page: which cell has its look and size open, what could be put on it, and an arrangement that is not saved yet.
   let editing = false, openCell: string | null = null, offers: readonly SurfaceBlockOffer[] | null = null, picking: AddView["picking"] = null, unsaved: HomeLayoutSave | null = null;
   const figures = new Map<string, SurfaceBlockResult>();
+  // What the person wrote for the assistant and has not sent: drawing the page again does not take it away.
+  const requests = new Map<string, string>();
+  let wish = "";
   let standings: ReturnType<typeof renderHome>["standings"] = () => [];
   let going = goingTasks(attentionStore().read().tasks?.tasks);
   const opened = new Set<string>(), visible = () => root.isConnected && !root.closest("[hidden]") && host.shown();
@@ -444,6 +450,7 @@ export function mountHome(host: HomeHost) {
     controls.clear(); corrections.clear(); groups.replaceChildren(); margin.replaceChildren(); version?.replaceChildren();
   }
   const cancel = (release: boolean) => {
+    if (release) { commitTyping(); own.flush(); }
     abortSlices(); shared[1]?.abort(); shared[1] = null; clicking?.abort(); clicking = null;
     closePeek(); placement.close(false); needsRead = true; if (release) drop();
   };
@@ -452,8 +459,8 @@ export function mountHome(host: HomeHost) {
     const page = renderHome(result, controls, { since: visit.begin(), going, readAt: new Date().toISOString(), showAll, opened,
       layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, add: { offers, picking, said: own.said() }, unsaved: Boolean(unsaved),
       cells: { editing, open: openCell, figures, media: (plugin, path) => mediaAddress(host, plugin, path),
-        picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing },
-      asking: { request: asking.arranging() ?? asking.trouble()?.request ?? "", busy: asking.arranging() !== null, ...(asking.trouble() ? { trouble: asking.trouble()!.reason } : {}) }, proposal: asking.proposal(),
+        picture: asset => pictureAddress(host, asset), frame: (plugin, id) => (host.routePrefix ?? "") + `/home-view/${encodeURIComponent(plugin)}/${encodeURIComponent(id)}`, pen: own.pen, drawings: own.drawings, drawing: asking.drawing, request: id => requests.get(id) },
+      asking: { request: asking.arranging() ?? (wish || asking.trouble()?.request || ""), busy: asking.arranging() !== null, ...(asking.trouble() ? { trouble: asking.trouble()!.reason } : {}) }, proposal: asking.proposal(),
       beside: besideDrawn, starting: Boolean(firstRun && !firstRun.hidden),
       personal: host.projectKey === PERSONAL_SPACE_PROJECT_ID, settingsHref: section => host.settingsHref?.(section) ?? "#", arrangeHref: host.arrangeHref }, corrections.rendering(result));
     standings = page.standings; keepTyping(groups, () => reconcileSurfaceRows(groups, page.column, rowMarkup)); syncBlocks(result); cards.sync(groups, id => result.pieces?.[id]?.content); margin.innerHTML = page.margin;
@@ -492,7 +499,7 @@ export function mountHome(host: HomeHost) {
       const verify = dirtySlices(); shared[2] = crypto.randomUUID();
       const read = await host.read<SurfaceHomeDisplay>("", { recent_reader: shared[2], ...(verify.length ? { verify } : {}) }, request.signal);
       if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, read); return; }
-      const result = keepWhileReading(shared[0], read);
+      const result = withUnsaved(keepWhileReading(shared[0], read));
       if (result.surface_text?.length) await host.words(result.surface_text, request.signal).catch(() => undefined);
       if (request.signal.aborted || shared[1] !== request || !visible()) { releaseHomeText(host, read); return; }
       const before = sameShown(shared[0], result);
@@ -500,6 +507,7 @@ export function mountHome(host: HomeHost) {
       releaseHomeTextBut(host, shared[0], result); shared[0] = result; needsRead = false; clearDirtySlices(verify);
       if (!before) { placement.close(false); paint(result); }
       else { corrections.rendering(result); const read = margin.querySelector(".mw-first-page__margin-head small"); if (read) read.textContent = homeReadAt(new Date().toISOString()); }
+      for (const step of later.splice(0)) step();
       refreshBlocks({ trigger: "manual" }); void readFigures(() => true); if (before) cards.refresh();
       primary.apply(); corrections.afterPaint(); refreshPeekOffers(true);
       caption(receipt ? "workbench.home.open-failed" : undefined, receipt ? "open-result" : undefined);
@@ -510,8 +518,14 @@ export function mountHome(host: HomeHost) {
     } finally { if (shared[1] === request) { shared[1] = null; void applySlices(); if (layoutMoved) void rereadLayout(); } }
   }
   let layoutMoved = false;
-  const arrange = async (change: LayoutChange, focus?: string) => {
-    await arrangeHomeLayout(host, groups, status, shared, change, focus, { sync: () => sync(), repaint, drop, unsaved: held => { if (unsaved === held) return; unsaved = held; redraw(); } });
+  /** A change that did not reach the Host stands over what is read until it does: the page says it is still here, so it is. */
+  function withUnsaved(read: SurfaceHomeDisplay): SurfaceHomeDisplay {
+    if (!unsaved) return read;
+    const at = new Date().toISOString();
+    return { ...read, layout: { layout: unsaved.layout, can_undo: true }, pieces: { ...read.pieces, ...Object.fromEntries((unsaved.pieces ?? []).map(piece => [piece.piece_id, { ...piece, created_at: at }])) } };
+  }
+  const arrange = async (change: LayoutChange, focus?: string, drawn?: () => void) => {
+    await arrangeHomeLayout(host, groups, status, shared, change, focus, { sync: () => sync(), repaint, drop, ...(drawn ? { drawn } : {}), unsaved: held => { if (unsaved === held) return; unsaved = held; redraw(); } });
     void readFigures();
     if (layoutMoved && !shared[3]) await rereadLayout();
   };
@@ -527,20 +541,26 @@ export function mountHome(host: HomeHost) {
   /** One read or change at a time: a notice that arrives during one is read when it ends, and a hidden page rereads everything when shown. */
   async function rereadLayout(): Promise<void> {
     layoutMoved = visible();
-    if (!layoutMoved || !shared[0] || shared[1] || shared[3]) return;
+    // What waits to be saved is newer than what would be read; saving it reads the rest.
+    if (!layoutMoved || !shared[0] || shared[1] || shared[3] || unsaved) return;
     layoutMoved = false;
-    await arrange({ change: "read" });
+    await inTurn(() => arrange({ change: "read" }));
   }
   const plugins = () => shared[0]?.groups.flatMap(group => group.kind === "plugin" && group.owner_plugin_id ? [group.owner_plugin_id] : []) ?? [];
   const blocks = () => shared[0] ? homeBlocks(shared[0].layout?.layout, plugins()) : [];
+  /** Changes waiting for the page to be in front again. */
+  const later: (() => void)[] = [];
   const edit = (change: LayoutEdit, focus?: string, added: NonNullable<HomeLayoutSave["pieces"]> = [], stands?: (taken: boolean) => void) => void inTurn(() => {
+    // The page is not in front: what came of a wait (a drawing the assistant finished, a picture) is put there when it is again.
+    if (!shared[0]) { if (stands) stands(false); else later.push(() => edit(change, focus, added)); return; }
     const layout = editLayout(blocks(), change, rowOverridesOf(shared[0]?.layout?.layout));
-    if (!layout) { stands?.(Boolean(shared[0])); return; }
+    if (!layout) { stands?.(true); return; }
     // What an earlier change brought and could not save goes with this one, where the page still shows it.
     const named = new Set(layout.blocks.flatMap(block => block.kind === "piece" ? [block.piece_id] : []));
     const pieces = [...unsaved?.pieces ?? [], ...added].filter(piece => named.has(piece.piece_id));
-    const saved = arrange({ change: "save", layout, ...(pieces.length ? { pieces } : {}) }, focus);
-    stands?.(true);
+    let drawn = false;
+    const saved = arrange({ change: "save", layout, ...(pieces.length ? { pieces } : {}) }, focus, () => { drawn = true; });
+    stands?.(drawn);
     return saved;
   });
   const redraw = () => { if (shared[0]) repaint(shared[0]); };
@@ -575,8 +595,19 @@ export function mountHome(host: HomeHost) {
   const life = new AbortController();
   document.addEventListener("molis-work:attention", heard, { signal: life.signal });
   const unbindArranging = bindArranging(groups, { blocks: () => blocks().filter(block => !block.hidden), edit });
-  groups.addEventListener("change", event => {
+  /** What is half written where the person still is goes with the page when it leaves: it would be gone on the way back. */
+  function commitTyping() {
+    const field = document.activeElement;
+    if (field && groups.contains(field) && (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) && field.value !== field.defaultValue
+      && field.matches("[data-home-cell-body], [data-home-cell-name], [data-home-cell-caption]")) fieldChanged(field);
+  }
+  groups.addEventListener("input", event => {
     const field = event.target;
+    if (field instanceof HTMLTextAreaElement && field.dataset.homeDraw) requests.set(field.dataset.homeDraw, field.value);
+    else if (field instanceof HTMLInputElement && field.matches("[data-home-ask]")) wish = field.value;
+  });
+  groups.addEventListener("change", event => fieldChanged(event.target));
+  function fieldChanged(field: EventTarget | null) {
     if (!editing || !(field instanceof HTMLInputElement || field instanceof HTMLSelectElement || field instanceof HTMLTextAreaElement)) return;
     if (field.matches("[data-home-pick-query]")) { void findObjects(field.value.trim()); return; }
     const { homeCellToggle: toggle, homeCellOf: of, homeCellName: named, homeCellVariant: variant, homeCellBody: written } = field.dataset;
@@ -585,7 +616,7 @@ export function mountHome(host: HomeHost) {
     else if (named) edit({ kind: "set", id: named, change: { name: field.value.trim() || null } });
     else if (written) edit({ kind: "set", id: written, change: { body: field.value } });
     else if (variant) { edit({ kind: "set", id: variant, change: { choice: field.value } }); void readFigures((_plugin, id) => id === variant); }
-  });
+  }
 
   /** Puts something on the page and opens its look and size, so what was just added is what the next change is about. */
   function add(block: HomeBlock) { addAll([block], null); }
@@ -621,7 +652,7 @@ export function mountHome(host: HomeHost) {
   const asking = createAsking({
     read: (body, signal) => host.read("", body, signal), blocks, places: () => placesOf(standings(), offered()), data: () => homePageData(shared[0]), redraw: () => redraw(),
     content: id => { const block = blocks().find(held => held.id === id); return block?.kind === "piece" ? shared[0]?.pieces?.[block.piece_id]?.content : undefined; },
-    put(id, content, name) { const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id, name }, undefined, [{ piece_id, content }]); },
+    put(id, content, name) { requests.delete(id); const piece_id = crypto.randomUUID(); edit({ kind: "piece", id, piece_id, name }, undefined, [{ piece_id, content }]); },
     save: next => edit({ kind: "all", blocks: proposedLayout(next, []).blocks }, '[data-home-control="layout:undo"]'),
     reason: error => why(error, "workbench.home.ask.failed"), proposed: () => void readFigures(),
     // A press inside the frame puts the page's focus on it. What was pressed elsewhere is no press of this block.
@@ -644,7 +675,7 @@ export function mountHome(host: HomeHost) {
   function askFor(key: string): void {
     const [, verb, first = ""] = decoded(key);
     const said = (field: string) => groups.querySelector<HTMLInputElement | HTMLTextAreaElement>(field)?.value.trim() ?? "";
-    if (verb === "arrange") { const request = said("[data-home-ask]"); if (request) void asking.arrange(request); else groups.querySelector<HTMLElement>("[data-home-ask]")?.focus(); }
+    if (verb === "arrange") { const request = said("[data-home-ask]"); if (request) { wish = ""; void asking.arrange(request); } else groups.querySelector<HTMLElement>("[data-home-ask]")?.focus(); }
     else if (verb === "draw") { const field = `[data-home-draw="${CSS.escape(first)}"]`, request = said(field); if (request) void asking.draw(first, request); else groups.querySelector<HTMLElement>(field)?.focus(); }
     else if (verb === "stop") asking.stop(first || undefined);
     else if (verb === "leave") asking.leaveOut(Number(first));
@@ -737,7 +768,7 @@ export function mountHome(host: HomeHost) {
     } finally { focus.removeAttribute("aria-busy"); if (clicking === request) clicking = null; }
   }
   bindHomeControls(root, peek, act, () => closePeek(), onPeekClose, corrections.handle);
-  const leave = () => { needsRead = true; visit.end(); showAll = false; opened.clear(); picking = null; own.flush(); cancel(true); };
+  const leave = () => { needsRead = true; visit.end(); showAll = false; opened.clear(); picking = null; cancel(true); };
   const visibility = () => {
     const next = visible(); if (next === shown) return; shown = next;
     (globalThis as { molisOnDemandHelp?: { syncTips?: () => void } }).molisOnDemandHelp?.syncTips?.();

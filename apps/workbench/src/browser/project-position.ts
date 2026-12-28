@@ -44,7 +44,8 @@ export function reconcileSurfaceRows(root: HTMLElement, html: string, retainedMa
         if (old && retainedMarkup.get(old) === retainedMarkup.get(candidate)) node = old;
       } else if (old && SELF_DRAWN.some(name => candidate.hasAttribute(name) && old.getAttribute(name) === candidate.getAttribute(name))) {
         node = old;
-      } else if (old?.isEqualNode(candidate)) node = old;
+      } else if (old?.hasAttribute("data-home-inking") && old.getAttribute("data-home-ink") === candidate.getAttribute("data-home-ink")) node = old;
+      else if (old?.isEqualNode(candidate)) node = old;
       else if (old && id !== null && candidate.matches(branch)) {
         for (const attr of [...old.attributes]) if (!candidate.hasAttribute(attr.name)) old.removeAttribute(attr.name);
         for (const attr of [...candidate.attributes]) if (old.getAttribute(attr.name) !== attr.value) old.setAttribute(attr.name, attr.value);

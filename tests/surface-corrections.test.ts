@@ -6,7 +6,8 @@ import test from "node:test";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host/testing";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceCorrectionInput, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { createSurfaceCorrections } from "@molis-ai/molis-work-service-surfaces";
+import type { ReplicaDatabase } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import { createSurfaceCorrections, surfaceConfigOwner } from "@molis-ai/molis-work-service-surfaces";
 import { positionCorrection } from "../apps/local-host/dist/surface-position-offers.js";
 
 const user = { actor_id: "first", audience: "user", principal: { kind: "human", entry: "workbench" } } as const;
@@ -163,4 +164,33 @@ test("Surfaces correction succeeds without or with stale expected_revision and p
   assert.deepEqual(await surfStore.correct({ slot: testSlot, correction: "form", form: "row" }, active, () => "2026-12-08T00:00:00.000Z"), { corrections_revision: "1" });
   assert.deepEqual(await surfStore.correct({ slot: testSlot, expected_revision: "0", correction: "form", form: "card" }, active, () => "2026-12-08T00:00:00.000Z"), { corrections_revision: "2" });
   assert.deepEqual(positionCorrection({ correction: "reset" }), { correction: "reset" });
+});
+
+test("an in-flight correction keeps the original object and intent", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "surface-corrections-object-"));
+  const database = new LocalProjectDatabase(join(dir, "surfaces.db"));
+  t.after(() => { database.close(); rmSync(dir, { recursive: true, force: true }); });
+  const store = createSurfaceCorrections(database.db, user);
+  const first = { ...subject };
+  const change: SurfaceCorrectionInput = { slot, correction: "remove", subject: first };
+  const ready = Promise.withResolvers<void>();
+  const saved = store.correct(change, { ...active, beforeEffect: () => ready.promise }, now);
+  first.id = "another";
+  change.correction = "reset";
+  ready.resolve();
+  await saved;
+  assert.deepEqual(store.read(slot).corrections, [{ subject, correction: "remove", form: null, position: null }]);
+});
+
+test("a received revision outside the local range leaves existing corrections intact", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "surface-revision-"));
+  const database = new LocalProjectDatabase(join(dir, "surfaces.db"));
+  t.after(() => { database.close(); rmSync(dir, { recursive: true, force: true }); });
+  const store = createSurfaceCorrections(database.db, user);
+  await store.correct(choose(slot), active, now);
+  const owner = surfaceConfigOwner(database.db as unknown as ReplicaDatabase, "project", user.actor_id);
+  const before = owner.read()!;
+  const incoming = [{ ...before[0], revision: Number.MAX_SAFE_INTEGER }];
+  assert.throws(() => owner.apply(JSON.stringify(["project", "surface_corrections", "project"]), incoming), { code: "actions.input_invalid" });
+  assert.deepEqual(owner.read(), before);
 });

@@ -198,3 +198,95 @@ test("HOME-CUT2 custom page block assets isolate per actor (C-11) and sync per a
     assert.equal(alice.read("board-1"), null);
   } finally { close(); }
 });
+
+test("Home preserves the last distinct layout on repeated requests through the page route", { timeout: 60_000 }, async t => {
+  const f = await serveHomeRuntime(t);
+  const project = await f.project("Layout retry");
+  await f.host.withProject(project.reference, () => undefined);
+  const change = async (request: { change: "save"; layout: HomeLayout } | { change: "undo" | "reset" }) => {
+    const response = await f.request("/projects/" + project.project_id + "/api/host/surface-home", { method: "POST", body: { layout: request } });
+    const value = await response.json() as HomeLayoutState;
+    assert.equal(response.status, 200, JSON.stringify(value));
+    return value;
+  };
+  await t.test("a new project has no layout to undo", async () => {
+    assert.deepEqual(await change({ change: "reset" }), { layout: null, can_undo: false });
+  });
+  await t.test("retrying a save keeps the previous layout", async () => {
+    await change({ change: "save", layout: arranged });
+    await change({ change: "save", layout: moved });
+    await change({ change: "save", layout: moved });
+    assert.deepEqual((await change({ change: "undo" })).layout, arranged);
+  });
+  await t.test("retrying a reset still lets the user undo and redo it", async () => {
+    await change({ change: "save", layout: arranged });
+    await change({ change: "reset" });
+    await change({ change: "reset" });
+    assert.deepEqual((await change({ change: "undo" })).layout, arranged);
+    assert.deepEqual((await change({ change: "undo" })).layout, null);
+  });
+});
+
+test("a queued save uses the layout at submission", async () => {
+  const { first, close } = databases();
+  try {
+    const mine = createHomeLayouts(first.db, { actor_id: "first" });
+    const input = structuredClone(arranged);
+    const ready = Promise.withResolvers<void>();
+    const saved = mine.save(input, { ...active, beforeEffect: () => ready.promise }, now);
+    input.blocks.splice(0, 1);
+    ready.resolve();
+    assert.deepEqual((await saved).layout, arranged);
+  } finally { close(); }
+});
+
+test("Home rechecks authority after reading the clock", async () => {
+  const { first, close } = databases();
+  try {
+    const mine = createHomeLayouts(first.db, { actor_id: "first" });
+    await mine.save(arranged, active, now);
+    let authorized = true;
+    await assert.rejects(mine.save(moved, { ...active, current: () => { if (!authorized) throw new Error("revoked"); } },
+      () => { authorized = false; return now(); }), { message: "revoked" });
+    assert.deepEqual(mine.read().layout, arranged);
+  } finally { close(); }
+});
+
+test("an invalid custom page batch keeps the user's existing pages", async () => {
+  const { first, close } = databases();
+  try {
+    first.db.exec(HOME_CUSTOM_PAGES_SCHEMA_SQL);
+    const mine = createHomeCustomPages(first.db, { actor_id: "first" });
+    const before = await mine.save({ asset_id: "x", title: "Notes", html: "<p>One</p>" }, active, now);
+    const owner = homeCustomPageOwner(first.db as unknown as ReplicaDatabase, "project-a", "first");
+    assert.throws(() => owner.apply(JSON.stringify(["project-a", HOME_CUSTOM_PAGES_JOURNAL, "project-a"]), [before, before]), { code: "actions.input_invalid" });
+    assert.deepEqual(mine.list(), [before]);
+  } finally { close(); }
+});
+
+test("queued Home corrections apply to the submitted row and unrelated resets preserve undo", async () => {
+  const { first, close } = databases();
+  try {
+    const mine = createHomeLayouts(first.db, { actor_id: "first" });
+    const subject = { kind: "note", id: "one" };
+    const ready = Promise.withResolvers<void>();
+    const saved = mine.correct({ slot: { kind: "home" }, correction: "remove", subject }, { ...active, beforeEffect: () => ready.promise }, now);
+    subject.id = "two";
+    ready.resolve();
+    assert.deepEqual((await saved).layout?.row_overrides, [{ subject: { kind: "note", id: "one" }, hidden: true }]);
+    await mine.correct({ slot: { kind: "home" }, correction: "reset", subject }, active, now);
+    assert.equal((await mine.undo(active, now)).layout, null);
+  } finally { close(); }
+});
+
+test("a custom page cannot be written after the last authority check", async () => {
+  const { first, close } = databases();
+  try {
+    first.db.exec(HOME_CUSTOM_PAGES_SCHEMA_SQL);
+    const mine = createHomeCustomPages(first.db, { actor_id: "first" });
+    const controller = new AbortController();
+    await assert.rejects(mine.save({ asset_id: "page", title: "Notes", html: "<p>Sample</p>" },
+      { ...active, current: () => controller.signal.throwIfAborted() }, () => { controller.abort(); return now(); }), { name: "AbortError" });
+    assert.equal(mine.read("page"), null);
+  } finally { close(); }
+});

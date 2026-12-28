@@ -11,7 +11,7 @@ import { actionReachesAudience, type ActionCallContext } from "@molis-ai/molis-w
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { homeIntegrationRegistry } from "@molis-ai/molis-work-app-local-host/testing";
 import {
-  CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, withConnectorConnections,
+  CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, connectorManagementActions, withConnectorConnections, withConnectorObservations,
 } from "@molis-ai/molis-work-service-connectors";
 import { connectorAccountActions } from "@molis-ai/molis-work-service-connectors/testing";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
@@ -139,6 +139,7 @@ test("ASC-01 ASC-12 ASC-13 ASC-14 ASC-32: Home management checks a saved project
   const home = await openTestHome(t);
   const project = await home.createProject("MCP project");
   const writes: string[] = [];
+  const handshakes: Array<string | undefined> = [];
   let discovery = 0, initializes = 0, phase = 0;
   let release!: () => void, entered!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
@@ -150,7 +151,11 @@ test("ASC-01 ASC-12 ASC-13 ASC-14 ASC-32: Home management checks a saved project
     const message = JSON.parse(Buffer.concat(parts).toString());
     if (message.id === undefined) { response.writeHead(202).end(); return; }
     let result: unknown;
-    if (message.method === "initialize") { initializes++; result = { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "inventory", version: "1" } }; }
+    if (message.method === "initialize") {
+      handshakes.push(request.headers.authorization);
+      initializes++;
+      result = { protocolVersion: message.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "inventory", version: "1" } };
+    }
     else if (message.method === "tools/list") {
       discovery++;
       result = { tools: phase === 2 ? [] : [noteTool,
@@ -220,4 +225,24 @@ test("ASC-01 ASC-12 ASC-13 ASC-14 ASC-32: Home management checks a saved project
   assert.deepEqual(writes, ["project task", "held task", "enabled again"]);
   await homeClient.invoke(caller, connectorManagementActions.remove, { connection_id: saved.id });
   assert.deepEqual(await library.list(owner), []);
+  // When an account is attached, the transport first learns its source identity during the handshake.
+  const account = await library.save(owner, { expected_version: 0, label: "Private notes", transport: "http", endpoint: saved.endpoint,
+    enabled: true, connect_timeout_ms: 5000, idle_timeout_ms: 5000, auth: { kind: "replace-secret", secret: "fixture-note-key" } });
+  const check = async () => {
+    const [live] = await library.list(owner);
+    assert.equal(live?.health, "connected");
+    assert.equal(handshakes.at(-1), "Bearer fixture-note-key");
+    const observed = withConnectorObservations(home.home, store => store.read(account.id), true)?.check;
+    assert.equal(observed?.outcome, "connected");
+    assert.equal(observed?.revision, live?.connection_identity);
+    assert.equal(observed?.authorization, "verified");
+  };
+  await homeClient.invoke(caller, connectorManagementActions.check, { connection_id: account.id });
+  await check();
+  await homeClient.invoke(caller, connectorManagementActions.control, { connection_id: account.id, action: "disable" });
+  const enabledAgain = await homeClient.invoke(caller, connectorManagementActions.control, { connection_id: account.id, action: "enable" }) as { verification: { available: boolean } };
+  assert.equal(enabledAgain.verification.available, true);
+  await check();
+  assert.deepEqual(writes, ["project task", "held task", "enabled again"], "a connection check never calls a business tool");
+  await homeClient.invoke(caller, connectorManagementActions.remove, { connection_id: account.id });
 });

@@ -32,6 +32,7 @@ import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { type HomeTables, homeSqlitePath, registerHomeTables, withHomeDatabase, withHomeTransaction } from "@molis-ai/molis-work-storage";
 import { hostLog, readWorkbenchText } from "@molis-ai/molis-work-host-base";
 import { EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION } from "./connector-permissions.js";
+import { oauthRefreshGuard } from "./oauth-authorization.js";
 import { withConnectorConnections, withConnectorObservations } from "./store-lifecycle.js";
 import { observeConnectionCall, projectConnectorStatus } from "./store.js";
 
@@ -551,27 +552,27 @@ export async function manageProjectMcp(home: string, port: ProjectMcpManagementP
   if (!library || !entry) throw projectMcpErrors.unknown("Project MCP connection not found", { key: "workbench.connectors.error.project-missing" });
   const { owner, server } = entry;
   await caller.beforeEffect();
+  let verification: { available: boolean; reason?: string } | undefined;
   if (input.action === "remove") {
     await library.control(owner, server.id, "remove", { expected_version: server.version, signal: caller.signal, beforeDispatch: caller.beforeEffect, assertCurrent: caller.assert_authority_current });
   } else if (input.action === "check") {
     await checkProjectMcp(home, library, owner, server, caller);
   } else {
-    await library.save(owner, {
+    const saved = await library.save(owner, {
       id: server.id, expected_version: server.version, label: server.label, enabled: input.action === "enable",
       connect_timeout_ms: server.connect_timeout_ms, idle_timeout_ms: server.idle_timeout_ms, transport: server.transport,
       ...(server.transport === "stdio"
         ? { directory: server.directory, executable: server.executable, argv: server.argv }
         : { endpoint: server.endpoint, auth: { kind: server.credential === "present" ? "keep-existing" : "none" } }),
     }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, assertCurrent: caller.assert_authority_current });
-  }
-  let verification: { available: boolean; reason?: string } | undefined;
-  if (input.action === "enable") {
-    try {
-      await checkProjectMcp(home, library, owner, { ...server, enabled: true, version: server.version + 1 }, caller);
-      verification = { available: true };
-    } catch {
-      await caller.beforeEffect(); caller.signal?.throwIfAborted();
-      verification = { available: false, reason: readWorkbenchText("workbench.connectors.error.enabled-failed") };
+    if (input.action === "enable") {
+      try {
+        await checkProjectMcp(home, library, owner, saved, caller);
+        verification = { available: true };
+      } catch {
+        await caller.beforeEffect(); caller.signal?.throwIfAborted();
+        verification = { available: false, reason: readWorkbenchText("workbench.connectors.error.enabled-failed") };
+      }
     }
   }
   await port.refresh(owner);
@@ -584,15 +585,23 @@ export async function manageProjectMcp(home: string, port: ProjectMcpManagementP
 
 async function checkProjectMcp(home: string, library: AgentMcpLibrary, owner: AgentSkillOwner, server: AgentMcpServerView, caller: Parameters<ActionHandlerBinding["handle"]>[0]) {
   const revision = projectMcpRevision(home, server);
+  const accountCurrent = server.auth_connection_id && revision ? oauthRefreshGuard(home, server.auth_connection_id) : undefined;
   const remember = async (outcome: "connected" | "failed") => {
-    const current = (await library.list(owner)).find(row => row.id === server.id);
     await caller.beforeEffect(); caller.signal?.throwIfAborted();
-    if (!revision || !current || projectMcpRevision(home, current) !== revision) {
+    const current = (await library.list(owner)).find(row => row.id === server.id);
+    caller.signal?.throwIfAborted();
+    requireSynchronous(caller.assert_authority_current?.());
+    accountCurrent?.();
+    // A first handshake adds the actual directory or account source to the saved target's identity.
+    // Only a successful connection of this same configuration may supply that identity.
+    const verified = current && projectMcpRevision(home, current);
+    const connecting = server.health !== "connected" && outcome === "connected";
+    if (!revision || !verified || !current || current.version !== server.version || current.auth_connection_id !== server.auth_connection_id
+      || outcome === "connected" && current.health !== "connected" || !connecting && verified !== revision) {
       throw projectMcpErrors.changed("Connection changed during verification", { key: "workbench.connectors.error.check-changed" });
     }
-    requireSynchronous(caller.assert_authority_current?.());
     withConnectorObservations(home, store => store.check(server.id, {
-      at: new Date().toISOString(), revision, outcome,
+      at: new Date().toISOString(), revision: verified, outcome,
       authorization: server.credential === "none" ? "not-required" : outcome === "connected" ? "verified" : "unknown",
     }));
   };

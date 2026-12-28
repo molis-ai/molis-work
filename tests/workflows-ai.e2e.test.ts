@@ -95,6 +95,19 @@ test("a workflow is put together by hand: search what can be done, say what AI s
   const { click, waitFor, evaluate, frameCommand } = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}` }, sessionId));
   await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+  const count = async () => (await web.get<{ items: Workflow[] }>(path)).items.length;
+  const before = await count();
+  await click("[data-wf=new]");
+  await waitFor("document.activeElement?.matches('[data-wf-query]')");
+  const escapePicker = async () => {
+    for (const type of ["rawKeyDown", "keyUp"]) await frameCommand("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  };
+  await frameCommand("Input.insertText", { text: "AI" });
+  await escapePicker();
+  await waitFor("document.activeElement?.matches('[data-wf-query]') && !document.activeElement.value");
+  await escapePicker();
+  await waitFor("document.querySelector('[data-wf=new]')?.checkVisibility()");
+  assert.equal(await count(), before, "leaving the first-step picker creates nothing");
   await click("[data-wf=new]");
   await waitFor("document.activeElement?.matches('[data-wf-query]')");
   await frameCommand("Input.insertText", { text: "AI" });

@@ -10,7 +10,7 @@ import type { RunItem, Workflow } from "../run.js";
 import { isStepValue, namesOnly, resultName, TEST_OPERATORS, type AbilityStep, type EachStep, type JsonValue, type JudgeStep, type TestOperator, type ValueSource, type WorkflowStart, type WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 import { changeInside, changeList, changeOne, flatSteps, insideOf, listsIn, stepsBefore } from "../tree.js";
-import { drawFlow, drawList as drawRows, foldKey, isLive, isOver, needsPerson, sameSteps } from "./draw.js";
+import { drawFirstStep, drawFlow, drawList as drawRows, foldKey, isLive, isOver, needsPerson, sameSteps } from "./draw.js";
 import { abilityFor, createPage, loadAbilities, loadObjects, seekObjects, loadRules, mountWorkflows, type Menu, type WorkflowsHost, type WorkflowsPage } from "./page.js";
 import { answersMenu, doingMenu, howMenu, moreMenu, onlyMenu, otherwiseMenu, outMenu, passMenu, pickerHtml, pickerRows, startMenu, stepMenu, valueMenu, whoMenu } from "./picker.js";
 import { settleStart, startPressed, type StartHands } from "./start.js";
@@ -148,6 +148,47 @@ function renewRules(page: WorkflowsPage): void {
   }, () => undefined);
 }
 
+/** Browsing the first-step choices is read-only. Create the workflow and its first step together. */
+async function beginFlow(page: WorkflowsPage): Promise<void> {
+  if (page.ui.flow) closeFlow(page);
+  const nav = ++page.nav;
+  closeMenu(page);
+  show(page, true);
+  drawFirstStep(page);
+  page.view.querySelector<HTMLElement>("[data-wf-query]")?.focus();
+  if (!page.ui.abilities) {
+    await loadAbilities(page);
+    if (page.nav !== nav) return;
+    refreshPicker(page);
+  }
+  if (!page.ui.objects) {
+    await loadObjects(page);
+    if (page.nav === nav) refreshPicker(page);
+  }
+}
+
+async function createFlow(page: WorkflowsPage, first?: WorkflowStep): Promise<void> {
+  const { nav, view } = page;
+  if (view.inert) return;
+  view.inert = true;
+  try {
+    const { workflow } = await page.api<{ workflow: Workflow }>("", { title: "", steps: first ? [first] : [] });
+    // The write succeeded. A failed read must not leave an invitation to create the same workflow again.
+    if (nav !== page.nav) return;
+    closeFlow(page);
+    const here = page.nav;
+    await readList(page);
+    drawList(page);
+    if (page.nav !== here) return;
+    await openFlow(page, workflow.workflow_id);
+    if (page.ui.flow?.workflow_id !== workflow.workflow_id) return;
+    if (first) focusStep(page, first);
+    else askAssistant(page, workflow);
+  } finally {
+    view.inert = false;
+  }
+}
+
 function closeFlow(page: WorkflowsPage): void {
   page.nav++; flush(page);
   Object.assign(page.ui, { flow: null, auto: null, asking: null, timing: false, run: null, past: false, runs: [], menu: null });
@@ -230,7 +271,12 @@ const latestList = (page: WorkflowsPage, before: readonly WorkflowStep[]) => [..
 
 /** Puts a new step where the open menu stands: in place of a step, after one, at the end inside a step, or at the end. `make` is given the steps that surely ran before it. */
 function insert(page: WorkflowsPage, make: (before: readonly WorkflowStep[], inside?: EachStep) => WorkflowStep): void {
-  const { ui } = page, steps = ui.flow!.steps, menu = ui.menu;
+  const { ui } = page;
+  if (!ui.flow) {
+    void createFlow(page, make([])).catch(page.failure);
+    return;
+  }
+  const steps = ui.flow.steps, menu = ui.menu;
   const within = (id: string) => flatSteps(steps).find((one): one is EachStep => one.type === "each" && (one.step_id === id || flatSteps(one.steps).some(inner => inner.step_id === id || inner.type === "judge" && inner.paths?.some(path => path.path_id === id))));
   let step: WorkflowStep;
   if (menu?.kind === "swap") {
@@ -246,6 +292,10 @@ function insert(page: WorkflowsPage, make: (before: readonly WorkflowStep[], ins
     step = make(after ? [...stepsBefore(steps, after) ?? [], stepOf(page, after)!] : steps, outer?.step_id === after ? undefined : outer);
     change(page, after ? changeList(steps, after, (list, index) => [...list.slice(0, index + 1), step, ...list.slice(index + 1)]) : [...steps, step]);
   }
+  focusStep(page, step);
+}
+
+function focusStep(page: WorkflowsPage, step: WorkflowStep): void {
   // On to what the step still needs from the person: what AI is asked, then the first blank.
   requestAnimationFrame(() => {
     const row = page.view.querySelector(`[data-wf-step="${CSS.escape(step.step_id)}"]`);
@@ -456,6 +506,11 @@ function goForModel(page: WorkflowsPage): void {
 /** The presses that change the steps or open a menu that does. */
 const CHANGES: ReadonlySet<string> = new Set(["word", "step-menu", "add", "split", "path-add", "when-done", "when-off", "auto-back"]);
 
+function askAssistant(page: WorkflowsPage, flow: Workflow): void {
+  document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: page.host.pluginId, title: t.text("workflows.directory.name") },
+    object: { kind: "workflow", id: flow.workflow_id, title: flow.title || t.text("workflows.page.untitled"), version: String(flow.revision) } } }));
+}
+
 function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
   const { ui, nav } = page, { wf, step = "", item } = button.dataset, menu = ui.menu, about = { step, ...(item === undefined ? {} : { item }) };
   /** The run a step stands in: the whole, or the small one of the thing that is open. */
@@ -467,7 +522,12 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
   if (button.dataset.wfOpen) return run(openFlow(page, button.dataset.wfOpen));
   if (startPressed(page, button, handsOf(page))) return;
   switch (wf) {
-    case "new": return run(page.api<{ workflow: Workflow }>("", { title: "", steps: [] }).then(async ({ workflow }) => { await readList(page); await openFlow(page, workflow.workflow_id); page.settled(() => page.view.querySelector<HTMLElement>("[data-wf-query]")?.focus()); }));
+    case "new": return run(beginFlow(page));
+    case "list": {
+      closeFlow(page);
+      page.root.querySelector<HTMLElement>('[data-wf="new"]')?.focus();
+      return;
+    }
     case "more-list": return run(readList(page, true).then(() => drawList(page)));
     case "more-runs": return run(readRuns(page, ui.flow!.workflow_id, true).then(() => drawRun(page)));
     case "start": return run(start(page));
@@ -483,8 +543,11 @@ function pressed(page: WorkflowsPage, button: HTMLElement): unknown {
     case "open-made": { const made = place?.steps.find(one => one.step_id === step)?.subject; if (made) page.host.openItem(made.owner, made.id); return; }
     case "talk": { const open = place?.steps.find(one => one.step_id === step)?.open; if (open) openAgentWork(page.host, open); return; }
     // The conversation starts with this workflow in hand; what to build is the person's to say.
-    case "ask-assistant": { const flow = ui.flow!; document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { new: true, source: { surface: page.host.pluginId, title: t.text("workflows.directory.name") },
-      object: { kind: "workflow", id: flow.workflow_id, title: flow.title || t.text("workflows.page.untitled"), version: String(flow.revision) } } })); return; }
+    case "ask-assistant": return ui.flow ? askAssistant(page, ui.flow) : run(createFlow(page));
+    case "providers": {
+      page.view.querySelector<HTMLElement>("[data-wf-providers] button")?.focus();
+      return;
+    }
     case "fold": ui.folds = { ...ui.folds, [foldKey(step, item)]: button.getAttribute("aria-expanded") !== "true" }; return drawFlow(page);
     case "run": return run(readRun(page, button.dataset.run!).then(found => {
       if (nav !== page.nav) return;
@@ -688,6 +751,17 @@ function wire(page: WorkflowsPage): void {
   root.addEventListener("keydown", event => {
     if (composing(event)) return;
     const target = event.target as HTMLElement;
+    if (event.key === "Escape" && !event.defaultPrevented && !ui.menu && !ui.flow && page.view.contains(target)) {
+      event.preventDefault();
+      if (ui.query || ui.within) {
+        const search = page.view.querySelector<HTMLInputElement>("[data-wf-query]")!;
+        if (ui.query) search.value = ui.query = "";
+        else ui.within = null;
+        refreshPicker(page);
+        search.focus();
+      } else page.view.querySelector<HTMLButtonElement>('[data-wf="list"]')?.click();
+      return;
+    }
     if (event.key === "Enter" && target.matches("[data-wf-title]")) { event.preventDefault(); target.blur(); return; }
     const step = target.closest<HTMLElement>("[data-wf-step]")?.dataset.wfStep, by = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
     if (event.altKey && by && step && ui.flow && !isLive(ui) && !ui.past) {

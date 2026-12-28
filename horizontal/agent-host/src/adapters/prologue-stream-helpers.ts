@@ -1,6 +1,6 @@
 import type { AgentCapabilityWords, AgentRunOffer, AgentStopCategory, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TokenCount as PrologueTokenCount } from "@prologue/sdk";
-import type { AgentUsageCoverage, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentListedText, AgentUsageCoverage, AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueUsageReceipt } from "../inference.js";
 import { closeInputs } from "./prologue-inputs.js";
 import type { PrologueApprovalWaiting, PrologueEvent, PrologueStreamState } from "./prologue-stream.js";
@@ -207,13 +207,13 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-/** Project only a completed content read of an exact frozen material. Never put general tool arguments in activity. */
+/** Project only a completed content read of an exact frozen material, or of a text one of them lists. Never put general tool arguments in activity. */
 export function roundMaterialReads(frozen: Pick<AgentFrozenStart, "text_materials" | "action_tools">) {
   const materials = frozen.text_materials.flatMap(item => [item, ...(item.overflow_materials ?? [])]);
   const tools = frozen.action_tools?.length ? actionToolRefs(frozen.action_tools) : undefined;
   type Receipt = Record<string, unknown>;
   type Match = (receipt: Receipt) => string | undefined;
-  const pending = new Map<number, string | Match>();
+  const pending = new Map<number, string | AgentListedText | Match>();
 
   function materialRead(input: Receipt, receipt: Receipt): string | undefined {
     if (input.mode !== "text" || receipt.state !== "ok" || typeof receipt.text !== "string") return;
@@ -237,7 +237,8 @@ export function roundMaterialReads(frozen: Pick<AgentFrozenStart, "text_material
       if (!args) return;
       if (name === ROUND_TEXT_READER) {
         const material = materials.find(item => item.material_id === args.id);
-        if (material?.material_id) pending.set(sequence, material.material_id);
+        const read = material?.material_id ?? frozen.text_materials.flatMap(item => item.lists ?? []).find(item => item.id === args.id);
+        if (read) pending.set(sequence, read);
         return;
       }
       const gateway = name === GATEWAY_TOOLS.read;
@@ -250,16 +251,18 @@ export function roundMaterialReads(frozen: Pick<AgentFrozenStart, "text_material
         pending.set(sequence, receipt => knowledgeRead(input, receipt));
       }
     },
-    finish(sequence: number, content: string, completed: boolean) {
+    finish(sequence: number, content: string, completed: boolean): Pick<AgentToolActivity, "read_material_id" | "read_listed"> {
       const read = pending.get(sequence);
       pending.delete(sequence);
-      if (!read || !completed) return;
-      if (typeof read === "string") return read;
+      if (!read || !completed) return {};
+      if (typeof read === "string") return { read_material_id: read };
+      if (typeof read !== "function") return { read_listed: { ...read } };
       // Owner reads identify the exact reference and revision in their JSON receipt.
       try {
         const receipt = record(JSON.parse(content));
-        return receipt && read(receipt);
-      } catch { return; }
+        const read_material_id = receipt && read(receipt);
+        return read_material_id ? { read_material_id } : {};
+      } catch { return {}; }
     },
   };
 }

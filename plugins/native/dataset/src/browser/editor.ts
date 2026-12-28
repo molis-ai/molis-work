@@ -184,6 +184,7 @@ function createSaver(page: DatasetPage) {
 
   const queueSave = () => {
     const seq = s.editorSeq;
+    page.el.bench.removeAttribute("data-stage-new");
     s.editRev += 1;
     s.saveError = null;
     s.autosave?.markDirty();
@@ -257,6 +258,7 @@ export function installEditor(page: DatasetPage): void {
 
   page.fillEditor = async (record) => {
     scope.assertCurrent();
+    page.el.bench.removeAttribute("data-stage-new");
     clearTimeout(s.saveTimer);
     s.editRev = s.savedRev = 0;
     s.saveError = null;
@@ -293,6 +295,7 @@ export function installEditor(page: DatasetPage): void {
     s.selected = s.read = null;
     saveWatcher.dispose();
     s.autosave = null;
+    el.bench.removeAttribute("data-stage-new");
     el.bench.setAttribute("data-expanded", "false");
     el.workspace.hidden = true;
     // The list stops marking the closed table at once, before any refresh of the list arrives.

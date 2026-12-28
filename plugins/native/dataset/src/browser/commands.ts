@@ -57,6 +57,7 @@ async function createTable(page: DatasetPage): Promise<void> {
   // Typed on in the table still open while the new one was made: that is stored before it gives way.
   if (page.s.editRev !== left && !await leaveEditing(page)) return;
   await page.fillEditor(await page.readRows(payload.dataset.id));
+  if (page.s.selected?.id === payload.dataset.id && !page.s.editRev) page.el.bench.setAttribute("data-stage-new", "");
   page.placed({ verb: "created", title: datasetDisplayTitle(payload.dataset), object: { kind: "dataset", id: payload.dataset.id } });
 }
 

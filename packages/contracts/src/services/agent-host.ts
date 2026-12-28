@@ -216,7 +216,7 @@ export { agentWriteCheckerActions, type AgentWriteChecker, type AgentWriteChecke
 export { memoryStorePlace } from "./agent-host-memory.js";
 export type { AgentMemoryExecutionControl, AgentMemoryPageQuery, AgentMemoryPage, AgentMemoryEntry, AgentMemoryMeta, AgentMemoryCandidateEntry, AgentPinnedMemory, AgentRecalledMemory, AgentMemoryRecallFact, AgentMemoryUseReceipt, AgentMemoryCapability, AgentMemoryCandidateCapability,
   AgentMemoryCaller, AgentMemoryMutation, AgentMemoryChange, AgentMemoryPreviewMutation, AgentMemorySourceRef, AgentMemorySourceIdentity, AgentMemorySourceSnapshot, AgentMemorySourceRequest, AgentMemoryPromotionIdentity, AgentMemoryPromotionRequest, AgentMemoryPromotion, AgentMemoryScopePreview, AgentMemoryBatchPreview, AgentMemoryClearResult } from "./agent-host-memory.js";
-export { agentSubagentCommandSchema, agentHostCapabilities, type AgentHostCapabilityId } from "./agent-host-capabilities.js";
+export { agentSubagentCommandSchema, agentHostCapabilities } from "./agent-host-capabilities.js";
 
 // ── agent-host-builder.ts ──
 

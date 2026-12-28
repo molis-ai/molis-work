@@ -253,7 +253,7 @@ test("extracts aliases, import options, and template interpolations without stri
     'const templateText = `import("@scope/template-text") ${"import(\'@scope/quoted\')"}`;',
     '// import("@scope/line-comment");',
     '/* import("@scope/block-comment"); */',
-    'type Events = import("../platform/storage.js").StoredModuleEvent[];',
+    'type Events = import("../platform/storage.js").StorageSpace[];',
     'const concatenated = import("@scope/prefix" + packageName);',
   ].join("\n");
 

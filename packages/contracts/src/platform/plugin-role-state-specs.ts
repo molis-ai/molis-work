@@ -235,7 +235,8 @@ export const PRESENTATION_FIELD_ROLES = ["title", "status", "summary", "excerpt"
   "actor", "activity", "origin", "version", "relation", "children", "judgment", "held_in"] as const;
 /**
  * `activity` is one sentence of what happened last, a `TextRef` the owner gives (a row's second line reads `actor`, `activity` and the time,
- * MLN-23). `judgment` is a `PresentationJudgment`, `held_in` a `PresentationHeldIn`. Other values are the owner's plain JSON.
+ * MLN-23). `judgment` is `{ label, reason? }`, both `TextRef`s: the owner's call on the
+ * thing, whose `reason` may be a `literal` sentence the owner writes. `held_in` is a `PresentationHeldIn`. Other values are the owner's plain JSON.
  */
 export type FieldRole = (typeof PRESENTATION_FIELD_ROLES)[number];
 

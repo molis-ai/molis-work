@@ -621,6 +621,3 @@ export const agentHostCapabilities = {
         request: { type: "object", required: ["review_id"], properties: { review_id: { type: "string" } } }, receipt: { anyOf: [object, { type: "null" }] } } } } },
   } as ActionDefinition<[session: AgentSessionRef, run: AgentRunRef], Array<{ request: AgentReviewRequest; receipt: AgentReviewReceipt | null }>>,
 } as const;
-
-export type AgentHostCapabilityId =
-  (typeof agentHostCapabilities)[keyof typeof agentHostCapabilities]["capability_id"];

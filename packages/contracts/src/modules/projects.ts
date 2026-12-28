@@ -89,13 +89,7 @@ export interface ProjectPluginRegistry {
   requires?(pluginId: ProjectPluginId): readonly ProjectPluginId[];
 }
 
-export interface AddProjectPluginInput {
-  project_id: string;
-  plugin_id: ProjectPluginId;
-  actor_id: string;
-}
-
-export interface RemoveProjectPluginInput {
+export interface ProjectPluginInput {
   project_id: string;
   plugin_id: ProjectPluginId;
   actor_id: string;
@@ -391,8 +385,8 @@ export interface ProjectsQueryApi {
 }
 
 export interface ProjectsCommandApi {
-  addProjectPlugin(input: AddProjectPluginInput): ProjectPluginId[];
-  removeProjectPlugin(input: RemoveProjectPluginInput): ProjectPluginMembership;
+  addProjectPlugin(input: ProjectPluginInput): ProjectPluginId[];
+  removeProjectPlugin(input: ProjectPluginInput): ProjectPluginMembership;
   /**
    * Every change in one transaction; the personal space is a partition like any project here. Partition and actor are supplied by the
    * trusted entry. Single-user local writes do not block on stale `expected_revision`.

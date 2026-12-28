@@ -65,7 +65,7 @@ Declare a view with `slot: "home"` when the platform's looks for `presentation.b
 - It runs in its own frame with your page's own grants, as a side view does. Read with `host.invokeAction` inside `host.scope.whenVisible`, and list the view in the `invalidates` of the actions that change what it shows.
 - Open one of your items from it with `host.openItem`, as a side view does. Show what matters at a glance, and leave work that takes several steps to your own page.
 
-[`examples/plugin-sample`](../../examples/plugin-sample/client.mjs) draws one (`mountGlance`).
+The sample plugin (`examples/plugin-sample`) draws one (`mountGlance`).
 
 ## Your plugin and AI
 

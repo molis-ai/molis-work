@@ -107,9 +107,10 @@ test("MLN-08: the project menu keeps the name and the current matter through cre
     assert.equal(await evaluate("document.querySelectorAll('[data-system-owner=matters],[data-system-owner=work-item]').length"), 0);
     assert.ok(await evaluate(`(() => {
       const panel = document.querySelector('[data-project-panel]').getBoundingClientRect();
+      const title = document.querySelector('[data-ml-path] [data-stop=now] .mt-title').getBoundingClientRect();
       return [...document.activeElement.form.elements].every(el => {
         const box = el.getBoundingClientRect();
-        return box.left >= panel.left && box.right <= panel.right && box.width >= 44;
+        return box.top >= title.bottom && box.left >= panel.left && box.right <= panel.right && box.width >= 44;
       });
     })()`));
     if (process.env.MATTERS_SHOTS) {

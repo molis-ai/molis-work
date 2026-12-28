@@ -71,7 +71,7 @@ body[data-writing] .mt-rail .mt-stop:not([data-stop=now]){opacity:.45;transition
 .ml-path .mt-stop[data-stop=now]>i{width:12px;height:12px;margin:-6px 0 0 -6px}
 .ml-path .mt-stop:is([data-stop=now],[data-stop=just])>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;line-height:22px;font-size:13px}
 .ml-path .mt-lead{display:contents;font-size:inherit}.ml-path .mt-lead>b{grid-area:1/1}.ml-path .mt-lead>time{grid-area:1/2}
-.ml-path .mt-heading{grid-area:2/1/3/-1;min-width:0}.ml-path .mt-title{font-size:20px;margin:5px 0}
+.ml-path .mt-heading{grid-area:2/1/3/-1;min-width:0}.ml-path .mt-heading:first-child{grid-row:1}.ml-path .mt-title{font-size:20px;margin:5px 0}
 .ml-path :is(.mt-ways,.mt-day,.mt-inside,.mt-inline,[data-mt-details]){grid-column:1/-1;min-width:0}
 .ml-path [data-mt-details]{justify-self:start}.ml-path .mt-progress{grid-template-columns:minmax(0,1fr) auto;gap:0 6px}
 .ml-path .mt-progress span{grid-area:1/1/2/-1}.ml-path .mt-progress time{order:0;margin:0}

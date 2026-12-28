@@ -274,6 +274,30 @@ test("S-agent-handout an attachment that is no longer there keeps nothing back: 
   assert.match(answer.replaceAll("\\", ""), /"left_out":\["色板资料"\]/u);
 });
 
+for (const ended of [false, true]) test(`S-agent-handout what the person says for a part ${ended ? "that has ended" : "they are at work in themselves"} is kept for it whatever turn goes on with it, and what they attached that could not go is named then`, { timeout: 60_000 }, async t => {
+  const mine = Promise.withResolvers<void>(), asked: string[] = [];
+  t.after(() => mine.resolve());
+  let part = "", at = 0, kept = "", answer = "";
+  const b = await bench(t, { assistant: [() => HAND, () => "交出去了。", () => "蓝色好了。", () => PASS(part), said => { kept = answered(said); return "知道了。"; }, () => MORE(part, "按他们说的改"), said => { answer = answered(said); return "让它改了。"; }, () => "都好了。"],
+    maker: [() => "蓝色好了。", ...(ended ? [] : [async () => { at++; await mine.promise; return "标题好了。"; }]), said => { asked.push(said); return "好了。"; }] });
+  const id = await b.say("把按钮改成蓝色");
+  await b.allow(id);
+  await b.ended(id, 2);
+  part = (await b.part(id))!.work_id;
+  if (!ended) { await theyAsk(b, part, "THEIRS 标题也改"); await until(() => at === 1, "their own round"); }
+  b.kept_from_ai.on = true;
+  await b.send("WORDS 按这份资料来", { work_id: id, materials: [{ material_id: "m", kind: "text", title: "色板资料", text: "OBJECT_TEXT", explicit: true, object: { kind: "note", id: "n1" } }] });
+  await b.ended(id, 3);
+  assert.match(kept, /is kept for it as they wrote it/u);
+  mine.resolve();
+  if (!ended) await until(async () => (await there(b, part)).at(-1)!.ended_at, "the end of their round");
+  await b.say("继续", id);
+  await until(() => asked.length === 1, "the call-back");
+  assert.deepEqual([count(asked[0]!, "WORDS"), count(asked[0]!, "OBJECT_TEXT")], [1, 0]);
+  await until(() => answer, "the answer");
+  assert.match(answer.replaceAll("\\", ""), /"left_out":\["色板资料"\]/u);
+});
+
 test("S-agent-handout what the person sends to a part themselves stays theirs when its round ends without reading it: it waits there, attachments included", { timeout: 60_000 }, async t => {
   const held = Promise.withResolvers<void>();
   t.after(() => held.resolve());

@@ -366,13 +366,12 @@ export class Dispatches {
           const owed = owedNow(handout), all = [...await Promise.all(owed.map(({ original }) => standing(scene, from, original))), ...(fresh ? [fresh] : [])];
           if (!all.length) throw refusal.nothingSaid();
           const { left_out: missing = [], ...original } = all.reduce((before, one) => together(before, one)), { run, node_id, theirs } = await atWork(part, steps);
-          if (!run && !node_id && !theirs) throw refusal.ended();
           const { skills = [], ...now } = original, there = run !== undefined && await scene.tell!(part, now, run, saidOnce(id, now), assertCurrent)
             .then(() => true, error => { if ((error as { code?: unknown } | undefined)?.code === "agent.message_closed") return false; throw error; });
           // It is there, whatever may be done from here on, and whether that round read it is seen as the part is called back. What found no round is kept for it.
           await keep(there ? () => {} : assertCurrent, before => ({ ...before, ...withSaid(before, now), ...(there ? passed(before, node_id) : {}),
-            unheard: [...(before.unheard ?? []).filter(one => !owed.some(taken => sameWords(taken, one))), there ? { run_id: run.run_id, original: now } : { original }] }));
-          if (!there) throw refusal.noRound();
+            unheard: [...(before.unheard ?? []).filter(one => !owed.some(taken => sameWords(taken, one))), there ? { run_id: run.run_id, original: now } : { original: { ...original, ...(missing.length ? { left_out: missing } : {}) } }] }));
+          if (!there) throw node_id || theirs ? refusal.noRound() : refusal.ended();
           left_out = [...missing, ...skills.map(({ title }) => title)];
         }
         return { ...await view(scene.conversation(id) ?? part, handout, await boards.read(board)), ...(left_out.length ? { left_out } : {}) };

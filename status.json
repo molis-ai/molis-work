@@ -1,6 +1,6 @@
 {
-  "revision": "f38ae6fc0e3b0a62d5058bd963aeefa9ca56ee2d",
-  "generatedAt": "2026-12-28T20:31:14Z",
+  "revision": "c84b0a0ae6411cf55046a00de405344699a96586",
+  "generatedAt": "2026-12-28T20:42:09Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 5,
@@ -8981,7 +8981,7 @@
           "contract": "113.3",
           "status": "待合入",
           "summary": "113 和 113.1 已整批合入，创作台角色、设置、隔离沙箱及统一权限底座已有主线依据。113.3 的权限整改也已部分合入。第四波门禁 #2811 与规则整理 #2859 已合入，仍需核实 113.3 全部范围的合入或正式移交记录。此条件用于 114-8 最终验收。",
-          "url": "https://github.com/molis-ai/molis-work/blob/f38ae6fc0e3b0a62d5058bd963aeefa9ca56ee2d/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
+          "url": "https://github.com/molis-ai/molis-work/blob/c84b0a0ae6411cf55046a00de405344699a96586/specs/post-anticorruption-roadmap/reference/external-prerequisites.md#prereq-114-8"
         }
       ]
     },
@@ -10115,22 +10115,6 @@
     {
       "number": 2668,
       "title": "按 Billing 个人套餐权益统一 Work 同步额度与 D1 原子计量"
-    },
-    {
-      "number": 4161,
-      "title": "归档 Work 与 Prologue 平台执行逻辑分叉审查及阶段一证据"
-    },
-    {
-      "number": 4219,
-      "title": "插件动作在同步和异步准入前都保留原取消原因"
-    },
-    {
-      "number": 4220,
-      "title": "冲突原因变化时从最新首页继续同步列表"
-    },
-    {
-      "number": 4221,
-      "title": "让插件问卷与 Agent 按相同精度判断时刻边界"
     },
     {
       "number": 4226,

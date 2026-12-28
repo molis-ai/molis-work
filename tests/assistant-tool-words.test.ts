@@ -290,7 +290,7 @@ const STEP_WORDS = [
   ["delegate-follow-up", ["请子任务修改", "正在请子任务修改", "已请子任务修改"], ["request a revision from a sub-task", "Requesting a revision from a sub-task", "Requested a revision from a sub-task"]],
   ["delegate-stop", ["停止子任务", "正在停止子任务", "已停止子任务"], ["stop a sub-task", "Stopping a sub-task", "Stopped a sub-task"]],
   ["memory-keep", ["记下你的要求", "正在记下你的要求", "已记下你的要求"], ["remember your request", "Saving your request to memory", "Remembered your request"]],
-  ["memory-list", ["查看已保存记忆", "正在查看已保存记忆", "已查看已保存记忆"], ["review saved memories", "Reviewing saved memories", "Reviewed saved memories"]],
+  ["memory-list", ["查看记忆", "正在查看记忆", "已查看记忆"], ["look at memories", "Looking at memories", "Looked at memories"]],
   // Memory V0 (#2020): forgetting from a round switches the memory off, and a suggestion stays a candidate until the person accepts it.
   ["memory-forget", ["停用一条记忆", "正在停用一条记忆", "已停用一条记忆"], ["switch off a memory", "Switching off a memory", "Switched off a memory"]],
   ["memory-suggest", ["建议保存记忆", "正在提交记忆建议", "已提交记忆建议，等待确认"], ["suggest a memory", "Suggesting a memory", "Suggested a memory for your approval"]],

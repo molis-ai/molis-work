@@ -37,6 +37,8 @@ test("the project list stands in the workbench's frame: its strip, its stage, an
   assert.match(header, /data-act="new" aria-label="新建项目"/, "a phone shows only the icon, so the link carries its name");
   assert.doesNotMatch(header, /mw-caption|\/settings\/|data-side-tool/, "what is the person's own is behind their circle, what opens beside is by the input");
   assert.match(bar, /class="mw-bar-circle" aria-label="个人与设置"[^>]*data-account-link[^>]*data-bar-you/);
+  const personalMenu = html.split("<template data-account-menu-rows>")[1]!.split("</template>")[0]!;
+  assert.ok(personalMenu.includes('href="/projects/personal/?openPlugin=sessions"'), "the chooser opens session history in personal space");
   assert.match(html, /<template data-account-menu-rows>[\s\S]*?href="\/settings\/memory"[\s\S]*?href="\/settings\/kit"[\s\S]*?href="\/settings\/appearance"[\s\S]*?<\/template>/);
   const tool = bar.split("<button ").find(part => part.split(">")[0]!.includes('data-side-tool="tasks"'));
   const block = html.split("<section ").find(part => part.split(">")[0]!.includes('data-side-block="tasks"'));

@@ -10,6 +10,21 @@
     "coding.reading.check-failed-before": "Failed before the changes",
     "coding.reading.not-authorized": "No permission",
     "coding.reading.interrupted": "Interrupted",
+    "coding.reading.memories": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "looked at {count} memory",
+        "other": "looked at {count} memories"
+      }
+    },
+    "coding.reading.memories-step": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Looked at {count} memory",
+        "other": "Looked at {count} memories"
+      }
+    },
+    "coding.reading.memories-which": "See which ones",
     "coding.reading.unavailable": "Unavailable at the time",
     "coding.reading.checked-done": "Verified as completed · {what}",
     "coding.reading.checked-failed": "Verified as failed · {what}",

@@ -86,13 +86,14 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     globalThis.molisWorkRequest.toast(toast,null,display,{ms:5000});
     if(partial===true){toast.setAttribute("data-mw-state","partial");toast.classList.remove("is-error");}
   };
+  const dropTitle=value=>[...value.slice(0,160)].slice(0,80).join("");
   globalThis.molisWorkShelfRefresh=(detail)=>{
     if(detail?.from){
       // Dropped from another app: it arrives from where it was let go, or from the window's edge nearest to that.
       const {from,...landed}=detail,width=160,height=34,hold=(value,most)=>Math.max(0,Math.min(value,most));
       detail=landed;
       document.dispatchEvent(new CustomEvent("molis-work:transfer-animate",{detail:{to:{kind:"shelf"},count:landed.item_ids.length,
-        from:{layout:"chip",title:from.title.slice(0,80),rect:{x:hold(from.x-width/2,innerWidth-width),y:hold(from.y-height/2,innerHeight-height),width,height}}}}));
+        from:{layout:"chip",title:dropTitle(from.title),rect:{x:hold(from.x-width/2,innerWidth-width),y:hold(from.y-height/2,innerHeight-height),width,height}}}}));
     }
     relayShelfEvent("molis:shelf-refresh",detail);
   };
@@ -104,11 +105,12 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     const word=(key,args)=>globalThis.t.text(key,args);
     // The Assistant cancels the event when it has taken what came with it; a page without one takes nothing.
     const given=detail=>!document.dispatchEvent(new CustomEvent("molis:assistant-open",{cancelable:true,detail}));
-    let reason;
+    let reason,cleanupFailed=false;
     try{
       if(text){
-        if(given({ask:true,materials:[{title:text.split("\\n",1)[0].slice(0,80),text}]}))return;
-        await request(shelf+"/items",{method:"POST",body:{text}});
+        if(given({ask:true,materials:[{title:dropTitle(text.split("\\n",1)[0]),text}]}))return;
+        // The intended destination was a message draft, so a URL must not fetch a page on this detour.
+        await request(shelf+"/items",{method:"POST",body:{text,capture:false}});
         reason=word("workbench.desktop-shelf.no-message-box");
       }else{
         const {materials,results}=await request(shelf+"/"),files=[],read=[];
@@ -129,11 +131,21 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
           read.push(id);
         }
         if(files.length&&!given({ask:true,files}))reason=word("workbench.desktop-shelf.no-message-box");
-        else if(transit)await Promise.allSettled(read.map(id=>request(item(id)+"/delete",{method:"POST",body:{}})));
+        else if(transit){
+          const removed=await Promise.allSettled(read.map(id=>request(item(id)+"/delete",{method:"POST",body:{}})));
+          cleanupFailed=removed.some(answer=>answer.status==="rejected");
+        }
       }
-    }catch(error){reason=request.text(error);}
+    }catch(error){
+      if(text){
+        request.toast(document.querySelector("[data-settings-toast], [data-toast]"),null,word("workbench.desktop-shelf.add-failed"),{ms:8000});
+        return;
+      }
+      reason=request.text(error);
+    }
     globalThis.molisWorkShelfRefresh?.({item_ids:[]});
-    if(reason)request.toast(document.querySelector("[data-settings-toast], [data-toast]"),null,word("workbench.desktop-shelf.left-on-shelf",{reason}),{ms:8000});
+    const message=[reason&&word("workbench.desktop-shelf.left-on-shelf",{reason}),cleanupFailed&&word("workbench.desktop-shelf.transit-not-removed")].filter(Boolean).join("\\n");
+    if(message)request.toast(document.querySelector("[data-settings-toast], [data-toast]"),null,message,{ms:8000});
   };
   let lastHostReconnect=0;
   globalThis.molisWorkHostReconnected=()=>{
@@ -200,19 +212,32 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
     const startShelfPreferences=()=>{
       const invoke=settings=>globalThis.__TAURI__.core.invoke("shelf_sync_device_preferences",{settings});
       if(document.body.hasAttribute("data-account-entry")){void invoke(null).catch(()=>{});return;}
-      let stream, current, running, stopped=false;
+      let stream, current, running, stopped=false, applying=Promise.resolve();
       const stop=()=>{stream?.close();stream=undefined;current?.abort();};
+      // A native update already in flight cannot be aborted. Apply newer values after it, or clear them on exit.
+      const apply=(settings,signal)=>{
+        const next=applying.then(async()=>{
+          if(signal.aborted)return false;
+          await invoke(settings);
+          return !signal.aborted;
+        });
+        applying=next.catch(()=>false);
+        return next;
+      };
       const read=async()=>{
-        if(stopped||globalThis.molisWorkAccountTransition?.preparing)return;
+        if(stopped||globalThis.molisWorkAccountTransition?.preparing)return false;
         current?.abort();
         const controller=current=new AbortController(),signal=controller.signal;
         try{
           const {values}=await globalThis.molisWorkRequest("/api/platform/shelf/preferences/read",{method:"POST",body:{keys:["shelf.hotkeys","shelf.drop_wheel"]},signal});
           const hotkeys=values.find(item=>item.key==="shelf.hotkeys"&&item.state==="ok");
           const wheel=values.find(item=>item.key==="shelf.drop_wheel"&&item.state==="ok");
-          if(signal.aborted||!hotkeys||typeof wheel?.value!=="boolean")return;
-          await invoke({hotkeys:hotkeys.value,drop_wheel_enabled:wheel.value});
-        }catch(error){if(!signal.aborted&&[401,403,404,503].includes(error.status))await invoke(null).catch(()=>{});}
+          if(signal.aborted||!hotkeys||typeof wheel?.value!=="boolean")return false;
+          return await apply({hotkeys:hotkeys.value,drop_wheel_enabled:wheel.value},signal);
+        }catch(error){
+          if(!signal.aborted&&[401,403,404,503].includes(error?.status))await apply(null,signal).catch(()=>{});
+          return false;
+        }
       };
       const refresh=()=>running=read();
       const watch=()=>{
@@ -223,9 +248,17 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
         }});
         void refresh();
       };
-      globalThis.molisWorkRefreshShelfPreferences=refresh;
+      globalThis.molisWorkRefreshShelfPreferences=async()=>{
+        // The same write can also trigger an invalidation. Report what the newest refresh actually applied.
+        let requested=refresh();
+        while(!await requested){
+          if(stopped||requested===running)return false;
+          requested=running;
+        }
+        return true;
+      };
       addEventListener("pagehide",()=>{stopped=true;stop();},{once:true});
-      globalThis.molisWorkAccountTransition?.page(document.body,async()=>{stop();},async()=>{stopped=true;stop();await running;await invoke(null);},watch);
+      globalThis.molisWorkAccountTransition?.page(document.body,async()=>{stop();},async()=>{stopped=true;stop();await running;await applying;await invoke(null);},watch);
       watch();
     };
     if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",startShelfPreferences,{once:true});else startShelfPreferences();

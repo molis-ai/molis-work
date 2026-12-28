@@ -151,6 +151,7 @@ class FakeElement {
   classList = new FakeClassList();
   hidden = false;
   disabled = false;
+  checked = false;
   tabIndex = 0;
   draggable = false;
   offsetWidth = 60;
@@ -622,10 +623,33 @@ test("P1-39 directory paste-clip and sample surface failures via molisWorkReques
   await directory.dispatch(new FakeEvent("click", { target: pasteBtn }));
   assert.equal(shown.length, 0, "abort errors stay quiet");
 
+  page.host.pickMaterialText = undefined;
+  realm.navigator.clipboard.readText = async () => { throw pasteError; };
+  await directory.dispatch(new FakeEvent("click", { target: pasteBtn }));
+  assert.equal(shown[0]?.error, pasteError);
+  shown.length = 0;
   lifetime.alive = false;
   page.host.pickMaterialText = async () => { throw pasteError; };
   await directory.dispatch(new FakeEvent("click", { target: pasteBtn }));
   assert.equal(shown.length, 0, "disposed view writes nothing");
+});
+
+test("Shelf ignores a file URL but accepts notes starting with File:", async () => {
+  const { doc, page } = makeShelfFixture();
+  const stopped = new Error("request received");
+  const sent: unknown[] = [];
+  const { realm } = makeRealm(doc, async (_, options) => {
+    sent.push((options?.body as { text: string }).text);
+    throw stopped;
+  });
+  const { shelveClipboard } = await loadShelfModule<{ shelveClipboard(p: typeof page): Promise<void> }>("admit", realm);
+  page.host.pickMaterialText = async () => "file:///tmp/my%20notes.md";
+  await shelveClipboard(page);
+  assert.equal(sent.length, 0);
+  const note = "File: meeting notes\n  keep the indentation";
+  page.host.pickMaterialText = async () => note;
+  await assert.rejects(shelveClipboard(page), error => error === stopped);
+  assert.deepEqual(sent, [note]);
 });
 
 test("P1-39 document paste hotkey surfaces clipboard failures and ignores abort", async () => {
@@ -753,6 +777,69 @@ test("P1-39 confirm choices render keyboard-usable button[role=radio] with rovin
   const home = new FakeEvent("keydown", { key: "Home" });
   await radios[2]!.dispatch(home);
   assert.equal(page.pending.option, "en");
+  page.pending = { recipe: "translate", option: null, shortcut: { id: "quick", name: "Review", kinds: ["text"] } } as never;
+  fillConfirm(page);
+  assert.equal(seg.querySelectorAll('[role="radio"]').length, 0);
+  page.pending = { recipe: "translate", option: "zh", shortcut: null };
+  fillConfirm(page);
+  assert.equal(seg.querySelectorAll('[role="radio"]').length, 3);
+  assert.equal(seg.querySelector('[aria-checked="true"]')?.dataset.shelfChoiceId, "zh");
+});
+
+test("Shelf JSON preview preserves large numbers, repeated keys and source formatting", async () => {
+  const { realm } = makeRealm(new FakeDocument(), async () => ({}));
+  const { reading } = await loadShelfModule<{ reading: { render(item: { name: string }, text: string): string } }>("preview", realm);
+  const raw = '{ "id": 9007199254740993, "id": 12, "ratio": 1.200 }';
+  const result = reading.render({ name: "sample.json" }, raw);
+  assert.ok(result.includes("9007199254740993"));
+  assert.ok(result.includes("1.200"));
+  assert.equal(result.match(/id/gu)?.length, 2);
+});
+
+test("Shelf keeps the saved wheel setting and retries only the desktop refresh", async () => {
+  const doc = new FakeDocument();
+  const root = doc.createElement("section");
+  const notice = doc.createElement("p");
+  notice.hidden = true;
+  notice.setAttribute("data-shelf-apply-error", "");
+  const input = doc.createElement("input");
+  input.setAttribute("data-shelf-drop-wheel", "");
+  root.append(notice, input);
+  doc.body.append(root);
+  let writes = 0, refreshes = 0;
+  const key = "shelf.drop_wheel";
+  const { realm, shown } = makeRealm(doc, async (url, options) => {
+    assert.ok(url.endsWith("/preferences/write"));
+    const { change, expected_revision } = options!.body as { change: { set: boolean }; expected_revision: string };
+    assert.equal(expected_revision, "rev-1");
+    writes++;
+    return { values: [{ key, state: "ok", revision: "rev-2", value: change.set }] };
+  });
+  realm.molisShelfSettingsBridge = {
+    invoke: async () => null,
+    refreshPreferences: async () => ++refreshes > 1,
+  };
+  const page = {
+    api: "/api/platform/shelf", scope: { alive: true, assertCurrent() {} },
+    settings: { drop_wheel_enabled: false },
+    preferences: new Map([[key, { key, state: "ok", revision: "rev-1", value: false }]]),
+  };
+  const { bindDropWheel } = await loadShelfModule<{ bindDropWheel(p: typeof page, s: FakeElement): void }>("settings/save", realm);
+  bindDropWheel(page, root);
+  input.checked = true;
+  await input.dispatch(new FakeEvent("change"));
+  assert.equal(input.checked, true);
+  assert.equal(page.settings.drop_wheel_enabled, true);
+  assert.equal(page.preferences.get(key)?.revision, "rev-2");
+  assert.equal(notice.hidden, false);
+  const reported = shown.find(item => item.target === notice);
+  assert.equal((reported?.error as { recovery?: string })?.recovery, "retry");
+  const retry = reported?.options?.retry;
+  assert.ok(retry);
+  await retry();
+  assert.equal(notice.hidden, true);
+  assert.equal(writes, 1);
+  assert.equal(refreshes, 2);
 });
 
 test("P1-39 settings passes host.scope to requests, surfaces initial load failure with retry, and ignores abort", async () => {

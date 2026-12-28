@@ -11,7 +11,7 @@ import type {
   ShelfItemRecord,
 } from "../contract.js";
 import { icon, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { emptyMaterials, SHELF_GLYPH, glyphForKind, toneForKind } from "./glyphs.js";
+import { clockLabel, emptyMaterials, SHELF_GLYPH, glyphForKind, toneForKind } from "./glyphs.js";
 import { clipLabel, splitDisplayFilename } from "../action-schema.js";
 
 export const SHELF_UI_CONTRIBUTION_ID = "io.molis.work.native.shelf.ui.v1";
@@ -118,7 +118,7 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
           <span class="shelf-confirm-title" data-shelf-confirm-title>${uiText("shelf.confirm.extract-pdf-text")}</span>
           <span class="shelf-confirm-count" data-shelf-confirm-count></span>
         </p>
-        <p class="shelf-confirm-out" data-shelf-confirm-out>${uiText("shelf.ui.creates-pdf-md-your-original")}</p>
+        <p class="shelf-confirm-out" data-shelf-confirm-out>${uiText("shelf.confirm.creates-name-your-original-file", { name: "pdf.md" })}</p>
         <div class="shelf-choice" data-shelf-choice hidden>
           <span class="shelf-choice-label" data-shelf-choice-label></span>
           <select class="mw-select" data-shelf-ocr-language aria-label="${uiText("shelf.recipe.extract-text.choice-label")}" hidden></select>
@@ -126,8 +126,8 @@ export function renderShelfWorkbench(model: ShelfListModel): string {
           <span class="shelf-choice-hint" data-shelf-choice-hint aria-live="polite"></span>
         </div>
         <dl class="shelf-facts">
-          <div class="shelf-fact"><dt>${uiText("shelf.ui.read")}</dt><dd data-shelf-fact="read">${uiText("shelf.ui.copies-of-1-material")}</dd></div>
-          <div class="shelf-fact"><dt>${uiText("shelf.ui.write")}</dt><dd data-shelf-fact="write">${uiText("shelf.ui.job-folder-only")}</dd></div>
+          <div class="shelf-fact"><dt>${uiText("shelf.ui.read")}</dt><dd data-shelf-fact="read">${uiText("shelf.confirm.copies-of-count", { count: 1 })}</dd></div>
+          <div class="shelf-fact"><dt>${uiText("shelf.ui.write")}</dt><dd data-shelf-fact="write">${uiText("shelf.confirm.save-a-new-result-keep")}</dd></div>
           <div class="shelf-fact"><dt>${uiText("shelf.ui.network")}</dt><dd data-shelf-fact="network">${uiText("shelf.confirm.off")}</dd></div>
           <div class="shelf-fact"><dt>${uiText("shelf.ui.isolation")}</dt><dd data-shelf-fact="isolation">${uiText("shelf.confirm.on-device-extraction-not-sent")}</dd></div>
         </dl>
@@ -177,13 +177,6 @@ function emptyLine(text: string): string {
   return `<li class="shelf-empty-line" data-shelf-empty>${text}</li>`;
 }
 
-/** DropAgent stamps results H:mm and marks a failed row, both hidden while the row actions show. */
-function clockLabel(stamp: string): string {
-  const when = new Date(stamp);
-  if (Number.isNaN(when.getTime())) return "";
-  return `${when.getHours()}:${String(when.getMinutes()).padStart(2, "0")}`;
-}
-
 /** Keep a file extension visible while the stem yields. URLs stay one run of text. */
 function renderShelfName(name: string, escape: (value: unknown) => string): string {
   const split = splitDisplayFilename(name);
@@ -194,6 +187,8 @@ function renderShelfName(name: string, escape: (value: unknown) => string): stri
 export function renderRow(item: ShelfItemRecord, selected: boolean, p: ShelfUiPrimitives): string {
   const tone = toneForKind(item.kind, item.group);
   const failed = item.status === "failed";
+  const hide = uiText(item.relative_path ? "shelf.rows.hide-from-list-keep-the" : "shelf.rows.hide-record");
+  const remove = uiText(item.relative_path ? "shelf.rows.delete-copy" : "shelf.rows.delete-entry");
   const when = item.group === "result" && !failed ? clockLabel(item.created_at) : "";
   return `<li class="shelf-row${selected ? " is-on" : ""}${failed ? " is-failed" : ""}" data-shelf-item="${p.escape(item.item_id)}" data-shelf-kind="${item.kind}" data-shelf-group="${item.group}" data-shelf-name="${p.escape(item.name)}" role="option" tabindex="-1" aria-label="${p.escape(item.name)}" aria-selected="${selected ? "true" : "false"}" data-shelf-entry>
     <span class="shelf-glyph tone-${tone}">${glyphForKind(item.kind)}</span>
@@ -201,9 +196,9 @@ export function renderRow(item: ShelfItemRecord, selected: boolean, p: ShelfUiPr
     ${when ? `<span class="shelf-when">${when}</span>` : ""}
     ${failed ? `<span class="shelf-status" title="${uiText("shelf.rows.failed")}" aria-label="${uiText("shelf.rows.failed")}">${SHELF_GLYPH.alert}</span>` : ""}
     <span tabindex="-1" class="shelf-ops">
-      <button type="button" tabindex="-1" class="shelf-op" data-shelf-row-action="copy" aria-label="${uiText("shelf.rows.copy")}">${SHELF_GLYPH.copy}</button>
-      <button type="button" tabindex="-1" class="shelf-op" data-shelf-row-action="hide" aria-label="${uiText("shelf.rows.hide-from-list-keep-the")}" title="${uiText("shelf.rows.hide-from-list-keep-the")}">${SHELF_GLYPH.hide}</button>
-      <button type="button" tabindex="-1" class="shelf-op is-danger" data-shelf-row-action="delete" aria-label="${uiText("shelf.rows.delete-copy")}" title="${uiText("shelf.rows.delete-copy")}">${SHELF_GLYPH.trash}</button>
+      ${item.relative_path ? `<button type="button" tabindex="-1" class="shelf-op" data-shelf-row-action="copy" aria-label="${uiText("shelf.rows.copy")}">${SHELF_GLYPH.copy}</button>` : ""}
+      <button type="button" tabindex="-1" class="shelf-op" data-shelf-row-action="hide" aria-label="${hide}" title="${hide}">${SHELF_GLYPH.hide}</button>
+      <button type="button" tabindex="-1" class="shelf-op is-danger" data-shelf-row-action="delete" aria-label="${remove}" title="${remove}">${SHELF_GLYPH.trash}</button>
     </span>
   </li>`;
 }

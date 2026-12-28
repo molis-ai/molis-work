@@ -12790,6 +12790,7 @@
     "workbench.desktop-shelf.invalid-filename": "文件名无效，无法添加。",
     "workbench.desktop-shelf.busy": "正在保存上一项内容，请稍后重试。",
     "workbench.desktop-shelf.left-on-shelf": "未能添加到输入框，内容已保留在置物架中。{reason}",
+    "workbench.desktop-shelf.transit-not-removed": "文件已添加到输入框。未能确认置物架中的临时副本是否已删除。",
     "workbench.desktop-shelf.no-message-box": "这个页面没有助理的输入框。",
     "workbench.desktop-shelf.no-browser-hotkey": "未能读取当前网页。请将 Safari、Chrome 或 Edge 切至前台，再按 {shortcut}。",
     "workbench.desktop-shelf.need-browser-automation": "需要先授权 Molis 控制 {browser}。请在系统设置「隐私与安全性 › 自动化」中开启后重试。",

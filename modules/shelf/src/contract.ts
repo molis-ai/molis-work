@@ -49,7 +49,11 @@ export interface ShelfAiPorts {
     /** The person's own words for this run, and the built-in action they stand in for, if any. */
     shortcut?: Pick<ShelfShortcutAction, "prompt" | "replaces">;
     selection: ShelfModelSelection; files: PluginOwnerFilesReader;
-    sources: readonly { item_id: string; relative_path: string; name: string; kind: ShelfItemKind; mime: string }[];
+    sources: readonly {
+      item_id: string; relative_path: string; name: string; kind: ShelfItemKind; mime: string;
+      /** Pinned at admission. Only these children and these bytes belong to a folder. */
+      folder?: { children: readonly ShelfFolderChild[]; copy_hash: string };
+    }[];
     /** Fewer usable materials than this and the model is not asked. */
     minimum_count: number;
     /** Told once the materials are read and before the model is asked, so a run that then fails can still say which ones it could use. */
@@ -165,6 +169,8 @@ export type ShelfReadable = "yes" | "sensitive" | "reference_only" | "no_ocr" | 
 export interface ShelfItemReadable { readonly device: ShelfReadable; readonly model: ShelfReadable }
 /** An item on a snapshot, marked with who can read it now. Never stored: the readers are this device's. */
 export interface ShelfSnapshotItem extends ShelfItemRecord {
+  /** An edited copy has a different revision from its original, even if the preview looks the same. */
+  readonly edited_hash?: string;
   readonly readable: ShelfItemReadable;
   /** What lies there is text to read as it is: a note, a table, code, a web address. Not a page's or a document's markup. */
   readonly words: boolean;

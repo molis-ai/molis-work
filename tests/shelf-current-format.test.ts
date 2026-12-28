@@ -25,10 +25,14 @@ test("RAC-2376 RAC-2377 W1-18-SHELF-FORMAT-01 current Shelf data reopens, bad en
     const missingArray = JSON.parse(current); delete missingArray.items[0].source_item_ids;
     const missingVerdict = JSON.parse(current); delete missingVerdict.items[0].status;
     const missingChildren = JSON.parse(current); delete missingChildren.items[0].children;
+    const foreignCopy = JSON.parse(current); foreignCopy.items[0].relative_path = "files/another-item/item.md";
+    const malformedKind = JSON.parse(current); malformedKind.items[0].kind = ["markdown"];
+    const malformedChild = JSON.parse(current); malformedChild.items[0].children = [null];
     const renderedFailure = JSON.parse(current); renderedFailure.items[0].failure_reason = "Rendered diagnosis";
     const invalidArguments = JSON.parse(current); invalidArguments.items[0].failure_reason = { code: "shelf.job_failed", text_args: { name: [] } };
     const priorVersion = { version: 1, replication: null, items: [{ item_id: "prior-item", kind: "text", title: "Old" }] };
-    for (const input of [priorVersion, missingDigest, oldSource, missingArray, missingVerdict, missingChildren, renderedFailure, invalidArguments]) {
+    for (const input of [priorVersion, missingDigest, oldSource, missingArray, missingVerdict, missingChildren,
+      foreignCopy, malformedKind, malformedChild, renderedFailure, invalidArguments]) {
       const bytes = JSON.stringify(input); writeFileSync(filename, bytes);
       const reopened = openTestShelfStore(home);
       assert.deepEqual(reopened.snapshot().materials, [], "single corrupted item is isolated and skipped (3C #53)");

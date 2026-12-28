@@ -1,5 +1,6 @@
 import { isProxyConfigurationError } from "@molis-ai/molis-work-contracts/platform/public-address";
 import type { MaterialExtraction, MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { listArg, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfMaterialPorts } from "./contract.js";
 
@@ -118,7 +119,7 @@ export function websiteMarkdown(title: string, url: string, body: string): strin
 
 export function websiteFilename(title: string, url: string): string {
   const seed = title.trim() || hostOf(url) || "page";
-  const safe = seed.replaceAll(/[\\/:*?"<>|\u0000-\u001f]/gu, " ").replace(/\s+/gu, " ").trim().slice(0, 60);
+  const safe = cutHead(seed.replaceAll(/[\\/:*?"<>|\u0000-\u001f]/gu, " ").replace(/\s+/gu, " ").trim(), 60);
   return `${safe || "page"}.md`;
 }
 

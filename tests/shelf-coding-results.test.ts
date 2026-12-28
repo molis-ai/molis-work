@@ -104,6 +104,67 @@ test("W5-01-CODING-11 a refusal of the platform or of Coding reaches the person 
   assert.equal(await code(fakePlatform({ processItems: [other] }, CONSUMED), { version_uuid: other.version_uuid }), "coding.shelf_material_invalid", "a change set whose round is not the one its identity names");
 });
 
+test("receiving a preview checks the fixed version again inside the Shelf file write", async t => {
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { join } = await import("node:path");
+  const { tmpdir } = await import("node:os");
+  const { openTestShelfFiles } = await import("./shelf-direct-actions.js");
+  const { openShelfService } = await import("@molis-ai/molis-work-module-shelf");
+  const home = await mkdtemp(join(tmpdir(), "shelf-receive-"));
+  t.after(() => rm(home, { force: true, recursive: true }));
+  const files = openTestShelfFiles(home);
+  const allowed = new Set(CONSUMED);
+  const platform = fakePlatform({ artifacts: [reportRecord()] }, allowed);
+  const artifacts = platform.artifacts;
+  const original = reportRecord();
+  let latest: typeof original | null = original;
+  let duringWrite = false, checked = false;
+  platform.artifacts = id => {
+    const client = artifacts(id);
+    return { ...client, read(ref) {
+      const record = client.read(ref);
+      if (!duringWrite) return record;
+      assert.equal(checked, true, "recheck the caller before reading the version");
+      assert.deepEqual(ref, REPORT_REFERENCE);
+      return latest;
+    } };
+  };
+  const shelf = openShelfService(files.rootPath(), { ...files, write: run => files.write(writer => {
+    duringWrite = true;
+    checked = false;
+    try { return run(writer); } finally { duringWrite = false; }
+  }) });
+  const { handlers } = await startShelf(platform, shelf);
+  const reference = REPORT_REFERENCE;
+  const copy = await handlerOf(handlers, shelfRuntimeActions.preview).handle(owner, { reference }) as { fingerprint: string };
+  const receive = async (revoke = false) => handlerOf(handlers, shelfRuntimeActions.receive).handle({
+    ...owner,
+    assert_authority_current() {
+      if (!duringWrite) return;
+      checked = true;
+      if (revoke) allowed.clear();
+    },
+  }, { reference, expected_fingerprint: copy.fingerprint });
+  await assert.rejects(receive(true), { code: "artifacts.plugin_incompatible" });
+  assert.equal(allowed.size, 0);
+  allowed.add(original.artifact_type_id);
+  for (const changed of [null, reportRecord({ availability: "unavailable" }), reportRecord({ lifecycle_state: "archived" }),
+    reportRecord({ version_uuid: CHANGESET_REFERENCE.version_uuid })]) {
+    latest = changed;
+    await assert.rejects(receive(), { code: "shelf.unavailable" });
+  }
+  for (const changed of [reportRecord({ content_digest: "new digest" }), reportRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" })]) {
+    latest = changed;
+    await assert.rejects(receive(), { code: "shelf.conflict" });
+  }
+  assert.deepEqual(files.list("files"), []);
+  assert.deepEqual(shelf.snapshot().materials, []);
+  latest = original;
+  await receive();
+  assert.equal(shelf.snapshot().materials.length, 1);
+  assert.equal(shelf.readFile(shelf.snapshot().materials[0]!.item_id).bytes.toString(), REPORT_BODY);
+});
+
 test("F-modules-server-18 Shelf refuses a producer document whose returned reference does not match the requested artifact record", async () => {
   const { shelfRuntimeActionHandlers } = await import("@molis-ai/molis-work-module-shelf/surface");
   const { actionViewFor } = await import("@molis-ai/molis-work-contracts/platform/actions");

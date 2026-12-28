@@ -281,6 +281,10 @@ test("Shelf isolated client boundaries use production UI and real file HTTP", { 
     await waitFor(`document.querySelector('[data-shelf-child="empty.txt"]')`);
     await evaluate(`document.querySelector('[data-shelf-child="empty.txt"]').click()`);
     await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('这份文件是空的。')");
+    assert.equal(await evaluate("!!document.querySelector('[data-shelf-act], [data-shelf-put=\"\"]:not([hidden]), [data-shelf-copy-file]:not([hidden])')"), false, "a child preview never offers to process its whole folder");
+    assert.equal(await evaluate("JSON.parse(document.querySelector('[data-shelf-stage-shell]').dataset.assistantContext).object ?? null"), null);
+    await evaluate("document.body.dispatchEvent(new KeyboardEvent('keydown',{code:'Backspace',key:'Backspace',bubbles:true,cancelable:true}))");
+    assert.equal(requests.includes("POST /api/platform/shelf/items/" + folder.item_id + "/hide"), false);
   });
 });
 
@@ -374,19 +378,24 @@ test("W2-18-SHELF-CACHE-01: owner edits invalidate same-ID text and an earlier f
   const item = await shelf.admit({ filename: "editable.md", bytes: Buffer.from("# Original\n" + "a".repeat(25_000) + "\nORIGINAL_END"), mime: "text/markdown" });
   await evaluate(`window.dispatchEvent(new CustomEvent('molis:shelf-refresh',{detail:{item_ids:[${JSON.stringify(item.item_id)}]}}))`);
   await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('ORIGINAL_END')");
+  const revision = "JSON.parse(document.querySelector('[data-shelf-stage-shell]').dataset.assistantContext).object.version";
+  const original = await evaluate(revision);
   const delayed = delayFile(); t.after(() => delayed.release());
   await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))"); await delayed.started;
   await shelf.writeCopy(item.item_id, "# Current\n" + "b".repeat(25_000) + "\nCURRENT_END", hashBytes(shelf.readFile(item.item_id).bytes));
   await evaluate("window.dispatchEvent(new CustomEvent('molis:shelf-refresh'))");
   await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('CURRENT_END')");
+  assert.notEqual(await evaluate(revision), original);
+  const current = await evaluate(revision);
   delayed.release(); await new Promise(resolve => setTimeout(resolve, 100));
   const text = await evaluate<string>("document.querySelector('[data-shelf-preview]').textContent");
   assert.ok(text.includes("CURRENT_END")); assert.ok(!text.includes("ORIGINAL_END"));
   await evaluate("window.shelfRoot=document.querySelector('[data-shelf=workbench]');shelfRoot.hidden=true");
   await new Promise(resolve => setTimeout(resolve, 50));
-  await shelf.writeCopy(item.item_id, "# Return\nRETURN_END", hashBytes(shelf.readFile(item.item_id).bytes));
+  await shelf.writeCopy(item.item_id, "# Current\n" + "b".repeat(25_000) + "\nREVISED_END", hashBytes(shelf.readFile(item.item_id).bytes));
   await evaluate("shelfRoot.hidden=false");
-  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('RETURN_END')");
+  await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('REVISED_END')");
+  assert.notEqual(await evaluate(revision), current, "an equal-length edit beyond the preview changes the assistant context version");
 });
 
 test("PCSYNC-15: Shelf browser draft typed over a newer owner write is kept in the editor and saved last-write-wins", { timeout: 35_000 }, async t => {
@@ -678,7 +687,7 @@ test("a run whose answer is lost is never offered as a new one: a run under way 
     await evaluate("document.querySelector('[data-shelf-list=materials] [data-shelf-item]').click()");
     await waitFor("document.querySelector('[data-shelf-act=summarize]:not(:disabled)')");
     await evaluate("document.querySelector('[data-shelf-act=summarize]').click()");
-    await evaluate("document.querySelector('[data-shelf-run]').click()");
+    await evaluate("(() => {const run=document.querySelector('[data-shelf-run]');run.click();run.click()})()");
   };
   const failed = "document.querySelector('[data-shelf-stage]').classList.contains('is-fail')", retryable = "document.querySelector('[data-shelf-stage]').classList.contains('can-retry')";
   await start();
@@ -708,6 +717,49 @@ test("a run whose answer is lost is never offered as a new one: a run under way 
   assert.equal(await evaluate(retryable), false);
 });
 
+test("Shelf keeps the confirmation reachable on a narrow screen with a long action name", async t => {
+  const page = await openShelfBrowser(t, { locale: "en", ports: { materials: { extract: extractMaterial }, ai: shelfTestAi() } });
+  if (!page) return;
+  const { evaluate, waitFor, command, sessionId, shelf } = page;
+  await command("Emulation.setDeviceMetricsOverride", { width: 288, height: 380, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
+  const name = "WeeklyPlanning".repeat(5);
+  await saveShelfSettings(shelf, { shortcuts: [{ id: "mine", name, kinds: [], prompt: "Summarize for Monday.", replaces: "summarize" }] });
+  await evaluate("Promise.all(refreshers.map(run => run({ trigger: 'invalidated' })))");
+  await evaluate("document.querySelector('[data-shelf-list=materials] [data-shelf-item]').click()");
+  await waitFor("document.querySelector('[data-shelf-act=summarize]:not(:disabled)')");
+  await evaluate("document.querySelector('[data-shelf-act=summarize]').click()");
+  await waitFor("document.querySelector('[data-shelf-confirm-title]').textContent.includes(" + JSON.stringify(name) + ")");
+  assert.deepEqual(await evaluate(`(() => {
+    const drawer = document.querySelector('[data-shelf-drawer]');
+    const run = drawer.querySelector('[data-shelf-run]');
+    run.focus();
+    const rect = run.getBoundingClientRect();
+    const plate = drawer.querySelector('[data-shelf-seg-plate]');
+    const count = document.createRange();
+    count.selectNodeContents(drawer.querySelector('[data-shelf-confirm-count]'));
+    return [drawer.scrollWidth <= drawer.clientWidth, document.elementFromPoint(rect.left + 5, rect.top + 5) === run,
+      count.getClientRects().length, getComputedStyle(plate).transitionDuration];
+  })()`), [true, true, 1, "0s"]);
+});
+
+test("Settings › Shelf ignores a delayed list of materials from the previous editor", async t => {
+  const page = await openShelfBrowser(t, { settings: true }); if (!page) return;
+  const { evaluate, waitFor, delaySnapshot, shelf } = page;
+  const open = "document.querySelector('[data-shelf-action-slot=summarize] [data-shelf-action-edit]').click()";
+  const delayed = delaySnapshot(); t.after(delayed.release);
+  await evaluate(open);
+  await delayed.started;
+  await evaluate("document.querySelector('[data-shelf-recipe-close]').click()");
+  const newest = await shelf.admit({ filename: "latest.md", bytes: Buffer.from("second") });
+  await evaluate(open);
+  const present = `!!document.querySelector('[data-shelf-try-item="${newest.item_id}"]')`;
+  await waitFor(present);
+  delayed.release();
+  await evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+  assert.equal(await evaluate(present), true);
+});
+
 test("Settings › Shelf changes a built-in recipe, tries it without filing anything, restores it, and adds one of the person's own", { timeout: 60_000 }, async t => {
   const asked: { data: string; prompt_id: string }[] = [];
   let release: Promise<void> | undefined;
@@ -724,22 +776,22 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   const saved = "document.querySelector('[data-shelf-recipe-said]')?.textContent === '已保存'", row = (slot: string) => `document.querySelector('[data-shelf-action-slot="${slot}"]').textContent`;
   const method = pagePack("shelf", "zh").messages["shelf.recipe.translate.method"] as string;
 
-  await edit("translate", "翻译并保留格式");
+  await edit("translate", "翻译材料");
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-prompt]').value"), method, "it opens with the whole built-in method");
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-save]').disabled"), true);
-  assert.deepEqual(await evaluate("(node => [node.value, node.placeholder])(document.querySelector('[data-shelf-recipe-name]'))"), ["", "翻译并保留格式"], "its own title is only shown, so a draft kept in one language does not become its name in another");
+  assert.deepEqual(await evaluate("(node => [node.value, node.placeholder])(document.querySelector('[data-shelf-recipe-name]'))"), ["", "翻译材料"], "its own title is only shown, so a draft kept in one language does not become its name in another");
   await type("recipe-prompt", "译得口语一点。");
   await edit("summarize", "总结材料");
   // Another window saves other words for it meanwhile, and this page hears of it: what was typed here is still what comes back.
   await saveShelfSettings(shelf, { shortcuts: [{ id: "elsewhere", name: "", kinds: [], prompt: "另一个窗口存的。", replaces: "translate" }] });
   await press('[data-shelf-action-slot="summarize"] [data-shelf-action-move=down]');
   await waitFor(`${row("translate")}.includes('已自定义')`);
-  await edit("translate", "翻译并保留格式");
+  await edit("translate", "翻译材料");
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-prompt]').value"), "译得口语一点。", "what was typed waits while another recipe is open");
 
   // Leaving Settings, or hiding the window, takes this page away; what was typed is there when it comes back, with the recipe open.
   await evaluate("document.body.innerHTML = window.drawnPage; mountShelf = remountShelf(); bootShelf()");
-  await waitFor("document.querySelector('[data-shelf-recipe-form] h3')?.textContent === '翻译并保留格式' && document.querySelector('[data-shelf-recipe-prompt]').value === '译得口语一点。' && document.querySelector('[data-shelf-try-item]')");
+  await waitFor("document.querySelector('[data-shelf-recipe-form] h3')?.textContent === '翻译材料' && document.querySelector('[data-shelf-recipe-prompt]').value === '译得口语一点。' && document.querySelector('[data-shelf-try-item]')");
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-kept]').hidden"), false, "it says the words were kept, and since when");
 
   await saveShelfSettings(shelf, { shortcuts: [], action_order: SHELF_BUTTONS.map(button => button.recipe) });
@@ -750,6 +802,9 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   await waitFor("document.querySelector('[data-shelf-try-result]')?.textContent.includes('TRIED')");
   assert.deepEqual(JSON.parse(asked[0]!.data), { recipe: "translate", option: "ja", user_instruction: "译得口语一点。", choice_name: "日本語", choice_requirement: "Translate into Japanese." });
   assert.deepEqual(shelf.snapshot(), before, "a try files nothing and saves nothing");
+  await type("try-option", "ko");
+  const previous = pagePack("shelf", "zh").messages["shelf.recipes.previous-trial"];
+  assert.equal(await evaluate("document.querySelector('[data-shelf-try-said]').textContent"), previous);
   const held = Promise.withResolvers<void>();
   release = held.promise; t.after(() => held.resolve());
   await press("[data-shelf-try-run]");
@@ -763,6 +818,8 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   await press("[data-shelf-recipe-save]");
   await waitFor(saved);
   assert.deepEqual([shelf.settings().hidden_actions, shelf.settings().shortcuts.map(action => action.replaces)], [["to_markdown"], ["summarize", "translate"]]);
+  assert.equal(shelf.settings().shortcuts[0]!.id, "elsewhere");
+  assert.notEqual(shelf.settings().shortcuts[1]!.id, "elsewhere", "a reused id stays with the other recipe");
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-kept]').hidden"), true);
   await saveShelfSettings(shelf, { hidden_actions: [], shortcuts: shelf.settings().shortcuts.filter(action => action.replaces === "translate") });
   assert.match(await evaluate<string>(row("translate")), /已自定义/u);
@@ -770,14 +827,14 @@ test("Settings › Shelf changes a built-in recipe, tries it without filing anyt
   assert.deepEqual(shelf.settings().action_order, before.settings.action_order, "it stays in the built-in recipe's place");
   await press("[data-shelf-recipe-restore]");
   await waitFor("!document.querySelector('[data-shelf-recipe-restore]')");
-  assert.deepEqual(await evaluate("confirmed.splice(0)"), ["将「翻译并保留格式」恢复为内置默认？"]);
+  assert.deepEqual(await evaluate("confirmed.splice(0)"), ["将「翻译材料」恢复为内置默认？"]);
   assert.deepEqual(shelf.settings().shortcuts, []);
   assert.equal(await evaluate("document.querySelector('[data-shelf-recipe-prompt]').value"), method);
   // Unsaved words come back every time, so they can be dropped: what is saved is shown again, now and after the page comes back.
   await type("recipe-prompt", "");
   await press("[data-shelf-recipe-discard]");
   await waitFor(`document.querySelector('[data-shelf-recipe-prompt]').value === ${JSON.stringify(method)} && document.querySelector('[data-shelf-recipe-discard]').hidden`);
-  assert.deepEqual(await evaluate("[confirmed.splice(0), [...draftStore.keys()]]"), [["放弃「翻译并保留格式」中未保存的更改？"], []]);
+  assert.deepEqual(await evaluate("[confirmed.splice(0), [...draftStore.keys()]]"), [["放弃「翻译材料」中未保存的更改？"], []]);
 
   await press("[data-shelf-recipe-add]");
   await waitFor("document.querySelector('[data-shelf-recipe-form] h3')?.textContent === '新快捷操作'");

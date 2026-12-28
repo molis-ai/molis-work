@@ -10,11 +10,12 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RUN_MATERIAL_BYTES, type BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MATERIAL_FILE_MAX_BYTES, materialFormatOf, type MaterialExtraction } from "@molis-ai/molis-work-contracts/services/materials";
-import { bindPluginActionRoute, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { bindPluginActionRoute, blobFromBytes, compareCodeUnits, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { listArg, say, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { ShelfButton } from "../buttons.js";
 import { openShelfCopy, readShelfCopy } from "../errors.js";
+import { sha256, shelfFolderDigest, within } from "../copy-tree.js";
 import { noAi, releaseActiveJobs } from "../catalog-shape.js";
 import { SHELF_PLUGIN_ID } from "../contract.js";
 import type { ShelfAiPorts, ShelfAiStatus, ShelfDeviceSettings, ShelfExecutionControl, ShelfItemRecord, ShelfMaterialPorts, ShelfModelSelection, ShelfSnapshot, ShelfUseReason } from "../contract.js";
@@ -42,7 +43,7 @@ const SHELF_REQUEST_MAX_CHARS = 180_000;
 /** Past this many, a folder's files left out for one reason are told as a count: each has its own line on the item (`material_use`). */
 const NAMED_LEFT_OUT = 5;
 
-type SourceText = { source: string; text: string } | { source: string; empty_directory: true };
+type SourceText = { source: string; text: string };
 /** What the model is told of a source it gets only part of, or none of. */
 type SourceCoverage = { source: string } & (MaterialExtraction["coverage"] | { not_used: string; files?: number });
 type Source = Parameters<ShelfAiPorts["generate"]>[0]["sources"][number];
@@ -78,7 +79,7 @@ async function prepareSources(
   const { text, images, coverage, notes, use } = ready;
   let totalBytes = 0, characters = 0;
   /** One file into the request; its answer is what to say when only part of it went in. */
-  const readFile = async (relative: string, byteLength: number, display: string, kind?: string, mime?: string): Promise<ShelfUseReason | undefined> => {
+  const readFile = async (relative: string, byteLength: number, display: string, kind?: string, mime?: string, member?: Buffer): Promise<ShelfUseReason | undefined> => {
     if (byteLength > MATERIAL_FILE_MAX_BYTES) throw shelfErrors.too_large("File exceeds the size limit", { key: "shelf.use.too-large" });
     totalBytes += byteLength;
     if (totalBytes > RUN_MATERIAL_BYTES.batch) throw shelfFileTooLarge();
@@ -87,10 +88,10 @@ async function prepareSources(
       if (!pictureForModel(relative, mime)) throw shelfErrors.image_unsupported("Unsupported input image format", { key: "shelf.use.unsupported" });
       if (!seesPictures) throw shelfErrors.image_unsupported("The selected model does not read pictures", { key: "shelf.use.no-vision" });
       if (images.length >= MAX_IMAGES) throw shelfErrors.too_large(`Model request exceeds the ${MAX_IMAGES} image limit`, { key: "common.error.invalid" });
-      images.push({ bytes: readShelfCopy(files, relative), label: display });
+      images.push({ bytes: member ?? readShelfCopy(files, relative), label: display });
       return undefined;
     }
-    const blob = openShelfCopy(files, relative);
+    const blob = member ? blobFromBytes(member) : openShelfCopy(files, relative);
     if (!materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "shelf.error.extract-unavailable" });
     let content: string, partial: ShelfUseReason | undefined;
     if (kind === "pdf" || format?.extractor === "pdf" || format?.extractor === "html" || format?.office) {
@@ -134,9 +135,9 @@ async function prepareSources(
     }
   };
   /** Reads a file, or says why it is left out. */
-  const take = async (relative: string, byteLength: number, display: string, kind?: string, mime?: string): Promise<{ used: boolean; reason?: ShelfUseReason }> => {
+  const take = async (...file: Parameters<typeof readFile>): Promise<{ used: boolean; reason?: ShelfUseReason }> => {
     try {
-      const reason = await readFile(relative, byteLength, display, kind, mime);
+      const reason = await readFile(...file);
       return { used: true, ...(reason ? { reason } : {}) };
     } catch (error) {
       // A cancel or a withdrawal may surface as the reader's own failure: ask before taking it for the file's.
@@ -146,36 +147,39 @@ async function prepareSources(
       return { used: false, reason };
     }
   };
-  const visit = async (relative: string, display: string, item_id: string, counts: { used: number; left: { display: string; reason: ShelfUseReason }[] }): Promise<void> => {
-    await check();
-    const stat = files.stat(relative);
-    if (!stat) throw shelfErrors.missing_output("Shelf copy is missing", { key: "shelf.error.copy-missing" });
-    if (stat.kind === "directory") {
-      const entries = files.list(relative).map(entry => entry.name).sort();
-      if (!entries.length) text.push({ source: display, empty_directory: true });
-      for (const entry of entries) await visit(`${relative}/${entry}`, `${display}/${entry}`, item_id, counts);
-      return;
-    }
-    const got = await take(relative, stat.byte_length, display);
-    if (got.used) counts.used += 1; else counts.left.push({ display, reason: got.reason! });
-    if (got.reason) use.push({ item_id, source: display, inside: true, ...got });
-  };
-  const pick = async ({ item_id, relative_path, name, kind, mime }: Source): Promise<void> => {
+  const changed = () => shelfErrors.hash_changed("Shelf folder contents have changed", { key: "shelf.error.folder-changed" });
+  const pick = async ({ item_id, relative_path, name, kind, mime, folder }: Source): Promise<void> => {
     await check();
     const stat = files.stat(relative_path);
     if (!stat) throw shelfErrors.missing_output("Shelf copy is missing", { key: "shelf.error.copy-missing" });
-    if (stat.kind !== "directory") {
+    if (kind !== "folder") {
+      if (stat.kind !== "file") throw changed();
       const got = await take(relative_path, stat.byte_length, name, kind, mime);
       if (!got.used) leftOut(name, got.reason!);
       use.push({ item_id, source: name, ...got });
       return;
     }
-    const counts: Parameters<typeof visit>[3] = { used: 0, left: [] }, at = use.length;
-    await visit(relative_path, name, item_id, counts);
-    leftOutOfFolder(name, counts.left);
-    const left = counts.left.length;
-    const reason = !left ? undefined : counts.used ? { text_key: "shelf.use.folder-some-left-out", text_args: { count: left } } : { text_key: "shelf.use.folder-nothing-usable" };
-    use.splice(at, 0, { item_id, source: name, used: counts.used > 0 || !left, ...(reason ? { reason } : {}) });
+    if (stat.kind !== "directory" || !folder?.children.length) throw changed();
+    // The folder is a snapshot, never a live directory. Hash the same bounded bytes the reader gets, before any model call.
+    const digests: { relative: string; digest: string }[] = [], skipped: { display: string; reason: ShelfUseReason }[] = [];
+    const at = use.length;
+    for (const child of [...folder.children].sort((a, b) => compareCodeUnits(a.relative, b.relative))) {
+      await check();
+      const relative = within(relative_path, child.relative), display = `${name}/${child.relative}`;
+      const entry = files.stat(relative);
+      if (!entry) throw shelfErrors.missing_output("Shelf folder member is missing", { key: "shelf.error.copy-missing" });
+      if (entry.kind !== "file" || entry.byte_length !== child.size_bytes || entry.byte_length > MATERIAL_FILE_MAX_BYTES) throw changed();
+      const bytes = readShelfCopy(files, relative);
+      digests.push({ relative: child.relative, digest: sha256(bytes) });
+      const got = await take(relative, bytes.byteLength, display, child.kind, undefined, bytes);
+      if (!got.used) skipped.push({ display, reason: got.reason! });
+      if (got.reason) use.push({ item_id, source: display, inside: true, ...got });
+    }
+    if (shelfFolderDigest(digests) !== folder.copy_hash) throw changed();
+    leftOutOfFolder(name, skipped);
+    const left = skipped.length, used = left < folder.children.length;
+    const reason = !left ? undefined : used ? { text_key: "shelf.use.folder-some-left-out", text_args: { count: left } } : { text_key: "shelf.use.folder-nothing-usable" };
+    use.splice(at, 0, { item_id, source: name, used, ...(reason ? { reason } : {}) });
   };
   for (const [index, source] of input.sources.entries()) {
     tellRunProgress({ phase: "reading", at: index + 1, total: input.sources.length });
@@ -357,7 +361,7 @@ export function createShelfPart(): PluginDefinition {
         views: [shelfUiContribution, shelfSettingsUiContribution],
         actions: [
           ...handlers,
-          ...shelfRuntimeActionHandlers(context, () => ({ admit: input => store().admit(input), snapshot: () => ports.snapshot() })),
+          ...shelfRuntimeActionHandlers(context, () => ({ admit: (...args) => store().admit(...args), snapshot: () => ports.snapshot() })),
           ...SHELF_PROJECT_ACTIONS.map(definition => ({
             ...definition,
             handle: (caller: ActionExecutionContext, input: unknown) => {

@@ -3,7 +3,7 @@ import { joinClips, saveSettings, showAdmissionError } from "./admit.js";
 import { fillConfirm } from "./confirm.js";
 import { closest, post } from "./dom.js";
 import { chosenOption, items, recipeForAct, renderBar, shortcutFor, type ShelfPage, type SnapshotAnswer } from "./model.js";
-import { expandShelfStage, flushEdit, paintPreview, stopEdit, syncShelfStage } from "./preview.js";
+import { expandShelfStage, flushEdit, focusEditor, paintPreview, stopEdit, syncShelfStage } from "./preview.js";
 import { putClick } from "./put.js";
 import { applySnapshot, paintLists } from "./rows.js";
 
@@ -103,12 +103,29 @@ const pickClick: Handler = async (page, event) => {
 
 const choiceClick: Handler = (page, event) => {
   const item = closest(event, "[data-shelf-choice-id]");
-  if (!item || !page.pending) return false;
+  if (!item || !page.pending || page.stage.classList.contains("is-run")) return false;
   page.pending = { ...page.pending, option: item.dataset.shelfChoiceId ?? null };
   page.choices[page.pending.recipe] = page.pending.option ?? "";
   fillConfirm(page);
   return true;
 };
+
+/** Both ways of making a result into a material must use the same saved copy. */
+export async function useResult(page: ShelfPage): Promise<void> {
+  if (!page.selected || page.selected.group !== "result" || !page.selected.relative_path) return;
+  const { item_id } = page.selected;
+  try {
+    if (page.editing) await stopEdit(page);
+    if (!page.lifetime.alive || page.selected?.item_id !== item_id) return;
+    const payload = await post<SnapshotAnswer>(page, "/items/" + encodeURIComponent(item_id) + "/use-material");
+    if (page.selected?.item_id === item_id && !page.editing) applySnapshot(page, payload.snapshot, payload.item?.item_id);
+  } catch (error) {
+    if (!page.lifetime.alive || isAbort(error)) return;
+    if (page.editing) { focusEditor(page); return; }
+    page.stickyHint = { error };
+    renderBar(page, page.lastBarKind);
+  }
+}
 
 /** One of the bar's actions: ask for confirmation, use a result as material, or join clips. */
 const actClick: Handler = async (page, event) => {
@@ -118,10 +135,12 @@ const actClick: Handler = async (page, event) => {
   const shortcut = slot.startsWith("shortcut:") ? shortcutFor(page, slot) : null;
   const recipe = !shortcut && act ? recipeForAct(page, slot) : null;
   if ((shortcut || recipe) && page.selected && !page.selClip) {
+    const selected = page.selected.item_id;
     if (page.editing) {
       try { await stopEdit(page); }
       catch { page.preview.querySelector<HTMLTextAreaElement>("[data-shelf-editor]")?.focus(); return true; }
     }
+    if (!page.lifetime.alive || page.selected?.item_id !== selected || page.selClip || page.selectedChild) return true;
     page.pending = recipe ? { recipe: recipe.recipe, option: chosenOption(page, recipe), shortcut: null } : { recipe: "shortcut", option: null, shortcut };
     page.stage.classList.add("is-confirm");
     fillConfirm(page);
@@ -130,10 +149,8 @@ const actClick: Handler = async (page, event) => {
     return true;
   }
   try {
-    if (slot === "use" && page.selected) {
-      const payload = await post<SnapshotAnswer>(page, "/items/" + encodeURIComponent(page.selected.item_id) + "/use-material");
-      applySnapshot(page, payload.snapshot, payload.item?.item_id);
-    } else if (slot === "join") {
+    if (slot === "use") await useResult(page);
+    else if (slot === "join") {
       const ids = page.clipSelection.size ? [...page.clipSelection] : (page.selClip ? [page.selClip.clip_id] : []);
       if (ids.length) await joinClips(page, ids);
     }

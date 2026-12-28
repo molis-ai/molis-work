@@ -181,7 +181,7 @@ export const SHELF_STYLES = `
   }
   [data-shelf] .shelf-row .shelf-name__ext { flex: none; }
   [data-shelf] .shelf-row.is-on .shelf-name { color: var(--ink); }
-  /* DropAgent stamps a result H:mm and marks a failure; the row actions replace both on hover. */
+  /* The result time or failure mark gives way to the row actions on hover. */
   [data-shelf] .shelf-row .shelf-when {
     flex: none; max-width: 8rem; overflow: hidden; opacity: 1;
     font-size: 11px; color: var(--da-faint); font-variant-numeric: tabular-nums;
@@ -265,7 +265,7 @@ export const SHELF_STYLES = `
     overflow: hidden;
   }
   [data-shelf] .shelf-tools {
-    flex: none; height: 42px; display: none; align-items: center; gap: 8px;
+    flex: none; min-height: 42px; display: none; align-items: center; gap: 8px; flex-wrap: wrap;
     padding: 0 12px; border-bottom: 1px solid var(--da-line);
   }
   [data-shelf] .shelf-stage.is-result .shelf-tools,
@@ -281,9 +281,14 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-chrome-title {
     min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  /* One line at every width: in the side panel what kind of thing it is gives way, the name is cut, and the buttons stay. */
+  /* Preserve the actions in a narrow pane, even with longer labels. */
   [data-shelf] .shelf-chrome .mw-btn { flex: none; }
-  @container shelf (max-width: 440px) { [data-shelf] .shelf-chrome > [data-shelf-chrome-tag] { display: none; } }
+  @container shelf (max-width: 440px) {
+    [data-shelf] .plugin-stage-workspace > .shelf-chrome { flex-wrap: wrap; gap: 4px; }
+    [data-shelf] .shelf-chrome > [data-shelf-chrome-tag] { display: none; }
+    [data-shelf] .shelf-tools { gap: 4px; padding: 4px 8px; }
+    [data-shelf] .shelf-tools .shelf-paper { padding: 0 8px; }
+  }
   [data-shelf] .shelf-chrome-tag {
     margin-left: auto; flex: none; font-size: 11px; color: var(--da-muted);
   }
@@ -377,7 +382,8 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-find li:hover { background: var(--da-hover); }
   [data-shelf] .shelf-find small { margin-left: auto; color: var(--da-muted); font-size: 11px; }
   [data-shelf] .shelf-drawer {
-    display: none; padding: 12px 16px 8px; border-top: 1px solid var(--da-line); background: var(--da-panel);
+    display: none; min-height: 0; overflow-y: auto; overflow-wrap: anywhere;
+    padding: 12px 16px 8px; border-top: 1px solid var(--da-line); background: var(--da-panel);
   }
   [data-shelf] .shelf-stage.is-confirm .shelf-drawer,
   [data-shelf] .shelf-stage.is-run .shelf-drawer,
@@ -386,7 +392,7 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-confirm-title {
     margin: 0 0 4px; font-size: 15px; font-weight: var(--weight-title, 600); color: var(--da-text);
   }
-  [data-shelf] .shelf-confirm-count { margin-left: auto; font-size: 12px; color: var(--da-muted); }
+  [data-shelf] .shelf-confirm-count { flex: none; white-space: nowrap; margin-left: auto; font-size: 12px; color: var(--da-muted); }
   [data-shelf] .shelf-confirm-out {
     margin: 0 0 12px; font-size: 12px; color: var(--da-muted);
   }
@@ -395,7 +401,7 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-choice-label { font-size: 12px; color: var(--da-muted); }
   [data-shelf] .shelf-choice-hint { font-size: 12px; color: var(--da-muted); }
   [data-shelf] .shelf-seg {
-    position: relative; display: inline-flex; gap: 4px; padding: 4px;
+    position: relative; display: inline-flex; gap: 4px; padding: 4px; max-width: 100%; box-sizing: border-box; overflow-x: auto;
     border: 1px solid var(--da-line); border-radius: 9px; background: var(--da-panel);
   }
   [data-shelf] .shelf-seg-plate {
@@ -404,7 +410,7 @@ export const SHELF_STYLES = `
     transition: transform 250ms var(--da-spring);
   }
   [data-shelf] .shelf-seg-item {
-    position: relative; height: 26px; padding: 0 12px; border: 0; border-radius: 7px;
+    position: relative; height: 26px; padding: 0 12px; border: 0; border-radius: 7px; flex: none; white-space: nowrap;
     background: transparent; font: inherit;
     display: inline-flex; align-items: center; font-size: 12px; color: var(--da-text);
     cursor: pointer; transition: background var(--da-t) var(--ease-quint);
@@ -525,7 +531,7 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-settings-body > .mw-settings-section:first-child { margin-top: 0; }
   /* POLISH-30: a block is one stretch of a section's card, parted from the next by a line (the platform's mw-settings-section__block). */
   [data-shelf] .shelf-settings-block h3 { margin: 0 0 8px; font-size: 12px; font-weight: var(--weight-title, 600); color: var(--da-muted); }
-  [data-shelf] .shelf-settings-line { margin: 0 0 8px; font-size: 13px; color: var(--da-text); line-height: 1.55; }
+  [data-shelf] .shelf-settings-line { overflow-wrap: anywhere; margin: 0 0 8px; font-size: 13px; color: var(--da-text); line-height: 1.55; }
   [data-shelf="settings"] .settings-hint { margin: 8px 0 12px; font-size: 12px; color: var(--da-muted); line-height: 1.55; }
   /* What the Mac asks for and why: a sentence of the card at a setting row's height, with nothing to press. */
   [data-shelf="settings"] .shelf-settings-fact { display: flex; align-items: center; min-height: 60px; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--da-line); box-sizing: border-box; color: var(--da-text); font-size: 13px; line-height: 1.5; }
@@ -539,7 +545,7 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-action-row:hover { background: var(--da-hover); }
   [data-shelf] .shelf-action-name { color: var(--da-text); overflow-wrap: anywhere; }
   [data-shelf] .shelf-action-tag { color: var(--ochre); }
-  [data-shelf] .shelf-action-ops { margin-left: auto; display: flex; gap: 4px; white-space: nowrap; }
+  [data-shelf] .shelf-action-ops { margin-left: auto; display: flex; flex-wrap: wrap; gap: 4px; white-space: nowrap; }
   [data-shelf] .shelf-action-row[draggable="true"] .shelf-act-grip { cursor: grab; }
   [data-shelf] .shelf-action-row[data-dragging="1"] { background: var(--da-press); opacity: .5; }
   [data-shelf] .shelf-action-row[data-dragging="1"] .shelf-act-grip { cursor: grabbing; }
@@ -599,7 +605,7 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-act-wrap[data-dragging="1"] { opacity: .35; }
   [data-shelf] .shelf-act-wrap { position: relative; }
   @media (prefers-reduced-motion: reduce) {
-    [data-shelf] * { animation: none; transition: none; }
+    [data-shelf] *, [data-shelf] .shelf-seg-plate { animation: none; transition: none; }
   }
 
   @container shelf (max-width: 440px) {

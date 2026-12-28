@@ -4,7 +4,7 @@ import { clipLabel, editableFile } from "../../action-schema.js";
 import { SHELF_WRITE_BODY_BYTES } from "../../contract.js";
 import { escText, escapeAttr, post, readText, showFailure } from "./dom.js";
 import { usePane } from "./material-use.js";
-import { cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isEditable, isFailed, itemById, renderBar, stageBusy, UNREAD, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
+import { cap, childOf, childUrl, comparisonSources, fileUrl, hasFile, isChildPreview, isEditable, isFailed, itemById, releaseRun, renderBar, stageBusy, UNREAD, type Item, type Reading, type ShelfPage, type SnapshotAnswer } from "./model.js";
 
 const uiText = globalThis.t;
 
@@ -119,10 +119,8 @@ export const reading: Reading = {
       return url ? '<p><a class="shelf-source-link" href="' + escapeAttr(url) + '" target="_blank" rel="noopener noreferrer">' + escText(text) + "</a></p>" : '<pre class="shelf-plain">' + escText(text) + "</pre>";
     }
     if (item.kind === "markdown" || item.kind === "website" || ["md", "markdown"].includes(ext)) return markdown(text);
-    if (ext === "json") {
-      try { return '<pre class="shelf-code"><code>' + escText(JSON.stringify(JSON.parse(text), null, 2)) + "</code></pre>"; }
-      catch { /* fall through to raw */ }
-    }
+    // Parsing JSON to lay it out again would round large integers and remove repeated keys.
+    if (ext === "json") return '<pre class="shelf-code"><code>' + escText(text) + "</code></pre>";
     return '<pre class="' + (item.kind === "text" ? "shelf-plain" : "shelf-code") + '">' + escText(text) + "</pre>";
   },
 };
@@ -144,8 +142,8 @@ export const showProblem = (page: ShelfPage, title: string, error: unknown): voi
   showFailure(page.preview.querySelector<HTMLElement>(".shelf-doc > p:last-child")!, error);
 };
 
-function failedPane(item: Item): string {
-  const back = (item.source_item_ids || []).length
+function failedPane(page: ShelfPage, item: Item): string {
+  const back = item.source_item_ids.some(id => itemById(page, id))
     ? '<div class="shelf-cta"><button type="button" class="shelf-primary" data-shelf-retry>' + escText(uiText.text("shelf.panes.back-to-materials-then-retry")) + "</button></div>"
     : "";
   return '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker tone-clay">' + escText(uiText.text("shelf.panes.this-action-did-not-finish")) + '</p><h1 class="shelf-title">' + escText(item.name) + "</h1><p>"
@@ -177,7 +175,7 @@ function folderPane(page: ShelfPage, item: Item): string {
 }
 
 function previewPane(page: ShelfPage, item: Item | null | undefined, kicker?: string): string {
-  if (item && isFailed(item) && !hasFile(item)) return failedPane(item);
+  if (item && isFailed(item) && !hasFile(item)) return failedPane(page, item);
   if (item && item.kind === "folder") return folderPane(page, item);
   if (!item) return '<div class="shelf-preview-inner shelf-doc"><p class="shelf-kicker">' + escText(kicker || uiText.text("shelf.panes.source")) + '</p><p class="muted">' + escText(uiText.text("shelf.panes.the-source-material-is-no")) + "</p></div>";
   const label = kicker || item.name;
@@ -339,16 +337,16 @@ function syncButtons(page: ShelfPage): void {
     selected.kind === "folder" || Boolean(selClip || editing || page.selectedChild);
   const copyBtn = on("[data-shelf-copy-file]");
   if (copyBtn) {
-    copyBtn.hidden = !hasFile(selected) || Boolean(selClip);
+    copyBtn.hidden = !hasFile(selected) || Boolean(selClip) || isChildPreview(page) || (!host.nativeFiles && selected.kind === "folder");
     copyBtn.textContent = host.nativeFiles ? uiText.text("shelf.preview.copy-file") : uiText.text("shelf.preview.download-file");
   }
   const useBtn = on("[data-shelf-use-material]");
   if (useBtn) useBtn.hidden = !(selected?.group === "result" && hasFile(selected)) || Boolean(selClip);
   const putBtn = on("[data-shelf-put='']");
-  if (putBtn) putBtn.hidden = !selected || Boolean(selClip);
+  if (putBtn) putBtn.hidden = !hasFile(selected) || Boolean(selClip || selected.sensitive) || isChildPreview(page);
   const materialBtn = on("[data-shelf-project-material]");
   if (materialBtn) {
-    materialBtn.hidden = !projectPrefix || !selected || Boolean(selClip) || !hasFile(selected);
+    materialBtn.hidden = !projectPrefix || Boolean(selClip) || !hasFile(selected) || Boolean(selected.sensitive) || selected.kind === "folder";
     (materialBtn as HTMLButtonElement).disabled = busy;
   }
   const original = on("[data-shelf-original-artifact]"), gone = on("[data-shelf-origin-gone]");
@@ -383,7 +381,10 @@ function syncStage(page: ShelfPage): void {
   syncChrome(page);
   syncButtons(page);
   const context: Record<string, unknown> = { plugin_id: host.pluginId, surface_title: uiText.text("shelf.directory.name") };
-  if (selected && !selClip) context.object = { kind: "shelf_item", id: selected.item_id, version: selected.status + ":" + (selected.preview_text || "").length, title: selected.name };
+  if (selected && !selClip && !selected.sensitive && !page.selectedChild) {
+    const revision = itemById(page, selected.item_id)?.edited_hash ?? selected.origin_hash;
+    context.object = { kind: "shelf_item", id: selected.item_id, version: selected.status + ":" + revision, title: selected.name };
+  }
   bench.setAttribute("data-assistant-context", JSON.stringify(context));
 }
 
@@ -410,6 +411,10 @@ export function paintPreview(page: ShelfPage): void {
   page.zooms.splice(0).forEach(zoom => zoom.dispose());
   page.documentReads.abort();
   page.documentReads = new AbortController();
+  if (stage.classList.contains("is-run")) {
+    page.pending = null;
+    releaseRun(page);
+  }
   stage.classList.remove("is-confirm", "is-run", "is-fail");
   const line = bench.querySelector<HTMLElement>("[data-shelf-run-line]");
   if (line) line.hidden = true;
@@ -462,6 +467,7 @@ export async function saveCopy(page: ShelfPage, id: string | undefined, text: st
     page.textCache.set(id, text);
     if (page.selected?.item_id !== id) return;
     page.selected = itemById(page, id) || payload.item || page.selected;
+    syncStage(page);
     const status = page.preview.querySelector<HTMLElement>("[data-shelf-edit-status]");
     if (status) status.hidden = true;
   } catch (error) {

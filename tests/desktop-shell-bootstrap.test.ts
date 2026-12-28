@@ -156,6 +156,60 @@ test("102-2 soft host reconnect refreshes attention and shelf state without relo
   assert.equal(JSON.stringify(dispatched), JSON.stringify([{ type: "molis-work:attention-refresh", detail: { reconnected: true } }]));
 });
 
+test("Shelf desktop refresh reports whether a saved preference took effect, and background reads recover", async () => {
+  const applied: unknown[] = [];
+  let mode = "ok", reset!: () => void, release!: () => Promise<void>;
+  const win: Record<string, unknown> = {};
+  win.top = win;
+  const context: Record<string, unknown> = {
+    URL, Response, AbortController, window: win, molisWorkNativeDesktop: true,
+    MutationObserver: class { observe() {} },
+    addEventListener() {}, requestAnimationFrame() { return 1; },
+    document: {
+      documentElement: { dataset: {}, style: { setProperty() {} } }, body: { hasAttribute: () => false },
+      getElementById: () => null,
+    },
+    __TAURI__: {
+      core: { invoke: async (name: string, { settings }: { settings: unknown }) => {
+        assert.equal(name, "shelf_sync_device_preferences");
+        if (mode === "unavailable") throw new Error("native unavailable");
+        applied.push(settings);
+      } },
+      window: { getCurrentWindow: () => ({ label: "main", isFullscreen: async () => false, onResized: async () => () => {} }) },
+    },
+    molisWorkRequest: async () => {
+      if (mode === "denied") throw { status: 403 };
+      if (mode === "offline") throw new Error("read unavailable");
+      const hotkeys = { key: "shelf.hotkeys", state: "ok", value: {} };
+      const wheel = { key: "shelf.drop_wheel", state: "ok", value: false };
+      return { values: mode === "incomplete" ? [hotkeys] : [hotkeys, wheel] };
+    },
+    molisWorkSubscribeShellEvents: ({ frame }: { frame(event: { kind: string }): void }) => { reset = () => frame({ kind: "reset" }); return { close() {} }; },
+    molisWorkAccountTransition: { page(_body: unknown, _stop: unknown, leave: () => Promise<void>) { release = leave; } },
+  };
+  runInNewContext(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, context);
+  const refresh = context.molisWorkRefreshShelfPreferences as () => Promise<boolean>;
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+  await flush();
+  assert.equal(applied.length, 1);
+  for (const failure of ["unavailable", "incomplete", "offline"]) {
+    mode = failure;
+    assert.equal(await refresh(), false);
+  }
+  mode = "denied";
+  reset();
+  await flush();
+  assert.equal(applied.at(-1), null);
+  mode = "ok";
+  const pending = refresh();
+  reset();
+  assert.equal(await pending, true, "a newer invalidation applied the same saved preferences");
+  assert.equal((applied.at(-1) as { drop_wheel_enabled: boolean }).drop_wheel_enabled, false);
+  await release();
+  assert.equal(applied.at(-1), null);
+  assert.equal(await refresh(), false, "closed page cannot reinstall preferences");
+});
+
 test("F-host-subsystems-w3-05 desktop shelf bridge relays refresh and notice to the Shelf side iframe", () => {
   const topEvents: Array<{ type: string; detail?: unknown }> = [];
   const posted: Array<{ message: unknown; targetOrigin: string }> = [];
@@ -207,8 +261,9 @@ test("F-host-subsystems-w3-05 desktop shelf bridge relays refresh and notice to 
 });
 
 /** The desktop page over a Shelf holding `items`, with an Assistant that takes what it is given (`takes`) or a page without one. */
-function wheelPage(options: { takes: boolean; items?: Array<{ item_id: string; name: string; sensitive?: boolean; refused?: string; mime?: string; words?: true }> }) {
+function wheelPage(options: { takes: boolean; fail?: "save" | "delete"; items?: Array<{ item_id: string; name: string; sensitive?: boolean; refused?: string; mime?: string; words?: true }> }) {
   const events: Array<{ type: string; detail: Record<string, unknown> }> = [], requests: string[] = [], toasts: string[] = [], items = options.items ?? [];
+  const intake: unknown[] = [];
   class PageEvent {
     constructor(readonly type: string, readonly init: { detail?: unknown; cancelable?: boolean } = {}) {}
     get detail() { return this.init.detail as Record<string, unknown>; }
@@ -227,6 +282,11 @@ function wheelPage(options: { takes: boolean; items?: Array<{ item_id: string; n
     molisWorkRequest: Object.assign(async (path: string, init?: { body?: { text?: string } }) => {
       const route = path.replace("/api/platform/shelf/", "");
       requests.push(route + (init?.body?.text ? "=" + init.body.text : ""));
+      if (route === "items") {
+        intake.push(init?.body);
+        if (options.fail === "save") throw new Error("offline");
+      }
+      if (route.endsWith("/delete") && options.fail === "delete") throw new Error("busy");
       if (!route) return { materials: items, results: [] };
       const item = items.find(one => route === `items/${one.item_id}/file`);
       if (item?.refused) return Response.json({ error: item.refused }, { status: 409 });
@@ -236,7 +296,7 @@ function wheelPage(options: { takes: boolean; items?: Array<{ item_id: string; n
   };
   runInNewContext(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, context);
   const files = () => events.flatMap(event => event.type === "molis:assistant-open" ? event.detail.files as File[] ?? [] : []);
-  return { events, requests, toasts, files, tell: context.molisWorkTellAssistant as (drop: unknown) => Promise<void>, landed: context.molisWorkShelfRefresh as (detail: unknown) => void };
+  return { events, requests, toasts, intake, files, tell: context.molisWorkTellAssistant as (drop: unknown) => Promise<void>, landed: context.molisWorkShelfRefresh as (detail: unknown) => void };
 }
 
 test("119-3 words dropped on 说给助理 go into the message box as they are, and onto the Shelf where there is none", async () => {
@@ -250,6 +310,24 @@ test("119-3 words dropped on 说给助理 go into the message box as they are, a
   await without.tell({ text });
   assert.deepEqual(without.requests, ["items=" + text]);
   assert.deepEqual(without.toasts, ["desktop-shelf.left-on-shelf(desktop-shelf.no-message-box)"]);
+});
+
+test("119-3 a missing message box keeps links local and does not claim to have saved a failed drop", async () => {
+  const text = "https://example.test/private";
+  const kept = wheelPage({ takes: false });
+  await kept.tell({ text });
+  assert.deepEqual(JSON.parse(JSON.stringify(kept.intake)), [{ text, capture: false }]);
+  const refused = wheelPage({ takes: false, fail: "save" });
+  await refused.tell({ text });
+  assert.deepEqual(refused.toasts, ["desktop-shelf.add-failed"]);
+});
+
+test("119-3 a failed cleanup reports the transit copy without repeating delivery", async () => {
+  const page = wheelPage({ takes: true, fail: "delete", items: [{ item_id: "a", name: "picture.png" }] });
+  await page.tell({ item_ids: ["a"], transit: true });
+  assert.equal(page.files().length, 1);
+  assert.deepEqual(page.requests, ["", "items/a/file", "items/a/delete"]);
+  assert.deepEqual(page.toasts, ["desktop-shelf.transit-not-removed"]);
 });
 
 test("119-3 a file dropped on 说给助理 leaves the Shelf only when the message box has it", async () => {

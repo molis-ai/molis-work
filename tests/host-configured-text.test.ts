@@ -18,6 +18,7 @@ import { JUDGMENT_MODEL_SETTING, type ModelChoiceSetting } from "@molis-ai/molis
 import { configuredRunModel, openConfiguredModels, selectConfiguredTextModel, resolvePrologueInference, type HostCompleteText, type HostTextReceipt, judgmentModelOptions, judgmentModelStatus } from "@molis-ai/molis-work-service-models";
 import { hostCompleteText } from "@molis-ai/molis-work-service-models/testing";
 import { withFunctionsServiceAsync } from "./fixtures/functions-service.js";
+import { functionAuthoringActions, functionsActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { UNMARKED_IMAGES, type PrologueTextInput, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-service-connectors";
@@ -495,7 +496,7 @@ const pickJudge = (home: string, value: ModelChoiceSetting) => {
 };
 
 test("TypeSafe rule previews and calls preserve weighted scores and refuse unusable replies", async t => fixture(async f => {
-  configure(f, "judge");
+  const connection = configure(f, "judge");
   f.catalog.models.upsert({ ...f.catalog.models.get("judge")!, api_format: "typesafe", base_url: f.modelOrigin + "/v1/systemone" });
   pickJudge(f.home, { provider_id: "judge", model_id: "judge-model" });
   const reply = (answers: Record<string, unknown>) => f.answer(async () => ({ model: "judge-model", answers }));
@@ -553,6 +554,36 @@ test("TypeSafe rule previews and calls preserve weighted scores and refuse unusa
       await refused(scale, { urgency: { score: 1, confidence: 1.4 } });
       reply({ route: { choice: "no", probabilities: { yes: .5, no: .5 }, confidence: 0 } });
       assert.equal((await service.invoke("route", "Tie")).confidence, 0);
+    });
+    for (const operation of ["preview", "invoke"] as const) await t.test(`TypeSafe ${operation} rechecks the connection after final authorization`, async () => {
+      const client = typedActionClient(f.host.homeActionClient());
+      const person: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" },
+        permissions: ["functions:manage", "functions:invoke"] };
+      reply({ urgency: { score: 1 } });
+      const previous = (await service.preview(scale.id, "Original")).last_preview;
+      const history = service.listJudgments();
+      let answered = false, changed = false;
+      f.answer(async () => {
+        answered = true;
+        return { model: "judge-model", answers: { urgency: { score: 1.05 } } };
+      });
+      const run = (caller: ActionCallContext) => operation === "preview"
+        ? client.invoke(caller, functionAuthoringActions.preview, { id: scale.id, input: "New" }).then(result => result.function.last_preview?.score)
+        : client.invoke(caller, functionsActions.invoke, { function_key: "urgency", input: "New" }).then(result => result.data.score);
+      await assert.rejects(run({ ...person, async validate_authority() {
+        if (!answered || changed) return;
+        withConnectorConnections(f.home, store => {
+          store.setEnabled(connection.connection_id, false);
+          store.setEnabled(connection.connection_id, true);
+        });
+        changed = true;
+      } }), { code: "actions.configuration_changed" });
+      assert.equal(changed, true);
+      assert.deepEqual(service.get(scale.id).last_preview, previous);
+      assert.deepEqual(service.listJudgments(), history);
+      assert.equal(await run(person), 1.05);
+      if (operation === "preview") assert.equal(service.get(scale.id).last_preview?.score, 1.05);
+      else assert.equal(service.listJudgments().length, history.length + 1);
     });
   });
 }));

@@ -35,7 +35,12 @@ export type JudgmentAsk = (input: {
   readonly signal?: AbortSignal;
   recordUse?(): void;
   assertCurrent?(): void;
-}) => Promise<{ readonly answers: Readonly<Record<string, JudgmentAnswer>>; readonly model: string }>;
+}) => Promise<{
+  readonly answers: Readonly<Record<string, JudgmentAnswer>>;
+  readonly model: string;
+  /** Recheck the original connection after the caller's last asynchronous permission check. */
+  assertCurrent?(): void;
+}>;
 
 interface DeclaredQuestion {
   /** The material the Host prepared for this declared question. Authored questions are judged on theirs as it is. */
@@ -73,10 +78,11 @@ export function createJudgmentProvider(ports: {
       declared?.assertCurrent?.();
       const result = readAnswer(answered.answers[record.function_key], record, answered.model);
       const check = declared?.assertCurrent;
-      if (!check) return result;
+      if (!check && !answered.assertCurrent) return result;
       return { ...result, assertCurrent() {
-        try { check(); }
+        try { check?.(); }
         catch { throw functionsErrors.provider_failed("Rule instructions changed during evaluation", { key: "common.error.upstream" }); }
+        answered.assertCurrent?.();
       } };
     },
   };

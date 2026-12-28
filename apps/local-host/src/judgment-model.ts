@@ -112,6 +112,7 @@ async function askTypeSafe(home: string, target: JudgmentTarget, { questions, st
   current();
   const payload = isRecord(body) ? body : {}, given = isRecord(payload.answers) ? payload.answers : {};
   return { model: typeof payload.model === "string" && payload.model ? payload.model : target.option.model_id,
+    assertCurrent() { current(); },
     answers: Object.fromEntries(Object.entries(questions).filter(([name, question]) => !(question.type === "choice" && question.optional && given[name] === undefined))
       .map(([name, question]) => [name, typeSafeAnswer(question, given[name])])) };
 }

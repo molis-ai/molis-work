@@ -63,3 +63,22 @@ test("a declared rule cannot make its own stored text count as a registered one"
   await assert.rejects(provider.evaluate({ ...choice, declared_by: "owner" } as JudgmentRuleRecord, "state"), { code: "functions.provider_failed" });
   assert.equal(attempts, 0);
 });
+
+test("a declared judgment still needs both its installation and its original model connection at write time", async () => {
+  let installed = true, connected = true;
+  const provider = createJudgmentProvider({
+    available: () => true,
+    resolve: (_record, state) => ({ state, system: base.instructions, recordUse() {},
+      assertCurrent() { if (!installed) throw new Error("Installation removed"); } }),
+    ask: async () => ({ model: "m", answers: { decision: { choice: "yes" } },
+      assertCurrent() { if (!connected) throw new ActionError("actions.configuration_changed", "Connection changed", { text_key: "common.error.conflict" }); } }),
+  });
+  const rule = { ...choice, declared_by: "owner" } as JudgmentRuleRecord;
+  const result = await provider.evaluate(rule, "state");
+  result.assertCurrent?.();
+  connected = false;
+  assert.throws(() => result.assertCurrent?.(), { code: "actions.configuration_changed" });
+  connected = true;
+  installed = false;
+  assert.throws(() => result.assertCurrent?.(), { code: "functions.provider_failed" });
+});

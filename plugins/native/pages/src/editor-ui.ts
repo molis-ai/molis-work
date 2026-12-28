@@ -17,6 +17,7 @@ import { pagesSchema, safePagesColumnShare, safePagesColumnWidth } from "./schem
 import { nudgeColumnShare } from "./commands-containers.js";
 import { setImageWidth } from "./commands-blocks.js";
 import { setColumnWidth } from "./table-edit.js";
+import { fieldText } from "./whole-characters.js";
 
 // Types shared by the editor entry and its internal views.
 
@@ -78,7 +79,7 @@ export interface PagesEditorMountOptions {
   onComment?: (markId: string) => void;
   runAi?: (input: { command: string; text: string; style?: string }, signal: AbortSignal) => Promise<Pick<PagesAiResult, "text" | "not_shorter" | "items" | "json_invalid" | "truncated">>;
   /** One accepted candidate keeps its request identity through an uncertain save; current gates navigation after the write. */
-  onCreateFromAi?: (input: { title: string; text: string; request_id: string }, current: () => boolean) => Promise<void>;
+  onCreateFromAi?: (input: { title: string; text: string; request_id: string }, current: () => boolean) => Promise<boolean | void>;
   /** What the person has in hand, whenever it changes (specs/archive/contextual-interaction §4.1); `null` is the page as a whole. */
   onFocus?: (focus: PagesFocus | null) => void;
   /** The tools or their pressed state may have changed (after every transaction); the surface asks `tools()`. */
@@ -113,13 +114,16 @@ export function overlayRoot(): HTMLElement {
 export function field(translate: Translate | undefined, label: string, value: string, type: string) {
   const wrap = document.createElement("label");
   wrap.textContent = t(translate, label);
-  const input = document.createElement("input");
+  const input = type === "date"
+    ? Object.assign(document.createElement("input"), { type })
+    : Object.assign(document.createElement("textarea"), { rows: 1 });
   input.className = "mw-input";
-  input.type = type;
   input.value = value;
   if (type === "date") input.dataset.mwDate = "";
+  else input.dataset.fit = "";
+  const shown = input.value;
   wrap.append(input);
-  return { label: wrap, input };
+  return { label: wrap, input, read: () => input.value === shown ? value : input.value };
 }
 
 export function actions(translate: Translate | undefined, ok: () => void, cancel: () => void, okLabel = "pages.editor.ok"): HTMLElement {
@@ -291,7 +295,7 @@ export function openEditorComment(view: EditorView, options: CommentPopupPorts):
     area.value = found.text;
     options.pop.append(area, options.actions(options.translate, () => {
       const at = anchor(); if (!at?.intact) return;
-      options.applyComment(view, at.from, at.to, area.value, found.id); options.hidePop();
+      options.applyComment(view, at.from, at.to, fieldText(area.value, found.text), found.id); options.hidePop();
     }, options.hidePop));
     options.placePop(view.coordsAtPos(found.from), "below", label); area.focus();
   }

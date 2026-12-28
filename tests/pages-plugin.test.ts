@@ -22,6 +22,7 @@ import {
   pagesManifest,
   PAGES_STYLES,
   PAGES_TEMPLATES,
+  pagesTemplateById,
   convertedBlocks,
   deleteBlock,
   deleteRow,
@@ -202,8 +203,8 @@ import {
   type MolisWorkWebView,
 } from "./workbench-renderer-fixture.js";
 import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
-import { pagePluginDirectory } from "@molis-ai/molis-work-app-local-host/testing";
-import { runWithLocale } from "@molis-ai/molis-work-host-base";
+import { pagePluginDirectory, pluginPackageText } from "@molis-ai/molis-work-app-local-host/testing";
+import { runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-host-base";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 
 const PROJECT = "project-pages";
@@ -506,13 +507,18 @@ test("点到正文下面的空白会落到一个空段落", () => {
 
 test("Pages 是分区插件（第 107 批起），按分区启用，不再是个人插件", () => {
   assert.equal(BUILTIN_PLUGIN_IDS.includes(builtinPluginUuid("pages")), true);
-  const rail = railEntries([builtinPluginUuid("goals"), builtinPluginUuid("pages"), "artifacts"], pagePluginDirectory());
-  const entry = rail.find((item) => item.id === pagesManifest.plugin_uuid);
-  assert.equal(entry?.label, "文档");
-  assert.equal(entry?.glyph, "note");
-  const market = runWithLocale("zh", () => pluginMarketCards(pagePluginDirectory()).find((card) => card.surface === builtinPluginUuid("pages")));
-  assert.equal(market?.id, pagesManifest.plugin_uuid);
-  assert.equal(market?.copy, "撰写与整理文档，支持导出 Word、Markdown 或 PDF。");
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const words = pageText(locale, "pages");
+    const directory = runWithLocale(locale, () => pagePluginDirectory());
+    const rail = railEntries([builtinPluginUuid("goals"), builtinPluginUuid("pages"), "artifacts"], directory);
+    const entry = rail.find((item) => item.id === pagesManifest.plugin_uuid);
+    assert.equal(entry?.label, words("pages.directory.name"));
+    assert.equal(entry?.glyph, "note");
+    const market = pluginMarketCards(directory).find(card => card.surface === builtinPluginUuid("pages"));
+    assert.equal(market?.id, pagesManifest.plugin_uuid);
+    assert.ok(market?.copy);
+    assert.equal(market.copy, words("pages.directory.summary"));
+  }
 });
 
 test("Pages 只在打开后加载编辑器，主文档只声明入口", () => {
@@ -527,11 +533,15 @@ test("Pages 只在打开后加载编辑器，主文档只声明入口", () => {
   assert.ok(releasePage(pagesManifest.plugin_uuid).client);
 });
 
-test("Pages 编辑器的图片、批注、分栏、查找和目录样式与双语词条", () => {
+test("Pages 编辑器的图片、批注、分栏、查找和目录样式与三语词条", () => {
   assert.match(PAGES_STYLES, /pages-image-caption/);
   assert.match(PAGES_STYLES, /pages-image-resize/);
-  assert.equal(pageText("zh", "pages")("pages.editor.code"), "输入代码");
-  assert.equal(pageText("en", "pages")("pages.editor.code"), "Write code");
+  const code = pagesSchema.node("doc", null, [pagesSchema.node("code_block")]);
+  const key = blockPlaceholder(code.resolve(1));
+  assert.equal(key, "pages.editor.code");
+  const labels = (["zh", "en", "ja"] as const).map(locale => pageText(locale, "pages")(key));
+  assert.ok(labels.every(text => text && text !== key));
+  assert.equal(new Set(labels).size, 3);
   assert.match(PAGES_STYLES, /:is\(p, h1, h2, h3, code, pre\.pages-code\)\.is-empty::before/);
   assert.match(PAGES_STYLES, /pages-link-preview/);
   assert.match(PAGES_STYLES, /pages-comment-preview/);
@@ -661,6 +671,23 @@ test("文件夹删了之后文档回到未分类，收藏和模板会落库", as
     }
     reopened.close();
   });
+});
+
+test("周报已完成项默认勾选，迭代回顾区分改进点与示例", () => {
+  const reader = pluginPackageText(pagesManifest)!;
+  for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => runWithRegisteredText(reader, () => {
+    const words = pageText(locale, "pages");
+    const weekly = pagesSchema.nodeFromJSON(pagesTemplateById("weekly-report")!.body);
+    assert.equal(weekly.child(0).textContent, words("pages.template.weekly-report.h-done"));
+    const done = weekly.child(1).child(0);
+    assert.equal(done.attrs.checked, true);
+    assert.equal(done.textContent, words("pages.template.weekly-report.done-item"));
+    const retro = pagesSchema.nodeFromJSON(pagesTemplateById("sprint-retro")!.body);
+    const fold = retro.child(3);
+    assert.equal(fold.child(0).textContent, words("pages.template.sprint-retro.improve-item"));
+    assert.equal(fold.child(1).textContent, words("pages.template.sprint-retro.example"));
+    assert.notEqual(fold.child(0).textContent, fold.child(1).textContent);
+  }));
 });
 
 test("顶层块按落点重排，原地放下不变", () => {
@@ -1355,6 +1382,18 @@ test("表格能加行加列，最后一格才算走到头，删到只剩一格�
   const trimmed = onTable.apply(deleteTableRow(onTable, 0)!);
   assert.equal(trimmed.doc.child(0).childCount, 1);
   assert.equal(trimmed.doc.child(0).textContent, "甲乙");
+
+  const pair = inCell(EditorState.create({ doc: pagesSchema.node("doc", null, [table, uneven]) }), "乙");
+  for (const operation of [addTableRow, addTableColumn, toggleHeaderRow, deleteTableRow, deleteTableColumn]) {
+    const changed = pair.apply(operation(pair, table.nodeSize)!);
+    assert.ok(changed.doc.child(0).eq(table), "an explicit menu target wins over a caret in a different table");
+    assert.ok(!changed.doc.child(1).eq(uneven));
+    assert.equal(operation(pair, pair.doc.content.size + 1), null);
+  }
+  const inserted = short.apply(addTableRow(short)!);
+  assert.equal(inserted.doc.firstChild!.child(1).childCount, 2);
+  const extra = pair.apply(addTableColumn(pair, table.nodeSize)!);
+  assert.deepEqual(extra.doc.child(1).child(1).children.map(cell => cell.textContent), ["1", "2", ""]);
 });
 
 test("敲 > 空格变成引用，连续的引用行粘在同一块里", () => {
@@ -1436,7 +1475,7 @@ test("敲 > 空格变成引用，连续的引用行粘在同一块里", () => {
   const holder = pagesSchema.node("doc", null, [
     pagesSchema.node("blockquote", null, [pagesSchema.node("paragraph")]),
   ]);
-  assert.equal(placeholderText(holder.resolve(2)), "引用");
+  assert.equal(placeholderText(holder.resolve(2)), pagesWords("pages.editor.quote"));
   const rendered = pagesSchema.nodes.blockquote.spec.toDOM?.(holder.child(0));
   assert.equal(Array.isArray(rendered) ? rendered[0] : "", "blockquote");
   assert.equal(Array.isArray(rendered) ? (rendered[1] as { class?: string }).class : "", "pages-quote");
@@ -1559,7 +1598,7 @@ test("斜杠菜单按回车或 Tab 选中当前项，没有匹配时不换行", 
   assert.equal(popEscape(true, "Enter"), false);
 });
 
-test("点走斜杠或引用菜单会清掉没选中的记号", () => {
+test("离开菜单的触发符时，只清除已确定的触发范围", () => {
   assert.equal(dismissedMenuRange(false, false, false, { from: 1, to: 3 }, 8, 8), null);
   assert.equal(dismissedMenuRange(true, true, false, { from: 1, to: 3 }, 8, 8), null);
   assert.equal(dismissedMenuRange(true, false, true, { from: 1, to: 3 }, 8, 8), null);
@@ -1568,10 +1607,10 @@ test("点走斜杠或引用菜单会清掉没选中的记号", () => {
   assert.deepEqual(dismissedMenuRange(true, false, false, { from: 1, to: 3 }, 8, 8), { from: 1, to: 3 });
 
   const doc = pagesSchema.node("doc", null, [
-    pagesSchema.node("paragraph", null, [pagesSchema.text("/代码")]),
+    pagesSchema.node("paragraph", null, [pagesSchema.text("/")]),
     pagesSchema.node("paragraph", null, [pagesSchema.text("乙")]),
   ]);
-  const end = 1 + "/代码".length;
+  const end = 2;
   const state = EditorState.create({ schema: pagesSchema, doc, selection: TextSelection.create(doc, end) });
   const session = slashSession(state);
   assert.ok(session);
@@ -3174,6 +3213,7 @@ test("图片说明照原样保留，只去掉首尾空白，地址和宽度不�
 
   const rule = pagesSchema.nodes.image.spec.parseDOM?.find((item) => item.tag === "figure[data-pages-image]");
   const parsed = rule?.getAttrs?.({
+    getAttribute(name: string) { return name === "data-pages-note" ? "角落\n　的树 🌿" : null; },
     querySelector(selector: string) {
       if (selector === "img") {
         return {
@@ -3188,7 +3228,8 @@ test("图片说明照原样保留，只去掉首尾空白，地址和宽度不�
       if (selector === "figcaption") return { textContent: "  甲\n乙  " };
       return null;
     },
-  } as unknown as HTMLElement) as { caption: string; width: number; src: string };
+  } as unknown as HTMLElement) as { caption: string; width: number; src: string; note: string };
+  assert.equal(parsed.note, "角落\n　的树 🌿");
   assert.equal(parsed.caption, "甲\n乙");
   assert.equal(parsed.width, 480);
   assert.equal(parsed.src, png);
@@ -3440,7 +3481,7 @@ test("分栏并排两栏，可以再加一栏，取消后正文按顺序留下",
   assert.equal(opened.doc.child(0).type.name, "column_list");
   assert.equal(opened.doc.child(0).childCount, 2);
   assert.equal(opened.doc.child(0).child(0).type.name, "column");
-  assert.equal(placeholderText(opened.selection.$from), "在此栏中输入");
+  assert.equal(placeholderText(opened.selection.$from), pagesWords("pages.editor.this-column"));
 
   const wider = opened.apply(addColumn(opened, 0)!);
   assert.equal(wider.doc.child(0).childCount, 3);
@@ -4735,20 +4776,31 @@ test("占位按块型和它的容器给词，写了字就不再提示", () => {
     pagesSchema.node(holder, attrs ?? null, [inner]);
 
   const cases: Array<[string, ReturnType<typeof pagesSchema.node>, string]> = [
-    ["顶层空段落", empty("paragraph"), "输入 / 插入内容，或直接写作"],
-    ["空 H1", empty("heading", { level: 1 }), "标题 1"],
-    ["空代码", empty("code_block"), "输入代码"],
-    ["列表项", pagesSchema.node("bullet_list", null, [wrap("list_item")]), "列表项"],
-    ["待办项", pagesSchema.node("task_list", null, [wrap("task_item", empty("paragraph"), { checked: false })]), "待办事项"],
-    ["Callout", wrap("callout", empty("paragraph"), { tone: "cyan" }), "输入提示内容"],
-    ["Toggle", wrap("toggle", empty("paragraph"), { open: true }), "输入折叠内容"],
+    ["顶层空段落", empty("paragraph"), "pages.editor.type-to-insert-a-block-or-just-write"],
+    ["空 H1", empty("heading", { level: 1 }), "pages.editor.heading-1"],
+    ["空代码", empty("code_block"), "pages.editor.code"],
+    ["列表项", pagesSchema.node("bullet_list", null, [wrap("list_item")]), "pages.editor.list-item"],
+    ["待办项", pagesSchema.node("task_list", null, [wrap("task_item", empty("paragraph"), { checked: false })]), "pages.editor.to-do"],
+    ["Callout", wrap("callout", empty("paragraph"), { tone: "cyan" }), "pages.editor.something-worth-calling-out"],
+    ["Toggle", wrap("toggle", empty("paragraph"), { open: true }), "pages.editor.toggle-title"],
   ];
 
   for (const [name, block, expected] of cases) {
     const state = pagesState(pagesSchema.node("doc", null, [block]));
     // Land the caret in the first text position, which is where a typing user sits.
     const caret = TextSelection.near(state.doc.resolve(1));
-    assert.equal(placeholderText(caret.$from), expected, name);
+    assert.equal(blockPlaceholder(caret.$from), expected, name);
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const text = pageText(locale, "pages")(expected);
+      assert.ok(text && text !== expected, name);
+    }
+  }
+
+  const fold = pagesSchema.node("doc", null, [pagesSchema.node("toggle", { open: true }, [empty("paragraph"), empty("paragraph")])]);
+  assert.equal(blockPlaceholder(fold.resolve(4)), "pages.editor.hidden-inside-the-toggle");
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const words = pageText(locale, "pages");
+    assert.notEqual(words(blockPlaceholder(fold.resolve(2))), words(blockPlaceholder(fold.resolve(4))));
   }
 
   const written = pagesState(pagesSchema.node("doc", null, [

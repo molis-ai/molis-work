@@ -68,7 +68,7 @@ export function toneFromCssColor(value: unknown): string {
   const named = safePagesTone(value);
   if (named) return named;
   const raw = String(value ?? "").trim().toLowerCase().replace(/\s+/gu, "");
-  return CSS_TONES[raw] ?? "";
+  return Object.hasOwn(CSS_TONES, raw) ? CSS_TONES[raw]! : "";
 }
 
 /** Marks a callout can wear, drawn from the design-system sprite rather than emoji. */
@@ -173,7 +173,7 @@ export function datedCards(doc: Node): string[] {
   const dated: string[] = [];
   doc.descendants(node => {
     const at = node.type.name === "task_card" ? node.attrs.due : node.type.name === "event_card" ? node.attrs.at : "";
-    if (at) dated.push(`${String(at)} · ${String(node.attrs.title || readPagesText("pages.editor.event", "日程"))}`);
+    if (at) dated.push(`${String(at)} · ${cardText(node)[0]}`);
   });
   return dated;
 }

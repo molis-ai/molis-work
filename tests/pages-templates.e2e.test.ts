@@ -2,12 +2,15 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
+import { INTERACTION_CREDENTIAL_TTL_MS } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { pageText } from "./fixtures/page-text.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 const chrome = sharedGoalChrome(), PAGES = builtinPluginUuid("pages");
+const words = pageText("zh", "pages");
 
 /** Every look at the clock is four seconds after the one before: whatever the page does next was slow. */
 const SLOW = "(() => { const now = performance.now.bind(performance); let looks = 0; performance.now = () => now() + 4_000 * looks++; })()";
@@ -44,6 +47,32 @@ async function pages(t: test.TestContext) {
   return { ...b, frame, river, personal, api, open, text, shot };
 }
 
+test("Word export explains which version is needed and previews the first saved version in each language", { timeout: 120_000 }, async t => {
+  const b = await pages(t);
+  if (!b) return;
+  const { frame, web, river, api, origin, command, sessionId, shot } = b;
+  for (const lang of ["zh", "en", "ja"] as const) {
+    const title = "取材計画 · " + lang, markdown = "周五 14:00，车站见 🌿";
+    const { document: doc } = await web.post<{ document: { id: string } }>(api(river), { title, markdown });
+    const next = river + "/?openPlugin=" + PAGES + "&openItem=" + doc.id;
+    await b.navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + lang + "&next=" + encodeURIComponent(next) }, sessionId));
+    await frame.waitFor(`document.querySelector('[data-pages-title]')?.value === ${JSON.stringify(title)}`);
+    await frame.click("[data-pages-more]");
+    await frame.click("[data-pages-word]");
+    await frame.waitFor("document.querySelector('[data-pages-word-pin]')?.checkVisibility()");
+    const t = pageText(lang, "pages");
+    assert.deepEqual(await frame.evaluate(`["#pages-word-title", "[data-pages-word-dialog] header p", "[data-pages-word-status]", "[data-pages-word-pin]"]
+      .map(selector => document.querySelector(selector).textContent.trim())`),
+      [t("pages.export.word"), t("pages.word.lead"), t("pages.word.no-version"), t("pages.version.save")]);
+    await shot("first-version-" + lang);
+    await frame.click("[data-pages-word-pin]");
+    await frame.waitFor("document.querySelector('[data-pages-word-preview]')?.checkVisibility() && !document.querySelector('[data-pages-word-export]').disabled");
+    const preview = await frame.evaluate<string>("document.querySelector('[data-pages-word-preview]').textContent");
+    assert.ok(preview.includes(title) && preview.includes(markdown));
+    await frame.evaluate("document.querySelector('[data-pages-word-dialog]').close()");
+  }
+});
+
 test("Word export starts from the menu's newest version or the comparison's later one, and saves a first version when there is none", { timeout: 180_000 }, async t => {
   const b = await pages(t);
   if (!b) return;
@@ -77,7 +106,8 @@ test("Word export starts from the menu's newest version or the comparison's late
   await frame.click("[data-pages-compare-versions]");
   await frame.waitFor("!document.querySelector('[data-pages-version-word]').disabled && document.querySelector('[data-pages-version-result] li')");
   assert.deepEqual(await frame.evaluate("[...document.querySelectorAll('.pages-version-block')].map(block => [...block.children].map(part => part.textContent))"),
-    [["第 1 段 · 修改", "South gate opens at 19:00.", "East gate opens at 18:30."], ["第 3 段 · 新增", "If it rains, use the hall."]], "what stayed is only counted");
+    [[words("pages.version.block", { index: 1, change: words("pages.version.modified") }), "South gate opens at 19:00.", "East gate opens at 18:30."],
+      [words("pages.version.block", { index: 3, change: words("pages.version.added") }), "If it rains, use the hall."]], "what stayed is only counted");
   await shot("compare");
   // The comparison turned round: the file is of what it calls 「对比后」, not of the newest version.
   await frame.evaluate(`(() => {
@@ -92,7 +122,8 @@ test("Word export starts from the menu's newest version or the comparison's late
   await listenForFile();
   await frame.click("[data-pages-word-export]");
   await b.waitFor("window.savedFile");
-  assert.equal(await b.evaluate("window.savedFile"), "Guide · 第 1 版.docx");
+  const filename = (version: number) => "Guide · " + words("pages.version.number", { version }) + ".docx";
+  assert.equal(await b.evaluate("window.savedFile"), filename(1));
   assert.equal(await frame.evaluate("document.querySelector('[data-pages-version-diff]').open"), true, "only the export closes; the comparison is still there");
   await frame.evaluate("document.querySelector('[data-pages-version-diff]').close()");
   await frame.click("[data-pages-more]");
@@ -103,7 +134,11 @@ test("Word export starts from the menu's newest version or the comparison's late
     const send = window.fetch;
     window.fetch = async (...request) => {
       const answer = await send(...request);
-      if (String(request[0]?.url ?? request[0]).includes("/versions/docx")) await new Promise(done => setTimeout(done, 5_500));
+      if (String(request[0]?.url ?? request[0]).includes("/versions/docx")) {
+        const now = Date.now;
+        Date.now = () => now() + ${INTERACTION_CREDENTIAL_TTL_MS + 1};
+        window.fetch = send;
+      }
       return answer;
     };
   })()`);
@@ -111,13 +146,13 @@ test("Word export starts from the menu's newest version or the comparison's late
   await frame.click("[data-pages-word-export]");
   await b.waitFor("document.querySelector('.placement-toast--stay button')?.checkVisibility()", 20_000);
   assert.equal(await b.evaluate("window.savedFile"), null);
-  assert.match(await b.evaluate<string>("document.querySelector('.placement-toast--stay').innerText"), /「Guide · 第 2 版\.docx」/u);
+  assert.equal(await b.evaluate("document.querySelector('.placement-toast--stay strong').textContent"), words("workbench.plugin-frame.file-ready", { name: filename(2) }));
   assert.equal(await frame.evaluate("document.querySelector('[data-pages-word-dialog]').open"), true, "the page does not call it exported yet");
   await shot("word-waits");
   await b.click(".placement-toast--stay button");
   await b.waitFor("window.savedFile");
   await frame.waitFor("!document.querySelector('[data-pages-word-dialog]').open");
-  assert.equal(await b.evaluate("window.savedFile"), "Guide · 第 2 版.docx");
+  assert.equal(await b.evaluate("window.savedFile"), filename(2));
 });
 
 test("a personal template kept from a project is published back to it, and starts the person's new documents", { timeout: 240_000 }, async t => {
@@ -138,7 +173,7 @@ test("a personal template kept from a project is published back to it, and start
   await frame.click("[data-template-store]");
   await b.waitFor("document.querySelector('.placement-dialog [data-placement-confirm]')", 20_000);
   await b.click(".placement-dialog footer button:first-child");
-  await b.waitFor("document.body.innerText.includes('《Not yet》还未保存到个人空间')");
+  await b.waitFor(`document.body.innerText.includes(${JSON.stringify(words("workbench.placement.not-kept-personally", { title: "Not yet" }))})`);
   const { items: [left] } = await web.get<{ items: { id: string; title: string }[] }>(api(river, "/templates"));
   assert.equal(left!.title, "Not yet");
   await web.post(api(river, `/${left!.id}/delete`), {});
@@ -158,7 +193,7 @@ test("a personal template kept from a project is published back to it, and start
   await frame.click("[data-pages-create-more]");
   await frame.click("[data-pages-create-menu] [data-pages-templates]");
   await frame.waitFor("document.querySelector('[data-template-default]')");
-  assert.match(await text(".pages-template-group"), /^个人模板 Guide Doors East gate, 18:30\. /u);
+  assert.ok((await text(".pages-template-group")).startsWith(words("pages.template.personal") + " Guide Doors East gate, 18:30. "));
   await frame.click(".pages-template-group [data-template-default]");
   await frame.waitFor("document.querySelector('.pages-template-row[data-default]')");
   await shot("templates-personal");
@@ -174,7 +209,9 @@ test("a personal template kept from a project is published back to it, and start
   await frame.click("[data-pages-create-more]");
   await frame.click("[data-pages-create-menu] [data-pages-templates]");
   await frame.waitFor("document.querySelector('.pages-template-row[data-default]')");
-  assert.match(await text(".pages-template-group"), /^已发布到本项目的模板 Guide 第 1 版 · Doors East gate, 18:30\. 默认 /u);
+  assert.ok((await text(".pages-template-group")).startsWith([
+    words("pages.template.published"), "Guide", words("pages.version.number", { version: 1 }), "· Doors East gate, 18:30.", words("pages.template.default"), "",
+  ].join(" ")));
   assert.equal(await frame.evaluate("document.querySelectorAll('[data-template-publish], [data-template-edit]').length"), 0, "a published version is only used here");
   await shot("templates-project");
   await frame.evaluate("document.querySelector('[data-pages-template-dialog]').close()");
@@ -198,12 +235,13 @@ test("a personal template kept from a project is published back to it, and start
   await frame.evaluate("document.activeElement.value = 'Slow'");
   await frame.evaluate(SLOW);
   await frame.click("[data-template-store]");
-  await frame.waitFor("document.querySelector('[data-template-store]').textContent === '移至个人空间' && !document.querySelector('[data-template-store]').disabled");
-  assert.equal(await text("[data-template-lead]"), "模板已在当前项目创建，点击「移至个人空间」即可完成移动。");
+  await frame.waitFor(`document.querySelector('[data-template-store]:enabled')?.textContent === ${JSON.stringify(words("pages.template.move"))}`);
+  assert.equal(await text("[data-template-lead]"), words("pages.template.move-lead"));
   const templates = async (space: string) => (await web.get<{ items: { title: string; source: string }[] }>(api(space, "/templates"))).items.filter(item => item.source === "saved").map(item => item.title);
   assert.deepEqual(await templates(river), ["Slow"]);
   await frame.click("[data-template-store]");
   // The workbench says it once the move is done; the page closes its own dialog before that.
-  await b.waitFor("document.body.innerText.includes('《Slow》 · ')", 20_000);
+  const name = words("workbench.placement.verb-title", { verb: "", title: "Slow" }).trim();
+  await b.waitFor(`[...document.querySelectorAll('.placement-toast[data-mw-state=done] small')].some(node => node.textContent.startsWith(${JSON.stringify(name + " · ")}))`, 20_000);
   assert.deepEqual([(await templates(personal)).toSorted(), await templates(river)], [["Guide", "Slow"], []]);
 });

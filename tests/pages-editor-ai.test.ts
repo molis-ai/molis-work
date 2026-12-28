@@ -1,12 +1,74 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { EditorState } from "prosemirror-state";
+import { absorbBlocks } from "../plugins/native/pages/src/editor-block-ids.js";
+import { applySlash, clearInlineMarks, clearSpanMarks, commentAt, replaceSelectedBlock, replaceSpan, setComment } from "../plugins/native/pages/src/commands.js";
+import { EditorState, NodeSelection, TextSelection, type Transaction } from "prosemirror-state";
 import { pagesSchema as s } from "../plugins/native/pages/src/schema.js";
 import { applyProofreadToTransaction, proofreadSourceText } from "../plugins/native/pages/src/proofread.js";
 import { publishContext, reportFocus } from "../plugins/native/pages/src/browser/context.js";
 import * as pagesBrowserDom from "../plugins/native/pages/src/browser/dom.js";
 import { createEditorAi } from "../plugins/native/pages/src/editor-popup.js";
 import { pagesFocusPlugin } from "../plugins/native/pages/src/focus.js";
+import { pageText } from "./fixtures/page-text.js";
+
+
+test("formatting across comment anchors preserves annotations and their independent ranges", () => {
+  const first = s.mark("comment", { id: "one", text: "keep" }), second = s.mark("comment", { id: "two", text: "still here" });
+  const doc = s.node("doc", null, [
+    s.node("paragraph", null, [s.text("ab", [first]), s.text("cd", [first, second, s.mark("strong")]), s.text("ef", [first, s.mark("em")])]),
+    s.node("paragraph", null, [s.text("gh", [second, s.mark("strong")])]),
+  ]);
+  const state = EditorState.create({ doc, selection: TextSelection.create(doc, 1, 7) });
+  assert.deepEqual(commentAt(doc, TextSelection.create(doc, 2)), { from: 1, to: 7, id: "one", text: "keep" });
+  const tr = clearSpanMarks(state, 0, doc.firstChild!.nodeSize)!;
+  assert.equal(tr.doc.child(1).firstChild!.marks.some(mark => mark.eq(second)), true);
+  let after = state.tr;
+  assert.equal(clearInlineMarks(state, result => { after = result; }), true);
+  assert.equal(after.doc.firstChild!.child(1).marks.length, 2);
+  const changed = state.apply(after);
+  setComment(1, 7, "updated", "one")(changed, result => { after = result; });
+  const marks = after.doc.firstChild!.child(1).marks;
+  assert.ok(marks.some(mark => mark.eq(second)));
+  assert.ok(marks.some(mark => mark.attrs.id === "one" && mark.attrs.text === "updated"));
+});
+
+test("a slash in a toggle title leaves a textless child in place and multiline replacement keeps every character", () => {
+  const paragraph = (text: string) => s.node("paragraph", null, s.text(text));
+  const image = s.node("image", { src: "https://example.org/photo.png" });
+  const doc = s.node("doc", null, [s.node("toggle", { open: true }, [paragraph("/"), image]), paragraph("tail")]);
+  const input = EditorState.create({ doc, selection: TextSelection.create(doc, 3) });
+  const inserted = applySlash(input, s.node("heading", { level: 1 }))!;
+  assert.ok(inserted.doc.firstChild!.lastChild!.eq(image));
+  assert.equal(inserted.doc.child(1).type, s.nodes.heading);
+  const selected = EditorState.create({ doc, selection: NodeSelection.create(doc, 0) });
+  const raw = "a\r\n\r\n   b\nc";
+  assert.equal(replaceSelectedBlock(selected, raw)!.doc.firstChild!.textContent, raw);
+  assert.equal(replaceSpan(input, 0, doc.firstChild!.nodeSize, raw)!.doc.textContent, raw);
+});
+
+test("save receipts keep local additions beside the same block, even after the saved block changed", () => {
+  const block = (id: string, text = id) => s.node("paragraph", { id }, s.text(text));
+  const body = (...blocks: ReturnType<typeof block>[]) => s.node("doc", null, blocks);
+  const sent = body(block("a"), block("b"), block("c")).toJSON();
+  const merge = (doc: ReturnType<typeof body>) => {
+    const view = { state: EditorState.create({ doc }), dispatch(tr: Transaction) { this.state = this.state.apply(tr); } };
+    const saved = body(block("a", "remote"), block("remote-one"), block("b"), block("c")).toJSON();
+    absorbBlocks(view as never, sent, saved);
+    return view.state.doc.content.content.map(node => node.textContent);
+  };
+  const local = block("local");
+  const addition = merge(body(block("a"), local, block("b"), block("c")));
+  assert.deepEqual(addition, ["remote", "local", "remote-one", "b", "c"]);
+  const moved = merge(body(block("c"), block("a"), block("b", "typed")));
+  assert.deepEqual(moved, ["c", "remote", "remote-one", "typed"]);
+});
+
+test("a server reorder still applies to untouched blocks while a new paragraph follows its predecessor", () => {
+  const body = (...ids: string[]) => s.node("doc", null, ids.map(id => s.node("paragraph", { id }, s.text(id))));
+  const view = { state: EditorState.create({ doc: body("a", "new", "b") }), dispatch(tr: Transaction) { this.state = this.state.apply(tr); } };
+  absorbBlocks(view as never, body("a", "b", "c").toJSON(), body("c", "b", "a").toJSON());
+  assert.deepEqual(view.state.doc.content.content.map(node => node.textContent), ["b", "a", "new"]);
+});
 
 test("P1-60: proofread preserves headings, images, tables, lists, code blocks, inline atoms and marks", () => {
   const doc = s.node("doc", null, [
@@ -171,6 +233,66 @@ test("P1-60: proofread refuses to overwrite the document when block count diverg
   assert.ok(tr.doc.eq(doc));
 });
 
+test("proofreading a text node with blank lines keeps its separators, indentation and unedited words", () => {
+  const text = "一\r\n前文\r\n\r\n  二\n\n\n🛶 三";
+  const doc = s.node("doc", null, [s.node("paragraph", null, [s.text(text)])]);
+  const state = EditorState.create({ doc });
+  const source = proofreadSourceText(doc);
+  assert.equal(source, text);
+  assert.deepEqual(applyProofreadToTransaction(state.tr, source), { ok: true, changed: false });
+  const changed = state.tr;
+  const revised = source.replace(/\r\n/gu, "\n").replace("前文", "前段").replace("二", "第二");
+  assert.deepEqual(applyProofreadToTransaction(changed, revised), { ok: true, changed: true });
+  assert.equal(changed.doc.textContent, text.replace("前文", "前段").replace("二", "第二"));
+  const missing = state.tr;
+  assert.deepEqual(applyProofreadToTransaction(missing, revised.replace("\n\n  ", "")), { ok: false, reason: "structure_mismatch" });
+  assert.equal(missing.docChanged, false);
+});
+
+test("a continuation from a blank paragraph stays there when the person selects another passage", async t => {
+  const before = globalThis.document;
+  t.after(() => { Reflect.set(globalThis, "document", before); });
+  const children: unknown[] = [];
+  type Button = { primary?: () => Promise<void> };
+  let accept: Button["primary"];
+  Reflect.set(globalThis, "document", {
+    createElement: () => ({
+      className: "", textContent: "", dataset: {},
+      append(...nodes: unknown[]) { children.push(...nodes); },
+      querySelector() { return children.at(-1); },
+      addEventListener(event: string, handler: Button["primary"]) {
+        if (event === "click" && this.className.includes("mw-btn--primary")) accept = handler;
+      },
+    }),
+  });
+  const doc = s.node("doc", null, [s.node("paragraph"), s.node("paragraph", null, [s.text("另一段")])]);
+  let editor = EditorState.create({ doc, plugins: [pagesFocusPlugin()] });
+  const view = {
+    get state() { return editor; },
+    dispatch(tr: Parameters<EditorState["apply"]>[0]) { editor = editor.apply(tr); },
+    coordsAtPos: () => ({ left: 0, right: 0, top: 0, bottom: 0 }),
+    focus() {},
+  };
+  const popup = {
+    pop: { append() {}, replaceChildren() {} },
+    state: { token: null, request: 0, aiRequest: null, docked: false },
+    showPop() {}, hidePop() {}, placePop() {},
+  };
+  const { runAiCommand } = createEditorAi(popup as never, {
+    translate: key => key,
+    runAi: async () => {
+      view.dispatch(editor.tr.setSelection(TextSelection.create(editor.doc, 3, 6)));
+      return { text: "续写\n\n  带缩进" };
+    },
+  });
+  await runAiCommand(view as never, "continue");
+  assert.ok(accept);
+  await accept();
+  const paragraphs: string[] = [];
+  editor.doc.forEach(node => paragraphs.push(node.textContent));
+  assert.deepEqual(paragraphs, ["", "续写", "", "  带缩进", "另一段"]);
+});
+
 test("P1-60: proofread handles documents with only non-text blocks without modifying them", () => {
   const doc = s.node("doc", null, [
     s.node("image", { src: "https://example.com/a.png", alt: "A" }),
@@ -224,6 +346,7 @@ test("P2-11: browser context uses documentMarkdown for unsaved drafts and multi-
   };
   const page = {
     host: { pluginId: "pages-plugin" },
+    readText: pageText("zh", "pages"),
     sel: { id: "doc-1", version: 3, title: "计划", body: structuredBody },
     bench,
     titleInput: { value: "计划" },
@@ -241,7 +364,8 @@ test("P2-11: browser context uses documentMarkdown for unsaved drafts and multi-
     focusShown: null,
   };
   publishContext(page as never);
-  const ctx = JSON.parse(attrs.get("data-assistant-context")!) as { unsaved?: boolean; draft_text?: string };
+  const ctx = JSON.parse(attrs.get("data-assistant-context")!) as { unsaved?: boolean; draft_text?: string; surface_title?: string };
+  assert.equal(ctx.surface_title, page.readText("pages.directory.name"));
   assert.equal(ctx.unsaved, true);
   assert.ok(ctx.draft_text?.includes("# 季度计划\n\n- 完成接口改造\n- 补充回归测试"), ctx.draft_text);
   assert.ok(ctx.draft_text?.includes("| 模块 | 状态 |"), ctx.draft_text);

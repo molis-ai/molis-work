@@ -14,6 +14,15 @@ export function safePagesColumnShare(value: unknown): number {
   return Math.max(MIN_COLUMN_SHARE, Math.min(MAX_COLUMN_SHARE, Math.round(raw * 100) / 100));
 }
 
+/** Preview and commit both respect each column's bounds and the initial total. */
+export function adjustedColumnShares(left: number, right: number, delta: number): [number, number] {
+  const total = left + right;
+  const min = Math.max(MIN_COLUMN_SHARE, total - MAX_COLUMN_SHARE);
+  const max = Math.min(MAX_COLUMN_SHARE, total - MIN_COLUMN_SHARE);
+  const share = safePagesColumnShare(Math.max(min, Math.min(max, left + delta)));
+  return [share, safePagesColumnShare(total - share)];
+}
+
 function columnTracks(node: Node): string {
   const tracks: string[] = [];
   node.forEach((column) => tracks.push(`${safePagesColumnShare(column.attrs.width)}fr`));
@@ -69,7 +78,7 @@ const nodes = {
     content: "inline*",
     group: "block",
     attrs: noted(),
-    parseDOM: [{ tag: "p", getAttrs: (dom) => ({ note: (dom as HTMLElement).getAttribute("data-pages-note") || "" }) }],
+    parseDOM: [{ tag: "p" }],
     toDOM: (node) => ["p", domAttrs(node), 0],
   } satisfies NodeSpec,
   heading: {
@@ -117,7 +126,7 @@ const nodes = {
     content: "task_item+",
     group: "block",
     attrs: noted(),
-    parseDOM: [{ tag: "ul[data-pages-tasks]" }],
+    parseDOM: [{ tag: "ul[data-pages-tasks]", priority: 60 }],
     toDOM: (node) => ["ul", domAttrs(node, { "data-pages-tasks": "1", class: "pages-task-list" }), 0],
   } satisfies NodeSpec,
   task_item: {
@@ -125,7 +134,7 @@ const nodes = {
     content: "paragraph block*",
     defining: true,
     parseDOM: [{
-      tag: "li[data-pages-task]",
+      tag: "li[data-pages-task]", priority: 60,
       getAttrs: (dom) => ({ checked: (dom as HTMLElement).getAttribute("data-checked") === "true" }),
     }],
     toDOM: (node) => ["li", {
@@ -144,7 +153,6 @@ const nodes = {
       getAttrs: (dom) => ({
         tone: (dom as HTMLElement).getAttribute("data-pages-callout") || "cyan",
         icon: safePagesCalloutIcon((dom as HTMLElement).getAttribute("data-pages-icon")),
-        note: (dom as HTMLElement).getAttribute("data-pages-note") || "",
       }),
     }],
     toDOM: (node) => ["aside", domAttrs(node, {
@@ -511,7 +519,17 @@ const BLOCK_IDENTITY = {
 } satisfies NodeSpec["attrs"];
 
 function identified<T extends Record<string, NodeSpec>>(specs: T): T {
-  return Object.fromEntries(Object.entries(specs).map(([name, spec]) => [name, spec.group === "block" ? { ...spec, attrs: { ...spec.attrs, ...BLOCK_IDENTITY } } : spec])) as T;
+  return Object.fromEntries(Object.entries(specs).map(([name, spec]) => {
+    if (spec.group !== "block") return [name, spec];
+    const parseDOM = !spec.attrs?.note ? spec.parseDOM : spec.parseDOM?.map((rule) => ({
+      ...rule,
+      getAttrs(dom: HTMLElement) {
+        const attrs = rule.getAttrs ? rule.getAttrs(dom) : rule.attrs;
+        return attrs === false ? false : { ...attrs, note: dom.getAttribute("data-pages-note") ?? "" };
+      },
+    }));
+    return [name, { ...spec, parseDOM, attrs: { ...spec.attrs, ...BLOCK_IDENTITY } }];
+  })) as T;
 }
 
 export const pagesSchema = new Schema({ nodes: identified(nodes), marks });

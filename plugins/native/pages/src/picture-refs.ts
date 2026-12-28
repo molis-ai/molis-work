@@ -21,16 +21,32 @@ export const pictureDigest = (ref: string) => ref.slice("picture:".length);
 export function dataPicture(src: unknown): { readonly media_type: string; readonly base64: string } | null {
   if (typeof src !== "string" || !src.startsWith("data:") || src.length > MAX_PICTURE_DATA_CHARS) return null;
   const found = DATA_PICTURE.exec(src);
-  return found && { media_type: found[1]!.toLowerCase(), base64: found[2]! };
+  if (!found) return null;
+  const base64 = found[2]!;
+  // Up to two extra bytes fit in the same padded Base64 length as the limit.
+  const letters = base64.length - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0);
+  if (Math.floor(letters * 3 / 4) > MATERIAL_FILE_MAX_BYTES) return null;
+  return { media_type: found[1]!.toLowerCase(), base64 };
 }
 
-/** How the bytes of each kind begin, as Base64 writes them. */
-const PICTURE_BEGINS: Readonly<Record<string, string>> = { "image/png": "iVBORw0KGgo", "image/jpeg": "/9j/", "image/gif": "R0lGOD", "image/webp": "UklGR" };
+/** Use the same signatures when importing, keeping and exporting. Each character is one byte of the first twelve. */
+export function pictureMediaType(header: string): string | null {
+  if (header.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (header.startsWith("\xff\xd8\xff")) return "image/jpeg";
+  if (header.startsWith("GIF87a") || header.startsWith("GIF89a")) return "image/gif";
+  if (header.startsWith("RIFF") && header.slice(8, 12) === "WEBP") return "image/webp";
+  return null;
+}
 
 /** Whether an address carries a picture whole, by its bytes and not only by what it says it is: anything else would be refused when it is kept. */
 export const carriesPicture = (src: unknown): boolean => {
   const given = dataPicture(src);
-  return given !== null && given.base64.startsWith(PICTURE_BEGINS[given.media_type]!);
+  if (!given) return false;
+  try {
+    return pictureMediaType(atob(given.base64.slice(0, 16))) === given.media_type;
+  } catch {
+    return false;
+  }
 };
 
 /** The body with `change` applied to the address of every picture in it; the same object when nothing changed. */

@@ -271,7 +271,7 @@ function headingCommand(level: 1 | 2 | 3): Command {
       dispatch?.(grouped);
       return true;
     }
-    return setBlockType(pagesSchema.nodes.heading, { level })(state, dispatch);
+    return setBlockType(pagesSchema.nodes.heading, { level, note: state.selection.$from.parent.attrs.note })(state, dispatch);
   };
 }
 

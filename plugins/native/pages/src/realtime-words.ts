@@ -127,6 +127,8 @@ export class PendingWords {
         from = 0;
         while (from < priorEnd && from < end && before[from] === title[from]) from += 1;
       }
+      // Two different emoji may start with the same UTF-16 unit. Keep the whole inserted character.
+      if (from > 0 && from < end && title.codePointAt(from - 1)! > 0xffff) from -= 1;
       inserted = title.slice(from, end);
       if (before.slice(0, from) + inserted + before.slice(priorEnd) !== title) return [];
     }
@@ -144,8 +146,23 @@ export class PendingWords {
           // Earlier replacements in the same step have already shifted the following ranges.
           this.replace("body",nextFrom,nextFrom+to-from,nextTo-nextFrom);
           if (!typed || nextTo === nextFrom) return;
-          const text = doc.textBetween(nextFrom,nextTo,"\n");
-          if (text && matchesTypedSlice(doc, nextFrom, nextTo, text, typed)) this.add(id,{field:"body",from:nextFrom,text});
+          // A line break in plain text spans two structural positions between paragraphs (more inside lists).
+          // Keep the editor positions of the actual text so a later edit removes only the characters it touched.
+          const spans: RealtimeDraftSpan[] = [];
+          let first = true;
+          doc.nodesBetween(nextFrom, nextTo, (node, pos) => {
+            if (node.isTextblock) {
+              if (!first) spans.push({ field: "body", from: pos, text: "\n" });
+              first = false;
+            } else if (node.type.name === "hard_break") {
+              spans.push({ field: "body", from: pos, text: "\n" });
+            } else if (node.text) {
+              const start = Math.max(pos, nextFrom);
+              spans.push({ field: "body", from: start, text: node.text.slice(start - pos, nextTo - pos) });
+            }
+          });
+          const text = spans.map(span => span.text).join("");
+          if (text && matchesTypedSlice(doc, nextFrom, nextTo, text, typed)) for (const span of spans) this.add(id, span);
         });
       });
     }

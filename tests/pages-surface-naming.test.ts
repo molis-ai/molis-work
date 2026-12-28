@@ -7,6 +7,7 @@ import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { mountPagesClient, pagesHost } from "./fixtures/pages-host.js";
+import { pageText } from "./fixtures/page-text.js";
 import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
 
 const CONTEXT_ACTIONS_FACTORY_SCRIPT = `(host) => ${browserExport("contextual/entry", "mount")}(host, (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), ${browserExport("shell/pane-messages", "sideFrameFrom")})`;
@@ -197,7 +198,8 @@ async function workbench(t: { after(fn: () => void): void }, routes: Record<stri
 }
 
 const ownNaming = { kind: "pages_document", id: DOC.id, version: DOC.version, title: DOC.title };
-const unsavedMetadata = { plugin_id: PAGES_PLUGIN_ID, surface_title: "Pages", object: ownNaming, unsaved: true };
+const surfaceTitle = pageText("zh", "pages")("pages.directory.name");
+const unsavedMetadata = { plugin_id: PAGES_PLUGIN_ID, surface_title: surfaceTitle, object: ownNaming, unsaved: true };
 
 test("Pages publishes the full unsaved draft even when escaped context exceeds the old bounds", async t => {
   const page = await workbench(t);
@@ -234,7 +236,7 @@ test("reloaded into an open document: Pages names it itself, even when it finish
   await flush();
   const context = page.context();
   assert.deepEqual(context?.object, ownNaming, "the workbench's fallback does not write over what Pages named meanwhile");
-  assert.equal(context?.surface_title, "Pages");
+  assert.equal(context?.surface_title, surfaceTitle);
   assert.equal(context?.named_by, undefined);
 });
 

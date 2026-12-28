@@ -11,6 +11,7 @@ import { pictureSources } from "../plugins/native/pages/dist/picture-refs.js";
 import { sweepPictures } from "../plugins/native/pages/dist/pictures.js";
 import { dataUrl, noisePng } from "./fixtures/noise-png.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pageText } from "./fixtures/page-text.js";
 import { pagesIn, servePages } from "./fixtures/pages-runtime.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 
@@ -93,10 +94,18 @@ test("the text keeps its own limit whatever the pictures weigh, and a picture ov
   assert.throws(() => assertPagesBodySize(doc(image("data:image/svg+xml;base64," + "a".repeat(MAX_BODY_CHARS)))), { code: "pages.body_too_large" });
   const over = await request("/pictures", { src: dataUrl(Buffer.alloc(MATERIAL_FILE_MAX_BYTES + 3)) });
   assert.equal(over.status, 400, await over.clone().text());
-  assert.match(await over.text(), /32 MB/u);
+  const problem = await over.json() as { code: string; text_key: string; error: string };
+  assert.equal(problem.code, "pages.invalid");
+  assert.equal(problem.text_key, "pages.error.picture-unfit");
+  assert.equal(problem.error, pageText("zh", "pages")("pages.error.picture-unfit"));
+  assert.ok(problem.error.includes(`${MATERIAL_FILE_MAX_BYTES / (1024 ** 2)} MiB`));
   const exact = Buffer.alloc(MATERIAL_FILE_MAX_BYTES);
   Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(exact);
   assert.equal((await request("/pictures", { src: dataUrl(exact) })).status, 200);
+  const oneOver = Buffer.concat([exact, Buffer.from([1])]);
+  assert.equal(Math.ceil(oneOver.length / 3), Math.ceil(exact.length / 3), "the extra byte fits in the same number of base64 groups");
+  assert.equal((await request("/pictures", { src: dataUrl(oneOver) })).status, 400);
+  assert.equal((await request("/pictures/" + refOf(oneOver).slice(8))).status, 404);
 });
 
 test("GIF pictures are served inline, non-image bytes claiming raster MIME are rejected, and missing refs do not abort content.pictures", async t => {
@@ -126,6 +135,8 @@ test("GIF pictures are served inline, non-image bytes claiming raster MIME are r
     [Buffer.from("<html><script>alert(1)</script></html>"), "image/png"],
     [Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"), "image/jpeg"],
     [Buffer.alloc(16), "image/gif"],
+    [Buffer.from("GIF8wrong", "latin1"), "image/gif"],
+    [Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]), "image/png"],
     [Buffer.from("RIFF\x10\x00\x00\x00WAVEfmt ", "latin1"), "image/webp"],
   ] as const) {
     const refused = await request("/pictures", { src: dataUrl(bytes, declared) });

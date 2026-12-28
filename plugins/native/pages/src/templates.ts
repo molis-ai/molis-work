@@ -49,12 +49,12 @@ function callout(tone: "cyan" | "orange" | "green" | "gray", ...blocks: unknown[
   return { type: "callout" as const, attrs: { tone }, content: blocks };
 }
 
-function tasks(items: readonly string[]) {
+function tasks(items: readonly string[], checked = false) {
   return {
     type: "task_list" as const,
     content: items.map((item) => ({
       type: "task_item" as const,
-      attrs: { checked: false },
+      attrs: { checked },
       content: [paragraph(item)],
     })),
   };
@@ -132,18 +132,18 @@ function buildBody(id: keyof typeof TEMPLATE_CARDS): PagesBody {
     case "weekly-report":
       return doc([
         heading(2, localized("pages.template.weekly-report.h-done", "Completed")),
-        tasks([localized("pages.template.weekly-report.done-item", "What got done")]),
+        tasks([localized("pages.template.weekly-report.done-item", "Work completed this week")], true),
         heading(2, localized("pages.template.weekly-report.h-doing", "In progress")),
-        bullets([localized("pages.template.weekly-report.doing-item", "What is still moving")]),
+        bullets([localized("pages.template.weekly-report.doing-item", "Work still in progress")]),
         heading(2, localized("pages.template.weekly-report.h-next", "Next week")),
-        bullets([localized("pages.template.weekly-report.next-item", "What to land next week")]),
+        bullets([localized("pages.template.weekly-report.next-item", "Priorities for next week")]),
         heading(2, localized("pages.template.weekly-report.h-risks", "Risks")),
         bullets([localized("pages.template.weekly-report.risk-item", "What could block progress")]),
       ]);
     case "project-plan":
       return doc([
         heading(2, localized("pages.template.project-plan.h-goal", "Goal")),
-        callout("cyan", paragraph(localized("pages.template.project-plan.goal-note", "What will be visibly true once this is done."))),
+        callout("cyan", paragraph(localized("pages.template.project-plan.goal-note", "What results should this project deliver?"))),
         heading(2, localized("pages.template.project-plan.h-team", "Team")),
         bullets([localized("pages.template.project-plan.team-item", "Roles and owners")]),
         heading(2, localized("pages.template.project-plan.h-milestones", "Milestones")),
@@ -160,9 +160,9 @@ function buildBody(id: keyof typeof TEMPLATE_CARDS): PagesBody {
     case "prd":
       return doc([
         heading(2, localized("pages.template.prd.h-background", "Background")),
-        callout("gray", paragraph(localized("pages.template.prd.background-note", "Why do this now."))),
+        callout("gray", paragraph(localized("pages.template.prd.background-note", "What problem needs solving now?"))),
         heading(2, localized("pages.template.prd.h-stories", "User stories")),
-        bullets([localized("pages.template.prd.story-item", "As a..., I want..., so that...")]),
+        bullets([localized("pages.template.prd.story-item", "As a [role], I want [action] so I can [outcome].")]),
         heading(2, localized("pages.template.prd.h-acceptance", "Acceptance")),
         tasks([localized("pages.template.prd.acceptance-item", "How to verify it is done")]),
       ]);
@@ -173,10 +173,10 @@ function buildBody(id: keyof typeof TEMPLATE_CARDS): PagesBody {
         heading(2, localized("pages.template.sprint-retro.h-improve", "To improve")),
         fold(
           localized("pages.template.sprint-retro.improve-item", "What to change next time"),
-          bullets([localized("pages.template.sprint-retro.improve-item", "What to change next time")]),
+          bullets([localized("pages.template.sprint-retro.example", "What happened, and how did it affect the work?")]),
         ),
         heading(2, localized("pages.template.sprint-retro.h-actions", "Actions")),
-        bullets([localized("pages.template.sprint-retro.action-item", "Who will change what, and how far")]),
+        bullets([localized("pages.template.sprint-retro.action-item", "Action, owner, and expected outcome")]),
       ]);
     case "user-interview":
       return doc([
@@ -214,14 +214,14 @@ function buildBody(id: keyof typeof TEMPLATE_CARDS): PagesBody {
         heading(2, localized("pages.template.postmortem.h-root-cause", "Root cause")),
         bullets([localized("pages.template.postmortem.root-cause-item", "What actually caused the issue")]),
         heading(2, localized("pages.template.postmortem.h-improvements", "Improvements")),
-        bullets([localized("pages.template.postmortem.improvement-item", "How to prevent the same trap next time")]),
+        bullets([localized("pages.template.postmortem.improvement-item", "How to prevent the issue from recurring")]),
       ]);
     case "tech-design":
       return doc([
         heading(2, localized("pages.template.tech-design.h-problem", "Problem")),
-        paragraph(localized("pages.template.tech-design.problem-note", "What needs to be solved.")),
+        paragraph(localized("pages.template.tech-design.problem-note", "What problem needs to be solved?")),
         heading(2, localized("pages.template.tech-design.h-design", "Proposal")),
-        paragraph(localized("pages.template.tech-design.design-note", "How you plan to build it.")),
+        paragraph(localized("pages.template.tech-design.design-note", "How will you implement it?")),
         code("ts", localized("pages.template.tech-design.code-comment", "// Key interfaces or data structures")),
         heading(2, localized("pages.template.tech-design.h-tradeoffs", "Trade-offs")),
         bullets([localized("pages.template.tech-design.tradeoff-item", "What was chosen, what was skipped, and why")]),
@@ -243,8 +243,8 @@ function buildBody(id: keyof typeof TEMPLATE_CARDS): PagesBody {
             localized("pages.template.competitor.them", "Them"),
           ],
           [[
-            localized("pages.template.competitor.strength-col", "Where strong"),
-            localized("pages.template.competitor.strength-col", "Where strong"),
+            localized("pages.template.competitor.strength-col", "Strengths"),
+            localized("pages.template.competitor.strength-col", "Strengths"),
           ]],
         ),
         divider(),
@@ -254,7 +254,7 @@ function buildBody(id: keyof typeof TEMPLATE_CARDS): PagesBody {
         heading(3, localized("pages.template.competitor.h-weaknesses", "Weaknesses")),
         bullets([localized("pages.template.competitor.weakness-item", "Where we are weak")]),
         heading(3, localized("pages.template.competitor.h-opportunities", "Opportunities")),
-        bullets([localized("pages.template.competitor.opportunity-item", "What we can capture")]),
+        bullets([localized("pages.template.competitor.opportunity-item", "Opportunities to pursue")]),
         heading(3, localized("pages.template.competitor.h-threats", "Threats")),
         bullets([localized("pages.template.competitor.threat-item", "What could get in the way")]),
       ]);

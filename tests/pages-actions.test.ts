@@ -471,6 +471,26 @@ test("W4-2-06: pages.create with a request id makes the document once; other con
   });
 });
 
+test("a retry preserves the latest document when keys are reordered or the source line changes language", async () => {
+  await fixture(async ({ bound }) => {
+    const created = await bound.invoke(actions.create, { title: "原题", body: body("原文"), request_id: "create" });
+    const current = await bound.invoke(actions.update, { id: created.document.id, title: "我的修改" });
+    const retry = await bound.invoke(actions.create, { body: { content: body("原文").content, type: "doc" }, title: "原题", request_id: "create" });
+    assert.deepEqual(retry.document, current.document);
+    assert.equal(retry.creation_token, undefined);
+    const delivery = { title: "转交", body: "原文  一\r\n二\n\n\n三", source: "月报", url: "https://example.com/report", request_id: "handoff" };
+    const first = await runWithLocale("zh", () => bound.invoke(content.receive, delivery));
+    const item = { item_id: first.subject.id };
+    const before = await runWithLocale("zh", () => bound.invoke(content.read, item));
+    assert.ok(before.body.startsWith(delivery.body) && before.body.includes(delivery.url));
+    const after = await runWithLocale("ja", () => bound.invoke(content.receive, delivery));
+    assert.equal(after.subject.id, item.item_id);
+    assert.equal((await bound.invoke(content.read, item)).body, before.body);
+    await assert.rejects(bound.invoke(content.receive, { ...delivery, body: "不同正文" }), { code: "pages.unavailable" });
+    assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
+  });
+});
+
 test("F-pm3-15: pages.create and pages.update reject non-integer or out-of-range heading levels for user and agent audiences", async () => {
   await fixture(async ({ bound, client, caller }) => {
     const agent: ActionCallContext = { ...caller, audience: "agent" };

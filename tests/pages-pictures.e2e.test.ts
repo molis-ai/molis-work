@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
@@ -21,7 +22,11 @@ test("Pages: large pictures are drawn in the document itself, also after it is o
   const id = builtinPluginUuid("pages"), frame = await pluginFrameBrowser(t, browser, id);
   const read = () => { const store = openPagesStore(homeDirectory, projectId!); try { return store.get(doc.id); } finally { store.close(); } };
   const opened = openPagesStore(homeDirectory, projectId!);
-  const doc = (() => { try { return opened.create({ title: "场地资料", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "平面图" }] }, { type: "paragraph" }] } }); } finally { opened.close(); } })();
+  const doc = (() => { try { return opened.create({ title: "场地资料", body: { type: "doc", content: [
+    { type: "paragraph", content: [{ type: "text", text: "平面图" }] },
+    { type: "bookmark", attrs: { href: "/projects/PRIVATE-project/?openPlugin=x", title: "项目内资料" } },
+    { type: "paragraph" },
+  ] } }); } finally { opened.close(); } })();
   const open = async () => {
     // The page around the document hears a moment later that it is saved; until then it asks before leaving.
     await browser.waitFor("[...document.querySelectorAll('[data-assistant-context]')].every(root => JSON.parse(root.dataset.assistantContext || '{}').unsaved !== true)", 15_000);
@@ -62,8 +67,9 @@ test("Pages: large pictures are drawn in the document itself, also after it is o
   await frame.click(".ProseMirror .pages-image-frame img");
   await frame.waitFor("document.querySelector('.pages-image-frame.is-selected .pages-image-caption:not([hidden])')");
   await frame.click(".pages-image-frame.is-selected .pages-image-caption");
-  await command("Input.insertText", { text: "北门" }, sessionId);
-  await frame.waitFor("document.querySelector('.pages-image-caption').value === '北门'");
+  const caption = "北门\n  朝南";
+  await command("Input.insertText", { text: caption }, sessionId);
+  await frame.waitFor(`document.querySelector('.pages-image-caption').value === ${JSON.stringify(caption)}`);
   assert.equal(await frame.evaluate("window.first === document.querySelector('.ProseMirror img') && window.first.naturalWidth"), 1000);
 
   await browser.evaluate(`(() => {
@@ -83,12 +89,16 @@ test("Pages: large pictures are drawn in the document itself, also after it is o
   })()`);
   // The workbench acts for a press only within a few seconds of it. On a machine too busy to read the pictures by then, the page asks for one more.
   const press = async (button: string, done: string) => {
+    const words = pageText("zh"), retry = words("workbench.plugin-frame.retry-output");
+    const confirm = words(button === "[data-pages-print]" ? "workbench.plugin-frame.print" : "workbench.plugin-frame.save-file");
+    const primary = ".placement-toast[data-mw-state=waiting] .mw-toast__action--primary";
     for (let time = 0; time < 2; time += 1) {
       await frame.click("[data-pages-more]");
       await frame.click(button);
       for (const until = Date.now() + 15_000; Date.now() < until; await setTimeout(100)) {
         if (await browser.evaluate<boolean>(`!!${done}`)) return;
-        if (time === 0 && await frame.evaluate<boolean>("document.querySelector('[data-pages-note]')?.textContent.includes('再点一次')")) break;
+        if (await browser.evaluate<boolean>(`document.querySelector('${primary}')?.textContent === ${JSON.stringify(confirm)}`)) await browser.click(primary);
+        if (time === 0 && await frame.evaluate<boolean>(`document.querySelector('[data-pages-note]')?.textContent.includes(${JSON.stringify(retry)})`)) break;
       }
     }
     assert.fail(`${button} gave nothing. The page says: ` + await frame.evaluate("document.querySelector('[data-pages-note]')?.textContent"));
@@ -96,7 +106,9 @@ test("Pages: large pictures are drawn in the document itself, also after it is o
   for (const format of ["html", "md"]) {
     await browser.evaluate("window.exported = null");
     await press(`[data-pages-export=${format}]`, "window.exported");
-    assert.deepEqual(await browser.evaluate("window.exported.then(text => [text.match(/data:image\\/png;base64,/g)?.length, text.includes('picture:')])"), [2, false], format);
+    assert.deepEqual(await browser.evaluate(`window.exported.then(text => [text.match(/data:image\\/png;base64,/g)?.length,
+      text.includes('picture:'), text.includes(${JSON.stringify(caption)}), text.includes('PRIVATE-project'), text.includes('项目内资料')])`),
+      [2, false, true, false, true], format);
   }
   await press("[data-pages-print]", "window.printed");
   assert.deepEqual(await browser.evaluate("window.printed"), [1000, 1000]);

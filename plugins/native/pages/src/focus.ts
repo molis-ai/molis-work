@@ -268,8 +268,8 @@ export function pagesFocusPlugin(options: PagesFocusPluginOptions = {}): Plugin<
             || pagesFocusKey.getState(current.state)?.compare !== pagesFocusKey.getState(previous)?.compare) {
             report(current);
             // Editing ends when typing pauses; report again so the focus drops back to the page.
-            if (editTimer) clearTimeout(editTimer);
             if (current.state.doc !== previous.doc) {
+              if (editTimer) clearTimeout(editTimer);
               const window = pagesFocusKey.getState(current.state)?.completed ? COMPLETED_WINDOW_MS : EDITING_WINDOW_MS;
               editTimer = setTimeout(() => report(current), window + 50);
             }
@@ -327,10 +327,10 @@ export function applyToPagesFrozen(view: EditorView, token: string, text: string
   if (!at.intact) return { ok: false, reason: "changed" };
   const $from = view.state.doc.resolve(at.from), $to = view.state.doc.resolve(at.to);
   const clean = text.trim();
-  const inline = $from.sameParent($to) && $from.parent.isTextblock && !/\n/.test(clean);
+  const inline = $from.sameParent($to) && $from.parent.isTextblock && !/[\r\n]/u.test(clean);
   const blocks = () => {
-    const parts = text.split(/\n+/).map(part => part.trim()).filter(Boolean).map(paragraph);
-    return Fragment.from(parts.length ? parts : [paragraph(clean)]);
+    const parts = clean.split(/\r\n?|\n/u).map(paragraph);
+    return Fragment.from(parts);
   };
   let tr = view.state.tr.setMeta(pagesFocusKey, { release: token } satisfies FocusMeta);
   let from: number, to: number;

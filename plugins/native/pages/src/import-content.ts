@@ -9,6 +9,7 @@ import { readPagesText as localized } from "./schema-attrs.js";
 import { pagesErrors, parsePagesBody } from "./document.js";
 import { pagesNodeJSON, pagesSchema } from "./schema.js";
 import { fileMarkdown } from "./written-markdown.js";
+import { carriesPicture, mapPictures } from "./picture-refs.js";
 
 type PagesImportFormat = "markdown" | "html" | "text" | "csv";
 interface ConvertedPagesImport {
@@ -30,8 +31,14 @@ export function convertImportContent(input: { name: string; format: PagesImportF
   if (typeof input.content !== "string" || !input.content.trim()) throw pagesErrors.invalid("Empty import body", { key: "pages.error.import-empty", args: { name } });
   // Document mode relies on the action's Unicode character limit and `parsePagesBody`'s serialized body limit.
   // A picture that came along whole is kept apart from the text, and is not measured as it.
-  if (mode === "import" && new TextEncoder().encode(input.content.replace(WHOLE_PICTURES, "")).length > MAX_IMPORT_CONTENT_BYTES) {
-    throw pagesErrors.invalid("Import body exceeds the byte limit", { key: "pages.error.import-too-large", args: { name, limit: MAX_IMPORT_CONTENT_BYTES / 1_000_000 } });
+  const bytes = mode === "import" ? new TextEncoder().encode(input.content).length : 0;
+  const tooLarge = () => pagesErrors.invalid("Import body exceeds the byte limit", { key: "pages.error.import-too-large", args: { name, limit: MAX_IMPORT_CONTENT_BYTES / 1_000_000 } });
+  if (bytes > MAX_IMPORT_CONTENT_BYTES) {
+    // Only HTML and Markdown can carry images. Bound parser work first, then count the actual picture blocks below.
+    if (input.format !== "html" && input.format !== "markdown") throw tooLarge();
+    let remaining = bytes;
+    for (const [address] of input.content.matchAll(WHOLE_PICTURES)) if (carriesPicture(address)) remaining -= address.length;
+    if (remaining > MAX_IMPORT_CONTENT_BYTES) throw tooLarge();
   }
   const warnings = new Set<string>();
   const refuse: Refuse = (limit) => {
@@ -42,8 +49,8 @@ export function convertImportContent(input: { name: string; format: PagesImportF
   let title = fileTitle(input.name);
   let blocks: ImportNode[];
   if (input.format === "text") {
-    blocks = input.content.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n").split(/\n[\t ]*\n/gu)
-      .filter((part) => part.trim()).map((part) => paragraph(lines(part)));
+    blocks = input.content.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n").split("\n\n")
+      .map((part) => paragraph(lines(part)));
   } else if (input.format === "csv") {
     blocks = [csvTable(input.content, warnings, name)];
   } else if (input.format === "markdown" || input.format === "html") {
@@ -54,6 +61,11 @@ export function convertImportContent(input: { name: string; format: PagesImportF
     // HTML whitespace as a reader sees it (one space per run), the same rule `inline` applies to the body's text.
     title = (heading ? htmlText(heading) : htmlTitle ? htmlText(htmlTitle) : title).replace(/\s+/gu, " ").trim();
     blocks = new HtmlConverter(warnings, mode, refuse).blocks(root.children);
+    if (bytes > MAX_IMPORT_CONTENT_BYTES) {
+      let remaining = bytes;
+      mapPictures(blocks, (src) => { if (carriesPicture(src)) remaining -= src.length; return src; });
+      if (remaining > MAX_IMPORT_CONTENT_BYTES) throw tooLarge();
+    }
   } else {
     throw pagesErrors.invalid("Unsupported document format", { key: "pages.error.import-format", args: { name } });
   }

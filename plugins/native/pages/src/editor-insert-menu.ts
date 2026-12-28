@@ -6,6 +6,7 @@ import { applySlash, dismissedMenuRange, hoverMenuIndex, menuKey, slashSession }
 import { dsIcon, keepFocus, keepSelectedVisible, overlayRoot, ownPagesTransient, readPagesImage, t } from "./editor-ui.js";
 import type { PagesEditorMountOptions, PagesListItem, Translate } from "./editor-ui.js";
 import { pagesSchema } from "./schema.js";
+import { freezePagesFocus, releasePagesFrozen, resolvePagesFrozen } from "./focus.js";
 import { escapeHtml, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export const slashKey = new PluginKey<{ open: boolean; pos: number; query: string; index: number }>("pages-slash");
@@ -122,10 +123,11 @@ export function slashPlugin(translate: Translate | undefined) {
     key: slashKey,
     state: {
       init: () => ({ open: false, pos: 0, query: "", index: 0 }),
-      apply(tr, value, _old, next) {
+      apply(tr, value, old, next) {
         const meta = tr.getMeta(slashKey);
         if (meta) return meta;
-        if (!tr.docChanged && !tr.selectionSet) return value;
+        // Moving the caret through a path in an existing document must not start a command.
+        if (!tr.docChanged) return tr.selection.eq(old.selection) ? value : { open: false, pos: 0, query: "", index: 0 };
         const session = slashSession(next);
         if (!session || !slashItems(translate).some(item => matchSlash(item, session.query))) return { open: false, pos: 0, query: "", index: 0 };
         return {
@@ -144,7 +146,7 @@ export function slashPlugin(translate: Translate | undefined) {
         Boolean(was?.open),
         Boolean(now?.open),
         trs.some((tr) => tr.docChanged),
-        session ? { from: session.from, to: session.to } : null,
+        session && !session.query && oldState.selection.$from.parent.textContent === "/" ? { from: session.from, to: session.to } : null,
         newState.selection.from,
         newState.selection.to,
       );
@@ -162,7 +164,8 @@ export function slashPlugin(translate: Translate | undefined) {
         if (action === "close") {
           const session = slashSession(view.state);
           const closed = { open: false, pos: 0, query: "", index: 0 };
-          const tr = session ? view.state.tr.delete(session.from, session.to) : view.state.tr;
+          const tr = view.state.tr;
+          if (session && !session.query && view.state.selection.$from.parent.textContent === "/") tr.delete(session.from, session.to);
           view.dispatch(tr.setMeta(slashKey, closed));
           return true;
         }
@@ -251,17 +254,18 @@ export function mentionPlugin(options: PagesEditorMountOptions) {
     key: mentionKey,
     state: {
       init: () => ({ open: false, from: 0, query: "", index: 0 }),
-      apply(tr, value, _old, next) {
+      apply(tr, value, old, next) {
         const meta = tr.getMeta(mentionKey);
         if (meta) return meta;
-        if (!tr.docChanged && !tr.selectionSet) return value;
+        if (!tr.docChanged) return tr.selection.eq(old.selection) ? value : { open: false, from: 0, query: "", index: 0 };
         const slash = slashKey.getState(next);
         if (slash?.open) return { open: false, from: 0, query: "", index: 0 };
         const $from = tr.selection.$from;
-        if (!$from.parent.isTextblock) return { open: false, from: 0, query: "", index: 0 };
+        if (!tr.selection.empty || !$from.parent.isTextblock || $from.parent.type.spec.code || $from.marks().some(mark => mark.type.spec.code))
+          return { open: false, from: 0, query: "", index: 0 };
         const prefix = $from.parent.textBetween(0, $from.parentOffset, undefined, "\ufffc");
         const matched = /(?:^|\s)@([^\s@]*)$/u.exec(prefix);
-        if (!matched) return { open: false, from: 0, query: "", index: 0 };
+        if (!matched || matched[0].includes("\ufffc")) return { open: false, from: 0, query: "", index: 0 };
         const query = matched[1] ?? "";
         const from = $from.start() + (matched.index ?? 0) + (matched[0].startsWith("@") ? 0 : 1);
         return { open: true, from, query, index: query === value.query ? value.index : 0 };
@@ -270,7 +274,8 @@ export function mentionPlugin(options: PagesEditorMountOptions) {
     appendTransaction(trs, oldState, newState) {
       const was = mentionKey.getState(oldState);
       const now = mentionKey.getState(newState);
-      const token = was?.open ? { from: was.from, to: was.from + 1 + was.query.length } : null;
+      // Dismissing a bare trigger can clear it. A typed @name is also ordinary document text.
+      const token = was?.open && !was.query && oldState.selection.$from.parent.textContent === "@" ? { from: was.from, to: was.from + 1 } : null;
       const range = dismissedMenuRange(
         Boolean(was?.open),
         Boolean(now?.open),
@@ -385,12 +390,20 @@ function pickSlashImage(picker: HTMLInputElement, editor: EditorView): void {
   const tr = session ? editor.state.tr.delete(session.from, session.to) : editor.state.tr;
   editor.dispatch(tr.setMeta(slashKey, { open: false, pos: 0, query: "", index: 0 }));
   picker.value = "";
-  const stopPicker = ownPagesTransient(editor, () => { picker.onchange = null; });
+  const token = crypto.randomUUID();
+  const { from, to } = editor.state.selection;
+  if (!freezePagesFocus(editor, token, { from, to }, true)) return;
+  const stopPicker = ownPagesTransient(editor, () => {
+    picker.onchange = picker.oncancel = null;
+    if (!editor.isDestroyed) releasePagesFrozen(editor, token);
+  });
+  picker.oncancel = stopPicker;
   picker.onchange = () => {
+    const anchor = resolvePagesFrozen(editor, token);
     stopPicker();
     const file = picker.files?.[0];
-    if (!file) return;
-    readPagesImage(editor, file);
+    if (!file || !anchor?.intact) return;
+    readPagesImage(editor, file, anchor);
   };
   picker.click();
 }

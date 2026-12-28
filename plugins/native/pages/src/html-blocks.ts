@@ -64,7 +64,7 @@ export class HtmlConverter {
       const inherited = this.elementMarks(node, marks);
       if (/^h[1-6]$/u.test(node.tag)) {
         const level = Number(node.tag[1]);
-        if (level > 3) this.warnings.add(localized("pages.import.warning.heading-downgraded", "Headings levels 4–6 were converted to level 3 headings."));
+        if (level > 3) this.warnings.add(localized("pages.import.warning.heading-downgraded", "Headings at levels 4–6 were converted to level 3."));
         result.push({ type: "heading", attrs: { level: Math.min(level, 3) }, content: trimInline(this.inlines(node.children, inherited)) });
       } else if (node.tag === "ul" || node.tag === "ol") {
         result.push(...this.list(node, pictures));
@@ -74,7 +74,7 @@ export class HtmlConverter {
         const originalLanguage = node.attrs["data-language"] || classLanguage || "";
         const language = safePagesLanguage(originalLanguage);
         if (originalLanguage && !language) this.warnings.add(localized("pages.import.warning.unsupported-code-lang", "Some code languages are not supported by the editor; those blocks were kept as plain text."));
-        const text = htmlText(node).replace(/\n$/u, "");
+        const text = this.mode === "written" ? htmlText(node) : htmlText(node).replace(/\n$/u, "");
         result.push({ type: "code_block", attrs: { language }, ...(text ? { content: [{ type: "text", text }] } : {}) });
       } else if (node.tag === "blockquote") {
         const content = this.blocks(node.children, inherited, pictures);
@@ -171,7 +171,7 @@ export class HtmlConverter {
       : localized("pages.import.embed-label", "Embedded content: {label}", { label: node.attrs.title || node.tag });
     const target = node.attrs.src || node.attrs.data || node.children.find((child) => child.tag === "source")?.attrs.src || "";
     const href = this.safeLink(target);
-    this.warnings.add(localized("pages.import.warning.media-placeholder", "Images, audio, video, and embeds cannot be displayed directly yet; they were turned into links or visible placeholders, and attachment files were not saved."));
+    this.warnings.add(localized("pages.import.warning.media-placeholder", "Some media could not be imported. Links or descriptions were kept in their place."));
     if (href) return [{ type: "text", text: `[${label}]`, marks: [...marks.filter((mark) => mark.type !== "link"), { type: "link", attrs: { href } }] }];
     if (target && isRelative(target)) {
       this.warnings.add(localized("pages.import.warning.relative-link", "This document contains relative links or local attachment paths. The original paths were kept; relink them after import."));

@@ -124,7 +124,7 @@ export function preparePagesFragmentOffers(input: FragmentOffersInput, kind: str
 
 function objectsSummary(offerId: string, targets: FragmentOffersInput["fragment"]["targets"], total: number): string {
   const untitled = localized("pages.doc.untitled", "无标题");
-  const names = listArg(targets.map(target => uiText.text("pages.offer.item-name", { title: target.ref?.title ?? untitled })));
+  const names = listArg(targets.map(target => uiText.text("pages.offer.item-name", { title: target.ref?.title || untitled })));
   if (targets.length < total) return uiText.text("pages.offer.synthesize-subset", { count: targets.length, total, names });
   return uiText.text(offerId === "synthesize" ? "pages.offer.synthesize-summary" : "pages.offer.compare-summary", { count: targets.length, names });
 }
@@ -136,7 +136,7 @@ function synthesizeInput(requestId: string, sources: FragmentOffersInput["fragme
     const revision = Number.isInteger(parsedVersion) && parsedVersion >= 1 ? parsedVersion : 1;
     return {
       entry_plugin_uuid: PAGES_PLUGIN_ID, entry_id: target.ref!.id, item_id: target.ref!.id, revision, title: target.ref!.title ?? "",
-      body: target.text, url: null, source_label: "Pages", captured_at: new Date(0).toISOString(),
+      body: target.text, url: null, source_label: localized("pages.directory.name", "Pages"), captured_at: new Date(0).toISOString(),
       provenance: [{ kind: target.ref!.kind, id: target.ref!.id, version: target.ref!.version ?? null, selected_as: "context-actions", snapshot_scope: "selection" }],
     };
   });

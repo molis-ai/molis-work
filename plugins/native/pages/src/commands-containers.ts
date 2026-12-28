@@ -1,6 +1,7 @@
 // Commands for lists, nested wrappers, headings, tasks, and columns.
 import { Command, EditorState, NodeSelection, TextSelection, Transaction } from "prosemirror-state";
-import { pagesSchema, safePagesColumnShare } from "./schema.js";
+import { withNote } from "./convert.js";
+import { adjustedColumnShares, pagesSchema, safePagesColumnShare } from "./schema.js";
 import { Fragment, Node, ResolvedPos } from "prosemirror-model";
 import { chainCommands, lift, setBlockType, splitBlock, splitBlockAs } from "prosemirror-commands";
 import { liftListItem, sinkListItem, splitListItem } from "prosemirror-schema-list";
@@ -28,9 +29,10 @@ function peelWrapper(state: EditorState, dispatch: ((tr: ReturnType<EditorState[
     const from = $from.before($from.depth - 1);
     const to = $from.after($from.depth - 1);
     const container = $from.node($from.depth - 2);
-    if (!container.canReplace($from.index($from.depth - 2), $from.index($from.depth - 2) + 1, Fragment.from($from.parent))) return false;
+    const child = withNote($from.parent, wrapper.attrs.note);
+    if (!child || !container.canReplace($from.index($from.depth - 2), $from.index($from.depth - 2) + 1, Fragment.from(child))) return false;
     if (dispatch) {
-      const tr = state.tr.replaceWith(from, to, $from.parent);
+      const tr = state.tr.replaceWith(from, to, child);
       dispatch(tr.setSelection(TextSelection.create(tr.doc, Math.min(from + 1, tr.doc.content.size))).scrollIntoView());
     }
     return true;
@@ -46,14 +48,12 @@ function emptyColumn(): Node {
 export function nudgeColumnShare(state: EditorState, listPos: number, index: number, delta: number) {
   const list = listPos >= 0 && listPos <= state.doc.content.size ? state.doc.nodeAt(listPos) : null;
   if (!list || list.type !== pagesSchema.nodes.column_list) return null;
-  if (!Number.isFinite(delta) || index < 0 || index >= list.childCount - 1) return null;
+  if (!Number.isInteger(listPos) || !Number.isInteger(index) || !Number.isFinite(delta) || index < 0 || index >= list.childCount - 1) return null;
   const left = list.child(index);
   const right = list.child(index + 1);
   const leftShare = safePagesColumnShare(left.attrs.width);
   const rightShare = safePagesColumnShare(right.attrs.width);
-  const sum = leftShare + rightShare;
-  const nextLeft = Math.max(0.2, Math.min(sum - 0.2, Math.round((leftShare + delta) * 100) / 100));
-  const nextRight = Math.round((sum - nextLeft) * 100) / 100;
+  const [nextLeft, nextRight] = adjustedColumnShares(leftShare, rightShare, delta);
   if (nextLeft === leftShare && nextRight === rightShare) return null;
   let leftPos = listPos + 1;
   for (let i = 0; i < index; i += 1) leftPos += list.child(i).nodeSize;
@@ -184,7 +184,7 @@ export const unwrapAtStart: Command = (state, dispatch) => {
   const { $from, empty } = state.selection;
   if (!empty || $from.parentOffset !== 0) return false;
   const s = pagesSchema;
-  if ($from.parent.type === s.nodes.heading) return setBlockType(s.nodes.paragraph)(state, dispatch);
+  if ($from.parent.type === s.nodes.heading) return setBlockType(s.nodes.paragraph, { note: $from.parent.attrs.note })(state, dispatch);
   const grand = $from.depth > 1 ? $from.node($from.depth - 1) : null;
   if (grand?.type === s.nodes.list_item) return liftListItem(s.nodes.list_item)(state, dispatch);
   if (grand?.type === s.nodes.task_item) return liftListItem(s.nodes.task_item)(state, dispatch);
@@ -430,8 +430,8 @@ export function outdentFromContainer(state: EditorState, anchor = -1, head = -1)
   if (!run) return null;
   const only = run.nodes.length === 1 ? run.nodes[0] : null;
   if (only?.type === pagesSchema.nodes.toggle && only.childCount === 1 && only.firstChild?.type === pagesSchema.nodes.paragraph) {
-    const summary = only.firstChild;
-    if (!run.parent.canReplace(run.start, run.start + 1, Fragment.from(summary))) return null;
+    const summary = withNote(only.firstChild, only.attrs.note);
+    if (!summary || !run.parent.canReplace(run.start, run.start + 1, Fragment.from(summary))) return null;
     const tr = state.tr.replaceWith(run.from, run.to, summary);
     return selectionIn(tr, Math.max(1, state.selection.from - 1));
   }
@@ -443,8 +443,9 @@ export function outdentFromContainer(state: EditorState, anchor = -1, head = -1)
   const wrapperIndex = $from.index($from.depth - 1);
   if (wrapper.type === pagesSchema.nodes.toggle && run.start === 0) {
     if (wrapper.childCount !== 1 || run.nodes.length !== 1) return null;
-    if (!grand.canReplace(wrapperIndex, wrapperIndex + 1, Fragment.from(run.nodes[0]))) return null;
-    const tr = state.tr.replaceWith(wrapperPos, wrapperPos + wrapper.nodeSize, run.nodes[0]);
+    const summary = withNote(run.nodes[0], wrapper.attrs.note);
+    if (!summary || !grand.canReplace(wrapperIndex, wrapperIndex + 1, Fragment.from(summary))) return null;
+    const tr = state.tr.replaceWith(wrapperPos, wrapperPos + wrapper.nodeSize, summary);
     return selectionIn(tr, Math.min(wrapperPos + (state.selection.from - run.from), tr.doc.content.size));
   }
   const kept: Node[] = [];
@@ -455,6 +456,11 @@ export function outdentFromContainer(state: EditorState, anchor = -1, head = -1)
   const pieces: Node[] = [];
   if (kept.length) pieces.push(wrapper.type.create(wrapper.attrs, kept));
   pieces.push(...run.nodes);
+  if (!kept.length && wrapper.attrs.note) {
+    const first = withNote(pieces[0], wrapper.attrs.note);
+    if (!first) return null;
+    pieces[0] = first;
+  }
   if (!grand.canReplace(wrapperIndex, wrapperIndex + 1, Fragment.from(pieces))) return null;
   const tr = state.tr.replaceWith(wrapperPos, wrapperPos + wrapper.nodeSize, pieces);
   const newPos = kept.length ? wrapperPos + pieces[0].nodeSize : wrapperPos;

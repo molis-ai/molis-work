@@ -2,6 +2,7 @@ import type { UiPageMessage, UiPageMessages, UiSideContext } from "@molis-ai/mol
 import { make, readAllPages, statusOf } from "./browser/dom.js";
 import type { PagesHost } from "./browser/dom.js";
 import { PAGES_PLUGIN_ID } from "./contract.js";
+import { fieldText } from "./whole-characters.js";
 import type { PagesCommentThread } from "./contract.js";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composing, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -77,7 +78,7 @@ function createCommentView(
   const needsSave = () => !!state.context?.unsaved && !(drafts.draft().ai && drafts.draft().includeDraft && drafts.draft().anchor?.kind !== "text");
   const paintDraft = () => {
     const d = drafts.draft(), input = q("draft"), send = q("send");
-    if (input.value !== d.body) {
+    if (fieldText(input.value, d.body) !== d.body) {
       input.value = d.body;
       window.molisFit?.(input);
     }
@@ -150,7 +151,7 @@ function createCommentView(
       const article = document.createElement("article"), head = document.createElement("header");
       const name = document.createElement("strong"), time = document.createElement("time"), body = document.createElement("p");
       name.textContent = uiText.text(message.author === "assistant" ? "pages.comments.assistant"
-        : message.author === "annotation" ? "pages.comments.annotation" : "pages.comments.me");
+        : message.author === "annotation" ? "pages.comments.annotation" : "pages.comments.commenter");
       time.textContent = uiText.text("common.generated.formatted", { value: dateArg(message.created_at, "time") });
       time.dateTime = message.created_at;
       head.append(name, time, linkButton(uiText.text("pages.comments.reply"), () => actions.changeReply(message.message_id)));
@@ -215,6 +216,11 @@ function createSideContextMessenger(
       q("title").title = q("title").textContent!;
       callbacks.paintMode();
       if (id !== state.context?.object_ref.id) {
+        for (const [requestId, waiting] of commands) {
+          commands.delete(requestId);
+          clearTimeout(waiting.timeout);
+          waiting.reject(new Error(uiText.text("pages.comments.doc-changed")));
+        }
         state.beforeScope = scrollHost().scrollTop = 0;
         state.loadSeq++;
         q("picker").open = false;
@@ -270,6 +276,7 @@ function createCommentSubmitter(
   deps: {
     scrollHost(): HTMLElement;
     pagePath(id: string): string;
+    current(): boolean;
     request<T>(address: string, body?: object, signal?: AbortSignal): Promise<T>;
     command(value: object): Promise<CommentCommandResult>;
     view: ReturnType<typeof createCommentView>;
@@ -289,12 +296,14 @@ function createCommentSubmitter(
     state.posting = before;
     try {
       const snapshot = d.ai && d.includeDraft && state.context.unsaved ? await command({ kind: "draft" }) : null;
+      if (!deps.current() || state.context?.object_ref.id !== id) return;
       const offer = d.ai ? { message_id: crypto.randomUUID(), purpose: "suggest", source: { surface: PAGES_PLUGIN_ID },
         object: { kind: "pages_document", id, title }, text: d.body, thread: { thread_id: threadId, message_id: d.message_id || "", ...(snapshot ? { draft: { text: snapshot.text, revision: String(snapshot.version) } } : {}) } } : null;
       if (!d.message_id) {
         const data = await request<{ thread: PagesCommentThread }>(pagePath(id), { thread_id: threadId, request_id: d.request_id, body: d.body,
           ...(d.reply_to ? { reply_to: d.reply_to } : {}), anchor: d.anchor?.kind === "text" ? { ...d.anchor, excerpt: d.excerpt || "" } : d.anchor || { kind: "document" } });
-        d.message_id = data.thread.messages.find(m => m.request_id === d.request_id)!.message_id;
+        if (!deps.current()) return;
+        d.message_id = data.thread.messages.find(m => m.author === "user" && m.request_id === d.request_id)!.message_id;
         if (drafts.savedDraft(before)?.request_id === d.request_id) drafts.savedDraft(before)!.message_id = d.message_id;
         drafts.persist();
         const selection = drafts.selections[id]!;
@@ -303,7 +312,7 @@ function createCommentSubmitter(
         if (drafts.teamDrafts) void drafts.teamDrafts.compareAndSwap(drafts.commentKey(before), expected, null).catch(draftFailed);
       }
       // Handed to the Assistant, which offers 「让助理回复」; the page cannot start the reply itself (PG-057).
-      if (offer) { offer.thread.message_id = d.message_id; window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: offer })); if (before === drafts.draftKey()) state.handed = true; }
+      if (offer && deps.current() && state.context?.object_ref.id === id) { offer.thread.message_id = d.message_id; window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: offer })); if (before === drafts.draftKey()) state.handed = true; }
       if (drafts.savedDraft(before)?.request_id === d.request_id) drafts.deleteDraft(before);
       drafts.persist();
       if (before === drafts.draftKey()) {
@@ -315,6 +324,7 @@ function createCommentSubmitter(
         }
       }
     } catch (e) {
+      if (!deps.current()) return;
       if (before === drafts.draftKey()) { showFailure(e); if (d.message_id) await load(); }
       else if (state.context?.object_ref.id === id) showFailure(e, () => void choose(threadId, true));
     } finally { state.posting = null; }
@@ -323,7 +333,7 @@ function createCommentSubmitter(
     if (state.busy || !state.active || !state.context || view.needsSave() || !drafts.draft().body.trim()) return;
     state.busy = true;
     try { if (window.molisBusy) await window.molisBusy(q("send"), submit); else await submit(); }
-    finally { state.busy = false; if (state.context) view.paintDraft(); }
+    finally { state.busy = false; if (deps.current() && state.context) view.paintDraft(); }
   };
 }
 
@@ -332,7 +342,11 @@ export function mountComments(host: CommentSideHost): void {
   const root = document.querySelector<HTMLElement>("[data-pages-comments]");
   if (!root) return;
   const q = <K extends keyof CommentElements>(name: K) => root.querySelector("[data-comment-" + name + "]") as CommentElements[K];
-  const projectId = () => typeof host.projectId === "function" ? host.projectId() : host.projectId;
+  const scope = host.mountPluginClient?.(root);
+  const readProject = () => typeof host.projectId === "function" ? host.projectId() : host.projectId;
+  const project = readProject();
+  const projectId = () => project;
+  const current = () => readProject() === project && !scope?.signal?.aborted;
   const contextPanel = root.querySelector<HTMLElement>(".pages-comment-context")!;
   const scrollHost = () => getComputedStyle(contextPanel).display === "contents" ? q("discussion") : contextPanel;
   const state: CommentState = {
@@ -352,6 +366,7 @@ export function mountComments(host: CommentSideHost): void {
     molisWorkRequest.show(q("error"), cause, uiText.text("pages.error.request"), { retry, check_result: () => { error(""); void load(); } });
   };
   const request = async <T>(address: string, body?: object, signal?: AbortSignal): Promise<T> => {
+    if (!current()) throw new Error(uiText.text("pages.error.project-changed"));
     const url = address + (address.includes("?") ? "&" : "?") + "project_id=" + encodeURIComponent(projectId());
     const key = body && "request_id" in body && typeof body.request_id === "string" ? body.request_id : undefined;
     return molisWorkRequest<T>(url, { ...(body === undefined ? {} : { body }), signal, key, fallback: uiText.text("pages.error.request") });
@@ -439,9 +454,9 @@ export function mountComments(host: CommentSideHost): void {
     command: messenger.command, button: linkButton, error, showFailure, onDraftFailed: draftFailed,
   });
   const send = createCommentSubmitter(q, state, drafts, {
-    scrollHost, pagePath, request, command: messenger.command, view, error, showFailure, draftFailed, load, choose,
+    scrollHost, pagePath, current, request, command: messenger.command, view, error, showFailure, draftFailed, load, choose,
   });
-  q("draft").addEventListener("input", () => { const d = drafts.draft(), area = q("draft"); d.body = area.value; q("send").disabled = state.busy || view.needsSave() || !d.body.trim(); delete d.message_id; d.request_id = crypto.randomUUID(); drafts.persistComment(); });
+  q("draft").addEventListener("input", () => { const d = drafts.draft(), area = q("draft"); d.body = fieldText(area.value, d.body); q("send").disabled = state.busy || view.needsSave() || !d.body.trim(); delete d.message_id; d.request_id = crypto.randomUUID(); drafts.persistComment(); });
   q("ai").addEventListener("click", () => {
     if (!drafts.draft().ai) state.beforeScope = scrollHost().scrollTop;
     drafts.draft().ai = !drafts.draft().ai; drafts.persistComment(); view.paintDraft();
@@ -461,7 +476,6 @@ export function mountComments(host: CommentSideHost): void {
     state.opening = null; state.mode = node.dataset.commentMode!; view.paintMode(); error("");
     if (state.mode === "notes") void notesPanel.load(undefined, true); else void load();
   });
-  const scope = host.mountPluginClient?.(root);
   scope?.own(messenger.dispose);
   const off = host.onRefresh?.(async ({ signal, target }) => {
     const id = state.context?.object_ref.id;

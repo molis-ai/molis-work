@@ -5,7 +5,7 @@ import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { mountPagesClient, pagesHost } from "./fixtures/pages-host.js";
-import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
+import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fixtures/page-text-packs.js";
 
 // BP pages blank documents stay: decision 70 (specs/slimming-and-unified-permissions/spec.md §5.4 B-1) replaces W2-18
 // decision 6. A 「新建文档」 left with nothing written is kept, however the person leaves it; only the person deletes it.
@@ -61,13 +61,14 @@ interface Doc { id: string; title: string; body: unknown; version: number; goal_
 type EditorConfig = {
   doc: unknown;
   onChange: () => void;
-  onCreateFromAi(input: { title: string; text: string; request_id: string }, current: () => boolean): Promise<void>;
+  onCreateFromAi(input: { title: string; text: string; request_id: string }, current: () => boolean): Promise<boolean>;
 };
 async function mounted(t: TestContext, initial: Doc[]) {
   const store = new Map<string, Doc>(initial.map(doc => [doc.id, doc]));
   const calls: Array<{ method: string; path: string; body: Record<string, unknown> }> = [], templates: Record<string, unknown>[] = [];
-  let editorBody: unknown = EMPTY, editor: EditorConfig | undefined, created = 0;
-  // The page registers nothing to run when it goes away: unload() has nothing to send.
+  let editorBody: unknown = EMPTY, editor: EditorConfig | undefined, created = 0, disposed = 0;
+  const runtime = { project: "A", beforeConfirm: async () => {} };
+  // Disposing a page must release its editor without deleting its draft.
   const lifetime = fakeLifetime({ close() { assert.fail("the page registered a closing action"); } });
   const saved = { fetch: globalThis.fetch, document: (globalThis as { document?: unknown }).document, window: (globalThis as { window?: unknown }).window };
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -104,7 +105,7 @@ async function mounted(t: TestContext, initial: Doc[]) {
         emptyDoc: () => EMPTY, canShow: () => true,
         bindComments: () => async () => {}, mountPagesLanding: () => ({ report() {} }), // This fixture tests discard; real comments are covered by the editor/browser regressions.
         mount: (_host: unknown, given: EditorConfig) => { editorBody = given.doc; editor = given; return { id: "editor" }; },
-        endPagesTransients() {}, setDoc: (_editor: unknown, doc: unknown) => { editorBody = doc; }, absorb: (_editor: unknown, _sent: unknown, saved: unknown) => { editorBody = saved; }, getDoc: () => editorBody, editedBlocks: () => [],
+        destroy() { disposed++; }, endPagesTransients() {}, setDoc: (_editor: unknown, doc: unknown) => { editorBody = doc; }, absorb: (_editor: unknown, _sent: unknown, saved: unknown) => { editorBody = saved; }, getDoc: () => editorBody, editedBlocks: () => [],
       },
     },
   });
@@ -132,7 +133,7 @@ async function mounted(t: TestContext, initial: Doc[]) {
     const [, id, action] = /^\/api\/plugins\/94020ba8-1177-4976-a21a-f2ee58b702e2\/pages\/([^/]+)(?:\/(.+))?$/.exec(parsed.pathname) ?? [];
     const current = store.get(decodeURIComponent(id ?? ""));
     if (!current) return json({ error: "missing" }, 404);
-    if (action === "discard") {
+    if (action === "discard" || action === "delete") {
       store.delete(current.id);
       return json({ ok: true });
     }
@@ -147,15 +148,15 @@ async function mounted(t: TestContext, initial: Doc[]) {
   const restoreText = installPageClientText("zh", chinesePagePacks("pages"));
   let onRefresh: (event: RefreshEvent) => void | Promise<void>;
   // The frame's shared confirmation box, answering yes: its request (when it has one) runs first, as in the page.
-  mountPagesClient(pagesHost(lifetime, { root: workbench, onRefresh(handler: typeof onRefresh) { onRefresh = handler; return () => {}; },
-    confirmBox: async (_dialog: unknown, _ok: unknown, run?: () => Promise<unknown>) => { await run?.(); return true; } }));
+  mountPagesClient(pagesHost(lifetime, { root: workbench, projectId: () => runtime.project, onRefresh(handler: typeof onRefresh) { onRefresh = handler; return () => {}; },
+    confirmBox: async (_dialog: unknown, _ok: unknown, run?: () => Promise<unknown>) => { await runtime.beforeConfirm(); await run?.(); return true; } }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {
-    store, calls, templates, titleInput, note, fire, parts, lifetime,
+    store, calls, templates, titleInput, note, fire, parts, lifetime, runtime, disposed: () => disposed,
     refresh: (target?: RefreshEvent["target"], signal = new AbortController().signal) => onRefresh({ trigger: target ? "invalidated" : "manual", target, signal }),
     editor: () => editorBody,
-    createFromDraft: (input: Parameters<EditorConfig["onCreateFromAi"]>[0]) => editor!.onCreateFromAi(input, () => true),
+    createFromDraft: (input: Parameters<EditorConfig["onCreateFromAi"]>[0], current = () => true) => editor!.onCreateFromAi(input, current),
     /** The person types: the editor and title change, and the 400 ms autosave runs unless `wait` is false (it is still pending). */
     async write(next: { title?: string; body?: unknown }, wait = true) {
       if (next.title !== undefined) { titleInput.value = next.title; await titleInput.listeners.input?.({}); }
@@ -299,6 +300,7 @@ test("BP pages blank documents stay: a 「新建文档」 left with nothing writ
     await page.importAndOpen();
     await page.fire(click("[data-pages-new]"));
     page.lifetime.unload(); await page.elapse(0);
+    assert.equal(page.disposed(), 1, "the editor and its floating controls are released once on unload");
     assert.deepEqual(page.discards(), [], "no leaving takes a document back");
     assert.deepEqual([...page.store.keys()].sort(), ["A", "I6", "N1", "N2", "N3", "N4", "N5", "N7"], "every blank document is still there");
     assert.equal(page.note.textContent, "");
@@ -344,7 +346,7 @@ test("Pages sends a repeated create to its plugin path with the same draft reque
   const page = await mounted(t, [existing("A", "Source")]);
   try {
     await page.fire(click("button[data-page-id]", { pageId: "A" }));
-    const draft = { title: "Notes", text: "Keep these words", request_id: "pages-draft-save" };
+    const draft = { title: "Notes", text: "Keep these words\r\n\r\n\r\n  second paragraph", request_id: "pages-draft-save" };
     const send = globalThis.fetch, attempts: Array<{ path: string; key: string | null; id: string }> = [];
     globalThis.fetch = async (url, init) => {
       if (init?.method === "POST") {
@@ -356,10 +358,63 @@ test("Pages sends a repeated create to its plugin path with the same draft reque
     };
     await assert.rejects(page.createFromDraft(draft), { status: 503 });
     assert.equal(attempts.length, 1);
-    await page.createFromDraft(draft);
+    assert.equal(await page.createFromDraft(draft, () => false), false);
+    assert.equal(await page.createFromDraft(draft), true);
     const expected = { path: "/api/plugins/" + pagesManifest.plugin_uuid + "/pages", key: draft.request_id, id: draft.request_id };
     assert.deepEqual(attempts, [expected, expected]);
     assert.equal(page.store.get("N1")?.title, draft.title);
+    assert.deepEqual(page.store.get("N1")?.body, text(draft.text));
+  } finally { page.restore(); }
+});
+
+test("the delete confirmation never grows to cover a later selection", async t => {
+  const page = await mounted(t, [existing("A", "first"), existing("B", "second"), existing("C", "third")]);
+  try {
+    const pick = (id: string) => page.fire(Object.assign(click("button[data-page-id]", { pageId: id }), { ctrlKey: true }));
+    await pick("A");
+    await pick("B");
+    page.runtime.beforeConfirm = () => pick("C");
+    await page.fire(click("[data-pages-star-picked], [data-pages-delete-picked]", { pagesDeletePicked: "" }));
+    assert.deepEqual([...page.store.keys()], ["C"]);
+    assert.deepEqual(page.calls.filter(call => call.path.endsWith("/delete")).map(call => call.path.split("/").at(-2)), ["A", "B"]);
+  } finally { page.restore(); }
+});
+
+test("late deletion of one document leaves a different open document intact", async t => {
+  const page = await mounted(t, [existing("A", "first"), existing("B", "second")]);
+  try {
+    const open = (id: string) => page.fire(click("button[data-page-id]", { pageId: id }));
+    await open("A");
+    page.runtime.beforeConfirm = () => open("B");
+    await page.fire(click("[data-pages-delete]"));
+    assert.deepEqual([...page.store.keys()], ["B"]);
+    assert.equal(page.context()?.object?.id, "B");
+    assert.ok(page.editorOpen());
+  } finally { page.restore(); }
+});
+
+test("editing the body preserves a multiline title and a hidden goal, and a later project never receives this draft", async t => {
+  const title = "first\r\n\r\n   second";
+  const page = await mounted(t, [{ ...existing("A", title), goal_id: "unavailable" }]);
+  try {
+    await page.fire(click("button[data-page-id]", { pageId: "A" }));
+    const goals = page.parts.get("[data-pages-goal]")!;
+    assert.equal(goals.value, "unavailable");
+    const label = pageTextForPacks("zh", chinesePagePacks("pages"))("pages.goal.unavailable");
+    assert.equal(goals.children.at(-1)?.textContent, label);
+    page.titleInput.value = title.replaceAll("\r\n", "\n");
+    await page.write({ body: text("edited") });
+    assert.equal(page.store.get("A")?.title, title);
+    assert.deepEqual(page.store.get("A")?.body, text("edited"));
+    assert.equal(page.store.get("A")?.goal_id, "unavailable");
+    assert.equal(page.context()?.object?.title, title);
+    assert.equal(page.calls.filter(call => call.method === "POST" && ("title" in call.body || "goal_id" in call.body)).length, 0);
+    const count = page.calls.length;
+    page.runtime.project = "B";
+    await assert.rejects(page.createFromDraft({ title, text: "private to A", request_id: "draft-A" }), {
+      message: pageTextForPacks("zh", chinesePagePacks("pages"))("pages.error.project-changed"),
+    });
+    assert.equal(page.calls.length, count);
   } finally { page.restore(); }
 });
 

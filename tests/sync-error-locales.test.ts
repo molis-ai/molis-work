@@ -16,6 +16,7 @@ import { runWithLocale, syncErrorKey } from '@molis-ai/molis-work-host-base';
 import { ensureStorageSpace, personalStorageSpace } from '@molis-ai/molis-work-storage';
 import { syncActionError, syncError as syncJournalError } from '@molis-ai/molis-work-sync-journal';
 import { syncRoundResponse } from './fixtures/sync-round.js';
+import { pageText } from './fixtures/page-text.js';
 
 async function serve(t: TestContext, service: LocalPersonalSync, spaceId: string) {
   const server = createServer((request, response) => {
@@ -120,11 +121,9 @@ test('Pages names a refused sync item in the status, indicator and retry respons
   await service.run();
   const origin = await serve(t, service, space.spaceId);
   const reason = 'pages.error.sync_key_scope';
-  for (const [language, words] of [
-    ['zh', '这份同步记录不属于当前空间。'],
-    ['en', 'This sync record belongs to another space.'],
-    ['ja', 'この同期記録は現在のスペースに属していません。'],
-  ] as const) {
+  for (const language of ['zh', 'en', 'ja'] as const) {
+    const words = pageText(language, 'pages')('pages.error.sync-key-scope');
+    assert.ok(words.trim());
     const headers = {'accept-language':language};
     const status = await (await request(origin + '/api/sync', {headers})).json();
     const item = status.collections.find((row: {selection: typeof pagesSyncSelection}) =>

@@ -174,7 +174,7 @@ test("Pages 导入重试返回相同 ID 与最新编辑，重开后仍幂等", a
       const edited = store.update(original[0].id, { title: "导入后已改标题", body: bodyOf("导入后编辑") });
       store.close();
       store = openPagesStore(home, PROJECT);
-      const second = await post(store, "/api/pages/import", { ...input, selected_keys: [...input.selected_keys].reverse() });
+      const second = await post(store, "/api/pages/import", { ...input, files: FILES.map(({ name, data }) => ({ data, name })), selected_keys: [...input.selected_keys].reverse() });
       const retried = (second?.body as { documents: PagesRecord[] }).documents;
       assert.deepEqual(retried.map((document) => document.id), original.map((document) => document.id));
       assert.deepEqual(retried[0], edited);

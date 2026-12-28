@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { EditorState, type Transaction } from "prosemirror-state";
 import { pagesSchema as s } from "@molis-ai/molis-work-plugin-pages";
 import { commitDrag, dragLayoutSource, previewRowPairs } from "../plugins/native/pages/dist/drag-preview.js";
-import { dragRows, previewSpan } from "@molis-ai/molis-work-plugin-pages";
+import { dragRows, nudgeSpan, previewSpan, spanRoots } from "@molis-ai/molis-work-plugin-pages";
 
 const localRequire = createRequire(new URL("../plugins/native/pages/package.json", import.meta.url));
 const { history, undo } = localRequire("prosemirror-history");
@@ -62,6 +62,43 @@ test("dragging one copied block leaves its identical sibling visible in place", 
   assert.equal(pairs.find(pair => pair.from === 0)!.to, next.content.size - copied.nodeSize);
   assert.equal(pairs.find(pair => pair.from === copied.nodeSize)!.to, 0);
   assert.ok(next.eq(previewSpan(source, 0, 0, 3, 0)!.doc), "isolated identities must preserve the actual drop result");
+});
+
+test("a keyboard move follows the selected occurrence when copies share a node", () => {
+  const copy = p("复制"), tail = p("末");
+  const doc = s.node("doc", null, [copy, copy, tail]);
+  const moved = nudgeSpan(doc, copy.nodeSize, copy.nodeSize, 1)!;
+  assert.equal(moved.anchor, copy.nodeSize + tail.nodeSize);
+  assert.equal(moved.head, moved.anchor);
+  assert.deepEqual(moved.doc.children.map(node => node.textContent), ["复制", "末", "复制"]);
+});
+
+test("dragging between lists, headings and paragraphs retains notes and leaves valid containers", () => {
+  const item = (value: string) => s.node("list_item", null, [p(value)]);
+  const list = s.node("bullet_list", { note: "提纲" }, [item("甲")]);
+  const only = s.node("doc", null, [list]);
+  for (const gap of [0, 1]) {
+    const lifted = previewSpan(only, 1, 1, gap, 0)!.doc;
+    lifted.check();
+    assert.equal(lifted.child(0).attrs.note, "提纲");
+    assert.equal(lifted.child(0).textContent, "甲");
+  }
+  const many = s.node("doc", null, [s.node("bullet_list", { note: "清单" }, [item("甲"), item("乙")])]);
+  const result = previewSpan(many, 1, dragRows(many)[1].pos, 0, 0)!.doc;
+  result.check();
+  assert.deepEqual(result.children.map(node => node.attrs.note), ["清单", ""]);
+  const title = s.node("heading", { note: "备注" }, s.text("乙"));
+  const grouped = previewSpan(s.node("doc", null, [list, title]), list.nodeSize, list.nodeSize, 1, 1)!.doc;
+  assert.equal(grouped.child(0).child(1).child(0).attrs.note, "备注");
+  for (const child of [p("甲"), list]) {
+    const quote = s.node("doc", null, [s.node("blockquote", null, child), p("乙")]);
+    const last = dragRows(quote).at(-1)!.pos;
+    assert.deepEqual(spanRoots(quote, 0, last).map(row => row.pos), [0, last]);
+    const dragged = dragRows(quote)[1].pos;
+    const moved = previewSpan(quote, dragged, dragged, 3, 0)!.doc;
+    moved.check();
+    assert.deepEqual(moved.children.map(node => node.textContent), ["", "乙", "甲"]);
+  }
 });
 
 test("preview changes no live state; one final drop is one undo after prior typing", () => {

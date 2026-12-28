@@ -1,5 +1,6 @@
 import { Fragment, Node, Slice } from "prosemirror-model";
 import { pagesSchema } from "./schema.js";
+import { withNote } from "./convert.js";
 
 /** Move a top-level block so it sits before `insertBefore` (use `doc.childCount` to append). */
 export function reorderTopLevel(doc: Node, fromIndex: number, insertBefore: number): Node {
@@ -20,6 +21,7 @@ export function reorderTopLevel(doc: Node, fromIndex: number, insertBefore: numb
 
 /** One draggable row. Lists themselves are not rows — their items are. */
 export interface DragRow {
+  readonly node: Node;
   pos: number;
   parentPos: number | null;
   index: number;
@@ -82,7 +84,7 @@ function walk(
     return;
   }
   if (node.type.name === "column_list") {
-    rows.push({ pos, parentPos, index, indent, topIndex, canHaveChildren: true, columnWrap: false, columnSplit: false });
+    rows.push({ node, pos, parentPos, index, indent, topIndex, canHaveChildren: true, columnWrap: false, columnSplit: false });
     let columnPos = pos + 1;
     node.forEach((column) => {
       let inner = columnPos + 1;
@@ -97,7 +99,7 @@ function walk(
   const canHaveChildren = ITEM.has(node.type.name) || CONTAINER.has(node.type.name);
   const columnWrap = parentPos == null && !canHaveChildren && node.isBlock && node.type.name !== "column_list";
   rows.push({
-    pos, parentPos, index, indent, topIndex, canHaveChildren, columnWrap,
+    node, pos, parentPos, index, indent, topIndex, canHaveChildren, columnWrap,
     columnSplit: columnSplit && !canHaveChildren,
   });
   if (!canHaveChildren) return;
@@ -198,8 +200,8 @@ function dropSlot(doc: Node, rows: readonly DragRow[], gap: number, level: numbe
   return { parentPos: null, index: prev.topIndex + 1 };
 }
 
-function paragraphOf(content: Fragment | Node): Node {
-  return pagesSchema.nodes.paragraph.create(null, content);
+function paragraphOf(heading: Node): Node {
+  return pagesSchema.nodes.paragraph.create({ note: heading.attrs.note }, heading.content);
 }
 
 function toListItem(node: Node): Node | null {
@@ -207,7 +209,7 @@ function toListItem(node: Node): Node | null {
   if (node.type === s.list_item) return node;
   if (node.type === s.task_item) return s.list_item.create(null, node.content);
   if (node.type === s.paragraph) return s.list_item.create(null, node);
-  if (node.type === s.heading) return s.list_item.create(null, paragraphOf(node.content));
+  if (node.type === s.heading) return s.list_item.create(null, paragraphOf(node));
   return null;
 }
 
@@ -216,7 +218,7 @@ function toTaskItem(node: Node): Node | null {
   if (node.type === s.task_item) return node;
   if (node.type === s.list_item) return s.task_item.create({ checked: false }, node.content);
   if (node.type === s.paragraph) return s.task_item.create(null, node);
-  if (node.type === s.heading) return s.task_item.create(null, paragraphOf(node.content));
+  if (node.type === s.heading) return s.task_item.create(null, paragraphOf(node));
   return null;
 }
 
@@ -279,6 +281,15 @@ function emptyParagraph(): Node {
   return pagesSchema.nodes.paragraph.create();
 }
 
+/** Lifting a whole list removes the wrapper that carries its note. Keep that note with the first lifted paragraph. */
+function carryingListNote(doc: Node, pos: number, node: Node, moved: number): Node {
+  if (!ITEM.has(node.type.name)) return node;
+  const parent = doc.resolve(pos).parent;
+  if (!parent.attrs.note || parent.childCount !== moved || !node.firstChild) return node;
+  const paragraph = withNote(node.firstChild, parent.attrs.note);
+  return paragraph ? node.copy(node.content.replaceChild(0, paragraph)) : node;
+}
+
 function removalPlan(doc: Node, pos: number): Removal | null {
   const node = doc.nodeAt(pos);
   if (!node) return null;
@@ -288,9 +299,10 @@ function removalPlan(doc: Node, pos: number): Removal | null {
   const listParent = parent.type === s.bullet_list || parent.type === s.ordered_list || parent.type === s.task_list;
   if (listParent && parent.childCount === 1 && $pos.depth >= 1) {
     const parentPos = $pos.before($pos.depth);
-    return { from: parentPos, to: parentPos + parent.nodeSize, replacement: Fragment.empty };
+    const outer = $pos.node($pos.depth - 1);
+    return { from: parentPos, to: parentPos + parent.nodeSize, replacement: outer.type !== s.doc && outer.childCount === 1 ? Fragment.from(emptyParagraph()) : Fragment.empty };
   }
-  if ((parent.type === s.callout || parent.type === s.column) && parent.childCount === 1) {
+  if ((parent.type === s.callout || parent.type === s.column || parent.type === s.blockquote) && parent.childCount === 1) {
     return { from: pos, to: pos + node.nodeSize, replacement: Fragment.from(emptyParagraph()) };
   }
   if (parent.type === s.doc && parent.childCount === 1) {
@@ -388,8 +400,9 @@ function splitColumn(doc: Node, fromPos: number, slot: DropSlot, dragged: Node):
 /** Move the node at `fromPos` into `slot`. `null` means the drop is illegal or a no-op. */
 function moveToSlot(doc: Node, fromPos: number, slot: DropSlot): Node | null {
   try {
-    const dragged = doc.nodeAt(fromPos);
-    if (!dragged) return null;
+    const original = doc.nodeAt(fromPos);
+    if (!original) return null;
+    const dragged = carryingListNote(doc, fromPos, original, 1);
     if (slot.wrapColumns) return wrapBeside(doc, fromPos, slot, dragged);
     if (slot.splitColumn) return splitColumn(doc, fromPos, slot, dragged);
     if (slot.parentPos != null && slot.parentPos >= fromPos && slot.parentPos < fromPos + dragged.nodeSize) return null;
@@ -405,7 +418,8 @@ function moveToSlot(doc: Node, fromPos: number, slot: DropSlot): Node | null {
     if (insertPos == null || !removal) return null;
     if (insertPos > removal.from && insertPos < removal.to) return null;
     const emptiesDoc = removal.replacement.size === 0 && removal.from === 0 && removal.to === doc.content.size;
-    const insertFirst = insertPos <= removal.from || emptiesDoc;
+    if (emptiesDoc) return replace(doc, 0, doc.content.size, fragment);
+    const insertFirst = insertPos <= removal.from;
     const next = insertFirst
       ? replace(
         replace(doc, insertPos, insertPos, fragment),
@@ -495,14 +509,12 @@ export function spanRows(doc: Node, anchor: number, head: number): DragRow[] {
 /** Selected rows that aren't already inside another selected row. */
 export function spanRoots(doc: Node, anchor: number, head: number): DragRow[] {
   const rows = spanRows(doc, anchor, head);
+  // The walk visits parents before their descendants. Each root covers one contiguous interval.
+  let end = -1;
   return rows.filter((row) => {
-    const node = doc.nodeAt(row.pos);
-    if (!node) return false;
-    return !rows.some((other) => {
-      if (other.pos === row.pos) return false;
-      const parent = doc.nodeAt(other.pos);
-      return Boolean(parent && row.pos > other.pos && row.pos < other.pos + parent.nodeSize);
-    });
+    if (row.pos < end) return false;
+    end = row.pos + row.node.nodeSize;
+    return true;
   });
 }
 
@@ -510,12 +522,7 @@ export function spanRoots(doc: Node, anchor: number, head: number): DragRow[] {
 export function nodesInSpan(doc: Node, anchor: number, head: number): Node[] | null {
   const roots = spanRoots(doc, anchor, head);
   if (roots.length < 2) return null;
-  const nodes: Node[] = [];
-  roots.forEach((row) => {
-    const node = doc.nodeAt(row.pos);
-    if (node) nodes.push(node);
-  });
-  return nodes.length > 1 ? nodes : null;
+  return roots.map(row => row.node);
 }
 
 function groupFragment(parent: Node, nodes: readonly Node[], wrapList?: ListKind): Fragment | null {
@@ -557,11 +564,15 @@ function moveRootsToSlot(doc: Node, roots: readonly DragRow[], slot: DropSlot): 
   const parent = slot.parentPos == null ? doc : doc.nodeAt(slot.parentPos);
   if (!parent) return null;
   const nodes: Node[] = [];
+  const perList = new Map<number, number>();
+  for (const { parentPos, node } of roots) {
+    if (parentPos != null && ITEM.has(node.type.name)) perList.set(parentPos, (perList.get(parentPos) ?? 0) + 1);
+  }
   for (const root of roots) {
-    const node = doc.nodeAt(root.pos);
-    if (!node) return null;
+    const node = root.node;
     if (slot.parentPos != null && slot.parentPos >= root.pos && slot.parentPos < root.pos + node.nodeSize) return null;
-    nodes.push(node);
+    const count = root.parentPos == null ? 0 : perList.get(root.parentPos);
+    nodes.push(count && root.index === 0 ? carryingListNote(doc, root.pos, node, count) : node);
   }
   const fragment = groupFragment(parent, nodes, slot.wrapList);
   if (!fragment?.size) return null;
@@ -728,10 +739,9 @@ export function nudgeSpan(doc: Node, anchor: number, head: number, direction: -1
     const gap = direction < 0 ? neighbor : gapAfterRow(doc, rows, neighbor);
     const next = placeSpan(doc, anchor, head, gap, indent);
     if (!next) return null;
-    const located = roots.map((root) => {
-      const node = doc.nodeAt(root.pos);
-      return node ? dragRows(next).find((row) => next.nodeAt(row.pos) === node)?.pos ?? -1 : -1;
-    });
+    // A duplicate shares its immutable node with the original. The new sibling index identifies the occurrence.
+    const siblings = new Map(dragRows(next).filter(row => row.parentPos === parentPos).map(row => [row.index, row.pos]));
+    const located = roots.map(root => siblings.get(root.index + direction) ?? -1);
     if (located.some((pos) => pos < 0)) return { doc: next, anchor: -1, head: -1 };
     return { doc: next, anchor: located[0], head: located[located.length - 1] };
   } catch {

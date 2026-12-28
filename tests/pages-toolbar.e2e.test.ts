@@ -45,6 +45,16 @@ test("Pages keeps the document controls operable across splits while saving, wit
   const panelWidth = await browser.evaluate<number>(widenSidePanel);
   await comments.waitFor(`Math.abs(innerWidth - ${panelWidth}) <= 2`);
   await page.waitFor("innerWidth < 650");
+  // The default width now follows the tools in the bottom bar. Widen the comments pane with the divider
+  // so the document is still exercised at the same narrow split widths below.
+  await browser.evaluate(`(() => {
+    const divider = document.querySelector(".side-panel-divider");
+    divider.focus();
+    for (let i = 0; i < 10 && Number(divider.getAttribute("aria-valuenow")) < 320; i++) {
+      divider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true }));
+    }
+  })()`);
+  await page.waitFor("innerWidth >= 540 && innerWidth <= 600");
   const positions = `${JSON.stringify(buttons)}.map(s => { const { x, y } = document.querySelector(s).getBoundingClientRect(); return [x, y]; })`;
   const initial = await page.evaluate(positions);
   // Hold the real write so even the narrowest split has to accommodate a live save status.
@@ -59,6 +69,7 @@ test("Pages keeps the document controls operable across splits while saving, wit
     };
   })()`);
   await page.click("[data-pages-title]");
+  await page.evaluate("document.querySelector('[data-pages-title]').setSelectionRange(0, 0)");
   await command("Input.insertText", { text: "终稿" }, sessionId);
   try {
     await browser.waitFor("typeof window.releaseSave === 'function'");
@@ -90,7 +101,7 @@ test("Pages keeps the document controls operable across splits while saving, wit
   }
   await page.waitFor("[undefined, 'saved'].includes(document.querySelector('[data-pages-editor-status]').dataset.mwState)");
   const saved = await web.get<{ document: { title: string } }>(endpoint);
-  assert.ok(saved.document.title.includes("终稿"));
+  assert.equal(saved.document.title, "终稿" + title + "（第二版）");
   await browser.setViewport(1160, 410);
   await page.waitFor("innerWidth < 430 && innerHeight < 310");
   await page.click("[data-pages-star-editor]");
@@ -157,13 +168,14 @@ test("Pages touch targets include version actions, save retry and list controls 
     };
   })()`);
   await page.click("[data-pages-title]");
+  await page.evaluate("document.querySelector('[data-pages-title]').setSelectionRange(0, 0)");
   await command("Input.insertText", { text: "改訂" }, sessionId);
   await page.waitFor("document.querySelector('[data-save-retry]')?.checkVisibility()");
   await page.waitFor(located);
   await checkTargets(["[data-pages-artifact-bar]", "[data-save-retry]", ".placement-bar", "[data-pages-more]"]);
   await page.click("[data-save-retry]");
   await page.waitFor("document.querySelector('[data-pages-editor-status]')?.dataset.mwState === 'saved'");
-  assert.ok((await web.get<{ document: { title: string } }>(endpoint)).document.title.includes("改訂"));
+  assert.equal((await web.get<{ document: { title: string } }>(endpoint)).document.title, "改訂取材計画");
   await page.click("[data-pages-back]");
   await page.waitFor("document.querySelector('#pages-page-more-button')?.checkVisibility()");
   const controls = ["[data-pages-new]", "[data-pages-create-more]", "#pages-page-more-button"];

@@ -735,7 +735,8 @@ export interface AgentDelegation {
   follow_up(workId: string, text: string, signal?: AbortSignal, permit?: AgentHandoutPermit, call_id?: string): Promise<AgentDelegatedWork>;
   /**
    * What the person has said since the part was last given anything of theirs goes to it as they wrote it: into the round it is at work in, or beside its
-   * assignment while that waits for its turn. Nothing else does while it is at work, so a caller names the part and adds no words. Absent, a part is told more once it has ended.
+   * assignment while that waits for its turn. Nothing else does while it is at work, so a caller names the part and adds no words. Refused where nothing of the
+   * part's own is under way that could take it in: it is kept for the part then, and goes along with its next `follow_up`. Absent, a part is told more once it has ended.
    */
   pass_on?(workId: string, signal?: AbortSignal, call_id?: string): Promise<AgentDelegatedWork>;
   /**

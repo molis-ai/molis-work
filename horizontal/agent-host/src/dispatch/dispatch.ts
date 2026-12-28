@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentBoardCell, AgentHandout } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
-import { agentRoundOver, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentHandoutPermit } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentRoundOver, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentHandoutInput, type AgentHandoutOriginal, type AgentHandoutPermit, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { boardsOf, calledBack, checked, endedAs, followUps, handoutChanged, handoutOf, handoutRequest, inHandoutEffect, lastEnded, newPartStep, openSteps, partSteps, permissionOf, personsOwn, personStep, standsAs, theirOwn, unstartedOf } from "./parts.js";
 import type { DispatchConversation, DispatchScene } from "./port.js";
@@ -212,6 +212,16 @@ export class Dispatches {
       if (openSteps(steps).some(step => step.session_id !== part.session_id)) throw refusal.elsewhere();
       return { ...at, from, steps, leave, assertCurrent };
     };
+    /** The round the part itself is at work in, if one is under way, and the step of it that is open. `theirs`: the round there is the person's own business. */
+    const atWork = async (part: DispatchConversation, steps: readonly AgentBoardCell[]): Promise<{ run?: AgentRunRef; node_id?: string; theirs?: true }> => {
+      const { adapter, boards } = await boardsOf(scene), step = openSteps(steps).find(one => !personsOwn(one) && one.session_id === part.session_id), at = step ? { node_id: step.node_id } : {};
+      const latest = part.session_id ? (await adapter.readSession({ runtime_id: "prologue", session_id: part.session_id })).latest_run : undefined;
+      if (!latest || agentRoundOver(latest)) return at;
+      await boards.handouts.load(part.session_id!);
+      // While the part waits for something of its own, theirs can stand on its very step (`theirOwn`).
+      if (theirOwn(boards, part.session_id!, latest.ref.run_id) || !step && openSteps(steps).some(personsOwn)) return { ...at, theirs: true };
+      return step ? { ...at, run: latest.ref } : at;
+    };
     const view = async (part: DispatchConversation, handout: Pick<AgentHandout, "node_id" | "unstarted">, nodes: readonly AgentBoardCell[]): Promise<AgentDelegatedWork> => {
       const state = await scene.state(part), question = state === "waiting-input" || state === "needs-check" ? await returns.question(now(), part) : undefined;
       const steps = partSteps(nodes, handout.node_id), [active] = openSteps(steps), unstarted = unstartedOf(handout, steps), step = active ?? unstarted?.before ?? lastEnded(steps);
@@ -320,7 +330,7 @@ export class Dispatches {
         const { adapter, boards, board, session_id, part, handout, from, steps, leave, assertCurrent } = await goingOn(id, signal, permit);
         const under = boards.standing(board, session_id), original = permit ? permit.original : await untold(scene, from, handout, part);
         // One another plugin took may be at something of the person's own there: that is not steered, and nothing begins beside it.
-        if (openSteps(steps).length || !part.session_id || part.taken && await openThere(adapter, part.space, part.session_id)) throw original && scene.tell && openSteps(steps).some(step => !personsOwn(step)) ? refusal.runningSaid() : refusal.running();
+        if (openSteps(steps).length || !part.session_id || part.taken && await openThere(adapter, part.space, part.session_id)) throw original && scene.tell ? refusal.runningSaid() : refusal.running();
         // What the person asks for, they may ask for as often as they like.
         const { followUps: most } = scene.limits(), used = followUps(steps);
         if (!original && calledBack(steps, handout) >= most) throw refusal.followUps(most);
@@ -329,7 +339,8 @@ export class Dispatches {
         const node_id = steps.length ? `${handout.node_id}.f${used + 1}` : handout.node_id;
         try {
           const called = scene.latestRun(from), run_id = called ? { run_id: called } : {};
-          await starts.assign(from, part, { ...handout, ...(original ? { told_inputs: [...handout.told_inputs ?? [], ...original.said.map(({ input_id }) => input_id)] } : {}), ...(call_id ? { calls: [...handout.calls ?? [], { ...run_id, call_id, node_id }] } : {}), ...(original ? { asked_for: [...handout.asked_for ?? [], node_id] } : {}), ...(leave?.once ? { let_once: true as const } : {}), ...(called ? { called_by: { session_id, run_id: called } } : {}) }, { node_id, under, title: part.title }, { ...(original ? { original } : {}), brief: text, materials: [], ...(looks ? { looks } : {}) }, assertCurrent);
+          const { unheard: _before, ...kept } = handout;
+          await starts.assign(from, part, { ...kept, ...(original ? { ...withSaid(kept, original), unheard: [{ original }] } : {}), ...(call_id ? { calls: [...handout.calls ?? [], { ...run_id, call_id, node_id }] } : {}), ...(original ? { asked_for: [...handout.asked_for ?? [], node_id] } : {}), ...(leave?.once ? { let_once: true as const } : {}), ...(called ? { called_by: { session_id, run_id: called } } : {}) }, { node_id, under, title: part.title }, { ...(original ? { original } : {}), brief: text, materials: [], ...(looks ? { looks } : {}) }, assertCurrent);
         } catch (error) {
           if (scene.startOf(part, handoutRequest(node_id)) === "none") await inHandoutEffect(adapter, NO_CHECK, () => boards.end({ taskboard_id: board, node_id, note: "Follow-up failed to start", if_ready: true }));
           throw error;
@@ -337,31 +348,33 @@ export class Dispatches {
         return { ...await view(scene.conversation(id) ?? part, handout, await boards.read(board)), ...leftOut(original) };
       },
       ...(scene.tell ? { pass_on: async (id, signal, call_id) => {
-        const { adapter, boards, board, session_id, part, handout, from, steps, assertCurrent } = await goingOn(id, signal), original = await untold(scene, from, handout), run_id = scene.latestRun(from);
-        if (!original) throw refusal.nothingSaid();
-        // Kept once it is there, so that nothing is said twice and nothing is taken for said that is not.
-        const given = (now: AgentHandout, { said }: AgentHandoutOriginal, node_id: string): AgentHandout => ({ ...now, told_inputs: [...now.told_inputs ?? [], ...said.map(({ input_id }) => input_id)],
-          ...(call_id ? { calls: [...now.calls ?? [], { ...(run_id ? { run_id } : {}), call_id, node_id }] } : {}) });
-        const keep = (change: (now: AgentHandout) => AgentHandout) => inHandoutEffect(adapter, checked(assertCurrent), () => boards.handouts.write(session_id, id, now => now && change(now), assertCurrent));
-        // It has not begun: what waits for its turn takes them along. Whether it still waits is seen in the tick it is written in.
+        const { adapter, boards, board, session_id, part, handout, from, steps, assertCurrent } = await goingOn(id, signal), fresh = await untold(scene, from, handout), by = scene.latestRun(from);
+        const keep = (check: () => void, change: (now: AgentHandout) => AgentHandout) => inHandoutEffect(adapter, checked(check), () => boards.handouts.write(session_id, id, now => now && change(now), check));
+        const passed = (now: AgentHandout, node_id: string | undefined): Pick<AgentHandout, "calls"> => call_id && node_id ? { calls: [...now.calls ?? [], { ...(by ? { run_id: by } : {}), call_id, node_id }] } : {};
+        // It has not begun: what waits for its turn takes them along. One whose turn comes meanwhile is read once this is written (`DispatchStarts`).
         let waits = false;
-        await keep(now => {
+        if (fresh) await keep(assertCurrent, now => {
           waits = now.pending !== undefined && scene.slots.waiting(id);
-          return waits ? { ...given(now, original, now.pending!.node_id), pending: { ...now.pending!, original: together(now.pending!.original, original) } } : now;
+          if (!waits) return now;
+          const original = together(now.pending!.original, fresh);
+          return { ...now, ...withSaid(now, fresh), ...passed(now, now.pending!.node_id), pending: { ...now.pending!, original }, unheard: [{ original }] };
         });
+        let left_out = fresh?.left_out ?? [];
         if (!waits) {
-          const active = openSteps(steps).find(step => !personsOwn(step) && step.session_id === part.session_id);
-          const latest = active && part.session_id ? (await adapter.readSession({ runtime_id: "prologue", session_id: part.session_id })).latest_run : undefined;
-          // The round it is at work in itself, and not one the person has going on there.
-          if (!active) throw part.taken && part.session_id && await openThere(adapter, part.space, part.session_id) ? refusal.running() : refusal.ended();
-          if (!latest || latest.ref.run_id !== active.attempt_run || agentRoundOver(latest)) throw refusal.noRound();
-          for (const one of original.said) {
-            const alone = { said: [one], ...only(original, one.input_id) };
-            await scene.tell!(part, alone, latest.ref, saidOnce(id, one.input_id), assertCurrent);
-            await keep(now => given(now, alone, active.node_id));
-          }
+          // What was to be passed on before and found no round is still owed to it.
+          const all = [...handout.pending ? [] : (handout.unheard ?? []).flatMap(({ run_id, original }) => run_id === undefined ? [original] : []), ...(fresh ? [fresh] : [])];
+          if (!all.length) throw refusal.nothingSaid();
+          const { left_out: _said, ...original } = all.reduce((before, one) => together(before, one)), { run, node_id, theirs } = await atWork(part, steps);
+          if (!run && !node_id && !theirs) throw refusal.ended();
+          const { skills = [], ...now } = original, there = run !== undefined && await scene.tell!(part, now, run, saidOnce(id, now), assertCurrent)
+            .then(() => true, error => { if ((error as { code?: unknown } | undefined)?.code === "agent.message_closed") return false; throw error; });
+          // It is there, whatever may be done from here on, and whether that round read it is seen as the part is called back. What found no round is kept for it.
+          await keep(there ? () => {} : assertCurrent, before => ({ ...before, ...withSaid(before, now), ...(there ? passed(before, node_id) : {}),
+            unheard: [...(before.unheard ?? []).filter(one => one.run_id !== undefined), there ? { run_id: run.run_id, original: now } : { original }] }));
+          if (!there) throw refusal.noRound();
+          left_out = [...left_out, ...skills.map(({ title }) => title)];
         }
-        return { ...await view(scene.conversation(id) ?? part, handout, await boards.read(board)), ...leftOut(waits || !original.skills ? original : { ...original, left_out: [...original.left_out ?? [], ...original.skills.map(({ title }) => title)] }) };
+        return { ...await view(scene.conversation(id) ?? part, handout, await boards.read(board)), ...(left_out.length ? { left_out } : {}) };
       } } : {}),
       stop: async (id, signal) => {
         const { boards, board, session_id, part, handout } = await own(id), assertCurrent = await scene.holdParent(now(), signal);
@@ -384,29 +397,37 @@ export class Dispatches {
 
 const leftOut = (original: AgentHandoutOriginal | undefined): Pick<AgentDelegatedWork, "left_out"> => original?.left_out ? { left_out: original.left_out } : {};
 
-/** What came with one thing the person said, of what a round that is under way can take: a Skill is read as a round begins. */
-const only = ({ materials = [] }: AgentHandoutOriginal, input_id: string): Pick<AgentHandoutOriginal, "materials"> => { const its = materials.filter(one => one.input_id === input_id); return its.length ? { materials: its } : {}; };
-
-/** What an assignment that waits for its turn takes along, with what they have said since. */
+/** What the part is owed, with what they have said since. */
 const together = (before: AgentHandoutOriginal | undefined, since: AgentHandoutOriginal): AgentHandoutOriginal => {
   const materials = [...before?.materials ?? [], ...since.materials ?? []], skills = [...before?.skills ?? [], ...since.skills ?? []];
   return { said: [...before?.said ?? [], ...since.said], ...(materials.length ? { materials } : {}), ...(skills.length ? { skills } : {}) };
 };
 
-/** One thing the person said is passed on to one part once. */
-const saidOnce = (part: string, input_id: string) => `said-${createHash("sha256").update(JSON.stringify([part, input_id])).digest("hex")}`;
+/** The same words of the person's are passed on to one part once. */
+const saidOnce = (part: string, { said }: AgentHandoutOriginal) => `said-${createHash("sha256").update(JSON.stringify([part, ...said.map(({ input_id }) => input_id)])).digest("hex")}`;
+
+const withSaid = ({ told_inputs = [] }: AgentHandout, { said }: AgentHandoutOriginal): Pick<AgentHandout, "told_inputs"> => ({ told_inputs: [...new Set([...told_inputs, ...said.map(({ input_id }) => input_id)])] });
+
+/** What of the person's the part was given and never read: its round was over before, or none began. A round that cannot be told of any more is taken for one that did not read it. */
+async function unread(scene: DispatchScene, { id, session_id }: DispatchConversation, { unheard = [] }: AgentHandout): Promise<AgentHandoutOriginal | undefined> {
+  if (!unheard.length || !session_id) return undefined;
+  const { adapter } = await boardsOf(scene), left: AgentHandoutOriginal[] = [];
+  for (const { run_id, original } of unheard) {
+    const turns = run_id === undefined ? [] : (await adapter.read({ session_id, run_id }).catch(() => undefined))?.turns ?? [];
+    if (!turns.some(({ steer }) => steer?.key === `send.${saidOnce(id, original)}` && steer.state === "read")) left.push(original);
+  }
+  return left.length ? left.reduce((before, one) => together(before, one)) : undefined;
+}
 
 /**
  * What the person said since the part was last given anything of theirs, if they did, with what came with those words. `ended`: the part is to begin a round,
- * and what the last one was cut off with before reading it was not given either: those words wait in its conversation, for nobody. They go along once more, and
- * stand in the record twice from then on.
+ * and what it was given before without ever reading it goes along with that one, first.
  */
-const untold = async (scene: DispatchScene, from: DispatchConversation, { told_inputs = [] }: AgentHandout, ended?: DispatchConversation): Promise<AgentHandoutOriginal | undefined> => {
-  const original = await scene.original?.(from), fresh = <T extends { readonly input_id: string }>(rows: readonly T[] = []) => rows.filter(({ input_id }) => !told_inputs.includes(input_id));
-  const queued = scene.tell && ended?.session_id ? (await (await boardsOf(scene)).adapter.readSession({ runtime_id: "prologue", session_id: ended.session_id })).queued_inputs ?? [] : [];
-  const unread = told_inputs.filter((one, at, all) => all.indexOf(one) === at && all.lastIndexOf(one) === at).flatMap(input_id => queued.filter(({ key }) => key === `send.${saidOnce(ended!.id, input_id)}`).map(({ text }) => ({ input_id, text })));
-  const said = [...unread, ...fresh(original?.said)], materials = fresh(original?.materials), skills = fresh(original?.skills);
-  return said.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.length ? { skills } : {}), ...(original?.left_out ? { left_out: original.left_out } : {}) } : undefined;
+const untold = async (scene: DispatchScene, from: DispatchConversation, handout: AgentHandout, ended?: DispatchConversation): Promise<AgentHandoutOriginal | undefined> => {
+  const { told_inputs = [] } = handout, original = await scene.original?.(from), fresh = <T extends { readonly input_id: string }>(rows: readonly T[] = []) => rows.filter(({ input_id }) => !told_inputs.includes(input_id));
+  const said = fresh(original?.said), materials = fresh(original?.materials), skills = fresh(original?.skills), left = ended && await unread(scene, ended, handout);
+  const since = said.length ? { said, ...(materials.length ? { materials } : {}), ...(skills.length ? { skills } : {}) } : undefined, all = left && since ? together(left, since) : left ?? since;
+  return all && { ...all, ...(original?.left_out ? { left_out: original.left_out } : {}) };
 };
 
 /** What was never begun is taken back whoever may do what now. */

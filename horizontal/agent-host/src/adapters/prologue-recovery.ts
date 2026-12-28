@@ -3,7 +3,7 @@ import { type EnvelopeAttachment, type ExactRef, type Runtime, type QueuedInput,
 import { normalizeWritePath, type PrologueEvent, turnChangeFacts } from "./prologue-stream.js";
 import { agentToolActivityKind } from "../tool-catalog.js";
 import { originalInputOf } from "./prologue-model-switch.js";
-import { withoutQueuedReminders } from "./prologue-execution-reminders.js";
+import { queuedForLater } from "./prologue-execution-reminders.js";
 import { projectHostInput, shownHostInput } from "./prologue-inputs.js";
 import { takenUpAnswer } from "./prologue-questions.js";
 import { readSdkRunEvents, savedRefusal } from "./prologue-refusals.js";
@@ -144,7 +144,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
    */
   const queued = async (index: SessionIndex) => {
     const session = await runtime.sessions.open(index.ref);
-    return session ? (await withoutQueuedReminders(index, session)).map(input => queuedInput(index, input)) : undefined;
+    return session ? (await queuedForLater(index, session)).map(input => queuedInput(index, input)) : undefined;
   };
 
   const inspect = async (sessionId: string): Promise<AgentRecoveryReport> => {
@@ -648,7 +648,7 @@ export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "stat
       const conversation = saved.conversation ?? saved.ref.id;
       // Unread platform execution reminders belong only to the round that emitted them; strip them before handoff so none
       // migrate into the successor's queue without `supplements` metadata to hide them.
-      await withoutQueuedReminders(saved, session);
+      await queuedForLater(saved, session);
       // The board exists before the hand-over, so what this session holds on it moves with everything else it holds.
       await boards.open(saved.ref.id);
       // A session is handed over once, so its own id is the key: asked again after a crash, the runtime answers the same successor.

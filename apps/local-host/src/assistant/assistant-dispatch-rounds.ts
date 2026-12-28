@@ -308,7 +308,7 @@ export async function dispatchAssistantRound(deps: DispatchBaseDeps & {
         const assertCurrent = () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); handoff.assertCurrent(); };
         assertCurrent();
         intent?.handed?.();
-        const receipt = await inputsOf(adapter).send(latest.ref, input, assertCurrent);
+        const receipt = await inputsOf(adapter).send(latest.ref, input, assertCurrent).catch(error => { if (controlRefused(error)) intent?.unsent?.(); throw error; });
         handoff.accepted(latest.ref.run_id); return receipt;
       },
       beforeSteer: () => { if (materials.some(item => item.kind === "image")) throw assistantErrors.state("Images require a new turn", { key: isTerminalAgentPhase(latest.phase) ? "workbench.assistant.error.image-resend" : "workbench.assistant.error.image-next" }); } }, { ...intent, original_input });

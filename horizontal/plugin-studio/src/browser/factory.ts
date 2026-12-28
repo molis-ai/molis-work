@@ -130,12 +130,17 @@ function renderDraftRows(dom: StudioDom, state: StudioState, handlers: { select:
       button.type = "button";
       button.dataset.studioDraftRow = draft.build_uuid;
       if (draft.build_uuid === state.selectedId) button.setAttribute("aria-current", "true");
-      button.append(createEl("span", "as-draft-name", draft.title), createEl("span", "as-draft-id mw-num", draft.plugin_uuid.slice(0, 8)));
+      button.append(createEl("span", "as-draft-name", draft.title));
       button.addEventListener("click", () => handlers.select(draft.build_uuid));
       draftsList.append(button);
     }
   }
   const current = state.drafts.find(item => item.build_uuid === state.selectedId);
+  const options = detailView.querySelector<HTMLDetailsElement>(".as-extra");
+  if (options && options.dataset.draft !== current?.build_uuid) {
+    options.open = false;
+    options.dataset.draft = current?.build_uuid ?? "";
+  }
   emptyView.hidden = Boolean(current);
   detailView.hidden = !current;
   if (!current) {

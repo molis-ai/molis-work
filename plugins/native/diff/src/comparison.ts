@@ -52,6 +52,8 @@ export const DIFF_LABELS: DiffViewLabels = {
  */
 
 /** Which interchangeable set of inputs is selected. */
+export const SOURCE_KEY = { snapshots: "diff.source.snapshots", "change-set": "diff.source.change-set", "git-change-set": "diff.source.git" } as const;
+
 export type DiffInputGroup = "snapshots" | "change-set" | "git-change-set";
 
 /** One of the three kinds of input and whether there is something in it to compare: which of its ports hold a fixed version, and since when. */

@@ -2,9 +2,10 @@ import type { FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/
 import { bindActionHandler, type ActionCallContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginContribution, PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, parseCodingChangeSet } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { bindPluginActionRoute, compareTexts, defineErrorCodes, isActionError } from "@molis-ai/molis-work-plugin-sdk";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindTitleDirectoryHandler, bindPluginActionRoute, compareTexts, defineErrorCodes, isActionError } from "@molis-ai/molis-work-plugin-sdk";
 import { isAbortError } from "@molis-ai/molis-work-plugin-sdk/execution";
-import { chooseSnapshots, compareChangeSet, compareRunChangeSet, compareSnapshots, emptyDiff, type DiffInputGroup, type DiffSource, type DiffView } from "./comparison.js";
+import { SOURCE_KEY, chooseSnapshots, compareChangeSet, compareRunChangeSet, compareSnapshots, emptyDiff, type DiffInputGroup, type DiffSource, type DiffView } from "./comparison.js";
 import { diffActions, diffManifest, diffUiContribution, type DiffStateInput } from "./manifest.js";
 
 /** What Diff refuses because the request does not fit the current state: the person reads the message and corrects the request (400). */
@@ -55,6 +56,11 @@ export function createDiffPlugin(ports: DiffPluginPorts = {}): PluginDefinition 
 
 function diffActionHandlers(context: PluginStartContext): ActionHandlerBinding[] {
   return [
+    bindTitleDirectoryHandler(diffActions.directoryList, () => [{
+      rows: sourcesOf(context).filter(source => source.ready).map(({ group }) => ({
+        id: group, title: t.text(SOURCE_KEY[group]), opens: "collection" as const,
+      })),
+    }]),
     bindActionHandler(diffActions.state, async (input, caller) => ({ view: viewFor(caller, await readState(context, input)), ...(input.reference ? {} : { sources: sourcesOf(context) }) })),
     bindActionHandler(diffActions.compare, ({ before, after }) => compareTexts(before, after)),
   ];

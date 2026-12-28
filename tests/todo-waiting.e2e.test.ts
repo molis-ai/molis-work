@@ -105,6 +105,35 @@ test("125-2 waits by person: the drafted letter goes out only on the person's ow
   assert.equal(sent.length, 2);
 });
 
+test("an existing to-do previews the remaining dates after the first of three is done", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
+  if (!browser) return;
+  const { homeDirectory, projectId, origin, command, sessionId } = browser;
+  const store = openTodoStore(homeDirectory, undefined, projectId!);
+  t.after(() => store.close());
+  const rule = { unit: "day" as const, every: 1, count: 3, until: day(8) };
+  const first = store.create({ title: "复核交付", due_date: day(0), repeat: rule }, access).item;
+  const second = store.setStatus(first.id, "done", access).next!;
+  const page = await pluginFrameBrowser(t, browser, TODO);
+  await browser.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${TODO}` }, sessionId));
+  const row = `[data-todo-row="${second.id}"] .todo-title`;
+  await page.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
+  await page.click(row);
+  await page.waitFor("document.querySelector('[data-todo-repeat-here]')?.checkVisibility()");
+  const dates = "[...document.querySelectorAll('.mw-rec-next time')].map(el => el.dateTime)";
+  for (let visit = 0; visit < 2; visit++) {
+    await page.click("[data-todo-repeat-here]");
+    await page.waitFor("document.querySelector('[data-repeat-done]')?.checkVisibility()");
+    assert.deepEqual(await page.evaluate(dates), [day(1), day(2)]);
+    await page.click("[data-repeat-done]");
+    await page.waitFor("document.querySelector('[data-todo-side]').hidden");
+    assert.equal(store.find(second.id)?.repeat?.start, day(0));
+  }
+  const last = store.setStatus(second.id, "done", access).next!;
+  assert.equal(last.due_date, day(2));
+  assert.equal(store.setStatus(last.id, "done", access).next, null);
+});
+
 test("125-2 a to-do repeats by the shared editor; done, it says when the next one is, and what is done unfolds under the page", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome, projectPlugins: ["todo"] });
   if (!browser) return;

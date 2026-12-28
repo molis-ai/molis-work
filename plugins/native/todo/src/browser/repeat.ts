@@ -1,7 +1,8 @@
 import { recurrenceReadAction, type RecurrenceReading, type RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
 import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { mountRecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import { recurrenceText, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { sameRecurrenceDays } from "@molis-ai/molis-work-plugin-sdk/recurrence";
+import { recurrenceTimingText, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TodoItem } from "../contract.js";
 import { civil, isoDay, undoOf, type ItemPayload, type TodoPage } from "./page.js";
 
@@ -24,8 +25,15 @@ export function installRepeat(page: TodoPage): void {
       body.querySelector("[data-repeat-of]")!.textContent = item.title;
       const done = body.querySelector<HTMLButtonElement>("[data-repeat-done]")!, stop = body.querySelector<HTMLButtonElement>("[data-repeat-stop]");
       const error = body.querySelector<HTMLElement>("[data-repeat-error]")!;
+      // Saving the same rule keeps the series. Only editing the rule restarts it on this to-do.
+      const continuing = (draft: RecurrenceRule) => item.repeat && sameRecurrenceDays(draft, rule)
+        && draft.count === rule.count && draft.until === rule.until ? item.repeat : null;
       const editor = mountRecurrenceEditor(body.querySelector<HTMLElement>("[data-repeat-editor]")!, {
         value: { rule, start, time: item.due_date ? item.due_time : null, time_zone: null }, signal, timeElsewhere: true,
+        preview: draft => {
+          const series = continuing(draft);
+          return series ? { rule: series.rule, start: series.start, from: series.on } : undefined;
+        },
         onChange: () => { done.disabled = !editor.usable(); },
         ...(readable ? { read: (text: string) => host.invokeAction<RecurrenceReading>(read, { text, start }) } : {}),
       });
@@ -38,7 +46,7 @@ export function installRepeat(page: TodoPage): void {
           if (!signal.aborted) page.closeSide(true);
           await page.load();
           if (state.selected?.id === item.id) await page.openDetail(item.id, true);
-          page.showNote(repeat ? uiText.text("todo.note.repeats", { rule: recurrenceText(repeat) }) : uiText.text("todo.note.repeat-stopped"), { undo: undoOf(payload) });
+          page.showNote(repeat ? uiText.text("todo.note.repeats", { rule: recurrenceTimingText({ rule: repeat }) }) : uiText.text("todo.note.repeat-stopped"), { undo: undoOf(payload) });
         } catch (failure) {
           if (isAbort(failure)) return;
           if (signal.aborted) { page.showFailure(failure); return; }
@@ -48,7 +56,11 @@ export function installRepeat(page: TodoPage): void {
           molisWorkRequest.show(error, failure, uiText.text("todo.error.request"));
         }
       };
-      done.addEventListener("click", () => { if (editor.usable()) void save(editor.value().rule); }, { signal });
+      done.addEventListener("click", () => {
+        if (!editor.usable()) return;
+        const draft = editor.value().rule;
+        void save(continuing(draft)?.rule ?? draft);
+      }, { signal });
       stop?.addEventListener("click", () => void save(null), { signal });
       body.querySelector<HTMLElement>("input, select, button")?.focus({ preventScroll: true });
     });

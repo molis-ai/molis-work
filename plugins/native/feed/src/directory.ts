@@ -1,6 +1,6 @@
 import type { DirectoryListInput, DirectoryListSection, DirectoryTools } from "@molis-ai/molis-work-plugin-sdk";
 import type { FeedApplication } from "./application.js";
-import { feedDisplayTitle } from "./helpers.js";
+import { feedDisplayTitle, feedSourceMatches } from "./helpers.js";
 
 /** At rest each source contributes a short sample. A search or filter looks through its whole history. */
 const RECENT = 5;
@@ -13,6 +13,7 @@ export function feedDirectory(feed: FeedApplication, project: string, input: Dir
   if (feed.reads.facets().some(row => row.count > row.ignored && !sources.has(row.source_id)))
     sources.set("other", undefined);
   const tools: DirectoryTools = {
+    page: "all",
     search: { key: "feed.ui.search-titles-sources" },
     add: { label: { key: "feed.ui.add-source" }, target: "view", id: "all", panel: "choose" },
     filters: [
@@ -47,7 +48,7 @@ export function feedDirectory(feed: FeedApplication, project: string, input: Dir
   let more = 0, room = input.limit;
   for (const [id, title] of sources) {
     if (sourceId && sourceId !== "all" && sourceId !== id) continue;
-    const matchingSource = query && title?.toLocaleLowerCase().includes(query.toLocaleLowerCase());
+    const matchingSource = feedSourceMatches(title, query);
     const { items, total } = feed.reads.directory({
       source_id: id, status: status === "saved" ? "saved" : "active",
       unread: status === "unread" ? true : undefined, since, search: matchingSource ? undefined : query,

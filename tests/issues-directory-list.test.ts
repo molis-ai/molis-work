@@ -32,7 +32,15 @@ test("the directory follows creation order across issue pages and leaves out del
   const removed = await create("Removed");
   await boundActions.invoke(actions.delete, { id: removed.id });
   await boundActions.invoke(actions.update, { id: first.id, title: "Edited" });
-  assert.deepEqual(await boundActions.invoke(actions.directoryList, { limit: 2 }), { sections: [{
+  assert.deepEqual(await boundActions.invoke(actions.directoryList, { limit: 2 }), { tools: { page: "directory", search: { key: "common.directory-list.search" },
+      add: { label: { key: "issues.intake.issue.verb" }, target: "intake", id: "issue" } },
+    sections: [{
     rows: [{ id: last.id, title: "Last" }, { id: first.id, title: "Edited" }],
   }], more: 49 });
+  const found = await boundActions.invoke(actions.directoryList, { limit: 2, search: "EARLIER 2" });
+  assert.equal(found.more, 9);
+  assert.equal(found.sections[0]!.rows.length, 2);
+  const rest = await boundActions.invoke(actions.directoryList, { limit: 10, offset: 2, search: "earlier 2" });
+  assert.equal(rest.more, 0);
+  assert.equal(new Set([...found.sections, ...rest.sections].flatMap(section => section.rows.map(row => row.id))).size, 11);
 });

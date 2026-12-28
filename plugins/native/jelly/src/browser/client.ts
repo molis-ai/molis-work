@@ -1,11 +1,13 @@
+import type { DirectoryPageQuery } from "@molis-ai/molis-work-plugin-sdk";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { createFailureToast, createImeGuard, isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { createPageWork } from "@molis-ai/molis-work-plugin-sdk/page-work";
 import { recurrenceReadAction, type RecurrenceReading, type RecurrenceRule } from "@molis-ai/molis-work-contracts/platform/recurrence";
+import { seriesRule } from "../series-rule.js";
 import { sameRecurrenceDays } from "@molis-ai/molis-work-plugin-sdk/recurrence";
 import { mountRecurrenceEditor, type RecurrenceEditor } from "@molis-ai/molis-work-plugin-sdk/recurrence-editor";
-import { bindListboxSelection, dateArg, listArg, localDate, mountPluginStage, recurrenceText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { addLocalDays, bindListboxSelection, dateArg, listArg, localDate, mountPluginStage, recurrenceTimingText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND, noteName } from "../ui.js";
 import { bindPageEvents } from "./events.js";
 import { createNotesController, noteSummaryOf } from "./notes.js";
@@ -310,7 +312,7 @@ async function saveEntry(ctx: EntryCtx): Promise<void> {
   // A changed rule is for this one and later ones by what it is. Any other change to one of several asks which it is for.
   if (entry?.series_id && draft.rule && !newRule && Object.keys(patch).length) {
     const date = shortDate(entry.start_date), answer = await ctx.ask({
-      title: uiText.text("jelly.scope.ask-change", { title: entry.title }), note: uiText.text("jelly.scope.ask-note", { rule: recurrenceText(before!.rule), date }),
+      title: uiText.text("jelly.scope.ask-change", { title: entry.title }), note: uiText.text("jelly.scope.ask-note", { rule: recurrenceTimingText({ rule: before!.rule }), date }),
       options: [{ label: uiText.text("jelly.scope.change-one"), hint: uiText.text("jelly.scope.change-one-hint", { date: shortDate(draft.start_date) }) },
         { label: uiText.text("jelly.scope.change-rest"), hint: uiText.text("jelly.scope.change-rest-hint", { date: shortDate(draft.start_date) }) }, { label: uiText.text("jelly.scope.change-none") }],
     });
@@ -384,7 +386,7 @@ async function deleteEntry(ctx: EntryCtx, entry: JellyOccurrence): Promise<void>
   let scope: Scope = "onlyThis";
   if (entry.series_id) {
     const rule = ctx.state.draft?.series?.rule, date = shortDate(entry.start_date);
-    const answer = await ctx.ask({ title: uiText.text("jelly.scope.ask-delete", { title: entry.title }), note: rule ? uiText.text("jelly.scope.ask-note", { rule: recurrenceText(rule), date }) : "",
+    const answer = await ctx.ask({ title: uiText.text("jelly.scope.ask-delete", { title: entry.title }), note: rule ? uiText.text("jelly.scope.ask-note", { rule: recurrenceTimingText({ rule }), date }) : "",
       options: [{ label: uiText.text("jelly.scope.delete-one", { date }) }, { label: uiText.text("jelly.scope.delete-rest") }, { label: uiText.text("jelly.scope.delete-none") }] });
     if (answer === null || answer === 2) return;
     scope = answer === 0 ? "onlyThis" : "thisAndFuture";
@@ -536,6 +538,13 @@ function createRepeatPanel(host: JellyHost, view: HTMLElement, state: JellyState
       editor = mountRecurrenceEditor(box, {
         value: { rule, start: draft.start_date, time: draft.allDay ? null : draft.start_time, time_zone: draft.zone },
         signal: AbortSignal.any([host.scope.signal, life.signal]), timeElsewhere: true,
+        preview: proposed => {
+          const { series, occurrence } = draft;
+          if (!series || !occurrence?.original_date) return;
+          const moved = (Date.parse(draft.start_date) - Date.parse(occurrence.start_date)) / 86_400_000;
+          const { rule, dateOf } = seriesRule(series, occurrence.original_date, "thisAndFuture", proposed, day => addLocalDays(day, moved));
+          return { rule, start: dateOf(occurrence.original_date) ?? draft.start_date };
+        },
         onChange: () => { const done = view.querySelector<HTMLButtonElement>('[data-jelly-act="repeat-done"]'); if (done) done.disabled = !editor?.usable(); },
         ...(readable ? { read: (text: string) => host.invokeAction<RecurrenceReading>({ capability_id: recurrenceReadAction.capability_id }, { text, start: draft.start_date }) } : {}),
       });
@@ -604,7 +613,17 @@ function bindSelectItem(host: JellyHost, state: JellyState, today: string, deps:
 }): void {
   const { root } = host;
   root.addEventListener("molis-work:select-item", (event) => {
-    const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown } | null>).detail;
+    const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown; directory?: DirectoryPageQuery } | null>).detail;
+    if (detail?.directory) {
+      event.preventDefault();
+      const query = detail.directory.search ?? "";
+      deps.run(() => deps.show(() => {
+        state.tab = "notes";
+        state.note = blankNote();
+        state.noteQuery = query;
+      }));
+      return;
+    }
     const id = detail?.itemId, quiet = detail?.quiet === true;
     if (typeof id !== "string" || !id) return;
     event.preventDefault();
@@ -620,10 +639,9 @@ function bindSelectItem(host: JellyHost, state: JellyState, today: string, deps:
       };
       try {
         if (!await deps.openNote(id)) return;
-        state.noteQuery = "";
         await deps.loadNotes();
         const selected = state.note.note;
-        if (selected && !state.notes.some(note => note.id === selected.id)) state.notes.unshift(noteSummaryOf(selected));
+        if (selected && !state.noteQuery && !state.notes.some(note => note.id === selected.id)) state.notes.unshift(noteSummaryOf(selected));
         state.tab = "notes";
         deps.paint();
         return;

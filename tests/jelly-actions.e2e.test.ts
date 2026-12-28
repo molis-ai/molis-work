@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { addLocalDays } from "@molis-ai/molis-work-plugin-sdk";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host/testing";
 import { JELLY_PLUGIN_ID as id, jellyActions } from "@molis-ai/molis-work-plugin-jelly";
@@ -30,6 +31,19 @@ test("Jelly changes calendar mode and restores a saved note after reopening the 
   const text = "Plan <b>one</b> & two\nand three<script>1</script>\n\n- [x] Book the hall\n  - Chairs\n\n3. Third\n\n| Drink |\n| --- |\n| Tea |";
   await stage.frameCommand("Input.insertText", { text });
   await stage.waitFor("document.querySelector('[data-jelly-note-status]')?.dataset.mwState === 'saved' && !!document.querySelector('[data-jelly-note]')");
+  assert.equal(await stage.evaluate("document.querySelector('[data-jelly-note]').checkVisibility()"), false, "the list never sits beside the editor");
+  await stage.click("[data-jelly-act=note-back]");
+  await stage.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility() && !document.querySelector('[data-jelly-note-body]')");
+  await stage.click("[data-jelly-tab=calendar]");
+  await browser.click("[data-directory-toggle]");
+  const search = `[data-dir-owner="${id}"] [data-dir-search]`;
+  await browser.waitFor(`document.querySelector('${search}')?.checkVisibility()`);
+  await browser.click(search);
+  await command("Input.insertText", { text: "Chairs" }, sessionId);
+  await browser.waitFor(`document.querySelector('[data-directory-plugin="${id}"][data-directory-row]')?.checkVisibility()`);
+  await browser.click(`.mw-text-dir__group[data-directory-place="${id}"]`);
+  await stage.waitFor("document.querySelector('[data-jelly-note-search]')?.value === 'Chairs' && document.querySelector('[data-jelly-note]')?.checkVisibility()");
+  await browser.click("[data-directory-toggle]");
   await open("ja");
   await stage.waitFor("document.querySelector('[data-jelly-tab=notes]')?.checkVisibility()");
   await stage.click("[data-jelly-tab=notes]");
@@ -43,6 +57,10 @@ test("Jelly changes calendar mode and restores a saved note after reopening the 
   await stage.click("[data-jelly-note-mode=write]");
   await stage.waitFor("document.querySelector('[data-jelly-note-body]')?.checkVisibility()");
   assert.equal(await stage.evaluate("document.querySelector('[data-jelly-note-body]').value"), text);
+  await browser.setViewport(390, 844);
+  await stage.click("[data-jelly-act=note-back]");
+  await stage.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility()");
+  assert.ok(await stage.evaluate("document.documentElement.scrollWidth <= innerWidth"));
 });
 
 test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back when it fails, a note that was not saved says so in place, and a phone gets the whole month", { timeout: 100_000 }, async t => {
@@ -129,6 +147,42 @@ test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back whe
   await waitFor("!document.querySelector('[data-jelly-panel]').open");
   assert.deepEqual(await evaluate(`(() => { const grid = document.querySelector('.jelly-month').getBoundingClientRect(), rail = document.querySelector('.jelly-rail').getBoundingClientRect();
     return [grid.height > 240, rail.top >= grid.bottom, document.querySelectorAll('[data-jelly-step]').length, [...document.querySelectorAll('[data-jelly-step]')].every(step => step.checkVisibility()), document.documentElement.scrollWidth <= innerWidth]; })()`), [true, true, 2, true, true]);
+});
+
+test("an existing calendar series previews remaining dates and reopens with the same dates after a split", { timeout: 120_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"], requireChrome: true });
+  assert.ok(browser);
+  const projectId = browser.projectId!, today = await browser.evaluate<string>("new Date().toLocaleDateString('sv')");
+  const client = typedActionClient(browser.localHost!.actionClient(molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId })));
+  const caller: ActionCallContext = { actor_id: "browser-test", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["jelly:read", "jelly:write"] };
+  const { series } = await client.invoke(caller, jellyActions.createSeries, { series: {
+    title: "核对现场", start_date: addLocalDays(today, -1), rule: { unit: "day", every: 1, count: 3, until: addLocalDays(today, 7) },
+  } });
+  const stage = await pluginFrameBrowser(t, browser, id);
+  await browser.setViewport(1440, 900);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${projectId}/?openPlugin=${id}` }, browser.sessionId));
+  const initial = `[data-jelly-open="${series.id}@${today}"]`;
+  const open = async (selector: string) => {
+    await stage.waitFor(`document.querySelector('${selector}')?.checkVisibility()`);
+    await stage.click(selector);
+    await stage.waitFor("document.querySelector('[data-jelly-act=repeat]')?.checkVisibility()");
+    await stage.click("[data-jelly-act=repeat]");
+    await stage.waitFor("document.querySelector('[data-rec=count]')");
+    assert.deepEqual(await stage.evaluate("[...document.querySelectorAll('.mw-rec-next time')].map(el => el.dateTime)"), [today, addLocalDays(today, 1)]);
+  };
+  await open(initial);
+  assert.equal(await stage.evaluate("document.querySelector('[data-rec=count]').value"), "3");
+  await stage.evaluate(`(() => {
+    const date = document.querySelector('[data-rec=until]');
+    date.value = "${addLocalDays(today, 5)}";
+    date.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  await stage.click("[data-jelly-act=repeat-done]");
+  await stage.click("[data-jelly-save]");
+  await stage.waitFor("!document.querySelector('[data-jelly-panel]').open");
+  await open(`[data-jelly-open$="@${today}"]:not(${initial})`);
+  assert.equal(await stage.evaluate("document.querySelector('[data-rec=count]').value"), "2");
+  assert.equal(await stage.evaluate("document.querySelector('[data-rec=until]').value"), addLocalDays(today, 5));
 });
 
 test("125-5 what is said about one day of a repeating entry is seen while that day is open, not while the calendar is, for another day, or once it is closed in its tab", { timeout: 120_000 }, async t => {

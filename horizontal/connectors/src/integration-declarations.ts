@@ -103,7 +103,7 @@ export function serviceDeclaration(manifest: PluginManifest, declaration: Plugin
     action.effect === "external_send" && action.account?.service_id === declaration.service_id && action.account.send
       ? [{ method: action.account.send.method, path: action.account.send.path }] : []);
   const reads = (manifest.actions ?? []).filter(({ action }) => action.effect === "read" && action.account?.service_id === declaration.service_id);
-  const actionScopes: Record<string, ("token" | "oauth")[]> = {};
+  const actionScopes: Record<string, ("token" | "oauth")[]> = Object.create(null);
   for (const { action: { account } } of manifest.actions ?? []) {
     if (account?.service_id !== declaration.service_id) continue;
     for (const scope of account.scopes ?? []) actionScopes[scope] = [...new Set([...actionScopes[scope] ?? [], ...account.methods])];

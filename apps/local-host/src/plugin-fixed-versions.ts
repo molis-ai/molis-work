@@ -195,6 +195,7 @@ export function pluginKeptContentFor(ports: Pick<PluginFixedVersionsPorts, "home
     if (!scope) throw new ActionError("actions.forbidden", "Reading fixed content requires a plugin call in the project", { text_key: "common.error.forbidden" });
     const body = await versionBodyContent({ homeDirectory: ports.homeDirectory, permissions: ports.permissions },
       { ...scope.caller, principal: { kind: "plugin", plugin_uuid: ports.manifest.plugin_uuid }, audience: "plugin" }, version, { bytes: true });
+    gate.read("artifact:read");
     return "json" in body ? body.json : body.bytes;
   };
 }

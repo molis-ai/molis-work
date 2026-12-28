@@ -94,7 +94,22 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     if (contentAssetOf(record) === null || !keptContent) {
       throw pluginArtifactErrors.plugin_incompatible("Artifact body is unavailable", { key: isOwnerKeptVersion(record) ? "workbench.artifacts.error.owner-unavailable" : "workbench.artifacts.error.version-unavailable" });
     }
-    return await keptContent(record);
+    const body = await keptContent(record);
+    // A different call may have withdrawn the grant or changed this version while the bytes were read.
+    requirePermission("artifact:read");
+    const current = api.query.peekArtifactVersion
+      ? api.query.peekArtifactVersion(project_id, record)
+      : api.query.getArtifactVersion(project_id, record);
+    if (!current || current.availability !== "available" || current.producer_plugin_id !== record.producer_plugin_id
+      || current.content_ref !== record.content_ref || current.content_digest !== record.content_digest
+      || current.artifact_type_id !== record.artifact_type_id || current.schema_version !== record.schema_version) {
+      throw pluginArtifactErrors.plugin_incompatible(UNCONSUMABLE.artifact_unavailable.message, { key: UNCONSUMABLE.artifact_unavailable.text_key }, { reason: "artifact_unavailable" });
+    }
+    // The plugin that produced a version can still read its own archived content.
+    if (current.lifecycle_state === "archived" && !ownsRecord(current, manifest, null)) {
+      throw pluginArtifactErrors.plugin_incompatible(UNCONSUMABLE.artifact_archived.message, { key: UNCONSUMABLE.artifact_archived.text_key }, { reason: "artifact_archived" });
+    }
+    return body;
   };
   return { client: {
     read(value) {

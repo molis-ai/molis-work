@@ -4,7 +4,8 @@ import test from "node:test";
 import { ARTIFACT_DOCUMENT_INPUT_TYPE, ARTIFACT_DOCUMENT_OUTPUT_TYPE, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe } from "./fixtures/plugin-callers.js";
-import { grantPartitionFixture } from "./fixtures/home-runtime.js";
+import { runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
+import { grantPartitionFixture, person } from "./fixtures/home-runtime.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { artifactReadCallers, issuePluginCaller, routedPluginCaller } from "../apps/local-host/dist/plugin-callers.js";
 import { notePageCommand } from "../apps/local-host/dist/plugin-callers.js";
@@ -67,6 +68,19 @@ test("BL-566 real Host checks type/schema, project and provider on direct and de
   const process = producer.context(space.project_id).services!.processItems!.record({ artifact_id: "process", version: 1, artifact_type_id: ITEM, schema_version: 1,
     content: { kind: "inline", payload: { text: "private original body" } } }).artifact;
   const input = { reference: { version_uuid: artifact.version_uuid } };
+  // The service opens the actual file in this project. Its originating read can expire before the file arrives.
+  const context = good.context(space.project_id);
+  let current = true;
+  const expired = new Error("original caller no longer current");
+  const caller = { ...person(["artifact:read"], space.project_id), async beforeEffect() {},
+    assert_authority_current() { if (!current) throw expired; } };
+  const contents = () => runInPluginAction({ install_id: context.install_id, installation_generation: context.installation_generation,
+    definition: relay, caller }, () => context.services!.artifacts!.content(input.reference));
+  assert.deepEqual(await contents(), { text: "private original body" });
+  const reading = contents();
+  current = false;
+  await assert.rejects(reading, error => error === expired);
+  current = true;
   const read = (plugin = good, value = input, action = document) => plugin.actions(space.project_id).invoke(action, value);
   assert.deepEqual(await read(), { text: "private original body" });
   assert.deepEqual(await read(producer), { text: "private original body" }, "a producer does not need a self-consumption declaration");

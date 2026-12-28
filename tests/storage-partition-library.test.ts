@@ -1063,3 +1063,47 @@ test("a refused library callback or savepoint cannot start a deferred write", as
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.deepEqual(db.prepare("SELECT id FROM items").all().map(row => row.id), ["kept"]);
 });
+
+test("the derived index waits for queued owners through their final page and reports cancellation", async t => {
+  const pages: string[] = [];
+  const index = derivedIndex<string>({
+    key: owner => owner, stale: () => true, mark() {},
+    *derive(owner) {
+      pages.push(owner);
+      yield;
+      pages.push(owner);
+      return owner !== "failed";
+    },
+  });
+  t.after(() => index.close());
+  index.refresh(["first", "failed", "dropped"]);
+  const first = index.settled("first"), failed = index.settled("failed"), removed = index.settled("dropped");
+  index.drop(owner => owner === "dropped");
+  assert.equal(await removed, "failed");
+  assert.equal(await first, "derived");
+  assert.deepEqual(pages, ["first", "failed", "first"]);
+  assert.equal(await failed, "failed");
+  assert.deepEqual(pages, ["first", "failed", "first", "failed"]);
+  index.refresh(["queued", "other"]);
+  const pending = index.settled("queued");
+  index.close();
+  assert.equal(await pending, "failed");
+});
+
+test("a queued owner read immediately is counted once and an immediate failure still backs off", async t => {
+  const attempts: string[] = [], drains: number[][] = [];
+  const index = derivedIndex<string>({
+    key: owner => owner, stale: () => true, mark() {},
+    derive(owner) { attempts.push(owner); return owner !== "failed"; },
+  }, { now: () => 1, drained: (done, failures) => drains.push([done, failures]) });
+  t.after(() => index.close());
+  index.refresh(["failed", "now", "later"]);
+  const outcome = index.settled("failed");
+  assert.equal(index.derive("failed"), "failed");
+  assert.equal(index.derive("now"), "derived");
+  await until(() => drains.length === 1);
+  assert.deepEqual(attempts, ["failed", "now", "later"]);
+  assert.equal(await outcome, "failed");
+  assert.deepEqual(drains, [[2, 1]]);
+  assert.deepEqual(index.refresh(["failed"]), { pending: [], unavailable: ["failed"] });
+});

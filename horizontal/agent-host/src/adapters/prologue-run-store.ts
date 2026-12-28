@@ -29,7 +29,7 @@ function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: Pr
     const view: AgentRunView = { ref: saved.ref, frozen: saved.frozen, started_at: saved.started_at, ended_at: endedAt,
       phase, turns: [], activity: [], usage: state.usage, awaiting_input: [],
       ...(saved.original_input ? { original_input: structuredClone(saved.original_input) } : {}),
-      ...(saved.memory_context ? { memory_spaces: [...saved.memory_context.spaces], memory_scene: saved.memory_context.current_scene } : {}) };
+      ...(saved.memory_context ? { memory_spaces: [...saved.memory_context.spaces], memory_scene: saved.memory_context.current_scene, ...(saved.memory_context.carried ? { memory_carried: [...saved.memory_context.carried] } : {}) } : {}) };
     records.push({ view, state, control, unsubscribe: () => {}, listeners: new Set(), timingReady: true,
       ...(saved.memory_context ? { memory_context: saved.memory_context } : {}) });
     session.runs.push(saved.ref);
@@ -133,7 +133,7 @@ export interface RunRecord {
   stale?: boolean;
   /** Inline internal-ID sanitizer for live person-facing replies of rounds that act through actions (`D-61` / `D18`). */
   sanitizeReply?: (text: string) => string;
-  memory_context?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "consumer" | "usage" | "spaces" | "current_scene">;
+  memory_context?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "consumer" | "usage" | "spaces" | "current_scene"> & { /** Given again because an earlier round opened them (`pinned`): this round did not look them up. */ carried?: string[] };
 }
 
 /**

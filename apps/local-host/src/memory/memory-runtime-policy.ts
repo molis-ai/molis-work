@@ -56,6 +56,12 @@ const KINDS = ["preference", "convention", "fact", "experience", "habit", "proje
 // Decision 88 D8: disarm SDK formation's 120s wall-clock ceiling; extraction streams are bounded by `modelIdleMinutes` and caller/C-09 signals.
 const UNBOUNDED_FORMATION_TIMEOUT_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 
+/**
+ * Every readable memory is ranked: stopping at a number would let a person's own memories push a project's out unseen. And a card is given whole,
+ * however many a round opens (MR-26); what an opening recall may bring has its own bound (`prologueMemoryRecaller`).
+ */
+const UNBOUNDED = { maxCandidates: Number.MAX_SAFE_INTEGER, maxScanned: Number.MAX_SAFE_INTEGER, maxItems: Number.MAX_SAFE_INTEGER, maxChars: Number.MAX_SAFE_INTEGER, budgetTokens: Number.MAX_SAFE_INTEGER };
+
 /** The App's declared classification over the Home's scene list (`memorySceneTaxonomy`); who reads what is asked at each operation below. */
 function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtractor, selection?: Options["selection"]): Options["policy"] {
   return {
@@ -67,13 +73,14 @@ function declaredPolicy(scenes: readonly string[], extractor?: AgentMemoryExtrac
         { id: "short-term", label: "短期", retention: "expiry" }, { id: "session", label: "会话", retention: "session" }] },
       extra: [MEMORY_MAY_CHANGE],
     },
+    // The runtime takes the narrower of the two, and gives a whole round no more than this one.
+    budgets: UNBOUNDED,
     matrix: { default: { actions: ["read", "write"], formation: [] },
       rows: scenes.map(scene => ({ id: scene, selector: { scenes: [scene], consumers: [...MEMORY_CONSUMERS] },
         actions: ACTIONS, formation: extractor ? ["run-end" as const] : [],
         read: { ...(selection ? { algorithm: selection.algorithm } : {}), modes: ["explicit", "task", "resident"] as const, visible: { scenes: scene === "common" ? ["common"] : [scene, "common"] } },
         write: { approval: "person-or-policy" as const, classes: { scenes } },
-        // Every readable memory is ranked: stopping at a number would let a person's own memories push a project's out unseen.
-        budgets: { maxCandidates: Number.MAX_SAFE_INTEGER, maxScanned: Number.MAX_SAFE_INTEGER },
+        budgets: UNBOUNDED,
       })),
     },
   };

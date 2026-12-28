@@ -70,9 +70,20 @@ test("a linked folder belongs to one work item and remains available from that i
     await waitFor(`document.querySelector('${inline} span')?.textContent === "场地资料"`);
     await click(opener);
     await waitFor("document.querySelector('#mt-contents [data-ref-out]')?.checkVisibility()");
+    const { entries } = await web.post<{ entries: { subject: { kind: string; id: string } }[] }>(api("items/contents/view"), { item_id: item.item_id });
+    const empty = `!document.querySelector('#mt-contents [data-ref-open]') && !document.querySelector('${inline}')
+      && document.querySelector('.mt-face [data-mt-put="${item.item_id}"]')?.checkVisibility()`;
     await click("#mt-contents [data-ref-out]");
-    await waitFor(`!document.querySelector('#mt-contents [data-ref-open]') && !document.querySelector('${inline}')
-      && document.querySelector('.mt-face [data-mt-put="${item.item_id}"]')?.checkVisibility()`);
+    await waitFor(empty);
+
+    // A change from the workbench's carry menu also reaches both views, without a mainline switch.
+    const subject = entries.find(entry => entry.subject.kind === "workspace_folder")!.subject;
+    await web.post(api("holds/bind"), { subject, target: { kind: "work_item", id: item.item_id } });
+    await evaluate("document.dispatchEvent(new CustomEvent('molis-work:work-item-holds-changed'))");
+    await waitFor(`document.querySelector('${inline} span')?.textContent === "场地资料"
+      && document.querySelector('#mt-contents [data-ref-open] span')?.textContent === "场地资料"`);
+    await click(`.mt-face [data-mt-out][data-mt-of="${item.item_id}"]`);
+    await waitFor(empty);
     const contents = await web.post<{ held: object[] }>(api("items/contents"), { item_id: item.item_id });
     assert.deepEqual(contents.held, []);
     assert.equal(await readFile(file, "utf8"), "# 从东门入场");
@@ -165,8 +176,9 @@ test("a linked folder belongs to one work item and remains available from that i
 
     await browser.reloadPage();
     await foldConversation(browser);
-    await waitFor("document.querySelector('.ml-item-page-head')?.checkVisibility()");
-    if (!await evaluate(opened)) await click("[data-item-page-contents]");
+    const reopen = "document.querySelector('[data-item-page-contents]')?.checkVisibility()";
+    await waitFor(`document.querySelector('.ml-item-page-head')?.checkVisibility() && (${opened} || ${reopen})`);
+    if (await evaluate(reopen)) await click("[data-item-page-contents]");
     await waitFor(opened);
     await settled();
     await centered(".ml-item-page-head");

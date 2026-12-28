@@ -226,7 +226,6 @@ export function createMatterContents(host: MattersHost) {
       if (!id || event.key !== "Escape" || event.defaultPrevented || event.isComposing || document.querySelector(":modal,[popover]:popover-open")) return;
       event.preventDefault(); close(pinned);
     }, { signal });
-    document.addEventListener("molis-work:work-item-holds-changed", load, { signal });
   }
   return { mount, draw, load, read, get itemId() { return id; } };
 }

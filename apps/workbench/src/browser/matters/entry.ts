@@ -480,6 +480,7 @@ export function createMatters(host: MattersHost) {
   const ctrl: MattersControls = { host, state, path, draw, park, holdCalm, ports, openJot, goTo, leave, wide, keep, drawBeside, load, openThing, unfold, begin, chooseDay, finish, note, change };
 
   host.line.changed(() => unpressed(changed)); host.view.changed(() => { unpressed(changed); refreshContents(); });
+  document.addEventListener("molis-work:work-item-holds-changed", refreshContents);
   document.addEventListener("molis-work:place-changed", () => { if (state.beside) requestAnimationFrame(drawBeside); });
   addEventListener("resize", () => { if (state.beside) drawBeside(); });
   host.column.changed(() => { if (state.beside) drawBeside(); });
@@ -516,7 +517,10 @@ export function createMatters(host: MattersHost) {
       state.shown = inView; host.line.whole(viewing());
       // Coming back to it is a new look: what stands first now stands before the person.
       if (came && !state.beside && !state.menu) state.stood = undefined;
-      if (root === state.page) { if (came) state.stood = path().now[0]; draw(); return; }
+      if (root === state.page) {
+        if (came) { state.stood = path().now[0]; refreshContents(); }
+        draw(); return;
+      }
       state.page = root; state.drawn = "";
       if (!root) return;
       if (!root.dataset.mattersBound) {

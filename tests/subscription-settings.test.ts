@@ -150,7 +150,7 @@ async function billingFixture(t: test.TestContext) {
     let json = "";
     t.mock.method(response, "end", (chunk: string) => { json = chunk; });
     await subscriptionSettings(req, response, new URL("http://localhost/api/settings/subscription/" + path), options.home ?? home,
-      { assertCurrent, beforeEffect: assertCurrent, signal: new AbortController().signal, dispose() {} });
+      { assertCurrent, beforeEffect: assertCurrent, assertAfterResponse: assertCurrent, signal: new AbortController().signal, dispose() {} });
     assert.equal(response.statusCode, 200);
     assert.equal(response.getHeader("cache-control"), "private, no-store");
     return JSON.parse(json);
@@ -339,8 +339,16 @@ test("Billing separates Homes, account fields, spaces, team owners and trusted e
   ensureStorageSpace(home, personal);
   assert.equal((await request(plans)).spaceId, personal.spaceId);
   await rm(join(home, "storage-space.json"));
-  ensureStorageSpace(home, { ...personal, spaceId: "space_second" });
-  assert.equal((await request(plans)).spaceId, "space_second");
+  assert.throws(() => ensureStorageSpace(home, { ...personal, spaceId: "space_second" }), /SPACE_METADATA_INVALID/);
+  // Only local spaces can change their ID without changing the owner, issuer or application.
+  const local = ensureStorageSpace(home);
+  const localPlans = await request(plans);
+  assert.equal(localPlans.spaceId, undefined);
+  await rm(join(home, "storage-space.json"));
+  assert.notEqual(ensureStorageSpace(home).spaceId, local.spaceId);
+  const nextPlans = await request(plans);
+  assert.equal(nextPlans.data.version, localPlans.data.version + 1);
+  assert.deepEqual(await request(plans), nextPlans);
   await rm(join(home, "storage-space.json"));
   ensureStorageSpace(home, teamStorageSpace(lease.authOrigin, lease.applicationId, "team-1"));
   const catalog = await request(plans + "?teamId=other");

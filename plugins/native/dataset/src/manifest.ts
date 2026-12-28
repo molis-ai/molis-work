@@ -95,6 +95,8 @@ const ACTION_TEXT = {
   "dataset.files.entries": ["dataset.cap.files-entries.title", "dataset.cap.files-entries.description"],
   "dataset.files.content": ["dataset.cap.files-content.title", "dataset.cap.files-content.description"],
   "dataset.presentation.values": ["dataset.cap.presentation-values.title", "dataset.cap.presentation-values.description"],
+  "dataset.presentation.tally": ["dataset.cap.presentation-tally.title", "dataset.cap.presentation-tally.description"],
+  "dataset.presentation.figure": ["dataset.cap.presentation-figure.title", "dataset.cap.presentation-figure.description"],
   "dataset.placement.export": ["dataset.cap.placement-export.title", "dataset.cap.placement-export.description"],
   "dataset.placement.put": ["dataset.cap.placement-put.title", "dataset.cap.placement-put.description"],
   "dataset.placement.remove": ["dataset.cap.placement-remove.title", "dataset.cap.placement-remove.description"],

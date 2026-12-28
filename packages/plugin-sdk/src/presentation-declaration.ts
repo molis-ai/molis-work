@@ -1,6 +1,7 @@
-import { PRESENTATION_ATTENTION_STATES, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_OVERVIEW_INPUT_SCHEMA,
+import { PRESENTATION_ATTENTION_STATES, PRESENTATION_BLOCK_GIVES, PRESENTATION_BLOCK_INPUT_SCHEMA, PRESENTATION_BLOCK_LOOKS, PRESENTATION_BLOCK_OUTPUT_SCHEMAS,
+  PRESENTATION_BLOCK_OUTPUT_TYPES, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_OVERVIEW_INPUT_SCHEMA,
   PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_TYPE, PRESENTATION_VALUES_INPUT_SCHEMA, PRESENTATION_VALUES_INPUT_TYPE,
-  PRESENTATION_VALUES_OUTPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_TYPE, SURFACE_SLOT_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
+  PRESENTATION_VALUES_OUTPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_TYPE, SURFACE_SLOT_KINDS, type PresentationBlockGives } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { STATE_RING_FAMILIES, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { WORK_ITEM_PARTS, isItemPartAction, parseItemPartReference, type WorkItemDate, type WorkItemPart } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isRecord } from "./json-value.js";
@@ -73,7 +74,7 @@ function presentationProblems(manifest: { readonly presentation?: unknown; reado
   if (declaration === undefined) return [];
   if (!isRecord(declaration)) return ["presentation must be an object"];
   const actions = Array.isArray(manifest.actions) ? manifest.actions.filter(isRecord) : [];
-  const problems = [...extraKeys(declaration, ["objects", "overview"], "presentation"), ...valuesActionProblems(actions)];
+  const problems = [...extraKeys(declaration, ["objects", "overview", "blocks"], "presentation"), ...valuesActionProblems(actions)];
   if (!Array.isArray(declaration.objects)) {
     problems.push(`presentation.objects must be an array`);
   } else {
@@ -81,6 +82,7 @@ function presentationProblems(manifest: { readonly presentation?: unknown; reado
     declaration.objects.forEach((object, index) => problems.push(...objectProblems(object, `presentation.objects[${index}]`, context)));
   }
   if (declaration.overview !== undefined) problems.push(...overviewProblems(declaration.overview, actions, manifest.ui));
+  if (declaration.blocks !== undefined) problems.push(...blocksProblems(declaration.blocks, actions, declaredKinds(actions)));
   return [...problems, ...wordProblems(declaration, owner)];
 }
 
@@ -107,6 +109,9 @@ function wordProblems(declaration: Record<string, unknown>, owner: TextOwner | n
     });
   });
   if (isRecord(declaration.overview) && isRecord(declaration.overview.note)) words.push(["presentation.overview.note", declaration.overview.note]);
+  (Array.isArray(declaration.blocks) ? declaration.blocks : []).forEach((block, index) => {
+    if (isRecord(block) && isRecord(block.title)) words.push([`presentation.blocks[${index}].title`, block.title]);
+  });
   return words.flatMap(([at, ref]) => {
     const problems = textRefProblems(ref, { literal: false });
     if (problems.length > 0) return problems.map(problem => `${at}: ${problem}`);
@@ -115,12 +120,13 @@ function wordProblems(declaration: Record<string, unknown>, owner: TextOwner | n
   });
 }
 
+const BLOCK_TYPES: ReadonlySet<unknown> = new Set(Object.values(PRESENTATION_BLOCK_OUTPUT_TYPES));
 const isValuesAction = (metadata: Record<string, unknown>) => metadata.input_type === PRESENTATION_VALUES_INPUT_TYPE && metadata.output_type === PRESENTATION_VALUES_OUTPUT_TYPE;
 
-/** The object kinds this plugin already declares, by a search source or an action's subjects. A values action does not count: it would let a declaration bring its own type. */
+/** The object kinds this plugin already declares, by a search source or an action's subjects. A values or block action does not count: it would let a declaration bring its own type. */
 function declaredKinds(actions: readonly Record<string, unknown>[]): ReadonlySet<string> {
   const kinds = new Set<string>();
-  for (const metadata of actions.map(metadataOf).filter(metadata => !isValuesAction(metadata))) {
+  for (const metadata of actions.map(metadataOf).filter(metadata => !isValuesAction(metadata) && !BLOCK_TYPES.has(metadata.output_type))) {
     for (const kind of Array.isArray(metadata.subject_kinds) ? metadata.subject_kinds : []) if (typeof kind === "string") kinds.add(kind);
     const source = isRecord(metadata.search_source) && Array.isArray(metadata.search_source.kinds) ? metadata.search_source.kinds : [];
     for (const entry of source) if (isRecord(entry) && typeof entry.kind === "string") kinds.add(entry.kind);
@@ -179,6 +185,19 @@ export function isPresentationOverviewReader(action: unknown): boolean {
   return isAutomaticPresentationRead(action, metadata) && metadata.output_type === PRESENTATION_OVERVIEW_OUTPUT_TYPE
     && readerSchemaFits(metadata.input_schema, PRESENTATION_OVERVIEW_INPUT_SCHEMA, "input")
     && readerSchemaFits(metadata.output_schema, PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, "output");
+}
+
+/** The same block protocol check at declaration time and before the composition service reads a directory action. */
+export function isPresentationBlockReader(action: unknown, gives: PresentationBlockGives, of?: string): boolean {
+  if (!isRecord(action)) return false;
+  const metadata = metadataOf(action), kinds = Array.isArray(metadata.subject_kinds) ? metadata.subject_kinds : [];
+  const given = of === undefined ? [] : ["subject"], input = metadata.input_schema;
+  return isAutomaticPresentationRead(action, metadata) && metadata.output_type === PRESENTATION_BLOCK_OUTPUT_TYPES[gives]
+    && (of === undefined ? kinds.length === 0 : kinds.length === 1 && kinds[0] === of)
+    // A block about an object says so in its schema: whoever calls it without one is told what is missing, not that something was not found.
+    && isRecord(input) && given.every(key => Array.isArray(input.required) && input.required.includes(key))
+    && readerSchemaFits(input, { ...PRESENTATION_BLOCK_INPUT_SCHEMA, required: given }, "input")
+    && readerSchemaFits(metadata.output_schema, PRESENTATION_BLOCK_OUTPUT_SCHEMAS[gives], "output");
 }
 
 function valuesActionProblems(actions: readonly Record<string, unknown>[]): string[] {
@@ -400,4 +419,33 @@ function startFormProblems(value: unknown, at: string, ui: unknown): string[] {
   }
   const views = isRecord(ui) && Array.isArray(ui.views) ? ui.views : [];
   return views.some(view => isRecord(view) && view.slot === "stage" && view.view_id === value.view_id) ? [] : [`${at}.view_id must point to a stage view of this Manifest`];
+}
+
+const BLOCK_ID = /^[a-z][a-z0-9-]*$/u;
+const GIVES: ReadonlySet<string> = new Set(PRESENTATION_BLOCK_GIVES);
+const isGives = (value: unknown): value is PresentationBlockGives => member(GIVES, value);
+
+/** Each block names a free read of this Manifest that gives exactly what the block says, and an object kind the plugin already has. */
+function blocksProblems(value: unknown, actions: readonly Record<string, unknown>[], kinds: ReadonlySet<string>): string[] {
+  if (!Array.isArray(value)) return ["presentation.blocks must be an array"];
+  const seen = new Set<unknown>();
+  return value.flatMap((block, index) => {
+    const at = `presentation.blocks[${index}]`;
+    if (!isRecord(block)) return [`${at} must be an object`];
+    const problems = [...extraKeys(block, ["id", "title", "gives", "capability_id", "of", "look"], at), ...textProblems(block.title, `${at}.title`)];
+    if (typeof block.id !== "string" || !BLOCK_ID.test(block.id)) problems.push(`${at}.id must start with a lowercase letter and use only a-z, 0-9 and -`);
+    else if (seen.has(block.id)) problems.push(`${at}.id ${block.id} is repeated`);
+    seen.add(block.id);
+    const of = block.of;
+    if (of !== undefined && !member(kinds, of)) problems.push(`${at}.of must be an object kind already declared by this plugin's search sources or actions`);
+    if (!isGives(block.gives)) return [...problems, `${at}.gives must be one of ${PRESENTATION_BLOCK_GIVES.join(", ")}`];
+    const looks: readonly string[] = PRESENTATION_BLOCK_LOOKS[block.gives];
+    if (block.look !== undefined && !looks.includes(String(block.look))) problems.push(`${at}.look must be one of ${looks.join(", ")} for ${block.gives}`);
+    const action = ownAction(actions, block.capability_id);
+    if (!action) problems.push(`${at} must point to one of this Manifest's own actions (capability_id must match)`);
+    else if (!isPresentationBlockReader(action, block.gives, typeof of === "string" ? of : undefined)) {
+      problems.push(`Action ${String(block.capability_id)} that ${at} points to must follow the read contract of definePresentationBlockAction for ${block.gives}${of === undefined ? "" : ` about ${String(of)}`}: take ${of === undefined ? "nothing it requires" : "a required subject"} and an optional choice, and not call a model, send anything out or charge`);
+    }
+    return problems;
+  });
 }

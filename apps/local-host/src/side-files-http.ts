@@ -297,9 +297,11 @@ export function invokePersonPageAction<Input, Output>(
   definition: ActionDefinition<Input, Output>,
   input: Input,
   signal?: AbortSignal,
+  readsMaterial = false,
 ): Promise<Output> {
   const action = Object.freeze({ source: "web" as const, conversation_ref: `web:${project.project_id}`, message_ref: `web:${randomUUID()}` });
-  const client = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal, user_action: () => action });
+  const permissions = readsMaterial ? [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS] : LOCAL_OWNER_PERMISSIONS;
+  const client = bindLocalWebActions(host, project, permissions, { signal, user_action: () => action });
   return withProtectedHostAction(action, () => client.invoke(definition, input));
 }
 
@@ -314,7 +316,7 @@ export async function handlePersonActionRoutes(
   url: URL,
   host: HostPersonEntry,
   project: LocalHostProjectReference,
-  doors: { prefix: string; routes: ReadonlyMap<string, ActionDefinition>; refusal: string },
+  doors: { prefix: string; routes: ReadonlyMap<string, ActionDefinition>; refusal: string; readsMaterial?(definition: ActionDefinition, body: unknown): boolean },
 ): Promise<boolean> {
   if (!url.pathname.startsWith(`${doors.prefix}/`)) return false;
   const controller = new AbortController();
@@ -330,7 +332,7 @@ export async function handlePersonActionRoutes(
         const definition = doors.routes.get(pathname.slice(doors.prefix.length + 1));
         if (!definition || method !== "POST") return null;
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", doors.refusal, { text_key: "common.error.forbidden" });
-        return { status: 200, body: await invokePersonPageAction(host, project, definition, body, controller.signal) as object };
+        return { status: 200, body: await invokePersonPageAction(host, project, definition, body, controller.signal, doors.readsMaterial?.(definition, body)) as object };
       },
     });
   } finally {
@@ -346,6 +348,8 @@ export async function handlePersonActionRoutes(
  * the folder read the service asks; what each may do is the action's to decide, and its refusal is passed on as it is.
  */
 const MATERIALS_POSTED: Readonly<Record<string, ActionDefinition<unknown, unknown>>> = {
+  roots: materialsActions.roots,
+  browse: materialsActions.browse,
   open: materialsActions.open,
   read: materialsActions.read,
   capture: materialsActions.capture,

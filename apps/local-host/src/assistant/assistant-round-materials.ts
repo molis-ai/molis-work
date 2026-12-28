@@ -200,7 +200,7 @@ export class AssistantRoundMaterials {
       dynamic.push(planTextMaterial({ material_id: "handoff-checks", title: "Original writes from the previous conversation",
         text: JSON.stringify(await handoffChecks(work, await this.ports.host())) }, budgets.untrustedChars));
     }
-    if (work.handoff && !this.store.rounds(work.work_id).length) {
+    if (work.handoff && !history.length) {
       dynamic.push(planTextMaterial({ told_once: true, material_id: "handoff", title: "Selected conversation facts",
         text: JSON.stringify(work.handoff.facts) }, budgets.untrustedChars));
     }
@@ -212,20 +212,25 @@ export class AssistantRoundMaterials {
     }
     // What this round tells that is told only once: marked after the round has started, not before (a start that fails tells nothing).
     const told = { undos: [] as string[], unsettled: [] as string[] };
-    // What the person did with earlier suggestions since the last round: the next round goes on from there.
-    const since = history.at(-1)?.started_at ?? "";
-    const handled = this.store.cards(work.work_id).filter(card => card.updated_at > since && ["done", "failed", "unknown", "dismissed", "stale"].includes(card.status));
-    if (handled.length) dynamic.push(...chunked({ title: "Suggestion outcomes", told_once: true }, "cards",
-      JSON.stringify(handled.map(({ title, status, outcome, updated_at }) => ({ title, status, outcome, at: updated_at })))));
+    // A click may land while this round opens. Only the materials in a started round count as delivered.
+    const receipts: NonNullable<RoundMaterials["receipts"]> = {};
+    const cards = new Map(history.flatMap(round => (round.delivered_cards ?? []).map(card => [card.card_id, card.revision] as const)));
+    const handled = this.store.cards(work.work_id).filter(card => cards.get(card.card_id) !== card.revision && ["done", "failed", "unknown", "dismissed", "stale"].includes(card.status));
+    if (handled.length) {
+      dynamic.push(...chunked({ title: "Suggestion outcomes", told_once: true }, "cards",
+        JSON.stringify(handled.map(({ title, status, outcome, updated_at }) => ({ title, status, outcome, at: updated_at })))));
+      receipts.delivered_cards = handled.map(({ card_id, revision }) => ({ card_id, revision }));
+    }
     // Changes the person took back since (the base says what follows from that).
     const undone = undoneSince(this.store.undos(this.actorId, work.work_id), work.work_id);
     if (undone.length) {
       dynamic.push(...chunked({ title: UNDONE_TITLE, told_once: true }, "undone", undoneText(undone)));
       told.undos = undone.map(item => item.undo_id);
     }
-    // Sub-tasks the person took back since the last round (the work layer says this work finishes those parts itself).
-    const takenBack = this.store.delegatedBy(this.actorId, work).filter(child => (child.delegated_by?.taken_back_at ?? "") > since);
+    const returned = new Set(history.flatMap(round => round.delivered_takebacks ?? []));
+    const takenBack = this.store.delegatedBy(this.actorId, work).filter(child => child.delegated_by?.taken_back_at && !returned.has(child.work_id));
     if (takenBack.length) {
+      receipts.delivered_takebacks = takenBack.map(child => child.work_id);
       const taken = takenBack.map(child => ({
         title: child.title, acceptance: child.delegated_by!.acceptance, stopped: true,
         retained_results: this.store.relations.forWork(identity(child)).filter(row => row.relation === "result")
@@ -234,12 +239,16 @@ export class AssistantRoundMaterials {
       dynamic.push(...chunked({ title: "Tasks taken back by the person", told_once: true }, "taken-back", JSON.stringify(taken)));
     }
     // Background work it started and any ending not delivered in a started round.
-    const deliveredJobs: string[] = [], handedBack: HandedBackNow = { delivered: [], unread: [], returned: [] }, resultChecks: Array<() => void> = [];
+    const seenJobs = new Set(history.flatMap(round => round.delivered_jobs ?? []));
+    const handedBack: HandedBackNow = { delivered: [], unread: [], returned: [] }, resultChecks: Array<() => void> = [];
     // What its sub-tasks handed back that it has not had yet (marked with the rest once the round has started). The two are read at once (B-08).
-    const [jobs, handed] = await Promise.all([this.link.jobs.material(work, deliveredJobs).catch(() => undefined), this.link.delegations.dispatches.returns.material(conversationOf(work), resultChecks, handedBack)]);
+    const [jobs, handed] = await Promise.all([this.link.jobs.material(work, seenJobs).catch(() => undefined), this.link.delegations.dispatches.returns.material(conversationOf(work), resultChecks, handedBack)]);
     if (!jobs) dynamic.push(unreadMaterial("jobs-running", "Background jobs under way"));
     if (jobs?.running) dynamic.push(...chunked({ title: "Background jobs under way" }, "jobs-running", jobs.running));
-    if (jobs?.ended) dynamic.push(...chunked({ title: "Background jobs that ended", told_once: true }, "jobs", jobs.ended));
+    if (jobs?.ended) {
+      dynamic.push(...chunked({ title: "Background jobs that ended", told_once: true }, "jobs", jobs.ended.text));
+      receipts.delivered_jobs = jobs.ended.nodes;
+    }
     dynamic.push(...handed);
     // Roles this work may hand a part to: semi-static per scope, so it sits before `situation`.
     const roles = !work.delegated_by && !work.arrangement && work.executor.kind !== "plugin"
@@ -264,7 +273,7 @@ export class AssistantRoundMaterials {
     const stood = await this.howTheyStand(work, [...(context?.object ? [context.object] : []), ...materials.flatMap(({ object }) => object ? [object] : [])], offered);
     // Read as the person, whose list has what they keep from AI too.
     const objects = (await this.link.workObjects(work)).filter(({ subject }) => !this.ports.keptFromAi?.(project, subject));
-    if (objects.length) dynamic.push(...chunked({ title: "Work objects", during_round: "never", ...quoting(objects.filter(({ state }) => state === "current" || state === "changed").map(({ subject }) => subject)) }, "objects", describeObjects(objects)));
+    if (objects.length) dynamic.push(...chunked({ title: "Work objects", during_round: "never", lists: true, ...quoting(objects.filter(({ state }) => state === "current" || state === "changed").map(({ subject }) => subject)) }, "objects", describeObjects(objects)));
     // Work a professional Agent did for this work comes back here: its session, as its owner reports it.
     for (const object of objects.filter(item => item.relation === "session" && item.state !== "missing")) {
       dynamic.push(...await this.objectMaterials(work, { kind: object.subject.kind, id: object.subject.id }, "session", { title: "Session progress", during_round: "never", ...quoting([object.subject]) }));
@@ -279,7 +288,7 @@ export class AssistantRoundMaterials {
       if (!work.arrangement) semiStatic.push(...spaceOf(this.ports, workPartition(work), offered));
       const confirm = this.store.confirmAlways(this.actorId);
       semiStatic.push(...roundCapabilities(offered, unavailable, view => directEligible(view, offered, confirm)));
-      if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory", during_round: "never", ...quoting(directory.pieces) }, "knowledge", directory.text));
+      if (directory.text) semiStatic.push(...chunked({ title: "Knowledge directory", during_round: "never", lists: true, ...quoting(directory.pieces) }, "knowledge", directory.text));
       if (directory.unread) semiStatic.push(unreadMaterial("knowledge", "Knowledge directory"));
       const methods = work.executor.kind === "plugin" || work.arrangement ? [] : await this.link.methods(work.project_ref, "model").catch(() => undefined);
       const { directory: methodsDirectory, handles: skillHandles, bindings: needsBindings } = assistantMethods(methods ?? [], materials, autoSkills);
@@ -298,7 +307,7 @@ export class AssistantRoundMaterials {
       // What holds for every round stands with the role (assistant-round.md). Only what this one round needs is said here.
       const instructions = needsBindings || bindings ? [SKILL_BINDINGS] : [];
       if (bindings) dynamic.push(planTextMaterial({ material_id: "skill-bindings", title: "Skill connections", text: bindings }, budgets.untrustedChars));
-      return { instructions, deliveredJobs, handedBack, ...(earlier ? { earlierText: earlier.read } : {}), ...(resultChecks.length ? { assertResults: () => resultChecks.forEach(check => check()) } : {}), sourceStands: this.stands(work), materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets, stood), ...chosenRoles], told,
+      return { instructions, receipts, handedBack, ...(earlier ? { earlierText: earlier.read } : {}), ...(resultChecks.length ? { assertResults: () => resultChecks.forEach(check => check()) } : {}), sourceStands: this.stands(work), materials: [...semiStatic, situationMaterial, ...dynamic, ...sentMaterialParts(materials, budgets, stood), ...chosenRoles], told,
         ...(directory.control ? { knowledgeDispatch: directory.control } : {}), ...(skillHandles.size ? { skillHandles } : {}) };
     } catch (error) { directory.control?.dispose(); throw error; }
   }

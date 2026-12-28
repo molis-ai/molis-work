@@ -8,7 +8,7 @@ import { AGENT_QUESTION_ID_PATTERN, type AgentQuestion, type AgentQuestionProble
 import type { PluginActionDirectory, PluginModelRequest, PluginModelResult, PluginModelRetry, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { t as uiText, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
-  bindDirectoryListHandler, bindSearchEntriesHandler, collectPagesSync, callerProject,
+  bindTitleDirectoryHandler, bindSearchEntriesHandler, collectPagesSync, callerProject,
   objectSchema as object, arraySchema as array, createActionDefinition,
   questionAnswer, questionProblems, questionSetFlaw, subjectContextPage, type ActionShape, withResultItems } from "@molis-ai/molis-work-plugin-sdk";
 import {
@@ -435,7 +435,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     bindArtifactCompare(formActions.artifactCompare, FORM_ARTIFACT_TYPE_ID,
       formId => objectOrMissing(() => read(store => formContent(store.get(formId)))),
       (value, current) => sameArtifactFields(readFixedForm(value), current, ["title", "description", "questions"]), undefined, kept),
-    bindDirectoryListHandler(formActions.directoryList, () => read(store => [{ rows: collectPagesSync(cursor => store.listPage({ cursor })).map(form => ({ id: form.id, title: formTitle(form), kind: "form" })) }])),
+    bindTitleDirectoryHandler(formActions.directoryList, () => read(store => [{ rows: collectPagesSync(cursor => store.listPage({ cursor })).map(form => ({ id: form.id, title: formTitle(form), kind: "form" })) }])),
     bindSearchEntriesHandler(formActions.searchEntries, () => read(store => store.list().map(form => ({
       subject: { kind: "form", id: form.id }, revision: String(form.version), title: formTitle(form), summary: searchText(form.description, 400),
       updated_at: form.updated_at, content: "context" as const, open: { surface: FORM_PLUGIN_ID, id: form.id } })))),

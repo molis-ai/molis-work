@@ -187,11 +187,15 @@ function bindDialogDismissal(dialog: HTMLElement, host: WorkBarHost, onDialogTog
   // On a phone the right side stands above the panel and comes down as it goes: what was pressed there gets its click first.
   const settled = afterPress(() => true);
   // What was pressed may be what opens it: then it stays.
-  let asked = false;
+  let asked = false, openedAt = 0;
   // A page beside the conversation is meant to be worked on. Exclusive views still dismiss both layouts below.
   const dismissFloat = () => { if (!dialog.hasAttribute("data-paired")) putAway(); };
   const leave = () => { if (!asked) dismissFloat(); };
-  document.addEventListener("molis:assistant-open", event => { asked ||= (event as CustomEvent<{ open?: boolean } | null>).detail?.open !== false; });
+  document.addEventListener("molis:assistant-open", event => {
+    if ((event as CustomEvent<{ open?: boolean } | null>).detail?.open === false) return;
+    asked = true;
+    openedAt = performance.timeOrigin + event.timeStamp;
+  });
   document.addEventListener("pointerdown", event => {
     asked = false;
     // Opening the directory can suspend pairing before the click settles. That press was still beside the answer.
@@ -202,7 +206,12 @@ function bindDialogDismissal(dialog: HTMLElement, host: WorkBarHost, onDialogTog
     if (dialog.hidden || !target?.closest("[data-tab-workspace], .immersive-titlebar, [data-side-panel]") || target.closest("[data-work-line], [data-work-task-float], [popover], dialog, .mw-menu, .mw-ctx, .mw-ctx-menu")) return;
     settled(leave);
   });
-  window.addEventListener("molis:surface-interaction", dismissFloat);
+  window.addEventListener("molis:surface-interaction", event => {
+    // A frame's earlier press can reach us after the person has already reopened the conversation.
+    const at = (event as CustomEvent<unknown>).detail;
+    if (typeof at === "number" && at < openedAt) return;
+    dismissFloat();
+  });
   const sheet = document.querySelector<HTMLElement>("[data-tab-workspace]");
   if (sheet) new MutationObserver(() => { if (sheet.dataset.exclusive) putAway(); }).observe(sheet, { attributes: true, attributeFilter: ["data-exclusive"] });
   new MutationObserver(onDialogToggle).observe(dialog, { attributes: true, attributeFilter: ["hidden"] });
@@ -354,7 +363,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const projectCache = `molis.work-line.last:${document.body.dataset.projectId ?? ""}`;
   let events = new Map<string, WorkLineEvent>(), issues: readonly MainlineIssue[] = [], shown = "", focused = "", pressing = "", paged = "", followed = false;
   let activeItemId: string | null = null, otherItemsWaiting = 0, knownAt: string | null = null, unread = false, tasksReady = false;
-  let taskItems: Readonly<Record<string, { readonly item_id: string; readonly name: string }>> = {};
+  let taskItems: Readonly<Record<string, { readonly item_id: string; readonly name: string }>> = {}, behind: ReadonlySet<string> = new Set();
   const itemScope = () => Boolean(activeItemId && !lineIsWhole());
   const cacheKey = () => itemScope() ? projectCache + ":item:" + activeItemId : projectCache;
   const focusKey = () => projectCache + ":focus:" + (activeItemId ?? "");
@@ -364,8 +373,10 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const wing = (id: WorkListId) => wingOf(events, id);
   const askingEvents = () => waitingEventsOf(events);
   const putOffs = createPutOffs(request, () => [...askingEvents().map(event => eventWaiting(event, tasks)), ...tasks.loose().map(task => taskWaiting(task, tasks))], () => { list.draw(); cardStack.paint(); tellMatters(); }, again);
-  const waitingEvents = () => askingEvents().filter(event => !putOffs.has(eventWaiting(event, tasks)));
-  const looseTasks = () => tasks.loose().filter(task => !putOffs.has(taskWaiting(task, tasks)));
+  // What the person put off does not wait for them now, nor what is in a matter they put behind another one.
+  const standsBehind = (event: WorkLineEvent) => [event.subject, ...tasks.asking(event.subject).map(task => task.subject)].some(subject => behind.has(keyOf(subject)));
+  const waitingEvents = () => askingEvents().filter(event => !putOffs.has(eventWaiting(event, tasks)) && !standsBehind(event));
+  const looseTasks = () => tasks.loose().filter(task => !putOffs.has(taskWaiting(task, tasks)) && !behind.has(keyOf(task.subject)));
   const toLook = () => (host.attention?.() ?? []).filter(subject =>
     (!itemScope() || taskItems[keyOf(subject)]?.item_id === activeItemId)
     && !askingEvents().some(e => keyOf(e.subject) === keyOf(subject)) && !tasks.loose().some(t => keyOf(t.subject) === keyOf(subject)));
@@ -453,9 +464,9 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     const first = shown === ""; shown = drawn;
     list.draw(event => !first && !before.has(event.id));
     const unread = new Set(result.issues.map(issue => issue.source.provider_id)), waiting = result.events.filter(event => event.waiting);
-    // What was put off is known: it neither comes while it is off nor again when it is back.
+    // What was put off, or behind another matter, is known: it neither comes while it is so nor again when it is back.
     const fresh = askingSeen.take(waiting.map(event => ({ id: event.id, provider: event.source.provider_id })), unread);
-    const arrived = first ? [] : waiting.filter(event => fresh.has(event.id) && !putOffs.has(eventWaiting(event, tasks)));
+    const arrived = first ? [] : waiting.filter(event => fresh.has(event.id) && !putOffs.has(eventWaiting(event, tasks)) && !standsBehind(event));
     cardStack.paint(arrived[0]?.id);
     arrive(arrived.map(event => ({ subject: event.subject, title: event.title, surface: event.open?.surface ?? event.origin.surface })));
     return true;
@@ -528,15 +539,21 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     checking(since ?? ""); tasks.offline(since ? format.date(since, "time") : ""); list.draw();
   });
   document.addEventListener("molis-work:work-item-changed", event => {
-    const detail = (event as CustomEvent<{ item_id?: string | null; other_waiting?: number; task_items?: typeof taskItems }>).detail;
+    const detail = (event as CustomEvent<{ item_id?: string | null; other_waiting?: number; task_items?: typeof taskItems; behind?: readonly string[]; turned?: readonly string[] }>).detail;
     const prevItem = activeItemId; activeItemId = detail?.item_id ?? null;
     otherItemsWaiting = typeof detail?.other_waiting === "number" ? detail.other_waiting : 0; taskItems = detail?.task_items ?? {};
+    const stood = behind; behind = new Set(detail?.behind ?? []);
     if (prevItem !== activeItemId) {
       delete document.body.dataset.workLineScope; cards.setItem(activeItemId); paged = ""; pressing = ""; followed = false;
       try { focused = sessionStorage.getItem(focusKey()) ?? ""; } catch { focused = ""; }
       restoreScopeLine(); queueMicrotask(follow); list.setParkedItem(activeItemId);
     }
     paintScopeToggle(scopeGroup, activeItemId); list.draw(); cardStack.paint();
+    if (stood.size !== behind.size || [...stood].some(key => !behind.has(key))) tellMatters();
+    // It was known all along and asked nothing of the person until now.
+    const turned = new Set(detail?.turned ?? []), comes = (subject: ActionSubject) => turned.has(keyOf(subject));
+    if (turned.size) arrive([...waitingEvents().filter(event => [event.subject, ...tasks.asking(event.subject).map(task => task.subject)].some(comes)).map(event => ({ subject: event.subject, title: event.title, surface: event.open?.surface ?? event.origin.surface })),
+      ...looseTasks().filter(task => comes(task.subject)).map(task => ({ subject: task.subject, title: task.title, surface: task.open?.surface ?? task.origin.surface }))]);
   });
   const [waiting, goWaiting] = createWaitingLog(tasks, () => activeItemId, () => tasksReady, id => events.get(id), openPressed);
   restoreScopeLine(); paintKey();
@@ -555,7 +572,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     changed(run) { mattersListeners.add(run); return () => { mattersListeners.delete(run); }; },
     questions: list => tasks.asked(list),
     putOff: (step, from, within) => { void putOffs.later(waitingStep(step))(from, within, () => {}); },
-    passOver: step => putOffs.put(waitingStep(step), NOTIFICATION_LATER_CHANGED),
+    passOver: (step, until = NOTIFICATION_LATER_CHANGED) => putOffs.put(waitingStep(step), until),
     takeBack: putOffs.back,
   };
   return {

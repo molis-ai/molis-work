@@ -112,7 +112,7 @@ function memoryRefusal(error: ActionError, feedback: GatewayFeedback) {
   }
 }
 
-export function memoryExecutors(reader: string, given: AgentActionClient["memory"], guarded: (run: GatewayToolRun) => ToolRunner, feedback: GatewayFeedback): Record<string, ToolRunner> {
+export function memoryExecutors(reader: string, given: AgentActionClient["memory"], guarded: (run: GatewayToolRun) => ToolRunner, feedback: GatewayFeedback, answered?: Gateway["answered"]): Record<string, ToolRunner> {
   const available = () => { if (!given) throw toolFeedback(new ActionError("actions.forbidden", feedback("memoryOff"), { text_key: "common.error.forbidden" })); return given; };
   const without = (tool: string): never => { throw toolFeedback(new ActionError("actions.forbidden", feedback("memoryUnavailable", { tool }), { text_key: "common.error.forbidden" })); };
   const text = (value: unknown, field: string) => requireText(feedback, value, field);
@@ -143,8 +143,8 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
       const applies = feedback(forCharacter ? "memoryCharacter" : "memoryHere");
       return JSON.stringify({ ...receipt(result), applies });
     }),
-    // What is kept comes back as this tool's output only: it is not put into the Run's memory Context, so listing never counts as using them.
-    [MEMORY_TOOLS.list]: memoryTool(async (args, { signal }, operation_id) => {
+    // The directory is this tool's output. The words of what a card holds are the runtime's to bring, and to leave out again (`hand_over`).
+    [MEMORY_TOOLS.list]: memoryTool(async (args, { signal, callId }, operation_id) => {
       const request = lookupPage(args);
       const card_id = args.card_id === undefined ? undefined : text(args.card_id, "card_id"), query = args.query === undefined ? undefined : text(args.query, "query");
       const { directory, items } = await available().list({ signal, operation_id }, { ...(card_id ? { card_id } : {}), ...(query ? { query } : {}) });
@@ -155,8 +155,13 @@ export function memoryExecutors(reader: string, given: AgentActionClient["memory
           ...(places.length > DIRECTORY_CARDS ? { places_in_all: places.length } : {}) }), next_cursor: page.next_cursor });
       }
       const page = pageByKey(items, request, 40, memory => memory.memory_id, reader, ["memories", card_id ?? "", query ?? ""]);
-      available().shown?.(page.items.map(memory => memory.memory_id));
-      return JSON.stringify(page);
+      const ids = page.items.map(memory => memory.memory_id), { hand_over, shown } = available();
+      const { given, above } = hand_over && ids.length ? await hand_over(ids, signal) : { given: [], above: [] };
+      const rest = page.items.filter(({ memory_id }) => !given.includes(memory_id) && !above.includes(memory_id));
+      shown?.(rest.map(one => one.memory_id));
+      if (hand_over && rest.length) await answered?.(rest.flatMap(({ memory_id, version }) => version === undefined ? [] : [{ memory_id, version }]), callId);
+      return JSON.stringify({ ...page, items: page.items.map(({ version: _version, text, ...line }) =>
+        ({ ...line, ...(given.includes(line.memory_id) ? { words: "given after this result" } : above.includes(line.memory_id) ? { words: "given above" } : { text }) })) });
     }),
     [MEMORY_TOOLS.forget]: memoryTool(async (args, { signal, dispatchWrite }, operation_id) => {
       const forget = available().forget ?? without(MEMORY_TOOLS.forget);

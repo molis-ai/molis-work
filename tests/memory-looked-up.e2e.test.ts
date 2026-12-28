@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import test from "node:test";
+import { openWork, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { openConversation } from "./fixtures/coding-conversation.js";
+import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
+
+/**
+ * 116-4 (decision 130): what an answer was given of the person's memories is one quiet line, folded, as a tool's is; opened, it names them. The look-up
+ * and what came of it are one step. Real pages of a real Host; only the model's answers are scripted.
+ */
+const EVIDENCE = process.env.MOLIS_TURN_SHOTS, NOTICES = "system.assistant/conversation/notices";
+const WORDS = ["通知先写时间和地点，不然总有人问。", "对外的通知发出前先给赵敏看一遍。\n\n上次没给她看，时间写错了，补发了一次。"];
+const flat = (selector: string) => `document.querySelector(${JSON.stringify(selector)})?.innerText.replace(/\\s+/g," ").trim() ?? null`;
+async function shot(take: () => Promise<{ data: string }>, name: string) {
+  if (!EVIDENCE) return;
+  await mkdir(EVIDENCE, { recursive: true });
+  const image = await take();
+  await writeFile(join(EVIDENCE, name + ".png"), Buffer.from(image.data, "base64"));
+}
+
+async function say(page: SendBrowser, text: string, work_id?: string) {
+  const sent = await page.evaluate<{ work: { work_id: string }; run_id: string }>(`fetch("/projects/${page.projectId}/api/assistant/send", { method: "POST", headers: molisWorkControlHeaders(),
+    body: JSON.stringify({ ...${JSON.stringify({ text, scope: page.projectId, ...(work_id ? { work_id } : {}) })}, request_id: crypto.randomUUID() }) }).then(answer => answer.json())`);
+  assert.ok(sent.work, JSON.stringify(sent));
+  return { work: sent.work.work_id, run: sent.run_id };
+}
+
+test("the Assistant's line says how many memories were looked at, and opened it names them once", { timeout: 120_000 }, async t => {
+  const page = await sendBrowser(t, true, ["pages"], { script: [{ name: "list-memories", input: { card_id: NOTICES } }, { text: "通知写好了：周六晚七点，河岸放映厅。" }, { text: "那就先这样。" }] });
+  if (!page) return;
+  const { evaluate, waitFor, click, navigate, command, sessionId } = page as SendBrowser;
+  const take = () => command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
+  await navigate(() => command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, sessionId));
+  await waitFor("document.querySelector('[data-assistant-composer] textarea')");
+  for (const text of WORDS) await evaluate(`fetch("/api/memory/items", { method: "POST", headers: molisWorkControlHeaders(), body: JSON.stringify(${JSON.stringify({ text, kind: "convention", spaces: [page.projectId], card_id: NOTICES })}) }).then(answer => answer.json())`);
+  const first = await say(page, "eins zwei");
+  await waitWork(page, first.work, view => view.work.state === "completed");
+  await openWork(page, first.work);
+  const line = `[data-round="${first.run}"] .mw-process`;
+  await waitFor(`${flat(line + " summary")}?.includes("已查看 2 条记忆")`);
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(line + " details")}).open`), false, "folded");
+  await shot(take, "assistant-line");
+  await click(line + " summary");
+  await waitFor(`document.querySelector(${JSON.stringify(line + " .assistant-memory")})?.checkVisibility()`);
+  assert.deepEqual((await evaluate<string[]>(`[...document.querySelectorAll(${JSON.stringify(line + " .assistant-memory-open")})].map(one => one.textContent)`)).sort(), [...WORDS].sort());
+  assert.equal(await evaluate(`${flat(line)}.split("已查看").length - 1`), 2, "the line and its one step");
+  await shot(take, "assistant-open");
+  const second = await say(page, "drei", first.work);
+  await waitWork(page, first.work, view => view.work.state === "completed" && view.rounds.at(-1)!.run_id === second.run);
+  await waitFor(`${flat(`[data-round="${second.run}"]`)}?.includes("那就先这样")`);
+  assert.equal(await evaluate(`document.querySelector('[data-round="${second.run}"] .mw-process')`), null, "given again, it has nothing new to say of them");
+  await shot(take, "assistant-next");
+});
+
+test("Coding's line says the same, and which ones they are is beside the conversation", { timeout: 120_000 }, async t => {
+  let asked = 0;
+  const at = await openConversation(t, request => memorySelectionAnswer(request) ? cogniaScriptedResponse({ name: "submit_answer", input: { positions: [] } })
+    : ++asked === 1 ? cogniaScriptedResponse({ name: "list-memories", input: { card_id: NOTICES } }) : cogniaModelResponse("按项目的约定写好了。"));
+  const { home, page, frame } = at, take = () => page.command<{ data: string }>("Page.captureScreenshot", { format: "png" });
+  for (const text of WORDS) await home.web.post("/api/memory/items", { text, kind: "convention", spaces: [home.project.project_id], card_id: NOTICES });
+  const run = await at.start("eins zwei", "discuss");
+  await home.ended(run);
+  await page.evaluate("window.dispatchEvent(new Event('focus'))");
+  await frame.waitFor(`${flat(".mw-process summary")}?.includes("已查看 2 条记忆")`, 30_000);
+  await shot(take, "coding-line");
+  await frame.click(".mw-process summary");
+  await frame.waitFor("document.querySelector('[data-coding-memory-round]')?.checkVisibility()");
+  assert.equal(await frame.evaluate(`${flat(".mw-process")}.split("已查看").length - 1`), 2, "the line and its one step");
+  await shot(take, "coding-open");
+  await frame.click("[data-coding-memory-round]");
+  await page.wait(`document.querySelector("[data-side-memory]")?.checkVisibility() && document.querySelector("[data-side-memory]").innerText.includes("通知先写时间和地点")`, { timeoutMs: 20_000 });
+  await shot(take, "coding-which");
+});

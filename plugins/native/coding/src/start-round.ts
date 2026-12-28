@@ -58,7 +58,8 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       since = waited.version;
       // What open pages draw from the session read besides the round's live text: its phase, each step of work (a subagent's among
       // them), a question asked, the task board. A change there is told; growing text the page draws from the stream it follows.
-      const drawn = [view.phase, view.activity.map(item => item.state).join(","), view.awaiting_input.length, view.step_board?.version ?? 0].join(":");
+      const drawn = JSON.stringify([view.phase, view.activity.map(item => item.state),
+        view.awaiting_input.map(item => [item.pending_id, item.pending_revision]), view.step_board?.version ?? 0]);
       if (drawn !== shape) { shape = drawn; tellSessionChanged(context, sessionId); }
       const record = execution.sessions.get(projectId, sessionId), next = sessionState(view);
       if (next !== record.state) {
@@ -522,7 +523,7 @@ export async function knowledgeCatalogMaterial(actions: Pick<PluginActionClient,
     const pieces = whole ? first.pieces : first.pieces.slice(0, KNOWLEDGE_CATALOG_RELATED);
     if (!pieces.length) return null;
     return planTextMaterial({ material_id: knowledgeCatalogId, title: english.messages["coding.material.knowledge-catalog"],
-      ...codingData("knowledge_catalog", knowledgeCatalogText({ total: first.total, whole, pieces })), during_round: "never", quotes: [actionSource({ ...list, provider_id: KNOWLEDGE_PROVIDER_ID }), ...pieces.map(({ subject, revision }) => ({ subject, pin: { mode: "current" as const, read_revision: revision } }))] });
+      ...codingData("knowledge_catalog", knowledgeCatalogText({ total: first.total, whole, pieces })), during_round: "never", lists: true, quotes: [actionSource({ ...list, provider_id: KNOWLEDGE_PROVIDER_ID }), ...pieces.map(({ subject, revision }) => ({ subject, pin: { mode: "current" as const, read_revision: revision } }))] });
   } catch (error) {
     if (control?.signal?.aborted) throw error;
     return unreadCatalog();

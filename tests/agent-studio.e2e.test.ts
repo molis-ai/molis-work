@@ -485,9 +485,12 @@ test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-0
   await studioFrame.click(`[data-studio-draft-row="${draft.build_uuid}"]`);
   await studioFrame.waitFor(`document.querySelector('[data-studio-uuid]')?.textContent === ${JSON.stringify(draft.plugin_uuid)}`, WAIT_MS);
 
+  const primary = () => studioFrame.evaluate<string[]>(`[...document.querySelectorAll('[data-studio-detail] .mw-btn--primary')].filter(b => b.checkVisibility()).map(b => b.hasAttribute('data-studio-build') ? 'build' : b.hasAttribute('data-studio-preview') ? 'preview' : 'other')`);
+  assert.deepEqual(await primary(), ["build"]);
   await studioFrame.click("[data-studio-build]");
   await studioFrame.waitFor(`!document.querySelector('[data-studio-build]')?.disabled && !document.querySelector('[data-studio-feedback]')?.hidden`, WAIT_MS);
 
+  assert.deepEqual(await primary(), ["preview"]);
   await studioFrame.click("[data-studio-preview]");
   await studioFrame.waitFor(`Boolean(document.querySelector('[data-studio-open-preview]')?.dataset.previewUrl)`, WAIT_MS);
   const previewUrl = await studioFrame.evaluate<string>(`document.querySelector('[data-studio-open-preview]').dataset.previewUrl`);
@@ -539,6 +542,7 @@ test("SLIM-17 3b Studio UI builds, runs live srcdoc sandbox_preview, resets (C-0
   await browser.command("Page.bringToFront", {}, browser.sessionId);
 
   // 4. Reset sandbox from Studio UI button: C-09 immediately invalidates old preview_url & client_url (404).
+  await studioFrame.click(".as-extra > summary");
   await studioFrame.click("[data-studio-sandbox-reset]");
   await studioFrame.waitFor(`!document.querySelector('[data-studio-sandbox-reset]')?.disabled && document.querySelector('[data-studio-open-preview]')?.hidden === true`, WAIT_MS);
   assert.equal((await fetch(browser.origin + previewUrl)).status, 404, "C-09: preview_url immediately 404 after sandbox reset");

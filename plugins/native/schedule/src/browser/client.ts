@@ -181,6 +181,7 @@ function bindScheduleEvents(
  * What a run answered is the conversation's: the page opens it and shows none of it.
  */
 export function scheduleClient(host: ScheduleHost): void {
+  host.bindDirectoryPage?.({ capability_id: "schedule.directory.list", title: globalThis.t.text("schedule.directory.name") });
   const { root, scope } = host;
   root.dataset.stageCustomLayout = "";
   mountPluginStage(root, { dataset: "schedule", label: uiText.text("schedule.directory.name"), body: `<div class="sch" data-schedule-page><div class="sch-main" data-schedule-main><div data-schedule-head></div><section class="sch-new" data-schedule-new></section><div data-schedule-list></div></div></div>` });

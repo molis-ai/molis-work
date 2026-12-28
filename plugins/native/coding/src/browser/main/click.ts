@@ -73,11 +73,11 @@ export const GOAL_CLICKS: readonly ClickRule[] = [
 ];
 
 // Merged from browser/main/click-navigation.ts
-/** A suggestion fills the box, and says whether it is only to look. Words already there stay. */
+/** An example can ask to look only. Choosing to write again is up to the person. */
 function usePrompt(page: Page, target: HTMLButtonElement) {
-  const { input, s } = page;
+  const { input } = page;
   if (input.value.trim() || shut(page)) return;
-  if (s.writes || target.dataset.codingPromptWay === "discuss") chooseIntent(page, target.dataset.codingPromptWay!);
+  if (target.dataset.codingPromptWay === "discuss") chooseIntent(page, "discuss");
   input.value = target.dataset.codingPrompt || "";
   window.molisFit?.(input);
   input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -125,7 +125,7 @@ export const NAVIGATION_CLICKS: readonly ClickRule[] = [
   ["[data-coding-session]", openSession],
   ["[data-coding-open-beside]", page => page.host.openBeside?.(CODING_PLUGIN_ID)],
   // What this conversation was given and noted is the platform's block beside it.
-  ["[data-coding-memory-open]", ({ host, s }) => { if (s.current) host.messages.send({ type: "molis:side-open", tab: "memory", focus: true,
+  ["[data-coding-memory-open], [data-coding-memory-round]", ({ host, s }) => { if (s.current) host.messages.send({ type: "molis:side-open", tab: "memory", focus: true,
     target: memoryOf(host, s.current) }); }],
   ["[data-tasks-glance]", showBoard],
   ["[data-coding-record-path] [data-record-tab]", page => backToTalk(page)],

@@ -14,9 +14,10 @@ import { bindDirectoryListHandler, directoryList, titleDirectory, inspectActionD
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { runWithLocale } from "@molis-ai/molis-work-host-base";
 import { attachmentFilesByOwner } from "@molis-ai/molis-work-service-materials";
-import { handleWorkbenchDirectoryHttp } from "../apps/local-host/dist/web-project-platform-routes.js";
+import { handleWorkbenchDirectoryHttp, type WorkbenchDirectoryGroup } from "../apps/local-host/dist/web-project-platform-routes.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { codeBundle, PACKAGE_PLUGIN_ID, withStage } from "./fixtures/code-package.js";
+import { PAGE_REGISTRATIONS } from "./fixtures/shipped-registrations.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -49,6 +50,23 @@ test("the full title directory matches before counting and paging across section
   assert.equal(titleDirectory(source, { limit: 60 }).more, 8);
 });
 
+test("the title directory uses shared labels for search and each state, in the requested order", () => {
+  const tools = titleDirectory([], { limit: 1 }, { states: ["running", "waiting"] }).tools!;
+  const filter = tools.filters![0]!;
+  assert.deepEqual(filter.choices.map(choice => choice.value), ["all", "running", "waiting"]);
+  const controls = [tools.search!, filter.label, ...filter.choices.map(choice => choice.label)];
+  for (const locale of ["zh", "en", "ja"]) {
+    const pack = shippedPagePack("workbench", locale);
+    const labels = controls.map(ref => {
+      assert.ok("key" in ref && ref.key.startsWith("common.directory-list."));
+      const label = pack.messages[ref.key];
+      assert.ok(typeof label === "string" && label.trim(), locale + " " + ref.key);
+      return label;
+    });
+    assert.equal(new Set(labels).size, controls.length);
+  }
+});
+
 test("a directory is the person's own read with the platform's types and schemas", () => {
   const list = defineDirectoryListAction("notes.directory.list", ["notes:read"]);
   assert.deepEqual(inspectActionDeclarations([list], undefined), []);
@@ -57,7 +75,24 @@ test("a directory is the person's own read with the platform's types and schemas
   }
 });
 
-test("the workbench asks only the plugins in front, draws folders as sections and gives nothing for a plugin without a directory", { timeout: 120_000 }, async t => {
+test("each official native page answers a directory search even when the project has no items", { timeout: 180_000 }, async t => {
+  const home = await serveHomeRuntime(t);
+  const plugins = PAGE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid);
+  assert.ok(plugins.length);
+  const project = await home.project("Native directories", plugins);
+  const reply = await home.request(`/projects/${project.project_id}/api/directory/list`, { method: "POST",
+    body: { plugins, limit: 2, queries: plugins.map(plugin => ({ plugin, search: "directory-no-such-object" })) } });
+  assert.ok(reply.ok, await reply.clone().text());
+  const { groups } = await reply.json() as { groups: WorkbenchDirectoryGroup[] };
+  for (const { manifest, package_name } of PAGE_REGISTRATIONS) {
+    const group = groups.find(item => item.plugin === manifest.plugin_uuid);
+    assert.ok(group && !("unreadable" in group) && !group.partial, package_name + " answered the whole query");
+    assert.ok(group.tools?.page && group.tools.search?.trim(), package_name + " offers search and a full list");
+    assert.deepEqual([group.sections, group.more], [[], 0], package_name + " has no matches");
+  }
+});
+
+test("the workbench asks only the plugins in front, draws folders as sections and omits an inactive plugin", { timeout: 120_000 }, async t => {
   const home = await serveHomeRuntime(t), pages = builtinPluginUuid("pages"), diff = builtinPluginUuid("diff");
   const project = await home.project("Directory", [pages]);
   const at = `/projects/${project.project_id}`, post = async <T>(path: string, body: unknown): Promise<T> => {
@@ -75,6 +110,11 @@ test("the workbench asks only the plugins in front, draws folders as sections an
   assert.deepEqual(groups.map(group => [group.plugin, group.more, group.sections.map(section => [section.title, section.rows.map(row => row.title)])]),
     [[pages, 0, [[undefined, ["Loose"]], ["Venue", ["Gate"]]]]]);
   assert.equal(((await read([pages], 1)).groups[0] as { more: number }).more, 1);
+  const results = await post<{ groups: WorkbenchDirectoryGroup[] }>(
+    "/api/directory/list", { plugins: [pages], limit: 1, queries: [{ plugin: pages, search: "gAtE" }] });
+  const hit = results.groups[0];
+  assert.ok(hit && !("unreadable" in hit) && hit.tools?.search?.trim());
+  assert.deepEqual(hit.sections.map(section => [section.title, section.rows.map(row => row.title)]), [["Venue", ["Gate"]]]);
   assert.deepEqual((await read([])).groups, [], "nothing in front, nothing asked");
 });
 

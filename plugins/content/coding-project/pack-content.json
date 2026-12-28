@@ -1,7 +1,7 @@
 {
   "plugin_uuid": "4c8f1a27-93be-4d65-8a10-6e2b7f50c9d4",
-  "name": "写代码",
-  "summary": "新写的、已有的代码都行：改代码、看改动、提交，还没做的记成待办。",
+  "name": "编写代码",
+  "summary": "阅读和修改代码，核对差异后提交改动，把后续任务记入待办清单。",
   "publisher_id": "molis-work",
   "name_text": {
     "key": "coding-project.title"

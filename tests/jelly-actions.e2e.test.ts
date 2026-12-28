@@ -30,6 +30,19 @@ test("Jelly changes calendar mode and restores a saved note after reopening the 
   const text = "Plan <b>one</b> & two\nand three<script>1</script>\n\n- [x] Book the hall\n  - Chairs\n\n3. Third\n\n| Drink |\n| --- |\n| Tea |";
   await stage.frameCommand("Input.insertText", { text });
   await stage.waitFor("document.querySelector('[data-jelly-note-status]')?.dataset.mwState === 'saved' && !!document.querySelector('[data-jelly-note]')");
+  assert.equal(await stage.evaluate("document.querySelector('[data-jelly-note]').checkVisibility()"), false, "the list never sits beside the editor");
+  await stage.click("[data-jelly-act=note-back]");
+  await stage.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility() && !document.querySelector('[data-jelly-note-body]')");
+  await stage.click("[data-jelly-tab=calendar]");
+  await browser.click("[data-directory-toggle]");
+  const search = `[data-dir-owner="${id}"] [data-dir-search]`;
+  await browser.waitFor(`document.querySelector('${search}')?.checkVisibility()`);
+  await browser.click(search);
+  await command("Input.insertText", { text: "Chairs" }, sessionId);
+  await browser.waitFor(`document.querySelector('[data-directory-plugin="${id}"][data-directory-row]')?.checkVisibility()`);
+  await browser.click(`.mw-text-dir__group[data-directory-place="${id}"]`);
+  await stage.waitFor("document.querySelector('[data-jelly-note-search]')?.value === 'Chairs' && document.querySelector('[data-jelly-note]')?.checkVisibility()");
+  await browser.click("[data-directory-toggle]");
   await open("ja");
   await stage.waitFor("document.querySelector('[data-jelly-tab=notes]')?.checkVisibility()");
   await stage.click("[data-jelly-tab=notes]");
@@ -43,6 +56,10 @@ test("Jelly changes calendar mode and restores a saved note after reopening the 
   await stage.click("[data-jelly-note-mode=write]");
   await stage.waitFor("document.querySelector('[data-jelly-note-body]')?.checkVisibility()");
   assert.equal(await stage.evaluate("document.querySelector('[data-jelly-note-body]').value"), text);
+  await browser.setViewport(390, 844);
+  await stage.click("[data-jelly-act=note-back]");
+  await stage.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility()");
+  assert.ok(await stage.evaluate("document.documentElement.scrollWidth <= innerWidth"));
 });
 
 test("91B-3 Jelly: nothing covers Save, done shows at once and is taken back when it fails, a note that was not saved says so in place, and a phone gets the whole month", { timeout: 100_000 }, async t => {

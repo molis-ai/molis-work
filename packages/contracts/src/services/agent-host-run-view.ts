@@ -334,6 +334,8 @@ export interface AgentToolActivity {
   child_run?: AgentRunRef;
   /** Frozen material identified by a successful content read. */
   read_material_id?: string;
+  /** Text of the conversation the step read, by the list of the round that offered it (`AgentTextMaterial.listed_texts`): it came with an earlier round, not with this one. */
+  read_listed?: import("./agent-host-start.js").AgentListedText;
   /** Exact completed attempts returned to this run by its delegation tools. */
   read_delegated_runs?: readonly string[];
   call_id: string;
@@ -581,6 +583,8 @@ export interface AgentRunView {
   /** The spaces this Run's memory reads were bound to; absent means it reads no memory. */
   readonly memory_spaces?: readonly string[];
   readonly memory_scene?: string;
+  /** Memories an earlier round of the conversation opened and this one was only given again: it did not look at them. */
+  readonly memory_carried?: readonly string[];
   /** Canonical original input read from its existing Session attempt; absent when no source was recorded. */
   original_input?: import("./agent-inputs.js").AgentOriginalInput;
   step_board?: AgentStepBoard;

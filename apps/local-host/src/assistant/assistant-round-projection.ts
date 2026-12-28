@@ -29,6 +29,13 @@ export const WORK_VIEW_PAGE = 30;
 
 export type WorkReadsStore = Pick<AssistantStore, "get" | "objectTitle" | "approvalTitle" | "rememberObjectTitle" | "relations" | "rounds" | "actedIn" | "roundsSince" | "unsettled">;
 
+/** What a round was given of memories, without those an earlier one opened: it did not look at them again. */
+function lookedAt(fact: AgentMemoryRecallFact, carried: readonly string[] | undefined): AgentMemoryRecallFact {
+  if (!carried?.length) return fact;
+  const own = <Item extends { memory_id: string }>(items: readonly Item[]) => items.filter(one => !carried.includes(one.memory_id));
+  return { ...fact, injected: own(fact.injected), omitted: own(fact.omitted), selected: own(fact.selected), contexts: fact.contexts.map(one => ({ ...one, references: own(one.references) })) };
+}
+
 /** Literal search over the person's transcript only. Do not match a prompt, file body, tool trace or draft. */
 export async function matchesWorkConversation(
   store: WorkReadsStore,
@@ -110,6 +117,8 @@ export async function readAssistantPart(
   capture?: (source: AssistantRunSource) => void,
 ): Promise<{ sourceViews: AgentRunView[]; rounds: AssistantRound[]; earlier_rounds?: string; withdrawn_reviews?: AssistantWorkView["withdrawn_reviews"]; unsettled_writes?: AssistantWorkView["unsettled_writes"]; reviews: AssistantPendingReview[]; recovery: boolean; problem?: { message: string; action?: string };
   memory: Map<string, AgentMemoryRecallFact>;
+  /** Host-only. The current work's undo rows use the same project release and language as its steps. */
+  undoTitles?: CapabilityStepReader["titles"];
   queued_inputs?: AssistantWorkView["queued_inputs"] }> {
   const host = await ports.host();
   const adapter = host.adapter(RUNTIME);
@@ -134,7 +143,7 @@ export async function readAssistantPart(
   if (last && current) capture?.({ run: current, project: view => projectRoundView(link, last, view, stepWords, labels, late) });
   const earlier = start > 0 ? { earlier_rounds: stored[start]!.run_id } : {};
   const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
-  const memory = new Map([...views].filter(([, view]) => view.memory_recalled).map(([runId, view]) => [runId, view.memory_recalled!]));
+  const memory = new Map([...views].filter(([, view]) => view.memory_recalled).map(([runId, view]) => [runId, lookedAt(view.memory_recalled!, view.memory_carried)]));
   const withdrawn: NonNullable<AssistantWorkView["withdrawn_reviews"]> = work.archived || rounds.at(-1)?.phase === "stopped" ? host.reviews.list(ownerOf(work), "rejected").flatMap(request => {
     if (request.run?.session_id !== work.session_id) return [];
     const receipt = host.reviews.receipt(request.review_id);
@@ -144,6 +153,7 @@ export async function readAssistantPart(
   }) : [];
   const unsettled = await readUnsettledWrites(host, work, session);
   return { rounds, ...earlier, ...(withdrawn.length ? { withdrawn_reviews: withdrawn } : {}), ...(unsettled.length ? { unsettled_writes: unsettled } : {}), sourceViews: [...views.values()], reviews: [...(await readPendingReviews(store, actorId, host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id))], recovery: Boolean(recovery) || waitsForWord(session, session?.latest_run?.phase), memory,
+    undoTitles: stepWords?.titles,
     ...queuedInputs(session),
     ...sessionProblem(recovery, rounds, session) };
 }

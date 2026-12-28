@@ -205,9 +205,30 @@ function bindChildMessages(ctx: {
   onOwnUrl: (pathname: string, hash: string) => void;
 }): void {
   const { port, scope, root, config, focus, refresh, updateAppearance } = ctx;
+  const page = document.documentElement;
+  let fromRight = false, waiting: Extract<FrameDown, { type: "page-column" }> | undefined;
+  // A centre counted from the left is right only at the width it was measured for, and that width can arrive after it.
+  // Until then the centre counted from the right edge holds at both widths.
+  const placeColumn = () => {
+    if (!waiting || (fromRight && waiting.center !== null && Math.abs(innerWidth - waiting.frame) >= 1)) return;
+    const { center, width, gap } = waiting;
+    waiting = undefined; fromRight = false;
+    page.style.setProperty("--mw-page-center", center === null ? null : center + "px");
+    page.style.setProperty("--mw-page-width", center === null ? null : width + "px");
+    page.style.setProperty("--mw-page-gap", center === null ? null : gap + "px");
+    page.toggleAttribute("data-page-column", true);
+  };
+  scope.listen(window, "resize", placeColumn);
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
     const message = event.data;
-    if (message.type === "page-column") { document.documentElement.style.setProperty("--mw-page-insets", message.insets); return; }
+    if (message.type === "page-column-edge") {
+      // Both the old and new viewport share this right edge. CSS tracks the resize in the same paint.
+      waiting = undefined; fromRight = true;
+      page.style.setProperty("--mw-page-center", `calc(100vw - ${message.end}px)`);
+      port.postMessage({ type: "page-column-ready", id: message.id } satisfies FrameUp);
+      return;
+    }
+    if (message.type === "page-column") { waiting = message; placeColumn(); return; }
     if (focus.hasWaiting() && !(message.type === "focus" || message.type === "environment" || message.type.startsWith("interaction-credential") || (message.type === "state" && message.visible))) focus.deliver();
     if (message.type === "refresh") refresh.receive({ trigger: message.trigger, ...(message.target ? { target: message.target } : {}) });
     else if (message.type === "refresh-revoke") refresh.revoke();

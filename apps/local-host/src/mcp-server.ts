@@ -275,6 +275,7 @@ export class LocalMcpServer {
         updateCache: (update: ContextCacheUpdate) => {
           this.catalogCache = undefined;
           if (update.kind === "clear") this.connectionState.clear(cacheContext, update.clearRefresh);
+          else if (update.kind === "deleted") this.connectionState.clear(update);
           else if (update.kind === "accept") this.connectionState.accept(update.connection, cacheContext);
         },
       });

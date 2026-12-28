@@ -323,6 +323,50 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
   }
 });
 
+test("a record's own tab stays with it when another one is opened from its list, by Enter as by a click", async t => {
+  const plugin = builtinPluginUuid("goals");
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals"] });
+  if (!browser) return;
+  await browser.setViewport(1680, 960);
+  browser.observePageClient(plugin, "window.pageHost = host;");
+  const frame = await pluginFrameBrowser(t, browser, plugin, undefined, `[data-work-surface="${plugin}"]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${plugin}` }, browser.sessionId));
+  // A row as the Manifest declares it (`record_row`), with what the page itself does on Enter, and a control inside another one.
+  const list = () => frame.evaluate(`(() => {
+    window.inPlace = [];
+    const box = document.body.appendChild(document.createElement("div"));
+    box.style.cssText = "position:fixed;z-index:9;top:80px;left:20px;background:white";
+    box.innerHTML = '<div role="listbox" id="own-rows">' + ["CORE", "PLATFORM", "V1"].map(id =>
+      '<div role="option" tabindex="0" data-tree-item data-goal-id="' + id + '"><strong>' + id + '</strong><button type="button">More</button></div>').join("") + '</div>';
+    // What reaches the box is the page's to handle; the real page around it is left out of this.
+    for (const name of ["click", "keydown"]) box.addEventListener(name, event => event.stopPropagation());
+    box.addEventListener("keydown", event => { if (event.key === "Enter") inPlace.push(event.target.closest("[data-goal-id]").dataset.goalId + (event.target.matches("button") ? " control" : "")); });
+  })()`);
+  const enter = async (selector: string, modifiers = 0) => {
+    await frame.evaluate(`document.querySelector('#own-rows ${selector}').focus()`, undefined, "person");
+    await frame.waitFor(`document.hasFocus() && document.activeElement.matches('#own-rows ${selector}')`);
+    for (const type of ["keyDown", "keyUp"]) await frame.frameCommand("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, modifiers, ...(type === "keyDown" ? { text: "\r" } : {}) });
+  };
+  const inPlace = () => frame.evaluate<string[]>("window.inPlace");
+  const tabs = () => browser.evaluate<string[]>("[...document.querySelectorAll('[data-titlebar-tabs] [data-tab-kind=item]')].map(tab => tab.dataset.itemId + (tab.hasAttribute('aria-current') ? ' shown' : ''))");
+
+  await frame.waitFor("window.pageHost");
+  await list();
+  await enter("[data-goal-id=PLATFORM]");
+  assert.deepEqual([await inPlace(), await tabs()], [["PLATFORM"], []], "on the plugin's own tab the page opens it in place");
+
+  await frame.evaluate("document.querySelector('#own-rows').parentElement.remove(); pageHost.openItem(pageHost.pluginId, 'CORE', 'Core')");
+  await browser.waitFor("document.querySelector('[data-titlebar-tabs] [data-item-id=CORE][aria-current]')");
+  await list();
+  await enter("[data-goal-id=PLATFORM] button");
+  await enter("[data-goal-id=PLATFORM]", 8);
+  await enter("[data-goal-id=CORE]");
+  assert.deepEqual([await inPlace(), await tabs()], [["PLATFORM control", "PLATFORM", "CORE"], ["CORE shown"]], "a control in the row, Shift+Enter and the record already shown are the page's own");
+  await enter("[data-goal-id=PLATFORM]");
+  await browser.waitFor("document.querySelector('[data-titlebar-tabs] [data-item-id=PLATFORM][aria-current]')");
+  assert.deepEqual(await tabs(), ["CORE", "PLATFORM shown"], "the one it was opened from keeps its tab");
+});
+
 test("91B-0b an embed waits for the target and drops a revoked, failed or closed opening", async t => {
   const goals = builtinPluginUuid("goals"), pages = builtinPluginUuid("pages");
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals", "pages"] });

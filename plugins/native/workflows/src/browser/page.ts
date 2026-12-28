@@ -12,7 +12,7 @@ import type { RunItem, Workflow } from "../run.js";
 import type { WorkflowStep } from "../shape.js";
 import type { RunSummary, WorkflowSummary } from "../store.js";
 
-export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "openBeside" | "recordSelected" | "sendCard" | "grantCard" | "returns" | "reviews" | "invokeAction" | "actionAvailability"> {}
+export interface WorkflowsHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "bindDirectoryPage" | "root" | "route" | "pluginRoute" | "pluginId" | "readRefusal" | "scope" | "onRefresh" | "showToast" | "openItem" | "openBeside" | "recordSelected" | "sendCard" | "grantCard" | "returns" | "reviews" | "invokeAction" | "actionAvailability"> {}
 
 /** One object a person can pick, with whose it is and what its owner calls that kind. */
 export interface PickedObject { readonly owner: string; readonly group: string; readonly kind: string; readonly id: string; readonly title: string }
@@ -60,8 +60,11 @@ export interface Ui {
   roles: StepRoles | null;
   menu: Menu | null;
   query: string;
-  /** In the picker: the plugin or the object whose abilities are listed, or the page of what is not a plugin of this project. */
-  within: { readonly owner: string; readonly group: string; readonly object?: PickedObject; readonly more?: true } | null;
+  /** A plugin, an object or the list of other providers, and the search that led here. */
+  within: {
+    readonly owner: string; readonly group: string; readonly object?: PickedObject; readonly more?: true;
+    readonly back?: Pick<Ui, "within" | "query">;
+  } | null;
   /** The steps before the last change, for one press back. */
   undo: readonly WorkflowStep[] | null;
   /** Start was pressed on something unfinished: every step now says what it lacks. */
@@ -121,7 +124,7 @@ export function createPage(host: WorkflowsHost, root: HTMLElement): WorkflowsPag
 export function mountWorkflows(root: HTMLElement): void {
   mountPluginStage(root, { label: t.text("workflows.directory.name"), dataset: "workflows", body: `
     <div class="plugin-stage-list mw-stage-list mw-stage-tree wf-list" data-wf-list-pane>
-      ${renderPageHead({ title: t.text("workflows.directory.name"), actions: renderButton({ label: t.text("workflows.page.new"), icon: "plus", variant: "primary", attrs: { "data-wf": "new" } }), more: { id: "wf-page-more", help: true } })}
+      ${renderPageHead({ directory: true, title: t.text("workflows.directory.name"), actions: renderButton({ label: t.text("workflows.page.new"), icon: "plus", variant: "primary", attrs: { "data-wf": "new" } }), more: { id: "wf-page-more", help: true } })}
       <div class="wf-yes" data-wf-yes hidden></div>
       <div data-wf-list aria-live="polite"><p class="wf-low mw-loading">${t("workflows.page.loading")}</p></div>
     </div>

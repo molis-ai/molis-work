@@ -157,7 +157,7 @@ export const PAGE_STATE_OWNERS = {
   "mainline-switcher": {
     files: [
       "apps/workbench/src/browser/mainline-switcher.ts",
-      "apps/workbench/src/browser/work-item-page.ts",
+      "apps/workbench/src/browser/work-item-contents.ts",
     ],
     state: "The current project's mainline work-item selection, switcher list, per-item counts, and 「放进事项」 picker dialog.",
   },
@@ -411,7 +411,7 @@ export const DOM_EVENTS = [
   },
   {
     name: "molis-work:work-item-changed", kind: "announcement", owner: "mainline-switcher", on: "document",
-    detail: "{ item_id, item_name, previous_id, first_entry, source, other_waiting, items, task_items }",
+    detail: "{ item_id, item_name, previous_id, first_entry, source, other_waiting, sources, items, task_items, behind, turned }",
     summary: "The active work item on this project's mainline changed, or its list/counts refreshed; attention, tab workspace, assistant, work bar, side contents and global search follow it.",
   },
   {

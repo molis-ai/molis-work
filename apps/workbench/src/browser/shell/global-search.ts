@@ -1,4 +1,5 @@
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import type {
   SearchHit,
   SearchOpenResponse,
@@ -92,6 +93,18 @@ function buildLocalGroups(query: string): PaletteGroup[] {
       "market",
       '[data-plugin-id="market"]',
     ],
+    [
+      "artifacts",
+      globalThis.t.text("workbench.artifacts.navigation-name"),
+      "artifacts " + globalThis.t.text("workbench.artifacts.navigation-hint"),
+      "[data-project-panel] [data-work-surface-open=artifacts]",
+    ],
+    [
+      EXTERNAL_SESSION_SURFACE,
+      globalThis.t.text("workbench.sessions.navigation-name"),
+      EXTERNAL_SESSION_SURFACE + " " + globalThis.t.text("workbench.sessions.navigation-hint"),
+      `#mw-account-menu [data-work-surface-open=${EXTERNAL_SESSION_SURFACE}]`,
+    ],
   ]
     .filter(
       ([, title, keyword, selector]) =>
@@ -161,7 +174,9 @@ const MEMORIES = 5;
 /** Found where they are kept, and opened beside the page; a page without that place lists none. */
 async function findMemories(s: SearchState, query: string): Promise<SearchResults["memories"]> {
   if (!document.querySelector("[data-side-memory]")) return [];
-  const input = { query, limit: MEMORIES, ...(s.scope === "project" && s.host.projectId ? { spaces: [s.host.projectId] } : {}) };
+  const spaces = s.scope === "personal" ? [MEMORY_EVERYWHERE, PERSONAL_SPACE_PROJECT_ID]
+    : s.scope === "project" && s.host.projectId ? [s.host.projectId] : undefined;
+  const input = { query, limit: MEMORIES, spaces };
   try {
     const { items } = await molisWorkRequest<MemoryPageResponse>(
       s.host.route("/api/memory/page?input=" + encodeURIComponent(JSON.stringify(input))),
@@ -268,7 +283,7 @@ function renderPalette(s: SearchState) {
   const previous = s.exact && s.hits[s.sel];
   const query = s.res.query,
     q = query.toLowerCase();
-  const matchedItems = s.home
+  const matchedItems = s.home || (s.scope === "personal" && s.host.projectId !== PERSONAL_SPACE_PROJECT_ID)
     ? []
     : takeSearchHits(
         s.items

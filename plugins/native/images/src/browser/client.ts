@@ -23,7 +23,7 @@ function mountImagesWorkbench(root: HTMLElement): void {
     label: uiText.text("images.page.title"), dataset: "images",
     body: `
       <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-images="directory">
-        ${renderPageHead({ title: uiText.text("images.directory.name"), more: { id: "images-page-more", help: true },
+        ${renderPageHead({ directory: true, title: uiText.text("images.directory.name"), more: { id: "images-page-more", help: true },
           actions: renderButton({ label: uiText.text("images.history.refresh"), icon: "refresh", iconOnly: true, variant: "ghost", attrs: { "data-images-refresh": "", title: uiText.text("images.history.refresh") } })
             + renderButton({ label: uiText.text("images.compose.new"), icon: "plus", variant: "primary", attrs: { "data-images-new": "" } }) })}
         <div class="mw-empty" data-images-history-empty hidden><span class="mw-empty__mark">${icon("image")}</span><strong>${uiText("images.history.empty")}</strong><p>${uiText("images.history.empty-help")}</p><p data-placement-target></p></div>
@@ -39,7 +39,7 @@ function mountImagesWorkbench(root: HTMLElement): void {
             <h1 data-images-title>${uiText("images.compose.new")}</h1>
             <span data-placement-slot data-placement-saved="off"></span>
           </div>
-          ${modelSettings("images.service.manage", "secondary")}
+          <span data-images-manage>${modelSettings("images.service.manage", "secondary")}</span>
           <button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-images-refresh aria-label="${uiText("images.history.refresh")}" title="${uiText("images.history.refresh")}">${icon("refresh")}</button>
         </header>
         <p class="images-note images-status-note" role="status" aria-live="polite" data-images-note hidden></p>
@@ -280,8 +280,11 @@ async function click(page: ImagesPage, event: Event): Promise<void> {
 function installCommands(page: ImagesPage): void {
   page.life.listen(page.root, "click", (event) => { void click(page, event); });
   page.life.listen(page.host.root, "molis-work:select-item", event => {
-    const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: boolean }>).detail;
-    if (detail?.itemId === null) { if (page.s.jobId) { leaveJob(page); paintList(page); } return; }
+    const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: boolean; directory?: unknown }>).detail;
+    if (detail?.itemId === null) {
+      if (page.s.jobId || (detail.directory && page.root.dataset.expanded === "true")) { leaveJob(page); paintList(page); }
+      return;
+    }
     if (typeof detail?.itemId !== "string" || !detail.itemId) return;
     event.preventDefault();
     void openJob(page, detail.itemId, detail.quiet).catch(error => page.showFailure(error, uiText.text("images.error.history")));
@@ -305,6 +308,7 @@ async function refreshPage(page: ImagesPage, { target, signal }: RefreshEvent): 
 
 /** The Images page: drafts live in the browser; jobs and credentials belong to the local host. */
 export function mountImages(host: ImagesHost): void {
+  host.bindDirectoryPage?.({ capability_id: "images.directory.list", title: globalThis.t.text("images.directory.name"), nativeList: true });
   const { root } = host;
   const life = host.mountPluginClient(root);
   if (!life) return;

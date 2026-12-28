@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
+import { objectLink } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { EXTERNAL_SESSION_SURFACE } from "@molis-ai/molis-work-contracts/services/sessions";
 import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { ACCOUNT_CLIENT_SCRIPT, SESSION_CLIENT_SCRIPT } from "../browser-assets.js";
 import { t as uiText, escapeHtml, icon, renderButton, renderEmpty, renderKbd, renderSpinner, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {
   ARRIVAL_MOTION_CLIENT_SCRIPT,
   DROP_ZONE_CLIENT_SCRIPT,
+  SELECT_MENU_CLIENT_SCRIPT,
   VISUAL_FOUNDATION_CLIENT_SCRIPT,
   renderBarCircles,
   renderCaption,
@@ -26,7 +29,7 @@ import type { WebProjectNavigation } from "../settings-navigation.js";
 import { renderPluginDirectoryData, type PluginDirectory } from "../plugin-directory.js";
 import { pluginDirectoryFor } from "../plugin-catalog.js";
 import { LOGIN_ENTRY_STYLES } from "../styles/arrival.js";
-import { createBriefTime, createWorkbenchProjectBriefRenderer } from "./project-brief.js";
+import { agoWords, projectLineRunning, renderProjectLine, renderProjectLineFailed, type ProjectLine, type ProjectLineView } from "./project-line.js";
 
 
 /** Provider marks are part of the sign-in choices, independent of installed integrations. */
@@ -66,11 +69,6 @@ export interface ArrivalShellPrimitives {
   appearance?: WorkbenchAppearancePorts;
 }
 
-/** What the chooser needs besides the frame: dates in the person's language. */
-export interface ArrivalPrimitives extends ArrivalShellPrimitives {
-  dateTimeLocale(): string;
-}
-
 /** What the chooser remembers about this Home's projects. Presentation only; the Host reads it from `config/project-arrival.json`. */
 export interface ChooserArrival {
   eventCursor?: string;
@@ -80,6 +78,10 @@ export interface ChooserArrival {
   last_project_id: string | null;
   /** When each project was last opened here. */
   opened: Readonly<Record<string, string>>;
+  /** Each project's line of matters as it was last kept, and the sentence that introduces it. Reading them opens no project. */
+  lines?: Readonly<Record<string, { line: ProjectLine | null; description: string | null }>>;
+  /** The projects open in this Host now: their lines are read again once the page is there. */
+  live?: ReadonlySet<string>;
   /** The project list could not be read: the chooser says so where the list would be, and the personal space still opens. */
   load_error?: boolean;
   /** The plugins the Home's pages run, as each project page has them: where a personal search hit opens (BL-041). */
@@ -185,24 +187,24 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
 
 const PERSONAL = "personal";
 
-/** One name in the list. `line`: what the line under the names says of it when there is nothing to read. */
-interface CreditRow { id: string; name: string; when: string; href: string; opened?: string; line?: string }
+/** One name in the list. `say`: what stands at its right when it has no matters to show. */
+interface CreditRow { id: string; name: string; when: string; href: string; opened?: string; say?: string }
 
-export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
+export function createWorkbenchProjectChooserRenderer(p: ArrivalShellPrimitives) {
   const { readText, escapeHtml, icon } = p;
   const shell = createArrivalShell(p);
-  const brief = createWorkbenchProjectBriefRenderer({ escapeHtml, dateTimeLocale: p.dateTimeLocale });
 
   /**
-   * One line of the credits: when it was last opened, small, and its name. The first one is the one shown; the rest stand back by how
-   * far they are from it (`--d`). What waits there is counted by the page's program once it is known.
+   * One line of the credits: when it was last opened, small, and its name, with how much waits there or that something runs. The first one
+   * is the one shown; the rest stand back by how far they are from it (`--d`).
    */
-  const credit = (row: CreditRow, index: number) =>
-    `<a class="credit" id="row-${escapeHtml(row.id)}" href="${escapeHtml(row.href)}" style="--d:${Math.min(3, index)}" data-id="${escapeHtml(row.id)}" data-name="${escapeHtml(row.name)}"${row.opened ? ` data-opened-at="${escapeHtml(row.opened)}"` : ""}${row.line ? ` data-line="${escapeHtml(row.line)}"` : ""} tabindex="${index ? -1 : 0}"${index ? "" : ' aria-current="true"'}><span class="credit-when">${escapeHtml(row.when)}</span><span class="credit-name"><span class="credit-words" translate="no">${escapeHtml(row.name)}</span><span class="credit-tail"><span class="credit-count" data-waiting hidden></span>${renderKbd("↵")}</span></span></a>`;
+  const credit = (row: CreditRow, index: number, waiting: number, running: boolean) =>
+    `<a class="credit" id="row-${escapeHtml(row.id)}" href="${escapeHtml(row.href)}" style="--d:${Math.min(3, index)}" data-id="${escapeHtml(row.id)}" data-name="${escapeHtml(row.name)}"${row.opened ? ` data-opened-at="${escapeHtml(row.opened)}"` : ""} tabindex="${index ? -1 : 0}"${index ? "" : ' aria-current="true"'}><span class="credit-when">${escapeHtml(row.when)}</span><span class="credit-name"><span class="credit-words" translate="no">${escapeHtml(row.name)}</span><span class="credit-tail"><span class="credit-count" data-waiting${waiting ? "" : " hidden"}>${waiting || ""}</span><i class="credit-running" data-running${running && !waiting ? "" : " hidden"} aria-hidden="true"></i>${renderKbd("↵")}</span></span></a>`;
 
   /**
    * The project list, set like the credits at the end of a film (docs/design/whole-product, 项目入口): one plain ground, a small column of
-   * when, a column of names, and one line under them for the name that is shown. Same frame as the workbench: the input where it always
+   * when, a column of names, and at their right the line of matters of the one shown. Every line is in the page already, so moving from name to
+   * name waits for nothing. Same frame as the workbench: the input where it always
    * is, you at its left, what opens beside at its right.
    */
   function renderMolisWorkProjectIndex(
@@ -210,45 +212,51 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
     controlToken = "",
     arrival: ChooserArrival = { now: new Date().toISOString(), last_project_id: null, opened: {} },
   ): string {
-    const time = createBriefTime(p, arrival.now);
+    const now = new Date(arrival.now);
     const projects = allProjects.filter(project => project.project_id !== PERSONAL);
     // Most recently opened first; projects never opened here keep the catalog's order after them.
     const rows: CreditRow[] = projects.map((project, index) => ({ project, index, at: arrival.opened[project.project_id] ?? "" }))
       .sort((a, b) => (b.at ? 1 : 0) - (a.at ? 1 : 0) || b.at.localeCompare(a.at) || a.index - b.index)
       .map(({ project, at }) => ({ id: project.project_id, name: project.display_name, href: `/projects/${encodeURIComponent(project.project_id)}/`,
-        when: at ? time.ago(at) : uiText.text("workbench.chooser.not-opened-yet"), ...(at ? { opened: at } : {}) }));
+        when: at ? agoWords(at, now) : uiText.text("workbench.chooser.not-opened-yet"), ...(at ? { opened: at } : {}) }));
     const recent = rows.findIndex(row => row.id === arrival.last_project_id);
     if (recent > 0) rows.unshift(...rows.splice(recent, 1));
     // The personal space is a location, not a project: it is always there, right after the one last opened (or first, when it is that one).
     const personalAt = arrival.opened[PERSONAL];
     const personal: CreditRow = { id: PERSONAL, name: uiText.text("workbench.chooser.personal-space"), href: `/projects/${PERSONAL}/`,
-      when: personalAt ? time.ago(personalAt) : uiText.text("workbench.chooser.only-you"), ...(personalAt ? { opened: personalAt } : {}) };
+      when: personalAt ? agoWords(personalAt, now) : uiText.text("workbench.chooser.only-you"), ...(personalAt ? { opened: personalAt } : {}) };
     rows.splice(arrival.last_project_id === PERSONAL ? 0 : 1, 0, personal);
     const selected = rows[0]!.id;
     // With no project yet, making one is the first name in the list. When the list could not be read, whether there is one is not known.
     const first = projects.length || arrival.load_error ? [] : [{ id: "new", name: uiText.text("workbench.chooser.new-project"), href: "/onboarding?mode=new-project",
-      when: uiText.text("workbench.chooser.start-here"), line: uiText.text("workbench.chooser.one-project-one-piece-of-work") }];
+      when: uiText.text("workbench.chooser.start-here"), say: uiText.text("workbench.chooser.one-project-one-piece-of-work") }];
     const shown = [...first, ...rows];
+    const views = new Map(shown.map(row => [row.id, { project_id: row.id, personal: row.id === PERSONAL, line: arrival.lines?.[row.id]?.line ?? null,
+      live: arrival.live?.has(row.id) === true, description: arrival.lines?.[row.id]?.description ?? null } satisfies ProjectLineView]));
+    const lineOf = (row: CreditRow): string => row.say !== undefined ? `<p class="credits-say"><span>${escapeHtml(row.say)}</span></p>` : renderProjectLine(views.get(row.id)!);
     const line = arrival.load_error
       ? `<p class="credits-say" role="alert"><span>${uiText("workbench.chooser.list-not-read-personal-works")}</span>${renderButton({ variant: "ghost", size: "sm", label: uiText.text("common.control.retry"), attrs: { "data-act": "reload-list" } })}</p>`
-      : first[0] ? `<p class="credits-say"><span>${escapeHtml(first[0].line)}</span></p>` : brief.renderProjectBriefLoading();
+      : lineOf(shown[0]!);
     // Known before the first paint: the first look in this window plays the opening, so the names are not shown and then taken away.
     const opening = `<script>try{if(!sessionStorage.getItem("molis-work:arrived")&&!navigator.webdriver&&!matchMedia("(prefers-reduced-motion:reduce)").matches){const d=document.documentElement.dataset;d.arriving="";setTimeout(()=>delete d.arriving,3000)}}catch{}</script>`;
     const stage = `${opening}<main class="arrival-stage" id="stage"><div class="chooser" data-view="chooser" data-selected="${escapeHtml(selected)}" data-projects="${projects.length}">
-      <nav class="credits" id="chooser-dir" data-overflow-fade="block" aria-label="${uiText("workbench.chooser.personal-space-projects")}">${shown.map(credit).join("")}</nav>
-      <div class="credits-line" id="chooser-line" aria-live="polite">${line}</div>
+      <nav class="credits" id="chooser-dir" data-overflow-fade="block" aria-label="${uiText("workbench.chooser.personal-space-projects")}">${shown.map((row, index) => credit(row, index, views.get(row.id)!.line?.waiting ?? 0, projectLineRunning(views.get(row.id)!))).join("")}</nav>
+      <section class="credits-line" id="chooser-line" aria-label="${uiText("workbench.project-line.label")}">${line}</section>
       <p class="ob-error" role="alert" data-chooser-search-error hidden></p>
     </div></main>`;
 
     const find = `<button class="mw-btn mw-btn--ghost mw-btn--md" data-slot="button" type="button" data-global-search-open aria-haspopup="dialog" aria-keyshortcuts="Meta+K" aria-label="${uiText("workbench.chooser.find")}">${icon("search")}<span data-slot="button-label">${uiText("workbench.chooser.find")}</span>${renderKbd("⌘K")}</button>`;
     const create = first.length ? "" : `<a class="mw-btn mw-btn--secondary mw-btn--md" data-slot="button" data-act="new" aria-label="${uiText("workbench.chooser.new-project")}" href="/onboarding?mode=new-project">${icon("plus")}<span data-slot="button-label">${uiText("workbench.chooser.new-project")}</span></a>`;
-    // What is the person's own (the account, memory, kits, settings) opens from their circle, as everywhere else.
+    // Without a current project the person's sessions open in the personal space.
     const you = uiText.text("workbench.bar.you");
     const circles = renderBarCircles({ label: you, items: [{ icon: "user", label: you, attrs: { "data-account-link": "", "data-bar-you": "", "aria-haspopup": "menu", "aria-expanded": "false" } }] });
     const own = (path: string, glyph: PluginIconName, label: string) => `<a class="mw-menu__item" href="${path}">${icon(glyph)}<span>${escapeHtml(label)}</span></a>`;
-    const personalRows = own("/settings/memory", "note", uiText.text("workbench.bar.memory")) + own("/settings/kit", "sparkles", uiText.text("workbench.shell.capabilities")) + own("/settings/appearance", "settings", uiText.text("workbench.shell.settings"));
+    const personalRows = own("/settings/memory", "note", uiText.text("workbench.bar.memory"))
+      + own(objectLink(personal.id, { surface: EXTERNAL_SESSION_SURFACE }), "history", uiText.text("workbench.sessions.navigation-name"))
+      + own("/settings/kit", "sparkles", uiText.text("workbench.shell.capabilities"))
+      + own("/settings/appearance", "settings", uiText.text("workbench.shell.settings"));
 
-    const templates = `<template data-tpl="loading">${brief.renderProjectBriefLoading()}</template><template data-tpl="error">${brief.renderProjectBriefError()}</template><template data-account-menu-rows>${personalRows}</template>`;
+    const templates = `${shown.map(row => `<template data-line-of="${escapeHtml(row.id)}">${lineOf(row)}</template>`).join("")}<template data-line-failed>${renderProjectLineFailed()}</template><template data-account-menu-rows>${personalRows}</template>`;
     const data = JSON.stringify({ loadError: Boolean(arrival.load_error) });
     return shell.document({
       title: uiText.text("workbench.chooser.choose-project-molis-work"), screen: "chooser", controlToken, eventCursor: arrival.eventCursor,
@@ -260,7 +268,7 @@ export function createWorkbenchProjectChooserRenderer(p: ArrivalPrimitives) {
     });
   }
 
-  return { renderMolisWorkProjectIndex, renderProjectBrief: brief.renderProjectBrief };
+  return { renderMolisWorkProjectIndex };
 }
 
 const loginMark = readFileSync(new URL("../../dist/login-mark.js", import.meta.url), "utf8").trim();
@@ -274,12 +282,14 @@ const sameOrigin = readFileSync(new URL("../../dist/account-same-origin.js", imp
  */
 export function renderPersonalAccountEntry(controlToken: string, message?: string,
   locale: Pick<ReturnType<typeof createWorkbenchLocale>, "htmlLang"> = createWorkbenchLocale(() => "zh"), nativeBootstrap = "", installationLogin = false, environmentName?: "dev" | "test", appearance?: WorkbenchAppearance, methods?: readonly string[]): string {
-  const tools = installationLogin && !message ? `<span class="arrival-spacer"></span><nav class="arrival-tools" aria-label="${escapeHtml(uiText.text("workbench.account.appearance"))}">
+  const showLogin = installationLogin && !message;
+  const tools = showLogin ? `<span class="arrival-spacer"></span><nav class="arrival-tools" aria-label="${escapeHtml(uiText.text("workbench.account.appearance"))}">
     <button type="button" class="mw-btn mw-btn--ghost" data-account-theme="${MOLIS_WORK_THEME_STORAGE_KEY}" aria-label="${escapeHtml(uiText.text("workbench.account.appearance"))}">${icon("sun")}</button>
     <select class="mw-select" data-account-language="${LOCALE_COOKIE}" aria-label="${escapeHtml(uiText.text("workbench.i18n.language"))}">
       ${WORKBENCH_LANGUAGES.languages.map(language => `<option value="${escapeHtml(language.tag)}" lang="${escapeHtml(language.html_lang)}"${language.html_lang === locale.htmlLang() ? " selected" : ""}>${escapeHtml(language.name)}</option>`).join("")}
     </select>
   </nav>` : "";
+  const client = showLogin ? SELECT_MENU_CLIENT_SCRIPT + ACCOUNT_CLIENT_SCRIPT : `;${login}(${!!message});`;
   return renderWorkbenchDocument({lang: locale.htmlLang(), title: "Molis Work",
     body_attributes: {class: "arrival-page immersive-workbench", "data-arrival": "welcome", "data-account-entry": true, "data-login-methods": methods ? JSON.stringify(methods) : null},
     head_html: `<meta name="molis-work-page-session" content="${escapeHtml(controlToken)}"><script>${THEME_BOOTSTRAP_SCRIPT}${nativeBootstrap}</script><link rel="stylesheet" href="/assets/molis-work-arrival.css">${appearanceHead(appearance)}<style>${LOGIN_ENTRY_STYLES}</style>`,
@@ -305,7 +315,7 @@ export function renderPersonalAccountEntry(controlToken: string, message?: strin
       </div></div></main>
     </div>${renderShellEnvironmentBadge(environmentName)}
       <script>${ARRIVAL_MOTION_CLIENT_SCRIPT};${loginMark}(${installationLogin});</script>
-      <script>${UI_REQUEST_CLIENT_SCRIPT}${!message && installationLogin ? ACCOUNT_CLIENT_SCRIPT : `;${login}(${!!message});`}</script>`});
+      <script>${UI_REQUEST_CLIENT_SCRIPT}${client}</script>`});
 }
 
 /** Credential-free document for external entry; the next navigation uses the normal session rules. */

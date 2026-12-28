@@ -48,14 +48,18 @@ const sideFrameOf = (c: SideCtx, key: string) =>
 const sideShows = (c: SideCtx, key: string) => c.seen.has(key);
 const sideOffered = (c: SideCtx, key: string) => {
   const tool = c.views.tool(key);
-  return Boolean(tool && (!tool.hidden || tool.hasAttribute("data-side-on-request")));
+  return Boolean(tool ? !tool.hidden || tool.hasAttribute("data-side-on-request") : c.views.block(key)?.hasAttribute("data-side-contextual"));
 };
-const sideOfferedViews = (c: SideCtx) =>
-  c.views.all().map((tool) => ({
+const sideOfferedViews = (c: SideCtx) => [
+  ...c.views.all().map((tool) => ({
     key: tool.dataset.sideTool!,
     plugin: (tool.dataset.sidePlugin || "").split("/")[0],
     title: tool.getAttribute("aria-label") || tool.dataset.sideTool!,
-  }));
+  })),
+  ...Array.from(c.panel.querySelectorAll<HTMLElement>("[data-side-contextual]"), block => ({
+    key: block.dataset.sideBlock!, plugin: "", title: block.dataset.sideContextual!,
+  })),
+];
 
 function paintSideWidth(c: SideCtx, keepGiveWay = false) {
   if (!keepGiveWay) cancelGiveWay();
@@ -221,8 +225,10 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
   // through redraws. Keep the desktop blocks and any moved tab intact.
   const state = host.getState();
   const restoring = change === "keep-main" || (!change && !c.seen.size);
-  const keepMain = phone.matches && restoring && (state.exclusive === "settings"
-    || state.exclusive === "project-settings" || host.ops.sideFront(state)?.kind === "side");
+  const settings = state.exclusive === "settings" || state.exclusive === "project-settings";
+  const keepMain = phone.matches && (settings
+    ? restoring || change === "dismiss"
+    : restoring && host.ops.sideFront(state)?.kind === "side");
   const here = side.open && !keepMain
     ? side.blocks.filter(
         (block) => block.kind === "pane" || !views.tool(block.itemId!) || sideOffered(c, block.itemId!),
@@ -261,7 +267,7 @@ function drawSidePanel(c: SideCtx, asked?: { key: string; target?: unknown; rest
         mark =
           tab.kind === "pane" && gone(tab)
             ? "record-gone"
-            : (tab.kind === "pane" ? removed(tab.plugin!) : !views.tool(tab.itemId!))
+            : (tab.kind === "pane" ? removed(tab.plugin!) : !views.tool(tab.itemId!) && !node.hasAttribute("data-side-contextual"))
               ? "removed"
               : "";
       const title = node.querySelector<HTMLElement>("[data-side-fold]")!;
@@ -320,7 +326,8 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
   if (!c.panel.contains(document.activeElement)) c.from = document.activeElement as HTMLElement | null;
   const before = sideBlockOf(c, key),
     wasFolded = before?.folded,
-    visible = !c.panel.hidden,
+    wasOpen = sideState(c).open,
+    wasHidden = c.panel.hidden,
     front = ops.sideFront(getState());
   const opened = ops.openSide(getState(), key, sideOfferedViews(c));
   const restore: RestoreSide = (destination) => {
@@ -331,9 +338,9 @@ function openSideBlock(c: SideCtx, key: string, target?: unknown, focus: boolean
     if (stillFront) {
       if (front?.itemId) ops.touchSide(getState(), front.itemId);
       // On a phone the column covers the main pane. Keep the former block ready behind the toggle.
-      if (!visible || (destination === "main" && c.phone.matches)) ops.setSideOpen(getState(), false);
+      if (!wasOpen || (destination === "main" && c.phone.matches)) ops.setSideOpen(getState(), false);
     }
-    drawSidePanel(c, undefined, "dismiss");
+    drawSidePanel(c, undefined, stillFront && wasHidden ? "keep-main" : "dismiss");
     c.save();
   };
   drawSidePanel(c, { key, target, restore: target ? restore : undefined, pressed }, "show");
@@ -604,7 +611,8 @@ function bindSidePaneLifecycle(c: SideCtx, settle: () => void) {
   }).observe(panel);
   addEventListener("resize", () => paintSideWidth(c));
   phone.addEventListener("change", () => {
-    const keepMain = phone.matches && !panel.contains(document.activeElement);
+    // A maximized conversation keeps its discussion behind the material reader.
+    const keepMain = phone.matches && !panel.contains(document.activeElement) && !document.body.hasAttribute("data-assistant-max");
     drawSidePanel(c, undefined, keepMain ? "keep-main" : undefined);
   });
 }

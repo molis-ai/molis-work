@@ -176,6 +176,10 @@ export const mainlineErrors = /* @__PURE__ */ defineErrorCodes("mainline", {
   subject_unreadable: "not_found",
   /** No source the caller can reach declares this kind, or it does not offer the part asked of it. */
   source_unavailable: "unavailable",
+  /** The relation no longer stands as it was shown, or the answer is none it can be given. */
+  relation_changed: "conflict",
+  /** Put before it, a matter would in the end wait for itself. */
+  relation_circular: "conflict",
 });
 
 /**
@@ -196,6 +200,12 @@ export interface MainlineGroup {
   items: Array<{ item_id: string; pinned: boolean }>;
 }
 /** One person's mainline in one project, read from the context of the call. */
+/**
+ * The person put one matter after another (`relations.decide`), and the later one is not done. `first_done`: the first one is, by the person or by
+ * its own plugin, so it is the later one's turn. Said here, so whoever puts the line in order says the same. What a plugin says is asked only where
+ * `counts` are; `first_unread`: it could not be asked just now.
+ */
+export interface MainlineOrder { first: string; then: string; first_done?: true; first_unread?: true }
 export interface Mainline {
   /** Changes with every arranging write, so a reader can tell its copy is behind; writes do not check it (batch 113: last write wins). */
   revision: string;
@@ -210,6 +220,8 @@ export interface Mainline {
   recent: string[];
   /** What the person wants to do first, before what the facts put there; it says nothing once that is no longer on the line. */
   first: ActionSubject | null;
+  /** Which matters wait for which. None is said to a call with a plugin behind it (S-plugin-context). */
+  orders: MainlineOrder[];
 }
 /** A kind the caller's directory can make items of, by its presentation declaration. `date`: making one takes its day; `complete`: one can be marked done from the line. */
 export interface MainlineItemSource { kind: string; owner: string; create: boolean; next: boolean; complete: boolean; date?: WorkItemDate }
@@ -385,8 +397,9 @@ const GROUP_SCHEMA = { type: "object", properties: { group_id: ITEM_ID_SCHEMA, d
   required: ["group_id", "items"] } as const;
 export const MAINLINE_SCHEMA = { type: "object", properties: { revision, items: { type: "array", items: WORK_ITEM_SCHEMA }, groups: { type: "array", items: GROUP_SCHEMA },
   completed: { type: "array", items: ITEM_ID_SCHEMA }, completed_total: count, current: { anyOf: [{ type: "null" }, ITEM_ID_SCHEMA] },
-  recent: { type: "array", items: ITEM_ID_SCHEMA }, first: { anyOf: [{ type: "null" }, ACTION_SUBJECT_SCHEMA] } },
-  required: ["revision", "items", "groups", "completed", "completed_total", "current", "recent", "first"] } as const;
+  recent: { type: "array", items: ITEM_ID_SCHEMA }, first: { anyOf: [{ type: "null" }, ACTION_SUBJECT_SCHEMA] },
+  orders: { type: "array", items: { type: "object", properties: { first: ITEM_ID_SCHEMA, then: ITEM_ID_SCHEMA, first_done: { const: true }, first_unread: { const: true } }, required: ["first", "then"] } } },
+  required: ["revision", "items", "groups", "completed", "completed_total", "current", "recent", "first", "orders"] } as const;
 const localDay = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" } as const;
 const tally = { type: "object", additionalProperties: { type: "object", properties: { waiting: count, running: count }, required: ["waiting", "running"] } } as const;
 const SOURCES_SCHEMA = { type: "array", items: { type: "object", properties: { kind: id, owner: id, create: { type: "boolean" }, next: { type: "boolean" }, complete: { type: "boolean" }, date: { enum: ["optional", "required"] } },

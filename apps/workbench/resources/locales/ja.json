@@ -13518,7 +13518,7 @@
     "workbench.permission-words.meaning-secret": "保存済みのキーを使用：{target}",
     "workbench.package-install-specimens.save-check-ins-to-meeting-notes": "チェックインを会議メモに保存",
     "workbench.package-install-card.ships-with-molis-work": "Molis Work 標準搭載",
-    "workbench.package-install-card.installed-from-package": "パッケージからインストール",
+    "workbench.package-install-card.installed-from-package": "パッケージから",
     "workbench.package-install-card.package-author": "パッケージに記載の作者：{author}",
     "workbench.prompt-overrides.export.title": "プロンプトの編集をエクスポート",
     "workbench.prompt-overrides.export.description": "編集したプロンプトを 1 つのファイルに書き出します。項目を指定しない場合は編集済みのすべてを対象にします。",

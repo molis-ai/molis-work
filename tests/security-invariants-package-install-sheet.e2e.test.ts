@@ -303,7 +303,19 @@ test("B47-K2 B47-K3 reinstalling a UUID package via the sheet preserves saved no
     await p.child.waitFor("window.pageHost");
     // Putting the reinstall off leaves nothing installed and the kept note untouched.
     await p.ask("kept", "left:4px;top:4px;width:min(660px,calc(100% - 8px))", next);
-    await p.staged("review"); await p.ready(); await p.press(p.control("later"));
+    await p.staged("review"); await p.ready();
+    // PBU-47-5: before a decision the person can read where the package came from and where it goes.
+    const metadata = await browser.evaluate<boolean[]>(`(() => {
+      const head = document.querySelector("[data-install-sheet] .install-sheet__head");
+      const bounds = head.getBoundingClientRect();
+      return [...head.querySelectorAll(".install-chip > span, .install-sheet__author")].map(label => {
+        const rect = label.getBoundingClientRect();
+        return rect.width > 0 && rect.left >= bounds.left && rect.right <= bounds.right && rect.bottom <= bounds.bottom
+          && label.scrollWidth <= label.clientWidth + 1 && label.scrollHeight <= label.clientHeight + 1;
+      });
+    })()`);
+    assert.deepEqual(metadata, [true, true, true], `source, destination and author fit at ${width} in ${lang}`);
+    await p.press(p.control("later"));
     assert.equal(await p.answer("kept"), JSON.stringify({ status: "cancelled" }));
     assert.deepEqual(await saved(), before);
     assert.equal(await p.installed(), undefined);

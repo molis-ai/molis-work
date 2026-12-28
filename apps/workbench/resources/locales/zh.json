@@ -13653,7 +13653,7 @@
     "workbench.permission-words.meaning-secret": "使用你存放的这项密钥：{target}",
     "workbench.package-install-specimens.save-check-ins-to-meeting-notes": "将签到记录写入会议纪要",
     "workbench.package-install-card.ships-with-molis-work": "Molis Work 内置",
-    "workbench.package-install-card.installed-from-package": "通过安装包安装",
+    "workbench.package-install-card.installed-from-package": "来自安装包",
     "workbench.package-install-card.package-author": "安装包声明的作者：{author}",
     "workbench.prompt-overrides.export.title": "导出提示词改写",
     "workbench.prompt-overrides.export.description": "将你修改过的提示词导出为文件；未指定条目时，导出全部已修改的提示词。",

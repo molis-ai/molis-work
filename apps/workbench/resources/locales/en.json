@@ -14813,7 +14813,7 @@
     "workbench.permission-words.meaning-secret": "Use this saved key: {target}",
     "workbench.package-install-specimens.save-check-ins-to-meeting-notes": "Save check-ins to meeting notes",
     "workbench.package-install-card.ships-with-molis-work": "Built into Molis Work",
-    "workbench.package-install-card.installed-from-package": "Installed from a package",
+    "workbench.package-install-card.installed-from-package": "From a package",
     "workbench.package-install-card.package-author": "Author named in the package: {author}",
     "workbench.prompt-overrides.export.title": "Export prompt edits",
     "workbench.prompt-overrides.export.description": "Export your edited prompts into a single file; exports all edited prompts when no entries are specified.",
